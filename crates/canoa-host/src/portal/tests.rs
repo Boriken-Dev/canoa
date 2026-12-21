@@ -17,16 +17,22 @@ use std::sync::Mutex;
 use std::thread;
 
 use canoa::instance_controller::{
-    ControllerInfo, InstanceController, Link, LinkKind, Listed, Person, Reason, RemoveStorage,
-    Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
+    Activity, ControllerInfo, InstanceController, Link, LinkKind, Listed, Person, Reason,
+    RemoveStorage, Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
 };
 use coqui_acp_api::guatiao::Status as Code;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_transport::Channel;
 use coqui_transport_pipe::{Listener, PipeName};
 
+use cabuya::link::Services;
+
 use super::brand::Brand;
 use super::*;
+use crate::portal_link::INTRODUCTION_PROTOCOL;
+use crate::portal_link::introduction::{
+    self, HostIndex, IndexEntry, IntroductionAnswer, IntroductionRequest,
+};
 
 /// Accounts that are `name:password` pairs; counts each time it is asked. The password `FAIL` is an accounts failure.
 struct Fixed {
@@ -187,7 +193,7 @@ impl Accounts for Fixed {
 const STAND_IN_PEER: &str =
     "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
-/// A host for each user that starts when asked: an introduction socket and one entry, `x`, that answers each message with the
+/// A host for each user that starts when asked: a link socket that answers the introduction and one entry, `x`, that answers each message with the
 /// user's name and the message. The host of `canoatestslow` takes a request and never answers it.
 struct Hosts {
     dir: PathBuf,
@@ -197,8 +203,8 @@ struct Hosts {
     introduced: Arc<Mutex<Vec<String>>>,
     /// How many `accept` requests are answered "not waiting" before one succeeds.
     refuse_accepts: usize,
-    /// What the hosts answer `activity` with: a host that does not know the request when it is null.
-    activity: Arc<Mutex<serde_json::Value>>,
+    /// What the hosts answer `activity` with: a host that does not know the request when it is `None`.
+    activity: Arc<Mutex<Option<canoa::instance_controller::Activity>>>,
     /// Real hosts in place of the stand-ins, for a run of a client that proves a key to them.
     real: Option<RealHosts>,
 }
@@ -281,7 +287,7 @@ impl RealHosts {
             });
         }
         let ready = [
-            dir.join("portal.sock"),
+            dir.join("link.sock"),
             dir.join("control.sock"),
             dir.join("entries").join("Scripted.sock"),
         ];
@@ -332,7 +338,7 @@ impl Hosts {
         }
         std::fs::create_dir_all(home.join("entries"))?;
         let bind = |path: PathBuf| Listener::bind(&PipeName::at(path).unwrap()).unwrap();
-        let introduction = bind(home.join("portal.sock"));
+        let introduction = bind(home.join("link.sock"));
         let entry = bind(home.join("entries").join("x.sock"));
         let control = bind(home.join("control.sock"));
         let (introduced, refuse) = (Arc::clone(&self.introduced), self.refuse_accepts);
@@ -340,55 +346,72 @@ impl Hosts {
         let name = user.to_owned();
         {
             let stop = Arc::clone(&stop);
+            let refused = AtomicUsize::new(0);
+            let services = Arc::new(Services::default().with(
+                INTRODUCTION_PROTOCOL,
+                introduction::handler(move |request| {
+                    if name == "canoatestslow" {
+                        // Takes the request and says nothing, for as long as the test runs.
+                        while !stop.load(Ordering::SeqCst) {
+                            thread::sleep(Duration::from_millis(50));
+                        }
+                        return IntroductionAnswer::Refused {
+                            reason: "stopped".to_owned(),
+                        };
+                    }
+                    match request {
+                        IntroductionRequest::Index => IntroductionAnswer::Index(HostIndex {
+                            peer: STAND_IN_PEER.to_owned(),
+                            method: "noise".to_owned(),
+                            os: "linux".to_owned(),
+                            entries: vec![
+                                IndexEntry {
+                                    name: "x".to_owned(),
+                                    kind: "agent".to_owned(),
+                                    ..IndexEntry::default()
+                                },
+                                IndexEntry {
+                                    name: "@control".to_owned(),
+                                    kind: "control".to_owned(),
+                                    ..IndexEntry::default()
+                                },
+                            ],
+                            ..HostIndex::default()
+                        }),
+                        IntroductionRequest::Activity => match activity.lock().unwrap().clone() {
+                            Some(activity) => IntroductionAnswer::Activity(activity),
+                            None => IntroductionAnswer::Refused {
+                                reason: "no".to_owned(),
+                            },
+                        },
+                        IntroductionRequest::Accept { .. }
+                            if refused.fetch_add(1, Ordering::SeqCst) < refuse =>
+                        {
+                            IntroductionAnswer::Refused {
+                                reason: "that key is not waiting".to_owned(),
+                            }
+                        }
+                        IntroductionRequest::Accept { peer } => {
+                            introduced.lock().unwrap().push(format!("{name}:{peer}"));
+                            IntroductionAnswer::Accepted { peer }
+                        }
+                        _ => IntroductionAnswer::Refused {
+                            reason: "no".to_owned(),
+                        },
+                    }
+                }),
+            ));
+            let stop = Arc::clone(&stop);
             thread::spawn(move || {
-                let mut refused = 0;
                 while !stop.load(Ordering::SeqCst) {
                     let Ok(stream) = introduction.accept_timeout(Some(Duration::from_millis(20)))
                     else {
                         continue;
                     };
-                    if name == "canoatestslow" {
-                        // Takes the request and says nothing, for as long as the test runs.
-                        let stop = Arc::clone(&stop);
-                        thread::spawn(move || {
-                            while !stop.load(Ordering::SeqCst) {
-                                thread::sleep(Duration::from_millis(50));
-                            }
-                            drop(stream);
-                        });
-                        continue;
-                    }
-                    let mut line = Vec::new();
-                    let mut byte = [0_u8; 1];
-                    let mut reader = &stream;
-                    while reader.read(&mut byte).is_ok_and(|read| read == 1) && byte[0] != b'\n' {
-                        line.push(byte[0]);
-                    }
-                    let request: serde_json::Value =
-                        serde_json::from_slice(&line).unwrap_or_default();
-                    let reply = match request["op"].as_str() {
-                        Some("index") => {
-                            serde_json::json!({"peer": STAND_IN_PEER, "method": "noise", "os": "linux",
-                            "entries": [{"name": "x", "kind": "agent"}, {"name": "@control", "kind": "control"}]})
-                        }
-                        Some("activity") if !activity.lock().unwrap().is_null() => {
-                            activity.lock().unwrap().clone()
-                        }
-                        Some("accept") if refused < refuse => {
-                            refused += 1;
-                            serde_json::json!({"error": "that key is not waiting"})
-                        }
-                        Some("accept") => {
-                            introduced
-                                .lock()
-                                .unwrap()
-                                .push(format!("{name}:{}", request["peer"].as_str().unwrap_or("")));
-                            serde_json::json!({"ok": true})
-                        }
-                        _ => serde_json::json!({"error": "no"}),
-                    };
-                    let mut writer = &stream;
-                    let _ = writer.write_all(format!("{reply}\n").as_bytes());
+                    let services = Arc::clone(&services);
+                    thread::spawn(move || {
+                        crate::portal_link::serve_unproved(stream, &services, 1 << 20);
+                    });
                 }
             });
         }
@@ -611,7 +634,7 @@ fn rig_hosted<A: Accounts + 'static>(
         stops: AtomicUsize::new(0),
         introduced: Arc::new(Mutex::new(Vec::new())),
         refuse_accepts,
-        activity: Arc::new(Mutex::new(serde_json::Value::Null)),
+        activity: Arc::new(Mutex::new(None)),
         real,
     });
     let mut settings = Settings {
@@ -1725,8 +1748,8 @@ fn an_idle_host_is_stopped_and_comes_back_at_the_next_use_and_one_in_use_is_not(
 fn a_host_that_says_it_is_busy_is_not_stopped_for_having_no_channel_and_one_that_says_it_is_idle_is()
  {
     let rig = rig(|settings| settings.idle = Duration::from_millis(300), 0);
-    let busy = serde_json::json!({"busy": true, "idle_ms": 0, "reasons": [{"kind": "terminal", "count": 1}]});
-    *rig.hosts.activity.lock().unwrap() = busy;
+    let busy = Activity::busy(vec![Reason::new("terminal", 1)]);
+    *rig.hosts.activity.lock().unwrap() = Some(busy);
     let cookie = signed_in(&rig, "canoatesta");
     let origin = origin(&rig);
     let mut socket = open_channel(&rig, "/portal/ws/entry/x", &cookie, &origin).unwrap();
@@ -1739,12 +1762,10 @@ fn a_host_that_says_it_is_busy_is_not_stopped_for_having_no_channel_and_one_that
         "a host with a terminal running was stopped for having no channel open"
     );
     // Idle, but not for as long as the portal waits: the host's own time counts.
-    *rig.hosts.activity.lock().unwrap() =
-        serde_json::json!({"busy": false, "idle_ms": 50, "reasons": []});
+    *rig.hosts.activity.lock().unwrap() = Some(Activity::idle(50));
     thread::sleep(Duration::from_millis(1200));
     assert_eq!(rig.hosts.stops.load(Ordering::SeqCst), 0);
-    *rig.hosts.activity.lock().unwrap() =
-        serde_json::json!({"busy": false, "idle_ms": 60_000, "reasons": []});
+    *rig.hosts.activity.lock().unwrap() = Some(Activity::idle(60_000));
     let stopped = (0..60).any(|_| {
         thread::sleep(Duration::from_millis(100));
         rig.hosts.stops.load(Ordering::SeqCst) == 1
@@ -1763,10 +1784,11 @@ fn the_portal_reads_what_a_host_says_it_is_doing_and_nothing_when_it_cannot_say(
     let _socket = open_channel(&rig, "/portal/ws/entry/x", &cookie, &origin).unwrap();
     // A host that does not know the request answers with an error: no report.
     assert_eq!(rig.inner.instances.activity("canoatesta"), None);
-    *rig.hosts.activity.lock().unwrap() = serde_json::json!({
-        "busy": true, "idle_ms": 0,
-        "reasons": [{"kind": "turn", "count": 1, "detail": "Claude"}]
-    });
+    *rig.hosts.activity.lock().unwrap() = Some(Activity::busy(vec![{
+        let mut reason = Reason::new("turn", 1);
+        reason.detail = Some("Claude".to_owned());
+        reason
+    }]));
     let report = rig
         .inner
         .instances

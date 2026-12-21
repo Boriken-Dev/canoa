@@ -425,7 +425,9 @@ fn portal_instances(
     action: &InstanceAction,
     front: &dyn Front,
 ) -> Result<(), Failed> {
-    use canoa::instance_controller::{Activity, State, StatusOf, Stop};
+    use canoa::instance_controller::{State, StatusOf, Stop};
+
+    use crate::portal_link::introduction::{IntroductionAnswer, IntroductionRequest};
     let controller = crate::portal::build_controller(settings).map_err(Failed::usage)?;
     match action {
         InstanceAction::List => {
@@ -459,13 +461,14 @@ fn portal_instances(
                     let activity = status.and_then(|status| {
                         status.activity.or_else(|| {
                             let link = status.link?;
-                            crate::portal::ask_link(
+                            match crate::portal::ask_link(
                                 &link,
                                 status.secret.as_ref(),
-                                r#"{"op":"activity"}"#,
-                            )
-                            .ok()
-                            .and_then(|answer| Activity::from_json(&answer))
+                                &IntroductionRequest::Activity,
+                            ) {
+                                Ok(IntroductionAnswer::Activity(activity)) => Some(activity),
+                                _ => None,
+                            }
                         })
                     });
                     if let Some(activity) = activity {

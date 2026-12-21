@@ -52,9 +52,7 @@ mod live {
     use crate::forms::Doc;
     use crate::portal::admin::Files;
     use crate::portal::{Settings, build_controller, controller_kinds};
-
-    /// What a running host is asked over its introduction socket.
-    const ASK: &str = r#"{"op":"activity"}"#;
+    use crate::portal_link::introduction::{IntroductionAnswer, IntroductionRequest};
 
     fn refuse(why: impl Into<String>) -> Refusal {
         (REFUSED, why.into())
@@ -99,9 +97,14 @@ mod live {
             .ok()?;
         status.activity.or_else(|| {
             let link = status.link?;
-            crate::portal::ask_link(&link, status.secret.as_ref(), ASK)
-                .ok()
-                .and_then(|answer| Activity::from_json(&answer))
+            match crate::portal::ask_link(
+                &link,
+                status.secret.as_ref(),
+                &IntroductionRequest::Activity,
+            ) {
+                Ok(IntroductionAnswer::Activity(activity)) => Some(activity),
+                _ => None,
+            }
         })
     }
 

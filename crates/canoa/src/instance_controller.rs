@@ -10,7 +10,7 @@
 //! `UNSUPPORTED` ([`unsupported`]) and says which; one that cannot be reached answers `GONE` ([`unavailable`]).
 //!
 //! Whether an instance may be stopped is the host's to say: [`Status::activity`] carries what the host reports it is doing, and the
-//! portal asks the host itself when a provider has none to give ([`Activity::from_json`] reads the host's answer).
+//! portal asks the host itself when a provider has none to give (the host's introduction answers with an `Activity` value).
 //!
 //! The models are plain data, the same in every language.
 
@@ -620,11 +620,11 @@ pub fn internal(why: impl AsRef<str>) -> ProviderError {
     ProviderError::new(Code::GUATIAO_ERR_INTERNAL, why.as_ref())
 }
 
-/// The longest answer the host's `activity` request is read for.
+/// The longest answer the host's introduction is read for.
 pub const MAX_ACTIVITY_BYTES: usize = 64 * 1024;
 
 impl Activity {
-    /// The line a host answers `{"op":"activity"}` with.
+    /// The report as a JSON object, for a command line that prints it.
     #[must_use]
     pub fn to_json(&self) -> serde_json::Value {
         let reasons: Vec<serde_json::Value> = self
@@ -639,38 +639,6 @@ impl Activity {
             })
             .collect();
         serde_json::json!({"busy": self.busy, "idle_ms": self.idle_ms, "reasons": reasons})
-    }
-
-    /// Reads a host's answer to `{"op":"activity"}`, or `None` when it is not one (a host that does not know the request answers
-    /// `{"error": ...}`).
-    #[must_use]
-    pub fn from_json(answer: &serde_json::Value) -> Option<Self> {
-        let busy = answer.get("busy")?.as_bool()?;
-        let idle_ms = answer.get("idle_ms")?.as_u64()?;
-        let reasons = answer
-            .get("reasons")
-            .and_then(serde_json::Value::as_array)
-            .map(|reasons| {
-                reasons
-                    .iter()
-                    .filter_map(|reason| {
-                        Some(Reason {
-                            kind: reason.get("kind")?.as_str()?.to_owned(),
-                            count: u32::try_from(reason.get("count")?.as_u64()?).ok()?,
-                            detail: reason
-                                .get("detail")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_owned),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Some(Self {
-            busy,
-            idle_ms,
-            reasons,
-        })
     }
 }
 
@@ -712,16 +680,20 @@ mod tests {
     }
 
     #[test]
-    fn an_activity_is_read_back_from_the_line_a_host_writes() {
+    fn an_activity_is_printed_as_one_object() {
         let mut turn = Reason::new("turn", 1);
         turn.detail = Some("Claude".into());
         let busy = Activity::busy(alloc::vec![Reason::new("terminal", 2), turn]);
-        assert_eq!(Activity::from_json(&busy.to_json()), Some(busy));
-        let idle = Activity::idle(1500);
-        assert_eq!(Activity::from_json(&idle.to_json()), Some(idle));
         assert_eq!(
-            Activity::from_json(&serde_json::json!({"error": "not an operation"})),
-            None
+            busy.to_json(),
+            serde_json::json!({"busy": true, "idle_ms": 0, "reasons": [
+                {"kind": "terminal", "count": 2},
+                {"kind": "turn", "count": 1, "detail": "Claude"},
+            ]})
+        );
+        assert_eq!(
+            Activity::idle(1500).to_json(),
+            serde_json::json!({"busy": false, "idle_ms": 1500, "reasons": []})
         );
     }
 }

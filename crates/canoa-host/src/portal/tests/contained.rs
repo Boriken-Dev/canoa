@@ -16,8 +16,8 @@ use cabuya::link::{self, Accepted, Host as LinkHost, Options, Services};
 use cabuya::mux::{LinkStream, Side};
 use cabuya::peers::{MemoryPeers, NoEvents, PeerRecord, PeerStore as _};
 use canoa::instance_controller::{
-    ControllerInfo, InstanceController, Link, LinkKind, LinkSecret, Listed, Maps, RemoveStorage,
-    Rights, Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
+    Activity, ControllerInfo, InstanceController, Link, LinkKind, LinkSecret, Listed, Maps,
+    RemoveStorage, Rights, Start, Started, State, Status, StatusOf, Stop, Storage, StorageState,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_transport::frame::LengthPrefix;
@@ -26,6 +26,7 @@ use coqui_transport::{Channel as _, StreamChannel};
 use crate::portal::instance::{self, Instances};
 use crate::portal::people::People;
 use crate::portal::settings::InstanceSettings;
+use crate::portal_link::introduction::{self, HostIndex, IntroductionAnswer, IntroductionRequest};
 use crate::portal_link::{
     self, CONTROL_PROTOCOL, ENTRY_PROTOCOL, INTRODUCTION_PROTOCOL, LinkEnd, LinkKey, Target,
 };
@@ -98,23 +99,18 @@ impl Contained {
         let services = Services::default()
             .with(
                 INTRODUCTION_PROTOCOL,
-                Box::new(|stream: &dyn LinkStream, _: &Accepted| {
-                    // One line, read to its end as the host's own introduction socket does.
-                    let mut request = Vec::new();
-                    while !request.contains(&b'\n') {
-                        match stream.receive(None) {
-                            Ok(Some(more)) => request.extend_from_slice(&more),
-                            _ => break,
-                        }
+                introduction::handler(|request| match request {
+                    IntroductionRequest::Activity => {
+                        IntroductionAnswer::Activity(Activity::idle(5))
                     }
-                    let asked = String::from_utf8_lossy(&request);
-                    let reply = if asked.contains("activity") {
-                        r#"{"busy":false,"idle_ms":5,"reasons":[]}"#
-                    } else {
-                        r#"{"peer":"p","method":"noise","entries":[]}"#
-                    };
-                    let _ = stream.send(reply.as_bytes());
-                    let _ = stream.finish();
+                    IntroductionRequest::Index => IntroductionAnswer::Index(HostIndex {
+                        peer: "p".to_owned(),
+                        method: "noise".to_owned(),
+                        ..HostIndex::default()
+                    }),
+                    _ => IntroductionAnswer::Refused {
+                        reason: "no".to_owned(),
+                    },
                 }),
             )
             .with(CONTROL_PROTOCOL, Box::new(echo))
@@ -350,7 +346,7 @@ fn an_address_that_does_not_hold_the_key_is_not_the_persons_host() {
         port: real.port(),
     };
     let reach = |link: &Link, secret: Option<&LinkSecret>| {
-        instance::with_link(link, secret, &Target::Introduction, 1 << 20, |_| ())
+        instance::with_link(link, secret, &Target::Control, 1 << 20, |_| ())
     };
     // With the key made for this start the host answers; with any other the portal turns it away: it does not show the identity
     // that key makes.
@@ -415,9 +411,12 @@ fn a_portal_that_started_anew_finds_the_host_and_its_key_from_the_controller() {
     let second = instances(&controller, |_| {}, &ledger);
     second.adopt();
     let answer = second
-        .ask("alice", 5000, r#"{"op":"index"}"#)
+        .ask("alice", 5000, &IntroductionRequest::Index)
         .expect("the host answers the new portal");
-    assert_eq!(answer["peer"], "p");
+    assert!(
+        matches!(&answer, IntroductionAnswer::Index(index) if index.peer == "p"),
+        "{answer:?}"
+    );
     let again = second.acquire("alice", 5000).expect("the same host");
     drop(again);
     assert_eq!(
@@ -472,7 +471,7 @@ fn a_name_the_directory_gives_to_another_account_does_not_reach_the_first_person
     let controller = Contained::new();
     let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
     drop(people.acquire("alice", 5000).expect("the first alice"));
-    let reach = |uid| people.with_target("alice", uid, &Target::Introduction, 1 << 20, |_| ());
+    let reach = |uid| people.with_target("alice", uid, &Target::Control, 1 << 20, |_| ());
     assert!(reach(5000).is_ok());
     // The directory now calls another account alice. The portal made the first one's host for the first, and its link and key are
     // theirs: the new person is given a host of their own.

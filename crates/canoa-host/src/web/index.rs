@@ -4,15 +4,17 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use guatiao::{FromValue, ToValue};
 use serde::{Deserialize, Serialize};
 
 /// What a host says of itself to the page that asks: its id, method and operating system, where the person sits, and each entry
 /// as `serve` prints it.
 ///
-/// The portal's introduction socket carries the same shape as JSON, without the entries' addresses, which the portal gives.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The portal's introduction carries the same shape as a guatiao value, without the entries' addresses, which the portal gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToValue, FromValue)]
 #[serde(default)]
-pub(crate) struct HostIndex {
+#[map(default)]
+pub struct HostIndex {
     /// The host's peer id.
     pub peer: String,
     /// The proof the host runs.
@@ -35,8 +37,9 @@ pub(crate) struct HostIndex {
 }
 
 /// One entry of a [`HostIndex`].
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct IndexEntry {
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToValue, FromValue)]
+#[map(default)]
+pub struct IndexEntry {
     /// The entry's name.
     pub name: String,
     /// `agent`, `provider`, `tool` or `control`.

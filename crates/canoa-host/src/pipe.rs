@@ -10,7 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use coqui_transport::{Channel, Failure};
-use coqui_transport_pipe::{OsIdentity, ReadTimeout, WriteTimeout};
+use coqui_transport_pipe::{OsIdentity, ReadTimeout};
 use coqui_transport_web::frame;
 
 pub use coqui_transport_pipe::{Error, Listener, PipeName, Stream};
@@ -185,86 +185,5 @@ impl Channel for PipeChannel {
 
     fn set_max_send(&self, bytes: usize) {
         self.max_send.store(bytes, Ordering::SeqCst);
-    }
-}
-
-/// The most one read of a [`RawChannel`] answers with.
-const RAW_CHUNK: usize = 16 * 1024;
-/// How long a write to a [`RawChannel`] may make no progress.
-const RAW_WRITE_WAIT: Duration = Duration::from_secs(5);
-
-/// One end of a pipe or Unix socket whose bytes are no messages (a line of JSON): a send writes its bytes as they are and a
-/// receive answers what one read gives, `None` at the end of the stream.
-#[derive(Debug)]
-pub struct RawChannel {
-    stream: Stream,
-    closed: AtomicBool,
-}
-
-impl RawChannel {
-    /// Wraps a connected stream.
-    #[must_use]
-    pub fn new(stream: Stream) -> Self {
-        // A peer that stops reading ends a send instead of holding it for ever.
-        let _ = WriteTimeout::set_write_timeout(&stream, Some(RAW_WRITE_WAIT));
-        Self {
-            stream,
-            closed: AtomicBool::new(false),
-        }
-    }
-
-    /// Ends the stream after a write that stopped part way: a retry would send the start of the message again, so the caller is
-    /// told the path is lost, never that nothing was sent.
-    fn cut(&self) -> Failure {
-        self.close();
-        Failure::PathLost
-    }
-}
-
-impl Channel for RawChannel {
-    fn send(&self, message: &[u8]) -> Result<(), Failure> {
-        let mut stream = &self.stream;
-        let mut written = 0;
-        while written < message.len() {
-            match stream.write(&message[written..]) {
-                Ok(0) => return Err(self.cut()),
-                Ok(taken) => written += taken,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) if failure_of(&error) == Failure::Timeout && written == 0 => {
-                    return Err(Failure::NoProgress);
-                }
-                Err(_) => return Err(self.cut()),
-            }
-        }
-        Ok(())
-    }
-
-    fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
-        if ReadTimeout::set_read_timeout(&self.stream, timeout).is_err() {
-            return Err(Failure::PathLost);
-        }
-        let mut stream = &self.stream;
-        let mut buffer = vec![0_u8; RAW_CHUNK];
-        loop {
-            return match stream.read(&mut buffer) {
-                Ok(0) => Ok(None),
-                Ok(read) => {
-                    buffer.truncate(read);
-                    Ok(Some(buffer))
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => Err(failure_of(&error)),
-            };
-        }
-    }
-
-    fn close(&self) {
-        if !self.closed.swap(true, Ordering::SeqCst) {
-            let _ = self.stream.shutdown();
-        }
-    }
-
-    fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::SeqCst)
     }
 }

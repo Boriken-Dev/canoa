@@ -634,7 +634,7 @@ fn two_people_each_get_their_own_host_as_themselves_and_reach_nothing_of_the_oth
 
     // Neither can reach the other's sockets or files.
     for (from, to) in [("canoatesta", "canoatestb"), ("canoatestb", "canoatesta")] {
-        for socket in ["portal.sock", "control.sock", "entries/fixture.sock"] {
+        for socket in ["link.sock", "control.sock", "entries/fixture.sock"] {
             let path = format!("/run/canoatest/{to}/{socket}");
             let out = sudo_as(
                 from,
@@ -682,7 +682,7 @@ fn two_people_each_get_their_own_host_as_themselves_and_reach_nothing_of_the_oth
         );
     };
     swap("canoatesta", "canoatestb", "entries/fixture.sock");
-    swap("canoatesta", "canoatestb", "portal.sock");
+    swap("canoatesta", "canoatestb", "link.sock");
     let led = a.link("/portal/ws/entry/fixture", |rpc| rpc.initialize());
     assert!(
         led.is_err(),
@@ -709,7 +709,7 @@ fn two_people_each_get_their_own_host_as_themselves_and_reach_nothing_of_the_oth
         &json!({"peer": waiting.peer_id().to_string()}).to_string(),
     );
     assert_eq!(pair_through.status, 503, "{}", pair_through.body);
-    for socket in ["entries/fixture.sock", "portal.sock"] {
+    for socket in ["entries/fixture.sock", "link.sock"] {
         let own = format!("/run/canoatest/canoatesta/{socket}");
         sudo_as("canoatesta", &["rm", "-f", &own]);
     }

@@ -1,5 +1,5 @@
 //! The built `canoa serve --portal`: a host whose every entry and whose control channel are on sockets, reached only by the
-//! portal's user, with a socket that introduces a browser's key.
+//! portal's user, with a link socket that introduces a browser's key.
 #![cfg(unix)]
 #![allow(
     clippy::std_instead_of_core,
@@ -13,7 +13,9 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use canoa::instance_controller::Activity;
 use canoa_host::pipe::{PipeName, Stream};
+use canoa_host::portal_link::introduction::{HostIndex, IntroductionAnswer, IntroductionRequest};
 use coqui_transport::{Channel, Failure};
 use coqui_transport_pipe::ReadTimeout as _;
 use serde_json::{Value, json};
@@ -73,19 +75,28 @@ fn portal_host_with(uid: u32, more: &[&str]) -> (Host, std::path::PathBuf) {
     (host, dir)
 }
 
-/// One request to the introduction socket: a line of JSON, answered with a line of JSON.
-fn ask(dir: &std::path::Path, request: &Value) -> Result<Value, String> {
-    let name = PipeName::at(dir.join("portal.sock")).map_err(|error| error.to_string())?;
-    let stream = Stream::connect(&name).map_err(|error| error.to_string())?;
-    let mut stream = &stream;
-    stream
-        .write_all(format!("{request}\n").as_bytes())
-        .map_err(|error| error.to_string())?;
-    let mut answer = String::new();
-    stream
-        .read_to_string(&mut answer)
-        .map_err(|error| error.to_string())?;
-    serde_json::from_str(answer.trim()).map_err(|error| format!("{error}: {answer:?}"))
+/// One request of the introduction over the host's `link.sock`, as the portal makes it: answered with one typed value.
+fn ask(dir: &std::path::Path, request: &IntroductionRequest) -> Result<IntroductionAnswer, String> {
+    canoa_host::portal::ask_socket(dir, my_uid(), request).map_err(|error| error.to_string())
+}
+
+/// The host's list, over the introduction.
+fn index_of(dir: &std::path::Path) -> HostIndex {
+    match ask(dir, &IntroductionRequest::Index).expect("the link socket answers") {
+        IntroductionAnswer::Index(index) => index,
+        other => panic!("not a list: {other:?}"),
+    }
+}
+
+/// Accepts the key `id` and says what was answered.
+fn accept(dir: &std::path::Path, id: &str) -> IntroductionAnswer {
+    ask(
+        dir,
+        &IntroductionRequest::Accept {
+            peer: id.to_owned(),
+        },
+    )
+    .expect("answered")
 }
 
 #[test]
@@ -100,49 +111,41 @@ fn every_entry_and_the_control_channel_are_on_sockets_whatever_the_file_asks() {
     );
     assert!(socket.exists());
     assert!(dir.join("control.sock").exists());
-    assert!(dir.join("portal.sock").exists());
-    let index = ask(&dir, &json!({"op": "index"})).expect("the introduction socket answers");
-    assert_eq!(index["peer"], host.peer.to_string().as_str());
-    let entries = index["entries"].as_array().expect("entries");
-    assert!(entries.iter().any(|entry| entry["name"] == "fixture"));
-    assert!(
-        entries.iter().all(|entry| entry.get("url").is_none()),
-        "{index}"
-    );
-    assert!(entries.iter().any(|entry| entry["kind"] == "control"));
+    assert!(dir.join("link.sock").exists());
+    let index = index_of(&dir);
+    assert_eq!(index.peer, host.peer.to_string());
+    let entries = &index.entries;
+    assert!(entries.iter().any(|entry| entry.name == "fixture"));
+    assert!(entries.iter().all(|entry| entry.url.is_none()), "{index:?}");
+    assert!(entries.iter().any(|entry| entry.kind == "control"));
     // The host's own sources are entries like the others: a program the Store installs is one the page can start.
     for name in ["Claude", "Codex"] {
-        let one = entries
-            .iter()
-            .find(|entry| entry["name"] == name)
-            .expect(name);
-        assert!(one.get("local").is_none(), "{one}");
+        let one = entries.iter().find(|entry| entry.name == name).expect(name);
+        assert!(one.local.is_none(), "{one:?}");
         assert!(host.url(name).starts_with("unix:"), "{name}");
     }
 }
 
 #[test]
-fn a_key_that_waits_is_accepted_through_the_introduction_socket_and_then_runs_a_turn_and_the_control_channel()
+fn a_key_that_waits_is_accepted_through_the_link_socket_and_then_runs_a_turn_and_the_control_channel()
  {
     let (host, dir) = portal_host(my_uid());
     let listen = host.url("fixture").to_owned();
     let control = format!("unix:{}", dir.join("control.sock").display());
     let key = support::key();
     // Introduced before it has connected: nothing is waiting, so nothing is accepted.
-    let early = ask(
-        &dir,
-        &json!({"op": "accept", "peer": key.peer_id().to_string()}),
-    )
-    .expect("answered");
-    assert!(early.get("error").is_some(), "{early}");
+    let early = accept(&dir, &key.peer_id().to_string());
+    assert!(
+        matches!(early, IntroductionAnswer::Refused { .. }),
+        "{early:?}"
+    );
     let refused = with_pipe_link(&listen, &key, host.peer, |rpc| rpc.initialize());
     assert!(!matches!(refused, Ok(Ok(_))), "{refused:?}");
-    let accepted = ask(
-        &dir,
-        &json!({"op": "accept", "peer": key.peer_id().to_string()}),
-    )
-    .expect("answered");
-    assert_eq!(accepted["ok"], true, "{accepted}");
+    let accepted = accept(&dir, &key.peer_id().to_string());
+    assert!(
+        matches!(accepted, IntroductionAnswer::Accepted { .. }),
+        "{accepted:?}"
+    );
     let work = cwd(&host.scratch);
     let text = with_pipe_link(&listen, &key, host.peer, |rpc| {
         rpc.initialize()?;
@@ -165,10 +168,12 @@ fn a_key_that_waits_is_accepted_through_the_introduction_socket_and_then_runs_a_
     assert!(folders.is_ok(), "{folders:?}");
     let revoked = ask(
         &dir,
-        &json!({"op": "revoke", "peer": key.peer_id().to_string()}),
+        &IntroductionRequest::Revoke {
+            peer: key.peer_id().to_string(),
+        },
     )
     .expect("answered");
-    assert_eq!(revoked["ok"], true);
+    assert_eq!(revoked, IntroductionAnswer::Revoked { found: true });
     let after = with_pipe_link(&listen, &key, host.peer, |rpc| rpc.initialize());
     assert!(!matches!(after, Ok(Ok(_))), "{after:?}");
 }
@@ -179,14 +184,14 @@ fn a_connection_from_any_user_but_the_portals_is_closed_before_a_byte_is_read() 
     let other = if my_uid() == 0 { 1 } else { 0 };
     let (host, dir) = portal_host(other);
     for path in [
-        dir.join("portal.sock"),
+        dir.join("link.sock"),
         dir.join("entries").join("fixture.sock"),
         dir.join("control.sock"),
     ] {
         let name = PipeName::at(&path).expect("a name");
         let stream = Stream::connect(&name).expect("the socket's mode lets any user connect");
         let mut stream = &stream;
-        let _ = stream.write_all(b"{\"op\":\"index\"}\n");
+        let _ = stream.write_all(b"nothing a host reads\n");
         let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
         let mut answer = Vec::new();
         let _ = stream.read_to_end(&mut answer);
@@ -239,7 +244,7 @@ fn refused_with(user: &str, extra: &[String]) -> (Option<i32>, bool) {
         .stdin(Stdio::null())
         .output()
         .expect("runs");
-    (output.status.code(), dir.join("portal.sock").exists())
+    (output.status.code(), dir.join("link.sock").exists())
 }
 
 #[test]
@@ -282,7 +287,7 @@ fn a_portal_user_that_is_not_an_account_is_a_usage_error_and_binds_nothing() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!scratch.0.join("run").join("portal.sock").exists());
+    assert!(!scratch.0.join("run").join("link.sock").exists());
 }
 
 #[test]
@@ -337,13 +342,16 @@ fn a_host_for_a_portal_starts_for_a_person_who_has_no_canoa_cfg_and_the_first_se
     assert!(written.contains("accent"), "{written}");
 }
 
-/// The host's own report of what holds it, over the introduction socket.
-fn activity(dir: &std::path::Path) -> Value {
-    ask(dir, &json!({"op": "activity"})).expect("the introduction socket answers")
+/// The host's own report of what holds it, over the introduction.
+fn activity(dir: &std::path::Path) -> Activity {
+    match ask(dir, &IntroductionRequest::Activity).expect("the link socket answers") {
+        IntroductionAnswer::Activity(activity) => activity,
+        other => panic!("not a report: {other:?}"),
+    }
 }
 
 /// Waits until `wanted` says so of the host's report, up to ten seconds; the last report.
-fn until_activity(dir: &std::path::Path, wanted: impl Fn(&Value) -> bool) -> Value {
+fn until_activity(dir: &std::path::Path, wanted: impl Fn(&Activity) -> bool) -> Activity {
     let until = std::time::Instant::now() + Duration::from_secs(10);
     loop {
         let now = activity(dir);
@@ -354,46 +362,40 @@ fn until_activity(dir: &std::path::Path, wanted: impl Fn(&Value) -> bool) -> Val
     }
 }
 
-/// Pairs `key` with the host, as the portal does: the key connects and waits, then the introduction socket accepts it.
+/// Pairs `key` with the host, as the portal does: the key connects and waits, then the introduction accepts it.
 fn introduce(host: &Host, dir: &std::path::Path, key: &cabuya::auth::Identity) {
     let listen = host.url("fixture").to_owned();
     let _ = with_pipe_link(&listen, key, host.peer, |rpc| rpc.initialize());
-    let accepted = ask(
-        dir,
-        &json!({"op": "accept", "peer": key.peer_id().to_string()}),
-    )
-    .expect("answered");
-    assert_eq!(accepted["ok"], true, "{accepted}");
+    let accepted = accept(dir, &key.peer_id().to_string());
+    assert!(
+        matches!(accepted, IntroductionAnswer::Accepted { .. }),
+        "{accepted:?}"
+    );
 }
 
 #[test]
 fn a_host_says_it_is_idle_until_a_key_is_connected_and_idle_again_when_it_goes() {
     let (host, dir) = portal_host(my_uid());
-    let idle = until_activity(&dir, |report| report["busy"] == false);
-    assert_eq!(idle["busy"], false, "{idle}");
-    assert!(
-        idle["reasons"].as_array().is_some_and(Vec::is_empty),
-        "{idle}"
-    );
+    let idle = until_activity(&dir, |report| !report.busy);
+    assert!(!idle.busy, "{idle:?}");
+    assert!(idle.reasons.is_empty(), "{idle:?}");
     let key = support::key();
     introduce(&host, &dir, &key);
     let listen = host.url("fixture").to_owned();
     let held = with_pipe_link(&listen, &key, host.peer, |rpc| {
         rpc.initialize().expect("initialized");
-        until_activity(&dir, |report| report["busy"] == true)
+        until_activity(&dir, |report| report.busy)
     })
     .expect("an introduced key is served");
-    assert_eq!(held["busy"], true, "{held}");
+    assert!(held.busy, "{held:?}");
     assert!(
-        held["reasons"]
-            .as_array()
-            .expect("reasons")
-            .iter()
-            .any(|reason| reason["kind"] == "connection" && reason["detail"] == "fixture"),
-        "{held}"
+        held.reasons.iter().any(
+            |reason| reason.kind == "connection" && reason.detail.as_deref() == Some("fixture")
+        ),
+        "{held:?}"
     );
-    let after = until_activity(&dir, |report| report["busy"] == false);
-    assert_eq!(after["busy"], false, "a link that ended lets go: {after}");
+    let after = until_activity(&dir, |report| !report.busy);
+    assert!(!after.busy, "a link that ended lets go: {after:?}");
 }
 
 #[test]
@@ -407,7 +409,7 @@ fn a_host_told_to_end_when_idle_ends_with_status_0_and_not_while_a_key_is_connec
         rpc.initialize().expect("initialized");
         // Longer than the idle time: a connected key is something the host is doing.
         std::thread::sleep(Duration::from_millis(5000));
-        activity(&dir)["busy"] == true
+        activity(&dir).busy
     })
     .expect("served");
     assert!(still, "the host was busy with a key connected");
@@ -492,27 +494,14 @@ fn over_link<R>(
     .map_err(|error| error.to_string())
 }
 
-/// One request to a target of the host over the link, proved with `key`: a line of JSON, answered with a line of JSON.
+/// One request of the introduction to the host over the link, proved with `key`.
 fn ask_over(
     address: std::net::SocketAddr,
     key: &canoa_host::portal_link::LinkKey,
-    target: &canoa_host::portal_link::Target,
-    request: &Value,
-) -> Result<Value, String> {
-    let answer = over_link(address, key, target, |channel| -> Result<String, String> {
-        channel
-            .send(format!("{request}\n").as_bytes())
-            .map_err(|failure| failure.to_string())?;
-        let mut answer = Vec::new();
-        while let Some(more) = channel
-            .receive(Some(Duration::from_secs(5)))
-            .map_err(|failure| failure.to_string())?
-        {
-            answer.extend_from_slice(&more);
-        }
-        String::from_utf8(answer).map_err(|error| error.to_string())
-    })??;
-    serde_json::from_str(answer.trim()).map_err(|error| format!("{error}: {answer:?}"))
+    request: &IntroductionRequest,
+) -> Result<IntroductionAnswer, String> {
+    canoa_host::portal_link::ask(address, key, request, Duration::from_secs(10))
+        .map_err(|error| error.to_string())
 }
 
 #[test]
@@ -523,32 +512,24 @@ fn ask_over(
 fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_proves_the_key() {
     use canoa_host::portal_link::{LinkKey, Target};
     let (host, _dir, address, key, file) = linked_host("serve", &[]);
-    let index = ask_over(
-        address,
-        &key,
-        &Target::Introduction,
-        &json!({"op": "index"}),
-    )
-    .expect("the introduction socket answers over the link");
-    assert_eq!(index["peer"], host.peer.to_string().as_str(), "{index}");
-    let report = ask_over(
-        address,
-        &key,
-        &Target::Introduction,
-        &json!({"op": "activity"}),
-    )
-    .expect("and says what holds the host");
-    assert_eq!(report["busy"], false, "{report}");
+    let IntroductionAnswer::Index(index) = ask_over(address, &key, &IntroductionRequest::Index)
+        .expect("the introduction answers over the link")
+    else {
+        panic!("not a list");
+    };
+    assert_eq!(index.peer, host.peer.to_string(), "{index:?}");
+    let IntroductionAnswer::Activity(report) =
+        ask_over(address, &key, &IntroductionRequest::Activity)
+            .expect("and says what holds the host")
+    else {
+        panic!("not a report");
+    };
+    assert!(!report.busy, "{report:?}");
     // Another key is turned away before a request is read.
     let other = LinkKey::random().expect("a key");
     let started = std::time::Instant::now();
-    let refused = ask_over(
-        address,
-        &other,
-        &Target::Introduction,
-        &json!({"op": "index"}),
-    )
-    .expect_err("another key is refused");
+    let refused =
+        ask_over(address, &other, &IntroductionRequest::Index).expect_err("another key is refused");
     assert!(
         refused.contains("did not prove it holds the link's key"),
         "{refused}"
@@ -569,11 +550,15 @@ fn a_host_in_a_namespace_serves_its_sockets_over_the_link_to_a_caller_that_prove
     let accepted = ask_over(
         address,
         &key,
-        &Target::Introduction,
-        &json!({"op": "accept", "peer": browser.peer_id().to_string()}),
+        &IntroductionRequest::Accept {
+            peer: browser.peer_id().to_string(),
+        },
     )
     .expect("answered");
-    assert_eq!(accepted["ok"], true, "{accepted}");
+    assert!(
+        matches!(accepted, IntroductionAnswer::Accepted { .. }),
+        "{accepted:?}"
+    );
     let work = cwd(&host.scratch);
     let text = over_link(address, &key, &entry, |channel| {
         support::with_channel(Lent(channel), &browser, host.peer, |rpc| {
@@ -616,7 +601,7 @@ fn a_host_in_a_namespace_refuses_a_link_it_cannot_prove_and_a_user_that_is_not_i
             .stdin(Stdio::null())
             .output()
             .expect("runs");
-        (output.status.code(), dir.join("portal.sock").exists())
+        (output.status.code(), dir.join("link.sock").exists())
     };
     let link = || {
         run(&[
@@ -884,8 +869,11 @@ fn a_key_the_portal_introduces_is_the_persons_own_device_on_that_persons_host_on
     let key = support::key();
     let id = key.peer_id().to_string();
     let _ = with_pipe_link(&listen, &key, alice.peer, |rpc| rpc.initialize());
-    let accepted = ask(&alice_dir, &json!({"op": "accept", "peer": id})).expect("answered");
-    assert_eq!(accepted["ok"], true, "{accepted}");
+    let accepted = accept(&alice_dir, &id);
+    assert!(
+        matches!(accepted, IntroductionAnswer::Accepted { .. }),
+        "{accepted:?}"
+    );
 
     // The person signed in to the portal, so the page's key is served what the app is, the methods only the person may call too.
     for method in ["history/stores", "telemetry/status", "host/own"] {
@@ -914,8 +902,12 @@ fn a_key_the_portal_introduces_is_the_persons_own_device_on_that_persons_host_on
     );
 
     // Removing the key removes the mark.
-    let revoked = ask(&alice_dir, &json!({"op": "revoke", "peer": id})).expect("answered");
-    assert_eq!(revoked["ok"], true);
+    let revoked = ask(
+        &alice_dir,
+        &IntroductionRequest::Revoke { peer: id.clone() },
+    )
+    .expect("answered");
+    assert_eq!(revoked, IntroductionAnswer::Revoked { found: true });
     assert!(
         !std::fs::read_to_string(alice.home().join("own_keys.json"))
             .unwrap_or_default()

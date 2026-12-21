@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
@@ -27,20 +27,19 @@ use canoa::instance_controller::{
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Status as Code, ToValue};
-use coqui_transport::{Channel, Failure};
+use coqui_transport::Channel;
 use coqui_transport_pipe::{PipeName, Stream};
 
 use super::people::People;
 use super::signin::valid_user;
-use crate::pipe::{PipeChannel, RawChannel};
-use crate::portal_link::{LinkKey, Target};
+use crate::pipe::PipeChannel;
+use crate::portal_link::introduction::{IntroductionAnswer, IntroductionRequest};
+use crate::portal_link::{LINK, LinkKey, Target};
 use crate::spawn::{Command, Stdio};
 
-/// The longest answer the introduction socket is read for.
-const MAX_ANSWER: usize = canoa::instance_controller::MAX_ACTIVITY_BYTES;
 /// How long a started host is asked again for its socket.
 const POLL: Duration = Duration::from_millis(100);
-/// How long one request to the introduction socket may take in all, however its answer arrives.
+/// How long one request of the introduction may take in all, however its answer arrives.
 const CALL_TIME: Duration = Duration::from_secs(5);
 /// How long a connection to a host's address may take to be made and proved.
 const LINK_TIME: Duration = Duration::from_secs(5);
@@ -390,8 +389,8 @@ pub fn dial(path: &Path, uid: u32) -> io::Result<Stream> {
 }
 
 /// Opens `target` of the host `link` names, for a person whose host's sockets must have been made by user id `maker_uid` (a
-/// socket link) or whose host proves it holds `secret` (a TCP link), and runs `body` on it: a channel of messages, or for the
-/// introduction one of bytes, that ends when `body` returns. Whoever answers on the other end has been shown to be that person's
+/// socket link) or whose host proves it holds `secret` (a TCP link), and runs `body` on it: a channel of messages that ends when
+/// `body` returns. Whoever answers on the other end has been shown to be that person's
 /// host, or the connection is not made. Messages are at most `max_message` bytes.
 ///
 /// # Errors
@@ -407,31 +406,36 @@ pub fn with_link<R>(
     match link {
         Link::Socket { dir, maker_uid } => {
             let stream = dial(&target.socket(Path::new(dir)), *maker_uid)?;
-            Ok(match target {
-                Target::Introduction => on(&RawChannel::new(stream), body),
-                _ => on(&PipeChannel::new(stream, max_message), body),
-            })
+            Ok(on(&PipeChannel::new(stream, max_message), body))
         }
         Link::Tcp { address, port } => {
-            let secret = secret.ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "a host reached over TCP is not known without its key",
-                )
-            })?;
-            let key = LinkKey::from_hex(&secret.hex)
-                .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
-            let found = std::net::ToSocketAddrs::to_socket_addrs(&(address.as_str(), *port))?
-                .next()
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::NotFound, "no address for the host")
-                })?;
+            let (found, key) = tcp_of(address, *port, secret)?;
             // The host is the person's only when it proves it holds the key made for this start: another process that took the
             // address cannot. What follows is sealed in the session of that proof.
             crate::portal_link::through(found, &key, target, max_message, LINK_TIME, body)
         }
         _ => Err(io::Error::from(io::ErrorKind::Unsupported)),
     }
+}
+
+/// The address a TCP link names and the key its host must prove it holds.
+fn tcp_of(
+    address: &str,
+    port: u16,
+    secret: Option<&LinkSecret>,
+) -> io::Result<(core::net::SocketAddr, LinkKey)> {
+    let secret = secret.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "a host reached over TCP is not known without its key",
+        )
+    })?;
+    let key = LinkKey::from_hex(&secret.hex)
+        .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+    let found = std::net::ToSocketAddrs::to_socket_addrs(&(address, port))?
+        .next()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no address for the host"))?;
+    Ok((found, key))
 }
 
 /// Runs `body` on `channel` and closes it.
@@ -683,7 +687,7 @@ impl Instances {
     }
 
     fn ready(&self, user: &str, uid: u32, slot: &Slot) -> io::Result<()> {
-        let index = r#"{"op":"index"}"#;
+        let index = IntroductionRequest::Index;
         // Only this user's own start or stop waits on this.
         let _own = slot.op.lock().unwrap_or_else(PoisonError::into_inner);
         let mut start = self.people.start_for(user, uid).inspect_err(|error| {
@@ -702,7 +706,7 @@ impl Instances {
         let mut reach = self.reach_for(user, &who, slot);
         let mut asked_again = false;
         while let Some(found) = reach.take() {
-            match ask_reach(&found, index) {
+            match ask_reach(&found, &index) {
                 Ok(_) => {
                     self.mark_up(slot);
                     return Ok(());
@@ -750,7 +754,7 @@ impl Instances {
         *lock(&slot.reach) = Some(reach.clone());
         let until = Instant::now() + self.start_wait;
         loop {
-            match ask_reach(&reach, index) {
+            match ask_reach(&reach, &index) {
                 Ok(_) => return Ok(()),
                 Err(error)
                     if error.kind() == io::ErrorKind::PermissionDenied
@@ -772,13 +776,18 @@ impl Instances {
         }
     }
 
-    /// One request to the introduction socket of the host of `user`, the account of user id `uid`: a line of JSON, answered with a
-    /// line of JSON, all within a few seconds however the other end paces its bytes.
+    /// One request of the introduction to the host of `user`, the account of user id `uid`, answered with one value, all within a
+    /// few seconds however the other end paces its bytes.
     ///
     /// # Errors
     ///
-    /// When the socket cannot be reached, was made by another user, or does not answer with JSON in time.
-    pub fn ask(&self, user: &str, uid: u32, request: &str) -> io::Result<serde_json::Value> {
+    /// When the host cannot be reached, is not the person's, or does not answer in time.
+    pub fn ask(
+        &self,
+        user: &str,
+        uid: u32,
+        request: &IntroductionRequest,
+    ) -> io::Result<IntroductionAnswer> {
         let who = self.people.identity(user, uid)?;
         let slot = self.slot(user);
         let reach = self.reach_for(user, &who, &slot).ok_or_else(|| {
@@ -792,7 +801,10 @@ impl Instances {
         let slot = self.slot(user);
         let who = Self::who_of(user, &slot);
         let reach = self.reach_for(user, &who, &slot)?;
-        Activity::from_json(&ask_reach(&reach, r#"{"op":"activity"}"#).ok()?)
+        match ask_reach(&reach, &IntroductionRequest::Activity).ok()? {
+            IntroductionAnswer::Activity(activity) => Some(activity),
+            _ => None,
+        }
     }
 
     /// Stops each host nobody has used for `idle` and that does not say it is busy; returns who was stopped.
@@ -859,68 +871,43 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn ask_reach(reach: &Reach, request: &str) -> io::Result<serde_json::Value> {
+fn ask_reach(reach: &Reach, request: &IntroductionRequest) -> io::Result<IntroductionAnswer> {
     ask_link(&reach.link, reach.secret.as_ref(), request)
 }
 
-/// One request to the introduction socket of the host `link` names, made by the user id the link says (a socket link) or proved
-/// with `secret` (a TCP link): a line of JSON, answered with a line of JSON, all within a few seconds.
+/// One request of the introduction to the host `link` names, made by the user id the link says (a socket link: `link.sock`, whose
+/// maker is checked before a byte is sent) or proved with `secret` (a TCP link): one answer, all within a few seconds.
 ///
 /// # Errors
 ///
-/// When the host cannot be reached, is not the person's, or does not answer with JSON in time.
+/// When the host cannot be reached, is not the person's, or does not answer in time.
 pub fn ask_link(
     link: &Link,
     secret: Option<&LinkSecret>,
-    request: &str,
-) -> io::Result<serde_json::Value> {
-    with_link(link, secret, &Target::Introduction, MAX_ANSWER, |channel| {
-        ask_channel(channel, request)
-    })?
+    request: &IntroductionRequest,
+) -> io::Result<IntroductionAnswer> {
+    match link {
+        Link::Socket { dir, maker_uid } => ask_socket(Path::new(dir), *maker_uid, request),
+        Link::Tcp { address, port } => {
+            let (found, key) = tcp_of(address, *port, secret)?;
+            crate::portal_link::ask(found, &key, request, CALL_TIME)
+        }
+        _ => Err(io::Error::from(io::ErrorKind::Unsupported)),
+    }
 }
 
-/// One request to the introduction socket in `dir`, made by a process of user `maker_uid`: a line of JSON, answered with a line of
-/// JSON.
+/// One request of the introduction to the link socket in `dir`, made by a process of user `maker_uid`.
 ///
 /// # Errors
 ///
-/// When the socket cannot be reached, was made by another user, or does not answer with JSON in time.
-pub fn ask_socket(dir: &Path, maker_uid: u32, request: &str) -> io::Result<serde_json::Value> {
-    let socket = dial(&Target::Introduction.socket(dir), maker_uid)?;
-    on(&RawChannel::new(socket), |channel| {
-        ask_channel(channel, request)
-    })
-}
-
-/// Sends `request` and a line end on `channel`, and reads what comes back until the host ends the stream.
-fn ask_channel(channel: &dyn Channel, request: &str) -> io::Result<serde_json::Value> {
-    let deadline = Instant::now() + CALL_TIME;
-    let failed = |failure: Failure| match failure {
-        Failure::Timeout | Failure::NoProgress => {
-            io::Error::new(io::ErrorKind::TimedOut, "the host answered too slowly")
-        }
-        other => io::Error::other(other.to_string()),
-    };
-    let mut line = request.as_bytes().to_vec();
-    line.push(b'\n');
-    crate::portal_link::send_within(channel, &line, CALL_TIME).map_err(failed)?;
-    let mut answer = Vec::new();
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(failed(Failure::Timeout));
-        }
-        match channel.receive(Some(left)).map_err(failed)? {
-            None => break,
-            Some(chunk) => {
-                answer.extend_from_slice(&chunk);
-                if answer.len() > MAX_ANSWER {
-                    return Err(io::Error::other("the host's answer is too long"));
-                }
-            }
-        }
-    }
-    serde_json::from_slice(&answer).map_err(io::Error::other)
+/// When the socket cannot be reached, was made by another user, or does not answer in time.
+pub fn ask_socket(
+    dir: &Path,
+    maker_uid: u32,
+    request: &IntroductionRequest,
+) -> io::Result<IntroductionAnswer> {
+    let stream = dial(&dir.join(LINK), maker_uid)?;
+    crate::portal_link::introduction::ask_over_socket(stream, request, CALL_TIME)
 }
 
 coqui_acp_api::guatiao::local_providers!(

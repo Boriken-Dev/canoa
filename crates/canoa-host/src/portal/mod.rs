@@ -62,6 +62,7 @@ pub use signin::{
     PinState, Presented, SignIn, Standing, valid_user,
 };
 
+use crate::portal_link::introduction::{IntroductionAnswer, IntroductionRequest};
 use crate::web::{self, Body, Lookup};
 
 /// The session's cookie. The `__Host-` prefix makes a browser refuse it unless it is `Secure`, for the whole site and with no
@@ -1535,12 +1536,9 @@ fn index(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Re
     };
     let asked = inner
         .instances
-        .ask(&session.user, session.uid, r#"{"op":"index"}"#);
+        .ask(&session.user, session.uid, &IntroductionRequest::Index);
     drop(lease);
-    let Ok(asked) = asked else {
-        return Response::refusal(503);
-    };
-    let Ok(mut index) = serde_json::from_value::<web::HostIndex>(asked) else {
+    let Ok(IntroductionAnswer::Index(mut index)) = asked else {
         return Response::refusal(503);
     };
     let origin = format!(
@@ -1588,11 +1586,11 @@ fn pair(inner: &Inner, request: &Request, conn: &Conn, session: &Session) -> Res
         Ok(lease) => lease,
         Err(response) => return response,
     };
-    let ask = serde_json::json!({"op": "accept", "peer": peer}).to_string();
+    let ask = IntroductionRequest::Accept { peer };
     let until = Instant::now() + inner.settings.pair;
     let result = loop {
         match inner.instances.ask(&session.user, session.uid, &ask) {
-            Ok(answer) if answer.get("ok") == Some(&serde_json::Value::Bool(true)) => {
+            Ok(IntroductionAnswer::Accepted { .. }) => {
                 break Response::json(200, &PairAnswer { ok: true });
             }
             // A host that is not the person's, or that cannot be dialed for good, is not waited on.

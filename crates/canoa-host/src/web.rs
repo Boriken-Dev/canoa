@@ -51,7 +51,8 @@ pub(crate) use assets::{
 };
 #[cfg(test)]
 use assets::{is_hashed, parse_http_date};
-pub(crate) use index::{HostIndex, IndexEntry, LauncherIndex};
+pub(crate) use index::LauncherIndex;
+pub use index::{HostIndex, IndexEntry};
 pub use limits::{Limits, WebError};
 pub(crate) use local::{LAUNCH_PATH, Launcher, Secret, Tools};
 pub(crate) use office::{ICON_FILE, Office, Route, frame_source};

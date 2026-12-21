@@ -1676,17 +1676,22 @@ impl Serving {
             let peer = serving.shared.method.peer_id().to_string();
             let method_name = serving.method().name();
             let index = crate::portal_link::index_of(&peer, method_name, &serving.listening);
-            crate::portal_link::introduce(
-                sockets,
+            let introduction = Arc::new(crate::portal_link::introduction::Introduction::new(
                 Arc::clone(&serving.shared.store),
                 serving.shared.own_keys.clone(),
                 index,
                 Arc::clone(&serving.shared.activity),
+            ));
+            crate::portal_link::serve_socket(
+                sockets,
+                config.max_message_bytes,
+                &introduction,
                 Arc::clone(&serving.shared.stopped),
             )?;
             serving.portal_link = crate::portal_link::serve_link(
                 sockets,
                 config.max_message_bytes,
+                &introduction,
                 Arc::clone(&serving.shared.stopped),
             )?;
         }

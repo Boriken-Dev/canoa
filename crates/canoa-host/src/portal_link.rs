@@ -1,7 +1,9 @@
 //! A host run for a portal (`serve --portal DIR --portal-user NAME`): every entry and the control channel listen on a socket in
-//! `DIR`, a socket of the portal's own introduces a browser's key, and a connection is let in only when the system says its
-//! process runs as the portal's user. A portal that is not on this machine's own user ids (a container) reaches the same sockets
-//! over a TCP link: a cabuya link whose two ends hold keys derived from one secret ([`LinkKey`]).
+//! `DIR`, a cabuya link on `DIR/link.sock` introduces a browser's key ([`introduction`]), and a connection is let in only when the
+//! system says its process runs as the portal's user. A portal that is not on this machine's own user ids (a container) reaches
+//! the same services over a TCP link: a cabuya link whose two ends hold keys derived from one secret ([`LinkKey`]).
+
+pub mod introduction;
 
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -9,7 +11,7 @@ use core::net::{IpAddr, SocketAddr};
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::collections::HashMap;
-use std::io::{self, Read, Write};
+use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -27,21 +29,18 @@ use coqui_transport::{Channel, Failure, StreamChannel, StreamChannelBuilder};
 use coqui_transport_pipe::{Listener, PipeName, Stream};
 use zeroize::Zeroize;
 
+use self::introduction::{HostIndex, Introduction, IntroductionRequest, MAX_ANSWER};
 use crate::config::{Config, ControlConfig, Listen};
-use crate::peers;
-use crate::pipe::{PipeChannel, RawChannel};
+use crate::pipe::PipeChannel;
 use crate::serve::ServeError;
 
 /// The folder of the entries' sockets under the portal's directory.
 pub const ENTRIES: &str = "entries";
 /// The control channel's socket in the portal's directory.
 pub const CONTROL: &str = "control.sock";
-/// The introduction socket in the portal's directory.
-pub const INTRODUCTION: &str = "portal.sock";
-/// The longest request the introduction socket reads.
-const MAX_REQUEST: usize = 4096;
-/// How long a request may take to arrive.
-const REQUEST_TIME: Duration = Duration::from_secs(5);
+/// The socket of the cabuya link, with no proof, in the portal's directory: only the portal's user is let in, and it is served
+/// what the TCP link serves.
+pub const LINK: &str = "link.sock";
 /// How long an idle accept waits before looking at whether the host stopped.
 const REST: Duration = Duration::from_millis(50);
 
@@ -476,10 +475,10 @@ fn make_folder(folder: &Path) -> std::io::Result<()> {
     builder.create(folder)
 }
 
-/// What the introduction socket answers `index` with: the host's id and method and its entries, each as the served list gives
-/// it but with no address, which the portal gives.
-pub(crate) fn index_of(peer: &str, method: &str, entries: &[crate::serve::Listening]) -> String {
-    let index = crate::web::HostIndex {
+/// What the introduction answers `index` with: the host's id and method and its entries, each as the served list gives it but
+/// with no address, which the portal gives.
+pub(crate) fn index_of(peer: &str, method: &str, entries: &[crate::serve::Listening]) -> HostIndex {
+    HostIndex {
         peer: peer.to_owned(),
         method: method.to_owned(),
         os: std::env::consts::OS.to_owned(),
@@ -490,52 +489,52 @@ pub(crate) fn index_of(peer: &str, method: &str, entries: &[crate::serve::Listen
                 ..entry.index_entry()
             })
             .collect(),
-        ..crate::web::HostIndex::default()
-    };
-    serde_json::to_string(&index).unwrap_or_default()
+        ..HostIndex::default()
+    }
 }
 
-/// Listens on the introduction socket until `stopped`: `{"op":"index"}` answers the host's entries,
-/// `{"op":"accept","peer":ID}` accepts a key that waits in the trust store, `{"op":"revoke","peer":ID}` removes one, and
-/// `{"op":"activity"}` answers what holds the host up and for how long nothing has (`canoa::instance_controller::Activity`). A
-/// caller is let in only when the system says it runs as the portal's user; the keys it accepts still prove themselves on every
-/// connection. Every request but `activity` counts as a use of the host, so a host the portal has just started is not idle.
+/// Listens on `link.sock` until `stopped`: each connection is a cabuya link with no proof, served what the TCP link serves
+/// ([`services`]), the introduction among it. A caller is let in only when the system says it runs as the portal's user, before
+/// a byte is read; the keys the introduction accepts still prove themselves on every connection.
 ///
 /// # Errors
 ///
 /// When the socket cannot be bound.
-pub(crate) fn introduce(
+pub(crate) fn serve_socket(
     sockets: &PortalSockets,
-    store: Arc<TrustStore>,
-    own: Option<crate::own::OwnKeys>,
-    index: String,
-    ledger: Arc<crate::activity::ActivityLedger>,
+    max_message: usize,
+    introduction: &Arc<Introduction>,
     stopped: Arc<AtomicBool>,
 ) -> Result<(), ServeError> {
-    let name = PipeName::at(sockets.dir.join(INTRODUCTION)).map_err(|error| ServeError::Pipe {
+    let pipe_error = |error| ServeError::Pipe {
         entry: "portal".to_owned(),
         error,
-    })?;
-    let listener = sockets.bind(&name).map_err(|error| ServeError::Pipe {
-        entry: "portal".to_owned(),
-        error,
-    })?;
+    };
+    let name = PipeName::at(sockets.dir.join(LINK)).map_err(pipe_error)?;
+    let listener = sockets.bind(&name).map_err(pipe_error)?;
     let uid = sockets.uid;
-    mark_accepted(&store, own.as_ref());
+    mark_accepted(introduction.store(), introduction.own());
+    let services = Arc::new(services(&sockets.dir, max_message, introduction));
     thread::Builder::new()
-        .name("canoa-introduction".to_owned())
+        .name("canoa-link-socket".to_owned())
         .spawn(move || {
             while !stopped.load(Ordering::SeqCst) {
                 match listener.accept_timeout(Some(REST)) {
                     Ok(stream) if from_user(&stream, uid) => {
-                        answer(&stream, &store, own.as_ref(), &index, &ledger);
+                        let services = Arc::clone(&services);
+                        let spawned = thread::Builder::new()
+                            .name("canoa-link-socket-peer".to_owned())
+                            .spawn(move || serve_unproved(stream, &services, max_message));
+                        if let Err(error) = spawned {
+                            tracing::warn!("a connection to the link socket was dropped: {error}");
+                        }
                     }
                     Ok(_) => tracing::warn!(
-                        "a connection to the introduction socket from another user was refused"
+                        "a connection to the link socket from another user was refused"
                     ),
                     Err(coqui_transport_pipe::Error::TimedOut) => {}
                     Err(error) => {
-                        tracing::warn!("the introduction socket failed: {error}");
+                        tracing::warn!("the link socket failed: {error}");
                         thread::sleep(REST);
                     }
                 }
@@ -546,6 +545,32 @@ pub(crate) fn introduce(
             what: error.to_string(),
         })?;
     Ok(())
+}
+
+/// The id the host gives the portal on `link.sock`, where nothing is proved: who may connect was settled by the system's word for
+/// the connecting process.
+const LOCAL_PORTAL: &str = "portal";
+
+/// One link of the portal on a stream whose peer the system has vouched for, served `services` until it ends.
+pub(crate) fn serve_unproved(stream: Stream, services: &Services, max_message: usize) {
+    let limits = link_limits(max_message);
+    let channel = PipeChannel::new(stream, record_length(&limits));
+    let store = MemoryPeers::default();
+    let granted = PeerRecord::new(LOCAL_PORTAL)
+        .granting(INTRODUCTION_PROTOCOL)
+        .granting(CONTROL_PROTOCOL)
+        .granting(ENTRY_PROTOCOL);
+    if store.put(&granted).is_ok() {
+        let mut options = Options::default();
+        options.limits = limits;
+        let host = LinkHost {
+            store: &store,
+            services,
+            events: &NoEvents,
+        };
+        link::serve(&channel, Side::Answered, options, None, LOCAL_PORTAL, &host);
+    }
+    channel.close();
 }
 
 /// Marks the keys this host already accepts as the person's own: each was admitted through the portal after the person's
@@ -565,7 +590,8 @@ fn mark_accepted(store: &TrustStore, own: Option<&crate::own::OwnKeys>) {
     }
 }
 
-/// The protocol that asks the host's introduction socket (`portal.sock`): `index`, `accept`, `revoke` and `activity`.
+/// The protocol of the introduction: one [`IntroductionRequest`] and its [`introduction::IntroductionAnswer`], served by the host
+/// itself.
 pub const INTRODUCTION_PROTOCOL: &str = "canoa-portal/introduction/1";
 /// The protocol that carries the host's control channel (`control.sock`), one message for each frame of the socket.
 pub const CONTROL_PROTOCOL: &str = "canoa-portal/control/1";
@@ -585,8 +611,6 @@ const STALL: Duration = Duration::from_secs(30);
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Target {
-    /// The introduction socket (`portal.sock`): `index`, `accept`, `revoke` and `activity`, as bytes.
-    Introduction,
     /// The control channel, as messages.
     Control,
     /// An entry's socket, by the entry's name, as messages.
@@ -598,7 +622,6 @@ impl Target {
     #[must_use]
     pub fn protocol(&self) -> &'static str {
         match self {
-            Self::Introduction => INTRODUCTION_PROTOCOL,
             Self::Control => CONTROL_PROTOCOL,
             Self::Entry(_) => ENTRY_PROTOCOL,
         }
@@ -609,7 +632,7 @@ impl Target {
     pub fn metadata(&self) -> &[u8] {
         match self {
             Self::Entry(name) => name.as_bytes(),
-            Self::Introduction | Self::Control => &[],
+            Self::Control => &[],
         }
     }
 
@@ -617,7 +640,6 @@ impl Target {
     #[must_use]
     pub fn socket(&self, dir: &Path) -> PathBuf {
         match self {
-            Self::Introduction => dir.join(INTRODUCTION),
             Self::Control => dir.join(CONTROL),
             Self::Entry(name) => entry_socket(dir, name),
         }
@@ -805,6 +827,28 @@ pub fn through<R>(
     )
 }
 
+/// Asks `request` of the host at `address` over the link, proving the holder of `key` to it and the host to the holder: one stream
+/// of the introduction protocol, one answer. The connection, the proof and the answer have `within` between them.
+///
+/// # Errors
+///
+/// As [`through`], and as [`introduction::ask_on`].
+pub fn ask(
+    address: SocketAddr,
+    key: &LinkKey,
+    request: &IntroductionRequest,
+    within: Duration,
+) -> io::Result<introduction::IntroductionAnswer> {
+    through_protocol(
+        address,
+        key,
+        (INTRODUCTION_PROTOCOL, &[]),
+        MAX_ANSWER,
+        within,
+        |channel| introduction::ask_on(channel, request, within),
+    )?
+}
+
 fn through_protocol<R>(
     address: SocketAddr,
     key: &LinkKey,
@@ -948,7 +992,8 @@ fn launch(
 
 /// What a link's connections are served from.
 struct Linked {
-    dir: PathBuf,
+    /// What the introduction answers from, and the portal's directory the sockets of the others are in.
+    services: Services,
     /// The host's proof, made once from the link's key: it admits the portal's identity and no other.
     proof: Proof,
     /// The id of the portal's identity: the one peer the link's services are granted to.
@@ -957,9 +1002,10 @@ struct Linked {
 }
 
 /// Listens on the link's address until `stopped`, if the host has one: a caller that proves it holds the link's key (cabuya's proof
-/// of the identities made from it, then its sealed link) may open the introduction, the control channel and the entries, and
-/// each stream is copied to and from the host's socket it names, a message at a time. The sockets stay as they are and are still
-/// closed to every user but this host's own, so the key is the whole of who may come this way. A stream carries messages of at
+/// of the identities made from it, then its sealed link) may open the introduction, which the host answers itself, the control
+/// channel and the entries, and each of those streams is copied to and from the host's socket it names, a message at a time. The
+/// sockets stay as they are and are still closed to every user but this host's own, so the key is the whole of who may come
+/// this way. A stream carries messages of at
 /// most `max_message` bytes, as the host's own sockets do. Returns the address bound.
 ///
 /// # Errors
@@ -968,6 +1014,7 @@ struct Linked {
 pub(crate) fn serve_link(
     sockets: &PortalSockets,
     max_message: usize,
+    introduction: &Arc<Introduction>,
     stopped: Arc<AtomicBool>,
 ) -> Result<Option<SocketAddr>, ServeError> {
     let Some(link) = &sockets.link else {
@@ -988,7 +1035,7 @@ pub(crate) fn serve_link(
     let proof =
         Proof::handed(host, portal.peer_id()).map_err(|error| transport(error.to_string()))?;
     let linked = Arc::new(Linked {
-        dir: sockets.dir.clone(),
+        services: services(&sockets.dir, max_message, introduction),
         proof,
         portal: portal_id,
         max_message,
@@ -1056,12 +1103,11 @@ fn link_connection(tcp: TcpStream, linked: &Linked, place: Place, from: SocketAd
         .granting(CONTROL_PROTOCOL)
         .granting(ENTRY_PROTOCOL);
     if store.put(&granted).is_ok() {
-        let services = services(&linked.dir, linked.max_message);
         let mut options = Options::default();
         options.limits = link_limits(linked.max_message);
         let host = LinkHost {
             store: &store,
-            services: &services,
+            services: &linked.services,
             events: &NoEvents,
         };
         link::serve(&sealed, Side::Answered, options, None, &peer, &host);
@@ -1104,21 +1150,20 @@ fn link_proved(
     }
 }
 
-/// What the portal may open on the link, and where each goes.
-fn services(dir: &Path, max_message: usize) -> Services {
-    let (introduction, control, entries) =
-        (dir.to_path_buf(), dir.to_path_buf(), dir.to_path_buf());
+/// What the portal may open on a link, and where each goes: the introduction is answered by the host itself, the control channel
+/// and each entry are copied to the socket in `dir`.
+fn services(dir: &Path, max_message: usize, introduction: &Arc<Introduction>) -> Services {
+    let (control, entries) = (dir.to_path_buf(), dir.to_path_buf());
+    let introduction = Arc::clone(introduction);
     Services::default()
         .with(
             INTRODUCTION_PROTOCOL,
-            Box::new(move |stream: &dyn LinkStream, _: &Accepted| {
-                bridge(stream, &Target::Introduction.socket(&introduction), None);
-            }),
+            introduction::handler(move |request| introduction.answer(request)),
         )
         .with(
             CONTROL_PROTOCOL,
             Box::new(move |stream: &dyn LinkStream, _: &Accepted| {
-                bridge(stream, &Target::Control.socket(&control), Some(max_message));
+                bridge(stream, &Target::Control.socket(&control), max_message);
             }),
         )
         .with_admission(
@@ -1128,7 +1173,7 @@ fn services(dir: &Path, max_message: usize) -> Services {
                     stream.close_with(CloseReason::Refused, "not the name of an entry");
                     return;
                 };
-                bridge(stream, &entry_socket(&entries, name), Some(max_message));
+                bridge(stream, &entry_socket(&entries, name), max_message);
             }),
             Box::new(|_: &PeerRecord, metadata: &[u8]| {
                 entry_name(metadata)
@@ -1139,17 +1184,12 @@ fn services(dir: &Path, max_message: usize) -> Services {
 }
 
 /// Copies between a stream of the link and the host's own socket `path`, as itself, until either ends: a message of the stream is
-/// a frame of the socket (`framed` is the socket's longest message), or bytes as they are for the introduction socket (`None`).
-fn bridge(stream: &dyn LinkStream, path: &Path, framed: Option<usize>) {
+/// a frame of the socket, whose longest message is `max_message`.
+fn bridge(stream: &dyn LinkStream, path: &Path, max_message: usize) {
     let reached = PipeName::at(path)
         .map_err(|error| error.to_string())
-        .and_then(|name| match framed {
-            Some(max_message) => PipeChannel::connect(&name, max_message)
-                .map(|channel| Box::new(channel) as Box<dyn Channel>)
-                .map_err(|error| error.to_string()),
-            None => Stream::connect(&name)
-                .map(|socket| Box::new(RawChannel::new(socket)) as Box<dyn Channel>)
-                .map_err(|error| error.to_string()),
+        .and_then(|name| {
+            PipeChannel::connect(&name, max_message).map_err(|error| error.to_string())
         });
     let local = match reached {
         Ok(local) => local,
@@ -1162,7 +1202,7 @@ fn bridge(stream: &dyn LinkStream, path: &Path, framed: Option<usize>) {
             return;
         }
     };
-    copy_between(stream, &*local);
+    copy_between(stream, &local);
 }
 
 /// Copies each message of `stream` to `local` and of `local` to `stream`, until either ends.
@@ -1187,77 +1227,6 @@ fn copy_between(stream: &dyn LinkStream, local: &dyn Channel) {
     });
 }
 
-fn answer(
-    stream: &Stream,
-    store: &TrustStore,
-    own: Option<&crate::own::OwnKeys>,
-    index: &str,
-    ledger: &crate::activity::ActivityLedger,
-) {
-    use coqui_transport_pipe::ReadTimeout;
-    let mut stream = stream;
-    let _ = stream.set_read_timeout(Some(REQUEST_TIME));
-    let mut request = Vec::new();
-    let mut byte = [0_u8; 1];
-    // One request, a line of JSON.
-    while request.len() < MAX_REQUEST {
-        match stream.read(&mut byte) {
-            Ok(1) if byte[0] != b'\n' => request.push(byte[0]),
-            _ => break,
-        }
-    }
-    let reply = respond(&request, store, own, index, ledger);
-    let _ = stream.write_all(reply.as_bytes());
-    let _ = stream.write_all(b"\n");
-}
-
-/// The line the introduction socket answers `request` with.
-pub(crate) fn respond(
-    request: &[u8],
-    store: &TrustStore,
-    own: Option<&crate::own::OwnKeys>,
-    index: &str,
-    ledger: &crate::activity::ActivityLedger,
-) -> String {
-    let Ok(request) = serde_json::from_slice::<serde_json::Value>(request) else {
-        return serde_json::json!({"error": "not JSON"}).to_string();
-    };
-    let peer = request.get("peer").and_then(serde_json::Value::as_str);
-    let op = request.get("op").and_then(serde_json::Value::as_str);
-    if op == Some("activity") {
-        return ledger.activity().to_json().to_string();
-    }
-    if matches!(op, Some("index" | "accept" | "revoke")) {
-        ledger.touch();
-    }
-    match (op, peer) {
-        (Some("index"), _) => index.to_owned(),
-        (Some("accept"), Some(peer)) => match peers::accept(store, peer) {
-            Ok(id) => {
-                // The portal asks only for a browser whose person signed in to it, and this host is that person's alone.
-                if let Some(own) = own
-                    && let Err(error) = own.set(&id.to_string(), true)
-                {
-                    let _ = peers::revoke(store, peer);
-                    return serde_json::json!({"error": format!("the key could not be marked as the person's own: {error}")}).to_string();
-                }
-                serde_json::json!({"ok": true, "peer": id.to_string()}).to_string()
-            }
-            Err(error) => serde_json::json!({"error": error.to_string()}).to_string(),
-        },
-        (Some("revoke"), Some(peer)) => match peers::revoke(store, peer) {
-            Ok(found) => {
-                if let Some(own) = own {
-                    let _ = own.set(peer.trim(), false);
-                }
-                serde_json::json!({"ok": found}).to_string()
-            }
-            Err(error) => serde_json::json!({"error": error.to_string()}).to_string(),
-        },
-        _ => serde_json::json!({"error": "not an operation"}).to_string(),
-    }
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use alloc::sync::Arc;
@@ -1266,63 +1235,87 @@ mod tests {
     use std::io::{Read, Write};
     use std::path::Path;
 
+    use super::introduction::{
+        HostIndex, IndexEntry, Introduction, IntroductionAnswer, IntroductionRequest,
+    };
     use super::{Admission, Groups, check_account_of};
 
-    fn ask(
-        store: &coqui_peer_webcrypto::TrustStore,
-        ledger: &crate::activity::ActivityLedger,
-        request: &str,
-    ) -> serde_json::Value {
-        let line = super::respond(request.as_bytes(), store, None, "{}", ledger);
-        serde_json::from_str(&line).expect("a line of JSON")
+    /// What a stand-in host's introduction answers from: a store with keys that wait, a ledger and a list of one entry.
+    struct Stand {
+        introduction: Arc<Introduction>,
+        store: Arc<coqui_peer_webcrypto::TrustStore>,
+        ledger: Arc<crate::activity::ActivityLedger>,
+        index: HostIndex,
+    }
+
+    fn stand(dir: &Path) -> Stand {
+        std::fs::create_dir_all(dir).expect("made");
+        let store = Arc::new(coqui_peer_webcrypto::TrustStore::open(dir).expect("a store"));
+        let ledger = Arc::new(crate::activity::ActivityLedger::new());
+        let mut index = HostIndex::default();
+        "p".clone_into(&mut index.peer);
+        "noise".clone_into(&mut index.method);
+        let mut entry = IndexEntry::default();
+        "Claude".clone_into(&mut entry.name);
+        "agent".clone_into(&mut entry.kind);
+        index.entries.push(entry);
+        let introduction = Arc::new(Introduction::new(
+            Arc::clone(&store),
+            None,
+            index.clone(),
+            Arc::clone(&ledger),
+        ));
+        Stand {
+            introduction,
+            store,
+            ledger,
+            index,
+        }
+    }
+
+    fn activity_of(answer: IntroductionAnswer) -> canoa::instance_controller::Activity {
+        match answer {
+            IntroductionAnswer::Activity(activity) => activity,
+            other => panic!("not an activity: {other:?}"),
+        }
     }
 
     #[test]
-    fn the_introduction_socket_says_what_holds_the_host_and_how_long_nothing_has() {
+    fn the_introduction_says_what_holds_the_host_and_how_long_nothing_has() {
         let dir = std::env::temp_dir().join(format!("canoa-activity-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("made");
-        let store = coqui_peer_webcrypto::TrustStore::open(&dir).expect("a store");
-        let ledger = crate::activity::ActivityLedger::new();
+        let host = stand(&dir);
         std::thread::sleep(core::time::Duration::from_millis(40));
-        let idle = ask(&store, &ledger, r#"{"op":"activity"}"#);
-        assert_eq!(idle["busy"], false);
-        assert!(
-            idle["idle_ms"].as_u64().is_some_and(|ms| ms >= 40),
-            "{idle}"
-        );
+        let idle = activity_of(host.introduction.answer(IntroductionRequest::Activity));
+        assert!(!idle.busy);
+        assert!(idle.idle_ms >= 40, "{idle:?}");
         // Asking is not using: the answer does not start the idle time again.
-        let again = ask(&store, &ledger, r#"{"op":"activity"}"#);
-        assert!(again["idle_ms"].as_u64() >= idle["idle_ms"].as_u64());
-        let _terminal = ledger.hold(crate::activity::kind::TERMINAL);
-        let _turn = ledger.hold_for(crate::activity::kind::TURN, "Claude");
-        let busy = ask(&store, &ledger, r#"{"op":"activity"}"#);
-        assert_eq!(busy["busy"], true);
-        assert_eq!(busy["idle_ms"], 0);
-        let reasons = busy["reasons"].as_array().expect("reasons");
+        let again = activity_of(host.introduction.answer(IntroductionRequest::Activity));
+        assert!(again.idle_ms >= idle.idle_ms);
+        let _terminal = host.ledger.hold(crate::activity::kind::TERMINAL);
+        let _turn = host.ledger.hold_for(crate::activity::kind::TURN, "Claude");
+        let busy = activity_of(host.introduction.answer(IntroductionRequest::Activity));
+        assert!(busy.busy);
+        assert_eq!(busy.idle_ms, 0);
         assert!(
-            reasons
+            busy.reasons
                 .iter()
-                .any(|reason| reason["kind"] == "turn" && reason["detail"] == "Claude")
+                .any(|reason| reason.kind == "turn" && reason.detail.as_deref() == Some("Claude"))
         );
-        assert!(reasons.iter().any(|reason| reason["kind"] == "terminal"));
-        let read = canoa::instance_controller::Activity::from_json(&busy).expect("an activity");
-        assert!(read.busy);
+        assert!(busy.reasons.iter().any(|reason| reason.kind == "terminal"));
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 
     #[test]
     fn a_request_of_the_portal_counts_as_a_use_of_the_host_and_asking_for_activity_does_not() {
         let dir = std::env::temp_dir().join(format!("canoa-touch-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("made");
-        let store = coqui_peer_webcrypto::TrustStore::open(&dir).expect("a store");
-        let ledger = crate::activity::ActivityLedger::new();
+        let host = stand(&dir);
         std::thread::sleep(core::time::Duration::from_millis(80));
-        ask(&store, &ledger, r#"{"op":"activity"}"#);
-        assert!(ledger.idle_for() >= core::time::Duration::from_millis(80));
-        let index = ask(&store, &ledger, r#"{"op":"index"}"#);
-        assert!(index.is_object());
+        host.introduction.answer(IntroductionRequest::Activity);
+        assert!(host.ledger.idle_for() >= core::time::Duration::from_millis(80));
+        let index = host.introduction.answer(IntroductionRequest::Index);
+        assert_eq!(index, IntroductionAnswer::Index(host.index.clone()));
         assert!(
-            ledger.idle_for() < core::time::Duration::from_millis(80),
+            host.ledger.idle_for() < core::time::Duration::from_millis(80),
             "a host that has just introduced itself is not idle"
         );
         std::fs::remove_dir_all(&dir).expect("cleaned");
@@ -1389,19 +1382,32 @@ mod tests {
     }
 
     /// A folder whose sockets answer whatever they are sent, upper-cased and led by their own name, and the link that reaches them:
-    /// the introduction socket speaks bytes and the others messages, as the host's own do.
+    /// the control channel and the entry speak messages, as the host's own do; the introduction is the host's own and answers
+    /// from [`stand`].
     fn linked(
         tag: &str,
         key: &super::LinkKey,
     ) -> (std::path::PathBuf, core::net::SocketAddr, Arc<AtomicBool>) {
+        let (dir, address, stopped, _) = linked_with(tag, key);
+        (dir, address, stopped)
+    }
+
+    fn linked_with(
+        tag: &str,
+        key: &super::LinkKey,
+    ) -> (
+        std::path::PathBuf,
+        core::net::SocketAddr,
+        Arc<AtomicBool>,
+        Stand,
+    ) {
         use coqui_transport::Channel as _;
-        use coqui_transport_pipe::{Listener, PipeName, ReadTimeout as _};
+        use coqui_transport_pipe::{Listener, PipeName};
         let dir = std::env::temp_dir().join(format!("canoa-link-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(super::ENTRIES)).expect("made");
         let stopped = Arc::new(AtomicBool::new(false));
         for socket in [
-            dir.join(super::INTRODUCTION),
             dir.join(super::CONTROL),
             super::entry_socket(&dir, "Claude"),
         ] {
@@ -1416,7 +1422,6 @@ mod tests {
                 .expect("a name")
                 .to_string_lossy()
                 .into_owned();
-            let framed = which != super::INTRODUCTION;
             std::thread::spawn(move || {
                 while !stopped.load(Ordering::SeqCst) {
                     let Ok(stream) = listener.accept_timeout(Some(Duration::from_millis(20)))
@@ -1425,26 +1430,11 @@ mod tests {
                     };
                     let which = which.clone();
                     std::thread::spawn(move || {
-                        let answer = |said: &[u8]| {
+                        let channel = crate::pipe::PipeChannel::new(stream, 1 << 20);
+                        while let Ok(Some(said)) = channel.receive(Some(Duration::from_secs(5))) {
                             let mut reply = format!("{which}:").into_bytes();
                             reply.extend(said.to_ascii_uppercase());
-                            reply
-                        };
-                        if framed {
-                            let channel = crate::pipe::PipeChannel::new(stream, 1 << 20);
-                            while let Ok(Some(said)) = channel.receive(Some(Duration::from_secs(5)))
-                            {
-                                if channel.send(&answer(&said)).is_err() {
-                                    break;
-                                }
-                            }
-                            return;
-                        }
-                        let mut stream = &stream;
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                        let mut buffer = [0_u8; 64];
-                        while let Ok(read) = stream.read(&mut buffer) {
-                            if read == 0 || stream.write_all(&answer(&buffer[..read])).is_err() {
+                            if channel.send(&reply).is_err() {
                                 break;
                             }
                         }
@@ -1452,14 +1442,16 @@ mod tests {
                 }
             });
         }
+        let host = stand(&dir.join("state"));
         let sockets = super::PortalSockets::new(&dir, 0).with_link(super::TcpLink::new(
             "127.0.0.1:0".parse().expect("an address"),
             key.clone(),
         ));
-        let address = super::serve_link(&sockets, 1 << 20, Arc::clone(&stopped))
-            .expect("bound")
-            .expect("a link");
-        (dir, address, stopped)
+        let address =
+            super::serve_link(&sockets, 1 << 20, &host.introduction, Arc::clone(&stopped))
+                .expect("bound")
+                .expect("a link");
+        (dir, address, stopped, host)
     }
 
     /// Opens `protocol` on the link with `metadata`, proved with `key`, says `says` on it and answers what comes back, nothing for a
@@ -1526,7 +1518,6 @@ mod tests {
         let key = LinkKey::random().expect("a key");
         let (dir, address, stopped) = linked("proof", &key);
         for (target, socket) in [
-            (Target::Introduction, "portal.sock"),
             (Target::Control, "control.sock"),
             (Target::Entry("Claude".to_owned()), "Claude.sock"),
         ] {
@@ -1539,9 +1530,18 @@ mod tests {
         // A caller that never proves anything holds nothing up: the next one is served while it waits.
         let idle = std::net::TcpStream::connect(address).expect("connected");
         assert_eq!(
-            through(address, &key, &Target::Introduction, "again").expect("answered"),
-            "portal.sock:AGAIN"
+            through(address, &key, &Target::Control, "again").expect("answered"),
+            "control.sock:AGAIN"
         );
+        assert!(matches!(
+            super::ask(
+                address,
+                &key,
+                &IntroductionRequest::Index,
+                Duration::from_secs(5)
+            ),
+            Ok(IntroductionAnswer::Index(_))
+        ));
         // An entry that does not exist, a name that is not an entry's and a protocol the link does not serve are served nothing.
         for target in [
             Target::Entry("Nobody".to_owned()),
@@ -1583,11 +1583,7 @@ mod tests {
         let (dir, address, stopped) = linked("hostkey", &key);
         // The portal holds another key than the host that answers: the host does not show the identity the portal's key makes.
         let other = LinkKey::random().expect("a key");
-        for target in [
-            Target::Introduction,
-            Target::Control,
-            Target::Entry("Claude".to_owned()),
-        ] {
+        for target in [Target::Control, Target::Entry("Claude".to_owned())] {
             let refused = super::through(
                 address,
                 &other,
@@ -1638,8 +1634,11 @@ mod tests {
         ) {
             let sealed = Sealed::new(&channel, established.session);
             Mux::run(&sealed, Side::Dialed, limits, None, |mux| {
-                for target in [Target::Introduction, Target::Control] {
-                    if let Ok(stream) = mux.open_with(target.protocol(), target.metadata()) {
+                for (protocol, metadata) in [
+                    (super::INTRODUCTION_PROTOCOL, &[][..]),
+                    (Target::Control.protocol(), Target::Control.metadata()),
+                ] {
+                    if let Ok(stream) = mux.open_with(protocol, metadata) {
                         let _ = stream.send(b"hi");
                         if let Ok(Some(message)) = stream.receive(Some(Duration::from_secs(5))) {
                             heard.push(message);
@@ -1652,7 +1651,13 @@ mod tests {
         assert!(heard.is_empty(), "the host answered a stranger: {heard:?}");
         // And through the portal's own API a stranger is refused too, whichever end sees it first.
         let started = std::time::Instant::now();
-        let refused = through(address, &other, &Target::Control, "hi").expect_err("refused");
+        let refused = super::ask(
+            address,
+            &other,
+            &IntroductionRequest::Index,
+            Duration::from_secs(5),
+        )
+        .expect_err("refused");
         assert_eq!(
             refused.kind(),
             std::io::ErrorKind::PermissionDenied,
@@ -1682,12 +1687,12 @@ mod tests {
         .expect("the proof is right");
         // What a party on the path could say once the proof is over: a whole, correctly framed message with no seal on it. The
         // host's socket is never asked, and the host ends the link.
-        channel.send(b"{\"op\":\"index\"}\n").expect("sent");
+        channel.send(b"hi").expect("sent");
         let started = std::time::Instant::now();
         loop {
             match channel.receive(Some(Duration::from_secs(5))) {
                 Ok(Some(heard)) => assert!(
-                    !String::from_utf8_lossy(&heard).contains("portal.sock"),
+                    !String::from_utf8_lossy(&heard).contains("control.sock"),
                     "the host answered a plain request: {heard:?}"
                 ),
                 Ok(None) | Err(coqui_transport::Failure::PathLost) => break,
@@ -1868,13 +1873,13 @@ mod tests {
         // A caller that proves itself gives its place back by the end of the proof, whatever it does after.
         let mut served = String::new();
         for _ in 0..40 {
-            served = through(address, &key, &Target::Introduction, "x").unwrap_or_default();
+            served = through(address, &key, &Target::Control, "x").unwrap_or_default();
             if !served.is_empty() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(served, "portal.sock:X");
+        assert_eq!(served, "control.sock:X");
         finish(&dir, &stopped);
     }
 
@@ -1937,6 +1942,194 @@ mod tests {
         assert_ne!(host_a.peer_id(), portal_a.peer_id(), "the two ends differ");
         assert_ne!(host_a.peer_id(), host_b.peer_id());
         assert_ne!(portal_a.peer_id(), portal_b.peer_id());
+    }
+
+    fn key_material(tag: u8) -> coqui_peer_webcrypto::KeyMaterial {
+        coqui_peer_webcrypto::KeyMaterial::new("noise", "PUBLIC KEY", vec![tag; 32]).expect("a key")
+    }
+
+    /// The host's own `link.sock`, made for the portal's user id `uid`, with the stand-in introduction behind it.
+    fn socket_linked(tag: &str, uid: u32) -> (std::path::PathBuf, Arc<AtomicBool>, Stand) {
+        let dir = std::env::temp_dir().join(format!("canoa-sock-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(super::ENTRIES)).expect("made");
+        let host = stand(&dir.join("state"));
+        let stopped = Arc::new(AtomicBool::new(false));
+        super::serve_socket(
+            &super::PortalSockets::new(&dir, uid),
+            1 << 20,
+            &host.introduction,
+            Arc::clone(&stopped),
+        )
+        .expect("bound");
+        (dir, stopped, host)
+    }
+
+    fn over_socket(
+        dir: &Path,
+        request: &IntroductionRequest,
+    ) -> std::io::Result<IntroductionAnswer> {
+        let name = coqui_transport_pipe::PipeName::at(dir.join(super::LINK)).expect("a name");
+        let stream = coqui_transport_pipe::Stream::connect(&name)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        super::introduction::ask_over_socket(stream, request, Duration::from_secs(5))
+    }
+
+    fn my_uid() -> u32 {
+        rustix::process::geteuid().as_raw()
+    }
+
+    #[test]
+    fn each_request_of_the_introduction_is_answered_with_its_typed_value_over_link_sock() {
+        let (dir, stopped, host) = socket_linked("typed", my_uid());
+        let ask = |request: IntroductionRequest| over_socket(&dir, &request).expect("answered");
+        assert_eq!(
+            ask(IntroductionRequest::Index),
+            IntroductionAnswer::Index(host.index.clone())
+        );
+        assert!(!activity_of(ask(IntroductionRequest::Activity)).busy);
+        // A key that waits is accepted, and one that is not there is refused with a reason.
+        let waiting = key_material(7);
+        host.store.record_waiting(&waiting, None);
+        let id = waiting.id().to_string();
+        assert_eq!(
+            ask(IntroductionRequest::Accept { peer: id.clone() }),
+            IntroductionAnswer::Accepted { peer: id.clone() }
+        );
+        assert!(matches!(
+            ask(IntroductionRequest::Accept {
+                peer: "sha256:00".to_owned()
+            }),
+            IntroductionAnswer::Refused { .. }
+        ));
+        assert_eq!(
+            ask(IntroductionRequest::Revoke { peer: id.clone() }),
+            IntroductionAnswer::Revoked { found: true }
+        );
+        assert_eq!(
+            ask(IntroductionRequest::Revoke { peer: id }),
+            IntroductionAnswer::Revoked { found: false }
+        );
+        finish(&dir, &stopped);
+    }
+
+    #[test]
+    fn link_sock_is_served_the_same_services_and_the_control_socket_is_bridged() {
+        let (dir, stopped, _host) = socket_linked("bridge", my_uid());
+        // Nothing listens on control.sock here: the stream is refused instead of served.
+        let name = coqui_transport_pipe::PipeName::at(dir.join(super::LINK)).expect("a name");
+        let stream = coqui_transport_pipe::Stream::connect(&name).expect("connected");
+        let limits = super::link_limits(1 << 20);
+        let channel = crate::pipe::PipeChannel::new(stream, super::record_length(&limits));
+        let heard =
+            cabuya::mux::Mux::run(&channel, cabuya::mux::Side::Dialed, limits, None, |mux| {
+                let Ok(stream) = mux.open_with(super::CONTROL_PROTOCOL, &[]) else {
+                    return None;
+                };
+                let _ = stream.send(b"hi");
+                stream.receive(Some(Duration::from_secs(3))).ok().flatten()
+            });
+        assert_eq!(heard, None, "a socket that is not there served a message");
+        finish(&dir, &stopped);
+    }
+
+    #[test]
+    fn a_connection_to_link_sock_from_another_user_is_closed_before_a_byte_is_read() {
+        use coqui_transport_pipe::ReadTimeout as _;
+        // The host is told the portal is the user after this one, so the connection is from another user.
+        let (dir, stopped, host) = socket_linked("uid", my_uid().wrapping_add(1));
+        let name = coqui_transport_pipe::PipeName::at(dir.join(super::LINK)).expect("a name");
+        let stream = coqui_transport_pipe::Stream::connect(&name).expect("connected");
+        let mut reader = &stream;
+        reader
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .expect("a timeout");
+        let started = std::time::Instant::now();
+        let mut byte = [0_u8; 1];
+        let read = reader.read(&mut byte);
+        assert!(
+            matches!(read, Ok(0) | Err(_)),
+            "the host spoke to another user: {read:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let asked = over_socket(&dir, &IntroductionRequest::Index);
+        assert!(asked.is_err(), "another user was answered: {asked:?}");
+        assert!(
+            host.ledger.idle_for() >= started.elapsed(),
+            "a refused connection counted as a use of the host"
+        );
+        finish(&dir, &stopped);
+    }
+
+    #[test]
+    fn the_introduction_over_the_tcp_link_answers_typed_values_and_a_wrong_key_gets_none() {
+        let key = super::LinkKey::random().expect("a key");
+        let (dir, address, stopped, host) = linked_with("typedtcp", &key);
+        let ask = |key: &super::LinkKey, request: &IntroductionRequest| {
+            super::ask(address, key, request, Duration::from_secs(5))
+        };
+        assert_eq!(
+            ask(&key, &IntroductionRequest::Index).expect("answered"),
+            IntroductionAnswer::Index(host.index.clone())
+        );
+        let waiting = key_material(9);
+        host.store.record_waiting(&waiting, None);
+        let id = waiting.id().to_string();
+        assert_eq!(
+            ask(&key, &IntroductionRequest::Accept { peer: id.clone() }).expect("answered"),
+            IntroductionAnswer::Accepted { peer: id }
+        );
+        assert!(!activity_of(ask(&key, &IntroductionRequest::Activity).expect("answered")).busy);
+        let other = super::LinkKey::random().expect("a key");
+        let refused = ask(&other, &IntroductionRequest::Index).expect_err("another key");
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        finish(&dir, &stopped);
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_request_is_answered_refused_and_a_long_one_too() {
+        use guatiao::ToValue as _;
+        let key = super::LinkKey::random().expect("a key");
+        let (dir, address, stopped, _host) = linked_with("notrequest", &key);
+        let said = |bytes: &[u8]| -> IntroductionAnswer {
+            let heard = super::through_protocol(
+                address,
+                &key,
+                (super::INTRODUCTION_PROTOCOL, &[]),
+                1 << 20,
+                Duration::from_secs(5),
+                |channel| {
+                    channel.send(bytes).expect("sent");
+                    channel
+                        .receive(Some(Duration::from_secs(5)))
+                        .expect("an answer")
+                        .expect("not ended")
+                },
+            )
+            .expect("the link");
+            IntroductionAnswer::from_bytes(&heard).expect("an answer")
+        };
+        let text =
+            guatiao::value::wire::to_bytes(&"index".to_value().expect("a value")).expect("bytes");
+        let other = guatiao::value::wire::to_bytes(
+            &canoa::instance_controller::Reason::new("turn", 1)
+                .to_value()
+                .expect("a value"),
+        )
+        .expect("bytes");
+        for bytes in [
+            text,
+            other,
+            b"\xff\xfe not a value".to_vec(),
+            vec![0_u8; super::introduction::MAX_REQUEST + 1],
+        ] {
+            assert!(
+                matches!(said(&bytes), IntroductionAnswer::Refused { .. }),
+                "{} bytes",
+                bytes.len()
+            );
+        }
+        finish(&dir, &stopped);
     }
 
     #[test]
@@ -2096,8 +2289,11 @@ listen = \"127.0.0.1:0\"
 
 #[cfg(test)]
 mod own_tests {
+    use alloc::sync::Arc;
+
     use coqui_peer_webcrypto::{KeyMaterial, TrustStore};
 
+    use super::introduction::{HostIndex, Introduction, IntroductionAnswer, IntroductionRequest};
     use crate::own::OwnKeys;
 
     fn key(tag: u8) -> KeyMaterial {
@@ -2105,13 +2301,17 @@ mod own_tests {
     }
 
     fn ask(
-        store: &TrustStore,
+        store: &Arc<TrustStore>,
         own: Option<&OwnKeys>,
-        request: &serde_json::Value,
-    ) -> serde_json::Value {
-        let ledger = crate::activity::ActivityLedger::new();
-        let line = super::respond(request.to_string().as_bytes(), store, own, "{}", &ledger);
-        serde_json::from_str(&line).expect("a line of JSON")
+        request: IntroductionRequest,
+    ) -> IntroductionAnswer {
+        Introduction::new(
+            Arc::clone(store),
+            own.cloned(),
+            HostIndex::default(),
+            Arc::new(crate::activity::ActivityLedger::new()),
+        )
+        .answer(request)
     }
 
     #[test]
@@ -2119,7 +2319,7 @@ mod own_tests {
         let dir = std::env::temp_dir().join(format!("canoa-portal-own-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("trust")).expect("a folder");
-        let store = TrustStore::open(&dir.join("trust")).expect("a store");
+        let store = Arc::new(TrustStore::open(&dir.join("trust")).expect("a store"));
         let own = OwnKeys::at(&dir);
         let (browser, other) = (key(1), key(2));
         store.record_waiting(&browser, None);
@@ -2129,9 +2329,13 @@ mod own_tests {
         let accepted = ask(
             &store,
             Some(&own),
-            &serde_json::json!({"op": "accept", "peer": id}),
+            IntroductionRequest::Accept { peer: id.clone() },
         );
-        assert_eq!(accepted["ok"], true, "{accepted}");
+        assert_eq!(
+            accepted,
+            IntroductionAnswer::Accepted { peer: id.clone() },
+            "{accepted:?}"
+        );
         assert!(own.contains(&id));
         // A key that waits and was not introduced is not marked.
         assert!(!own.contains(&other.id().to_string()));
@@ -2139,17 +2343,22 @@ mod own_tests {
         let again = ask(
             &store,
             Some(&own),
-            &serde_json::json!({"op": "accept", "peer": "sha256:00"}),
+            IntroductionRequest::Accept {
+                peer: "sha256:00".to_owned(),
+            },
         );
-        assert!(again.get("error").is_some(), "{again}");
+        assert!(
+            matches!(again, IntroductionAnswer::Refused { .. }),
+            "{again:?}"
+        );
         assert_eq!(own.list().len(), 1);
 
-        let revoked = ask(
-            &store,
-            Some(&own),
-            &serde_json::json!({"op": "revoke", "peer": id}),
+        let revoked = ask(&store, Some(&own), IntroductionRequest::Revoke { peer: id });
+        assert_eq!(
+            revoked,
+            IntroductionAnswer::Revoked { found: true },
+            "{revoked:?}"
         );
-        assert_eq!(revoked["ok"], true, "{revoked}");
         assert!(own.list().is_empty());
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
