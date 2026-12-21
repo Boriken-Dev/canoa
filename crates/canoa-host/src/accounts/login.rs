@@ -6,6 +6,7 @@
 )]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{cell::RefCell, fmt};
 
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -75,9 +76,16 @@ fn cancelled() -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_GONE, "login cancelled")
 }
 
-/// Why a sign-in did not produce an account.
+/// Why a sign-in did not produce an account: the words for the person, and how it ended, for the host's log.
 #[derive(Debug)]
-pub(crate) struct SignInError(pub(crate) String);
+pub(crate) struct SignInError(pub(crate) String, pub(crate) String);
+
+impl SignInError {
+    /// A failure of the host's own, before or around the provider's work.
+    pub(crate) fn local(text: impl Into<String>) -> Self {
+        Self(text.into(), "failed in the host".to_owned())
+    }
+}
 
 impl fmt::Display for SignInError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -90,6 +98,99 @@ impl core::error::Error for SignInError {}
 /// Runs the login `method` of the account provider `provider` with `inputs`, relaying its prompts to `interaction`. The provider works in a
 /// directory made for this sign-in, which is removed however it ended.
 pub(crate) fn sign_in(
+    accounts: &Accounts,
+    signing: &Signing<'_>,
+    method: &str,
+    inputs: &serde_json::Map<String, serde_json::Value>,
+    interaction: Arc<dyn Interaction>,
+    timeout_ms: Option<u64>,
+) -> Result<LoginOutcome, SignInError> {
+    let what = describe(signing, method);
+    tracing::info!("sign-in of {what} started by {method}");
+    let asked = Arc::new(Asked {
+        inner: interaction,
+        what: what.clone(),
+        forms: AtomicUsize::new(0),
+    });
+    let result = sign_in_with(accounts, signing, method, inputs, asked.clone(), timeout_ms);
+    match &result {
+        Ok(outcome) => tracing::info!(
+            "sign-in of {what} ended with a {} account after {} forms",
+            outcome.kind,
+            asked.forms.load(Ordering::Relaxed)
+        ),
+        Err(error) => tracing::info!(
+            "sign-in of {what} ended without an account ({}) after {} forms",
+            if asked.cancelled() {
+                "cancelled"
+            } else {
+                error.1.as_str()
+            },
+            asked.forms.load(Ordering::Relaxed)
+        ),
+    }
+    result
+}
+
+/// Names the sign-in in the log: the account kind it makes, and the account when it signs in to one again.
+fn describe(signing: &Signing<'_>, method: &str) -> String {
+    if let Some((_, account)) = signing.account {
+        return format!("the {} account {}", account.kind, account.id);
+    }
+    let made = |provider: &dyn AccountProvider| {
+        provider.offers().ok().and_then(|offered| {
+            offered
+                .logins
+                .iter()
+                .find(|each| each.id == method)
+                .map(|each| each.produces.clone())
+        })
+    };
+    let kind = made(signing.provider)
+        .or_else(|| {
+            signing
+                .makers
+                .login_provider(method)
+                .and_then(|other| made(&*other))
+        })
+        .unwrap_or_else(|| "an unlisted kind".to_owned());
+    format!("a new {kind} account")
+}
+
+/// What a sign-in asked its front, counted and logged by number: a form asked again is a refused attempt, and the text of
+/// neither the form nor its answer is logged.
+struct Asked {
+    inner: Arc<dyn Interaction>,
+    what: String,
+    forms: AtomicUsize,
+}
+
+impl Interaction for Asked {
+    fn say(&self, text: &str) {
+        self.inner.say(text);
+    }
+
+    fn open_url(&self, open: &OpenUrl) {
+        self.inner.open_url(open);
+    }
+
+    fn ask(&self, form: &LoginForm) -> Result<LoginAnswer, String> {
+        let number = self.forms.fetch_add(1, Ordering::Relaxed) + 1;
+        if number > 1 {
+            tracing::info!(
+                "sign-in of {} asked a form again (form {number})",
+                self.what
+            );
+        }
+        self.inner.ask(form)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.inner.cancelled()
+    }
+}
+
+fn sign_in_with(
     accounts: &Accounts,
     signing: &Signing<'_>,
     method: &str,
@@ -111,7 +212,7 @@ pub(crate) fn sign_in(
     // The directory goes when this returns, however the sign-in ended.
     let dir = accounts
         .login_dir()
-        .map_err(|error| SignInError(error.to_string()))?;
+        .map_err(|error| SignInError::local(error.to_string()))?;
     let call = || {
         run(
             provider,
@@ -129,10 +230,10 @@ pub(crate) fn sign_in(
     let resolved = route
         .map(|id| crate::network::routes::sign_in_route(config, id, &account.id))
         .transpose()
-        .map_err(SignInError)?;
+        .map_err(SignInError::local)?;
     let mut grant = AccountGrant::new(&account.id, &account.kind);
     if let Some(settings) = &account.settings {
-        grant.settings = Value::from(map_of(settings).map_err(SignInError)?);
+        grant.settings = Value::from(map_of(settings).map_err(SignInError::local)?);
     }
     let previous = ACCOUNT.replace(Some((grant, account.route.clone())));
     let _restore = Restore(previous);
@@ -170,7 +271,7 @@ fn run(
 ) -> Result<LoginOutcome, SignInError> {
     let dir_text = dir.to_string_lossy().into_owned();
     let mut request = LoginRequest::new(method, dir_text.clone()).inputs(Value::from(
-        map_of(&Settings::new(inputs.clone())).map_err(SignInError)?,
+        map_of(&Settings::new(inputs.clone())).map_err(SignInError::local)?,
     ));
     if let Some(ms) = timeout_ms {
         request = request.timeout_ms(ms);
@@ -184,11 +285,21 @@ fn run(
         )
         .map_err(|error| {
             let why = error.message();
-            SignInError(if why.is_empty() {
-                format!("the sign-in failed ({:?})", error.status)
+            // The log names the refusal's status and whether it ran out of time, never the provider's words, which may quote
+            // what the person typed.
+            let ended = if why.to_ascii_lowercase().contains("timed out") {
+                "timed out".to_owned()
             } else {
-                why.to_owned()
-            })
+                format!("refused with {:?}", error.status)
+            };
+            SignInError(
+                if why.is_empty() {
+                    format!("the sign-in failed ({:?})", error.status)
+                } else {
+                    why.to_owned()
+                },
+                ended,
+            )
         })
 }
 
