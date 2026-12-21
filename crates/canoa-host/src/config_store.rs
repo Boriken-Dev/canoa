@@ -110,6 +110,23 @@ impl FileStore {
         Self { layers: made, own }
     }
 
+    /// The section `section` of the canoa.cfg at `path`, in whichever format the file is in; none when the file or the section
+    /// is not there, and the file's own words when it cannot be read.
+    pub(crate) fn section_of(path: &Path, section: &str) -> Result<Option<Map>, String> {
+        if !path.exists() {
+            return Ok(None);
+        }
+        let held = Self::at(path)
+            .get(Key::new([section]), &crate::reach::host())
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        held.value
+            .map(|value| {
+                Map::try_from(value)
+                    .map_err(|_| format!("{}: {section} is not a table", path.display()))
+            })
+            .transpose()
+    }
+
     /// Whether any layer's file exists.
     pub(crate) fn any_present(&self) -> bool {
         // A path that is there but is no file (a directory) is present: reading it fails, which is not "no canoa.cfg yet".

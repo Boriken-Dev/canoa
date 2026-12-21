@@ -9,8 +9,10 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use guatiao::{List, Map, TryAsRef, Value as GuatiaoValue};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -260,6 +262,39 @@ pub fn secret(home: &Path) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+/// canoa.cfg's bytes as a table of settings, in the format the first line names; `None` for a document that is not one.
+pub(crate) fn read_config(bytes: &[u8]) -> Option<GuatiaoValue> {
+    static FORMATS: OnceLock<anycfg::Formats<GuatiaoValue>> = OnceLock::new();
+    let formats = FORMATS.get_or_init(|| {
+        let mut formats = anycfg::Formats::new();
+        let registered =
+            guatiao_serde::anycfg::register(&mut formats, guatiao_serde::Presentation::new())
+                .and_then(|()| formats.register_auto(["cfg"], "toml"));
+        if registered.is_err() {
+            return anycfg::Formats::new();
+        }
+        formats
+    });
+    let document = formats
+        .from_slice(bytes, anycfg::Options::new().name("canoa.cfg"))
+        .ok()?;
+    TryAsRef::<Map>::try_as_ref(&document)
+        .is_some()
+        .then_some(document)
+}
+
+/// The value at `path` below `document`, through tables.
+pub(crate) fn setting<'a>(document: &'a GuatiaoValue, path: &[&str]) -> Option<&'a GuatiaoValue> {
+    path.iter().try_fold(document, |here, key| {
+        TryAsRef::<Map>::try_as_ref(here)?.get(key)
+    })
+}
+
+/// A value that is text.
+pub(crate) fn text_of(value: &GuatiaoValue) -> Option<&str> {
+    TryAsRef::<str>::try_as_ref(value)
+}
+
 /// What starting a host runs: `[host.native]` `program` and `args` of canoa.cfg, which `canoa native install` writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
@@ -270,21 +305,16 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// The launch recorded in the canoa.cfg at `config`, or `None` when there is none, the file is not TOML, or it records no program.
+    /// The launch recorded in the canoa.cfg at `config`, in whichever format its first line names (TOML when it names none), or
+    /// `None` when there is none, the file cannot be read, or it records no program.
     #[must_use]
     pub fn read(config: &Path) -> Option<Self> {
-        let text = std::fs::read_to_string(config).ok()?;
-        let table: toml::Table = text.parse().ok()?;
-        let native = table.get("host")?.get("native")?;
-        let program = PathBuf::from(native.get("program")?.as_str()?);
-        let args = native
-            .get("args")
-            .and_then(toml::Value::as_array)
-            .map(|args| {
-                args.iter()
-                    .filter_map(|arg| arg.as_str().map(str::to_owned))
-                    .collect()
-            })
+        let document = read_config(&std::fs::read(config).ok()?)?;
+        let native = setting(&document, &["host", "native"])?;
+        let program = PathBuf::from(text_of(setting(native, &["program"])?)?);
+        let args = setting(native, &["args"])
+            .and_then(TryAsRef::<List>::try_as_ref)
+            .map(|args| args.iter().filter_map(text_of).map(str::to_owned).collect())
             .unwrap_or_default();
         Some(Self { program, args })
     }

@@ -610,7 +610,7 @@ extensions/canoa-ntfy/src/lib.rs key_read 6
 extensions/canoa-ntfy/src/lib.rs value_sig 1
 extensions/canoa-office/src/host.rs json_macro 1
 extensions/canoa-office/src/host.rs json_parse 1
-extensions/canoa-office/src/host.rs key_read 2
+extensions/canoa-office/src/host.rs key_read 1
 extensions/canoa-office/src/host.rs value_sig 2
 extensions/canoa-openai/src/description.rs key_read 1
 extensions/canoa-openai/src/description.rs value_sig 3

@@ -681,7 +681,7 @@ fn read_one(
 
 /// `document` when canoa.cfg's reader accepts it as a layer, else nothing, with the reader's words in the log.
 fn checked(extension: &str, what: &str, document: Json) -> Json {
-    match crate::config::check_layer_document(&document) {
+    match crate::config::check_layer_document(&value_of(&document)) {
         Ok(()) => document,
         Err(why) => {
             tracing::warn!(extension, "its {what} are left out: {why}");

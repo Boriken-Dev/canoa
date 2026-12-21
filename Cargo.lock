@@ -1176,6 +1176,7 @@ dependencies = [
  "data-encoding",
  "ed25519-dalek",
  "guatiao",
+ "guatiao-builder",
  "guatiao-intake",
  "guatiao-serde",
  "httparse",
@@ -1192,7 +1193,6 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.1",
  "time",
- "toml",
  "tracing",
  "ureq",
  "url",
@@ -1645,6 +1645,7 @@ dependencies = [
 name = "canoa-office"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "anycfg",
  "data-encoding",
  "guatiao",
  "guatiao-serde",
@@ -1652,7 +1653,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
- "toml",
  "url",
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -2653,7 +2653,6 @@ version = "0.0.0-alpha.0"
 source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=8b640c314b7a08abaf7e58c66c04c818b4f32ad9#8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 dependencies = [
  "coqui-builder-derive",
- "serde",
 ]
 
 [[package]]

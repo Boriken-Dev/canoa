@@ -90,17 +90,11 @@ impl Speaker for VoiceTable {
 
 /// The tables of `section` in the person's canoa.cfg, by name.
 fn tables_of(file: &Path, section: &str) -> Vec<(String, Value)> {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return Vec::new();
-    };
-    let Ok(document) = text.parse::<toml::Table>() else {
-        return Vec::new();
-    };
-    let Some(toml::Value::Table(found)) = document.get(section) else {
+    let Ok(Some(found)) = crate::config_store::FileStore::section_of(file, section) else {
         return Vec::new();
     };
     found
-        .iter()
+        .into_iter()
         .filter(|(name, _)| {
             !name.is_empty()
                 && name.len() <= 40
@@ -108,7 +102,7 @@ fn tables_of(file: &Path, section: &str) -> Vec<(String, Value)> {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
         })
-        .filter_map(|(name, table)| Some((name.clone(), serde_json::to_value(table).ok()?)))
+        .filter_map(|(name, table)| Some((name.to_string(), canoa::config_store::json_of(&table)?)))
         .filter(|(_, table)| table.is_object())
         .collect()
 }
@@ -210,4 +204,28 @@ pub(crate) fn backends_from(layers: &Layers, reach: &VoiceReach) -> Vec<Arc<dyn 
         ));
     }
     made
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn the_voice_tables_of_a_json_canoa_cfg_are_found() {
+        let dir = std::env::temp_dir().join(format!("canoa-voices-json-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let file = dir.join("canoa.cfg");
+        std::fs::write(
+            &file,
+            "#!json\n{\"say\": {\"mine\": {\"provider\": \"voice\", \"title\": null}, \"bad name\": {\"provider\": \"x\"}}}",
+        )
+        .expect("write");
+        let found = tables_of(&file, "say");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+        assert_eq!(
+            found,
+            vec![("mine".to_owned(), serde_json::json!({"provider": "voice"}))]
+        );
+    }
 }

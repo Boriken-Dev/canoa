@@ -30,11 +30,13 @@ impl Language {
         }
     }
 
-    /// The language the config file's `[appearance] language` names, when it names one.
+    /// The language the config file's `[appearance] language` names, when it names one; the text is in the format its first line
+    /// names (TOML when it names none).
     #[must_use]
     pub fn of_config(text: &str) -> Option<Self> {
-        let config: Config = toml::from_str(text).ok()?;
-        Self::from_code(&config.appearance?.language?)
+        let document = crate::host::read_config(text.as_bytes())?;
+        let code = crate::host::setting(&document, &["appearance", "language"])?;
+        Self::from_code(crate::host::text_of(code)?)
     }
 
     /// The language of the person's Windows, from the locale name it keeps for them (`es-PR`, `en-US`).
@@ -54,18 +56,6 @@ impl Language {
             .or_else(Self::of_windows)
             .unwrap_or(Self::English)
     }
-}
-
-/// The part of the config file the language is read from; the rest is the host's.
-#[derive(serde::Deserialize)]
-struct Config {
-    appearance: Option<Appearance>,
-}
-
-/// `[appearance]`.
-#[derive(serde::Deserialize)]
-struct Appearance {
-    language: Option<String>,
 }
 
 fn read_language(file: &Path) -> Option<Language> {

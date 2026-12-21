@@ -127,6 +127,8 @@ guatiao-serde = { git = "https://github.com/Boriken-Dev/guatiao", rev = "d9f2115
 guatiao-source-js = { git = "https://github.com/Boriken-Dev/guatiao", rev = "d9f211598cd37beda86e292fec5b62f920f9840c" }
 guatiao-bridge = { git = "https://github.com/Boriken-Dev/guatiao", rev = "d9f211598cd37beda86e292fec5b62f920f9840c" }
 guatiao-libffi = { git = "https://github.com/Boriken-Dev/guatiao", rev = "d9f211598cd37beda86e292fec5b62f920f9840c" }
+# A coqui-builder description read from a guatiao value: the policy's rules.
+guatiao-builder = { git = "https://github.com/Boriken-Dev/guatiao", rev = "d9f211598cd37beda86e292fec5b62f920f9840c" }
 # Schema and form metadata for providers, settings, profile items, and accounts.
 guatiao-intake = { git = "https://github.com/Boriken-Dev/guatiao", rev = "d9f211598cd37beda86e292fec5b62f920f9840c", default-features = false, features = ["derive"] }
 

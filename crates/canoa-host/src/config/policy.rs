@@ -4,6 +4,7 @@
 use alloc::string::String;
 
 use canoa::policy::{Layer, Role};
+use guatiao::{Map, TryAsMut, TryAsRef, Value};
 
 use super::ConfigError;
 
@@ -12,28 +13,45 @@ pub(super) struct PolicyLayer {
     label: String,
     own: bool,
     policy: Option<String>,
-    policies: toml::Table,
+    policies: Map,
 }
 
 impl PolicyLayer {
-    /// Takes `policy` and `policies` out of `document`; `own` says the layer is the person's (or an extension's defaults below it).
-    pub(super) fn take(document: &mut toml::Value, label: String, own: bool) -> Self {
-        let table = document.as_table_mut();
+    /// What `document` holds of `policy` and `policies`, `document` left whole; `own` says the layer is the person's.
+    pub(super) fn of(document: &Value, label: String, own: bool) -> Self {
+        let table = TryAsRef::<Map>::try_as_ref(document);
         let policy = table
-            .as_ref()
             .and_then(|table| table.get("policy"))
-            .and_then(toml::Value::as_str)
+            .and_then(|value| TryAsRef::<str>::try_as_ref(value))
             .map(str::to_owned);
         let policies = table
-            .and_then(|table| {
-                table.remove("policy");
-                table.remove("policies")
-            })
-            .and_then(|value| match value {
-                toml::Value::Table(table) => Some(table),
-                _ => None,
-            })
+            .and_then(|table| table.get("policies"))
+            .and_then(|value| TryAsRef::<Map>::try_as_ref(value))
+            .cloned()
             .unwrap_or_default();
+        Self {
+            label,
+            own,
+            policy,
+            policies,
+        }
+    }
+
+    /// Takes `policy` and `policies` out of `document`; `own` says the layer is the person's (or an extension's defaults below it).
+    pub(super) fn take(document: &mut Value, label: String, own: bool) -> Self {
+        let (policy, policies) = match TryAsMut::<Map>::try_as_mut(document) {
+            Some(table) => {
+                let policy = table
+                    .remove("policy")
+                    .and_then(|value| TryAsRef::<str>::try_as_ref(&value).map(str::to_owned));
+                let policies = table
+                    .remove("policies")
+                    .and_then(|value| Map::try_from(value).ok())
+                    .unwrap_or_default();
+                (policy, policies)
+            }
+            None => (None, Map::new()),
+        };
         Self {
             label,
             own,
@@ -56,11 +74,6 @@ impl PolicyLayer {
 pub(super) fn policy_of(layers: &[PolicyLayer]) -> Result<canoa::policy::Policy, ConfigError> {
     let layers: alloc::vec::Vec<Layer<'_>> = layers.iter().map(PolicyLayer::layer).collect();
     canoa::policy::from_layers(&layers).map_err(|what| ConfigError::Invalid { entry: None, what })
-}
-
-/// A policy that cannot be read, as a refusal of the configuration.
-pub(super) fn policy_error(what: String) -> ConfigError {
-    ConfigError::Invalid { entry: None, what }
 }
 
 #[cfg(test)]

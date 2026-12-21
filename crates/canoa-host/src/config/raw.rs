@@ -184,13 +184,22 @@ pub(super) struct RawFile {
     pub(super) schedules: IndexMap<String, RawSchedule>,
     /// `[ext.ID]`: the person's settings for an extension, and the values it shares.
     #[serde(default)]
-    pub(super) ext: IndexMap<String, toml::Value>,
-    /// `policy`: the name of the policy in force.
+    pub(super) ext: IndexMap<String, serde_json::Value>,
+    /// `policy`: the name of the policy in force. Checked here for its kind; `config/policy.rs` reads it from the document.
     #[serde(default)]
+    #[allow(
+        dead_code,
+        reason = "checked for its kind here; config/policy.rs reads it from the document"
+    )]
     pub(super) policy: Option<String>,
-    /// `[policies.NAME]`: the rules of each policy, by the key of the setting.
+    /// `[policies.NAME]`: the rules of each policy, by the key of the setting. Checked here for its kind; `config/policy.rs`
+    /// reads it from the document.
     #[serde(default)]
-    pub(super) policies: toml::Table,
+    #[allow(
+        dead_code,
+        reason = "checked for its kind here; config/policy.rs reads it from the document"
+    )]
+    pub(super) policies: serde_json::Map<String, serde_json::Value>,
 }
 
 /// `[notifications]`: `notifiers`, and every other key is an event's list of notifier names, which the reader checks against the

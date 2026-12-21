@@ -71,10 +71,10 @@ impl Files {
             .iter()
             .find(|layer| layer.id == own)
             .ok_or_else(|| refused("the configuration's own layer is not there"))?;
-        match json_of(&layer.document).as_ref().and_then(toml_value) {
-            Some(toml::Value::Table(table)) => Ok(table),
-            _ => Ok(toml::Table::new()),
-        }
+        Ok(crate::format::unset(&layer.document)
+            .filter(crate::format::is_table)
+            .and_then(|document| guatiao_serde::adapt::from_value::<toml::Table>(&document).ok())
+            .unwrap_or_default())
     }
 
     /// One section as every layer of the configuration holds it, lowest first, with each layer's label and whether it is the person's

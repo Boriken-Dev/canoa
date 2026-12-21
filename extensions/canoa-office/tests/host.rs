@@ -323,3 +323,39 @@ fn the_recorded_program_is_started_detached_with_its_arguments() {
     std::fs::write(&config, "[host.native]\nenabled = true\n").unwrap();
     assert_eq!(Launch::read(&config), None, "no program, no launch");
 }
+
+#[test]
+fn a_yaml_canoa_cfg_is_read_by_the_office_add_in() {
+    use canoa_office::text::Language;
+
+    let home = Home::new();
+    let config = home.0.join("canoa.cfg");
+    std::fs::write(
+        &config,
+        "#!yaml\nhost:\n  native:\n    program: C:\\Canoa\\canoa.exe\n    args: [serve, --quiet]\nappearance:\n  language: es\n",
+    )
+    .unwrap();
+    assert_eq!(
+        Launch::read(&config),
+        Some(Launch {
+            program: PathBuf::from("C:\\Canoa\\canoa.exe"),
+            args: vec!["serve".to_owned(), "--quiet".to_owned()],
+        })
+    );
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert_eq!(Language::of_config(&text), Some(Language::Spanish));
+    std::fs::write(
+        &config,
+        "#!json\n{\"host\": {\"native\": {\"program\": \"canoa\"}}, \"appearance\": {\"language\": \"en\"}}",
+    )
+    .unwrap();
+    assert_eq!(
+        Launch::read(&config),
+        Some(Launch {
+            program: PathBuf::from("canoa"),
+            args: Vec::new(),
+        })
+    );
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert_eq!(Language::of_config(&text), Some(Language::English));
+}

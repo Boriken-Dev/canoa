@@ -175,7 +175,15 @@ mod tests {
     use crate::policy::{Layer, Role, from_layers};
 
     fn policy(rules: &str) -> Policy {
-        let table: toml::Table = rules.parse().expect("toml");
+        let document = guatiao_serde::text::toml::from_str(
+            rules,
+            guatiao::Alloc::rust(),
+            guatiao_serde::Presentation::new(),
+        )
+        .expect("toml");
+        let table: guatiao::Map = guatiao::TryAsRef::<guatiao::Map>::try_as_ref(&document)
+            .expect("a table")
+            .clone();
         from_layers(&[Layer {
             label: "your canoa.cfg",
             role: Role::Own,

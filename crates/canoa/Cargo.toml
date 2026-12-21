@@ -80,7 +80,7 @@ network = ["dep:coqui-syshttp", "dep:data-encoding", "dep:ureq", "dep:rustls", "
 # The `network_route` kind: how traffic leaves this computer (the system's choice, direct, a typed proxy, a PAC script, a program, or an extension's own), set for the host, an account or a profile's sessions.
 network-route = ["network", "dep:coqui-acp-api", "dep:guatiao"]
 # The policy: coqui-builder rules over the facts about the settings Canoa compares (a plain http address, a download nothing checks), shipped as data.
-policy = ["network", "dep:coqui-builder", "dep:toml", "dep:serde"]
+policy = ["network", "dep:coqui-builder", "dep:guatiao", "dep:guatiao-builder", "dep:guatiao-serde", "guatiao-serde/toml"]
 
 # A name-constrained certificate authority for TLS this computer ends itself (its key made at random or derived from a secret), and the certificates it signs for hosts.
 local-authority = ["dep:rcgen", "dep:rustls", "dep:time", "dep:sha2", "dep:p256", "dep:rustls-native-certs", "dep:data-encoding"]
@@ -101,6 +101,7 @@ serde_json = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 guatiao = { workspace = true, optional = true }
 guatiao-intake = { workspace = true, optional = true }
+guatiao-builder = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 coqui-syshttp = { workspace = true, optional = true }
@@ -114,8 +115,7 @@ ed25519-dalek = { workspace = true, optional = true }
 httparse = { workspace = true, optional = true }
 guatiao-serde = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
-coqui-builder = { workspace = true, optional = true, features = ["derive", "serde"] }
-toml = { workspace = true, optional = true }
+coqui-builder = { workspace = true, optional = true, features = ["derive"] }
 rcgen = { workspace = true, optional = true }
 p256 = { workspace = true, optional = true }
 rustls-native-certs = { workspace = true, optional = true }

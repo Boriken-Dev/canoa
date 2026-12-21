@@ -21,7 +21,7 @@ use super::{
     HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
     RoleMember, WebConfig, WebMode, WebTls,
 };
-use guatiao::{MapError, Tag};
+use guatiao::{MapError, Tag, Value};
 
 /// `[host.history]`. Errors name a key, never a value.
 pub(super) fn history_of(raw: RawHistory, directory: &Path) -> Result<HistoryConfig, ConfigError> {
@@ -657,12 +657,16 @@ pub(super) enum ReadError {
     Shape(MapError),
 }
 
-pub(super) fn read_raw(bytes: &[u8], name: Option<&str>) -> Result<RawFile, ReadError> {
+pub(super) fn read_value(bytes: &[u8], name: Option<&str>) -> Result<Value, ReadError> {
     let options = name.map_or_else(anycfg::Options::new, |name| {
         anycfg::Options::new().name(name)
     });
-    let value = crate::format::read(bytes, options).map_err(ReadError::Format)?;
-    guatiao_serde::adapt::from_value::<RawFile>(&value).map_err(ReadError::Shape)
+    crate::format::read(bytes, options).map_err(ReadError::Format)
+}
+
+/// The configuration a document of canoa.cfg's holds, or the first key or value the host does not take.
+pub(super) fn raw_of(value: &Value) -> Result<RawFile, ReadError> {
+    guatiao_serde::adapt::from_value::<RawFile>(value).map_err(ReadError::Shape)
 }
 
 /// What a key the host does not know is told as. Its name is a person's own text and may be a pasted secret, so it is told

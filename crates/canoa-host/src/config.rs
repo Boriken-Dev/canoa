@@ -10,6 +10,8 @@ use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
 
+use crate::format::{is_table, unset};
+use guatiao::{Map, Value};
 use indexmap::IndexMap;
 
 mod assistant;
@@ -56,7 +58,7 @@ pub(crate) const RECOMMENDED_PROTECTED: &str = include_str!("protected_default.t
 pub use limits::{
     DEFAULT_WARN_PERMILLE, LimitConfig, LimitFigure, LimitScope, LimitWindow, MAX_LIMIT_NAME,
 };
-use policy::{PolicyLayer, policy_error, policy_of};
+use policy::{PolicyLayer, policy_of};
 pub use profiles::CLIENT_KINDS;
 use profiles::{
     client_loadouts_of, default_loadout_of, loadouts_of, local_profiles_of, overlay_kb_of,
@@ -69,7 +71,7 @@ use raw::{
 };
 use sections::{
     account_of, check_title, config_error, control_of, directory_of, history_of, invalid,
-    native_of, pool_of, read_raw, role_of, web_of,
+    native_of, pool_of, raw_of, read_value, role_of, web_of,
 };
 pub(crate) use sections::{check_label, check_name, plain_absolute};
 pub use types::{
@@ -196,23 +198,20 @@ impl Config {
         };
         let info = store.describe().map_err(unread)?;
         let snapshot = store.read(&crate::reach::host()).map_err(unread)?;
-        let mut merged = toml::Value::Table(toml::Table::new());
+        let mut merged = Value::from(Map::new());
         let mut policy_layers: Vec<PolicyLayer> = Vec::new();
         for layer in &snapshot.layers {
-            let document = canoa::config_store::json_of(&layer.document)
-                .and_then(|json| serde::Deserialize::deserialize(json).ok())
-                .unwrap_or_else(|| toml::Value::Table(toml::Table::new()));
-            let origin = info
-                .layers
-                .iter()
-                .find(|each| each.id == layer.id)
-                .and_then(|each| each.origin.as_deref());
-            let mut document = document;
-            let text = toml::to_string(&document).unwrap_or_default();
-            read_raw(text.as_bytes(), Some(CONFIG_FILE))
-                .map_err(|error| config_error(&error, origin.map(Path::new)))?;
-            // The policy of each layer is read on its own: an install's or a system's rules are limits, not a layer to merge into.
+            let mut document = unset(&layer.document)
+                .filter(is_table)
+                .unwrap_or_else(|| Value::from(Map::new()));
             let held = info.layers.iter().find(|each| each.id == layer.id);
+            raw_of(&document).map_err(|error| {
+                config_error(
+                    &error,
+                    held.and_then(|each| each.origin.as_deref()).map(Path::new),
+                )
+            })?;
+            // The policy of each layer is read on its own: an install's or a system's rules are limits, not a layer to merge into.
             policy_layers.push(PolicyLayer::take(
                 &mut document,
                 held.map_or_else(|| CONFIG_FILE.to_owned(), |each| each.label.clone()),
@@ -222,14 +221,8 @@ impl Config {
             ));
             merge_into(&mut merged, document);
         }
-        let text = toml::to_string(&merged).map_err(|error| ConfigError::Parse {
-            file: None,
-            line: None,
-            column: None,
-            what: error.to_string(),
-        })?;
         let base = info.base_dir.as_deref().map_or(Path::new(""), Path::new);
-        let mut config = Self::from_str_named(&text, CONFIG_FILE, base)?;
+        let mut config = Self::from_value(&merged, base)?;
         config.policy = Arc::new(policy_of(&policy_layers)?);
         Ok(config)
     }
@@ -253,9 +246,9 @@ impl Config {
             .map_err(unread)?;
         let mut taken = Vec::new();
         for layer in &snapshot.layers {
-            let mut document = canoa::config_store::json_of(&layer.document)
-                .and_then(|json| serde::Deserialize::deserialize(json).ok())
-                .unwrap_or_else(|| toml::Value::Table(toml::Table::new()));
+            let mut document = unset(&layer.document)
+                .filter(is_table)
+                .unwrap_or_else(|| Value::from(Map::new()));
             let held = info.layers.iter().find(|each| each.id == layer.id);
             taken.push(PolicyLayer::take(
                 &mut document,
@@ -293,12 +286,19 @@ impl Config {
     /// As [`Config::from_str_in`] for text that is a file called `name`, whose extension (`.yaml`, `.json`, `.toml`) fixes
     /// its format; `.cfg` leaves it to the first line.
     pub(crate) fn from_str_named(text: &str, name: &str, base: &Path) -> Result<Self, ConfigError> {
-        let raw =
-            read_raw(text.as_bytes(), Some(name)).map_err(|error| config_error(&error, None))?;
-        Self::from_raw(raw, base)
+        let value =
+            read_value(text.as_bytes(), Some(name)).map_err(|error| config_error(&error, None))?;
+        Self::from_value(&value, base)
     }
 
-    fn from_raw(mut raw: RawFile, base: &Path) -> Result<Self, ConfigError> {
+    /// The configuration a document holds, as [`crate::format::read`] gives it or [`merge_into`] merges it.
+    fn from_value(value: &Value, base: &Path) -> Result<Self, ConfigError> {
+        let raw = raw_of(value).map_err(|error| config_error(&error, None))?;
+        let own = PolicyLayer::of(value, CONFIG_FILE.to_owned(), true);
+        Self::from_raw(raw, base, &own)
+    }
+
+    fn from_raw(mut raw: RawFile, base: &Path, own: &PolicyLayer) -> Result<Self, ConfigError> {
         let assist = assist_of(
             &raw.assist,
             &raw.sdk,
@@ -317,13 +317,7 @@ impl Config {
             ),
             None => (IndexMap::new(), IndexMap::new(), IndexMap::new()),
         };
-        let own = [canoa::policy::Layer {
-            label: CONFIG_FILE,
-            role: canoa::policy::Role::Own,
-            policy: raw.policy.as_deref(),
-            policies: Some(&raw.policies),
-        }];
-        let policy = canoa::policy::from_layers(&own).map_err(policy_error)?;
+        let policy = policy_of(core::slice::from_ref(own))?;
         let mut config = Self::from_raw_tables(raw, base)?;
         config.policy = Arc::new(policy);
         config.ext = ext;
@@ -508,18 +502,15 @@ impl Config {
 /// # Errors
 ///
 /// Why the document is not one.
-pub(crate) fn check_layer_document(document: &serde_json::Value) -> Result<(), String> {
-    let table: toml::Value =
-        serde::Deserialize::deserialize(document.clone()).map_err(|error| error.to_string())?;
-    let text = toml::to_string(&table).map_err(|error| error.to_string())?;
-    read_raw(text.as_bytes(), Some(CONFIG_FILE))
+pub(crate) fn check_layer_document(document: &Value) -> Result<(), String> {
+    raw_of(document)
         .map(|_| ())
         .map_err(|error| config_error(&error, None).to_string())
 }
 
 /// `[ext.ID]`: each id is an extension id (the key its `extension_contribution` provider names) and each value is a table.
 fn ext_of(
-    tables: IndexMap<String, toml::Value>,
+    tables: IndexMap<String, serde_json::Value>,
 ) -> Result<IndexMap<String, serde_json::Value>, ConfigError> {
     let mut out = IndexMap::new();
     for (id, table) in tables {
@@ -528,7 +519,7 @@ fn ext_of(
             && id
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
-        if !ok || !table.is_table() {
+        if !ok || !table.is_object() {
             return Err(ConfigError::Invalid {
                 entry: None,
                 what: format!(
@@ -537,11 +528,7 @@ fn ext_of(
                 ),
             });
         }
-        let json = serde_json::to_value(&table).map_err(|error| ConfigError::Invalid {
-            entry: None,
-            what: format!("[ext.{id}] {error}"),
-        })?;
-        out.insert(id, json);
+        out.insert(id, table);
     }
     Ok(out)
 }

@@ -11,17 +11,15 @@
 //! Where policies come from: [`from_layers`] lays the person's rules over the shipped ones and the rules of an install or a system
 //! layer over the person's, key by key, so a limit set by an install or a system holds whatever the person's file says.
 
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use std::sync::RwLock;
 
-use coqui_builder::{
-    Describe, Description, Expect, KeyPath, Partial, Profile, Report, Response, Rule,
-};
-use serde::Deserialize;
+use coqui_builder::{Describe, Description, Expect, KeyPath, Profile, Report, Response, Rule};
+use guatiao::{Alloc, Map, TryAsRef};
+use guatiao_serde::Presentation;
 
 mod source;
 
@@ -235,26 +233,9 @@ impl Default for Policy {
     }
 }
 
-#[derive(Deserialize)]
-struct Shipped {
-    policies: BTreeMap<String, Partial<Profile>>,
-}
-
 fn description() -> Arc<Description> {
     static DESCRIPTION: std::sync::OnceLock<Arc<Description>> = std::sync::OnceLock::new();
     Arc::clone(DESCRIPTION.get_or_init(|| Arc::new(Facts::description())))
-}
-
-/// The rules of one `[policies.NAME]` table, which names no key of [`Facts`] or holds a rule it cannot read: refused with the reason.
-fn profile_of(name: &str, table: &toml::Table) -> Result<Profile, String> {
-    let partial: Partial<Profile> = toml::Value::Table(table.clone())
-        .try_into()
-        .map_err(|error: toml::de::Error| format!("policy {name}: {}", error.message()))?;
-    let profile = partial
-        .build()
-        .map_err(|missing| format!("policy {name}: a rule lacks {missing:?}"))?;
-    names_only_settings(&profile).map_err(|why| format!("policy {name}: {why}"))?;
-    Ok(profile)
 }
 
 /// Whether every key of `profile` is a setting of [`Facts`] and every expectation is one its value can hold.
@@ -280,12 +261,14 @@ impl Policy {
     /// Never for the file that ships: a test holds it to parse and to name only keys of [`Facts`].
     #[must_use]
     pub fn shipped() -> Self {
-        let shipped: Shipped = toml::from_str(SHIPPED_TEXT).expect("default.toml parses");
-        let profile = shipped
-            .policies
-            .into_iter()
-            .find(|(name, _)| name == DEFAULT)
-            .and_then(|(_, partial)| partial.build().ok())
+        let shipped =
+            guatiao_serde::text::toml::from_str(SHIPPED_TEXT, Alloc::rust(), Presentation::new())
+                .expect("default.toml parses");
+        let profile = TryAsRef::<Map>::try_as_ref(&shipped)
+            .and_then(|root| root.get("policies"))
+            .and_then(|policies| TryAsRef::<Map>::try_as_ref(policies)?.get(DEFAULT))
+            .and_then(|rules| guatiao_builder::partial::<Profile>(rules).ok())
+            .and_then(|partial| partial.build().ok())
             .expect("default.toml holds [policies.default]");
         Self {
             name: DEFAULT.to_owned(),
@@ -438,7 +421,7 @@ pub struct Layer<'a> {
     /// Its `policy` key: the policy the layer puts in force.
     pub policy: Option<&'a str>,
     /// Its `[policies]` table: policies by name, each a table of rules by key.
-    pub policies: Option<&'a toml::Table>,
+    pub policies: Option<&'a Map>,
 }
 
 /// The rules of the policy `name` in `layers` that are of `role`, lowest layer first, the later laid over the earlier.
@@ -453,7 +436,7 @@ fn gathered(
         let table = layer
             .policies
             .and_then(|policies| policies.get(&name))
-            .and_then(toml::Value::as_table);
+            .filter(|rules| TryAsRef::<Map>::try_as_ref(*rules).is_some());
         let Some(table) = table else {
             if name == DEFAULT {
                 continue;
@@ -463,7 +446,11 @@ fn gathered(
                 layer.label
             ));
         };
-        let profile = profile_of(&name, table)?;
+        let profile = guatiao_builder::partial::<Profile>(table)
+            .map_err(|error| format!("policy {name}: {error}"))?
+            .build()
+            .map_err(|missing| format!("policy {name}: a rule lacks {missing:?}"))?;
+        names_only_settings(&profile).map_err(|why| format!("policy {name}: {why}"))?;
         found = Some(match found {
             Some((_, below)) => (name, below.merge(&profile)),
             None => (name, profile),
@@ -553,8 +540,13 @@ impl fmt::Display for Fact {
 mod tests {
     use super::*;
 
-    fn table(text: &str) -> toml::Table {
-        text.parse().expect("toml")
+    fn table(text: &str) -> Map {
+        let document =
+            guatiao_serde::text::toml::from_str(text, Alloc::rust(), Presentation::new())
+                .expect("toml");
+        TryAsRef::<Map>::try_as_ref(&document)
+            .expect("a table")
+            .clone()
     }
 
     fn rule(value: &str, on_unmet: &str) -> String {
@@ -615,7 +607,7 @@ mod tests {
         label: &'a str,
         role: Role,
         policy: Option<&'a str>,
-        policies: Option<&'a toml::Table>,
+        policies: Option<&'a Map>,
     ) -> Layer<'a> {
         Layer {
             label,

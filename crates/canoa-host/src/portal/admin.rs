@@ -68,16 +68,14 @@ impl Files {
     ///
     /// The file that cannot be read, and why.
     pub fn table(&self) -> Result<toml::Table, String> {
-        let mut merged = toml::Value::Table(toml::Table::new());
+        let mut merged = guatiao::Value::from(guatiao::Map::new());
         for file in &self.read {
-            if let Some(table) = table_of(file)? {
-                crate::config::layers::merge_into(&mut merged, toml::Value::Table(table));
+            if let Some(value) = value_of(file)? {
+                crate::config::layers::merge_into(&mut merged, value);
             }
         }
-        match merged {
-            toml::Value::Table(table) => Ok(table),
-            _ => Ok(toml::Table::new()),
-        }
+        guatiao_serde::adapt::from_value::<toml::Table>(&merged)
+            .map_err(|error| format!("[portal]: {error}"))
     }
 
     /// Whether any of the files holds a `[portal]` table.
@@ -87,7 +85,7 @@ impl Files {
     /// The file that cannot be read, and why.
     pub fn configured(&self) -> Result<bool, String> {
         for file in &self.read {
-            if table_of(file)?.is_some() {
+            if value_of(file)?.is_some() {
                 return Ok(true);
             }
         }
@@ -101,6 +99,16 @@ impl Files {
 ///
 /// The file, and why it cannot be read.
 pub fn table_of(file: &Path) -> Result<Option<toml::Table>, String> {
+    value_of(file)?
+        .map(|value| {
+            guatiao_serde::adapt::from_value::<toml::Table>(&value)
+                .map_err(|error| format!("{}: {error}", file.display()))
+        })
+        .transpose()
+}
+
+/// The `[portal]` table of one file as a guatiao value; none when the file is not there or has none.
+fn value_of(file: &Path) -> Result<Option<guatiao::Value>, String> {
     use canoa::config_store::{ConfigStore as _, Key};
     if !file.exists() {
         return Ok(None);
@@ -108,11 +116,5 @@ pub fn table_of(file: &Path) -> Result<Option<toml::Table>, String> {
     let held = crate::config_store::FileStore::at(file)
         .get(Key::new(["portal"]), &crate::reach::host())
         .map_err(|error| format!("{}: {error}", file.display()))?;
-    held.value
-        .filter(crate::format::is_table)
-        .map(|value| {
-            guatiao_serde::adapt::from_value::<toml::Table>(&value)
-                .map_err(|error| format!("{}: {error}", file.display()))
-        })
-        .transpose()
+    Ok(held.value.filter(crate::format::is_table))
 }

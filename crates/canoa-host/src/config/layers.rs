@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use std::path::{Path, PathBuf};
 
 use canoa::brand::CONFIG_FILE;
+use guatiao::{Map, TryAsMut, Value};
 
 /// The file's name below the user's and the system's configuration directories.
 pub const NAME: &str = canoa::brand::USER_CONFIG;
@@ -187,28 +188,28 @@ fn is_entry(path: &[&str]) -> bool {
 
 /// Merges `next`, a higher layer, into `previous`: tables key by key, a key above replacing the same key below, and the
 /// tables of [`ENTRIES`] and every array whole.
-pub fn merge_into(previous: &mut toml::Value, next: toml::Value) {
-    fn tables(path: &mut Vec<String>, previous: &mut toml::Table, next: toml::Table) {
+pub fn merge_into(previous: &mut Value, next: Value) {
+    fn tables(path: &mut Vec<String>, previous: &mut Map, next: Map) {
         for (key, value) in next {
-            path.push(key.clone());
+            path.push(key.to_string());
             let names: Vec<&str> = path.iter().map(String::as_str).collect();
-            let into_table = !is_entry(&names);
-            match (previous.get_mut(&key), value) {
-                (Some(toml::Value::Table(below)), toml::Value::Table(above)) if into_table => {
-                    tables(path, below, above);
-                }
-                (_, value) => {
-                    previous.insert(key, value);
-                }
+            let below = if is_entry(&names) {
+                None
+            } else {
+                previous.get_mut(&key).and_then(TryAsMut::<Map>::try_as_mut)
+            };
+            match (below, Map::try_from(value)) {
+                (Some(below), Ok(above)) => tables(path, below, above),
+                (_, Ok(above)) => previous.set(&key, above),
+                (_, Err(value)) => previous.set(&key, value),
             }
             path.pop();
         }
     }
-    match (previous, next) {
-        (toml::Value::Table(below), toml::Value::Table(above)) => {
-            tables(&mut Vec::new(), below, above);
-        }
-        (previous, next) => *previous = next,
+    match (TryAsMut::<Map>::try_as_mut(previous), Map::try_from(next)) {
+        (Some(below), Ok(above)) => tables(&mut Vec::new(), below, above),
+        (_, Ok(above)) => *previous = Value::from(above),
+        (_, Err(next)) => *previous = next,
     }
 }
 
@@ -240,6 +241,7 @@ impl Layers {
 mod tests {
     use super::*;
     use crate::config::Config;
+    use guatiao::TryAsRef;
 
     fn examples() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/config")
@@ -267,16 +269,13 @@ mod tests {
     #[cfg(all(feature = "yaml", feature = "json"))]
     #[test]
     fn three_layers_in_three_formats_merge_key_by_key_and_entries_whole() {
-        let mut merged = toml::Value::Table(toml::Table::new());
+        let mut merged = Value::from(Map::new());
         for name in ["installed.cfg", "system.cfg", "user.cfg"] {
             let bytes = std::fs::read(fixture(name)).expect(name);
             let layer = crate::format::read(&bytes, anycfg::Options::new().name(name)).expect(name);
-            merge_into(
-                &mut merged,
-                guatiao_serde::adapt::from_value(&layer).expect(name),
-            );
+            merge_into(&mut merged, layer);
         }
-        let shown = serde_json::to_value(&merged).expect("json");
+        let shown = guatiao_serde::adapt::from_value::<serde_json::Value>(&merged).expect("json");
         let expected: serde_json::Value =
             serde_json::from_slice(&std::fs::read(fixture("merged.json")).expect("merged.json"))
                 .expect("json");
@@ -333,7 +332,14 @@ mod tests {
 
     #[test]
     fn a_saved_connection_in_a_higher_layer_replaces_the_one_below_whole() {
-        let parse = |text: &str| toml::Value::Table(text.parse::<toml::Table>().expect("toml"));
+        let parse = |text: &str| {
+            guatiao_serde::text::toml::from_str(
+                text,
+                guatiao::Alloc::rust(),
+                guatiao_serde::Presentation::new(),
+            )
+            .expect("toml")
+        };
         let mut merged = parse(
             "[connections.Desk]
 kind = \"canoa\"
@@ -349,11 +355,17 @@ address = \"https://b.example\"
 ",
             ),
         );
-        let desk = &merged["connections"]["Desk"];
-        assert_eq!(desk["address"].as_str(), Some("https://b.example"));
+        let desk = TryAsRef::<Map>::try_as_ref(&merged)
+            .and_then(|root| TryAsRef::<Map>::try_as_ref(root.get("connections")?))
+            .and_then(|connections| TryAsRef::<Map>::try_as_ref(connections.get("Desk")?))
+            .expect("the entry");
+        assert_eq!(
+            desk.get("address").and_then(TryAsRef::<str>::try_as_ref),
+            Some("https://b.example")
+        );
         assert!(
             desk.get("peer").is_none(),
-            "the address of one layer must not meet the pinned id of another: {desk}"
+            "the address of one layer must not meet the pinned id of another"
         );
     }
 

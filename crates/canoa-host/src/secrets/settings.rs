@@ -483,17 +483,14 @@ pub(crate) fn source_of(path: Option<std::path::PathBuf>) -> super::vault::Sourc
         let Some(path) = &path else {
             return Ok(None);
         };
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("{CONFIG_FILE} cannot be read: {error}")),
-        };
-        let table: toml::Table = text.parse().map_err(|error: toml::de::Error| {
-            format!("{CONFIG_FILE} cannot be parsed: {}", error.message())
-        })?;
-        table
-            .get("secrets")
-            .map(|section| serde_json::to_value(section).map_err(|error| error.to_string()))
+        crate::config_store::FileStore::section_of(path, "secrets")
+            .map_err(|error| format!("{CONFIG_FILE} cannot be read: {error}"))?
+            .map(|section| {
+                guatiao_serde::adapt::from_value::<serde_json::Value>(&guatiao::Value::from(
+                    section,
+                ))
+                .map_err(|_| format!("{CONFIG_FILE} holds a value JSON cannot"))
+            })
             .transpose()
     })
 }
@@ -503,6 +500,32 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[cfg(feature = "yaml")]
+    #[test]
+    fn secrets_settings_of_a_yaml_canoa_cfg_are_read() {
+        let dir = std::env::temp_dir().join(format!("canoa-secrets-yaml-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let file = dir.join("canoa.cfg");
+        std::fs::write(
+            &file,
+            "#!yaml\nsecrets:\n  default: form\n  names:\n    late: mgr\n",
+        )
+        .expect("write");
+        let read = (*source_of(Some(file)))();
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+        assert_eq!(
+            read.expect("read"),
+            Some(json!({"default": "form", "names": {"late": "mgr"}}))
+        );
+    }
+
+    #[test]
+    fn a_canoa_cfg_that_is_not_there_has_no_secrets_section() {
+        let file =
+            std::env::temp_dir().join(format!("canoa-no-secrets-{}.cfg", std::process::id()));
+        assert_eq!((*source_of(Some(file)))().expect("read"), None);
+    }
 
     #[test]
     fn with_no_section_the_form_answers_and_the_system_store_is_there_to_remember_in() {
