@@ -1251,7 +1251,7 @@ mod tests {
     fn stand(dir: &Path) -> Stand {
         std::fs::create_dir_all(dir).expect("made");
         let store = Arc::new(coqui_peer_webcrypto::TrustStore::open(dir).expect("a store"));
-        let ledger = Arc::new(crate::activity::ActivityLedger::new());
+        let ledger = crate::activity::ActivityLedger::new();
         let mut index = HostIndex::default();
         "p".clone_into(&mut index.peer);
         "noise".clone_into(&mut index.method);
