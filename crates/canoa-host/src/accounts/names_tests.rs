@@ -20,8 +20,10 @@ fn dir(name: &str) -> PathBuf {
     dir
 }
 
-fn table(text: &str) -> toml::Table {
-    toml::from_str(text).expect("a table")
+fn table(text: &str) -> guatiao::Map {
+    let value = crate::format::read(text.as_bytes(), anycfg::Options::new().name("a.toml"))
+        .expect("a table");
+    guatiao::Map::try_from(value).expect("a table")
 }
 
 /// A name is whatever the person writes: it is quoted where a bare key could not hold it, and found again by the same name.

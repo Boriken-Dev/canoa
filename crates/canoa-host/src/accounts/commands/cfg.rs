@@ -11,6 +11,9 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use canoa::config_store::{Changes, ConfigStore, Key, Op};
+use guatiao::{Alloc, List, Map, TryAsMut, Value};
+
+use crate::format::{is_table, unset};
 
 use crate::cli::Failed;
 use crate::config::{AccountConfig, Config};
@@ -61,44 +64,26 @@ pub(crate) fn format_of(path: &Path, text: &str) -> Result<String, Failed> {
         .map_err(|error| Failed::run(format!("{}: {error}", path.display())))
 }
 
-/// A JSON value as TOML's model, which is what canoa.cfg is read as; `None` for one it cannot hold.
-pub(crate) fn toml_value(value: &serde_json::Value) -> Option<toml::Value> {
-    Some(match value {
-        serde_json::Value::Null => return None,
-        serde_json::Value::Bool(b) => toml::Value::Boolean(*b),
-        serde_json::Value::Number(n) => n
-            .as_i64()
-            .map(toml::Value::Integer)
-            .or_else(|| n.as_f64().map(toml::Value::Float))?,
-        serde_json::Value::String(s) => toml::Value::String(s.clone()),
-        serde_json::Value::Array(items) => {
-            toml::Value::Array(items.iter().filter_map(toml_value).collect())
-        }
-        serde_json::Value::Object(map) => toml::Value::Table(
-            map.iter()
-                .filter_map(|(key, value)| Some((key.clone(), toml_value(value)?)))
-                .collect(),
-        ),
-    })
-}
-
 /// A file in YAML or JSON, edited as a document and written back in its own format: its comments and layout are not kept.
 pub(crate) fn edit_document(
     path: &Path,
     text: &str,
     format: &str,
-    edit: impl FnOnce(&mut toml::Table) -> Result<(), Failed>,
+    edit: impl FnOnce(&mut Map) -> Result<(), Failed>,
 ) -> Result<String, Failed> {
     let formats = crate::format::formats();
     let name = file_name(path);
     let refused = |error: anycfg::Error| Failed::run(format!("{}: {error}", path.display()));
     let read =
         crate::format::read(text.as_bytes(), anycfg::Options::new().name(name)).map_err(refused)?;
-    let mut table = guatiao_serde::adapt::from_value::<toml::Table>(&read)
-        .map_err(|error| Failed::run(format!("{}: {error}", path.display())))?;
+    let mut table = Map::try_from(read).map_err(|_| {
+        Failed::run(format!(
+            "{}: the top level is not a table of settings",
+            path.display()
+        ))
+    })?;
     edit(&mut table)?;
-    let value = guatiao_serde::adapt::to_value_in(&table, guatiao::Alloc::rust())
-        .map_err(|error| Failed::run(format!("{}: {error}", path.display())))?;
+    let value = Value::from(table);
     let extension = Path::new(name).extension().and_then(|ext| ext.to_str());
     let bytes = if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("cfg")) {
         formats.to_auto_vec(&value, format, "cfg")
@@ -115,13 +100,16 @@ pub(super) fn append_account(
     name: &str,
     account: &AccountConfig,
 ) -> Result<(), Failed> {
-    let mut block = toml::Table::new();
-    block.insert("kind".into(), toml::Value::String(account.kind.clone()));
-    block.insert("id".into(), toml::Value::String(account.id.clone()));
-    if let Some(settings) = &account.settings
-        && let Some(value) = toml_value(&serde_json::Value::Object(settings.as_map().clone()))
-    {
-        block.insert("settings".into(), value);
+    let mut block = Map::new();
+    block.set("kind", account.kind.as_str());
+    block.set("id", account.id.as_str());
+    if let Some(settings) = &account.settings {
+        let value = guatiao_serde::adapt::to_value_in(settings.as_map(), Alloc::rust())
+            .map_err(|error| Failed::run(error.to_string()))?;
+        // A setting the account does not have is left out, not written as a null.
+        if let Some(value) = unset(&value) {
+            block.set("settings", value);
+        }
     }
     append_table(store, &["host", "accounts"], name, &block)
 }
@@ -129,9 +117,9 @@ pub(super) fn append_account(
 /// One change to canoa.cfg, made in whatever format the file is in.
 pub(crate) enum Change<'a> {
     /// The table at the path holds exactly this one.
-    Replace(&'a [&'a str], &'a toml::Table),
+    Replace(&'a [&'a str], &'a Map),
     /// These keys are set in the table at the path, which is made when there is none; its other keys stay.
-    Merge(&'a [&'a str], &'a toml::Table),
+    Merge(&'a [&'a str], &'a Map),
     /// The table at the path is gone.
     RemoveTable(&'a [&'a str]),
     /// The key is gone from the table at the path.
@@ -177,42 +165,42 @@ pub(crate) fn edit_cfg(
 
 /// The table at `path` in a document, made when `make` is set.
 fn tree_at<'a>(
-    root: &'a mut toml::Table,
+    root: &'a mut Map,
     path: &[&str],
     make: bool,
-) -> Result<Option<&'a mut toml::Table>, Failed> {
+) -> Result<Option<&'a mut Map>, Failed> {
     let mut at = root;
     for key in path {
-        if !at.contains_key(*key) {
+        if !at.contains_key(key) {
             if !make {
                 return Ok(None);
             }
-            at.insert((*key).to_owned(), toml::Value::Table(toml::Table::new()));
+            at.set(key, Map::new());
         }
         at = at
-            .get_mut(*key)
-            .and_then(toml::Value::as_table_mut)
+            .get_mut(key)
+            .and_then(TryAsMut::<Map>::try_as_mut)
             .ok_or_else(|| Failed::run(format!("{key} is not a table")))?;
     }
     Ok(Some(at))
 }
 
 /// `change` made in a document; whether a removal found what it removes.
-fn change_tree(root: &mut toml::Table, change: &Change<'_>) -> Result<bool, Failed> {
+fn change_tree(root: &mut Map, change: &Change<'_>) -> Result<bool, Failed> {
     Ok(match change {
         Change::Replace(path, table) => {
             let (last, parents) = path
                 .split_last()
                 .ok_or_else(|| Failed::run("no table is named".to_owned()))?;
             if let Some(at) = tree_at(root, parents, true)? {
-                at.insert((*last).to_owned(), toml::Value::Table((*table).clone()));
+                at.set(last, (*table).clone());
             }
             true
         }
         Change::Merge(path, table) => {
             if let Some(at) = tree_at(root, path, true)? {
-                for (key, value) in *table {
-                    at.insert(key.clone(), value.clone());
+                for entry in *table {
+                    at.set(entry.key(), entry.value().clone());
                 }
             }
             true
@@ -221,12 +209,11 @@ fn change_tree(root: &mut toml::Table, change: &Change<'_>) -> Result<bool, Fail
             let (last, parents) = path
                 .split_last()
                 .ok_or_else(|| Failed::run("no table is named".to_owned()))?;
-            tree_at(root, parents, false)?.is_some_and(|at| {
-                at.get(*last).is_some_and(toml::Value::is_table) && at.remove(*last).is_some()
-            })
+            tree_at(root, parents, false)?
+                .is_some_and(|at| at.get(last).is_some_and(is_table) && at.discard(last))
         }
         Change::RemoveKey(path, key) => {
-            tree_at(root, path, false)?.is_some_and(|at| at.remove(*key).is_some())
+            tree_at(root, path, false)?.is_some_and(|at| at.discard(key))
         }
     })
 }
@@ -240,7 +227,7 @@ pub(crate) fn append_table(
     store: &dyn ConfigStore,
     section: &[&str],
     name: &str,
-    table: &toml::Table,
+    table: &Map,
 ) -> Result<(), Failed> {
     let mut at = section.to_vec();
     at.push(name);
@@ -258,17 +245,12 @@ fn holds(store: &dyn ConfigStore, at: &[&str]) -> Result<bool, Failed> {
     let held = store
         .get(Key::new(at.iter().copied()), &crate::reach::host())
         .map_err(|error| Failed::run(error.to_string()))?;
-    Ok(held
-        .value
-        .as_ref()
-        .and_then(canoa::config_store::json_of)
-        .is_some_and(|value| value.is_object()))
+    Ok(held.value.as_ref().is_some_and(is_table))
 }
 
 /// An op that makes the table at `at` hold `table`.
-fn set_op(at: &[&str], table: &toml::Table) -> Op {
-    let json = serde_json::to_value(table).unwrap_or(serde_json::Value::Null);
-    Op::set(at.iter().copied(), canoa::config_store::value_of(&json))
+fn set_op(at: &[&str], table: &Map) -> Op {
+    Op::set(at.iter().copied(), Value::from(table.clone()))
 }
 
 /// Makes `ops` in the store, all or none.
@@ -293,35 +275,27 @@ pub(crate) fn set_offered(
     entry: &str,
     harness: &str,
     accounts: &[String],
-    made: &[(&str, toml::Value)],
+    made: &[(&str, Value)],
 ) -> Result<(), Failed> {
     let at = ["host", "agents", entry];
     let fresh = !holds(store, &at)?;
     if fresh && accounts.is_empty() {
         return Ok(());
     }
-    let mut table = toml::Table::new();
-    if fresh {
-        table.insert("harness".into(), toml::Value::String(harness.to_owned()));
-        for (key, value) in made {
-            table.insert((*key).to_owned(), value.clone());
-        }
-    }
-    let list = toml::Value::Array(
-        accounts
-            .iter()
-            .map(|name| toml::Value::String(name.clone()))
-            .collect(),
-    );
-    table.insert("accounts".into(), list.clone());
+    let list: List = accounts.iter().map(String::as_str).collect();
     let key = ["host", "agents", entry, "accounts"];
     let ops = if accounts.is_empty() {
         vec![Op::remove(key)]
     } else if fresh {
+        let mut table = Map::new();
+        table.set("harness", harness);
+        for (name, value) in made {
+            table.set(name, value.clone());
+        }
+        table.set("accounts", list);
         vec![set_op(&at, &table)]
     } else {
-        let json = serde_json::to_value(&list).unwrap_or(serde_json::Value::Null);
-        vec![Op::set(key, canoa::config_store::value_of(&json))]
+        vec![Op::set(key, Value::from(list))]
     };
     apply(store, ops)
 }
@@ -331,25 +305,14 @@ pub(crate) fn set_pool(
     name: &str,
     pool: &crate::config::PoolConfig,
 ) -> Result<(), Failed> {
-    let mut table = toml::Table::new();
-    table.insert(
-        "standard".into(),
-        toml::Value::String(pool.standard.clone()),
-    );
-    table.insert(
-        "accounts".into(),
-        toml::Value::Array(
-            pool.accounts
-                .iter()
-                .map(|member| toml::Value::String(member.clone()))
-                .collect(),
-        ),
+    let mut table = Map::new();
+    table.set("standard", pool.standard.as_str());
+    table.set(
+        "accounts",
+        pool.accounts.iter().map(String::as_str).collect::<List>(),
     );
     if pool.strategy != coqui_acp_pool::Strategy::RoundRobin {
-        table.insert(
-            "strategy".into(),
-            toml::Value::String(pool.strategy.name().to_owned()),
-        );
+        table.set("strategy", pool.strategy.name());
     }
     let at = ["host", "pools", name];
     apply(store, vec![set_op(&at, &table)])
@@ -358,7 +321,7 @@ pub(crate) fn set_pool(
 pub(crate) fn set_table(
     store: &dyn ConfigStore,
     at: &[&str],
-    table: Option<&toml::Table>,
+    table: Option<&Map>,
 ) -> Result<(), Failed> {
     match table {
         Some(table) => apply(store, vec![set_op(at, table)]),
@@ -401,16 +364,19 @@ pub(crate) fn remove_entry(store: &dyn ConfigStore, name: &str) -> Result<(), Fa
     let held = store
         .get(Key::new(at), &crate::reach::host())
         .map_err(|error| Failed::run(error.to_string()))?;
-    let json = held.value.as_ref().and_then(canoa::config_store::json_of);
-    match json {
-        Some(serde_json::Value::Object(entry)) => {
-            if entry.values().any(serde_json::Value::is_object) {
+    match held
+        .value
+        .as_ref()
+        .and_then(guatiao::TryAsRef::<Map>::try_as_ref)
+    {
+        Some(entry) => {
+            if entry.values().any(is_table) {
                 return Err(Failed::usage(format!(
                     "[host.agents.{name}] has tables of its own: change {CONFIG_FILE} by hand"
                 )));
             }
         }
-        _ => {
+        None => {
             return Err(Failed::usage(format!(
                 "{CONFIG_FILE} has no [host.agents.{name}] as a table of its own: change it by hand"
             )));

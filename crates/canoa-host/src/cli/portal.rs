@@ -267,14 +267,16 @@ fn portal_config(
             let json: serde_json::Value = serde_json::from_str(value)
                 .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
             let mut after = merged;
-            let toml_value = crate::accounts::commands::toml_value(&json)
+            let set = value_of(&json);
+            let toml_value = crate::format::unset(&set)
+                .and_then(|set| guatiao_serde::adapt::from_value::<toml::Value>(&set).ok())
                 .ok_or_else(|| Failed::usage("a null is no setting"))?;
             set_in(&mut after, &keys, toml_value);
             crate::portal::Settings::from_table(&after)
                 .map_err(|why| Failed::usage(format!("{key}: not taken: {why}")))?;
             crate::config_store::FileStore::at(&target)
                 .change(
-                    Changes::of(vec![Op::set(portal_path(&keys), value_of(&json))]),
+                    Changes::of(vec![Op::set(portal_path(&keys), set)]),
                     &crate::reach::host(),
                 )
                 .map_err(|error| Failed::run(format!("{}: {error}", target.display())))?;

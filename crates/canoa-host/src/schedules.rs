@@ -434,8 +434,10 @@ impl Schedules {
                     "task is missing or not an object".to_owned(),
                 ))?;
                 Config::check_schedule(id, task).map_err(|why| (Refused::BadParams, why))?;
-                let table = match crate::accounts::commands::toml_value(task) {
-                    Some(toml::Value::Table(table)) => table,
+                let table = match crate::format::unset(&canoa::config_store::value_of(task))
+                    .map(guatiao::Map::try_from)
+                {
+                    Some(Ok(table)) => table,
                     _ => return Err((Refused::BadParams, "task is not a table".to_owned())),
                 };
                 let store = crate::config_store::LayeredStore::of(&self.layers);

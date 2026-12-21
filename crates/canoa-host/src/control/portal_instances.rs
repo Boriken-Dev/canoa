@@ -345,11 +345,8 @@ mod live {
             for (path, value) in &ops {
                 apply(&mut after, &path[1..], value.clone());
             }
-            let checked = crate::accounts::commands::toml_value(&after)
-                .and_then(|value| match value {
-                    toml::Value::Table(table) => Some(table),
-                    _ => None,
-                })
+            let checked = crate::format::unset(&value_of(&after))
+                .and_then(|value| guatiao_serde::adapt::from_value::<toml::Table>(&value).ok())
                 .ok_or_else(|| refuse("the portal's settings are not a table"))?;
             let settings = Settings::from_table(&checked)
                 .map_err(|why| (super::super::BAD_PARAMS, format!("not taken: {why}")))?;

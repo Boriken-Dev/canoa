@@ -4,7 +4,44 @@
 //!
 //! Every key is written quoted when it needs to be, so a name is whatever its person wrote.
 
+use guatiao::{List, Map, Tag, TryAsRef};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
+
+/// What a value of canoa.cfg is in TOML's terms.
+enum Kind<'a> {
+    Table(&'a Map),
+    List(&'a List),
+    Integer(i64),
+    Float(f64),
+    Boolean(bool),
+    Text(&'a str),
+}
+
+/// The kind of `value`: a null is no setting, and bytes have no place in a text file.
+fn kind(value: &guatiao::Value) -> Result<Kind<'_>, String> {
+    let wrong = || "a value canoa.cfg cannot hold".to_owned();
+    Ok(match value.tag() {
+        Ok(Tag::GUATIAO_NULL) => return Err("a null is no setting".to_owned()),
+        Ok(Tag::GUATIAO_BOOL) => {
+            Kind::Boolean(*TryAsRef::<bool>::try_as_ref(value).ok_or_else(wrong)?)
+        }
+        Ok(Tag::GUATIAO_NUMBER) => {
+            let number: &guatiao::Number = value.try_as_ref().ok_or_else(wrong)?;
+            match number.parse::<i64>() {
+                Ok(whole) => Kind::Integer(whole),
+                Err(_) => Kind::Float(number.parse::<f64>().map_err(|_| wrong())?),
+            }
+        }
+        Ok(Tag::GUATIAO_STRING) => Kind::Text(value.try_as_ref().ok_or_else(wrong)?),
+        Ok(Tag::GUATIAO_LIST) => Kind::List(value.try_as_ref().ok_or_else(wrong)?),
+        Ok(Tag::GUATIAO_MAP) => Kind::Table(value.try_as_ref().ok_or_else(wrong)?),
+        _ => return Err(wrong()),
+    })
+}
+
+fn is_table(value: &guatiao::Value) -> bool {
+    matches!(kind(value), Ok(Kind::Table(_)))
+}
 
 /// A canoa.cfg's text as an editable document.
 ///
@@ -87,7 +124,7 @@ fn walk<'a>(
 pub(crate) fn replace(
     document: &mut DocumentMut,
     path: &[&str],
-    table: &toml::Table,
+    table: &Map,
 ) -> Result<(), String> {
     set(document, path, table, true)
 }
@@ -97,18 +134,14 @@ pub(crate) fn replace(
 /// # Errors
 ///
 /// A name on `path` is a value in the file, not a table.
-pub(crate) fn merge(
-    document: &mut DocumentMut,
-    path: &[&str],
-    table: &toml::Table,
-) -> Result<(), String> {
+pub(crate) fn merge(document: &mut DocumentMut, path: &[&str], table: &Map) -> Result<(), String> {
     set(document, path, table, false)
 }
 
 fn set(
     document: &mut DocumentMut,
     path: &[&str],
-    table: &toml::Table,
+    table: &Map,
     drop_others: bool,
 ) -> Result<(), String> {
     let mut place = Place::after(document);
@@ -121,10 +154,10 @@ fn set(
         .filter(|text| !text.trim().is_empty());
     let at = walk(document.as_table_mut(), parents, true)?.ok_or("no table")?;
     if let Some(existing) = at.get_mut(last).and_then(Item::as_table_like_mut) {
-        merge_into(existing, table, &mut place, drop_others);
+        merge_into(existing, table, &mut place, drop_others)?;
     } else {
         // A value in the way of a table is replaced by it.
-        at.insert(last, table_item(table, &mut place));
+        at.insert(last, table_item(table, &mut place)?);
     }
     if let Some(mut comment) = comment {
         if !comment.ends_with('\n') {
@@ -208,10 +241,10 @@ pub(crate) fn has_subtable(document: &DocumentMut, path: &[&str]) -> bool {
 
 fn merge_into(
     existing: &mut dyn TableLike,
-    table: &toml::Table,
+    table: &Map,
     place: &mut Place,
     drop_others: bool,
-) {
+) -> Result<(), String> {
     if drop_others {
         let gone: Vec<String> = existing
             .iter()
@@ -222,108 +255,115 @@ fn merge_into(
             existing.remove(&key);
         }
     }
-    for (key, value) in table {
-        match (existing.get_mut(key), value) {
-            (Some(item), toml::Value::Table(inner)) if item.is_table_like() => {
-                if let Some(inner_existing) = item.as_table_like_mut() {
-                    merge_into(inner_existing, inner, place, drop_others);
+    for entry in table {
+        let (key, value) = (entry.key(), entry.value());
+        match existing.get_mut(key) {
+            Some(item) if item.is_table_like() && is_table(value) => {
+                if let (Some(inner_existing), Ok(Kind::Table(inner))) =
+                    (item.as_table_like_mut(), kind(value))
+                {
+                    merge_into(inner_existing, inner, place, drop_others)?;
                 }
             }
-            (Some(item), value) if same_item(item, value) => {}
-            (Some(item), value) => {
-                let mut next = item_of(value, place);
+            Some(item) if same_item(item, value) => {}
+            Some(item) => {
+                let mut next = item_of(value, place)?;
                 // The key's own comment and spacing stay with the value that replaces it.
                 if let (Item::Value(old), Item::Value(new)) = (&*item, &mut next) {
                     *new.decor_mut() = old.decor().clone();
                 }
                 *item = next;
             }
-            (None, value) => {
-                existing.insert(key, item_of(value, place));
+            None => {
+                existing.insert(key, item_of(value, place)?);
             }
         }
     }
+    Ok(())
 }
 
-fn same_item(item: &Item, value: &toml::Value) -> bool {
-    match (item, value) {
-        (Item::Value(old), value) => same_value(old, value),
-        (Item::Table(old), toml::Value::Table(new)) => same_table(old, new),
-        (Item::ArrayOfTables(old), toml::Value::Array(new)) => {
+fn same_item(item: &Item, value: &guatiao::Value) -> bool {
+    match (item, kind(value)) {
+        (Item::Value(old), _) => same_value(old, value),
+        (Item::Table(old), Ok(Kind::Table(new))) => same_table(old, new),
+        (Item::ArrayOfTables(old), Ok(Kind::List(new))) => {
             old.len() == new.len()
-                && old
-                    .iter()
-                    .zip(new)
-                    .all(|(old, new)| new.as_table().is_some_and(|new| same_table(old, new)))
+                && old.iter().zip(new.iter()).all(
+                    |(old, new)| matches!(kind(new), Ok(Kind::Table(new)) if same_table(old, new)),
+                )
         }
         _ => false,
     }
 }
 
-fn same_table(old: &dyn TableLike, new: &toml::Table) -> bool {
+fn same_table(old: &dyn TableLike, new: &Map) -> bool {
     old.len() == new.len()
         && old
             .iter()
             .all(|(key, item)| new.get(key).is_some_and(|value| same_item(item, value)))
 }
 
-fn same_value(old: &Value, new: &toml::Value) -> bool {
-    match (old, new) {
-        (Value::String(old), toml::Value::String(new)) => old.value() == new,
-        (Value::Integer(old), toml::Value::Integer(new)) => old.value() == new,
-        (Value::Float(old), toml::Value::Float(new)) => old.value().to_bits() == new.to_bits(),
-        (Value::Boolean(old), toml::Value::Boolean(new)) => old.value() == new,
-        (Value::Datetime(old), toml::Value::Datetime(new)) => {
-            old.value().to_string() == new.to_string()
+fn same_value(old: &Value, new: &guatiao::Value) -> bool {
+    match (old, kind(new)) {
+        (Value::String(old), Ok(Kind::Text(new))) => old.value() == new,
+        (Value::Integer(old), Ok(Kind::Integer(new))) => *old.value() == new,
+        (Value::Float(old), Ok(Kind::Float(new))) => old.value().to_bits() == new.to_bits(),
+        (Value::Boolean(old), Ok(Kind::Boolean(new))) => *old.value() == new,
+        // A date reads as its text, which is what it is written back as.
+        (Value::Datetime(old), Ok(Kind::Text(new))) => old.value().to_string() == new,
+        (Value::Array(old), Ok(Kind::List(new))) => {
+            old.len() == new.len()
+                && old
+                    .iter()
+                    .zip(new.iter())
+                    .all(|(old, new)| same_value(old, new))
         }
-        (Value::Array(old), toml::Value::Array(new)) => {
-            old.len() == new.len() && old.iter().zip(new).all(|(old, new)| same_value(old, new))
-        }
-        (Value::InlineTable(old), toml::Value::Table(new)) => same_table(old, new),
+        (Value::InlineTable(old), Ok(Kind::Table(new))) => same_table(old, new),
         _ => false,
     }
 }
 
-fn item_of(value: &toml::Value, place: &mut Place) -> Item {
-    match value {
-        toml::Value::Table(table) => table_item(table, place),
-        other => Item::Value(value_of(other)),
+fn item_of(value: &guatiao::Value, place: &mut Place) -> Result<Item, String> {
+    match kind(value)? {
+        Kind::Table(table) => table_item(table, place),
+        _ => value_of(value).map(Item::Value),
     }
 }
 
 /// A table with a header of its own, or none when it holds only tables, which then carry theirs.
-fn table_item(table: &toml::Table, place: &mut Place) -> Item {
+fn table_item(table: &Map, place: &mut Place) -> Result<Item, String> {
     let mut made = Table::new();
-    if !table.is_empty() && table.values().all(toml::Value::is_table) {
+    if !table.is_empty() && table.values().all(is_table) {
         made.set_implicit(true);
     } else {
         made.set_position(Some(place.take()));
     }
-    for (key, value) in table {
-        made.insert(key, item_of(value, place));
+    for entry in table {
+        made.insert(entry.key(), item_of(entry.value(), place)?);
     }
-    Item::Table(made)
+    Ok(Item::Table(made))
 }
 
-fn value_of(value: &toml::Value) -> Value {
-    match value {
-        toml::Value::String(text) => Value::from(text.as_str()),
-        toml::Value::Integer(number) => Value::from(*number),
-        toml::Value::Float(number) => Value::from(*number),
-        toml::Value::Boolean(flag) => Value::from(*flag),
-        toml::Value::Datetime(date) => date
-            .to_string()
-            .parse::<toml_edit::Datetime>()
-            .map_or_else(|_| Value::from(date.to_string()), Value::from),
-        toml::Value::Array(items) => Value::Array(items.iter().map(value_of).collect::<Array>()),
-        toml::Value::Table(table) => {
+fn value_of(value: &guatiao::Value) -> Result<Value, String> {
+    Ok(match kind(value)? {
+        Kind::Text(text) => Value::from(text),
+        Kind::Integer(number) => Value::from(number),
+        Kind::Float(number) => Value::from(number),
+        Kind::Boolean(flag) => Value::from(flag),
+        Kind::List(items) => Value::Array(
+            items
+                .iter()
+                .map(value_of)
+                .collect::<Result<Array, String>>()?,
+        ),
+        Kind::Table(table) => {
             let mut inline = InlineTable::new();
-            for (key, value) in table {
-                inline.insert(key, value_of(value));
+            for entry in table {
+                inline.insert(entry.key(), value_of(entry.value())?);
             }
             Value::InlineTable(inline)
         }
-    }
+    })
 }
 
 #[cfg(test)]

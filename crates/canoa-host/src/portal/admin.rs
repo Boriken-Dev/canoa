@@ -101,19 +101,18 @@ impl Files {
 ///
 /// The file, and why it cannot be read.
 pub fn table_of(file: &Path) -> Result<Option<toml::Table>, String> {
-    use canoa::config_store::{ConfigStore as _, Key, json_of};
+    use canoa::config_store::{ConfigStore as _, Key};
     if !file.exists() {
         return Ok(None);
     }
     let held = crate::config_store::FileStore::at(file)
         .get(Key::new(["portal"]), &crate::reach::host())
         .map_err(|error| format!("{}: {error}", file.display()))?;
-    Ok(held
-        .value
-        .and_then(|value| json_of(&value))
-        .and_then(|json| crate::accounts::commands::toml_value(&json))
-        .and_then(|value| match value {
-            toml::Value::Table(table) => Some(table),
-            _ => None,
-        }))
+    held.value
+        .filter(crate::format::is_table)
+        .map(|value| {
+            guatiao_serde::adapt::from_value::<toml::Table>(&value)
+                .map_err(|error| format!("{}: {error}", file.display()))
+        })
+        .transpose()
 }

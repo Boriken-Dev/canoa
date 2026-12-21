@@ -23,8 +23,10 @@ fn dir(name: &str) -> PathBuf {
 }
 
 #[cfg(unix)]
-fn table(text: &str) -> toml::Table {
-    toml::from_str(text).expect("a table")
+fn table(text: &str) -> guatiao::Map {
+    let value = crate::format::read(text.as_bytes(), anycfg::Options::new().name("a.toml"))
+        .expect("a table");
+    guatiao::Map::try_from(value).expect("a table")
 }
 
 const PERSON: &str = "\

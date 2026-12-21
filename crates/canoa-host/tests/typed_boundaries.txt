@@ -5,7 +5,7 @@ crates/canoa-host/src/accounts.rs json_parse 1
 crates/canoa-host/src/accounts.rs value_sig 3
 crates/canoa-host/src/accounts/commands.rs json_macro 3
 crates/canoa-host/src/accounts/commands.rs value_sig 9
-crates/canoa-host/src/accounts/commands/cfg.rs value_sig 3
+crates/canoa-host/src/accounts/commands/cfg.rs value_sig 1
 crates/canoa-host/src/accounts/commands/interact.rs json_macro 2
 crates/canoa-host/src/accounts/commands/interact.rs value_sig 1
 crates/canoa-host/src/accounts/gate.rs json_macro 3
@@ -44,7 +44,7 @@ crates/canoa-host/src/client_tools.rs json_parse 5
 crates/canoa-host/src/client_tools.rs key_read 5
 crates/canoa-host/src/client_tools/http.rs json_parse 1
 crates/canoa-host/src/config.rs json_parse 1
-crates/canoa-host/src/config_store.rs value_sig 4
+crates/canoa-host/src/config_store.rs value_sig 3
 crates/canoa-host/src/content/cache.rs json_macro 1
 crates/canoa-host/src/content/cache.rs json_parse 1
 crates/canoa-host/src/content/cache.rs key_read 2

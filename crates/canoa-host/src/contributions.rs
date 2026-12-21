@@ -115,6 +115,26 @@ pub(crate) struct ExtLayer {
     pub(crate) document: Json,
 }
 
+impl ExtLayer {
+    /// The layer's whole document.
+    pub(crate) fn value(&self) -> coqui_acp_api::guatiao::Value {
+        value_of(&self.document)
+    }
+
+    /// What the document holds at `path`.
+    pub(crate) fn value_at(&self, path: &[String]) -> Option<coqui_acp_api::guatiao::Value> {
+        path.iter()
+            .try_fold(&self.document, |here, key| here.as_object()?.get(key))
+            .map(value_of)
+    }
+}
+
+/// A document the tests of a store give a layer, as the value it holds.
+#[cfg(test)]
+pub(crate) fn fixture(document: &Json) -> coqui_acp_api::guatiao::Value {
+    value_of(document)
+}
+
 /// A service name and where it is made.
 struct Service {
     offer: ServiceOffer,

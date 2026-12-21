@@ -16,17 +16,19 @@ use std::sync::Arc;
 
 use canoa::config_store::{
     Changed, Changes, ConfigStore, Held, Key, Layer, LayerInfo, LayerRole, Snapshot, StoreInfo,
-    json_of, path_problem, value_of,
+    path_problem,
 };
 use canoa::contribution::{conflicts, enforced_paths};
 use canoa::status::{bad_value, changed, internal};
 use coqui_acp_api::guatiao::library::ProviderError;
+use guatiao::{Map, TryAsRef, Value};
 use sha2::{Digest as _, Sha256};
 
 use crate::accounts::commands::{Change, check_cfg, config_writes, edit_cfg, read_cfg};
 use crate::cli::Failed;
 use crate::config::Layers;
 use crate::contributions::{Collected, ExtLayer};
+use crate::format::{is_table, unset};
 
 struct FileLayer {
     id: String,
@@ -118,15 +120,15 @@ impl FileStore {
         &self.layers[self.own]
     }
 
-    fn table(path: &Path) -> Result<toml::Table, ProviderError> {
+    fn table(path: &Path) -> Result<Map, ProviderError> {
         let text = read_cfg(path).map_err(|failed| why(&failed))?;
         Self::table_of(path, &text)
     }
 
     /// The tables `text` holds, read as the file at `path` is.
-    fn table_of(path: &Path, text: &str) -> Result<toml::Table, ProviderError> {
+    fn table_of(path: &Path, text: &str) -> Result<Map, ProviderError> {
         if text.trim().is_empty() {
-            return Ok(toml::Table::new());
+            return Ok(Map::new());
         }
         let name = path
             .file_name()
@@ -134,8 +136,12 @@ impl FileStore {
             .unwrap_or(CONFIG_FILE);
         let value = crate::format::read(text.as_bytes(), anycfg::Options::new().name(name))
             .map_err(|error| bad_value(format!("{}: {error}", path.display())))?;
-        guatiao_serde::adapt::from_value::<toml::Table>(&value)
-            .map_err(|error| bad_value(format!("{}: {error}", path.display())))
+        Map::try_from(value).map_err(|_| {
+            bad_value(format!(
+                "{}: the top level is not a table of settings",
+                path.display()
+            ))
+        })
     }
 
     fn revision_now(&self) -> Result<String, ProviderError> {
@@ -153,15 +159,11 @@ impl FileStore {
     }
 }
 
-fn json_table(table: &toml::Table) -> serde_json::Value {
-    serde_json::to_value(table).unwrap_or(serde_json::Value::Null)
-}
-
-fn find<'a>(table: &'a toml::Table, path: &[String]) -> Option<&'a toml::Value> {
+fn find<'a>(table: &'a Map, path: &[String]) -> Option<&'a Value> {
     let (first, rest) = path.split_first()?;
     let mut here = table.get(first)?;
     for key in rest {
-        here = here.as_table()?.get(key)?;
+        here = TryAsRef::<Map>::try_as_ref(here)?.get(key)?;
     }
     Some(here)
 }
@@ -194,7 +196,7 @@ impl ConfigStore for FileStore {
         for layer in &self.layers {
             layers.push(Layer::new(
                 &layer.id,
-                value_of(&json_table(&Self::table(&layer.path)?)),
+                Value::from(Self::table(&layer.path)?),
             ));
         }
         Ok(Snapshot::new(self.revision_now()?, layers))
@@ -207,10 +209,7 @@ impl ConfigStore for FileStore {
         for layer in self.layers.iter().rev() {
             let table = Self::table(&layer.path)?;
             if let Some(found) = find(&table, &key.path) {
-                return Ok(Held::of(
-                    value_of(&serde_json::to_value(found).unwrap_or(serde_json::Value::Null)),
-                    &layer.id,
-                ));
+                return Ok(Held::of(found.clone(), &layer.id));
             }
         }
         Ok(Held::none())
@@ -235,10 +234,13 @@ impl ConfigStore for FileStore {
             // A name on the way that holds a value is no table to put anything in.
             let mut at = &before;
             for (depth, key) in op.path.iter().enumerate().take(op.path.len() - 1) {
-                match at.get(key) {
+                match at
+                    .get(key)
+                    .map(|next| (next, TryAsRef::<Map>::try_as_ref(next)))
+                {
                     None => break,
-                    Some(toml::Value::Table(next)) => at = next,
-                    Some(_) => {
+                    Some((_, Some(next))) => at = next,
+                    Some((_, None)) => {
                         return Err(bad_value(format!(
                             "{} is a value, not a table",
                             op.path[..=depth].join(".")
@@ -248,24 +250,18 @@ impl ConfigStore for FileStore {
             }
             match &op.value {
                 Some(value) => {
-                    let json =
-                        json_of(value).ok_or_else(|| bad_value("a value JSON cannot hold"))?;
-                    let value = crate::accounts::commands::toml_value(&json)
-                        .ok_or_else(|| bad_value("a null is no setting"))?;
+                    let value = unset(value).ok_or_else(|| bad_value("a null is no setting"))?;
                     let (last, parents) = keys.split_last().ok_or_else(|| bad_value("no path"))?;
-                    text = match value {
-                        toml::Value::Table(table) => {
-                            edit_cfg(path, &text, &[Change::Replace(&keys, &table)])
-                        }
-                        other if parents.is_empty() => {
-                            let _ = other;
+                    text = match TryAsRef::<Map>::try_as_ref(&value) {
+                        Some(table) => edit_cfg(path, &text, &[Change::Replace(&keys, table)]),
+                        None if parents.is_empty() => {
                             return Err(bad_value(format!(
                                 "a top-level key of {CONFIG_FILE} is a table"
                             )));
                         }
-                        other => {
-                            let mut table = toml::Table::new();
-                            table.insert((*last).to_owned(), other);
+                        None => {
+                            let mut table = Map::new();
+                            table.set(last, value);
                             edit_cfg(path, &text, &[Change::Merge(parents, &table)])
                         }
                     }
@@ -288,7 +284,7 @@ impl ConfigStore for FileStore {
                         }
                         continue;
                     }
-                    let change = if held.is_some_and(toml::Value::is_table) {
+                    let change = if held.is_some_and(is_table) {
                         Change::RemoveTable(&keys)
                     } else {
                         let (last, parents) =
@@ -302,7 +298,7 @@ impl ConfigStore for FileStore {
             }
         }
         check_cfg(path, &text).map_err(|failed| why(&failed))?;
-        let document = value_of(&json_table(&Self::table_of(path, &text)?));
+        let document = Value::from(Self::table_of(path, &text)?);
         if !changes.check_only && text != was {
             crate::replace::write_file(path, text.as_bytes(), 0o600)
                 .map_err(|error| internal(format!("{}: {error}", path.display())))?;
@@ -419,7 +415,7 @@ impl LayeredStore {
                 {
                     continue;
                 }
-                let fixed = json_at(&layer.document, &path).map(value_of);
+                let fixed = layer.value_at(&path);
                 let ignored = in_file(&path).is_some_and(|held| Some(&held) != fixed.as_ref());
                 notes.push(ContributionNote {
                     path: path.join("."),
@@ -480,13 +476,13 @@ impl ConfigStore for LayeredStore {
         let mut layers: Vec<Layer> = self
             .below()
             .iter()
-            .map(|layer| Layer::new(&layer.id, value_of(&layer.document)))
+            .map(|layer| Layer::new(&layer.id, layer.value()))
             .collect();
         layers.append(&mut snapshot.layers);
         layers.extend(
             self.above()
                 .iter()
-                .map(|layer| Layer::new(&layer.id, value_of(&layer.document))),
+                .map(|layer| Layer::new(&layer.id, layer.value())),
         );
         snapshot.layers = layers;
         snapshot.revision = self.revision(reach)?;
@@ -498,7 +494,9 @@ impl ConfigStore for LayeredStore {
             return Err(bad_value(problem));
         }
         let held = |layer: &ExtLayer| {
-            json_at(&layer.document, &key.path).map(|found| Held::of(value_of(found), &layer.id))
+            layer
+                .value_at(&key.path)
+                .map(|found| Held::of(found, &layer.id))
         };
         if let Some(found) = self.above().iter().rev().find_map(held) {
             return Ok(found);
@@ -659,7 +657,7 @@ mod tests {
         let store = FileStore::at(&file);
         let bad = Op::set(
             ["host", "web"],
-            canoa::config_store::value_of(&serde_json::json!({"no_such_key": 1})),
+            crate::contributions::fixture(&serde_json::json!({"no_such_key": 1})),
         );
         assert!(
             store
@@ -669,6 +667,35 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&file).expect("read"),
             "[desktop]\nstart_hidden = true\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_null_is_no_setting_and_one_inside_a_table_is_left_out() {
+        let dir = dir("nulls");
+        let file = dir.join("canoa.cfg");
+        std::fs::write(&file, "[desktop]\nstart_hidden = true\n").expect("write");
+        let store = FileStore::at(&file);
+        let set = |value: guatiao::Value| {
+            store.change(
+                Changes::of(vec![Op::set(["desktop", "title"], value)]),
+                &crate::reach::host(),
+            )
+        };
+        let refused = set(guatiao::Value::null()).expect_err("a null");
+        assert!(
+            refused.to_string().contains("a null is no setting"),
+            "{refused}"
+        );
+        let mut table = guatiao::Map::new();
+        table.set("kind", "k");
+        table.set("gone", guatiao::Value::null());
+        set(guatiao::Value::from(table)).expect("the rest is set");
+        let text = std::fs::read_to_string(&file).expect("read");
+        assert!(
+            text.contains("kind = \"k\"") && !text.contains("gone"),
+            "{text}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -685,7 +712,7 @@ mod tests {
             .change(
                 Changes::of(vec![Op::set(
                     ["host", "agents", "mine"],
-                    canoa::config_store::value_of(&serde_json::json!({"program": "my-agent"})),
+                    crate::contributions::fixture(&serde_json::json!({"program": "my-agent"})),
                 )]),
                 &crate::reach::host(),
             )
@@ -715,7 +742,7 @@ mod tests {
             .change(
                 Changes::of(vec![Op::set(
                     ["stand"],
-                    canoa::config_store::value_of(&serde_json::json!({"windows": {"x": 1}})),
+                    crate::contributions::fixture(&serde_json::json!({"windows": {"x": 1}})),
                 )]),
                 &crate::reach::host(),
             )
@@ -880,7 +907,7 @@ verify_copies = true
             store.change(
                 Changes::of(vec![Op::set(
                     path.iter().copied(),
-                    canoa::config_store::value_of(&value),
+                    crate::contributions::fixture(&value),
                 )]),
                 &reach,
             )
@@ -949,7 +976,7 @@ start_hidden = true
         let read = store.read(&reach).expect("read").revision;
         let mut stale = Changes::of(vec![Op::set(
             ["desktop", "start_hidden"],
-            canoa::config_store::value_of(&serde_json::json!(false)),
+            crate::contributions::fixture(&serde_json::json!(false)),
         )]);
         stale.expect_revision = Some("not-the-revision".to_owned());
         assert!(
@@ -958,7 +985,7 @@ start_hidden = true
         );
         let mut fresh = Changes::of(vec![Op::set(
             ["desktop", "start_hidden"],
-            canoa::config_store::value_of(&serde_json::json!(false)),
+            crate::contributions::fixture(&serde_json::json!(false)),
         )]);
         fresh.expect_revision = Some(read);
         store

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use anycfg::Formats;
 use canoa::brand::CONFIG_FILE;
-use guatiao::{List, Map, Tag, TryAsMut, Value};
+use guatiao::{List, Map, Tag, TryAsMut, TryAsRef, Value};
 use guatiao_serde::Presentation;
 
 /// The registry for canoa.cfg's formats.
@@ -98,4 +98,26 @@ fn refused(message: String) -> anycfg::Error {
         path: None,
         message: Some(message),
     }
+}
+
+/// Whether `value` is a table.
+pub(crate) fn is_table(value: &Value) -> bool {
+    TryAsRef::<Map>::try_as_ref(value).is_some()
+}
+
+/// `value` as a setting: a null is no setting, so a key holding one and an item of a list that is one are left out, and a
+/// null itself is `None`.
+pub(crate) fn unset(value: &Value) -> Option<Value> {
+    if let Some(map) = TryAsRef::<Map>::try_as_ref(value) {
+        let kept: Map = map
+            .iter()
+            .filter_map(|entry| Some((entry.key(), unset(entry.value())?)))
+            .collect();
+        return Some(Value::from(kept));
+    }
+    if let Some(list) = TryAsRef::<List>::try_as_ref(value) {
+        let kept: List = list.iter().filter_map(unset).collect();
+        return Some(Value::from(kept));
+    }
+    (!is_null(value)).then(|| value.clone())
 }

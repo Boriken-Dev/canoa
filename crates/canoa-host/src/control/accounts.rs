@@ -153,10 +153,10 @@ fn providers_of(config: &Config) -> Vec<ProviderRow> {
 
 /// The keys an entry made by an offer starts with. A built-in source keeps what it was (its title) and reaches no paired key
 /// unless the host is a portal's; any other entry made here is titled by its name and no paired key reaches it.
-fn made_keys(entry: &str, built_in: bool, portal: bool) -> Vec<(&'static str, toml::Value)> {
-    let mut keys = vec![("title", toml::Value::String(entry.to_owned()))];
+fn made_keys(entry: &str, built_in: bool, portal: bool) -> Vec<(&'static str, guatiao::Value)> {
+    let mut keys = vec![("title", guatiao::Value::from(entry))];
     if !(built_in && portal) {
-        keys.push(("peers", toml::Value::Array(Vec::new())));
+        keys.push(("peers", guatiao::Value::from(guatiao::List::new())));
     }
     keys
 }

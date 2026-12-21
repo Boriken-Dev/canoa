@@ -132,9 +132,6 @@ impl ServiceHost for HostServices {
     }
 
     fn set_config(&self, service: &str, path: &[&str], table: Option<&str>) -> Result<(), String> {
-        let table: Option<toml::Table> = table
-            .map(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
-            .transpose()?;
         let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut *source {
             Source::Files(layers) => {
@@ -143,11 +140,14 @@ impl ServiceHost for HostServices {
                 set_table(
                     &crate::config_store::LayeredStore::of(layers),
                     &at,
-                    table.as_ref(),
+                    table_from(table)?.as_ref(),
                 )
                 .map_err(|failed| failed.why)
             }
             Source::Memory(config) => {
+                let table: Option<toml::Table> = table
+                    .map(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+                    .transpose()?;
                 let mut root: toml::Table =
                     serde_json::from_str(config.services.get(service).map_or("{}", String::as_str))
                         .map_err(|error| error.to_string())?;
@@ -169,18 +169,18 @@ impl ServiceHost for HostServices {
 
     // typed-boundary: free-form the extension's table is open data the file keeps, as the service's own is in `set_config`
     fn set_ext_config(&self, extension: &str, table: Option<&str>) -> Result<(), String> {
-        let table: Option<toml::Table> = table
-            .map(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
-            .transpose()?;
         let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut *source {
             Source::Files(layers) => set_table(
                 &crate::config_store::LayeredStore::of(layers),
                 &["ext", extension],
-                table.as_ref(),
+                table_from(table)?.as_ref(),
             )
             .map_err(|failed| failed.why),
             Source::Memory(config) => {
+                let table: Option<toml::Table> = table
+                    .map(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
+                    .transpose()?;
                 match table {
                     Some(table) => {
                         let value =
@@ -271,6 +271,20 @@ impl ServiceHost for HostServices {
     fn new_id(&self) -> Result<String, String> {
         crate::accounts::commands::new_id().map_err(|failed| failed.why)
     }
+}
+
+/// The table the JSON `text` holds, as canoa.cfg's store takes it, with what is not set left out; none for no text.
+fn table_from(text: Option<&str>) -> Result<Option<guatiao::Map>, String> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    let mut parse = serde_json::Deserializer::from_str(text);
+    let value = guatiao_serde::from_serde(&mut parse).map_err(|error| error.to_string())?;
+    parse.end().map_err(|error| error.to_string())?;
+    crate::format::unset(&value)
+        .and_then(|value| guatiao::Map::try_from(value).ok())
+        .map(Some)
+        .ok_or_else(|| "not a table".to_owned())
 }
 
 /// `table` at `path` inside `root` in memory: made on the way, or taken out for `None`.

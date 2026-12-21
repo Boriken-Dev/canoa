@@ -1,7 +1,15 @@
 use super::*;
 
-fn table(text: &str) -> toml::Table {
-    toml::from_str(text).expect("a table")
+/// The settings `text` holds, read as canoa.cfg is.
+fn table(text: &str) -> Map {
+    let value = crate::format::read(text.as_bytes(), anycfg::Options::new().name("a.toml"))
+        .expect("a table");
+    Map::try_from(value).expect("a table")
+}
+
+/// What an edit wrote, read by TOML's own reader rather than the one that read it before.
+fn written(text: &str) -> toml::Table {
+    toml::from_str(text).expect("the result is TOML")
 }
 
 fn edited(text: &str, edit: impl FnOnce(&mut DocumentMut) -> Result<(), String>) -> String {
@@ -69,7 +77,7 @@ fn a_table_the_file_lacks_is_added_after_the_others_whatever_the_file_ends_with(
             replace(document, &["new"], &table("k = 1\n"))
         });
         assert!(out.starts_with(text), "{out}");
-        let read = table(&out);
+        let read = written(&out);
         assert_eq!(read["new"]["k"].as_integer(), Some(1), "{out}");
         assert!(out.trim_end().ends_with("k = 1"), "{out}");
     }
@@ -101,7 +109,7 @@ fn a_name_is_quoted_only_when_it_has_to_be_and_found_again_as_written() {
                 &table("harness = \"claude\"\n"),
             )
         });
-        let read = table(&out);
+        let read = written(&out);
         assert_eq!(
             read["host"]["accounts"][name]["harness"].as_str(),
             Some("claude"),
@@ -114,7 +122,7 @@ fn a_name_is_quoted_only_when_it_has_to_be_and_found_again_as_written() {
                 &table("kind = \"k\"\n"),
             )
         });
-        let read = table(&again);
+        let read = written(&again);
         assert_eq!(
             read["host"]["accounts"].as_table().map(toml::Table::len),
             Some(1),
@@ -144,7 +152,7 @@ fn a_header_with_a_comment_or_spaces_is_found_and_edited_not_added_again() {
     });
     assert!(out.contains("# mine"), "{out}");
     assert_eq!(out.matches("harness").count(), 1, "{out}");
-    let read = table(&out);
+    let read = written(&out);
     assert_eq!(
         read["host"]["agents"]["a"]["accounts"][0].as_str(),
         Some("x"),
@@ -200,7 +208,7 @@ fn nested_tables_arrays_and_numbers_are_written_as_the_value_they_are() {
         "kind = \"k\"\nn = 3\nf = 1.5\nok = true\nlist = [1, 2]\nmixed = [{ a = 1 }]\n[settings]\ndeep = \"yes\"\n[settings.more]\nx = 1\n",
     );
     let out = edited("", |document| replace(document, &["secrets"], &value));
-    assert_eq!(table(&out)["secrets"], toml::Value::Table(value), "{out}");
+    assert_eq!(table(&out)["secrets"], guatiao::Value::from(value), "{out}");
 }
 
 #[test]
@@ -211,6 +219,43 @@ fn what_is_equal_is_left_as_the_person_spelled_it() {
             document,
             &["t"],
             &table("big = 16\nname = \"single\"\nlist = [1, 2]\n"),
+        )
+    });
+    assert_eq!(out, text);
+}
+
+#[test]
+fn a_null_is_no_setting() {
+    let mut value = Map::new();
+    value.set("kind", "k");
+    value.set("gone", guatiao::Value::null());
+    for at in [&["t"][..], &["t", "inner"]] {
+        let mut document = parse("[t]\nx = 1\n").expect("TOML");
+        let mut table = Map::new();
+        table.set("inner", value.clone());
+        let error = replace(&mut document, at, &table).expect_err("refused");
+        assert_eq!(error, "a null is no setting");
+        assert_eq!(document.to_string().matches("kind").count(), 0);
+    }
+}
+
+#[test]
+fn bytes_are_no_setting_either() {
+    let mut document = parse("").expect("TOML");
+    let mut table = Map::new();
+    table.set("blob", guatiao::Value::from(vec![1_u8, 2]));
+    let error = replace(&mut document, &["t"], &table).expect_err("refused");
+    assert_eq!(error, "a value canoa.cfg cannot hold");
+}
+
+#[test]
+fn a_date_the_file_holds_stays_as_written_when_set_to_its_text() {
+    let text = "[t]\nwhen = 2024-05-01T10:00:00Z   # when\n";
+    let out = edited(text, |document| {
+        replace(
+            document,
+            &["t"],
+            &table("when = \"2024-05-01T10:00:00Z\"\n"),
         )
     });
     assert_eq!(out, text);
