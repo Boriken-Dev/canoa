@@ -49,6 +49,7 @@ final class CanoaConfig {
     this.look = LookId.canoa,
     this.followProvider = false,
     this.brightness = 'dark',
+    this.brightnessChosen = false,
     this.density = ChatDensity.normal,
     this.openIn = OpenIn.thisWindow,
     this.language = '',
@@ -180,6 +181,9 @@ final class CanoaConfig {
   /// `light`, `dark`, or `system` to follow the machine.
   final String brightness;
 
+  /// Whether the file (or the person, in Settings) named a brightness; false is the default, which `dark` stands for.
+  final bool brightnessChosen;
+
   /// `[appearance] density`: how much of an agent's work a conversation shows, `normal`, `thinking` or `verbose`.
   final ChatDensity density;
 
@@ -199,6 +203,10 @@ final class CanoaConfig {
     'system' => ThemeMode.system,
     _ => ThemeMode.dark,
   };
+
+  /// [themeMode], except that a page that sits inside the browser's own chrome (the extension's side panel) follows the browser's
+  /// light or dark while no brightness was chosen.
+  ThemeMode themeModeIn({required bool embedded}) => embedded && !brightnessChosen ? ThemeMode.system : themeMode;
 
   CanoaConfig copyWith({bool? startHidden, bool? closeToTray,
       bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, bool? sendSoleCertificate, bool? failover, int? badProxyTtl, num? connectTimeout, List<String>? endpoints,
@@ -220,6 +228,7 @@ final class CanoaConfig {
         look: look ?? this.look,
         followProvider: followProvider ?? this.followProvider,
         brightness: brightness ?? this.brightness,
+        brightnessChosen: brightness != null || brightnessChosen,
         density: density ?? this.density,
         openIn: openIn ?? this.openIn,
         language: language ?? this.language,
@@ -262,6 +271,7 @@ final class CanoaConfig {
     look: look,
     followProvider: followProvider,
     brightness: brightness,
+    brightnessChosen: brightnessChosen,
     density: density,
     openIn: openIn,
     language: language,
@@ -1426,6 +1436,7 @@ final class CanoaConfig {
     look: look,
     followProvider: followProvider,
     brightness: brightness,
+    brightnessChosen: brightnessChosen,
     density: density,
     openIn: openIn,
     language: language,
@@ -1808,7 +1819,7 @@ final class CanoaConfig {
       },
       agents: agents,
       host: host == null ? null : Map<String, dynamic>.from(host as Map),
-      look: look, followProvider: flag(appearance, 'follow_provider', false), brightness: brightness, density: density, openIn: openIn, language: languageName, viewers: viewers, zoom: zoom.toDouble(),
+      look: look, followProvider: flag(appearance, 'follow_provider', false), brightness: brightness, brightnessChosen: appearance.containsKey('brightness'), density: density, openIn: openIn, language: languageName, viewers: viewers, zoom: zoom.toDouble(),
       startHidden: flag(desktop, 'start_hidden', false),
       closeToTray: flag(desktop, 'close_to_tray', true),
       minimizeToTray: flag(desktop, 'minimize_to_tray', false),

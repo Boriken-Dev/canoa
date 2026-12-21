@@ -2,6 +2,7 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/popout/open_in.dart';
 import 'package:canoa/profile/profile.dart' show GitOverlay;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 void main() {
   test('config roundtrip', () {
@@ -168,6 +169,22 @@ connect_timeout = 12
       'embedder_use': 'default',
       'embedder_model': 'm',
     });
+  });
+
+  test('a page inside the browser follows the browser until a brightness is chosen', () {
+    const unchosen = CanoaConfig();
+    expect(unchosen.themeMode, ThemeMode.dark, reason: 'the default of a window of its own');
+    expect(unchosen.themeModeIn(embedded: false), ThemeMode.dark);
+    expect(unchosen.themeModeIn(embedded: true), ThemeMode.system);
+    expect(CanoaConfig.parse('[desktop]\nstart_hidden = true\n').themeModeIn(embedded: true), ThemeMode.system);
+    for (final chosen in ['dark', 'light', 'system']) {
+      final read = CanoaConfig.parse('[appearance]\nbrightness = "$chosen"\n');
+      expect(read.brightnessChosen, isTrue);
+      expect(read.themeModeIn(embedded: true), read.themeMode, reason: 'a chosen $chosen is kept');
+      expect(read.copyWith(zoom: 1.5).themeModeIn(embedded: true), read.themeMode);
+      expect(read.withHost(null).themeModeIn(embedded: true), read.themeMode);
+    }
+    expect(unchosen.copyWith(brightness: 'dark').themeModeIn(embedded: true), ThemeMode.dark);
   });
 
   test('allow_once_only is read, written and kept by every copy, and off by default', () {

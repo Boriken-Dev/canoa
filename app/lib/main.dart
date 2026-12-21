@@ -1290,7 +1290,7 @@ class _CanoaAppState extends State<CanoaApp> {
         ),
         theme: _theme(family, Brightness.light),
         darkTheme: _theme(family, Brightness.dark),
-        themeMode: config.themeMode,
+        themeMode: config.themeModeIn(embedded: _mode.chatOnly),
         home: home,
       );
     },
@@ -4030,7 +4030,7 @@ class _CanoaAppState extends State<CanoaApp> {
       ..look = config.look.name
       ..density = config.density.name
       ..openInNewWindows = config.openIn == OpenIn.newWindows;
-    final style = (config.look, config.density, config.language, config.themeMode, config.followProvider, config.warnPermille, config.zoom);
+    final style = (config.look, config.density, config.language, config.themeModeIn(embedded: _mode.chatOnly), config.followProvider, config.warnPermille, config.zoom);
     if (_windowStyleShown != null && _windowStyleShown != style) {
       // The windows are not built by this state, so they are told once this frame is over.
       WidgetsBinding.instance.addPostFrameCallback((_) => _windowStyle.value++);
@@ -4065,7 +4065,7 @@ class _CanoaAppState extends State<CanoaApp> {
       ),
       theme: _theme(family, Brightness.light),
       darkTheme: _theme(family, Brightness.dark),
-      themeMode: config.themeMode,
+      themeMode: config.themeModeIn(embedded: _mode.chatOnly),
       home: SetupGate(
         controller: _setup,
         onUnlock: _setupUnlock,

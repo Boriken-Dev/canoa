@@ -1,0 +1,39 @@
+/* The colours of the extension's own pages: the app's look (docs/assets/look.json) in the browser's brightness. */
+:root {
+  color-scheme: light dark;
+  --page: #FFFDF8;
+  --surface: #F6F2E9;
+  --border: #D2CFC8;
+  --text: #2B2822;
+  --muted: #6A6358;
+  --accent: #9A5B1E;
+  --on-accent: #FFFFFF;
+  --link: #9A5B1E;
+  --warn: #9A4A00;
+  --quiet: #6A6358;
+  font: 15px system-ui;
+  background: var(--page);
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #262523;
+    --surface: #2E2C29;
+    --border: #504E4A;
+    --text: #EDE8DE;
+    --muted: #B3AEA5;
+    --accent: #D9A066;
+    --on-accent: #241707;
+    --link: #D9A066;
+    --warn: #F3BE86;
+    --quiet: #504E4A;
+  }
+}
+
+a { color: var(--link); }
+p, li { color: var(--muted); }
+.warn { color: var(--warn); }
+button { background: var(--accent); color: var(--on-accent); }
+button.quiet { background: var(--quiet); color: var(--text); }
+input, select { background: var(--surface); color: inherit; border: 1px solid var(--border); }
