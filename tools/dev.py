@@ -85,10 +85,38 @@ def settings(root: Path, environ: Mapping[str, str]) -> dict[str, str]:
     return load_envfile(root).load_settings(root, environ)
 
 
-def sdk_of(root: Path, environ: Mapping[str, str], prefix: Path | None = None) -> Path:
-    """The Flutter SDK in use: FLUTTER_ROOT from .env or the environment, else the pinned one."""
+def sdk_commit(sdk: Path) -> str | None:
+    """The commit a Flutter checkout is at, or None when it is not a git checkout."""
+    try:
+        done = subprocess.run(["git", "-C", str(sdk), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() or None if done.returncode == 0 else None
+
+
+def stale_root(root: Path, environ: Mapping[str, str], prefix: Path | None = None) -> tuple[Path, str | None] | None:
+    """The FLUTTER_ROOT of .env or the environment and the commit it is at, when it is not the pinned Flutter; else None."""
     named = settings(root, environ).get("FLUTTER_ROOT")
-    return Path(named) if named else pinned_flutter(root, prefix or default_prefix(environ))
+    if not named or Path(named) == pinned_flutter(root, prefix or default_prefix(environ)):
+        return None
+    found = sdk_commit(Path(named))
+    return None if found == read_pin(root)["FLUTTER_COMMIT"] else (Path(named), found)
+
+
+def stale_message(root: Path, stale: tuple[Path, str | None], prefix: Path | None, environ: Mapping[str, str]) -> str:
+    named, found = stale
+    pin = read_pin(root)
+    return (f"FLUTTER_ROOT names {named} ({f'at {found[:12]}' if found else 'not a git checkout'}), not the pinned Flutter "
+            f"{pin['FLUTTER_COMMIT'][:12]} ({pin.get('FLUTTER_VERSION', 'version unknown')}); using "
+            f"{pinned_flutter(root, prefix or default_prefix(environ))} instead: remove FLUTTER_ROOT from .env and the environment, or point it at the pinned SDK")
+
+
+def sdk_of(root: Path, environ: Mapping[str, str], prefix: Path | None = None) -> Path:
+    """The Flutter SDK in use: the pinned one, unless FLUTTER_ROOT from .env or the environment names another checkout of the pin."""
+    named = settings(root, environ).get("FLUTTER_ROOT")
+    if named and stale_root(root, environ, prefix) is None:
+        return Path(named)
+    return pinned_flutter(root, prefix or default_prefix(environ))
 
 
 # .env
@@ -329,10 +357,9 @@ def check(root: Path, args: argparse.Namespace, run: Run = subprocess_run, envir
         problems.append(f"sdk install --check: something is missing under {prefix} (above)")
     config = settings(root, environ)
     sdk = sdk_of(root, environ, prefix)
-    expected = pinned_flutter(root, prefix)
-    if config.get("FLUTTER_ROOT") and Path(config["FLUTTER_ROOT"]) != expected:
-        print(f"note: FLUTTER_ROOT is {config['FLUTTER_ROOT']}, not the install under the prefix ({expected}); "
-              "precache-check says whether it is the pinned one")
+    stale = stale_root(root, environ, prefix)
+    if stale:
+        problems.append(stale_message(root, stale, prefix, environ))
     if not sdk.is_dir():
         problems.append(f"the Flutter SDK {sdk} is not there")
     else:
@@ -368,7 +395,11 @@ def agents(root: Path, args: argparse.Namespace, run: Run = subprocess_run, envi
 
 
 def env_command(root: Path, args: argparse.Namespace, environ: Mapping[str, str] = os.environ) -> int:
-    values, paths = env_values(root, environ, Path(args.prefix) if args.prefix else None)
+    prefix = Path(args.prefix) if args.prefix else None
+    stale = stale_root(root, environ, prefix)
+    if stale:
+        print(f"dev.py: {stale_message(root, stale, prefix, environ)}", file=sys.stderr)
+    values, paths = env_values(root, environ, prefix)
     print("\n".join(env_lines(values, paths, args.shell or ("pwsh" if WINDOWS else "bash"))))
     return 0
 

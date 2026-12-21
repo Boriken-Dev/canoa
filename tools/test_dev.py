@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dev  # noqa: E402
@@ -82,6 +83,29 @@ class Env(Case):
         self.assertEqual(values["CANOA_DEPS"], "/deps")
         self.assertEqual(values["PUB_CACHE"], "/pub")
         self.assertNotIn("CANOA_OFFICE_JS", values)
+
+    def test_a_flutter_root_that_is_not_the_pin_is_replaced_by_the_pinned_sdk(self):
+        sdk = fake_sdk(self.prefix)
+        stale = self.base / "old-flutter"
+        stale.mkdir()
+        err = io.StringIO()
+        with mock.patch.object(dev, "sdk_commit", return_value="f" * 40), contextlib.redirect_stderr(err):
+            values, paths = dev.env_values(self.root, {"FLUTTER_ROOT": str(stale)}, self.prefix)
+            args = argparse.Namespace(prefix=str(self.prefix), shell="bash")
+            with contextlib.redirect_stdout(io.StringIO()):
+                dev.env_command(self.root, args, {"FLUTTER_ROOT": str(stale)})
+        self.assertEqual(values["FLUTTER_ROOT"], str(sdk))
+        self.assertEqual(paths[0], str(sdk / "bin"))
+        self.assertIn(str(stale), err.getvalue())
+        self.assertIn(COMMIT[:12], err.getvalue())
+
+    def test_a_flutter_root_at_the_pinned_commit_is_kept(self):
+        fake_sdk(self.prefix)
+        other = self.base / "pinned-elsewhere"
+        other.mkdir()
+        with mock.patch.object(dev, "sdk_commit", return_value=COMMIT):
+            values, _ = dev.env_values(self.root, {"FLUTTER_ROOT": str(other)}, self.prefix)
+        self.assertEqual(values["FLUTTER_ROOT"], str(other))
 
     def test_each_shell(self):
         values, paths = {"FLUTTER_ROOT": "/s dk", "CANOA_OFFICE_JS": "cdn"}, ["/s dk/bin", "/s dk/dart"]
@@ -185,6 +209,33 @@ class Check(Case):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(sum("precache-check" in c for c in calls), 1)
         self.assertEqual(sum("--check" in c for c in calls), 1)
+
+    def test_a_flutter_root_that_is_not_the_pin_fails_naming_both(self):
+        fake_sdk(self.prefix)
+        stale = self.base / "old-flutter"
+        stale.mkdir()
+        with mock.patch.object(dev, "sdk_commit", return_value="f" * 40):
+            code, err, _ = self.run_check(environ={"FLUTTER_ROOT": str(stale)})
+        self.assertEqual(code, 1)
+        self.assertIn(f"FLUTTER_ROOT names {stale}", err)
+        self.assertIn("f" * 12, err)
+        self.assertIn(f"pinned Flutter {COMMIT[:12]}", err)
+
+    def test_a_flutter_root_that_is_not_a_checkout_fails_too(self):
+        fake_sdk(self.prefix)
+        stale = self.base / "old-flutter"
+        stale.mkdir()
+        with mock.patch.object(dev, "sdk_commit", return_value=None):
+            code, err, _ = self.run_check(environ={"FLUTTER_ROOT": str(stale)})
+        self.assertEqual(code, 1)
+        self.assertIn("not a git checkout", err)
+
+    def test_a_flutter_root_at_the_pinned_commit_passes(self):
+        fake_sdk(self.prefix)
+        other = fake_sdk(self.base / "elsewhere")
+        with mock.patch.object(dev, "sdk_commit", return_value=COMMIT):
+            code, err, _ = self.run_check(environ={"FLUTTER_ROOT": str(other)})
+        self.assertEqual((code, err), (0, ""))
 
     def test_no_sdk_fails(self):
         code, err, _ = self.run_check()
