@@ -297,8 +297,8 @@ String? schemaProblem(Map<String, Object?> schema, Map<String, Object?> form, Ma
 /// The rows of one form: a row for each member the schema has and the form shows, the advanced ones under Advanced.
 ///
 /// The widget keeps what is typed; [onValues] is told the members' values at every change, and the caller reads what is to be kept
-/// with [collectSchemaValues]. A secret the host already holds is not shown ([secretsSet] names it); the row says it is set, and a
-/// button asks to take it out ([cleared] and [onClear]). A member marked `x-from-secret` is a choice of the entry in [sourceChoices]
+/// with [collectSchemaValues]. A secret the host already holds is a member whose value is the [secretPlaceholder]: it is not shown, the row says it is set, and a
+/// button takes the member out of the values. A member marked `x-from-secret` is a choice of the entry in [sourceChoices]
 /// that gives it and the secret's name there ([sources], [onSource]), never a box to type it in. Keys are `<idPrefix>-field-<member>`,
 /// `<idPrefix>-clear-<member>`, `<idPrefix>-advanced`, and for a secret's source `<idPrefix>-from-<member>` and
 /// `<idPrefix>-from-name-<member>`.
@@ -310,9 +310,6 @@ class SchemaFields extends StatefulWidget {
     required this.values,
     required this.onValues,
     this.idPrefix = 'form',
-    this.secretsSet = const {},
-    this.cleared = const {},
-    this.onClear,
     this.onSubmitted,
     this.unsetEntry = false,
     this.keys = const {},
@@ -336,9 +333,6 @@ class SchemaFields extends StatefulWidget {
   final Map<String, Object?> values;
   final ValueChanged<Map<String, Object?>> onValues;
   final String idPrefix;
-  final Set<String> secretsSet;
-  final Set<String> cleared;
-  final void Function(String key, {required bool clear})? onClear;
 
   /// Called when Enter is pressed in a one-line text box.
   final VoidCallback? onSubmitted;
@@ -496,12 +490,11 @@ class _SchemaFieldsState extends State<SchemaFields> {
     final initial = isList
         ? (current is List ? current.join('\n') : '')
         : (current?.toString() ?? (isNumber && field['default'] != null ? field['default'].toString() : ''));
-    // A set secret holds the placeholder (or, in a form the host still names them for, is in secretsSet); the box stays empty.
-    final set = secret && (_values[key] == secretPlaceholder || (widget.secretsSet.contains(key) && !widget.cleared.contains(key)));
+    // A set secret holds the placeholder; the box stays empty.
+    final set = secret && _values[key] == secretPlaceholder;
     final controller = _controller(key, secret ? '' : initial);
     void typed(String text) {
       if (secret) {
-        widget.onClear?.call(key, clear: false);
         if (text.isEmpty && _initial[key] == secretPlaceholder) {
           // An emptied box is the form as it started: the secret kept, unless the person took it out.
           if (_removed.contains(key)) {
@@ -545,14 +538,11 @@ class _SchemaFieldsState extends State<SchemaFields> {
                     tooltip: 'Remove it',
                     icon: const Icon(Icons.clear, size: 18),
                     onPressed: () {
-                      if (_values[key] == secretPlaceholder) {
-                        setState(() {
-                          _values.remove(key);
-                          _removed.add(key);
-                        });
-                        widget.onValues({..._values});
-                      }
-                      widget.onClear?.call(key, clear: true);
+                      setState(() {
+                        _values.remove(key);
+                        _removed.add(key);
+                      });
+                      widget.onValues({..._values});
                     },
                   )
                 : null,
@@ -708,7 +698,7 @@ class _SchemaFieldsState extends State<SchemaFields> {
 }
 
 /// One provider's settings as a form with a save button: [SchemaFields] over [schema] and [form], the values the host holds, and what
-/// [onSave] is given when it is pressed: what was set, the secrets to take out, and where each member marked `x-from-secret` comes
+/// [onSave] is given when it is pressed: what was set (a secret left as it was is the placeholder, one taken out is absent), and where each member marked `x-from-secret` comes
 /// from. [onSave] answers why it could not save, or null. Keys are `<keyPrefix>-save`, `<keyPrefix>-save-error` and the fields' (above),
 /// so a screen with two forms names them apart.
 class SchemaSettingsForm extends StatefulWidget {
@@ -719,7 +709,6 @@ class SchemaSettingsForm extends StatefulWidget {
     required this.name,
     required this.onSave,
     this.values = const {},
-    this.secretsSet = const {},
     this.sources = const {},
     this.choices = const [],
     this.saveLabel,
@@ -734,9 +723,6 @@ class SchemaSettingsForm extends StatefulWidget {
   /// What each setting is now.
   final Map<String, Object?> values;
 
-  /// The secret settings that are set already, which the form never shows.
-  final Set<String> secretsSet;
-
   /// Where each setting marked `x-from-secret` comes from now.
   final Map<String, SecretSource> sources;
 
@@ -744,7 +730,7 @@ class SchemaSettingsForm extends StatefulWidget {
   final List<SecretSourceChoice> choices;
   final String? saveLabel;
   final String keyPrefix;
-  final Future<String?> Function(Map<String, Object?> settings, List<String> cleared, Map<String, SecretSource> from) onSave;
+  final Future<String?> Function(Map<String, Object?> settings, Map<String, SecretSource> from) onSave;
 
   @override
   State<SchemaSettingsForm> createState() => _SchemaSettingsFormState();
@@ -753,7 +739,6 @@ class SchemaSettingsForm extends StatefulWidget {
 class _SchemaSettingsFormState extends State<SchemaSettingsForm> {
   late final Map<String, Object?> _values = {...widget.values};
   late final Map<String, SecretSource?> _from = {...widget.sources};
-  final _cleared = <String>{};
   String? _problem;
   bool _saving = false;
 
@@ -775,11 +760,10 @@ class _SchemaSettingsFormState extends State<SchemaSettingsForm> {
       _problem = null;
     });
     try {
-      final problem = await widget.onSave(settings, _cleared.toList(), from);
+      final problem = await widget.onSave(settings, from);
       if (mounted) {
         setState(() {
           _problem = problem;
-          if (problem == null) _cleared.clear();
         });
       }
     } finally {
@@ -796,15 +780,12 @@ class _SchemaSettingsFormState extends State<SchemaSettingsForm> {
         form: widget.form,
         values: _values,
         idPrefix: prefix,
-        secretsSet: widget.secretsSet,
-        cleared: _cleared,
         sources: widget.sources,
         sourceChoices: widget.choices,
         sourceNamePrefix: widget.name,
         onValues: (values) => _values
           ..clear()
           ..addAll(values),
-        onClear: (key, {required clear}) => setState(() => clear ? _cleared.add(key) : _cleared.remove(key)),
         onSource: (key, source) => _from[key] = source,
       ),
       if (_problem case final problem?)

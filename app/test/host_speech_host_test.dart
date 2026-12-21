@@ -151,7 +151,7 @@ void main() {
       expect(silent.last.text, 'LANGUAGE=;ACCENT=;VOICE=;VOCABULARY=');
     });
 
-    test('a provider written from the form is in canoa.cfg, listed without its key, and keeps the key when saved again', () async {
+    test('a provider written from the form is in canoa.cfg, listed with its key as the placeholder, and keeps the key when saved again', () async {
       await catalog.refresh();
       await catalog.save('cloud', 'speech_endpoint', {
         'url': 'http://127.0.0.1:9/v1/audio/transcriptions',
@@ -163,15 +163,19 @@ void main() {
       expect(text, contains('sk-test-0123456789'));
       final cloud = catalog.providers.firstWhere((p) => p.name == 'cloud');
       expect(cloud.settings['model'], 'whisper-1');
-      expect(cloud.settings.containsKey('api_key'), isFalse);
-      expect(cloud.secretsSet, {'api_key'});
+      expect(cloud.settings['api_key'], '[redacted]');
 
-      // The form never shows the key, so it sends none, and the host keeps the one it has.
-      await catalog.save('cloud', 'speech_endpoint', {'url': 'http://127.0.0.1:9/v1/audio/transcriptions', 'model': 'whisper-2'});
+      // The form sends the placeholder for the key it shows as set, and the host keeps the one it has.
+      await catalog.save('cloud', 'speech_endpoint', {'url': 'http://127.0.0.1:9/v1/audio/transcriptions', 'model': 'whisper-2', 'api_key': '[redacted]'});
       text = await File('${dir.path}/canoa.cfg').readAsString();
       expect(text, contains('whisper-2'));
       expect(text, contains('sk-test-0123456789'));
-      expect(catalog.providers.firstWhere((p) => p.name == 'cloud').secretsSet, {'api_key'});
+      expect(catalog.providers.firstWhere((p) => p.name == 'cloud').settings['api_key'], '[redacted]');
+
+      // Leaving the key out takes it out of the table.
+      await catalog.save('cloud', 'speech_endpoint', {'url': 'http://127.0.0.1:9/v1/audio/transcriptions', 'model': 'whisper-2'});
+      expect(await File('${dir.path}/canoa.cfg').readAsString(), isNot(contains('sk-test')));
+      expect(catalog.providers.firstWhere((p) => p.name == 'cloud').settings.containsKey('api_key'), isFalse);
 
       await catalog.remove('cloud');
       expect(catalog.providers.map((p) => p.name), ['says']);

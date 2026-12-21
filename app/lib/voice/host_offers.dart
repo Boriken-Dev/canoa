@@ -201,7 +201,6 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
             title: offer.title,
             description: offer.summary,
             settings: offer.settings,
-            secretsSet: const {},
             partials: false,
           ),
           onSaved: () => setState(() => _adding = null),

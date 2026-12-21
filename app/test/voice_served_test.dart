@@ -83,7 +83,6 @@ const _local = {
   'title': 'Command',
   'description': 'Runs a program that reads audio and writes text',
   'settings': <String, Object?>{},
-  'secrets_set': <Object?>[],
   'partials': false,
   'offer': 'whisper',
 };

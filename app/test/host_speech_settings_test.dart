@@ -47,8 +47,7 @@ final class _Host implements HostLink {
       'provider': 'speech_endpoint',
       'title': 'Endpoint',
       'description': 'Sends the recording to a speech-to-text endpoint',
-      'settings': {'url': 'http://127.0.0.1:9/x', 'model': 'whisper-1'},
-      'secrets_set': ['api_key'],
+      'settings': {'url': 'http://127.0.0.1:9/x', 'model': 'whisper-1', 'api_key': '[redacted]'},
       'partials': false,
     },
   ];
@@ -96,7 +95,7 @@ void main() {
     expect(CanoaConfig.parse(back).encode(), back);
   });
 
-  testWidgets('a host provider is a service to choose, its settings are drawn from its kind, and saving writes them with no key', (tester) async {
+  testWidgets('a host provider is a service to choose, its settings are drawn from its kind, and saving sends the key as the placeholder', (tester) async {
     final link = _Host();
     final catalog = HostSpeechCatalog(HostControl.dialing(() async => link));
     await tester.runAsync(catalog.refresh);
@@ -131,7 +130,7 @@ void main() {
     final settings = (sent['settings']! as Map).cast<String, Object?>();
     expect(settings['model'], 'whisper-2');
     expect(settings['url'], 'http://127.0.0.1:9/x');
-    expect(settings.containsKey('api_key'), isFalse, reason: 'a key the form never showed is not sent, so the host keeps it');
+    expect(settings['api_key'], '[redacted]', reason: 'a key left as it was goes back as the placeholder, so the host keeps it');
     expect(sent.containsKey('clear'), isFalse);
   });
 
@@ -143,7 +142,6 @@ void main() {
       'title': 'whisper.cpp',
       'description': 'Turns the recording into text on this computer',
       'settings': <String, Object?>{},
-      'secrets_set': <String>[],
       'partials': false,
       'version': '1.9.6',
       'built_for': 'x86-64-v3',

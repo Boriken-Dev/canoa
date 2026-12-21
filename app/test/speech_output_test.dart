@@ -58,8 +58,7 @@ Map<String, Object?> _provider({String name = 'standin', String? problem, String
   'builtin': false,
   'title': 'Command',
   'description': 'Runs a program that reads text and writes audio',
-  'settings': {'program': 'say-it'},
-  'secrets_set': ['api_key'],
+  'settings': {'program': 'say-it', 'api_key': '[redacted]'},
   'encodings': ['pcm_s16le'],
   'models': [
     {'id': 'small', 'label': 'Small'},
@@ -111,7 +110,7 @@ void main() {
       expect(output.where.endpoint, 'https://tts.example.org/v1/audio/speech');
       expect(output.where.words, contains('program you named'));
       final provider = catalog.providers.first;
-      expect(provider.secretsSet, {'api_key'});
+      expect(provider.settings['api_key'], '[redacted]');
       expect(provider.settings['program'], 'say-it');
       expect(provider.maxChars, 4096);
       final voices = await output.voices();
@@ -135,12 +134,11 @@ void main() {
     test('are written and removed through the host and read again', () async {
       final host = _Host();
       final catalog = HostVoiceCatalog(host.call);
-      await catalog.save('mine', 'speech_say_command', {'program': 'x'}, clear: ['api_key']);
+      await catalog.save('mine', 'speech_say_command', {'program': 'x'});
       expect(host.sent('speech/say_configure').single, {
         'name': 'mine',
         'provider': 'speech_say_command',
         'settings': {'program': 'x'},
-        'clear': ['api_key'],
       });
       await catalog.remove('mine');
       expect(host.sent('speech/say_configure').last, {'name': 'mine', 'remove': true});

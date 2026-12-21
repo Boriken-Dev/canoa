@@ -448,7 +448,8 @@ fn a_provider_written_through_the_host_is_listed_without_its_key_and_keeps_it() 
     );
     assert!(!listed.to_string().contains("sk-test"), "{listed}");
     let cloud = provider(&listed, "cloud");
-    assert_eq!(cloud["secrets_set"], json!(["api_key"]), "{cloud}");
+    assert!(cloud.get("secrets_set").is_none(), "{cloud}");
+    assert_eq!(cloud["settings"]["api_key"], "[redacted]", "{cloud}");
     assert_eq!(cloud["settings"]["model"], "tts-1");
     assert_eq!(cloud["leaves"], "yes");
     assert_eq!(cloud["endpoint"], "https://api.openai.com/v1/audio/speech");
@@ -471,30 +472,26 @@ fn a_provider_written_through_the_host_is_listed_without_its_key_and_keeps_it() 
         "{written}"
     );
 
-    // The form never shows the key, so saving again without it leaves it; `clear` takes it out.
+    // The form sends the placeholder back for the key it shows as set, and the table keeps the key.
     ask(
         &control,
         &owner,
         "speech/say_configure",
         json!({"name": "cloud", "provider": "speech_say_endpoint", "settings": {
-            "url": "https://api.openai.com/v1/audio/speech", "model": "gpt-4o-mini-tts", "api_key": ""}}),
+            "url": "https://api.openai.com/v1/audio/speech", "model": "gpt-4o-mini-tts", "api_key": "[redacted]"}}),
     );
     let written = fs::read_to_string(&cfg).expect("canoa.cfg");
     assert!(
         written.contains("gpt-4o-mini-tts") && written.contains("sk-test-0123456789"),
         "{written}"
     );
-    ask(
-        &control,
-        &owner,
-        "speech/say_configure",
-        json!({"name": "cloud", "provider": "speech_say_endpoint", "settings": {"url": "https://api.openai.com/v1/audio/speech"}, "clear": ["api_key"]}),
-    );
     assert!(
         !fs::read_to_string(&cfg)
             .expect("canoa.cfg")
-            .contains("sk-test")
+            .contains("[redacted]"),
+        "the placeholder is never written"
     );
+
     // A page's `config/get` does not reach it, and a setting the kind does not have is refused.
     let page = ask(&control, &owner, "config/get", json!({"section": "say"}));
     assert_eq!(page["error"]["code"], DENIED, "{page}");
@@ -519,6 +516,46 @@ fn a_provider_written_through_the_host_is_listed_without_its_key_and_keeps_it() 
         json!({"provider": "cloud"}),
     );
     assert_eq!(answer["error"]["code"], NOT_FOUND, "{answer}");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn leaving_the_key_out_removes_it_from_the_table() {
+    let tmp = dir("key_out");
+    let control = control(&tmp);
+    let owner = Caller::Owner;
+    let url = "https://api.openai.com/v1/audio/speech";
+    ask(
+        &control,
+        &owner,
+        "speech/say_configure",
+        json!({"name": "cloud", "provider": "speech_say_endpoint", "settings": {
+            "url": url, "api_key": "sk-test-0123456789"}}),
+    );
+    let cfg = tmp.join("canoa.cfg");
+    assert!(
+        fs::read_to_string(&cfg)
+            .expect("canoa.cfg")
+            .contains("sk-test")
+    );
+    ask(
+        &control,
+        &owner,
+        "speech/say_configure",
+        json!({"name": "cloud", "provider": "speech_say_endpoint", "settings": {"url": url}}),
+    );
+    assert!(
+        !fs::read_to_string(&cfg)
+            .expect("canoa.cfg")
+            .contains("sk-test")
+    );
+    let refused = ask(
+        &control,
+        &owner,
+        "speech/say_configure",
+        json!({"name": "cloud", "provider": "speech_say_endpoint", "settings": {"url": url, "api_key": "[redacted]"}}),
+    );
+    assert_eq!(refused["error"]["code"], BAD_PARAMS, "{refused}");
     let _ = fs::remove_dir_all(&tmp);
 }
 
@@ -585,7 +622,7 @@ fn a_library_a_build_carries_offers_its_voices_with_no_word_of_them_in_the_host(
     );
     assert!(!listed.to_string().contains("sk-test"), "{listed}");
     let cloud = provider(&listed, "cloud");
-    assert_eq!(cloud["secrets_set"], json!(["api_key"]), "{cloud}");
+    assert_eq!(cloud["settings"]["api_key"], "[redacted]", "{cloud}");
     assert_eq!(cloud["leaves"], "yes");
     assert_eq!(cloud["models"].as_array().expect("models").len(), 2);
     let voices = cloud["voices"].as_array().expect("voices");
@@ -956,15 +993,7 @@ fn a_stop_answers_an_empty_object_and_a_provider_entry_keeps_its_members() {
         json!({"provider": "says"}),
     );
     let says = provider(&listed, "says");
-    for member in [
-        "name",
-        "provider",
-        "builtin",
-        "settings",
-        "secrets_set",
-        "voices",
-        "title",
-    ] {
+    for member in ["name", "provider", "builtin", "settings", "voices", "title"] {
         assert!(says.get(member).is_some(), "{member} in {says}");
     }
     assert!(says.get("problem").is_none(), "{says}");

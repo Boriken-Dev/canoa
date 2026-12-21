@@ -31,11 +31,10 @@ class ProviderSettingsForm extends StatelessWidget {
     form: kind.form,
     name: name,
     values: provider?.settings ?? const {},
-    secretsSet: provider?.secretsSet.toSet() ?? const {},
     saveLabel: saveLabel ?? context.t(provider == null ? 'collection.add' : 'common.save'),
-    onSave: (settings, cleared, from) async {
+    onSave: (settings, from) async {
       try {
-        await catalog.save(name, kind.id, settings, clear: cleared);
+        await catalog.save(name, kind.id, settings);
         onSaved?.call();
         return null;
       } on SpeechFailure catch (failure) {

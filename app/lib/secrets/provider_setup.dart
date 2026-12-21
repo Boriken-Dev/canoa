@@ -110,7 +110,7 @@ class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
                           SecretSourceChoice(entry.name, entry.needsPerson ? '${entry.name}: you type it when asked' : '${entry.name} (${entry.title})'),
                     ],
                     saveLabel: editing == null ? 'Add' : 'Save',
-                    onSave: (settings, cleared, from) async {
+                    onSave: (settings, from) async {
                       if (name.isEmpty) return 'Give this setup a name.';
                       final problem = await widget.controller.configure(name: name, provider: info.id, settings: settings, from: from);
                       if (problem != null) return problem;

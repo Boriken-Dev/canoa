@@ -651,7 +651,7 @@ class _ModelPageState extends State<ModelPage> {
         name: id,
         values: values,
         keyPrefix: 'model-setting',
-        onSave: (given, cleared, from) => _save(id, given),
+        onSave: (given, from) => _save(id, given),
       ),
       if (_said != null) Text(_said!, key: const Key('model-setting-said')),
     ]),

@@ -38,7 +38,7 @@ use super::say_rows::{
     AudioParams, Chunk, ConfigureParams, Removed, Saved, SayEntry, SayParams, SayType, Spoken,
     StopParams, Stopped, VoicesAnswer, VoicesParams,
 };
-use super::speech::{Doc, Form, form_of, schema_of, valid_name};
+use super::speech::{Doc, Form, form_of, schema_of, shown, table_settings, valid_name, written};
 use super::speech_offers::Lend;
 use super::speech_rows::ProviderTable;
 use super::typed_wire::{Settings, Typed};
@@ -666,34 +666,20 @@ impl Say {
             table.get("account").and_then(Value::as_str),
         );
         let found = resolve_table(files, table);
-        let secrets = match &found {
-            Ok((resolved, _)) => resolved.schema.secrets(),
-            Err(_) => BTreeSet::new(),
-        };
         if let Ok((resolved, _)) = &found
             && matches!(resolved.how, How::Script { .. })
         {
             // A kind a table's own library or source adds is listed with the host's, so a settings screen can draw it.
             kinds.push(resolved.clone());
         }
-        let mut settings = Map::new();
-        let mut set = Vec::new();
         let host = host_keys(table);
-        if let Some(map) = table.as_object() {
-            for (key, value) in map.iter().filter(|(key, _)| {
-                *key != "provider"
-                    && !ORIGIN_KEYS.contains(&key.as_str())
-                    && !host.contains(&key.as_str())
-            }) {
-                if secrets.contains(key) {
-                    set.push(key.clone());
-                } else {
-                    settings.insert(key.clone(), value.clone());
-                }
-            }
-        }
-        entry.settings = settings.into();
-        entry.secrets_set = set;
+        entry.settings = shown(
+            found.as_ref().ok().map(|(resolved, _)| &resolved.schema),
+            &table_settings(
+                &Settings(table.as_object().cloned().unwrap_or_default()),
+                |key| ORIGIN_KEYS.contains(&key) || host.contains(&key),
+            ),
+        );
         let made = match self.built(files, lend, table, false) {
             Ok((_, made)) => made,
             Err(why) => {
@@ -952,7 +938,7 @@ impl Say {
     }
 
     /// `speech/say_configure`: writes (or, with `remove`, takes out) the `[say.NAME]` table. Settings the kind's schema does not name
-    /// are refused, and a secret the request leaves out or leaves empty keeps what the table had; `clear` names the ones to take out.
+    /// are refused. A secret sent as the placeholder keeps what the table had, text replaces it, and one left out or empty is taken out.
     fn configure(&self, files: &Files, lend: &Lend<'_>, params: &ConfigureParams) -> Outcome {
         let name = params.name.as_str();
         if !valid_name(name) {
@@ -992,40 +978,42 @@ impl Say {
         let origin =
             speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
         let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
-        let settings = Settings::given(params.settings.as_ref())?.0;
+        let settings = Settings::given(params.settings.as_ref())?;
         let members = kind.schema.members();
-        let secrets = kind.schema.secrets();
         if let Some(unknown) = settings.keys().find(|key| !members.contains(*key)) {
             return Err(bad(&format!("{unknown} is not a setting of {id}")));
         }
-        let clear = &params.clear;
-        files.hidden_update(SECTION, |current| {
+        // A form the settings cannot be read from is a bad parameter, which the update's own refusals are not.
+        let mut unreadable = None;
+        let updated = files.hidden_update(SECTION, |current| {
             let mut map = current.as_object().cloned().unwrap_or_default();
             let before = map.get(name).cloned().unwrap_or(Value::Null);
+            let same = before.get("provider").and_then(Value::as_str) == Some(id);
+            let stored = if same {
+                table_settings(
+                    &Settings(before.as_object().cloned().unwrap_or_default()),
+                    |key| ORIGIN_KEYS.contains(&key) || host_keys(&before).contains(&key),
+                )
+            } else {
+                Settings::default()
+            };
             let mut table = ProviderTable {
                 provider: Some(id.to_owned()),
                 ..ProviderTable::default()
             }
             .into_map();
-            for (key, value) in settings {
-                let empty = value.is_null() || value.as_str().is_some_and(str::is_empty);
-                if !(secrets.contains(&key) && empty) {
-                    table.insert(key, value);
+            match written(&kind.schema, &settings, &stored) {
+                Ok(kept) => table.extend(kept.0),
+                Err(why) => {
+                    unreadable = Some(why.clone());
+                    return Err(why);
                 }
             }
-            if before.get("provider").and_then(Value::as_str) == Some(id) {
+            if same {
                 // Where its code comes from stays when its settings are edited.
                 for key in ORIGIN_KEYS {
                     if let Some(kept) = before.get(key) {
                         table.insert(key.to_owned(), kept.clone());
-                    }
-                }
-                for key in &secrets {
-                    if !table.contains_key(key)
-                        && !clear.contains(key)
-                        && let Some(kept) = before.get(key)
-                    {
-                        table.insert(key.clone(), kept.clone());
                     }
                 }
             }
@@ -1034,7 +1022,11 @@ impl Say {
                 .map_err(|why| format!("those settings cannot be used: {why}"))?;
             map.insert(name.to_owned(), table);
             Ok(Value::Object(map))
-        })?;
+        });
+        if let Some(why) = unreadable {
+            return Err(bad(&why));
+        }
+        updated?;
         self.kept
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

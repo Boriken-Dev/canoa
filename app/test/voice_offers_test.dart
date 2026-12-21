@@ -297,7 +297,6 @@ final class _ModelHost implements HostLink {
             'name': 'cloud',
             'provider': 'speech_endpoint',
             'settings': {'uri': 'https://api.openai.com/v1/audio/transcriptions'},
-            'secrets_set': <Object?>[],
             'models': [
               {'id': 'gpt-transcribe', 'label': 'GPT Transcribe'},
               {'id': 'whisper-1', 'label': 'Whisper'},

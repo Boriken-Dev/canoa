@@ -43,8 +43,8 @@ final class SpeechKind {
   }
 }
 
-/// A provider in the host's canoa.cfg, as the host lists it. A setting that is a secret is never in [settings]; [secretsSet] names
-/// the ones that have a value.
+/// A provider in the host's canoa.cfg, as the host lists it. A setting that is a secret and is set is the placeholder in [settings]; its
+/// value never leaves the host.
 final class HostSpeechProvider {
   const HostSpeechProvider({
     required this.name,
@@ -52,7 +52,6 @@ final class HostSpeechProvider {
     required this.title,
     required this.description,
     required this.settings,
-    required this.secretsSet,
     required this.partials,
     this.problem,
     this.models = const [],
@@ -65,7 +64,6 @@ final class HostSpeechProvider {
 
   final String name, kind, title, description;
   final Map<String, Object?> settings;
-  final Set<String> secretsSet;
   final bool partials;
 
   /// The models its service has, when the host knows them; a recording may ask for one.
@@ -88,14 +86,12 @@ final class HostSpeechProvider {
 
   static HostSpeechProvider? parse(Object? json) {
     if (json is! Map || json['name'] is! String) return null;
-    final secrets = json['secrets_set'];
     return HostSpeechProvider(
       name: json['name']! as String,
       kind: json['provider'] is String ? json['provider']! as String : '',
       title: json['title'] is String ? json['title']! as String : json['name']! as String,
       description: json['description'] is String ? json['description']! as String : '',
       settings: _map(json['settings']),
-      secretsSet: {if (secrets is List) ...secrets.whereType<String>()},
       partials: json['partials'] == true,
       problem: json['problem'] is String ? json['problem']! as String : null,
       models: _choices(json['models']),
@@ -303,10 +299,10 @@ final class HostSpeechCatalog extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Writes the provider [name] as a [kind] with [settings]. A secret left out or empty keeps what the host holds; [clear] names
-  /// the ones to take out. Throws a [SpeechFailure] with the host's words when it refuses.
-  Future<void> save(String name, String kind, Map<String, Object?> settings, {List<String> clear = const []}) async {
-    await call('speech/configure', {'name': name, 'provider': kind, 'settings': settings, if (clear.isNotEmpty) 'clear': clear});
+  /// Writes the provider [name] as a [kind] with [settings]. A secret sent as the placeholder keeps what the host holds, text replaces it,
+  /// and one left out is taken out. Throws a [SpeechFailure] with the host's words when it refuses.
+  Future<void> save(String name, String kind, Map<String, Object?> settings) async {
+    await call('speech/configure', {'name': name, 'provider': kind, 'settings': settings});
     await refresh();
   }
 

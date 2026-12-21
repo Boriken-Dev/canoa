@@ -524,7 +524,6 @@ fn the_answers_keep_their_members_and_a_parameter_of_the_wrong_type_is_refused_n
         "account",
         "account_kind",
         "settings",
-        "secrets_set",
         "title",
         "encodings",
         "partials",

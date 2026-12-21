@@ -60,7 +60,6 @@ fn a_provider_entry_carries_its_description_and_the_models_it_lists_now() {
         ("provider", json!("speech_say_command")),
         ("builtin", json!(false)),
         ("settings", json!({})),
-        ("secrets_set", json!([])),
         ("voices", json!([written(&Voice::new("ana", "Ana"))])),
     ] {
         expected.insert(key.to_owned(), value);

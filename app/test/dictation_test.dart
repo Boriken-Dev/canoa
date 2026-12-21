@@ -645,7 +645,7 @@ final class _Link implements HostLink {
         result = {
           'types': const [],
           'providers': [
-            {'name': 'stand-in', 'provider': 'speech_command', 'title': 'Command', 'description': '', 'settings': <String, Object?>{}, 'secrets_set': <String>[], 'partials': false},
+            {'name': 'stand-in', 'provider': 'speech_command', 'title': 'Command', 'description': '', 'settings': <String, Object?>{}, 'partials': false},
           ],
         };
       case 'speech/open':

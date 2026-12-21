@@ -153,7 +153,7 @@ void main() {
               form: const {},
               name: 'x',
               keyPrefix: 's',
-              onSave: (settings, cleared, from) async {
+              onSave: (settings, from) async {
                 saved.add(settings);
                 return null;
               },

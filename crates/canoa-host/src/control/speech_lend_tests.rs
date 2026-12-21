@@ -1209,7 +1209,7 @@ fn openai_key_account_lists_openai_voices_while_moved_or_other_standard_offers_n
     assert_eq!(offered["account"], "work");
     assert_eq!(offered["title"], "OpenAI, account work");
     assert_eq!(offered["provider"], "speech_say_openai");
-    assert_eq!(offered["secrets_set"], json!([]));
+    assert!(offered.get("secrets_set").is_none(), "{offered}");
     assert!(offered.get("problem").is_none(), "{offered}");
     assert_eq!(offered["voices"].as_array().expect("voices").len(), 13);
     for excluded in ["openai:proxied", "openai:login", "openai:claude"] {

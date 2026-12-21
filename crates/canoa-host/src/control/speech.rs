@@ -105,9 +105,6 @@ struct ConfigureParams {
     provider: Option<String>,
     /// The provider's own settings, which its schema names.
     settings: Option<BTreeMap<String, Given>>,
-    /// The secrets to take out of the table.
-    #[map(default)]
-    clear: Vec<String>,
 }
 
 /// One kind of provider of `speech/providers`, with the schema and form its settings are drawn with: the kind's own description,
@@ -130,10 +127,8 @@ struct ProviderRow {
     offer: Option<String>,
     account: Option<String>,
     account_kind: Option<String>,
-    /// The table's settings, a secret left out.
+    /// The table's settings, a secret that is set answered as the placeholder.
     settings: Settings,
-    /// The secrets the table holds, by name.
-    secrets_set: Vec<String>,
     /// What the provider describes itself with; absent while it cannot be asked.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     info: Option<Typed<SpeechInfo>>,
@@ -402,6 +397,41 @@ pub(super) fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// The settings of a table: its members that are neither the kind's name nor one of the host's `own` keys.
+pub(super) fn table_settings(table: &Settings, own: impl Fn(&str) -> bool) -> Settings {
+    Settings(
+        table
+            .iter()
+            .filter(|(key, _)| *key != "provider" && !own(key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+    )
+}
+
+/// `settings` as an answer holds them: each secret the kind's schema marks is the placeholder. A table whose kind cannot be found
+/// has no schema to say which are secrets, so none of its settings is answered.
+pub(super) fn shown(schema: Option<&Doc>, settings: &Settings) -> Settings {
+    schema
+        .and_then(|schema| schema.redact(settings).ok())
+        .unwrap_or_default()
+        .into()
+}
+
+/// The settings a save writes: `submitted` with each placeholder replaced by what `stored` holds, and a secret that is null or
+/// empty left out.
+pub(super) fn written(
+    schema: &Doc,
+    submitted: &Settings,
+    stored: &Settings,
+) -> Result<Settings, String> {
+    let mut kept = schema.unredact(submitted, stored)?;
+    let secrets = schema.secrets();
+    kept.retain(|key, value| {
+        !(secrets.contains(key) && (value.is_null() || value.as_str().is_some_and(str::is_empty)))
+    });
+    Ok(Settings(kept))
+}
+
 /// The providers canoa.cfg defines, as name to its table.
 fn tables(files: &Files) -> Result<Map<String, Value>, (i32, String)> {
     Ok(match files.hidden_section(SECTION)? {
@@ -662,29 +692,14 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
             account: None,
             account_kind: None,
             settings: Settings::default(),
-            secrets_set: Vec::new(),
             info: None,
             problem: None,
         };
         let found = resolve_table(files, &table);
-        let secrets = match &found {
-            Ok((resolved, _)) => resolved.schema.secrets(),
-            Err(_) => BTreeSet::new(),
-        };
-        let mut settings = Map::new();
-        let mut set = Vec::new();
-        if let Some(map) = table.as_object() {
-            for (key, value) in map
-                .iter()
-                .filter(|(key, _)| *key != "provider" && !HOST_KEYS.contains(&key.as_str()))
-            {
-                if secrets.contains(key) {
-                    set.push(key.clone());
-                } else {
-                    settings.insert(key.clone(), value.clone());
-                }
-            }
-        }
+        let settings = table_settings(
+            &Settings(table.as_object().cloned().unwrap_or_default()),
+            |key| HOST_KEYS.contains(&key),
+        );
         entry.models = lend.models_at(
             &settings,
             table
@@ -698,8 +713,10 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
             .get(speech_offers::ACCOUNT_KEY)
             .and_then(Value::as_str)
             .and_then(|account| lend.account_kind(account));
-        entry.settings = settings.into();
-        entry.secrets_set = set;
+        entry.settings = shown(
+            found.as_ref().ok().map(|(resolved, _)| &resolved.schema),
+            &settings,
+        );
         let made = found.and_then(|(resolved, origin)| {
             // A kind a table's own library or source adds is listed with the host's, so a settings screen can draw it.
             if table.get("library").is_some() || table.get("source").is_some() {
@@ -738,8 +755,7 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
 }
 
 /// `speech/configure`: writes (or, with `remove`, takes out) the `[speech.NAME]` table. Settings the kind's schema does not name
-/// are refused, and a secret the request leaves out or leaves empty keeps what the table had, so a form that never showed it
-/// does not clear it; `clear` names the ones to take out.
+/// are refused. A secret sent as the placeholder keeps what the table had, text replaces it, and one left out or empty is taken out.
 fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
     let asked: ConfigureParams = read("speech/configure", params)?;
     let name = asked.name.as_str();
@@ -776,37 +792,39 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
     let origin =
         speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
     let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
-    let settings = Settings::given(asked.settings.as_ref())?.0;
+    let settings = Settings::given(asked.settings.as_ref())?;
     let members = kind.schema.members();
-    let secrets = kind.schema.secrets();
     if let Some(unknown) = settings.keys().find(|key| !members.contains(*key)) {
         return Err(bad(&format!("{unknown} is not a setting of {id}")));
     }
-    let clear = &asked.clear;
-    files.hidden_update(SECTION, |current| {
+    // A form the settings cannot be read from is a bad parameter, which the update's own refusals are not.
+    let mut unreadable = None;
+    let updated = files.hidden_update(SECTION, |current| {
         let mut map = current.as_object().cloned().unwrap_or_default();
         let before = map.get(name).cloned().unwrap_or(Value::Null);
+        let same = before.get("provider").and_then(Value::as_str) == Some(id);
+        let stored = if same {
+            table_settings(
+                &Settings(before.as_object().cloned().unwrap_or_default()),
+                |key| HOST_KEYS.contains(&key),
+            )
+        } else {
+            Settings::default()
+        };
         let mut table = Map::new();
         table.insert("provider".to_owned(), Value::from(id));
-        for (key, value) in settings {
-            let empty = value.is_null() || value.as_str().is_some_and(str::is_empty);
-            if !(secrets.contains(&key) && empty) {
-                table.insert(key, value);
+        match written(&kind.schema, &settings, &stored) {
+            Ok(kept) => table.extend(kept.0),
+            Err(why) => {
+                unreadable = Some(why.clone());
+                return Err(why);
             }
         }
-        if before.get("provider").and_then(Value::as_str) == Some(id) {
+        if same {
             // A provider made from an offer stays that offer's when its settings are edited, with the account or service it calls.
             for key in HOST_KEYS {
                 if let Some(kept) = before.get(key) {
                     table.insert(key.to_owned(), kept.clone());
-                }
-            }
-            for key in &secrets {
-                if !table.contains_key(key)
-                    && !clear.contains(key)
-                    && let Some(kept) = before.get(key)
-                {
-                    table.insert(key.clone(), kept.clone());
                 }
             }
         }
@@ -815,7 +833,11 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
             .map_err(|why| format!("those settings cannot be used: {why}"))?;
         map.insert(name.to_owned(), table);
         Ok(Value::Object(map))
-    })?;
+    });
+    if let Some(why) = unreadable {
+        return Err(bad(&why));
+    }
+    updated?;
     Ok(reply(&Saved {
         name: name.to_owned(),
         provider: id.to_owned(),

@@ -154,20 +154,21 @@ fn a_provider_written_through_the_host_is_listed_without_its_key_and_keeps_it() 
         .iter()
         .find(|provider| provider["name"] == "cloud")
         .expect("the provider is listed");
-    assert_eq!(cloud["secrets_set"], json!(["api_key"]), "{cloud}");
+    assert!(cloud.get("secrets_set").is_none(), "{cloud}");
+    assert_eq!(cloud["settings"]["api_key"], "[redacted]", "{cloud}");
     assert_eq!(cloud["settings"]["model"], "whisper-1", "{cloud}");
     let cfg = host.scratch.0.join("canoa.cfg");
     let written = std::fs::read_to_string(&cfg).expect("canoa.cfg");
     assert!(written.contains("[speech.cloud]"), "{written}");
     assert!(written.contains("sk-test-0123456789"), "{written}");
 
-    // The form the app draws never shows the key, so saving it again leaves it where it was.
+    // The form the app draws sends the placeholder for the key it shows as set, so saving leaves the key where it was.
     call(
         &link,
         3,
         "speech/configure",
         &json!({"name": "cloud", "provider": "speech_endpoint", "settings": {
-            "url": "http://127.0.0.1:9/v1/audio/transcriptions", "model": "whisper-2", "api_key": ""}}),
+            "url": "http://127.0.0.1:9/v1/audio/transcriptions", "model": "whisper-2", "api_key": "[redacted]"}}),
     )
     .expect("saved again");
     let written = std::fs::read_to_string(&cfg).expect("canoa.cfg");
@@ -178,11 +179,12 @@ fn a_provider_written_through_the_host_is_listed_without_its_key_and_keeps_it() 
         4,
         "speech/configure",
         &json!({"name": "cloud", "provider": "speech_endpoint", "settings": {
-            "url": "http://127.0.0.1:9/v1/audio/transcriptions"}, "clear": ["api_key"]}),
+            "url": "http://127.0.0.1:9/v1/audio/transcriptions"}}),
     )
-    .expect("cleared");
+    .expect("the key left out");
     let written = std::fs::read_to_string(&cfg).expect("canoa.cfg");
     assert!(!written.contains("sk-test"), "{written}");
+    assert!(!written.contains("[redacted]"), "{written}");
     // `config/get` is for the app's own tables: a provider's table is not one.
     let page = call(&link, 5, "config/get", &json!({"section": "speech"})).expect_err("refused");
     assert_eq!(page["code"], -32001, "{page}");

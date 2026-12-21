@@ -64,9 +64,6 @@ pub(super) struct ConfigureParams {
     pub remove: Option<bool>,
     /// The provider the table is for.
     pub provider: Option<String>,
-    /// The secrets to take out of the table.
-    #[map(default)]
-    pub clear: Vec<String>,
     /// The provider's own settings, the members its schema names: each is checked against that schema before it is written.
     pub settings: Option<BTreeMap<String, Given>>,
 }
@@ -90,10 +87,8 @@ pub(super) struct SayEntry {
     pub builtin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
-    /// The table's settings, a secret left out.
+    /// The table's settings, a secret that is set answered as the placeholder.
     pub settings: Settings,
-    /// The secrets the table holds, by name.
-    pub secrets_set: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
     /// What the provider describes itself with (the title the table gives replaces the provider's, and the models it lists now
