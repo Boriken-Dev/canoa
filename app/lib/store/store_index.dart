@@ -10,6 +10,7 @@ import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../profile/overlays.dart';
 import '../profile/profile.dart';
+import 'source_uri.dart';
 import 'store.dart';
 
 /// Reads every catalog the host lists; [refresh] makes the host ask its sources again before answering.
@@ -51,12 +52,15 @@ List<LoadedCatalog> catalogsFromIndex(Object? answer) {
     final label = each['label'];
     final spec = each['spec'];
     if (label is! String || spec is! String) continue;
-    final GitOverlay source;
+    // The host names a catalog as canoa.cfg does: git+<repository>!/<file>?ref=<ref>.
+    final GitUri place;
     try {
-      source = OverlaySource.parseGit(spec.startsWith('git+') ? spec.substring(4) : spec);
-    } on ProfileException {
+      place = GitUri.parse(spec);
+    } on FormatException {
       continue;
     }
+    if (place.path.isEmpty) continue;
+    final source = GitOverlay(repo: place.repo, reference: place.ref ?? 'HEAD', path: place.path, written: spec);
     final mine = [for (final entry in entries) if (entry['catalog'] == label) entry];
     final overlays = <String, CatalogEntry>{};
     final skills = <String, aos.CatalogEntry>{};

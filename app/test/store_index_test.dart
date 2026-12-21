@@ -20,12 +20,12 @@ Map<String, Object?> answer() => {
   'schema': 1,
   'sources': [
     {
-      'id': 'catalog:team', 'kind': 'catalog', 'label': 'team', 'spec': 'https://example.invalid/team.git@main#catalog.toml',
+      'id': 'catalog:team', 'kind': 'catalog', 'label': 'team', 'spec': 'git+https://example.invalid/team.git!/catalog.toml?ref=main',
       'commit': 'c0ffee0000000000000000000000000000000000', 'checked': 1, 'stale': false, 'name': 'Team catalog',
       'description': 'What the team shares', 'entries': 4,
     },
     {
-      'id': 'catalog:gone', 'kind': 'catalog', 'label': 'gone', 'spec': 'https://example.invalid/gone.git@main#c.toml',
+      'id': 'catalog:gone', 'kind': 'catalog', 'label': 'gone', 'spec': 'git+https://example.invalid/gone.git!/c.toml?ref=main',
       'commit': '', 'stale': true, 'problem': 'The source has no branch or tag of that name', 'entries': 0,
     },
     {'id': 'programs', 'kind': 'programs', 'stale': false, 'entries': 0},
@@ -67,7 +67,8 @@ void main() {
       final team = catalogs.first;
       expect(team.problem, isNull);
       expect(team.commit, 'c0ffee0000000000000000000000000000000000');
-      expect(team.source.spec, 'https://example.invalid/team.git@main#catalog.toml');
+      expect(team.source.spec, 'git+https://example.invalid/team.git!/catalog.toml?ref=main');
+      expect((team.source.repo, team.source.reference, team.source.path), ('https://example.invalid/team.git', 'main', 'catalog.toml'));
       final store = team.catalog!;
       expect((store.name, store.description), ('Team catalog', 'What the team shares'));
       expect(store.entries.keys, ['docs', 'review']);
