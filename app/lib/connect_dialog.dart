@@ -9,6 +9,7 @@ import 'auth/browser_peer.dart';
 import 'config/connection.dart';
 import 'l10n/app_text.dart';
 import 'served/portal_server_sign_in.dart';
+import 'served/portal_session.dart' show PortalPairingFailed, PortalSignedOut;
 import 'brand.dart';
 import 'selectable.dart';
 import 'shell/hosts/hosts_controller.dart' show NearbyCandidate, NearbyResult, NearbySearch;
@@ -227,7 +228,25 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
           error = null;
         });
         note = context.t('portal_signin.server_signed_in', {'user': user});
-        if (why != null) note = '$note ${context.t('portal_signin.server_no_key', {'why': why})}';
+        if (why != null) {
+          note = '$note ${context.t('portal_signin.server_no_key', {'why': why})}';
+        } else {
+          // The portal has the person's host accept this app's own key, so a session on it can then be opened.
+          String? notIntroduced;
+          var ended = false;
+          try {
+            await signedIn.introduce?.call(widget.localPeerId);
+          } on PortalPairingFailed catch (problem) {
+            notIntroduced = problem.message;
+          } on PortalSignedOut {
+            ended = true;
+          }
+          if (!mounted) return;
+          if (ended) notIntroduced = context.t('portal_signin.server_session_ended');
+          note = notIntroduced == null
+              ? '$note ${context.t('portal_signin.server_introduced')}'
+              : '$note ${context.t('portal_signin.server_no_key', {'why': notIntroduced})}';
+        }
       }
     } on ServerSignInFailed catch (problem) {
       failed = true;
@@ -258,7 +277,7 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
             key: const ValueKey('portal-address'),
             controller: server,
             keyboardType: TextInputType.url,
-            decoration: InputDecoration(labelText: context.t('portal_signin.server_address'), hintText: 'https://server/'),
+            decoration: InputDecoration(labelText: context.t('portal_signin.server_address'), hintText: context.t('portal_signin.server_address_hint')),
             onSubmitted: (_) => _signInToServer(),
           ),
         ),

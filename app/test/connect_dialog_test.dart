@@ -7,6 +7,7 @@ import 'package:canoa/config/connection.dart';
 import 'package:canoa/acp/served_host.dart';
 import 'package:canoa/connect_dialog.dart';
 import 'package:canoa/served/portal_server_sign_in.dart';
+import 'package:canoa/served/portal_session.dart' show PortalPairingFailed;
 import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -290,7 +291,30 @@ void main() {
       await _open(tester, onAdd: (_) async {}, inBrowser: false, noiseWhy: 'this build has no peer key to prove with',
           serverSignIn: (context, address) async => ServerSignedIn(address: address, host: host));
       await signIn(tester, 'https://work.example/');
-      expect(find.textContaining('has no key of its own to introduce to that host yet (this build has no peer key to prove with)'), findsOneWidget);
+      expect(find.textContaining('key could not be introduced to that host (this build has no peer key to prove with)'), findsOneWidget);
+    });
+
+    testWidgets('the app\'s own key is introduced to the host once signed in, and the note says so', (tester) async {
+      final given = <String>[];
+      await _open(tester, onAdd: (_) async {}, inBrowser: false, serverSignIn: (context, address) async => ServerSignedIn(
+        address: address,
+        host: host,
+        introduce: (localPeer) async => given.add(await localPeer(PeerMethod.noise)),
+      ));
+      await signIn(tester, 'https://work.example/');
+      expect(given, ['sha256:own-noise']);
+      expect(find.textContaining('own key was introduced to that host'), findsOneWidget);
+    });
+
+    testWidgets('a key the portal could not introduce says why', (tester) async {
+      await _open(tester, onAdd: (_) async {}, inBrowser: false, serverSignIn: (context, address) async => ServerSignedIn(
+        address: address,
+        host: host,
+        introduce: (localPeer) async => throw const PortalPairingFailed('your host never saw this browser\'s key connect'),
+      ));
+      await signIn(tester, 'https://work.example/');
+      expect(find.textContaining('could not be introduced to that host (your host never saw'), findsOneWidget);
+      expect(find.textContaining('own key was introduced'), findsNothing);
     });
 
     testWidgets('a sign-in that failed says why, in the dialog, and can be tried again', (tester) async {

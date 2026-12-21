@@ -1,16 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../acp/served_host.dart';
+import '../auth/peer_proof.dart';
 import '../l10n/app_text.dart';
 import 'portal_link.dart';
 import 'portal_sign_in_page.dart';
 
 /// What signing in to a server came to: the portal's address, and the person's host as it lists itself once signed in.
 final class ServerSignedIn {
-  const ServerSignedIn({required this.address, required this.host});
+  const ServerSignedIn({required this.address, required this.host, this.introduce});
 
   /// The portal's own address.
   final Uri address;
+
+  /// Has the portal introduce this app's key, which [localPeer] names under a method, to [host]; throws [PortalPairingFailed] or
+  /// [PortalSignedOut] when it cannot. Null where no portal link kept the sign-in.
+  final Future<void> Function(Future<String> Function(PeerMethod method) localPeer)? introduce;
 
   /// The host the portal started for the person; its `peer` and `method` are its claim, which the proof at connect checks.
   final ServedHost host;
@@ -60,5 +65,9 @@ Future<ServerSignedIn?> signInToServer(BuildContext context, Uri address) async 
     throw ServerSignInFailed(notAPortal);
   }
   PortalLinks.keep(link);
-  return ServerSignedIn(address: base, host: host);
+  return ServerSignedIn(
+    address: base,
+    host: host,
+    introduce: (localPeer) => link.session(host, localPeer: localPeer).pair(host.method),
+  );
 }
