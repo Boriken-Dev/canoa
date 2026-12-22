@@ -187,6 +187,19 @@ connect_timeout = 12
     expect(unchosen.copyWith(brightness: 'dark').themeModeIn(embedded: true), ThemeMode.dark);
   });
 
+  test('a brightness nobody chose is not written, so a saved file still follows the browser', () {
+    final unchosen = CanoaConfig.parse('[desktop]\nstart_hidden = true\n');
+    final saved = unchosen.copyWith(zoom: 1.5).encode();
+    expect(saved, isNot(contains('brightness')));
+    final again = CanoaConfig.parse(saved);
+    expect(again.brightnessChosen, isFalse);
+    expect(again.themeModeIn(embedded: true), ThemeMode.system);
+    expect(CanoaConfig.parse(CanoaConfig.parse(saved).encode()).brightnessChosen, isFalse);
+    final chosen = CanoaConfig.parse('[appearance]\nbrightness = "dark"\n').encode();
+    expect(chosen, contains('brightness = "dark"'));
+    expect(CanoaConfig.parse(chosen).brightnessChosen, isTrue);
+  });
+
   test('allow_once_only is read, written and kept by every copy, and off by default', () {
     expect(const CanoaConfig().allowOnceOnly, isFalse);
     expect(CanoaConfig.parse(const CanoaConfig().encode()).allowOnceOnly, isFalse);

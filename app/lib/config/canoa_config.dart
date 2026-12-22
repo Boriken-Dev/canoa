@@ -1910,8 +1910,7 @@ connect_timeout = $connectTimeout${sendSoleCertificate ? '\nsend_sole_certificat
 [appearance]
 look = "${look.name}"
 follow_provider = $followProvider
-brightness = "$brightness"
-density = "${density.name}"
+${brightnessChosen || brightness != 'dark' ? 'brightness = "$brightness"\n' : ''}density = "${density.name}"
 ${openIn == OpenIn.thisWindow ? '' : 'open_in = "${openIn.key}"\n'}${language.isEmpty ? '' : 'language = ${jsonEncode(language)}\n'}${zoom == 1 ? '' : 'zoom = $zoom\n'}${viewers.isEmpty ? '' : '\n[appearance.viewers]\n${viewers.entries.map((e) => '${jsonEncode(e.key)} = ${jsonEncode(e.value)}\n').join()}'}
 [sessions]
 keep = ${sessions.keep}
