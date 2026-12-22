@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
+import '../settings/off_switch.dart';
 import '../settings/settings_row.dart';
 import '../store/store_catalogs.dart' show confirmRemoval;
 import 'host_speech.dart';
@@ -53,6 +54,16 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
     }
   }
 
+  /// Turns off a table only a lower layer gives: the host writes `enabled = false` in the person's own file and leaves the other alone.
+  Future<void> _turnOff(String name) async {
+    try {
+      await widget.catalog.remove(name);
+      if (mounted) setState(() => _editing = _editing == name ? null : _editing);
+    } on Object catch (error) {
+      if (mounted) setState(() => _problem = error.toString());
+    }
+  }
+
   bool get _nameOk => RegExp(r'^[A-Za-z0-9_-]{1,40}$').hasMatch(_newName.text) &&
       !widget.catalog.providers.any((p) => p.name == _newName.text);
 
@@ -77,19 +88,30 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
           SettingsRow(
             key: Key('speech-provider-${provider.name}'),
             title: provider.name,
-            description: provider.problem ?? (provider.description.isEmpty ? provider.title : provider.description),
+            description: [
+              provider.problem ?? (provider.description.isEmpty ? provider.title : provider.description),
+              if (provider.layer case final layer?) context.t('voice.host.layer', {'layer': layer}),
+            ].join(' · '),
             control: Row(mainAxisSize: MainAxisSize.min, children: [
               TextButton(
                 key: Key('speech-edit-${provider.name}'),
                 onPressed: () => setState(() => _editing = _editing == provider.name ? null : provider.name),
                 child: Text(context.t(_editing == provider.name ? 'tasks.close' : 'nav.settings')),
               ),
-              IconButton(
-                key: Key('speech-remove-${provider.name}'),
-                tooltip: context.t('voice.host.remove_tip', {'name': provider.name}),
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () => _remove(provider.name),
-              ),
+              if (provider.layer != null)
+                OffSwitch(
+                  key: Key('speech-switch-${provider.name}'),
+                  on: true,
+                  label: context.t('switch.turn', {'name': provider.name}),
+                  onChanged: (_) => _turnOff(provider.name),
+                )
+              else
+                IconButton(
+                  key: Key('speech-remove-${provider.name}'),
+                  tooltip: context.t('voice.host.remove_tip', {'name': provider.name}),
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _remove(provider.name),
+                ),
             ]),
           ),
           if (_editing == provider.name)

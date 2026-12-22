@@ -184,6 +184,36 @@ void main() {
     expect(find.byKey(const Key('speech-provider-cloud')), findsNothing);
   });
 
+  testWidgets('a provider another layer of canoa.cfg gives says where it comes from, is not offered for deletion and can be turned off', (tester) async {
+    final link = _Host();
+    link.providers.add({
+      'name': 'office',
+      'provider': 'speech_endpoint',
+      'title': 'Endpoint',
+      'description': 'Office dictation',
+      'settings': {'url': 'http://127.0.0.1:9/office'},
+      'partials': false,
+      'layer': 'the installed canoa.cfg',
+    });
+    final catalog = HostSpeechCatalog(HostControl.dialing(() async => link));
+    await tester.runAsync(catalog.refresh);
+    await openSettings(tester, section: 'voice', hostSpeech: catalog);
+    await tester.pumpAndSettle();
+    // The person's own table has its delete button and no word of a layer.
+    expect(find.byKey(const Key('speech-remove-cloud')), findsOneWidget);
+    expect(find.byKey(const Key('speech-switch-cloud')), findsNothing);
+    expect(find.textContaining('From '), findsOneWidget);
+    // The other layer's table says which layer, has a switch and no delete.
+    expect(find.textContaining('From the installed canoa.cfg'), findsOneWidget);
+    expect(find.byKey(const Key('speech-remove-office')), findsNothing);
+    expect(find.byKey(const Key('speech-switch-office')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('speech-switch-office')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(link.configured.single, {'name': 'office', 'remove': true});
+    expect(find.byKey(const Key('confirm-remove')), findsNothing, reason: 'turning off asks nothing');
+  });
+
   testWidgets('a host that gives this page no grant says so, and the page still opens', (tester) async {
     final catalog = HostSpeechCatalog(HostControl.dialing(() async => throw StateError('the host is not running')));
     await tester.runAsync(catalog.refresh);

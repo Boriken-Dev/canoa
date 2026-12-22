@@ -60,9 +60,13 @@ final class HostSpeechProvider {
     this.accountKind,
     this.version,
     this.builtFor,
+    this.layer,
   });
 
   final String name, kind, title, description;
+
+  /// What the layer of canoa.cfg that gives the table is called, when it is not the person's own: the person can turn it off, not take it out.
+  final String? layer;
   final Map<String, Object?> settings;
   final bool partials;
 
@@ -100,6 +104,7 @@ final class HostSpeechProvider {
       accountKind: json['account_kind'] is String ? json['account_kind']! as String : null,
       version: json['version'] is String ? json['version']! as String : null,
       builtFor: json['built_for'] is String ? json['built_for']! as String : null,
+      layer: json['layer'] is String ? json['layer']! as String : null,
     );
   }
 }

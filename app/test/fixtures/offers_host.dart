@@ -107,6 +107,7 @@ final class OffersHost implements HostLink {
                 'offer': entry.value['offer'],
                 'account': entry.value['account'],
                 'account_kind': entry.value['account'] == null ? null : 'API key',
+                'layer': entry.value['layer'],
               },
             if (enabled)
               {

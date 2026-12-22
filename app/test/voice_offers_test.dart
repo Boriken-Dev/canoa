@@ -183,6 +183,19 @@ void main() {
     expect(speech.configured.single, {'name': 'openai-work', 'remove': true});
   });
 
+  testWidgets('a service another layer of canoa.cfg gives says which layer, offers no deletion and is turned off with a switch', (tester) async {
+    final speech = OffersHost(more: [_account('work')]);
+    speech.made['openai-work'] = {'offer': 'openai:work', 'account': 'work', 'model': 'gpt-transcribe', 'layer': 'the installed canoa.cfg'};
+    await _page(tester, host: speech);
+    expect(find.byKey(const Key('offer-remove-openai:work')), findsNothing);
+    expect(find.text('From the installed canoa.cfg'), findsOneWidget);
+    expect(find.byKey(const Key('offer-off-openai:work')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('offer-off-openai:work')));
+    await _settle(tester);
+    expect(speech.configured.single, {'name': 'openai-work', 'remove': true});
+    expect(find.byKey(const Key('confirm-remove')), findsNothing);
+  });
+
   testWidgets('a key the host has not given the grants says what is missing instead of failing later', (tester) async {
     // The host says this key may list and use providers and nothing else.
     final speech = OffersHost();

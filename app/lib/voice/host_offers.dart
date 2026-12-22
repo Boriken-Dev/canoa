@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../desktop/host_grants.dart';
 import '../l10n/app_text.dart';
+import '../settings/off_switch.dart';
 import '../settings/settings_row.dart';
 import '../store/programs_view.dart' show runProgramAction;
 import '../store/store_catalogs.dart' show confirmRemoval;
@@ -91,6 +92,9 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
     widget.onChosen(hostSpeechId(name));
   });
 
+  /// What the layer that gives the provider [name] is called, when it is not the person's own.
+  String? _layerOf(String name) => _catalog.providers.where((p) => p.name == name).firstOrNull?.layer;
+
   Future<void> _remove(String name) async {
     if (!await confirmRemoval(
       context,
@@ -128,12 +132,20 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
           Chip(key: const Key('offer-in-use'), label: Text(context.t('voice.host.in_use')), visualDensity: VisualDensity.compact)
         else
           OutlinedButton(key: Key('offer-use-${offer.id}'), onPressed: () => widget.onChosen(hostSpeechId(made)), child: Text(context.t('voice.host.use_it'))),
-        IconButton(
-          key: Key('offer-remove-${offer.id}'),
-          tooltip: context.t('voice.host.remove_tip', {'name': made}),
-          icon: const Icon(Icons.delete_outline),
-          onPressed: busy || !setup ? null : () => unawaited(_remove(made)),
-        ),
+        if (_layerOf(made) != null)
+          OffSwitch(
+            key: Key('offer-off-${offer.id}'),
+            on: true,
+            label: context.t('switch.turn', {'name': made}),
+            onChanged: busy || !setup ? null : (_) => unawaited(_run(made, () => _catalog.remove(made))),
+          )
+        else
+          IconButton(
+            key: Key('offer-remove-${offer.id}'),
+            tooltip: context.t('voice.host.remove_tip', {'name': made}),
+            icon: const Icon(Icons.delete_outline),
+            onPressed: busy || !setup ? null : () => unawaited(_remove(made)),
+          ),
       ]);
     } else if (offer.unavailable != null) {
       why = offer.unavailable;
@@ -185,6 +197,9 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
               Flexible(child: _modelChoice(offer)),
               TextButton(key: Key('offer-switch-${offer.id}'), onPressed: busy ? null : () => unawaited(_install(offer, again: true)), child: Text(context.t('voice.host.install_it'))),
             ]),
+          if (made != null)
+            if (_layerOf(made) case final layer?)
+              Text(context.t('voice.host.layer', {'layer': layer}), key: Key('offer-layer-${offer.id}'), style: TextStyle(color: scheme.onSurfaceVariant)),
           if (why != null) Text(why, key: Key('offer-why-${offer.id}'), style: TextStyle(color: scheme.onSurfaceVariant)),
         ]),
       ),

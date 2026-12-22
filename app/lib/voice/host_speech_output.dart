@@ -59,9 +59,13 @@ final class HostVoiceProvider {
     this.maxChars,
     this.problem,
     this.voicesProblem,
+    this.layer,
   });
 
   final String name, kind, title, description;
+
+  /// What the layer of canoa.cfg that gives the table is called, when it is not the person's own.
+  final String? layer;
 
   /// Whether the host offers it with no table in canoa.cfg (the operating system's voices, the voices of a Store program that is installed).
   final bool builtin;
@@ -111,6 +115,7 @@ final class HostVoiceProvider {
       maxChars: json['max_chars'] is int ? json['max_chars']! as int : null,
       problem: _text(json['problem']),
       voicesProblem: _text(json['voices_problem']),
+      layer: _text(json['layer']),
     );
   }
 }
