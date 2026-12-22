@@ -281,3 +281,35 @@ fn a_runner_runs_beside_a_host_that_holds_the_same_home() {
     let _ = host.wait();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_run_recorded_for_the_role_default_gets_one_of_every_account_when_canoa_cfg_has_none() {
+    let text =
+        "[host.agents.ana]\nprogram = \"agent\"\n\n[host.agents.person]\nprogram = \"agent\"\n";
+    let config = Config::from_str_in(text, Path::new(".")).expect("parses");
+    // The caller writes `default` in the row of a run that named no role; the runner reads it back so.
+    for role in [None, Some(runner::DEFAULT_ROLE.to_owned())] {
+        let served = runner::runner_config(
+            &config,
+            &Ask {
+                role,
+                ..Ask::default()
+            },
+        );
+        let members: Vec<&str> = served.roles[runner::DEFAULT_ROLE]
+            .members
+            .iter()
+            .map(|member| member.agent.as_str())
+            .collect();
+        assert_eq!(members, ["ana", "person"]);
+    }
+    // A run given to one entry gets no role it did not ask for.
+    let served = runner::runner_config(
+        &config,
+        &Ask {
+            agent: Some("ana".to_owned()),
+            ..Ask::default()
+        },
+    );
+    assert!(!served.roles.contains_key(runner::DEFAULT_ROLE));
+}

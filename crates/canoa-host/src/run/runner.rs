@@ -58,7 +58,9 @@ pub(crate) fn runner_config(config: &Config, ask: &Ask) -> Config {
     served.delegate.enabled = true;
     served.delegate.sources = None;
     served.delegate.roles = None;
-    if ask.role.is_none() && ask.agent.is_none() && !served.roles.contains_key(DEFAULT_ROLE) {
+    // The caller records the role `default` for a run that named none, and refuses a `--role default` canoa.cfg lacks.
+    let to_default = ask.role.as_deref().is_none_or(|role| role == DEFAULT_ROLE);
+    if to_default && ask.agent.is_none() && !served.roles.contains_key(DEFAULT_ROLE) {
         served
             .roles
             .insert(DEFAULT_ROLE.to_owned(), every_account(&served));

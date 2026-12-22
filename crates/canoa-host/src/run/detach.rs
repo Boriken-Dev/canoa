@@ -1,7 +1,8 @@
 //! Starting a runner so it outlives the command that started it: on Windows in a process group of its own, with no console and
 //! outside the caller's job object (`CREATE_BREAKAWAY_FROM_JOB`), so a terminal or tool that ends its whole job does not end the
-//! run; a job that forbids leaving it refuses the start, and the run is refused in words rather than started inside it. On Unix
-//! in a process group of its own, so the terminal's signals to its group do not reach it.
+//! run; a job that forbids leaving it refuses the start, and a detached run is refused in words rather than started inside it,
+//! while a run its caller waits for starts inside the job, which ends it only with its caller. On Unix in a process group of its
+//! own, so the terminal's signals to its group do not reach it.
 //!
 //! A Windows process passes every handle it holds marked inheritable to the processes it starts, and this command's own standard
 //! streams are marked so when the program that started it gave it pipes: a runner holding them would keep that program waiting
@@ -14,19 +15,24 @@ use std::process::Command;
 #[cfg(windows)]
 const ACCESS_DENIED: i32 = 5;
 
-/// Makes `command` start detached.
+/// Makes `command` start detached, out of the caller's job when `leave_job`.
 #[cfg(windows)]
-pub(crate) fn detach(command: &mut Command) {
+pub(crate) fn detach(command: &mut Command, leave_job: bool) {
     use std::os::windows::process::CommandExt as _;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
+    let leave = if leave_job {
+        CREATE_BREAKAWAY_FROM_JOB
+    } else {
+        0
+    };
+    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | leave);
 }
 
-/// Makes `command` start detached.
+/// Makes `command` start detached; there are no jobs to leave.
 #[cfg(unix)]
-pub(crate) fn detach(command: &mut Command) {
+pub(crate) fn detach(command: &mut Command, _leave_job: bool) {
     use std::os::unix::process::CommandExt as _;
     command.process_group(0);
 }

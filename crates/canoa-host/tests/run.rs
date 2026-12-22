@@ -53,8 +53,26 @@ impl Drop for Place {
     }
 }
 
+/// Puts this test process in a job of its own that lets a process leave it, once: a test harness may run the tests inside a job
+/// that does not, which refuses every detached run. A process leaves every job of its chain that lets it, so a run started from
+/// here leaves this one; the job is never closed and limits nothing else.
+#[cfg(windows)]
+fn in_a_job_that_lets_go() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mut limits = win32job::ExtendedLimitInfo::new();
+        limits.limit_breakaway_ok();
+        let job = win32job::Job::create_with_limit_info(&limits).expect("a job");
+        job.assign_current_process()
+            .expect("this process is in the job");
+        let _ = job.into_handle();
+    });
+}
+
 impl Place {
     fn new(config: &str) -> Self {
+        #[cfg(windows)]
+        in_a_job_that_lets_go();
         let scratch = Scratch::new();
         for dir in ["home", "work", "cfg"] {
             std::fs::create_dir_all(scratch.0.join(dir)).expect("made");
@@ -406,7 +424,7 @@ fn claude_entry(name: &str, program: &Path, folder: &Path, usage: &str) -> Strin
     )
 }
 
-const FULL_ACCESS: &str = "[profiles.full-access]\naccess = { sandbox = \"none\", network = true, approvals = \"never\" }\n\n";
+const FULL_ACCESS: &str = "[host.profiles.full-access]\naccess = { sandbox = \"none\", network = true, approvals = \"never\" }\n\n";
 
 /// The stand-in copied in as Claude Code's program.
 fn claude_program(place: &Place) -> PathBuf {
@@ -642,13 +660,14 @@ fn kill(pid: u32) {
 }
 
 /// A caller in a job that ends every process in it when closed: the runner left the job and goes on after the job is closed
-/// with the caller in it; a job that lets no process leave refuses the run in words.
+/// with the caller in it; a job that lets no process leave refuses a detached run in words, and runs inside it a run its
+/// caller waits for.
 #[cfg(windows)]
 #[test]
 fn a_run_outlives_its_callers_job_and_a_job_that_forbids_leaving_refuses_it() {
     use std::os::windows::io::AsRawHandle as _;
     let place = Place::new(&scripted());
-    let start = |breakaway: bool| {
+    let start = |breakaway: bool, detach: bool, brief: &[u8]| {
         let mut limits = win32job::ExtendedLimitInfo::new();
         limits.limit_kill_on_job_close();
         if breakaway {
@@ -656,17 +675,21 @@ fn a_run_outlives_its_callers_job_and_a_job_that_forbids_leaving_refuses_it() {
         }
         let job = win32job::Job::create_with_limit_info(&limits).expect("a job");
         let work = place.work();
+        let mut args = vec![
+            "run",
+            "--agent",
+            "ana",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            "-",
+        ];
+        if detach {
+            args.push("--detach");
+        }
         // The caller reads its brief first, so it is in the job before it starts anything.
         let mut caller = place
-            .command(&[
-                "run",
-                "--agent",
-                "ana",
-                "--cwd",
-                work.to_str().expect("text"),
-                "--brief",
-                "-",
-            ])
+            .command(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -678,11 +701,11 @@ fn a_run_outlives_its_callers_job_and_a_job_that_forbids_leaving_refuses_it() {
             .stdin
             .take()
             .expect("its input")
-            .write_all(b"Wait")
+            .write_all(brief)
             .expect("written");
         (job, caller)
     };
-    let (job, mut caller) = start(true);
+    let (job, mut caller) = start(true, false, b"Wait");
     let deadline = Instant::now() + Duration::from_secs(60);
     let id = loop {
         let running = place
@@ -702,7 +725,7 @@ fn a_run_outlives_its_callers_job_and_a_job_that_forbids_leaving_refuses_it() {
     let output = place.run(&["task", &id, "--stop"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 
-    let (job, caller) = start(false);
+    let (job, caller) = start(false, true, b"Wait");
     let output = caller.wait_with_output().expect("ends");
     drop(job);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
@@ -711,4 +734,10 @@ fn a_run_outlives_its_callers_job_and_a_job_that_forbids_leaving_refuses_it() {
         "{}",
         said(&output)
     );
+
+    let (job, caller) = start(false, false, b"Say hello");
+    let output = caller.wait_with_output().expect("ends");
+    drop(job);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
 }

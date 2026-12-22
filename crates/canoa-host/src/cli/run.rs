@@ -226,7 +226,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     // The caller holds the row until the runner takes it, so it does not read as lost meanwhile.
     rows.put_claimed(&row, &format!("caller:{}", std::process::id()))
         .map_err(Failed::run)?;
-    let mut child = start_runner(&id, &dir, args.config.as_deref(), front)?;
+    let mut child = start_runner(&id, (&dir, args.detach), args.config.as_deref(), front)?;
     let started = Instant::now();
     let row = loop {
         let now = rows.get(&id).map_err(Failed::run)?;
@@ -251,7 +251,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     if args.detach {
         return show(front, &row, &rows, args.json, true);
     }
-    let ended = wait(&rows, &id, None)?;
+    let ended = wait(&rows, &id, (None, Until::EndOrQuestion))?;
     finish(front, &ended, &rows, (args.json, args.out.as_deref()))
 }
 
@@ -276,10 +276,11 @@ fn read_brief(from: &str) -> Result<String, Failed> {
     Ok(text)
 }
 
-/// Starts `canoa run --runner ID` detached from this process: its own process group, no console, out of the caller's job.
+/// Starts `canoa run --runner ID` detached from this process: its own process group, no console, out of the caller's job; when
+/// the job lets no process leave it, inside it if this command waits for the run (`detached` false), else not at all.
 fn start_runner(
     id: &str,
-    dir: &Path,
+    (dir, detached): (&Path, bool),
     config: Option<&str>,
     front: &dyn Front,
 ) -> Result<std::process::Child, Failed> {
@@ -300,13 +301,21 @@ fn start_runner(
     if let Some(home) = front.home() {
         command.env(agentic_peer::home::HOME_ENV, home);
     }
-    runs::detach::detach(&mut command);
+    runs::detach::detach(&mut command, true);
     runs::detach::keep_streams();
-    command.spawn().map_err(|error| {
+    let spawned = match command.spawn() {
+        // A run this command waits for may end with it: it starts inside the job.
+        Err(error) if runs::detach::refused_by_job(&error) && !detached => {
+            runs::detach::detach(&mut command, false);
+            command.spawn()
+        }
+        spawned => spawned,
+    };
+    spawned.map_err(|error| {
         if runs::detach::refused_by_job(&error) {
             ending(
                 runs::EXIT_USAGE,
-                "the job this command runs in does not let a process leave it, so a run would end with it: run it outside that job (a terminal of its own), or without --detach in a shell that is not in a job",
+                "the job this command runs in does not let a process leave it, so a detached run would end with it: run it outside that job (a terminal of its own), or without --detach",
             )
         } else {
             Failed::run(format!("the run's runner could not be started: {error}"))
@@ -419,8 +428,17 @@ fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed>
     Ok(())
 }
 
-/// Reads the row of `id` until it ends, waits for a question, or `timeout` passes.
-fn wait(rows: &Runs, id: &str, timeout: Option<Duration>) -> Result<Run, Failed> {
+/// What ends a wait for a run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Until {
+    /// Its end, or a question of its agent's.
+    EndOrQuestion,
+    /// Its end only: a stopped run waiting for an answer is still to be canceled.
+    End,
+}
+
+/// Reads the row of `id` until it ends, waits for a question when `until` says so, or `timeout` passes.
+fn wait(rows: &Runs, id: &str, (timeout, until): (Option<Duration>, Until)) -> Result<Run, Failed> {
     let started = Instant::now();
     loop {
         let row = rows
@@ -429,7 +447,9 @@ fn wait(rows: &Runs, id: &str, timeout: Option<Duration>) -> Result<Run, Failed>
             .ok_or_else(|| ending(runs::EXIT_USAGE, format!("no run {id}")))?;
         let now = rows.now().map_err(Failed::run)?;
         let shown = row.shown_state(now);
-        if state::is_final(shown) || shown == state::INPUT_REQUIRED {
+        if state::is_final(shown)
+            || (until == Until::EndOrQuestion && shown == state::INPUT_REQUIRED)
+        {
             return Ok(row);
         }
         if timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
@@ -582,7 +602,11 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
         return stop(&home, &rows, row, args.json, front);
     }
     if args.wait {
-        let ended = wait(&rows, &args.id, args.timeout.map(Duration::from_secs))?;
+        let ended = wait(
+            &rows,
+            &args.id,
+            (args.timeout.map(Duration::from_secs), Until::EndOrQuestion),
+        )?;
         return finish(front, &ended, &rows, (args.json, None));
     }
     show(front, &row, &rows, args.json, false)?;
@@ -645,7 +669,7 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
         link::DialError::Failed(why) => Failed::run(why),
     })?;
     answered.map_err(|error| Failed::run(format!("the run refused to stop: {error}")))?;
-    let ended = wait(rows, &row.id, Some(Duration::from_secs(30)))?;
+    let ended = wait(rows, &row.id, (Some(Duration::from_secs(30)), Until::End))?;
     let now = rows.now().map_err(Failed::run)?;
     let shown = ended.shown_state(now).to_owned();
     if json {
