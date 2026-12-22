@@ -14,9 +14,6 @@ JSObject? get _tabs => _canoaBridge?.getProperty<JSObject?>('tabs'.toJS);
 @JS('canoaBridge.tabs.call')
 external JSPromise<JSString> _call(JSString name, JSString args);
 
-@JS('canoaBridge.client')
-external JSString? get _client;
-
 @JS('canoaBridge.tabs.watch')
 external void _watch(JSFunction callback);
 
@@ -28,9 +25,6 @@ final class _WebTabBridge implements TabBridge {
   }
 
   final _changes = StreamController<void>.broadcast();
-
-  @override
-  String get client => _client?.toDart ?? panelClient;
 
   Future<String> _run(String name, List<Object?> args) async {
     try {

@@ -11,12 +11,10 @@
 //    a Ctrl shortcut, a paste, focus and blur between two windows, and frames with the page minimized, each read from what the
 //    framework holds (`canoaWindowsFocus`), and three controls that take one shim of the page away and expect its check to fail.
 //
-// `CANOA_E2E_WINDOWS` picks the backend the page is started with: `views` (the default) is the one running app drawing a view into each
-// window it opens (the page's `?caney_windows=views`), `copies` a second copy of the app in each window over a link
-// (`?caney_windows=copies`). The same actions pass on both. The checks of the window's keyboard, focus and frames are `views` only.
+// A window is another view of the one running app, drawn into the browser window the click opened; there is no second copy of the app.
 //
 //   cd app && flutter build web --release --no-web-resources-cdn -t tool/windows_page.dart -o <dir>
-//   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PAGE=<dir> [CANOA_E2E_WINDOWS=views|copies] [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs
+//   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PAGE=<dir> [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -25,9 +23,8 @@ import path from "node:path";
 
 import { lastCall, Session } from "./cdp.mjs";
 
-const { CANOA_E2E_BROWSER: browser, CANOA_E2E_PAGE: pageDir, CANOA_E2E_SHOT: shots, CANOA_E2E_WINDOWS: backend = "views" } = process.env;
+const { CANOA_E2E_BROWSER: browser, CANOA_E2E_PAGE: pageDir, CANOA_E2E_SHOT: shots } = process.env;
 if (!browser || !pageDir) throw new Error("set CANOA_E2E_BROWSER and CANOA_E2E_PAGE");
-if (!["views", "copies"].includes(backend)) throw new Error("CANOA_E2E_WINDOWS is views or copies");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".otf": "font/otf", ".ttf": "font/ttf", ".png": "image/png", ".css": "text/css" };
 
@@ -108,7 +105,7 @@ try {
     const made = await (await fetch(`http://127.0.0.1:${debug}/json/new?about:blank`, { method: "PUT" })).json();
     const page = await attach(made);
     await page.call("Page.bringToFront");
-    await page.call("Page.navigate", { url: `${origin}/index.html?caney_windows=${backend}` });
+    await page.call("Page.navigate", { url: `${origin}/index.html` });
     await waitFor("the app", () => page.run("typeof window.canoaWindowsState === 'function' && Boolean(document.querySelector('flutter-view, flt-glass-pane'))").catch(() => false));
     await sleep(1500);
     await page.run("document.querySelector('flt-semantics-placeholder')?.click()");
@@ -116,8 +113,8 @@ try {
     return page;
   }
   const state = async (page) => JSON.parse(await page.run("window.canoaWindowsState()"));
-  /** A window the page opened: a page of the copy at `?caney_window=`, or the blank page a view is drawn into. */
-  const isWindow = (each) => each.url.includes("caney_window=") || each.url === "about:blank";
+  /** A window the page opened: the blank page a view is drawn into. */
+  const isWindow = (each) => each.url === "about:blank";
   /** The windows the page opened, that are not in [known]: their targets, as they appear. */
   async function newWindow(known, what) {
     return waitFor(what, async () => (await targets()).find((each) => !known.includes(each.id) && isWindow(each)), 30_000);
@@ -231,7 +228,7 @@ try {
     await shot(sessionWindow, "session_after_send.png");
   });
 
-  await check("a paste key puts the clipboard's text in the composer once, in either backend", async () => {
+  await check("a paste key puts the clipboard's text in the composer once,", async () => {
     const [width, height] = await sessionWindow.run("[innerWidth, innerHeight]");
     await click(sessionWindow, width / 2, height - 46);
     await waitFor("the keyboard in the composer", () => sessionWindow.run("/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')").catch(() => false), 10_000);
@@ -280,212 +277,210 @@ try {
   });
 
 
-  if (backend === "views") {
-    const view = "views";
-    let composer;
-    let pasted;
-    let other;
-    const compose = async (page) => {
-      const [width, height] = await page.run("[innerWidth, innerHeight]");
-      await click(page, width / 2, height - 46);
-      await waitFor("the keyboard in the composer", async () => (await focusState(app)).field !== null, 10_000);
-    };
-    const field = async () => (await focusState(app)).field;
-    const text = async () => (await field())?.text;
+  const view = "views";
+  let composer;
+  let pasted;
+  let other;
+  const compose = async (page) => {
+    const [width, height] = await page.run("[innerWidth, innerHeight]");
+    await click(page, width / 2, height - 46);
+    await waitFor("the keyboard in the composer", async () => (await focusState(app)).field !== null, 10_000);
+  };
+  const field = async () => (await focusState(app)).field;
+  const text = async () => (await field())?.text;
 
-    await check(`${view}: a click on the composer gives it the keyboard, in the window's own view`, async () => {
-      composer = sessionWindow;
-      await compose(composer);
-      same(await composer.run("/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')"), true, "the window's active element is the hidden input");
-      const { view: viewId } = await focusState(app);
-      if (!viewId || viewId <= 1) throw new Error(`the focus is in view ${viewId}, not a window's`);
-    });
+  await check(`${view}: a click on the composer gives it the keyboard, in the window's own view`, async () => {
+    composer = sessionWindow;
+    await compose(composer);
+    same(await composer.run("/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')"), true, "the window's active element is the hidden input");
+    const { view: viewId } = await focusState(app);
+    if (!viewId || viewId <= 1) throw new Error(`the focus is in view ${viewId}, not a window's`);
+  });
 
-    await check(`${view}: ASCII typed with key events reaches the composer`, async () => {
-      await typeKeys(composer, "hello");
-      same(await text(), "hello", "the composer");
-    });
+  await check(`${view}: ASCII typed with key events reaches the composer`, async () => {
+    await typeKeys(composer, "hello");
+    same(await text(), "hello", "the composer");
+  });
 
-    await check(`${view}: non-ASCII inserted text (é, a CJK character, an emoji) reaches the composer`, async () => {
-      await composer.call("Input.insertText", { text: "é你😀" });
-      await sleep(400);
-      same(await text(), "helloé你😀", "the composer");
-    });
+  await check(`${view}: non-ASCII inserted text (é, a CJK character, an emoji) reaches the composer`, async () => {
+    await composer.call("Input.insertText", { text: "é你😀" });
+    await sleep(400);
+    same(await text(), "helloé你😀", "the composer");
+  });
 
-    await check(`${view}: the arrow keys move the framework's caret, not only the browser's`, async () => {
-      await key(composer, keys.End);
-      await key(composer, keys.Left);
-      await key(composer, keys.Left);
-      const held = await field();
-      same(held.selection[0], held.selection[1], "a collapsed caret");
-      same(held.selection[0], 6, "the caret two Left presses from the end of 'helloé你😀'");
-    });
+  await check(`${view}: the arrow keys move the framework's caret, not only the browser's`, async () => {
+    await key(composer, keys.End);
+    await key(composer, keys.Left);
+    await key(composer, keys.Left);
+    const held = await field();
+    same(held.selection[0], held.selection[1], "a collapsed caret");
+    same(held.selection[0], 6, "the caret two Left presses from the end of 'helloé你😀'");
+  });
 
-    await check(`${view}: Backspace removes the character before the caret`, async () => {
-      await key(composer, keys.Backspace);
-      same(await text(), "hello你😀", "the composer");
-    });
+  await check(`${view}: Backspace removes the character before the caret`, async () => {
+    await key(composer, keys.Backspace);
+    same(await text(), "hello你😀", "the composer");
+  });
 
-    await check(`${view}: Ctrl+K reaches the framework's keyboard`, async () => {
-      await app.run("window.canoaWindowsKeysReset()");
-      await key(composer, keys.K);
-      const heard = JSON.parse(await app.run("window.canoaWindowsKeys()"));
-      if (!heard.includes("down:K+ctrl")) throw new Error(`the framework heard ${JSON.stringify(heard)}`);
-    });
+  await check(`${view}: Ctrl+K reaches the framework's keyboard`, async () => {
+    await app.run("window.canoaWindowsKeysReset()");
+    await key(composer, keys.K);
+    const heard = JSON.parse(await app.run("window.canoaWindowsKeys()"));
+    if (!heard.includes("down:K+ctrl")) throw new Error(`the framework heard ${JSON.stringify(heard)}`);
+  });
 
-    await check(`${view}: Tab moves the framework's focus and the browser's stays in the window`, async () => {
-      await key(composer, keys.Tab);
-      const held = await focusState(app);
-      same(held.field, null, "the composer no longer has the focus");
-      if (!held.view) throw new Error("the framework's focus went nowhere");
-      const tag = await composer.run("document.activeElement?.tagName");
-      if (tag === "BODY") throw new Error("the browser's own Tab took the focus out of the view");
-    });
+  await check(`${view}: Tab moves the framework's focus and the browser's stays in the window`, async () => {
+    await key(composer, keys.Tab);
+    const held = await focusState(app);
+    same(held.field, null, "the composer no longer has the focus");
+    if (!held.view) throw new Error("the framework's focus went nowhere");
+    const tag = await composer.run("document.activeElement?.tagName");
+    if (tag === "BODY") throw new Error("the browser's own Tab took the focus out of the view");
+  });
 
-    await check(`${view}: a composition shows in the composer, and the commit leaves no composing range`, async () => {
-      await compose(composer);
-      await composer.call("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+  await check(`${view}: a composition shows in the composer, and the commit leaves no composing range`, async () => {
+    await compose(composer);
+    await composer.call("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+    await sleep(500);
+    same(await text(), "hello你😀ni", "the composer during the composition");
+    await composer.call("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+    await sleep(300);
+    await composer.call("Input.insertText", { text: "に" });
+    await sleep(500);
+    const held = await field();
+    same(held.text, "hello你😀に", "the composer after the commit");
+    same(held.composing, [-1, -1], "no composing range after the commit");
+  });
+
+  await check(`${view}: a paste key puts the clipboard's text in the composer`, async () => {
+    await composer.run("navigator.clipboard.writeText('pasted')", { gesture: true });
+    await key(composer, keys.V);
+    pasted = await text();
+    if (!pasted.startsWith("hello你😀に") || !pasted.includes("pasted")) throw new Error(`the composer holds ${JSON.stringify(pasted)}`);
+  });
+
+  await check(`${view}: Enter sends what is in the composer, from the window`, async () => {
+    await key(composer, keys.Enter);
+    await waitFor("the answer", async () => (await state(app)).sessions.find((each) => each.title === "Fix calc").messages.includes(`echo: ${pasted}`), 20_000);
+  });
+
+  /** [str] typed into [page], whose composer must then hold what it did plus [str]. */
+  const typedInto = async (page, str) => {
+    await page.call("Page.bringToFront");
+    await compose(page);
+    const before = await text();
+    await typeKeys(page, str);
+    same(await text(), before + str, "the composer typed into");
+  };
+  const typedIntoOpener = async (str) => {
+    await app.call("Page.bringToFront");
+    // A text field's semantics node is an input holding its label.
+    const box = await waitFor("the page's own field", () => app.run(`(() => {
+      const node = [...document.querySelectorAll('input, textarea, flt-semantics')].find((each) => (each.getAttribute('aria-label') || '').includes('opener field'));
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`), 10_000);
+    await click(app, box.x, box.y);
+    await waitFor("the keyboard in the page's own field", async () => (await focusState(app)).view === 1, 10_000);
+    const before = (await field()).text;
+    await typeKeys(app, str);
+    same(await text(), before + str, "the page's own field typed into");
+  };
+  const betweenWindows = async () => {
+    await typedIntoOpener("o");
+    await typedInto(other, "b");
+    await typedIntoOpener("p");
+    await typedInto(composer, "a");
+    await typedInto(other, "c");
+    await typedIntoOpener("q");
+  };
+  await check(`${view}: typing goes to the window that was clicked last, between the page and two windows`, async () => {
+    const before = (await targets()).map((each) => each.id);
+    await app.run("window.canoaWindowsOpenSession('Plan docs')", { gesture: true });
+    const target = await newWindow(before, "the second session window");
+    known.push(target.id);
+    other = await intoWindow(target);
+    await betweenWindows();
+  });
+
+  await check(`${view}: frames keep coming with the page minimized, drawn from the window`, async () => {
+    await composer.call("Page.bringToFront");
+    await compose(composer);
+    const { windowId } = await root.call("Browser.getWindowForTarget", { targetId: app.id });
+    await app.call("Emulation.setFocusEmulationEnabled", { enabled: false });
+    await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    await sleep(1000);
+    try {
+      same(await app.run("Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get.call(document)"), "hidden", "the page's own visibility");
+      const before = await app.run("window.canoaWindowsFrames()");
+      // Each character is a frame the framework has to draw; the caret's own blinking adds more.
+      for (const character of "frames") {
+        await composer.call("Input.insertText", { text: character });
+        await sleep(250);
+      }
+      const after = await app.run("window.canoaWindowsFrames()");
+      if (after - before < 6) throw new Error(`the framework drew ${after - before} frames while 6 characters were typed`);
+    } finally {
+      await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+      await app.call("Emulation.setFocusEmulationEnabled", { enabled: true });
       await sleep(500);
-      same(await text(), "hello你😀ni", "the composer during the composition");
-      await composer.call("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
-      await sleep(300);
-      await composer.call("Input.insertText", { text: "に" });
+    }
+  });
+
+  // The controls: one shim of the page taken away, and the check that depends on it must fail, or the check says nothing.
+  const minimizedFrames = async (characters) => {
+    await composer.call("Page.bringToFront");
+    await compose(composer);
+    const { windowId } = await root.call("Browser.getWindowForTarget", { targetId: app.id });
+    await app.call("Emulation.setFocusEmulationEnabled", { enabled: false });
+    await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    await sleep(1000);
+    try {
+      same(await app.run("Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get.call(document)"), "hidden", "the page's own visibility");
+      const before = await app.run("window.canoaWindowsFrames()");
+      for (const character of characters) {
+        await composer.call("Input.insertText", { text: character });
+        await sleep(250);
+      }
+      return (await app.run("window.canoaWindowsFrames()")) - before;
+    } finally {
+      await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+      await app.call("Emulation.setFocusEmulationEnabled", { enabled: true });
       await sleep(500);
-      const held = await field();
-      same(held.text, "hello你😀に", "the composer after the commit");
-      same(held.composing, [-1, -1], "no composing range after the commit");
-    });
+    }
+  };
+  await check(`control: without the visibility shim, no frames are drawn with the page minimized`, async () => {
+    await app.run("delete document.visibilityState; delete document.hidden");
+    const drawn = await minimizedFrames("stop");
+    if (drawn >= 4) throw new Error(`${drawn} frames were drawn without the shim: the check proves nothing`);
+  });
 
-    await check(`${view}: a paste key puts the clipboard's text in the composer`, async () => {
-      await composer.run("navigator.clipboard.writeText('pasted')", { gesture: true });
-      await key(composer, keys.V);
-      pasted = await text();
-      if (!pasted.startsWith("hello你😀に") || !pasted.includes("pasted")) throw new Error(`the composer holds ${JSON.stringify(pasted)}`);
-    });
+  await check(`control: without the widened type checks, Enter in a window sends nothing`, async () => {
+    await app.run("for (const name of ['KeyboardEvent', 'CompositionEvent', 'InputEvent', 'PointerEvent', 'HTMLInputElement', 'HTMLTextAreaElement']) delete window[name][Symbol.hasInstance]");
+    await composer.call("Page.bringToFront");
+    await compose(composer);
+    await composer.call("Input.insertText", { text: "control" });
+    await sleep(300);
+    await key(composer, keys.Enter);
+    await sleep(1500);
+    if ((await state(app)).sessions.find((each) => each.title === "Fix calc").messages.some((each) => each.includes("control"))) {
+      throw new Error("Enter sent the message without the shim: the check proves nothing");
+    }
+  });
 
-    await check(`${view}: Enter sends what is in the composer, from the window`, async () => {
-      await key(composer, keys.Enter);
-      await waitFor("the answer", async () => (await state(app)).sessions.find((each) => each.title === "Fix calc").messages.includes(`echo: ${pasted}`), 20_000);
-    });
-
-    /** [str] typed into [page], whose composer must then hold what it did plus [str]. */
-    const typedInto = async (page, str) => {
-      await page.call("Page.bringToFront");
-      await compose(page);
-      const before = await text();
-      await typeKeys(page, str);
-      same(await text(), before + str, "the composer typed into");
-    };
-    const typedIntoOpener = async (str) => {
-      await app.call("Page.bringToFront");
-      // A text field's semantics node is an input holding its label.
-      const box = await waitFor("the page's own field", () => app.run(`(() => {
-        const node = [...document.querySelectorAll('input, textarea, flt-semantics')].find((each) => (each.getAttribute('aria-label') || '').includes('opener field'));
-        if (!node) return null;
-        const rect = node.getBoundingClientRect();
-        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      })()`), 10_000);
-      await click(app, box.x, box.y);
-      await waitFor("the keyboard in the page's own field", async () => (await focusState(app)).view === 1, 10_000);
-      const before = (await field()).text;
-      await typeKeys(app, str);
-      same(await text(), before + str, "the page's own field typed into");
-    };
-    const betweenWindows = async () => {
-      await typedIntoOpener("o");
-      await typedInto(other, "b");
-      await typedIntoOpener("p");
-      await typedInto(composer, "a");
-      await typedInto(other, "c");
-      await typedIntoOpener("q");
-    };
-    await check(`${view}: typing goes to the window that was clicked last, between the page and two windows`, async () => {
-      const before = (await targets()).map((each) => each.id);
-      await app.run("window.canoaWindowsOpenSession('Plan docs')", { gesture: true });
-      const target = await newWindow(before, "the second session window");
-      known.push(target.id);
-      other = await intoWindow(target);
+  await check(`control: without the focus shim, typing between two windows fails`, async () => {
+    await app.run("delete document.activeElement");
+    let failed = false;
+    try {
       await betweenWindows();
-    });
+    } catch {
+      failed = true;
+    }
+    if (!failed) throw new Error("typing between two windows worked without the shim: the check proves nothing");
+  });
 
-    await check(`${view}: frames keep coming with the page minimized, drawn from the window`, async () => {
-      await composer.call("Page.bringToFront");
-      await compose(composer);
-      const { windowId } = await root.call("Browser.getWindowForTarget", { targetId: app.id });
-      await app.call("Emulation.setFocusEmulationEnabled", { enabled: false });
-      await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
-      await sleep(1000);
-      try {
-        same(await app.run("Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get.call(document)"), "hidden", "the page's own visibility");
-        const before = await app.run("window.canoaWindowsFrames()");
-        // Each character is a frame the framework has to draw; the caret's own blinking adds more.
-        for (const character of "frames") {
-          await composer.call("Input.insertText", { text: character });
-          await sleep(250);
-        }
-        const after = await app.run("window.canoaWindowsFrames()");
-        if (after - before < 6) throw new Error(`the framework drew ${after - before} frames while 6 characters were typed`);
-      } finally {
-        await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
-        await app.call("Emulation.setFocusEmulationEnabled", { enabled: true });
-        await sleep(500);
-      }
-    });
-
-    // The controls: one shim of the page taken away, and the check that depends on it must fail, or the check says nothing.
-    const minimizedFrames = async (characters) => {
-      await composer.call("Page.bringToFront");
-      await compose(composer);
-      const { windowId } = await root.call("Browser.getWindowForTarget", { targetId: app.id });
-      await app.call("Emulation.setFocusEmulationEnabled", { enabled: false });
-      await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
-      await sleep(1000);
-      try {
-        same(await app.run("Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get.call(document)"), "hidden", "the page's own visibility");
-        const before = await app.run("window.canoaWindowsFrames()");
-        for (const character of characters) {
-          await composer.call("Input.insertText", { text: character });
-          await sleep(250);
-        }
-        return (await app.run("window.canoaWindowsFrames()")) - before;
-      } finally {
-        await root.call("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
-        await app.call("Emulation.setFocusEmulationEnabled", { enabled: true });
-        await sleep(500);
-      }
-    };
-    await check(`control: without the visibility shim, no frames are drawn with the page minimized`, async () => {
-      await app.run("delete document.visibilityState; delete document.hidden");
-      const drawn = await minimizedFrames("stop");
-      if (drawn >= 4) throw new Error(`${drawn} frames were drawn without the shim: the check proves nothing`);
-    });
-
-    await check(`control: without the widened type checks, Enter in a window sends nothing`, async () => {
-      await app.run("for (const name of ['KeyboardEvent', 'CompositionEvent', 'InputEvent', 'PointerEvent', 'HTMLInputElement', 'HTMLTextAreaElement']) delete window[name][Symbol.hasInstance]");
-      await composer.call("Page.bringToFront");
-      await compose(composer);
-      await composer.call("Input.insertText", { text: "control" });
-      await sleep(300);
-      await key(composer, keys.Enter);
-      await sleep(1500);
-      if ((await state(app)).sessions.find((each) => each.title === "Fix calc").messages.some((each) => each.includes("control"))) {
-        throw new Error("Enter sent the message without the shim: the check proves nothing");
-      }
-    });
-
-    await check(`control: without the focus shim, typing between two windows fails`, async () => {
-      await app.run("delete document.activeElement");
-      let failed = false;
-      try {
-        await betweenWindows();
-      } catch {
-        failed = true;
-      }
-      if (!failed) throw new Error("typing between two windows worked without the shim: the check proves nothing");
-    });
-
-    await closeTarget(other.id);
-  }
+  await closeTarget(other.id);
 
   await check("a click on a session shows it here with 'this window', and opens a window with 'new windows'", async () => {
     await closeTarget(sessionWindow.id);
@@ -528,9 +523,9 @@ try {
     await app.run("window.canoaWindowsOpenIn('new_windows')");
     await sleep(500);
     await clickOn(app, "notes.txt");
-    const target = await waitFor("a window for the file", async () => (await targets()).find((each) => !before.includes(each.id) && isWindow(each) && (backend === "views" || each.url.includes("caney_kind=file"))), 20_000);
+    const target = await waitFor("a window for the file", async () => (await targets()).find((each) => !before.includes(each.id) && isWindow(each)), 20_000);
     const window = await intoWindow(target);
-    await waitFor("the file read for the window, over the link", async () => (await state(app)).filesRead.includes("/ws/notes.txt"), 30_000);
+    await waitFor("the file read for the window", async () => (await state(app)).filesRead.includes("/ws/notes.txt"), 30_000);
     await waitFor("the window listed", async () => (await state(app)).items.length === 1, 10_000);
     await shot(window, "file_window.png");
     await closeTarget(target.id);

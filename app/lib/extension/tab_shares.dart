@@ -66,13 +66,9 @@ final class TabShares extends ChangeNotifier {
     return _snapshot.tab(binding.tabId);
   }
 
-  /// What `Move here` offers for [key], or null when there is nothing to move: the session's tab is held by another client (the
-  /// panel or a window of its own), or it was started in a tab that is not the one in front.
+  /// What `Move here` offers for [key], or null when there is nothing to move: the session was started in a tab that is not the one
+  /// in front.
   String? moveOffer(String key) {
-    final binding = bindingOf(key);
-    if (binding == null) return null;
-    final tab = _snapshot.tab(binding.tabId);
-    if (binding.owner != bridge.client) return '${tab == null ? 'The tab' : '"${tab.label}"'} is with ${clientName(binding.owner)}';
     final elsewhere = startedElsewhere(key);
     return elsewhere == null ? null : 'Started in "${elsewhere.label}"';
   }
@@ -139,7 +135,7 @@ final class TabShares extends ChangeNotifier {
     await refresh();
   }
 
-  /// Takes the session's tab binding to this client, on the tab in front: one call, no resume. What it shared in another tab stops.
+  /// Takes the session's tab binding to the tab in front: one call, no resume. What it shared in another tab stops.
   Future<void> moveHere(String key) async {
     final front = _snapshot.activeId;
     if (front == null) return;

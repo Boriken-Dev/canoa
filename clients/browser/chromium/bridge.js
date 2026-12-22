@@ -5,10 +5,6 @@ const send = (type, message = {}) => chrome.runtime.sendMessage({ type, ...messa
   return reply ?? {};
 });
 
-// Who this page is to the worker, which works it out from the address itself: the side panel, or a window a session was popped out to.
-const query = new URLSearchParams(globalThis.location?.search ?? "");
-const CLIENT = query.get("view") === "window" ? `window:${query.get("caney_window")}` : "panel";
-
 const web = (tab) => Number.isSafeInteger(tab.id) && /^https?:\/\//.test(tab.url || "");
 
 // Which session is in which tab, and which tabs it shares with its agent (see tab-bindings.js). The panel calls `call` with a
@@ -16,10 +12,7 @@ const web = (tab) => Number.isSafeInteger(tab.id) && /^https?:\/\//.test(tab.url
 const TABS = {
   async snapshot() {
     const all = (await chrome.tabs.query({})).filter(web);
-    // A window of its own is no browser window's front: the tab it works with is the web tab the person used last.
-    const front = CLIENT === "panel"
-      ? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
-      : (await chrome.tabs.query({ active: true })).filter(web).sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0];
+    const front = (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
     const { sessions } = await send("canoa.tabs.list");
     return {
       tabs: all.map((tab) => ({ id: tab.id, title: tab.title ?? "", url: tab.url, active: tab.id === front?.id })),
@@ -28,7 +21,7 @@ const TABS = {
     };
   },
   attach: (sessionId, tabId) => send("canoa.tabs.attach", { sessionId, tabId }),
-  // The session stays as it is and this client takes the tab binding, on the tab in front: nothing is resumed or granted.
+  // The session stays as it is and its tab binding goes to the tab in front: nothing is resumed or granted.
   async move(sessionId, tabId) {
     return send("canoa.tabs.move", { sessionId, tabId });
   },
@@ -41,13 +34,6 @@ const TABS = {
     return send("canoa.tabs.share", { sessionId, tabId, peerId });
   },
   unshare: (sessionId, tabId) => send("canoa.tabs.unshare", { sessionId, tabId })
-};
-
-// Sessions shown in windows of their own (see popout-windows.js). Only the panel may ask; the worker refuses a window.
-const POPOUT = {
-  open: (sessionId, link, title, look, density) => send("canoa.popout.open", { sessionId, link, title, look, density }),
-  focus: (link) => send("canoa.popout.focus", { link }),
-  close: (link) => send("canoa.popout.close", { link })
 };
 
 function watch(callback) {
@@ -78,21 +64,12 @@ const HOST = {
 };
 
 window.canoaBridge = Object.freeze({
-  client: CLIENT,
   host: Object.freeze({
     status: async () => JSON.stringify(await HOST.status()),
     start: async () => JSON.stringify(await HOST.start()),
     pair: async (pin) => JSON.stringify(await HOST.pair(pin)),
     unpair: async () => JSON.stringify(await HOST.unpair()),
     control: async (method, params) => JSON.stringify(await HOST.control(method, JSON.parse(params)))
-  }),
-  popout: Object.freeze({
-    call: async (name, args) => {
-      if (!Object.hasOwn(POPOUT, name)) throw new Error("Unknown call");
-      return JSON.stringify((await POPOUT[name](...JSON.parse(args))) ?? {});
-    },
-    // The window that went, by id, so the panel can tell which of its windows closed.
-    watch: (callback) => chrome.windows.onRemoved.addListener(callback)
   }),
   tabs: Object.freeze({
     call: async (name, args) => {

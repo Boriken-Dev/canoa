@@ -2,7 +2,7 @@
 // What each change means is in tab-sessions.js; this puts it on Chrome's storage, tabs and permissions.
 import { readGrants, updateGrants } from "./browser-grants.js";
 import { isPairedPeer } from "./agent-choices.js";
-import { addShare, attach, clientOf, detachSession, detachTab, endSession, mayAsk, move, sessionsFor, shareGrant, sharedTabs, unshare } from "./tab-sessions.js";
+import { addShare, attach, detachSession, detachTab, endSession, fromUiPage, move, sessionsFor, shareGrant, sharedTabs, unshare } from "./tab-sessions.js";
 
 const KEY = "canoa_tab_sessions";
 const TYPES = new Set(["canoa.tabs.attach", "canoa.tabs.detach", "canoa.tabs.list", "canoa.tabs.share", "canoa.tabs.unshare", "canoa.tabs.sessionsFor", "canoa.tabs.move"]);
@@ -30,18 +30,18 @@ async function webTab(tabId) {
   return { tab, origin: new URL(tab.url).origin };
 }
 
-async function handle(message, pairedPeers, client) {
+async function handle(message, pairedPeers) {
   if (message.type === "canoa.tabs.attach") {
     const { origin } = await webTab(message.tabId);
-    await updateBindings((bindings) => attach(bindings, { sessionId: message.sessionId, tabId: message.tabId, origin, owner: client }));
+    await updateBindings((bindings) => attach(bindings, { sessionId: message.sessionId, tabId: message.tabId, origin }));
     return {};
   }
   if (message.type === "canoa.tabs.move") {
-    // The same session on another tab or in another client's hands: no resume, and no grant. What the old tab shared ends with it.
+    // The same session on another tab: no resume, and no grant. What the old tab shared ends with it.
     const { origin } = await webTab(message.tabId);
     let moved = false;
     await updateBindings((bindings) => {
-      const next = move(bindings, { sessionId: message.sessionId, tabId: message.tabId, origin, owner: client });
+      const next = move(bindings, { sessionId: message.sessionId, tabId: message.tabId, origin });
       moved = next.moved;
       return next.bindings;
     });
@@ -77,9 +77,8 @@ async function handle(message, pairedPeers, client) {
 export function installTabBindings({ pairedPeers }) {
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (!TYPES.has(message?.type)) return false;
-    const client = clientOf(sender, chrome.runtime);
-    if (!mayAsk(client, message.type)) return false;
-    handle(message, pairedPeers, client).then(reply, (error) => reply({ error: String(error.message ?? error) }));
+    if (!fromUiPage(sender, chrome.runtime)) return false;
+    handle(message, pairedPeers).then(reply, (error) => reply({ error: String(error.message ?? error) }));
     return true;
   });
   chrome.tabs.onRemoved.addListener((tabId) => {

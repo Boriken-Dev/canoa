@@ -136,7 +136,7 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// A line over the composer, or over a window's conversation, with an action or a dismissal.
+/// A line over the composer with an action or a dismissal.
 class TabBanner extends StatelessWidget {
   const TabBanner({super.key, required this.text, this.action, this.onAction, this.onDismiss});
 
