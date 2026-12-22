@@ -10,6 +10,7 @@ use coqui_access::guatiao::library::Registry;
 use coqui_access::{
     AccountInfo, AccountPut, Accounts as AccountKind, Attempt as Credential, Verdict,
 };
+use coqui_access_signin::{Enrolment as Enrolled, enrolment};
 
 use super::super::signin::{CodeCheck, Enrolment, FactorError, FactorStanding, Method, valid_user};
 use super::Link;
@@ -32,6 +33,9 @@ pub struct FactorEntry {
     pub waiting: bool,
     /// An administrator reset it: only an administrator sets one up again.
     pub reset: bool,
+    /// The provider holds a record under the id and cannot read it: the account is asked for a code and refused until the
+    /// record is reset (`factor reset --id`) or can be read again.
+    pub unreadable: bool,
 }
 
 /// The provider that keeps one-time codes: it checks them, and its account kind sets them up, resets them and clears their failure
@@ -95,12 +99,14 @@ impl CodeStore {
             .into_iter()
             .map(|id| {
                 let found = enrolled.iter().find(|account| account.name == id);
+                let unreadable = found.is_some_and(AccountInfo::is_unreadable);
                 FactorEntry {
                     user: split_key(&id).map(|(_, name)| name.to_owned()),
-                    enrolled: found.is_some_and(|account| !is_reset(account)),
+                    enrolled: found.is_some_and(|account| !is_reset(account) && !unreadable),
                     disabled: found.is_some_and(|account| account.disabled == Some(true)),
                     waiting: waiting.iter().any(|each| each.shown == id),
                     reset: found.is_some_and(is_reset),
+                    unreadable,
                     id,
                 }
             })
@@ -194,28 +200,47 @@ impl CodeStore {
         }
     }
 
+    /// Whether the account has a code, asked through the library's one answer to it: a record the provider holds under the
+    /// account's key and cannot read is a code that is there and cannot be checked (`Unknown`), never none.
     pub(super) fn factor_record(&self, user: &str, uid: u32) -> (FactorStanding, Option<i64>) {
         let name = code_key(user, uid);
-        let Ok(all) = self.accounts.accounts() else {
-            return (FactorStanding::Unknown, None);
-        };
-        if let Some(account) = all.iter().find(|account| account.name == name) {
-            return if is_reset(account) {
-                (FactorStanding::Reset, None)
-            } else if account.disabled == Some(true) {
-                (FactorStanding::Disabled, account.made_unix)
-            } else {
-                (FactorStanding::Enrolled, account.made_unix)
-            };
-        }
-        // The same user id under another name is the account renamed, or another made in its place: either way the code was
-        // another account's, and the account is the administrator's to set up, not open to setting one up for itself.
-        let renamed =
-            |key: &str| split_key(key).is_some_and(|(id, each)| id == uid && each != user);
-        if all.iter().any(|account| renamed(&account.name)) {
-            (FactorStanding::Reset, None)
-        } else {
-            (FactorStanding::NotEnrolled, None)
+        // What the record that was read says beyond whether it is there: disabled, and when its code was made.
+        let read = core::cell::Cell::new(None::<(bool, Option<i64>)>);
+        let found = enrolment(self.accounts.as_ref(), &name, &[], |held| {
+            if held.name == name {
+                read.set(Some((held.disabled == Some(true), held.made_unix)));
+            }
+            true
+        });
+        match found {
+            Enrolled::Enrolled => match read.get() {
+                Some((true, made)) => (FactorStanding::Disabled, made),
+                Some((false, made)) => (FactorStanding::Enrolled, made),
+                // Listed under the key as its id and not its name: nothing of it is known here.
+                None => (FactorStanding::Unknown, None),
+            },
+            Enrolled::Reset => (FactorStanding::Reset, None),
+            Enrolled::CannotTell => {
+                tracing::warn!(
+                    "the one-time code kept under {name} cannot be read: it is asked for and refused until an administrator removes it (canoa portal factor list)"
+                );
+                (FactorStanding::Unknown, None)
+            }
+            Enrolled::NotEnrolled => {
+                // The same user id under another name is the account renamed, or another made in its place: either way the
+                // code was another account's, and the account is the administrator's to set up, not open to setting one up for
+                // itself. A record of that kind that cannot be read is listed under its key, and counts the same.
+                let Ok(all) = self.accounts.accounts() else {
+                    return (FactorStanding::Unknown, None);
+                };
+                let renamed =
+                    |key: &str| split_key(key).is_some_and(|(id, each)| id == uid && each != user);
+                if all.iter().any(|account| renamed(&account.name)) {
+                    (FactorStanding::Reset, None)
+                } else {
+                    (FactorStanding::NotEnrolled, None)
+                }
+            }
         }
     }
 

@@ -104,7 +104,7 @@ impl Notice {
             Self::CertificateUnpinned => "That certificate is not linked to an account here.",
             Self::Throttled => "Too many failed attempts.",
             Self::Busy => "Busy. Try again in a moment.",
-            Self::Unavailable => "Sign-in is not available.",
+            Self::Unavailable => "Sign-in cannot be checked right now. Try again later.",
             Self::CodeFailed => "That code was not accepted.",
             Self::Passkey => "That passkey was not accepted.",
             Self::Ended => "That sign-in timed out. Start again.",

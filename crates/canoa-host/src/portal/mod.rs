@@ -47,7 +47,7 @@ use canoa::instance_controller::InstanceController;
 use coqui_access::{methods, purposes};
 use coqui_transport_pipe::{PipeName, SocketGroup};
 
-pub use access::{Access, FactorEntry};
+pub use access::{Access, FactorEntry, PinEntry};
 pub use conn::Conn;
 pub use controller::build as build_controller;
 pub(crate) use controller::kinds as controller_kinds;
@@ -1513,7 +1513,7 @@ fn confirm_password(
         }
         SignIn::Failed(why) => {
             tracing::warn!("the accounts could not be asked: {why}");
-            Err("Sign-in is not available.")
+            Err(page::Notice::Unavailable.text())
         }
         _ => {
             thread::sleep(

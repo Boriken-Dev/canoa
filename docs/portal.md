@@ -385,8 +385,22 @@ one from the command line, since a passkey is made by the person's device:
 ```sh
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} passkeys list                  # one JSON line per passkey: user, id, label, added, last_used, synced, disabled; never a key
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} passkeys remove alice ID       # one passkey of alice
-{{ program }} portal --config /etc/{{ program }}/{{ config_file }} passkeys remove alice          # every passkey of alice
+{{ program }} portal --config /etc/{{ program }}/{{ config_file }} passkeys remove alice          # every passkey of alice, or the record kept under alice that cannot be read
 ```
+
+Enrolled certificates have the same pair, run as the portal's account:
+
+```sh
+{{ program }} portal --config /etc/{{ program }}/{{ config_file }} certificates list                # one JSON line per record: user, disabled, unreadable; never a fingerprint
+{{ program }} portal --config /etc/{{ program }}/{{ config_file }} certificates remove alice       # the record kept under alice, disabled or unreadable as it may be
+```
+
+**A record that cannot be read.** A provider whose table reads record by record (a database, or records sealed under a key) can
+hold a record it cannot read, for one whose key is no longer given. The portal never takes such a record for none: whoever it is
+kept for is asked for that code or passkey and refused (`503`), no code or passkey is set up and no certificate enrolled or
+removed in its place, and the log names the record at each try. At its start the portal writes each such record to the log with
+the command that takes it away (`factor reset --id KEY`, `passkeys remove NAME`, `certificates remove NAME`); the listings mark
+it `unreadable`. Giving the key back makes it readable again.
 
 The command refuses to run as an account that does not own the provider's files (`source`, `pending`, `ceremonies`, and their
 locks) and the folder they are in. The files hold public keys and challenges, nothing that signs in, but they say who can; keep
@@ -590,7 +604,7 @@ an administrator does**. Two purposes, because they are not the same trust:
 `{{ program }} portal --config FILE factor ...`, run as the portal's account, is the administrator's way:
 
 ```sh
-{{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor list                    # one JSON line per account: id, user, enrolled, disabled, waiting, reset
+{{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor list                    # one JSON line per account: id, user, enrolled, disabled, waiting, reset, unreadable
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor enrol alice              # prints the link and the recovery codes, once; refused for an account that has a code: reset it first
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor enrol alice --code 123456  # the first code from the app confirms it
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor reset alice              # removes the code, its recovery codes and any setup waiting

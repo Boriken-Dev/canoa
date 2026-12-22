@@ -48,6 +48,12 @@ enum PortalAction {
         #[command(subcommand)]
         action: PasskeyAction,
     },
+    /// The certificates the portal keeps enrolled: whose record there is, and taking one away. A person enrols one on the
+    /// portal's Certificate page.
+    Certificates {
+        #[command(subcommand)]
+        action: CertificateAction,
+    },
     /// The portal's settings, the `[portal]` table of the system's canoa.cfg (the last file `--config` names): read what the portal
     /// would run with, or change one key. Run as an account that may write that file.
     Config {
@@ -133,6 +139,20 @@ enum PasskeyAction {
         /// with a hyphen.
         #[arg(allow_hyphen_values = true)]
         id: Option<String>,
+    },
+}
+
+/// `canoa portal certificates`.
+#[derive(clap::Subcommand, Debug)]
+enum CertificateAction {
+    /// Print one line for each record of the certificate store: the name it is kept under, whether an administrator disabled
+    /// it and whether it cannot be read. No fingerprint is printed.
+    List,
+    /// Take the record kept under NAME away, disabled or unreadable as it may be. The sessions its certificate opened end at their
+    /// next use.
+    Remove {
+        /// The name the record is kept under, as `list` shows it (an account that is gone still has its name).
+        name: String,
     },
 }
 
@@ -360,6 +380,7 @@ fn portal_factor(
                         "disabled": entry.disabled,
                         "waiting": entry.waiting,
                         "reset": entry.reset,
+                        "unreadable": entry.unreadable,
                     })
                     .to_string(),
                 )?;
@@ -597,12 +618,35 @@ fn portal_passkeys(
                     )?;
                 }
             }
+            for name in unreadable_passkeys(&access)? {
+                print_line(
+                    front,
+                    &RecordLine {
+                        user: &name,
+                        disabled: None,
+                        unreadable: true,
+                    },
+                )?;
+            }
             Ok(())
         }
         PasskeyAction::Remove { name, id } => {
+            // An account whose record cannot be read holds no passkey that can be counted, and is still removed whole.
+            let unreadable = id.is_none() && unreadable_passkeys(&access)?.contains(name);
             let removed = access
                 .remove_passkeys_of(name, id.as_deref())
                 .map_err(Failed::run)?;
+            if unreadable {
+                return print_line(
+                    front,
+                    &RemovedLine {
+                        removed: Removed {
+                            account: name,
+                            unreadable: true,
+                        },
+                    },
+                );
+            }
             if removed == 0 {
                 return Err(Failed::run(match id {
                     Some(_) => format!("{name} has no passkey with that id"),
@@ -615,6 +659,85 @@ fn portal_passkeys(
             )
         }
     }
+}
+
+/// The names of the passkey accounts the provider holds and cannot read.
+fn unreadable_passkeys(access: &crate::portal::Access) -> Result<Vec<String>, Failed> {
+    access
+        .unreadable_records()
+        .into_iter()
+        .find(|(kind, _)| *kind == "passkey")
+        .map_or(Ok(Vec::new()), |(_, keys)| keys.map_err(Failed::run))
+}
+
+/// `canoa portal certificates`: an administrator's way to list and remove enrolled certificates, in the files the portal reads.
+fn portal_certificates(
+    settings: &crate::portal::Settings,
+    action: &CertificateAction,
+    front: &dyn Front,
+) -> Result<(), Failed> {
+    let access = crate::portal::Access::new(settings).map_err(Failed::usage)?;
+    // Before anything is written: a file made by another account is one the portal cannot read.
+    access.check_pin_files_owned().map_err(Failed::usage)?;
+    match action {
+        CertificateAction::List => {
+            for entry in access.list_pins().map_err(Failed::usage)? {
+                print_line(
+                    front,
+                    &RecordLine {
+                        user: &entry.user,
+                        disabled: Some(entry.disabled),
+                        unreadable: entry.unreadable,
+                    },
+                )?;
+            }
+            Ok(())
+        }
+        CertificateAction::Remove { name } => {
+            if !access.remove_pin(name).map_err(Failed::usage)? {
+                return Err(Failed::run(format!("{name} has no enrolled certificate")));
+            }
+            print_line(
+                front,
+                &RemovedLine {
+                    removed: Removed {
+                        account: name,
+                        unreadable: false,
+                    },
+                },
+            )
+        }
+    }
+}
+
+/// A record of a factor's store, as an administrator's listing prints it.
+#[derive(serde::Serialize)]
+struct RecordLine<'a> {
+    user: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disabled: Option<bool>,
+    unreadable: bool,
+}
+
+/// What `remove` took away.
+#[derive(serde::Serialize)]
+struct RemovedLine<'a> {
+    removed: Removed<'a>,
+}
+
+#[derive(serde::Serialize)]
+struct Removed<'a> {
+    account: &'a str,
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    unreadable: bool,
+}
+
+/// Prints `line` as one line of JSON.
+fn print_line(front: &dyn Front, line: &impl serde::Serialize) -> Result<(), Failed> {
+    print(
+        front,
+        &serde_json::to_string(line).map_err(|error| Failed::run(error.to_string()))?,
+    )
 }
 
 pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed> {
@@ -630,6 +753,9 @@ pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed>
         Some(PortalAction::Passkeys { action }) => {
             return portal_passkeys(&settings, action, front);
         }
+        Some(PortalAction::Certificates { action }) => {
+            return portal_certificates(&settings, action, front);
+        }
         Some(PortalAction::Instances { action }) => {
             return portal_instances(&settings, action, front);
         }
@@ -638,6 +764,7 @@ pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed>
     }
     let (socket, tcp) = (settings.socket.clone(), settings.listen);
     let accounts = crate::portal::Access::new(&settings).map_err(Failed::usage)?;
+    accounts.log_unreadable();
     let controller = crate::portal::build_controller(&settings).map_err(Failed::usage)?;
     let portal =
         Portal::bind(settings, std::sync::Arc::new(accounts), controller).map_err(|error| {

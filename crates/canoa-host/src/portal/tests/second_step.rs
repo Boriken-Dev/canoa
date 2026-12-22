@@ -435,7 +435,7 @@ pub(super) fn my_name() -> String {
         .lookup(Lookup {
             by: "id".to_owned(),
             value: mine().to_string(),
-            claims: None,
+            ..Lookup::default()
         })
         .unwrap()
         .expect("this process's user is in the directory")

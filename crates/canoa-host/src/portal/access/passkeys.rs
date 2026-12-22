@@ -15,6 +15,7 @@ use coqui_access::{
     AccountInfo, AccountPut, Accounts as AccountKind, Attempt as Credential, ChallengeRequest,
     Challenger, Verdict, error, methods,
 };
+use coqui_access_signin::{Enrolment as Enrolled, enrolment, unreadable};
 
 use super::super::signin::{PasskeyChallenge, PasskeyError, PasskeyInfo};
 use super::Link;
@@ -65,12 +66,34 @@ fn info_of(account: &AccountInfo) -> Vec<PasskeyInfo> {
 }
 
 impl PasskeyStore {
-    /// The account called `user` when it is this user id's.
+    /// The account called `user` when it is this user id's, asked through the library's one answer to whether a person has a
+    /// factor: an account kept under the name that cannot be read is a failure (the sign-in asks for a passkey and refuses), never
+    /// an account with none.
     fn account_of(&self, user: &str, uid: u32) -> Result<Option<AccountInfo>, PasskeyError> {
-        let all = self.accounts.accounts().map_err(|error| failed(&error))?;
-        Ok(all
-            .into_iter()
-            .find(|account| account.name == user && marked_for(&account.groups, uid)))
+        let read = core::cell::RefCell::new(None::<AccountInfo>);
+        let found = enrolment(self.accounts.as_ref(), user, &[], |held| {
+            let theirs = held.name == user && marked_for(&held.groups, uid);
+            if theirs {
+                *read.borrow_mut() = Some(held.clone());
+            }
+            theirs
+        });
+        match found {
+            Enrolled::Enrolled | Enrolled::Reset | Enrolled::NotEnrolled => Ok(read.into_inner()),
+            Enrolled::CannotTell => {
+                tracing::warn!(
+                    "the passkeys kept under {user} cannot be read: they are asked for and refused until an administrator removes them (canoa portal passkeys list)"
+                );
+                Err(PasskeyError::Failed(format!(
+                    "the passkeys kept under {user} cannot be read"
+                )))
+            }
+        }
+    }
+
+    /// The names of the accounts the provider holds and cannot read.
+    pub(super) fn unreadable(&self) -> Result<Vec<String>, PasskeyError> {
+        unreadable(self.accounts.as_ref()).map_err(|error| failed(&error))
     }
 
     pub(super) fn passkeys(&self, user: &str, uid: u32) -> Result<Vec<PasskeyInfo>, PasskeyError> {
@@ -162,6 +185,8 @@ impl PasskeyStore {
     }
 
     pub(super) fn begin(&self, user: &str, uid: u32) -> Result<String, PasskeyError> {
+        // An account of this name that cannot be read is nobody's to replace but an administrator's.
+        self.account_of(user, uid)?;
         // Whatever an account of this name held before this user id is not this account's: it goes before a passkey is added.
         let all = self.accounts.accounts().map_err(|error| failed(&error))?;
         if all

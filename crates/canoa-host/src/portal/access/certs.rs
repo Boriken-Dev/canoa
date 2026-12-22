@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use coqui_access::guatiao::Value;
 use coqui_access::guatiao::library::Registry;
-use coqui_access::{AccountPut, Accounts as AccountKind, Directory, Lookup};
+use coqui_access::{AccountInfo, AccountPut, Accounts as AccountKind, Directory, Lookup};
 use coqui_access_kit::matcher::{MatchRule, Matcher, MatcherConfig};
 use coqui_peer_tls::CertificateFields;
 
@@ -26,6 +26,8 @@ pub(super) const MAX_HEADER: usize = 16 * 1024;
 pub(super) struct PinStore {
     pub(super) accounts: Arc<dyn AccountKind>,
     pub(super) directory: Arc<dyn Directory>,
+    /// The files the provider's configuration keeps its records in, their locks and the folder they are made in.
+    pub(super) files: Vec<std::path::PathBuf>,
 }
 
 /// The matcher `settings` describe: its rules, or coqui-access's defaults when it gives none.
@@ -63,6 +65,7 @@ pub(super) fn pin_store(
     id: &str,
     config: &Value,
     link: &Link,
+    files: Vec<std::path::PathBuf>,
 ) -> Result<PinStore, String> {
     let built = |why: String| format!("authenticators: {id}: {why}");
     let accounts: Arc<dyn AccountKind> = Arc::new(
@@ -81,6 +84,7 @@ pub(super) fn pin_store(
     Ok(PinStore {
         accounts,
         directory,
+        files,
     })
 }
 
@@ -196,7 +200,7 @@ impl PinStore {
             let state = match self.directory.lookup(Lookup {
                 by: "certificate".to_owned(),
                 value: presented.fingerprint.clone(),
-                claims: None,
+                ..Lookup::default()
             }) {
                 Ok(Some(person)) if person.name == user && marker_fits(&person.groups, uid) => {
                     PinState::Yours
@@ -240,6 +244,7 @@ impl PinStore {
             .accounts
             .accounts()
             .map_err(|error| PinError::Failed(error.to_string()))?;
+        unreadable_refused(&all, user)?;
         // A pin an administrator disabled is theirs to lift: removing it and enrolling again would lift it from here.
         if all
             .iter()
@@ -250,7 +255,7 @@ impl PinStore {
         match self.directory.lookup(Lookup {
             by: "certificate".to_owned(),
             value: presented.fingerprint.clone(),
-            claims: None,
+            ..Lookup::default()
         }) {
             Ok(Some(person)) if person.name != user => return Err(PinError::Taken),
             Err(error) => return Err(PinError::Failed(error.to_string())),
@@ -279,6 +284,7 @@ impl PinStore {
             .accounts
             .accounts()
             .map_err(|error| PinError::Failed(error.to_string()))?;
+        unreadable_refused(&all, user)?;
         let Some(found) = all.iter().find(|account| account.name == user) else {
             return Ok(false);
         };
@@ -289,5 +295,62 @@ impl PinStore {
             .remove(user.to_owned())
             .map(|()| true)
             .map_err(|error| PinError::Failed(error.to_string()))
+    }
+}
+
+/// Refuses to change the pin of `user` while the provider holds a record under that name it cannot read: it may be a pin an
+/// administrator disabled, and only an administrator replaces it (`canoa portal certificates remove`).
+fn unreadable_refused(all: &[AccountInfo], user: &str) -> Result<(), PinError> {
+    if all
+        .iter()
+        .any(|account| account.name == user && account.is_unreadable())
+    {
+        tracing::warn!(
+            "the certificate kept under {user} cannot be read: it is not replaced until an administrator removes it (canoa portal certificates list)"
+        );
+        return Err(PinError::Failed(format!(
+            "the certificate kept under {user} cannot be read"
+        )));
+    }
+    Ok(())
+}
+
+/// One record of the certificate store as an administrator's listing shows it: never a fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PinEntry {
+    /// The name the record is kept under: the account's, or the key of one that cannot be read.
+    pub user: String,
+    /// An administrator disabled it.
+    pub disabled: bool,
+    /// The provider holds it and cannot read it.
+    pub unreadable: bool,
+}
+
+impl PinStore {
+    /// Every record, for an administrator's listing.
+    pub(super) fn list(&self) -> Result<Vec<PinEntry>, String> {
+        Ok(self
+            .accounts
+            .accounts()
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .map(|account| PinEntry {
+                disabled: account.disabled == Some(true),
+                unreadable: account.is_unreadable(),
+                user: account.name,
+            })
+            .collect())
+    }
+
+    /// Takes the record kept under `name` away, disabled, unreadable or not: an administrator's. `false` when there was none.
+    pub(super) fn remove(&self, name: &str) -> Result<bool, String> {
+        match self.accounts.remove(name.to_owned()) {
+            Ok(()) => Ok(true),
+            Err(error) if error.status == coqui_access::guatiao::Status::GUATIAO_ERR_NOT_FOUND => {
+                Ok(false)
+            }
+            Err(error) => Err(error.to_string()),
+        }
     }
 }

@@ -25,7 +25,7 @@ fn my_name() -> String {
         .lookup(Lookup {
             by: "id".to_owned(),
             value: mine().to_string(),
-            claims: None,
+            ..Lookup::default()
         })
         .unwrap()
         .expect("this process's user is in the directory")
@@ -734,6 +734,7 @@ fn claims(pairs: &[(&str, &str)]) -> Lookup {
             values,
             certificate: None,
         }),
+        ..Lookup::default()
     }
 }
 
@@ -1899,5 +1900,180 @@ fn a_passkey_account_an_administrator_disabled_signs_nobody_in_whatever_its_pers
             .iter()
             .all(|passkey| passkey.disabled)
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A provider's account kind over another, as a table that reads record by record answers when the record kept under `key`
+/// cannot be read (sealed under a key no longer given): listed by its key alone, every change of it refused, its removal and an
+/// administrator's reset still taken. A file table reads all or nothing, so only a stand-in shows one record of many that does
+/// not read.
+struct Sealed {
+    inner: Arc<dyn AccountKind>,
+    key: std::sync::Mutex<Option<String>>,
+}
+
+impl Sealed {
+    fn over(inner: &Arc<dyn AccountKind>, key: &str) -> Arc<dyn AccountKind> {
+        Arc::new(Self {
+            inner: Arc::clone(inner),
+            key: std::sync::Mutex::new(Some(key.to_owned())),
+        })
+    }
+
+    fn sealed(&self, name: &str) -> bool {
+        self.key.lock().unwrap().as_deref() == Some(name)
+    }
+}
+
+impl AccountKind for Sealed {
+    fn accounts(
+        &self,
+    ) -> Result<Vec<coqui_access::AccountInfo>, coqui_access::guatiao::library::ProviderError> {
+        let key = self.key.lock().unwrap().clone();
+        let mut all: Vec<_> = self
+            .inner
+            .accounts()?
+            .into_iter()
+            .filter(|account| Some(&account.name) != key.as_ref())
+            .collect();
+        all.extend(key.map(coqui_access::AccountInfo::unreadable_at));
+        Ok(all)
+    }
+
+    fn put(
+        &self,
+        account: AccountPut,
+    ) -> Result<coqui_access::PutOutcome, coqui_access::guatiao::library::ProviderError> {
+        if self.sealed(&account.name) {
+            if !account.reset {
+                return Err(coqui_access::guatiao::library::ProviderError::internal(
+                    "the record cannot be read",
+                ));
+            }
+            *self.key.lock().unwrap() = None;
+        }
+        self.inner.put(account)
+    }
+
+    fn remove(&self, name: String) -> Result<(), coqui_access::guatiao::library::ProviderError> {
+        if self.sealed(&name) {
+            *self.key.lock().unwrap() = None;
+        }
+        self.inner.remove(name)
+    }
+}
+
+#[test]
+fn a_code_record_that_cannot_be_read_is_a_code_that_cannot_be_checked_and_no_new_one_takes_its_place()
+ {
+    let (mut access, _, me) = access_with_codes("sealed-code");
+    let begun = access.begin_factor(&me, mine(), false).unwrap();
+    access
+        .confirm_factor(&me, mine(), &totp_in(&begun.uri))
+        .unwrap();
+    let key = format!("{}:{me}", mine());
+    let store = access.codes.as_mut().unwrap();
+    store.accounts = Sealed::over(&store.accounts, &key);
+    // Never "none": the sign-in asks for the code, and the page answers that it cannot tell.
+    assert_eq!(
+        access.factor_record(&me, mine()),
+        (FactorStanding::Unknown, None)
+    );
+    // Nobody sets one up over it, with the code or without.
+    assert!(access.begin_factor(&me, mine(), false).is_err());
+    assert!(access.begin_factor(&me, mine(), true).is_err());
+    assert_eq!(
+        access.factor_record(&me, mine()),
+        (FactorStanding::Unknown, None)
+    );
+    // The administrator sees it, by its key.
+    let listed = access.list_factors().unwrap();
+    let entry = listed.iter().find(|entry| entry.id == key).unwrap();
+    assert!(entry.unreadable && !entry.enrolled);
+    assert!(
+        access
+            .unreadable_records()
+            .into_iter()
+            .any(|(kind, keys)| kind == "code" && keys.unwrap() == [key.clone()])
+    );
+    // Its key still names the user id, so the same id under another name is an account made in its place, as for any code.
+    assert_eq!(access.factor_record("ana", mine()).0, FactorStanding::Reset);
+    // Reset by its key, it is an administrator's to set up again, as any reset code.
+    assert!(access.reset_by_id(&key).unwrap());
+    assert_eq!(access.factor_record(&me, mine()).0, FactorStanding::Reset);
+    assert!(
+        access
+            .unreadable_records()
+            .into_iter()
+            .all(|(_, keys)| keys.unwrap().is_empty())
+    );
+}
+
+#[test]
+fn a_passkey_account_that_cannot_be_read_is_asked_for_and_never_replaced_by_its_person() {
+    let dir = scratch("sealed-passkey");
+    let mut access = passkey_access(&dir);
+    let me = my_name();
+    let mut device = super::super::device::Device::new();
+    add_passkey(&access, &mut device, &me, mine(), "laptop");
+    let store = access.passkeys.as_mut().unwrap();
+    store.accounts = Sealed::over(&store.accounts, &me);
+    // Not "no passkey": that would let the sign-in go on without one, and the page offer to add one.
+    assert!(matches!(
+        access.passkey_challenge(Some((&me, mine())), client(), &[]),
+        Err(PasskeyError::Failed(_))
+    ));
+    assert!(matches!(
+        access.passkeys(&me, mine()),
+        Err(PasskeyError::Failed(_))
+    ));
+    // Adding one would remove the record it cannot read as another account's: it is refused and the record stays.
+    assert!(access.begin_passkey(&me, mine()).is_err());
+    assert!(
+        access
+            .unreadable_records()
+            .into_iter()
+            .any(|(kind, keys)| kind == "passkey" && keys.unwrap() == [me.clone()])
+    );
+    // The administrator removes it by its name.
+    access.remove_passkeys_of(&me, None).unwrap();
+    assert!(access.passkeys(&me, mine()).unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_certificate_record_that_cannot_be_read_is_neither_replaced_nor_removed_by_its_person() {
+    let dir = scratch("sealed-certificate");
+    let file = dir.join("peers.toml");
+    let me = my_name();
+    let mut access = enrolling(&file);
+    let (der, _) = certificate();
+    let h = header(&data_encoding::BASE64.encode(&der));
+    access.pin(&me, mine(), &h).unwrap();
+    let store = access.pins.as_mut().unwrap();
+    store.accounts = Sealed::over(&store.accounts, &me);
+    let (other, _) = certificate();
+    let other = header(&data_encoding::BASE64.encode(&other));
+    assert!(matches!(
+        access.pin(&me, mine(), &other),
+        Err(PinError::Failed(_))
+    ));
+    assert!(matches!(access.unpin(&me), Err(PinError::Failed(_))));
+    let listed = access.list_pins().unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|entry| entry.user == me && entry.unreadable)
+    );
+    // The administrator removes it by its name; then the person may enrol again.
+    assert!(access.remove_pin(&me).unwrap());
+    assert!(
+        !access
+            .list_pins()
+            .unwrap()
+            .iter()
+            .any(|entry| entry.user == me)
+    );
+    access.pin(&me, mine(), &other).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }

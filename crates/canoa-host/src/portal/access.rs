@@ -28,6 +28,7 @@ use coqui_access_kit::matcher::{Match, Matcher};
 use coqui_access_signin::SignInRules;
 use coqui_access_system::SystemAccounts;
 
+pub use certs::PinEntry;
 use certs::{
     PinStore, UID_MARKER, build_matcher, forwarded_chain, leaf_fields, outside_validity, pin_store,
 };
@@ -279,7 +280,13 @@ impl Access {
                 }
                 Some(takes::REQUEST) => {
                     if entry.enrol {
-                        pins = Some(pin_store(&registry, &entry.provider, &config, &link)?);
+                        pins = Some(pin_store(
+                            &registry,
+                            &entry.provider,
+                            &config,
+                            &link,
+                            code_files(&entry.config),
+                        )?);
                     }
                     certificates.push(Link {
                         takes_request: true,
@@ -485,6 +492,92 @@ impl Access {
         }
     }
 
+    /// Every record of the certificate store, for an administrator's listing: never a fingerprint.
+    ///
+    /// # Errors
+    ///
+    /// A message when no provider keeps enrolled certificates or its store cannot be read.
+    pub fn list_pins(&self) -> Result<Vec<PinEntry>, String> {
+        self.pins
+            .as_ref()
+            .ok_or_else(|| "this portal keeps no enrolled certificates".to_owned())?
+            .list()
+    }
+
+    /// Takes the record kept under `name` from the certificate store, whatever it holds and whether or not it can be read: an
+    /// administrator's. `false` when there was none. The sessions its certificate opened end at their next use.
+    ///
+    /// # Errors
+    ///
+    /// A message when no provider keeps enrolled certificates or its store cannot be written.
+    pub fn remove_pin(&self, name: &str) -> Result<bool, String> {
+        self.pins
+            .as_ref()
+            .ok_or_else(|| "this portal keeps no enrolled certificates".to_owned())?
+            .remove(name)
+    }
+
+    /// Whether the files enrolled certificates are kept in, and the folder they are made in, belong to the account this process
+    /// runs as: an administrator's command run as another account would make files the portal's account cannot read.
+    ///
+    /// # Errors
+    ///
+    /// A message naming the path and whose it is.
+    pub fn check_pin_files_owned(&self) -> Result<(), String> {
+        self.pins
+            .as_ref()
+            .map_or(Ok(()), |store| codes::check_owned(&store.files))
+    }
+
+    /// The keys of the records each factor's provider holds and cannot read, by what it keeps (`code`, `passkey`,
+    /// `certificate`), for the log at the portal's start and the administrator's listings. Whoever such a record is kept for is
+    /// asked for that factor and refused until an administrator removes it, or it can be read again.
+    pub fn unreadable_records(&self) -> Vec<(&'static str, Result<Vec<String>, String>)> {
+        let mut found = Vec::new();
+        if let Some(store) = &self.codes {
+            found.push((
+                "code",
+                coqui_access_signin::unreadable(store.accounts.as_ref())
+                    .map_err(|error| error.to_string()),
+            ));
+        }
+        if let Some(store) = &self.passkeys {
+            found.push((
+                "passkey",
+                store.unreadable().map_err(|error| format!("{error:?}")),
+            ));
+        }
+        if let Some(store) = &self.pins {
+            found.push((
+                "certificate",
+                coqui_access_signin::unreadable(store.accounts.as_ref())
+                    .map_err(|error| error.to_string()),
+            ));
+        }
+        found
+    }
+
+    /// Writes to the log each record [`unreadable_records`](Self::unreadable_records) finds, with the command that removes it.
+    pub fn log_unreadable(&self) {
+        for (kind, keys) in self.unreadable_records() {
+            match keys {
+                Ok(keys) => {
+                    for key in keys {
+                        let removal = match kind {
+                            "code" => format!("canoa portal factor reset --id {key}"),
+                            "passkey" => format!("canoa portal passkeys remove {key}"),
+                            _ => format!("canoa portal certificates remove {key}"),
+                        };
+                        tracing::warn!(
+                            "a {kind} record kept under {key} cannot be read: its account is refused that way in until it is removed ({removal}) or its key is given back"
+                        );
+                    }
+                }
+                Err(why) => tracing::warn!("the {kind} records cannot be listed: {why}"),
+            }
+        }
+    }
+
     /// Whether the files the passkeys are kept in, and the folder they are made in, belong to the account this process runs as: an
     /// administrator's command run as another account would make files the portal's account cannot read.
     ///
@@ -616,7 +709,7 @@ impl Access {
         let lookup = Lookup {
             by: "name".to_owned(),
             value: name.to_owned(),
-            claims: None,
+            ..Lookup::default()
         };
         match self.system.lookup(lookup) {
             Ok(Some(person)) if valid_user(&person.name) => match person.id.parse() {
@@ -944,7 +1037,7 @@ impl Accounts for Access {
             self.system.lookup(Lookup {
                 by: "id".to_owned(),
                 value: uid.to_string(),
-                claims: None,
+                ..Lookup::default()
             })
         };
         // A directory that fails once may answer the next time; only a definite answer ends a session.
