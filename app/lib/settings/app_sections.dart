@@ -1,6 +1,6 @@
 import 'dart:async' show unawaited;
 
-import 'package:caney/caney.dart' show AppWindows;
+import 'package:caney/caney.dart' show AppWindows, WebWindowFallback;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity, ChatLook;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
@@ -277,7 +277,13 @@ class AppearanceSection extends StatelessWidget {
             title: context.t('settings.open_in'),
             configKey: const ['appearance', 'open_in'],
             description: switch (AppWindows.maybeOf(context)) {
-              final windows? when !windows.available => context.t('settings.open_in_unavailable'),
+              final windows? when !windows.available => context.t(switch (windows.webFallback) {
+                WebWindowFallback.engine => 'settings.open_in_unavailable_engine',
+                WebWindowFallback.frame => 'settings.open_in_unavailable_frame',
+                WebWindowFallback.start => 'settings.open_in_unavailable_start',
+                WebWindowFallback.windowing => 'settings.open_in_unavailable_windowing',
+                null => 'settings.open_in_unavailable',
+              }),
               _ => context.t('settings.open_in_description'),
             },
             fieldKey: const Key('settings-open-in'),

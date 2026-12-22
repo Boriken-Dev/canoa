@@ -1,3 +1,4 @@
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope;
 import 'package:canoa/served/portal_session.dart';
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/attention/notifications_host.dart';
@@ -73,6 +74,7 @@ Future<SettingsHarness> openSettings(
   NotificationsController? notifications,
   NetworkRoutes? networkRoutes,
   String? language,
+  AppWindows? windows,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -80,7 +82,7 @@ Future<SettingsHarness> openSettings(
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: theme ?? themeFor(LookId.canoa, sampleBrightness),
-    home: _inLanguage(language, SettingsPage(
+    home: _inLanguage(language, _withWindows(windows, SettingsPage(
       config: config,
       apply: (changed) async {
         harness.applied.add(changed);
@@ -115,11 +117,14 @@ Future<SettingsHarness> openSettings(
       portalAdmin: portalAdmin,
       notifications: notifications,
       networkRoutes: networkRoutes,
-    )),
+    ))),
   ));
   await tester.pumpAndSettle();
   return harness;
 }
+
+/// [child] with [windows] given to the widgets below, when there are some.
+Widget _withWindows(AppWindows? windows, Widget child) => windows == null ? child : AppWindowsScope(windows: windows, child: child);
 
 /// [child] drawn in the app's words for [language] (a code), or as it is when none is given.
 Widget _inLanguage(String? language, Widget child) => language == null ? child : AppTextHost(language: language, child: child);

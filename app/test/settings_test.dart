@@ -3,6 +3,7 @@
 // back and compared table by table.
 import 'dart:convert';
 
+import 'package:caney/caney.dart' show InlineWindows, WebWindowFallback;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/permissions/permission_rules.dart';
 import 'package:canoa/popout/open_in.dart';
@@ -470,6 +471,23 @@ void main() {
   });
 
   group('Appearance', () {
+    testWidgets('says in words why this page has no windows, in each language', (tester) async {
+      const words = {
+        WebWindowFallback.engine: ('not one that can show the app in more than one window', 'no puede mostrar la aplicación en más de una ventana'),
+        WebWindowFallback.frame: ('inside another page', 'dentro de otra'),
+        WebWindowFallback.start: ('started without windows', 'arrancó sin ventanas'),
+        WebWindowFallback.windowing: ('built without windows', 'compiló sin ventanas'),
+      };
+      for (final MapEntry(key: why, value: (english, spanish)) in words.entries) {
+        await openSettings(tester, section: 'appearance', windows: InlineWindows(webFallback: why));
+        expect(find.textContaining(english), findsOneWidget, reason: '$why in English');
+        await openSettings(tester, section: 'appearance', windows: InlineWindows(webFallback: why), language: 'es');
+        expect(find.textContaining(spanish), findsOneWidget, reason: '$why in Spanish');
+      }
+      await openSettings(tester, section: 'appearance', windows: InlineWindows());
+      expect(find.textContaining('This browser has no windows for it'), findsOneWidget, reason: 'with no reason known, the general words');
+    });
+
     testWidgets('round-trips, and previews the choice before the app shows it', (tester) async {
       final h = await openSettings(tester, config: every, section: 'appearance');
       final preview = find.byKey(const Key('appearance-preview'));
