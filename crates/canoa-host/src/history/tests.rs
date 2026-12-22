@@ -111,13 +111,13 @@ fn nothing_the_agent_chose_is_a_path_and_the_database_is_private() {
     assert!(
         names
             .iter()
-            .all(|name| name.starts_with("sessions.sqlite3")),
+            .all(|name| name.starts_with("history.sqlite3")),
         "{names:?}"
     );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let mode = fs::metadata(dir.join("sessions.sqlite3"))
+        let mode = fs::metadata(dir.join("history.sqlite3"))
             .expect("meta")
             .permissions()
             .mode()
@@ -311,7 +311,7 @@ fn the_store_entry_that_store_names_says_where_sessions_are_kept_and_a_switched_
     assert!(store.load("Claude", ID).is_ok());
     assert!(elsewhere.exists(), "the entry's path holds the sessions");
     assert!(
-        !home.join("sessions.sqlite3").exists(),
+        !home.join("history.sqlite3").exists(),
         "the default file is not made"
     );
     drop(store);

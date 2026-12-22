@@ -1540,7 +1540,7 @@ starts, and only the person turns it on, at this computer or on a device they pa
 
 ### Where sessions are kept
 
-The host records each session it serves and keeps the recordings in a store: SQLite in `sessions.sqlite3` in the home folder unless {{ config_file }} says otherwise. **Settings, History** shows where, how much it holds and what is recorded, and moves the sessions to another place after trying it.
+The host records each session it serves and keeps the recordings in a store: SQLite in `history.sqlite3` in the home folder unless {{ config_file }} says otherwise. **Settings, History** shows where, how much it holds and what is recorded, and moves the sessions to another place after trying it.
 
 ```toml
 [host.history]
@@ -1553,7 +1553,7 @@ attachment_bytes = 65536    # a block that embeds more than this is kept apart, 
 
 [host.history.stores.local]
 provider = "sqlite"
-settings = { path = "D:/sessions/sessions.sqlite3" }
+settings = { path = "D:/sessions/history.sqlite3" }
 
 [host.history.stores.backup]    # a folder of session files anyone can read
 provider = "history_files"

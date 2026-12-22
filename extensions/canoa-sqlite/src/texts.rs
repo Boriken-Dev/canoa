@@ -5,8 +5,8 @@
 pub const SPANISH: &[(&str, &str)] = &[
     ("SQLite", "SQLite"),
     (
-        "A file named sessions.sqlite3 in Canoa's home folder, unless you choose another. It holds every conversation in plain text, protected by the folder's permissions, and is not encrypted.",
-        "Un archivo llamado sessions.sqlite3 en la carpeta de inicio de Canoa, salvo que elijas otro. Guarda cada conversación en texto plano, protegido por los permisos de la carpeta, y no está cifrado.",
+        "A file named history.sqlite3 in Canoa's home folder, unless you choose another. It holds every conversation in plain text, protected by the folder's permissions, and is not encrypted.",
+        "Un archivo llamado history.sqlite3 en la carpeta de inicio de Canoa, salvo que elijas otro. Guarda cada conversación en texto plano, protegido por los permisos de la carpeta, y no está cifrado.",
     ),
     ("A rollback journal.", "Un diario de reversión."),
     (

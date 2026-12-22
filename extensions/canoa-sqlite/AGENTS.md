@@ -9,7 +9,7 @@ MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![
 ```rust
 pub const LIBRARY: &str = "canoa-sqlite";   // the name `library` is registered under
 pub const ID: &str = "sqlite";              // the provider's id, as canoa.cfg names it
-pub const FILE: &str = "sessions.sqlite3";  // the file in the host's home folder when the settings name none
+pub const FILE: &str = "history.sqlite3";  // the file in the host's home folder when the settings name none
 
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;   // one provider, SqliteStore
 
@@ -27,7 +27,7 @@ A JSON object, every key optional, no other key accepted; they live in `canoa.cf
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `path` | `<home>/sessions.sqlite3` | the file; a relative path is under the host's home folder |
+| `path` | `<home>/history.sqlite3` | the file; a relative path is under the host's home folder |
 | `busy_timeout_ms` | 5000 | how long a writer waits for another before `Busy` |
 | `journal` | `wal` | `wal` or `delete` |
 | `synchronous` | `normal` | `off`, `normal` or `full` |

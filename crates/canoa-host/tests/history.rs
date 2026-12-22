@@ -154,7 +154,7 @@ fn a_session_is_recorded_exported_and_moved_from_claude_to_codex() {
     assert!(history.get("next").is_none(), "a small history is one page");
 
     // The recording is in the host's own store, in its home, and nothing of it is in the working directory.
-    let kept = host.scratch.0.join("home").join("sessions.sqlite3");
+    let kept = host.scratch.0.join("home").join("history.sqlite3");
     assert!(kept.is_file(), "{}", kept.display());
     assert!(!host.scratch.0.join("home").join("history").exists());
 

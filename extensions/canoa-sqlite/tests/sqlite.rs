@@ -94,7 +94,7 @@ fn the_store_passes_the_contract_in_the_default_file() {
         .expect("opened");
     contract::run(&*db);
     assert!(
-        folder.0.join("sessions.sqlite3").exists(),
+        folder.0.join("history.sqlite3").exists(),
         "the default file"
     );
 }
@@ -161,7 +161,7 @@ fn a_store_opened_without_create_must_exist_and_hold_a_schema() {
 #[test]
 fn a_file_that_is_not_a_database_is_corrupt() {
     let folder = Folder::new("junk");
-    std::fs::write(folder.0.join("sessions.sqlite3"), vec![b'x'; 4096]).expect("a file");
+    std::fs::write(folder.0.join("history.sqlite3"), vec![b'x'; 4096]).expect("a file");
     let error = open(&folder, "{}").expect_err("not a database");
     assert!(matches!(error, StoreError::Corrupt(_)), "{error:?}");
 }
@@ -282,7 +282,7 @@ fn a_writer_waits_for_another_and_then_answers_busy_with_when_to_retry() {
 
     // A second writer, here another handle on the same file, holds the write lock while the first one tries to write.
     let other =
-        coqui_db::Database::builder(coqui_db::Location::file(&folder.0.join("sessions.sqlite3")))
+        coqui_db::Database::builder(coqui_db::Location::file(&folder.0.join("history.sqlite3")))
             .sqlite_pragma("journal_mode", "DELETE")
             .open()
             .expect("another connection");
@@ -425,4 +425,31 @@ fn a_figure_may_be_named_as_a_column_and_a_select_pages_past_one_read() {
     let mut want = ids;
     want.reverse();
     assert_eq!(seen, want, "every row once, in order, over pages of 40");
+}
+
+#[test]
+fn a_file_an_earlier_build_made_is_refused_and_left_as_it_was() {
+    let folder = Folder::new("earlier");
+    let path = folder.0.join("earlier.sqlite3");
+    {
+        let database = coqui_db::Database::builder(coqui_db::Location::file(&path))
+            .sqlite_pragma("journal_mode", "DELETE")
+            .open()
+            .expect("an earlier file");
+        database
+            .write(|tx| {
+                tx.batch("CREATE TABLE canoa_tables (name TEXT PRIMARY KEY, info TEXT NOT NULL)")
+            })
+            .expect("its table");
+    }
+    let before = std::fs::read(&path).expect("read");
+    let error = open(&folder, r#"{"path": "earlier.sqlite3"}"#).expect_err("an earlier file");
+    let StoreError::Corrupt(why) = error else {
+        panic!("{error:?}");
+    };
+    assert!(why.contains("earlier version"), "{why}");
+    assert_eq!(std::fs::read(&path).expect("read again"), before);
+    let mut request = folder.request(r#"{"path": "earlier.sqlite3"}"#);
+    request.create = false;
+    assert!(SqliteStore.open(request, &canoa::reach::NoReach).is_err());
 }

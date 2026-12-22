@@ -357,7 +357,7 @@ Below a stop, near a warning, the first prompt of a session in a window is prece
 
 **Session history.** The host records each session it serves in the session-history format (`coqui-acp-history`) in a
 `history_store`: the provider `[host.history] store` names (an entry of `[host.history.stores.NAME]`, else a provider's id), else the one that
-says it is the default (SQLite, `sessions.sqlite3` in the home, `0600` on Unix; an entry's `settings` are that provider's). A session is a row, its turns and lines rows beside it, each
+says it is the default (SQLite, `history.sqlite3` in the home, `0600` on Unix; an entry's `settings` are that provider's). A session is a row, its turns and lines rows beside it, each
 turn with who served it and what it cost, as `canoa::history_store::schema` says. A store a newer version made is opened read-only,
 logged at `warn`, and nothing is recorded into it. The first start moves an earlier version's `history/*.jsonl` into the store once, under the entry
 the old ledger names for each, and leaves the files as they are. A turn is written when it ends, and a connection that ends inside one writes it as ended with an error, so a stop

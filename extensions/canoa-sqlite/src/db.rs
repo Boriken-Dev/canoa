@@ -538,6 +538,9 @@ impl SqliteDb {
             std::fs::create_dir_all(parent)
                 .map_err(|_| StoreError::Gone("the database folder cannot be made".to_owned()))?;
         }
+        if exists {
+            refuse_earlier_file(&options.path, busy_ms)?;
+        }
         if !exists {
             make_private(&options.path)?;
         }
@@ -561,8 +564,8 @@ impl SqliteDb {
         if !options.create {
             let held = database
                 .read_one(
-                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ($1, $2)",
-                    &[Value::from(CATALOG), Value::from(HELD)],
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = $1",
+                    &[Value::from(CATALOG)],
                 )
                 .map_err(|e| fail(&e))?;
             if held.is_empty() {
@@ -738,6 +741,33 @@ impl SqliteDb {
             .map_err(|e| input_error(&e, self.busy_ms))?;
         Ok(Written { affected })
     }
+}
+
+/// Refuses a file an earlier build made, which kept its tables' descriptions in a table of its own and which this build does not
+/// read; the file is opened read-only, so it is left as it was.
+fn refuse_earlier_file(path: &Path, busy_ms: u64) -> Result<(), StoreError> {
+    let Ok(database) = Database::builder(Location::file(path))
+        .busy_timeout(Duration::from_millis(busy_ms))
+        .read_only(true)
+        .open()
+    else {
+        // Not a database, or not readable: the open that follows says what it is.
+        return Ok(());
+    };
+    let held = database
+        .read_one(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = $1",
+            &[Value::from(HELD)],
+        )
+        .unwrap_or_default();
+    if held.is_empty() {
+        return Ok(());
+    }
+    Err(StoreError::Corrupt(format!(
+        "{} is a conversation file from an earlier version of Canoa, which this version does not read; it was left as it was. \
+         Choose another file, or delete this one to start over",
+        path.display()
+    )))
 }
 
 #[cfg(unix)]

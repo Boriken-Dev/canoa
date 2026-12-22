@@ -1788,9 +1788,9 @@ version = "0.0.0-alpha.0"
 dependencies = [
  "canoa",
  "coqui-acp-api",
+ "coqui-db",
  "guatiao",
  "guatiao-intake",
- "rusqlite",
 ]
 
 [[package]]
@@ -2653,6 +2653,7 @@ version = "0.0.0-alpha.0"
 source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=8b640c314b7a08abaf7e58c66c04c818b4f32ad9#8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
 dependencies = [
  "coqui-builder-derive",
+ "zeroize",
 ]
 
 [[package]]
@@ -2663,6 +2664,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "coqui-db"
+version = "0.0.0-alpha.0"
+source = "git+https://github.com/Boriken-Dev/coqui-db?rev=1c476a252320691290c0f147548622d1faa3e112#1c476a252320691290c0f147548622d1faa3e112"
+dependencies = [
+ "coqui-builder",
+ "guatiao",
+ "rusqlite",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 //! in one database file.
 //!
 //! [`library`] is what a Canoa host loads. SQLite is built into the binary from its amalgamation, so there is nothing to install; the
-//! file is `sessions.sqlite3` in the host's home folder unless the settings name another.
+//! file is `history.sqlite3` in the host's home folder unless the settings name another.
 #![forbid(unsafe_code)]
 
 mod db;
@@ -28,7 +28,7 @@ pub const LIBRARY: &str = "canoa-sqlite";
 pub const ID: &str = "sqlite";
 
 /// The file's name in the host's home folder when the settings name none.
-pub const FILE: &str = "sessions.sqlite3";
+pub const FILE: &str = "history.sqlite3";
 
 /// The table an earlier build kept each table's description in.
 pub(crate) const HELD: &str = "canoa_tables";
@@ -63,7 +63,7 @@ pub enum SynchronousSetting {
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct SqliteSettings {
     #[schema(title = "File")]
-    #[form(placeholder = "sessions.sqlite3")]
+    #[form(placeholder = "history.sqlite3")]
     path: Option<String>,
     #[schema(advanced, title = "Wait for another writer (ms)")]
     busy_timeout_ms: Option<u64>,
@@ -129,7 +129,7 @@ impl HistoryStore for SqliteStore {
     fn describe(&self) -> Result<StoreInfo, ProviderError> {
         let mut info = StoreInfo::new(ID, "SQLite");
         "One database file, built into Canoa: nothing to install.".clone_into(&mut info.summary);
-        "A file named sessions.sqlite3 in Canoa's home folder, unless you choose another. It holds every conversation in plain \
+        "A file named history.sqlite3 in Canoa's home folder, unless you choose another. It holds every conversation in plain \
          text, protected by the folder's permissions, and is not encrypted."
             .clone_into(&mut info.location);
         info.access = Access::ReadWrite;
