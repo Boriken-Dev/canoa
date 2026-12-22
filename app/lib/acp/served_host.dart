@@ -114,29 +114,80 @@ final class ServedHost {
   }
 }
 
+/// How long a page waits for a host that is starting, and what it does meanwhile.
+final class HostWait {
+  const HostWait({this.every = const Duration(seconds: 2), this.upTo = const Duration(seconds: 90), this.starting, bool? inPage})
+      : _page = inPage;
+
+  /// The time between two asks.
+  final Duration every;
+
+  /// The time after which the wait ends in [HostNotStarted].
+  final Duration upTo;
+
+  /// Told each time the host is found not to be there yet.
+  final void Function()? starting;
+
+  final bool? _page;
+
+  /// A fetch that failed is a host still starting only in a page, which a portal serves; elsewhere it is no host.
+  bool get retriesFetch => _page ?? _inPage;
+}
+
+/// The host that serves this page did not come up within the wait.
+final class HostNotStarted implements Exception {
+  const HostNotStarted();
+
+  @override
+  String toString() => 'the host did not come up';
+}
+
 /// Reads the host's list (`Brand.configFile`) beside this page, as `canoa serve --web` serves it: null where the app is no web page or
 /// the page came from anything else. A `401` is a portal saying nobody is signed in: [signedOut] is told the sign-in address
 /// (in a page, by default, the browser goes there and this never answers, since the page is leaving), and the answer is null.
-Future<ServedHost?> loadServedHost({http.Client? client, Uri? base, void Function(Uri login)? signedOut}) async {
+///
+/// With [wait], a `503` (a portal starting the person's host) and, in a page, a fetch that failed are asked again every
+/// [HostWait.every] until [HostWait.upTo] is over, which throws [HostNotStarted]. Without it they are null, as for any other answer.
+Future<ServedHost?> loadServedHost({http.Client? client, Uri? base, void Function(Uri login)? signedOut, HostWait? wait}) async {
   if (!_inPage && base == null) return null;
   final ask = client ?? systemHttpClient();
+  // A timer, not a clock read, so the wait ends by the time the zone runs on.
+  var over = false;
+  final deadline = wait == null ? null : Timer(wait.upTo, () => over = true);
   try {
     final page = base ?? appBase();
-    final response = await ask.get(page.resolve(Brand.configFile));
-    if (response.statusCode == 401) {
-      final login = page.resolve('portal/login');
-      if (signedOut != null) {
-        signedOut(login);
-      } else if (_inPage) {
-        navigateTo(login);
-        await Completer<void>().future;
+    for (;;) {
+      http.Response? response;
+      try {
+        response = await ask.get(page.resolve(Brand.configFile));
+      } catch (_) {
+        if (wait == null || !wait.retriesFetch) return null;
       }
-      return null;
+      if (response != null) {
+        if (response.statusCode == 401) {
+          final login = page.resolve('portal/login');
+          if (signedOut != null) {
+            signedOut(login);
+          } else if (_inPage) {
+            navigateTo(login);
+            await Completer<void>().future;
+          }
+          return null;
+        }
+        if (response.statusCode != 503 || wait == null) {
+          return response.statusCode == 200 ? ServedHost.parse(response.body) : null;
+        }
+      }
+      if (over) throw const HostNotStarted();
+      wait!.starting?.call();
+      await Future<void>.delayed(wait.every);
     }
-    return response.statusCode == 200 ? ServedHost.parse(response.body) : null;
+  } on HostNotStarted {
+    rethrow;
   } catch (_) {
     return null;
   } finally {
+    deadline?.cancel();
     if (client == null) ask.close();
   }
 }

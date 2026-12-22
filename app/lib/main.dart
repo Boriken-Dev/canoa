@@ -17,6 +17,7 @@ import 'served/navigate.dart' show navigateTo;
 import 'served/portal_sign_in.dart' show PortalSignInClient;
 import 'served/portal_sign_in_page.dart' show PortalSignInApp;
 import 'served/served_app.dart';
+import 'served/host_start.dart' show discoverServedStarting;
 import 'desktop/control_client.dart' show ControlFailed;
 import 'desktop/host_services.dart';
 import 'config/canoa_config.dart';
@@ -285,7 +286,10 @@ Future<void> main(List<String> args) async {
   // A portal with nobody signed in answers the host's list with `401`: the page then shows the app's own sign-in, and starts again
   // once a session holds.
   Uri? signInAt;
-  final served = kIsWeb ? await ServedApp.discover(signedOut: (login) => signInAt = login) : null;
+  // A portal's first load after its host stopped for being idle waits for the host to start: the page says so meanwhile.
+  final served = kIsWeb
+      ? await discoverServedStarting(show: popout_platform.startApp, signedOut: (login) => signInAt = login)
+      : null;
   if (signInAt != null) return runPortalSignIn();
   await served?.probe();
   // A page's Open in is the host's, by its mode; it only asks the host what it can start when the host is reached.

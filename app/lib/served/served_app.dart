@@ -214,7 +214,8 @@ final class ServedApp {
       : this._(host, control, portal, admission, page);
 
   /// Reads the host's list (`Brand.configFile`) beside this page (or beside [base]): null where the page was not served by a `canoa`, and, behind a
-  /// portal, where nobody is signed in (the browser is sent to sign in).
+  /// portal, where nobody is signed in (the browser is sent to sign in). With [wait], a host that is starting is waited for, and
+  /// [HostNotStarted] says it did not come up.
   static Future<ServedApp?> discover({
     HostControl Function(ServedHost host)? control,
     Uri? base,
@@ -222,8 +223,9 @@ final class ServedApp {
     void Function(Uri login)? signedOut,
     void Function(Uri address)? navigate,
     Future<String> Function(PeerMethod method)? localPeer,
+    HostWait? wait,
   }) async {
-    final host = await loadServedHost(base: base, client: client, signedOut: signedOut);
+    final host = await loadServedHost(base: base, client: client, signedOut: signedOut, wait: wait);
     if (host == null) return null;
     final user = host.user;
     final portal = user == null
