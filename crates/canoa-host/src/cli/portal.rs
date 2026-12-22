@@ -351,7 +351,7 @@ fn portal_factor(
     action: &FactorAction,
     front: &dyn Front,
 ) -> Result<(), Failed> {
-    use crate::portal::{Accounts as _, FactorError, FactorStanding};
+    use crate::portal::{Accounts as _, FactorError, FactorStanding, Held};
     let access = crate::portal::Access::new(settings).map_err(Failed::usage)?;
     // Before anything is written: a code file made by another account is one the portal cannot read.
     access.check_code_files_owned().map_err(Failed::usage)?;
@@ -366,6 +366,16 @@ fn portal_factor(
             "no setup is waiting for NAME, or it timed out: run `factor enrol NAME` without `--code` first",
         ),
         FactorError::Wrong => Failed::run("that code was not accepted"),
+        FactorError::Held(held) => Failed::run(match held {
+            Held::Unowned | Held::Unreadable => {
+                "the code record kept for NAME cannot be used (it says nothing of whose it is, or cannot be read): see `factor list` and take it away with `factor reset --id UID:NAME` first"
+            }
+            Held::Disabled => {
+                "the code of NAME is disabled in the provider: a new one is not set up over it"
+            }
+            Held::Others => "the record is another account's",
+            Held::Full => "the provider holds as many records as it may",
+        }),
         FactorError::Failed(why) => Failed::run(why),
     };
     match action {
