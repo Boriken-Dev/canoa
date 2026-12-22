@@ -731,13 +731,11 @@ fn service_offer(
 
 /// The name of the provider canoa.cfg has that was made from the offer `id`, if any.
 fn enabled(files: &Files, id: &str) -> Result<Option<String>, (i32, String)> {
-    Ok(match files.hidden_section(SECTION)? {
-        Some(Value::Object(tables)) => tables
-            .iter()
-            .find(|(_, table)| table.get(OFFER_KEY).and_then(Value::as_str) == Some(id))
-            .map(|(name, _)| name.clone()),
-        _ => None,
-    })
+    Ok(files
+        .layered_tables(SECTION)?
+        .into_iter()
+        .find(|each| each.table.get(OFFER_KEY).and_then(Value::as_str) == Some(id))
+        .map(|each| each.name))
 }
 
 fn offers(files: &Files, lend: &Lend<'_>) -> Outcome {

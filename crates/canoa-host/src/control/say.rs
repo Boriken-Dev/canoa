@@ -426,12 +426,13 @@ impl core::fmt::Debug for Say {
     }
 }
 
-/// The providers canoa.cfg defines, as name to its table.
+/// The providers canoa.cfg defines in any of its layers, as name to its table.
 fn tables(files: &Files) -> Result<Map<String, Value>, (i32, String)> {
-    Ok(match files.hidden_section(SECTION)? {
-        Some(Value::Object(map)) => map,
-        _ => Map::new(),
-    })
+    Ok(files
+        .layered_tables(SECTION)?
+        .into_iter()
+        .map(|each| (each.name, each.table))
+        .collect())
 }
 
 impl Say {
@@ -619,19 +620,22 @@ impl Say {
             kinds.push(Resolved::native(kind).map_err(|why| (REFUSED, why))?);
         }
         kinds.extend(carried_kinds());
-        let in_file = tables(files)?;
+        let in_file = files.layered_tables(SECTION)?;
         let mut listed = Vec::new();
         for (name, table) in &all {
             if only.is_some_and(|only| only != name) {
                 continue;
             }
-            listed.push(self.entry(
+            let held = in_file.iter().find(|each| each.name == *name);
+            let mut entry = self.entry(
                 files,
                 (lend, stores),
-                (name, table, in_file.contains_key(name)),
+                (name, table, held.is_some()),
                 language,
                 &mut kinds,
-            )?);
+            )?;
+            entry.layer = held.and_then(|each| each.layer.clone());
+            listed.push(entry);
         }
         let mut seen = BTreeSet::new();
         let types: Vec<SayType> = kinds
@@ -947,15 +951,7 @@ impl Say {
             ));
         }
         if params.remove == Some(true) {
-            files.hidden_update(SECTION, |current| {
-                let mut map = current.as_object().cloned().unwrap_or_default();
-                map.remove(name);
-                Ok(if map.is_empty() {
-                    Value::Null
-                } else {
-                    Value::Object(map)
-                })
-            })?;
+            files.remove_table(SECTION, name)?;
             self.kept
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

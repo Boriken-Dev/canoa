@@ -221,6 +221,54 @@ impl Files {
         self.write_section(section, &next).map(|_| ())
     }
 
+    /// The tables of `section` (`speech`, `say`) as every layer of canoa.cfg says them together: a table is one entry whose name is
+    /// its key, a higher layer's replacing a lower one's whole, and one whose `enabled` is false is left out. A host with one file
+    /// reads that file alone; a write never reaches any but the person's own (`hidden_update`).
+    pub(crate) fn layered_tables(
+        &self,
+        section: &str,
+    ) -> Result<Vec<crate::assist::voice_tables::Merged>, (i32, String)> {
+        let own = self.hidden_section(section)?;
+        let mut layers = self.layered_section(section);
+        if layers.is_empty() {
+            layers.push(crate::store::layers::StoreLayer {
+                label: CONFIG_FILE.to_owned(),
+                own: true,
+                table: own.unwrap_or(Value::Null),
+            });
+        }
+        Ok(crate::assist::voice_tables::merged(&layers))
+    }
+
+    /// Takes the table `name` out of the person's own `section`. A table only a lower layer gives is not the person's to take out,
+    /// and the lower file is left as it is: the person's file then holds a table of that name with `enabled = false`, which
+    /// replaces the lower one and hides it.
+    pub(crate) fn remove_table(&self, section: &str, name: &str) -> Result<(), (i32, String)> {
+        let lower_only = self
+            .layered_tables(section)?
+            .into_iter()
+            .any(|each| each.name == name && !each.is_own());
+        let mine = self
+            .hidden_section(section)?
+            .is_some_and(|held| held.get(name).is_some());
+        if !mine && !lower_only {
+            return Ok(());
+        }
+        self.hidden_update(section, |current| {
+            let mut map = current.as_object().cloned().unwrap_or_default();
+            if map.remove(name).is_none() {
+                let mut off = serde_json::Map::new();
+                off.insert("enabled".to_owned(), Value::Bool(false));
+                map.insert(name.to_owned(), Value::Object(off));
+            }
+            Ok(if map.is_empty() {
+                Value::Null
+            } else {
+                Value::Object(map)
+            })
+        })
+    }
+
     /// What this host's canoa.cfg keeps for each model of a library's Store type, by model id (`[<table>.models."<id>"]`): each an
     /// object of the settings the library's schema names. Empty when the host has no canoa.cfg or the table is not there.
     pub(crate) fn model_settings(&self, table: &str) -> serde_json::Map<String, Value> {

@@ -1475,6 +1475,8 @@ mod speech;
 mod assist_lend_tests;
 pub(crate) mod speech_accounts;
 #[cfg(test)]
+mod speech_layers_tests;
+#[cfg(test)]
 mod speech_lend_tests;
 mod speech_offers;
 #[cfg(test)]

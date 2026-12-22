@@ -134,6 +134,10 @@ struct ProviderRow {
     info: Option<Typed<SpeechInfo>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     problem: Option<String>,
+    /// What the layer that gives the table is called, when it is not the person's own canoa.cfg: a save writes a table of the same
+    /// name to the person's own, which replaces it, and a removal turns it off there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layer: Option<String>,
 }
 
 /// `speech/providers`.
@@ -432,12 +436,13 @@ pub(super) fn written(
     Ok(Settings(kept))
 }
 
-/// The providers canoa.cfg defines, as name to its table.
+/// The providers canoa.cfg defines in any of its layers, as name to its table.
 fn tables(files: &Files) -> Result<Map<String, Value>, (i32, String)> {
-    Ok(match files.hidden_section(SECTION)? {
-        Some(Value::Object(map)) => map,
-        _ => Map::new(),
-    })
+    Ok(files
+        .layered_tables(SECTION)?
+        .into_iter()
+        .map(|each| (each.name, each.table))
+        .collect())
 }
 
 /// What one table says, built: its kind and the provider, or why it cannot be. With `with_key`, the key of the account the table
@@ -680,8 +685,11 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
     }
     kinds.extend(carried_kinds());
     let mut listed = Vec::new();
-    for (name, table) in tables(files)? {
+    for crate::assist::voice_tables::Merged { name, table, layer } in
+        files.layered_tables(SECTION)?
+    {
         let mut entry = ProviderRow {
+            layer,
             provider: table
                 .get("provider")
                 .and_then(Value::as_str)
@@ -765,15 +773,7 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
         ));
     }
     if asked.remove == Some(true) {
-        files.hidden_update(SECTION, |current| {
-            let mut map = current.as_object().cloned().unwrap_or_default();
-            map.remove(name);
-            Ok(if map.is_empty() {
-                Value::Null
-            } else {
-                Value::Object(map)
-            })
-        })?;
+        files.remove_table(SECTION, name)?;
         return Ok(reply(&Removed {
             name: name.to_owned(),
             removed: true,

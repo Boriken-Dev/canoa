@@ -88,23 +88,89 @@ impl Speaker for VoiceTable {
     }
 }
 
-/// The tables of `section` in the person's canoa.cfg, by name.
+/// The tables of `section` in the canoa.cfg at `file`, by name, as that one file holds them.
 fn tables_of(file: &Path, section: &str) -> Vec<(String, Value)> {
     let Ok(Some(found)) = crate::config_store::FileStore::section_of(file, section) else {
         return Vec::new();
     };
     found
         .into_iter()
-        .filter(|(name, _)| {
-            !name.is_empty()
-                && name.len() <= 40
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-        })
+        .filter(|(name, _)| valid_name(name))
         .filter_map(|(name, table)| Some((name.to_string(), canoa::config_store::json_of(&table)?)))
         .filter(|(_, table)| table.is_object())
         .collect()
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// One table of a section as every layer of canoa.cfg says it together.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Merged {
+    /// The table's name.
+    pub(crate) name: String,
+    /// The table as the highest layer that names it holds it, whole.
+    pub(crate) table: Value,
+    /// What the layer that gives it is called, when it is not the person's own.
+    pub(crate) layer: Option<String>,
+}
+
+impl Merged {
+    /// Whether the person's own layer is the one that gives this table, so a save or a removal is theirs to make.
+    pub(crate) const fn is_own(&self) -> bool {
+        self.layer.is_none()
+    }
+}
+
+/// The tables of one section of every layer, lowest first, as one list. A table is one entry, named by its key: a higher layer's
+/// table of the same name replaces a lower one's whole, so an administrator's secret never meets a key of the person's. A table
+/// whose `enabled` is false (the person's own over a lower one turns it off) is not offered. `layers` are `[speech]` or `[say]` as
+/// each layer holds it, with the label a person is told for it and whether it is the person's own, which a write reaches alone.
+pub(crate) fn merged(layers: &[crate::store::layers::StoreLayer]) -> Vec<Merged> {
+    let mut tables: Vec<Merged> = Vec::new();
+    for layer in layers {
+        let Some(held) = layer.table.as_object() else {
+            continue;
+        };
+        for (name, table) in held {
+            if !valid_name(name) || !table.is_object() {
+                continue;
+            }
+            let each = Merged {
+                name: name.clone(),
+                table: table.clone(),
+                layer: (!layer.own).then(|| layer.label.clone()),
+            };
+            match tables.iter().position(|had| had.name == *name) {
+                Some(at) => tables[at] = each,
+                None => tables.push(each),
+            }
+        }
+    }
+    tables.retain(|each| each.table.get("enabled") != Some(&Value::Bool(false)));
+    tables
+}
+
+/// The tables of `section` as every file of `layers` says them together.
+pub(crate) fn tables_over(layers: &Layers, section: &str) -> Vec<Merged> {
+    let mut files: Vec<&Path> = layers.files.iter().map(PathBuf::as_path).collect();
+    if !files.contains(&layers.own.as_path()) {
+        files.push(&layers.own);
+    }
+    let held: Vec<crate::store::layers::StoreLayer> = files
+        .into_iter()
+        .map(|file| crate::store::layers::StoreLayer {
+            label: file.display().to_string(),
+            own: file == layers.own,
+            table: Value::Object(tables_of(file, section).into_iter().collect()),
+        })
+        .collect();
+    merged(&held)
 }
 
 fn title_of(name: &str, table: &Value) -> String {
@@ -126,12 +192,12 @@ pub(super) fn backends_of(
 
 /// As [`backends_of`], over a `reach` made by the caller.
 pub(crate) fn backends_from(layers: &Layers, reach: &VoiceReach) -> Vec<Arc<dyn Backend>> {
-    let file = &layers.own;
-    let base = file
+    let base = layers
+        .own
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let mut made: Vec<Arc<dyn Backend>> = Vec::new();
-    for (name, table) in tables_of(file, "speech") {
+    for Merged { name, table, .. } in tables_over(layers, "speech") {
         made.push(Arc::new(
             VoiceBackend::new(
                 format!("speech:{name}"),
@@ -147,7 +213,10 @@ pub(crate) fn backends_from(layers: &Layers, reach: &VoiceReach) -> Vec<Arc<dyn 
             })),
         ));
     }
-    let mut voices = tables_of(file, "say");
+    let mut voices: Vec<(String, Value)> = tables_over(layers, "say")
+        .into_iter()
+        .map(|each| (each.name, each.table))
+        .collect();
     if !voices.iter().any(|(name, _)| name == SYSTEM) && cfg!(any(windows, unix)) {
         let mut table = serde_json::Map::new();
         table.insert(

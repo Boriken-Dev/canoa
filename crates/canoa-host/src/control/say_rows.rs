@@ -101,6 +101,10 @@ pub(super) struct SayEntry {
     pub voices: Option<Typed<Vec<Voice>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voices_problem: Option<String>,
+    /// What the layer that gives the table is called, when it is not the person's own canoa.cfg: a save writes a table of the same
+    /// name to the person's own, which replaces it, and a removal turns it off there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
 }
 
 impl SayEntry {
