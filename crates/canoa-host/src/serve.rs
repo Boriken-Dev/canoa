@@ -103,6 +103,10 @@ enum Agent {
 
 /// What runs for one entry's connections.
 #[derive(Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one is held for each entry of canoa.cfg, a handful in a host, and never moved"
+)]
 enum Run {
     Agent {
         agent: Agent,

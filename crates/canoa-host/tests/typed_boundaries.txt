@@ -4,7 +4,7 @@ crates/canoa-host/src/accounts.rs json_macro 1
 crates/canoa-host/src/accounts.rs json_parse 1
 crates/canoa-host/src/accounts.rs value_sig 3
 crates/canoa-host/src/accounts/commands.rs json_macro 3
-crates/canoa-host/src/accounts/commands.rs value_sig 9
+crates/canoa-host/src/accounts/commands.rs value_sig 7
 crates/canoa-host/src/accounts/commands/cfg.rs value_sig 1
 crates/canoa-host/src/accounts/commands/interact.rs json_macro 2
 crates/canoa-host/src/accounts/commands/interact.rs value_sig 1
@@ -297,7 +297,6 @@ crates/canoa-host/src/profile/overlay.rs key_read 12
 crates/canoa-host/src/profile/prepare.rs json_macro 2
 crates/canoa-host/src/profile/prepare.rs json_parse 2
 crates/canoa-host/src/profile/prepare.rs key_read 2
-crates/canoa-host/src/provider.rs json_macro 1
 crates/canoa-host/src/provider.rs json_parse 1
 crates/canoa-host/src/roles.rs json_macro 1
 crates/canoa-host/src/roles/drive.rs json_macro 9
@@ -327,7 +326,7 @@ crates/canoa-host/src/secrets/vault/unlock.rs value_sig 1
 crates/canoa-host/src/serve.rs json_macro 1
 crates/canoa-host/src/serve/admission.rs json_macro 1
 crates/canoa-host/src/serve/admission.rs json_parse 1
-crates/canoa-host/src/serve/bind.rs json_macro 3
+crates/canoa-host/src/serve/bind.rs json_macro 2
 crates/canoa-host/src/serve/door.rs json_macro 3
 crates/canoa-host/src/serve/kept.rs json_macro 1
 crates/canoa-host/src/serve/kept.rs json_parse 3

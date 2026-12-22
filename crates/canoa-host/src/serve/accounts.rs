@@ -89,11 +89,10 @@ pub(crate) fn harness_settings(
     }
     // The access is the profile's, the same for every harness: this is the built-in layer's, for a session whose entry offers
     // no profile. A session that has one is given its own through `_meta`, which the scope has stripped of a client's.
-    if takes("access") {
-        if let Ok(access) = guatiao_serde::from_serde(coqui_acp_harness::Access::STANDARD.to_json())
-        {
-            Settings::fill(&mut map, "access", access);
-        }
+    if takes("access")
+        && let Ok(access) = guatiao_serde::from_serde(coqui_acp_harness::Access::STANDARD.to_json())
+    {
+        Settings::fill(&mut map, "access", access);
     }
     if takes("allow_client_access") {
         map.set("allow_client_access", true);
