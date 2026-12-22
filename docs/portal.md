@@ -245,8 +245,8 @@ portal's machine forwards to the portal's socket:
    http-request set-header X-Client-Cert %[ssl_c_der,base64] if { ssl_c_used }
    ```
 
-   `ssl_c_der` is the leaf only, as DER, and `base64` writes it on one line: that is the portal's encoding (`DER, base64,
-   leaf first`). No CA is named anywhere in HAProxy's decision; pinned trust therefore needs nothing else of it.
+   `ssl_c_der` is the leaf only, as DER, and `base64` writes it on one line: one of the encodings the portal reads (base64
+   DER, leaf first, several separated by commas; or PEM, below). No CA is named anywhere in HAProxy's decision; pinned trust therefore needs nothing else of it.
 3. nginx passes the header to the portal only from HAProxy, and drops it from anyone else. The `map` goes in the `http`
    context (a `conf.d` file); every `location` that proxies to the portal sets **all** the proxy headers (see the sample
    under "The proxy" below, which has `X-Client-Cert` in it).
