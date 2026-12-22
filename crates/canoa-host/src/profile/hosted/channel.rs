@@ -127,6 +127,13 @@ pub(super) struct Hold {
     pub(super) book: Book,
 }
 
+/// What tells a request of the client from its other messages; the rest of it is not read.
+#[derive(serde::Deserialize)]
+struct Asked {
+    method: String,
+    id: Option<serde::de::IgnoredAny>,
+}
+
 impl Hold {
     /// The requests held for `initialize`'s answer are read next, in the order the client sent them.
     pub(super) fn release_deferred(&mut self) {
@@ -347,14 +354,10 @@ impl<'a, C: Channel + ?Sized> Hosted<'a, C> {
     /// its own agent is still being asked; the parts of the profile are known only from that agent's answer. A client that never
     /// sent `initialize` has none waiting, so its request is not held.
     pub(super) fn defers(&self, message: &[u8]) -> bool {
-        let Ok(value) = serde_json::from_slice::<Value>(message) else {
+        let Ok(asked) = serde_json::from_slice::<Asked>(message) else {
             return false;
         };
-        let session = value
-            .get("method")
-            .and_then(Value::as_str)
-            .is_some_and(|method| SESSION_METHODS.contains(&method));
-        if !session || value.get("id").is_none() {
+        if asked.id.is_none() || !SESSION_METHODS.contains(&asked.method.as_str()) {
             return false;
         }
         let mut hold = self.hold();
