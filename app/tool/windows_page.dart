@@ -307,7 +307,7 @@ Future<void> main(List<String> args) async {
   platform.startApp(Builder(builder: (root) {
     if (!bound) {
       windows = root.getInheritedWidgetOfExactType<AppWindowsScope>()!.windows;
-      hub = PopoutHub(store, windows);
+      hub = PopoutHub(store, windows, kit: () => ComposerKit(pickFiles: browser_files.pickFiles, clipboard: const SystemClipboard()));
       items = ItemWindows(windows, store: store);
       bound = true;
     }

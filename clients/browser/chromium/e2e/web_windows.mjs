@@ -202,6 +202,9 @@ try {
     writeFileSync(path.join(shots, name), Buffer.from(data, "base64"));
   };
 
+  // The field of a conversation window's composer is this far above the window's bottom edge: the box, and the line of controls under it.
+  const composerFromBottom = 73;
+
   const app = await openApp();
   const known = [app.id, ...(await targets()).map((each) => each.id)];
   same((await state(app)).openInNewWindows, false, "the page starts with this window");
@@ -223,7 +226,7 @@ try {
   await check("a message sent from the window reaches the conversation, and the answer is in the window and in the page", async () => {
     // The composer is the box along the bottom of the window.
     const [width, height] = await sessionWindow.run("[innerWidth, innerHeight]");
-    await click(sessionWindow, width / 2, height - 46);
+    await click(sessionWindow, width / 2, height - composerFromBottom);
     await waitFor("the keyboard in the composer", () => sessionWindow.run("/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')").catch(() => false), 10_000);
     await sessionWindow.call("Input.insertText", { text: "hello from the window" });
     await sleep(400);
@@ -240,7 +243,7 @@ try {
 
   await check("a paste key puts the clipboard's text in the composer once,", async () => {
     const [width, height] = await sessionWindow.run("[innerWidth, innerHeight]");
-    await click(sessionWindow, width / 2, height - 46);
+    await click(sessionWindow, width / 2, height - composerFromBottom);
     await waitFor("the keyboard in the composer", () => sessionWindow.run("/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')").catch(() => false), 10_000);
     await sessionWindow.run("navigator.clipboard.writeText('PASTE')", { gesture: true });
     await key(sessionWindow, keys.V);
@@ -341,7 +344,7 @@ try {
   let other;
   const compose = async (page) => {
     const [width, height] = await page.run("[innerWidth, innerHeight]");
-    await click(page, width / 2, height - 46);
+    await click(page, width / 2, height - composerFromBottom);
     await waitFor("the keyboard in the composer", async () => (await focusState(app)).field !== null, 10_000);
   };
   const field = async () => (await focusState(app)).field;
@@ -727,6 +730,36 @@ try {
       await sleep(500);
       same(countOf(await attachments("Fix calc"), "chosen.txt"), 1, "the window's conversation holds the chosen file once");
     });
+  });
+
+  await check("the session's own window has the attach button, which opens the file chooser there, and the file chosen goes to that conversation once", async () => {
+    writeFileSync(path.join(files, "session_chosen.txt"), "contents of session_chosen.txt");
+    await sessionWindow.call("Page.bringToFront");
+    await sessionWindow.call("DOM.enable");
+    await sessionWindow.call("Page.setInterceptFileChooserDialog", { enabled: true });
+    await app.call("Page.setInterceptFileChooserDialog", { enabled: true });
+    const inWindow = sessionWindow.expect("Page.fileChooserOpened", 6_000);
+    const inPage = app.expect("Page.fileChooserOpened", 6_000);
+    inWindow.catch(() => null);
+    inPage.catch(() => null);
+    await clickOn(sessionWindow, "Add to the message");
+    await clickOn(sessionWindow, "Add files or images");
+    let opened;
+    try {
+      opened = await inWindow;
+    } catch {
+      const stray = await inPage.then(() => true, () => false);
+      throw new Error(stray ? "the file chooser opened in the page, not the session's window" : "no file chooser opened");
+    } finally {
+      await app.call("Page.setInterceptFileChooserDialog", { enabled: false });
+      await sessionWindow.call("Page.setInterceptFileChooserDialog", { enabled: false });
+    }
+    await sessionWindow.call("DOM.setFileInputFiles", { files: [path.join(files, "session_chosen.txt")], backendNodeId: opened.backendNodeId });
+    await waitFor("the chosen file", async () => countOf(await attachments("Fix calc"), "session_chosen.txt") >= 1, 5_000).catch(() => null);
+    await sleep(500);
+    same(countOf(await attachments("Fix calc"), "session_chosen.txt"), 1, "the session's conversation holds the chosen file once");
+    same(countOf(await attachments("Plan docs"), "session_chosen.txt"), 0, "the other conversation holds none of it");
+    await shot(sessionWindow, "session_attached.png");
   });
 
   await app.run("window.canoaWindowsShowPageAttach(false)");
