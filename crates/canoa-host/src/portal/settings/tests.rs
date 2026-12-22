@@ -373,11 +373,28 @@ fn a_key_the_portal_does_not_know_is_refused_without_its_text() {
         refused.contains("instances.identity") && !refused.contains("SECRETSECRET"),
         "{refused}"
     );
+    assert!(!refused.contains("did you mean"), "{refused}");
     let refused = settings_of("idle_seconds = \"sk-ant-oat01-SECRETSECRET\"").unwrap_err();
     assert!(
         refused.contains("idle_seconds") && !refused.contains("SECRETSECRET"),
         "{refused}"
     );
+}
+
+#[test]
+fn a_key_the_portal_does_not_know_is_told_by_the_closest_one_it_does() {
+    let refused = settings_of("idl_seconds = 5").unwrap_err();
+    assert!(
+        refused.contains("did you mean `idle_seconds`?") && !refused.contains("idl_seconds"),
+        "{refused}"
+    );
+    let refused = settings_of("[instances]\ncontroler = \"system\"").unwrap_err();
+    assert!(
+        refused.starts_with("instances: ") && refused.contains("did you mean `controller`?"),
+        "{refused}"
+    );
+    let refused = settings_of("zzz = 1").unwrap_err();
+    assert!(!refused.contains("did you mean"), "{refused}");
 }
 
 #[test]

@@ -15,6 +15,7 @@ mod cfg_edit;
 mod child;
 pub mod cli;
 mod client_tools;
+mod closest;
 pub mod config;
 mod config_store;
 #[cfg(unix)]

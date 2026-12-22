@@ -453,9 +453,17 @@ mod seconds {
 fn refusal(error: &MapError) -> String {
     match error {
         MapError::BadValue { key, expected } if expected == "a declared field" => {
-            match key.rsplit_once('.') {
-                Some((parent, _)) => format!("{parent}: a setting the portal does not know"),
-                None => "a setting the portal does not know".to_owned(),
+            let key = crate::closest::dotted(key);
+            let (parent, last) = key.rsplit_once('.').unwrap_or(("", &key));
+            let said = crate::closest::unknown_with::<Settings>(
+                "a setting the portal does not know",
+                parent,
+                last,
+            );
+            if parent.is_empty() {
+                said
+            } else {
+                format!("{parent}: {said}")
             }
         }
         MapError::BadValue { key, expected } => format!("{key}: not {expected}"),
