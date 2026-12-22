@@ -138,14 +138,14 @@ class _ConversationViewState extends State<ConversationView> {
 
   void _keepText() {
     final session = _shown;
-    if (session != null && session.isDraft) widget.store.keepDraftText(session, _input.text);
+    if (session != null) widget.store.keepDraftText(session, _input.text);
   }
 
   @override
   void initState() {
     super.initState();
     final session = _shown;
-    if (session != null && (session.isDraft || session.draftText.isNotEmpty)) _input.text = session.draftText;
+    if (session != null) _input.text = session.draftText;
     _input.addListener(_keepText);
     widget.store.addListener(_followReplies);
     _find.addListener(_onFind);

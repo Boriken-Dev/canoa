@@ -223,7 +223,7 @@ class ChatSession {
   /// again until the account has had room.
   bool offerHeld = false;
 
-  /// What is written in a draft's composer, kept with it.
+  /// What is written in this session's composer and not sent: any view that draws the composer starts from it.
   String draftText = '';
 
   /// The message a draft is sending while its agent starts: kept with the draft in place of what the composer holds, so a

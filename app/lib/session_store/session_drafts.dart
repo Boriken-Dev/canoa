@@ -529,11 +529,11 @@ extension SessionDrafts on SessionStore {
     }, session.sending?.attachments ?? session.attachments);
   }
 
-  /// What a draft's composer holds, kept with it.
+  /// What the composer of [session] holds, kept with it while the app runs and, for a draft, on disk too.
   void keepDraftText(ChatSession session, String text) {
-    if (!session.isDraft || session.draftText == text) return;
+    if (session.draftText == text) return;
     session.draftText = text;
-    _keepDraft(session);
+    if (session.isDraft) _keepDraft(session);
   }
 
   /// Binds [client], which [opened] a session in [cwd] for [draft], as [attachVerifiedClient] does: from here the session is

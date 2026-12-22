@@ -199,7 +199,7 @@ extension SessionSending on SessionStore {
       );
       onSent?.call();
       session.attachments.removeWhere(attached.contains);
-      session.draftText = '';
+      if (session.draftText == text) session.draftText = '';
       _notify();
       try {
         await queued?.handedOver;
@@ -225,7 +225,7 @@ extension SessionSending on SessionStore {
     );
     onSent?.call();
     session.attachments.removeWhere(attached.contains);
-    session.draftText = '';
+    if (session.draftText == text) session.draftText = '';
     _notify();
   }
 

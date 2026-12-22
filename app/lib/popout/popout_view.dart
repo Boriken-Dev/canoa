@@ -47,6 +47,9 @@ class _PopoutChatState extends State<PopoutChat> {
   @override
   void initState() {
     super.initState();
+    _input
+      ..text = widget.conversation.canoa.draftText
+      ..addListener(_keepText);
     _session.addListener(_changed);
     // What goes with the next message, and what the controls offer, change in the store.
     widget.conversation.store.addListener(_changed);
@@ -62,10 +65,14 @@ class _PopoutChatState extends State<PopoutChat> {
     widget.conversation.store.removeListener(_changed);
     widget.speaker?.removeListener(_changed);
     unawaited(_events?.cancel());
-    _input.dispose();
+    _input
+      ..removeListener(_keepText)
+      ..dispose();
     _focus.dispose();
     super.dispose();
   }
+
+  void _keepText() => widget.conversation.store.keepDraftText(widget.conversation.canoa, _input.text);
 
   void _changed() {
     if (mounted) setState(() {});
@@ -84,10 +91,11 @@ class _PopoutChatState extends State<PopoutChat> {
   Future<void> _send({bool steer = false}) async {
     final text = _input.text;
     final canoa = widget.conversation.canoa;
+    final store = widget.conversation.store;
     // `/btw` and a question is a side chat, as in the main window: nothing of it reaches the conversation.
     if (sideQuestionOf(text) case final question?) {
       _input.clear();
-      unawaited(showSideChat(context, store: widget.conversation.store, parent: canoa, question: question, renderers: widget.renderers));
+      unawaited(showSideChat(context, store: store, parent: canoa, question: question, renderers: widget.renderers));
       return;
     }
     if (text.trim().isEmpty && canoa.attachments.isEmpty) return;
@@ -96,7 +104,10 @@ class _PopoutChatState extends State<PopoutChat> {
       await widget.conversation.send(text, steer: steer);
       if (mounted) setState(() => _problem = null);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) {
+        if (canoa.draftText.isEmpty) store.keepDraftText(canoa, text);
+        return;
+      }
       if (_input.text.isEmpty) _input.text = text;
       setState(() => _problem = 'Not sent: ${error is StateError ? error.message : error}');
     }
