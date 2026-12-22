@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn login_dir_goes_with_an_agent_whose_folder_a_variable_names_and_never_with_a_program() {
-        let directory = Path::new("cfg");
+        let directory = &std::env::temp_dir().join("canoa-login-dir-cfg");
         let parse = |text: &str| crate::config::Config::from_str_in(text, directory);
         let program = parse("[host.agents.ana]\nprogram = \"agent\"\nlogin_dir = \"logins/ana\"\n");
         let refused = program

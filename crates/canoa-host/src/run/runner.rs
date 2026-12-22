@@ -206,8 +206,10 @@ pub(crate) fn request(
         set("effort", ask.effort.as_deref());
         set("profile", profile);
     }
-    let mut configuration = SendMessageConfiguration::default();
-    configuration.return_immediately = Some(true);
+    let configuration = SendMessageConfiguration {
+        return_immediately: Some(true),
+        ..SendMessageConfiguration::default()
+    };
     SendMessageRequest {
         tenant: ask.agent.clone().filter(|_| role.is_none()),
         configuration: Some(configuration),
@@ -254,15 +256,16 @@ pub(crate) fn status_text(task: &Task) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
+/// Who a role task was given to, from the task's `served` metadata.
+struct Served {
+    agent: Option<String>,
+    account: Option<String>,
+    model: Option<String>,
+    member: String,
+}
+
 /// The member a role task was given to, from the task's `served` metadata: its agent, account, model and id.
-fn served(
-    task: &Task,
-) -> Option<(
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-)> {
+fn served(task: &Task) -> Option<Served> {
     let served = task.metadata.as_ref()?.get("served")?;
     let text = |key: &str| served.get(key).and_then(Value::as_str).map(str::to_owned);
     let member = [
@@ -276,7 +279,12 @@ fn served(
     .map(|part| part.clone().unwrap_or_default())
     .collect::<Vec<_>>()
     .join("/");
-    Some((text("agent"), text("account"), text("model"), Some(member)))
+    Some(Served {
+        agent: text("agent"),
+        account: text("account"),
+        model: text("model"),
+        member,
+    })
 }
 
 /// Unix milliseconds now, by this computer's clock.
@@ -353,13 +361,13 @@ pub(crate) fn drive(
                 row.state = state_of(&task.status.state).to_owned();
                 row.last_kind = Some(row.state.clone());
                 row.last_at = Some(now_ms());
-                if let Some((agent, login, model, member)) = served(&task) {
-                    if agent.is_some() {
-                        row.agent = agent;
+                if let Some(who) = served(&task) {
+                    if who.agent.is_some() {
+                        row.agent = who.agent;
                     }
-                    row.login = login.or(row.login.take());
-                    row.model = model.or(row.model.take());
-                    row.member = member;
+                    row.login = who.account.or(row.login.take());
+                    row.model = who.model.or(row.model.take());
+                    row.member = Some(who.member);
                 }
                 if task.status.state.is_terminal() {
                     row.ended = Some(now_ms());
