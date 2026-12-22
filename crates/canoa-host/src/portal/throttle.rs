@@ -300,8 +300,10 @@ mod tests {
     use super::*;
 
     fn throttle(change: impl FnOnce(&mut Settings)) -> Throttle {
-        let mut settings = Settings::default();
-        settings.failure_window = Duration::from_secs(60);
+        let mut settings = Settings {
+            failure_window: Duration::from_secs(60),
+            ..Settings::default()
+        };
         change(&mut settings);
         Throttle::new(&settings)
     }

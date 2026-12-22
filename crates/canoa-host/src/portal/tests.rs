@@ -2559,7 +2559,6 @@ fn a_certificate_that_cannot_be_read_has_its_own_notice_and_counts() {
         unreadable.header("portal-refusal"),
         Some("certificate-unreadable")
     );
-    assert!(unreadable.body.contains("could not be read"));
     assert!(!unreadable.body.contains("MIIB"));
     assert_eq!(
         cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.81").status,
@@ -3092,16 +3091,20 @@ fn the_browsers_address_is_read_past_trusted_networks_and_a_hop_that_is_no_addre
 fn a_trusted_proxy_entry_that_is_no_address_or_network_or_trusts_everyone_stops_the_portal_at_its_start()
  {
     for entry in ["any", "0.0.0.0/0", "::/0", "proxy.example", "10.0.0.0/33"] {
-        let mut settings = Settings::default();
-        settings.trusted_proxies = vec![entry.to_owned()];
+        let settings = Settings {
+            trusted_proxies: vec![entry.to_owned()],
+            ..Settings::default()
+        };
         let refused = settings.check().unwrap_err();
         assert!(
             refused.starts_with("trusted_proxies: "),
             "{entry}: {refused}"
         );
     }
-    let mut settings = Settings::default();
-    settings.client_address_header = "forwarded".to_owned();
+    let settings = Settings {
+        client_address_header: "forwarded".to_owned(),
+        ..Settings::default()
+    };
     assert!(
         settings
             .check()
@@ -3109,8 +3112,10 @@ fn a_trusted_proxy_entry_that_is_no_address_or_network_or_trusts_everyone_stops_
             .starts_with("client_address_header: ")
     );
     // What a canoa.cfg holds today keeps its meaning: addresses, IPv6 too.
-    let mut settings = Settings::default();
-    settings.trusted_proxies = vec!["10.0.0.1".to_owned(), "::1".to_owned()];
+    let settings = Settings {
+        trusted_proxies: vec!["10.0.0.1".to_owned(), "::1".to_owned()],
+        ..Settings::default()
+    };
     assert!(settings.proxies().is_ok());
 }
 

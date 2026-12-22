@@ -9,8 +9,9 @@
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::time::Duration;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use coqui_access::guatiao::Status;
 use coqui_access::{AccountInfo, AccountPut, Accounts as AccountKind, error};

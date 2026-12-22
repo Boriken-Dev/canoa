@@ -266,7 +266,7 @@ fn a_pinned_certificate_signs_in_its_account_and_any_other_is_refused() {
         access.sign_in_certificate(&header(&other), client(), &[]),
         SignIn::Unpinned
     );
-    // Nothing is told apart from garbage, two headers, and a chain longer than the portal reads.
+    // No header is no certificate; garbage, two headers, and a chain longer than the portal reads cannot be read.
     assert!(!access.carries_certificate(&[]));
     assert_eq!(
         access.sign_in_certificate(&[], client(), &[]),
@@ -274,7 +274,7 @@ fn a_pinned_certificate_signs_in_its_account_and_any_other_is_refused() {
     );
     assert_eq!(
         access.sign_in_certificate(&header("not base64!"), client(), &[]),
-        SignIn::Refused
+        SignIn::Unreadable
     );
     let twice = vec![
         ("x-client-cert".to_owned(), b64.clone()),
@@ -282,12 +282,12 @@ fn a_pinned_certificate_signs_in_its_account_and_any_other_is_refused() {
     ];
     assert_eq!(
         access.sign_in_certificate(&twice, client(), &[]),
-        SignIn::Refused
+        SignIn::Unreadable
     );
     let long = [b64.as_str(); 9].join(",");
     assert_eq!(
         access.sign_in_certificate(&header(&long), client(), &[]),
-        SignIn::Refused
+        SignIn::Unreadable
     );
     // A password goes to no certificate provider.
     assert_eq!(access.sign_in(&me, "anything", &[]), SignIn::Refused);
@@ -422,7 +422,7 @@ fn a_certificate_is_pinned_and_removed_through_the_providers_accounts() {
     assert_eq!(access.pin(&me, mine(), &[]), Err(PinError::NoCertificate));
     assert_eq!(
         access.pin(&me, mine(), &header("not base64!")),
-        Err(PinError::NoCertificate)
+        Err(PinError::Unreadable)
     );
     // Removed, it signs no one in, and removing again finds nothing.
     assert_eq!(access.unpin(&me, mine()), Ok(true));
@@ -1693,7 +1693,17 @@ fn a_certificate_nginx_forwards_as_escaped_pem_signs_its_account_in() {
 fn a_certificate_header_that_cannot_be_read_is_refused_as_such_and_an_empty_one_is_no_certificate()
 {
     let dir = scratch("unreadable-header");
-    let (access, me, der) = pinned(&dir.join("peers.toml"), &[]);
+    let file = dir.join("peers.toml");
+    let me = my_name();
+    let (der, fingerprint) = certificate();
+    seed(
+        "coqui_access_mtls",
+        "coqui_access_mtls",
+        &file_source(&file),
+        &me,
+        &fingerprint,
+    );
+    let access = enrolling(&file);
     let good = pem(&der, "\n");
     let twice = vec![
         ("x-client-cert".to_owned(), good.clone()),
