@@ -282,6 +282,7 @@ class AppearanceSection extends StatelessWidget {
                 WebWindowFallback.frame => 'settings.open_in_unavailable_frame',
                 WebWindowFallback.start => 'settings.open_in_unavailable_start',
                 WebWindowFallback.windowing => 'settings.open_in_unavailable_windowing',
+                WebWindowFallback.app => 'settings.open_in_unavailable_app',
                 null => 'settings.open_in_unavailable',
               }),
               _ => context.t('settings.open_in_description'),

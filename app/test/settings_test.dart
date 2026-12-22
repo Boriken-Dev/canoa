@@ -477,6 +477,7 @@ void main() {
         WebWindowFallback.frame: ('inside another page', 'dentro de otra'),
         WebWindowFallback.start: ('started without windows', 'arrancó sin ventanas'),
         WebWindowFallback.windowing: ('built without windows', 'compiló sin ventanas'),
+        WebWindowFallback.app: ("the browser extension's page", 'la página de la extensión'),
       };
       for (final MapEntry(key: why, value: (english, spanish)) in words.entries) {
         await openSettings(tester, section: 'appearance', windows: InlineWindows(webFallback: why));
