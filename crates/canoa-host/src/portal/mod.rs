@@ -30,6 +30,7 @@ mod signin;
 mod steps;
 #[cfg(test)]
 mod test_plugin;
+mod throttle;
 
 use alloc::sync::Arc;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -53,7 +54,7 @@ pub use conn::Conn;
 pub use controller::build as build_controller;
 pub(crate) use controller::kinds as controller_kinds;
 pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_link, ask_socket, with_link};
-pub use session::{Attempt, Session, Sessions, Throttle};
+pub use session::{Session, Sessions};
 pub use settings::{
     DEFAULT_LEDGER, Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings,
 };
@@ -62,6 +63,7 @@ pub use signin::{
     MAX_PASSWORD, Method, NAME_PATTERN, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo,
     PinError, PinState, Presented, SignIn, Standing, valid_user,
 };
+pub use throttle::{Attempt, Throttle};
 
 use crate::portal_link::introduction::{IntroductionAnswer, IntroductionRequest};
 use crate::web::{self, Body, Lookup};
@@ -293,15 +295,7 @@ impl Portal {
                 settings.max_sessions_per_user,
             ),
             ceremonies: session::Ceremonies::new(settings.max_passkey_ceremonies),
-            throttle: Throttle::new(
-                settings.failure_window,
-                settings.max_failures_per_pair,
-                settings.max_failures_per_address,
-                settings.slow_after_user_failures,
-                settings.slow,
-            )
-            .with_person_limit(settings.max_factor_failures_per_person)
-            .with_person_daily(settings.max_factor_failures_per_day, settings.factor_day),
+            throttle: Throttle::new(&settings),
             brand,
             policy,
             office: settings
@@ -803,8 +797,8 @@ fn pairs(request: &Request) -> Vec<(&str, &[u8])> {
         .collect()
 }
 
-/// The address the throttle counts a try against: the browser's, or, when it is not known, one address shared by every such
-/// browser.
+/// The address a provider is told a try came from: the browser's, or, when it is not known, the unspecified address, one for
+/// every such browser. The throttle is given the address as it is known (`client_address`), and counts the unknown together.
 fn client_of(inner: &Inner, request: &Request, conn: &Conn) -> IpAddr {
     client_address(inner, request, conn).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
 }
@@ -1490,26 +1484,33 @@ fn confirm_password(
         );
         return Err("A password is not accepted from here.");
     };
-    let key: String = session.user.to_ascii_lowercase().chars().take(64).collect();
-    let Some(attempt) = inner.throttle.begin(address, &key) else {
-        tracing::info!(
-            "a password for {} from {address} was refused for its failures",
-            session.user
-        );
-        thread::sleep(
-            inner
-                .settings
-                .failure_floor
-                .saturating_sub(started.elapsed()),
-        );
-        return Err("Too many failed attempts. Try again later.");
+    let attempt = match inner.throttle.begin(
+        client_address(inner, request, conn),
+        throttle::Subject::Account(&session.user),
+    ) {
+        Ok(attempt) => attempt,
+        Err(refused) if refused.busy() => return Err("Busy. Try again in a moment."),
+        Err(refused) => {
+            tracing::info!(
+                "a password for {} from {address} was refused for its failures ({:?})",
+                session.user,
+                refused.limit
+            );
+            thread::sleep(
+                inner
+                    .settings
+                    .failure_floor
+                    .saturating_sub(started.elapsed()),
+            );
+            return Err("Too many failed attempts. Try again later.");
+        }
     };
     if !attempt.wait.is_zero() {
         thread::sleep(attempt.wait);
     }
     if inner.signing_in.fetch_add(1, Ordering::SeqCst) >= inner.settings.max_sign_ins {
         inner.signing_in.fetch_sub(1, Ordering::SeqCst);
-        inner.throttle.succeeded(attempt);
+        inner.throttle.not_judged(attempt);
         return Err("Busy. Try again in a moment.");
     }
     let result = inner.accounts.sign_in(&session.user, password, &providers);

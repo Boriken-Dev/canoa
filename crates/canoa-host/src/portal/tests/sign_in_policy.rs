@@ -758,11 +758,9 @@ fn every_flow_goes_through_the_portals_request_path_as_the_contract_says() {
     assert_eq!(apart.len(), 1, "the flows of a method they have not");
     for flow in offered {
         let name = flow["name"].as_str().unwrap();
-        // The vectors' quiet period is 15 minutes; the portal's window is shortened to a second and a half, and a step's wait
-        // by the same factor.
-        let window = Duration::from_millis(1500);
+        // The vectors' quiet period is 15 minutes, the portal's window; a step's wait moves the throttle's clock on by as much.
         let rig = flow_rig_apart(&flow["config"], |settings| {
-            settings.failure_window = window;
+            settings.failure_window = Duration::from_secs(900);
             settings.max_factor_failures_per_person = 3;
         });
         let mut session: Option<String> = None;
@@ -777,7 +775,7 @@ fn every_flow_goes_through_the_portals_request_path_as_the_contract_says() {
                 .get("after_seconds")
                 .and_then(serde_json::Value::as_u64)
             {
-                thread::sleep(window * u32::try_from(after).unwrap() / 900);
+                rig.inner.throttle.pass(after);
             }
             let calls_before = rig.accounts.asked.lock().unwrap().len();
             let counted_before = rig.inner.throttle.failures_from(counted_from);

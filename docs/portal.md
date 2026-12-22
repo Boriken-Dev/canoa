@@ -20,10 +20,15 @@ browser ──HTTPS──> proxy ──HTTP over a Unix socket──> {{ program
   **Name the groups** that may sign in (`groups`): with none, every account on the machine that has a password can ask for a
   host, and a host is a process that runs as that account. A method adds a way in, never a person.
 - **Limits failed sign-ins** before any provider is asked, for every method, in one step that also counts the try, so tries made together cannot all pass.
-  An address (an IPv6 one by its /64) may fail `max_failures_per_pair` times for one account and `max_failures_per_address`
-  times in all inside `failure_window_seconds`; past either, the try is refused with 429. An account that has failed more than
-  `slow_after_user_failures` times from anywhere makes each further try wait `slow_seconds` longer, but is never shut out. A
-  failure of the accounts themselves (the directory is down) counts too; a success takes its own count back. Every failed
+  The count is coqui-access's sign-in throttle, kept in the portal's memory. By one method, an address (an IPv6 one by its
+  /64) may fail `max_failures_per_pair` times for one account and `max_failures_per_address` times in all inside
+  `failure_window_seconds`; a certificate or a passkey, which names no account, `max_failures_per_pair` times from one address;
+  an IPv6 /48 50 times; every browser whose address is not known shares one budget of `max_failures_per_address`. Past any of
+  them the try is refused with 429. An account that has failed `slow_after_user_failures` times from anywhere makes each
+  further try wait `slow_seconds` longer for each failure from that one on, at most thirty times as long, and after 100
+  failures from everywhere in the window it is refused from everywhere too until they leave it. More than 64 tries waiting at
+  once are answered 503 at once and not counted. The times count in whole seconds. A failure of the accounts themselves (the
+  directory is down) counts too; a success takes its own count back. Every failed
   sign-in is answered no sooner than `failure_floor_seconds` after it began, so its time does not tell an account that exists
   from one that does not, as long as the difference is shorter than the floor: set it above the slowest a directory answers.
 - **Keeps the browser signed in** with one cookie, `__Host-canoa`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no

@@ -7,8 +7,11 @@
 //! addresses. A step must name the account the pending sign-in has; the session opens only when the policy says the steps
 //! passed are enough.
 
-use super::session::{Pending, PersonTry, Purpose, Tried};
+use super::access::owner_of;
+use super::session::{Pending, Purpose, Tried};
+use super::throttle::{self, PersonTry};
 use super::*;
+use coqui_access_kit::throttle::Limit;
 
 /// The header that names where the Office dialog goes once its sign-in is done, for a request that cannot follow a redirect.
 pub const HANDOFF: &str = "Portal-Handoff";
@@ -168,7 +171,7 @@ pub struct Cx<'a> {
 
 /// The counts a try at a step is in: the address and account's, and, once an account is named, the person's own.
 pub struct Guard {
-    attempt: session::Attempt,
+    attempt: throttle::Attempt,
     person: Option<PersonTry>,
 }
 
@@ -176,6 +179,14 @@ impl Guard {
     /// The step was right: its counts are taken back.
     pub fn succeeded(self, inner: &Inner) {
         inner.throttle.succeeded(self.attempt);
+        if let Some(person) = self.person {
+            inner.throttle.person_succeeded(person);
+        }
+    }
+
+    /// The step could not be judged (every place to check it was taken): its counts are taken back.
+    pub fn not_judged(self, inner: &Inner) {
+        inner.throttle.not_judged(self.attempt);
         if let Some(person) = self.person {
             inner.throttle.person_succeeded(person);
         }
@@ -215,31 +226,38 @@ pub enum Counted {
 /// up its tries, the address and account have failed too often, or the person has.
 pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Guard, Response> {
     let inner = cx.inner;
-    let address = client_of(inner, cx.request, cx.conn);
+    let seen = client_address(inner, cx.request, cx.conn);
+    let address = shown(seen);
     if let Some((token, _)) = cx.pending
         && inner.pendings.begin_try(token) == Tried::Ended
     {
-        tracing::info!(
-            "a pending sign-in from {} ended: its time or its tries are used",
-            shown(client_address(inner, cx.request, cx.conn))
-        );
+        tracing::info!("a pending sign-in from {address} ended: its time or its tries are used");
         return Err((cx.ended)());
     }
-    let begun = match (counted, key) {
-        (Counted::Certificate, _) => inner.throttle.begin_certificate(address),
-        (Counted::Passkey, _) => inner.throttle.begin_passkey(address),
-        (Counted::Account, Some(key)) => inner.throttle.begin(address, key),
+    let who = match (counted, key) {
+        (Counted::Certificate, _) => Some(throttle::Subject::Certificate),
+        (Counted::Passkey, _) => Some(throttle::Subject::Passkey),
+        (Counted::Account, Some(key)) => Some(throttle::Subject::Account(key)),
         (Counted::Account, None) => None,
     };
-    let Some(attempt) = begun else {
-        tracing::info!("a sign-in from {address} was refused for its failures");
-        let wait = inner.settings.failure_window.as_secs();
-        return Err(after_floor(
-            inner,
-            cx.started,
-            (cx.fail)(429, page::Notice::Throttled, Some(wait))
-                .with("Retry-After", wait.to_string()),
-        ));
+    let attempt = match who.map(|who| inner.throttle.begin(seen, who)) {
+        Some(Ok(attempt)) => attempt,
+        // Too many tries wait at once: this one was not counted, and nothing more waits for it.
+        Some(Err(refused)) if refused.busy() => {
+            tracing::info!("a sign-in from {address} was refused: too many tries are waiting");
+            return Err((cx.fail)(503, page::Notice::Busy, None));
+        }
+        refused => {
+            let limit = refused.and_then(Result::err).map(|refused| refused.limit);
+            tracing::info!("a sign-in from {address} was refused for its failures ({limit:?})");
+            let wait = inner.settings.failure_window.as_secs();
+            return Err(after_floor(
+                inner,
+                cx.started,
+                (cx.fail)(429, page::Notice::Throttled, Some(wait))
+                    .with("Retry-After", wait.to_string()),
+            ));
+        }
     };
     // An administrator's unlock, written where the portal can see it, clears what was counted for the account.
     if let Some((name, uid)) = cx.account
@@ -251,15 +269,20 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
             .unwrap_or_else(PoisonError::into_inner);
         if seen.get(&uid).is_none_or(|last| *last < stamp) {
             seen.insert(uid, stamp);
-            inner.throttle.clear_person(uid);
+            inner.throttle.clear_person(&owner_of(name, uid));
             tracing::info!("an administrator cleared the failure counts of {name}");
         }
     }
     let person = match cx.account {
         Some((name, uid)) if counted != Counted::Account || key.is_some() => {
-            match inner.throttle.begin_person(uid) {
+            match inner.throttle.begin_person(&owner_of(name, uid)) {
                 Ok(person) => Some(person),
-                Err(which) => {
+                Err(refused) => {
+                    let which = if refused.limit == Limit::PersonDay {
+                        "in the day"
+                    } else {
+                        "in the window"
+                    };
                     // Left counted: a refused try is a failed one for the address, which the person's count does not add to. The
                     // first in a window is logged where an administrator looks, with the account, for what it may be: someone
                     // guessing at its codes; the ones after it, which a guesser makes in numbers, are not.
@@ -413,7 +436,7 @@ pub fn take_step(
     {
         inner.signing_in.fetch_sub(1, Ordering::SeqCst);
         // Nothing was asked of the accounts, so nothing counts against the address.
-        guard.succeeded(inner);
+        guard.not_judged(inner);
         return Err((cx.fail)(503, page::Notice::Busy, None));
     }
     let mut credential = None;

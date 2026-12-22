@@ -1097,7 +1097,7 @@ fn an_account_is_slowed_for_everyone_once_it_has_many_failures_and_never_shut_ou
     let rig = rig(
         |settings| {
             settings.slow_after_user_failures = 1;
-            settings.slow = Duration::from_millis(300);
+            settings.slow = Duration::from_secs(1);
             settings.max_failures_per_pair = 5;
         },
         0,

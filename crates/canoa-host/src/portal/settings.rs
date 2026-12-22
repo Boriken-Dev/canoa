@@ -319,14 +319,16 @@ pub struct Settings {
     /// `pair_seconds`: how long an introduced key is waited for.
     #[map(rename = "pair_seconds", with = seconds)]
     pub pair: Duration,
-    /// `max_failures_per_pair`: failed sign-ins one address may make for one account in the window. Keep it, with the others,
-    /// below the directory's own lockout threshold: they are the directory's only protection from a guessing browser.
+    /// `max_failures_per_pair`: failed sign-ins one address may make for one account in the window, by one method, and failed
+    /// certificate or passkey sign-ins from one address. Keep it, with the others, below the directory's own lockout threshold:
+    /// they are the directory's only protection from a guessing browser.
     pub max_failures_per_pair: usize,
-    /// `max_failures_per_address`: failed sign-ins one address (an IPv6 one by its /64) may make for any accounts.
+    /// `max_failures_per_address`: failed sign-ins one address (an IPv6 one by its /64) may make for any accounts by one method,
+    /// and every browser whose address is not known together.
     pub max_failures_per_address: usize,
-    /// `slow_after_user_failures`: failures for one account, from anywhere, after which each further try waits.
+    /// `slow_after_user_failures`: failures for one account, from anywhere, from which on each further try waits.
     pub slow_after_user_failures: usize,
-    /// `slow_seconds`: how long each failure past that adds to a try's wait, up to thirty times it.
+    /// `slow_seconds`: how long each failure from that one on adds to a try's wait, up to thirty times it.
     #[map(rename = "slow_seconds", with = seconds)]
     pub slow: Duration,
     /// `failure_window_seconds`: the window.

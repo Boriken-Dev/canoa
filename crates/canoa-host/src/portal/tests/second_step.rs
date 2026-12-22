@@ -188,14 +188,14 @@ fn a_person_who_is_guessed_at_from_many_addresses_is_refused_whichever_address_a
 fn a_persons_failures_are_forgotten_when_the_window_passes() {
     let rig = two_step_rig(|settings| {
         settings.max_factor_failures_per_person = 2;
-        settings.failure_window = Duration::from_millis(400);
+        settings.failure_window = Duration::from_secs(60);
     });
     let pending = first_step(&rig, "10.1.2.3");
     for _ in 0..2 {
         assert_eq!(code_at(&rig, "10.1.2.3", &pending, "000000").status, 401);
     }
     assert_eq!(code_at(&rig, "10.1.2.3", &pending, "123456").status, 401);
-    thread::sleep(Duration::from_millis(500));
+    rig.inner.throttle.pass(60);
     let answer = code_at(&rig, "10.1.2.3", &pending, "123456");
     assert_eq!(answer.status, 303, "{}", answer.body);
     assert!(set_to(&answer, COOKIE).is_some());
@@ -1579,17 +1579,15 @@ fn a_guesser_who_keeps_under_the_windows_limit_is_stopped_by_the_days() {
     let rig = two_step_rig(|settings| {
         settings.max_factor_failures_per_person = 100;
         settings.max_factor_failures_per_day = 3;
-        settings.factor_day = Duration::from_secs(3);
+        settings.factor_day = Duration::from_secs(3600);
         // The window is shorter than the day, so only the day's count still holds the failures.
-        settings.failure_window = Duration::from_millis(150);
+        settings.failure_window = Duration::from_secs(60);
     });
     for _ in 0..3 {
         let pending = first_step(&rig, "10.1.2.3");
         assert_eq!(code_at(&rig, "10.1.2.3", &pending, "000000").status, 401);
-        thread::sleep(Duration::from_millis(200));
+        rig.inner.throttle.pass(60);
     }
-    // A day long enough that a loaded machine stays inside it, then waited out from the last failure.
-    let last_failure = std::time::Instant::now();
     let pending = first_step(&rig, "10.1.2.3");
     let before = calls(&rig);
     let right = code_at(&rig, "10.1.2.3", &pending, "123456");
@@ -1600,10 +1598,7 @@ fn a_guesser_who_keeps_under_the_windows_limit_is_stopped_by_the_days() {
         before,
         "the right code is not checked once the day's count is full"
     );
-    thread::sleep(
-        (last_failure + Duration::from_millis(3200))
-            .saturating_duration_since(std::time::Instant::now()),
-    );
+    rig.inner.throttle.pass(3600);
     let pending = first_step(&rig, "10.1.2.3");
     assert_eq!(code_at(&rig, "10.1.2.3", &pending, "123456").status, 303);
 }
@@ -1702,7 +1697,9 @@ fn a_limit_tripping_is_warned_of_once_a_window_and_the_rest_are_said_at_info() {
     for _ in 0..5 {
         code_at(&rig, "10.88.2.1", &pending, "000000");
     }
+    // The warning's own window is the portal's clock; the throttle's is moved on to match.
     thread::sleep(Duration::from_millis(1000));
+    rig.inner.throttle.pass(1);
     let again = first_step(&rig, "10.88.2.1");
     for _ in 0..4 {
         code_at(&rig, "10.88.2.1", &again, "000000");
