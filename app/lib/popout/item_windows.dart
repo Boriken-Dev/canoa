@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../session_store.dart';
+import '../shell/drop_guard.dart';
 import '../theme/look.dart';
 import 'popout_window.dart';
 
@@ -84,7 +85,7 @@ class ItemWindows extends ChangeNotifier {
   }
 
   Widget _framed(BuildContext context, WidgetBuilder builder) {
-    final content = Builder(builder: builder);
+    final content = DropGuard(child: Builder(builder: builder));
     final make = frame;
     if (make != null) return make(context, content);
     final id = LookId.named(look) ?? LookId.canoa;

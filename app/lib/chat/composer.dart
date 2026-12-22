@@ -192,7 +192,9 @@ final class ComposerKit {
 
   /// The folder a draft with none chosen works in; null where there is none.
   final String? Function(ChatSession session)? scratchFolder;
-  final Future<List<XFile>> Function()? pickFiles;
+
+  /// The files the person chooses; [viewId] is the view the composer is drawn in, which a browser needs to ask in the right window.
+  final Future<List<XFile>> Function({int? viewId})? pickFiles;
 
   /// A file's size in bytes, or null where it cannot be read.
   final Future<int?> Function(String path)? statFile;
@@ -512,7 +514,7 @@ class SessionComposer extends StatelessWidget {
       pickFiles: kit.pickFiles == null
           ? null
           : () async => [
-              for (final file in await kit.pickFiles!())
+              for (final file in await kit.pickFiles!(viewId: View.maybeOf(context)?.viewId))
                 (name: file.name, path: file.path, mimeType: file.mimeType, read: file.readAsBytes),
             ],
       pickFolder: simple || kit.hostFiles?.call(session) == false ? null : kit.pickFolder,

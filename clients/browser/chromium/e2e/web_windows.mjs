@@ -333,7 +333,6 @@ try {
     }
   });
 
-
   const view = "views";
   let composer;
   let pasted;
@@ -538,6 +537,161 @@ try {
   });
 
   await closeTarget(other.id);
+
+  // Attaching: a composer in a window of its own, over the real composer and the drop target the app draws (`_AttachPane`).
+  const attachments = async (title) => (await state(app)).attachments[title];
+  const countOf = (list, name) => list.filter((each) => each === name).length;
+  const withAttachWindow = async (run) => {
+    await app.run("window.canoaWindowsOpenAttach()", { gesture: true });
+    const target = await newWindow(known, "the attach window");
+    known.push(target.id);
+    const window = await intoWindow(target);
+    try {
+      await run(window);
+    } finally {
+      await closeTarget(target.id);
+      await waitFor("the window gone", async () => (await state(app)).items.length === 0, 20_000);
+    }
+  };
+  const files = path.join(work, "files");
+  mkdirSync(files, { recursive: true });
+  for (const name of ["drop.txt", "chosen.txt", "page_drop.txt", "outside.txt"]) writeFileSync(path.join(files, name), `contents of ${name}`);
+  /** A real drop of [paths] on [page] at ([x], [y]): the browser's own drag events, with files. */
+  async function dropFiles(page, paths, x, y) {
+    const data = { items: [], files: paths, dragOperationsMask: 1 };
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await page.call("Input.dispatchDragEvent", { type, x, y, data });
+      await sleep(200);
+    }
+    await sleep(800);
+  }
+  const copyImage = (page) => page.run(`(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'red';
+    context.fillRect(0, 0, 8, 8);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  })()`, { gesture: true });
+
+  await check("attach: a file dropped on a conversation's composer in a window attaches to that conversation once and to no other", async () => {
+    await app.run("window.canoaWindowsShowPageAttach(true)");
+    await sleep(1000);
+    await withAttachWindow(async (window) => {
+      const [width, height] = await window.run("[innerWidth, innerHeight]");
+      await dropFiles(window, [path.join(files, "drop.txt")], width / 2, height / 2);
+      const held = await waitFor("the dropped file", async () => countOf(await attachments("Fix calc"), "drop.txt") >= 1 ? await attachments("Fix calc") : null, 5_000).catch(() => []);
+      same(countOf(held, "drop.txt"), 1, "the window's conversation holds the dropped file once");
+      same(countOf(await attachments("Plan docs"), "drop.txt"), 0, "the page's conversation holds none of it");
+    });
+  });
+
+  await check("attach: a file dropped on the page's own composer attaches to its conversation once, with no window open", async () => {
+    await app.run("window.canoaWindowsShowPageAttach(true)");
+    await sleep(1000);
+    await app.call("Page.bringToFront");
+    const [pageWidth, pageHeight] = await app.run("[innerWidth, innerHeight]");
+    await dropFiles(app, [path.join(files, "page_drop.txt")], 320 + (pageWidth - 320) / 2, pageHeight - 130);
+    await waitFor("the file dropped on the page", async () => countOf(await attachments("Plan docs"), "page_drop.txt") >= 1, 5_000).catch(() => null);
+    same(countOf(await attachments("Plan docs"), "page_drop.txt"), 1, "the page's conversation holds its own dropped file once");
+    same(countOf(await attachments("Fix calc"), "page_drop.txt"), 0, "the window's conversation holds none of it");
+  });
+
+  await check("attach: an image pasted with Ctrl+V in the page's own composer attaches once to its conversation", async () => {
+    await app.call("Page.bringToFront");
+    const [pageWidth, pageHeight] = await app.run("[innerWidth, innerHeight]");
+    await click(app, 320 + (pageWidth - 320) / 2, pageHeight - 46);
+    await waitFor("the keyboard in the composer", async () => (await focusState(app)).field !== null, 10_000);
+    await copyImage(app);
+    await key(app, keys.V);
+    await waitFor("the pasted image", async () => (await attachments("Plan docs")).some((each) => each.startsWith("Pasted image")), 5_000).catch(() => null);
+    await sleep(500);
+    same((await attachments("Plan docs")).filter((each) => each.startsWith("Pasted image")).length, 1, "the page's conversation holds one pasted image");
+    same((await attachments("Fix calc")).filter((each) => each.startsWith("Pasted image")).length, 0, "the window's conversation holds none");
+  });
+
+  await check("attach: the attach button in the page's own composer opens the file chooser, and the file chosen is attached once", async () => {
+    await app.call("DOM.enable");
+    await app.call("Page.setInterceptFileChooserDialog", { enabled: true });
+    try {
+      const opened = app.expect("Page.fileChooserOpened", 8_000);
+      opened.catch(() => null);
+      await clickOn(app, "Add to the message");
+      await clickOn(app, "Add files or images");
+      const { backendNodeId } = await opened;
+      await app.call("DOM.setFileInputFiles", { files: [path.join(files, "chosen.txt")], backendNodeId });
+      await waitFor("the chosen file", async () => countOf(await attachments("Plan docs"), "chosen.txt") >= 1, 5_000).catch(() => null);
+      same(countOf(await attachments("Plan docs"), "chosen.txt"), 1, "the page's conversation holds the chosen file once "+JSON.stringify((await state(app)).attachments));
+    } finally {
+      await app.call("Page.setInterceptFileChooserDialog", { enabled: false });
+    }
+  });
+
+  await check("attach: a file dropped on a window that has no composer is not opened there by the browser", async () => {
+    await app.run("window.canoaWindowsOpenTerminal()", { gesture: true });
+    const target = await newWindow(known, "the terminal window for a drop");
+    known.push(target.id);
+    const window = await intoWindow(target);
+    try {
+      // What the window's own handlers made of each event, read after them: a drop the browser would act on is one nobody cancelled.
+      await window.run("window.__drags = []; for (const type of ['dragover', 'drop']) window.addEventListener(type, (event) => window.__drags.push([type, event.defaultPrevented]))");
+      const [width, height] = await window.run("[innerWidth, innerHeight]");
+      await dropFiles(window, [path.join(files, "outside.txt")], width / 2, height / 2);
+      const seen = await window.run("window.__drags");
+      same(seen.some(([type, prevented]) => type === "drop" && prevented), true, `the drop was cancelled (${JSON.stringify(seen.slice(-2))})`);
+      same(seen.some(([type, prevented]) => type === "dragover" && prevented), true, "and so was the drag over");
+      same(await window.run("Boolean(document.querySelector('flutter-view, flt-glass-pane'))"), true, "the window still holds the app's view");
+    } finally {
+      await closeTarget(target.id);
+      await waitFor("the window gone", async () => (await state(app)).items.length === 0, 20_000);
+    }
+  });
+
+  await check("attach: an image pasted with Ctrl+V in a window's composer attaches once to that conversation", async () => {
+    await withAttachWindow(async (window) => {
+      const [width, height] = await window.run("[innerWidth, innerHeight]");
+      await click(window, width / 2, height - 46);
+      await waitFor("the keyboard in the composer", () => window.run("/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')").catch(() => false), 10_000);
+      const images = async (title) => (await attachments(title)).filter((each) => each.startsWith("Pasted image")).length;
+      const [here, there] = [await images("Fix calc"), await images("Plan docs")];
+      await copyImage(window);
+      await key(window, keys.V);
+      await waitFor("the pasted image", async () => (await images("Fix calc")) > here, 5_000).catch(() => null);
+      await sleep(500);
+      same((await images("Fix calc")) - here, 1, "the window's conversation took one pasted image");
+      same((await images("Plan docs")) - there, 0, "the page's took none");
+    });
+  });
+
+  await check("attach: the attach button in a window opens the file chooser there, and the file chosen is attached once", async () => {
+    await withAttachWindow(async (window) => {
+      await window.call("DOM.enable");
+      await window.call("Page.setInterceptFileChooserDialog", { enabled: true });
+      await app.call("Page.setInterceptFileChooserDialog", { enabled: true });
+      const inWindow = window.expect("Page.fileChooserOpened", 6_000);
+      const inPage = app.expect("Page.fileChooserOpened", 6_000);
+      inWindow.catch(() => null);
+      inPage.catch(() => null);
+      await clickOn(window, "Add to the message");
+      await clickOn(window, "Add files or images");
+      let opened;
+      try {
+        opened = await inWindow;
+      } catch {
+        const stray = await inPage.then(() => true, () => false);
+        throw new Error(stray ? "the file chooser opened in the page, not the window" : "no file chooser opened");
+      } finally {
+        await app.call("Page.setInterceptFileChooserDialog", { enabled: false });
+      }
+      await window.call("DOM.setFileInputFiles", { files: [path.join(files, "chosen.txt")], backendNodeId: opened.backendNodeId });
+      await waitFor("the chosen file", async () => countOf(await attachments("Fix calc"), "chosen.txt") >= 1, 5_000).catch(() => null);
+      await sleep(500);
+      same(countOf(await attachments("Fix calc"), "chosen.txt"), 1, "the window's conversation holds the chosen file once");
+    });
+  });
+
+  await app.run("window.canoaWindowsShowPageAttach(false)");
 
   await check("a click on a session shows it here with 'this window', and opens a window with 'new windows'", async () => {
     await closeTarget(sessionWindow.id);

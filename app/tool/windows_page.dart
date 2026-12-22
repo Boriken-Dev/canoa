@@ -11,6 +11,10 @@ import 'dart:js_interop_unsafe';
 
 import 'package:caney/caney.dart' show AppWindows, AppWindowsScope;
 import 'package:canoa/acp/client.dart';
+import 'package:canoa/chat/attach_drop.dart';
+import 'package:canoa/chat/clipboard.dart' show SystemClipboard;
+import 'package:canoa/chat/composer.dart' show ComposerKit, SessionComposer;
+import 'package:canoa/chat/pick_files.dart' as browser_files;
 import 'package:canoa/popout/item_windows.dart' show ItemWindows;
 import 'package:canoa/popout/platform.dart' as platform;
 import 'package:canoa/popout/popout_hub.dart';
@@ -44,7 +48,7 @@ final class _Echo {
         final message = jsonDecode(line) as Map<String, dynamic>;
         final method = message['method'];
         if (method == 'initialize') {
-          _reply(message['id'], {'protocolVersion': 1, 'agentCapabilities': <String, Object?>{}});
+          _reply(message['id'], {'protocolVersion': 1, 'agentCapabilities': {'promptCapabilities': {'image': true, 'embeddedContext': true}}});
         } else if (method == 'session/new') {
           _reply(message['id'], {'sessionId': id});
         } else if (method == 'session/prompt') {
@@ -143,6 +147,41 @@ final class _Host implements TerminalHost {
   Future<List<HostShell>> shells() async => const [];
 }
 
+/// A conversation's composer and the place a file can be dropped on, as the app draws them, for the checks of attaching a file.
+class _AttachPane extends StatefulWidget {
+  const _AttachPane({required this.store, required this.session});
+
+  final SessionStore store;
+  final ChatSession session;
+
+  @override
+  State<_AttachPane> createState() => _AttachPaneState();
+}
+
+class _AttachPaneState extends State<_AttachPane> {
+  final _input = TextEditingController();
+  final _kit = ComposerKit(pickFiles: browser_files.pickFiles, clipboard: const SystemClipboard());
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: AttachDrop(
+      store: widget.store,
+      session: widget.session,
+      kit: _kit,
+      child: Column(children: [
+        const Expanded(child: Center(child: Text('drop files here'))),
+        SessionComposer(store: widget.store, session: widget.session, controller: _input, kit: _kit, onSend: () {}, simple: true),
+      ]),
+    ),
+  );
+}
+
 /// What the framework holds of the focus and of the text field that has it, in whichever window: the view it is drawn in, and the
 /// field's text, selection and composing range, which only the framework knows (the browser's own input may have moved on).
 String _focusState() {
@@ -187,6 +226,8 @@ Future<void> main(List<String> args) async {
   // A terminal of the page's own view, for the second conversation: a shell of its own beside the one the windows draw.
   final pageTerminalShown = ValueNotifier(false);
   final pageTerminalController = SurfaceController(TerminalSurface.surfaceId);
+  // A composer of the page's own view, for the second conversation: attachments there beside the window's.
+  final pageAttachShown = ValueNotifier(false);
 
   // Settings, Appearance, Open in: what main.dart does with `[appearance] open_in`.
   void openIn(String value) {
@@ -201,6 +242,9 @@ Future<void> main(List<String> args) async {
       for (final session in store.sessions) {'title': session.title, 'poppedOut': hub.isPoppedOut(session), 'messages': [for (final message in session.messages) message.text]},
     ],
     'windows': [for (final window in windows.windows) window.title.replaceFirst(RegExp(r' - [^-]+$'), '')],
+    'attachments': {
+      for (final session in store.sessions) session.title: [for (final attachment in session.attachments) attachment.name],
+    },
     'items': items.keys,
     'filesRead': files.reads,
     'openInNewWindows': items.openInNewWindows,
@@ -217,6 +261,10 @@ Future<void> main(List<String> args) async {
   globalContext['canoaWindowsOpenIn'] = ((JSString value) => openIn(value.toDart)).toJS;
   globalContext['canoaWindowsState'] = (() => describe().toJS).toJS;
   globalContext['canoaWindowsShowPageTerminal'] = ((JSBoolean shown) => pageTerminalShown.value = shown.toDart).toJS;
+  globalContext['canoaWindowsShowPageAttach'] = ((JSBoolean shown) => pageAttachShown.value = shown.toDart).toJS;
+  globalContext['canoaWindowsOpenAttach'] = (() {
+    unawaited(items.show(key: 'attach', session: first.id, title: 'Attach', builder: (_) => _AttachPane(store: store, session: first)));
+  }).toJS;
   globalContext['canoaWindowsOpenSession'] =((JSString title) {
     final session = store.sessions.firstWhere((each) => each.title == title.toDart);
     unawaited(hub.moveToNewWindow(session));
@@ -238,7 +286,7 @@ Future<void> main(List<String> args) async {
     debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(),
     home: ListenableBuilder(
-      listenable: Listenable.merge([store, hub, items, setting, pageTerminalShown]),
+      listenable: Listenable.merge([store, hub, items, setting, pageTerminalShown, pageAttachShown]),
       builder: (context, _) => Scaffold(
         body: SurfaceEnvironment(
           store: store,
@@ -266,6 +314,7 @@ Future<void> main(List<String> args) async {
                   Expanded(child: filesSurface.build(context, first, filesController)),
                   if (pageTerminalShown.value)
                     SizedBox(height: 220, child: terminal.build(context, store.sessions.last, pageTerminalController)),
+                  if (pageAttachShown.value) SizedBox(height: 260, child: _AttachPane(store: store, session: store.sessions.firstWhere((each) => each.title == 'Plan docs'))),
                 ]),
               ),
             ]),

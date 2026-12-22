@@ -10,6 +10,7 @@ export class Session {
     this.pending = new Map();
     this.contexts = [];
     this.logs = [];
+    this.watchers = [];
     this.next = 1;
     this.opened = new Promise((resolve, reject) => {
       this.socket.onopen = resolve;
@@ -25,6 +26,7 @@ export class Session {
       if (message.method === "Runtime.executionContextCreated") this.contexts.push(message.params.context);
       if (message.method === "Runtime.consoleAPICalled") this.logs.push(`${message.params.type}: ${message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ")}`);
       if (message.method === "Runtime.exceptionThrown") this.logs.push(`exception: ${message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text}`);
+      for (const watcher of this.watchers) watcher(message);
       const waiting = this.pending.get(message.id);
       if (!waiting) return;
       this.pending.delete(message.id);
@@ -39,6 +41,19 @@ export class Session {
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  /** The next event named [method], or a rejection after [ms]; ask before the action that causes it, and await after. */
+  expect(method, ms = 10_000) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no ${method} in ${ms} ms`)), ms);
+      const watcher = (message) => {
+        if (message.method !== method) return;
+        clearTimeout(timer);
+        this.watchers.splice(this.watchers.indexOf(watcher), 1);
+        resolve(message.params);
+      };
+      this.watchers.push(watcher);
     });
   }
   async run(expression, { gesture = false, context } = {}) {

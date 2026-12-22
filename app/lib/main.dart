@@ -3888,7 +3888,7 @@ class _CanoaAppState extends State<CanoaApp> {
     pathUnchecked: (session) => _connection(session.host)?.kind == ConnectionKind.acp,
     // The host makes a chat's folder when its session opens; what the composer holds is a stand-in for it.
     scratchFolder: widget.served != null || _viaHost ? (_) => siteStandInFolder : null,
-    pickFiles: widget.pickFiles ?? () => browser_files.pickFiles(),
+    pickFiles: widget.pickFiles == null ? ({int? viewId}) => browser_files.pickFiles(viewId: viewId) : ({int? viewId}) => widget.pickFiles!(),
     statFile: widget.statFile ?? (canRunLocalAgents ? localFileSize : null),
     uploadFile: widget.served == null ? null : _upload,
     hostFiles: widget.served == null ? null : _onServedHost,

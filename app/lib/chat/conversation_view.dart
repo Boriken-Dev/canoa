@@ -3,7 +3,6 @@ import 'dart:convert' show utf8;
 
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show SessionUsage;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../acp/client.dart' show AcpSessionInfo;
@@ -33,6 +32,7 @@ import '../workspace/open_in.dart' show workspaceOpener;
 import '../workspace/open_in_ui.dart';
 import 'child_thread.dart';
 import 'activity_strip.dart';
+import 'attach_drop.dart';
 import 'composer.dart';
 import 'delegation_row.dart';
 import 'conversation_find.dart';
@@ -658,20 +658,7 @@ class _ConversationViewState extends State<ConversationView> {
   /// for no folder. The assistant's panel has its own.
   bool get _simple => widget.chatOnly && widget.assistant == null;
 
-  Widget _dropping(ChatSession session, Widget child) {
-    if (widget.kit.statFile == null || !widget.store.canAttach(session)) return child;
-    return DropTarget(
-      onDragDone: (details) async {
-        final messenger = ScaffoldMessenger.of(context);
-        final problems = await addPaths(widget.store, session, [
-          for (final file in details.files)
-            if (file.path.isNotEmpty) file.path,
-        ], widget.kit);
-        if (problems.isNotEmpty) messenger.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
-      },
-      child: child,
-    );
-  }
+  Widget _dropping(ChatSession session, Widget child) => AttachDrop(store: widget.store, session: session, kit: widget.kit, child: child);
 }
 
 class _ChangesChip extends StatelessWidget {

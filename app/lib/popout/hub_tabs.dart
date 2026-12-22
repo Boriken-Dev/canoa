@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../session_store.dart';
+import '../shell/drop_guard.dart';
 import '../tabs/session_tab_strip.dart';
 import '../theme/look.dart';
 import '../chat/reply_voice.dart' show replyRenderers;
@@ -96,7 +97,7 @@ class TabbedWindow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final body = _Body(hub: hub, windowId: windowId);
+    final body = DropGuard(child: _Body(hub: hub, windowId: windowId));
     final frame = hub.frame;
     if (frame != null) return Builder(builder: (context) => frame(context, body));
     final look = LookId.named(hub.look) ?? LookId.canoa;
