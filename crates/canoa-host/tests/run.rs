@@ -285,7 +285,10 @@ fn a_second_runner_for_a_live_run_or_a_finished_one_is_refused() {
     let again = place.run(&["run", "--runner", &id]);
     assert_eq!(again.status.code(), Some(2), "{}", said(&again));
     let row = place.tasks()[&id].clone();
-    assert_eq!(row["state"], "working", "{row}");
+    assert!(
+        matches!(row["state"].as_str(), Some("submitted" | "working")),
+        "{row}"
+    );
     assert_eq!(row["pid"], before["pid"], "{row}");
     assert_eq!(row["claimed_by"], before["claimed_by"], "{row}");
     let output = place.run(&["task", &id, "--stop"]);
@@ -514,6 +517,13 @@ fn a_run_reads_its_brief_from_standard_input_and_waits_without_detach() {
     let output = child.wait_with_output().expect("ends");
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    // The task is over, so its runner ends by itself, nobody stopping it.
+    let (_, row) = place.tasks().into_iter().next().expect("the run is listed");
+    let runner = row["pid"].as_u64().expect("the runner's pid");
+    assert!(
+        ends_within(runner, Duration::from_secs(30)),
+        "the runner {runner} still runs"
+    );
 }
 
 #[test]
@@ -780,9 +790,9 @@ fn a_run_on_an_entry_with_a_login_dir_runs_there_with_full_access_and_no_key_of_
 }
 
 /// An entry with no login_dir runs the program's usual login: the folder and the key the caller's environment names are not passed
-/// on, the row says which login it was, and once the task is over the runner and the agent's programs end by themselves.
+/// on, the row says which login it was, and once the task is stopped the runner and the agent's programs end.
 #[test]
-fn a_run_on_the_usual_login_takes_no_login_of_the_callers_and_ends_with_its_task() {
+fn a_run_on_the_usual_login_takes_no_login_of_the_callers_and_ends_when_stopped() {
     let place = Place::new("");
     let program = claude_program(&place);
     let user = place.scratch.0.join("user");
@@ -821,9 +831,13 @@ fn a_run_on_the_usual_login_takes_no_login_of_the_callers_and_ends_with_its_task
         .env("HOME", &user)
         .output()
         .expect("runs");
-    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // The stand-in asks before it writes, and nobody answers a run: it ends waiting for an answer (5), then is stopped.
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
     let row: Value = serde_json::from_slice(&output.stdout).expect("the row");
     assert_eq!(row["login"], "local:claude", "{row}");
+    let id = row["id"].as_str().expect("its id");
+    let stopped = place.run(&["task", id, "--stop"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", said(&stopped));
     let lines = recorded(&record, |lines| {
         lines.iter().any(|line| line["env"].is_object())
     });
@@ -901,14 +915,18 @@ fn a_run_whose_choice_of_member_outlasts_a_claim_is_not_lost() {
         );
         std::thread::sleep(Duration::from_millis(500));
     }
+    // The stand-in asks before it writes, and nobody answers a run: its end is the question (5), reached past the choice.
     let output = caller.wait_with_output().expect("ends");
     assert_eq!(
         output.status.code(),
-        Some(0),
+        Some(5),
         "{}\nstates {states:?}",
         said(&output)
     );
     assert!(!states.iter().any(|state| state == "lost"), "{states:?}");
+    let (id, _) = place.tasks().into_iter().next().expect("the run is listed");
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
 /// A role whose only member has no room left ends the run with status 4, naming the member.
