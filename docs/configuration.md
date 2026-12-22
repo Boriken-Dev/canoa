@@ -1771,7 +1771,8 @@ tooltip on Windows, the first item of its menu everywhere.
   for a program not installed from a package; nothing is created until a notification is shown.
 - **Linux**: a freedesktop notification through libnotify, which needs a notification service on the session bus.
 - **Web, a PWA and the extension**: the browser's Notification API, once the person allows it from Settings → Notifications →
-  **Allow notifications**; nothing registers a service worker. A page shows them while it is open.
+  **Allow notifications**; nothing registers a service worker. A page shows them while it is open. The person is at the app while the
+  page or any window of it has the focus, so working in a conversation of a window of its own is being at the app.
 
 `app/integration_test/notification_test.dart` has a conversation behind the chosen one finish its turn in the app's own window,
 and holds the window open for `CANOA_TEST_HOLD` seconds. What has been run:
