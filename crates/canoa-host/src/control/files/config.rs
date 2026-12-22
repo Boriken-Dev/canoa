@@ -232,6 +232,18 @@ impl Files {
         &self,
         section: &str,
     ) -> Result<Vec<crate::assist::voice_tables::Merged>, (i32, String)> {
+        Ok(self
+            .layered_tables_all(section)?
+            .into_iter()
+            .filter(|each| !each.off)
+            .collect())
+    }
+
+    /// [`Files::layered_tables`] with the tables the person's file turns off, `off`, which a page lists so they can be turned on.
+    pub(crate) fn layered_tables_all(
+        &self,
+        section: &str,
+    ) -> Result<Vec<crate::assist::voice_tables::Merged>, (i32, String)> {
         let own = self.hidden_section(section)?;
         let mut layers = self.layered_section(section);
         if layers.is_empty() {
@@ -249,8 +261,12 @@ impl Files {
     /// and the lower file is left as it is: the person's file then holds a table of that name with `enabled = false`, which
     /// replaces the lower one and hides it.
     pub(crate) fn remove_table(&self, section: &str, name: &str) -> Result<(), (i32, String)> {
-        let lower_only = self
-            .layered_tables(section)?
+        let held = self.layered_tables_all(section)?;
+        if held.iter().any(|each| each.name == name && each.off) {
+            // Already off: taking it out again would turn it on, which is `turn_on_table`'s to do.
+            return Ok(());
+        }
+        let lower_only = held
             .into_iter()
             .any(|each| each.name == name && !each.is_own());
         let mine = self
@@ -265,6 +281,30 @@ impl Files {
                 let mut off = serde_json::Map::new();
                 off.insert("enabled".to_owned(), Value::Bool(false));
                 map.insert(name.to_owned(), Value::Object(off));
+            }
+            Ok(if map.is_empty() {
+                Value::Null
+            } else {
+                Value::Object(map)
+            })
+        })
+    }
+
+    /// Turns on the table `name` the person's own `section` turned off: its `enabled = false` is taken out, and the table with it
+    /// when that was all it said, so a lower layer's table shows through again. A table that says more keeps what it says. Nothing
+    /// else is written, and no lower file ever is.
+    pub(crate) fn turn_on_table(&self, section: &str, name: &str) -> Result<(), (i32, String)> {
+        self.hidden_update(section, |current| {
+            let mut map = current.as_object().cloned().unwrap_or_default();
+            let Some(Value::Object(table)) = map.get_mut(name) else {
+                return Ok(current);
+            };
+            if table.get("enabled") != Some(&Value::Bool(false)) {
+                return Ok(current);
+            }
+            table.remove("enabled");
+            if table.is_empty() {
+                map.remove(name);
             }
             Ok(if map.is_empty() {
                 Value::Null

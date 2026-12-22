@@ -53,6 +53,9 @@ pub(super) struct Offer {
     pub unavailable: Option<String>,
     /// The name of the provider already made of the offer.
     pub provider: Option<String>,
+    /// `false` when the person's own file turns that provider off, a table another layer gives: it is listed so it can be turned on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
 }
 
 /// `speech/offers`.

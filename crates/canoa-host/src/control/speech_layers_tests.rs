@@ -333,7 +333,10 @@ fn a_write_reaches_the_persons_own_file_and_leaves_the_lower_files_as_they_were(
         .iter()
         .filter_map(|row| row["name"].as_str())
         .collect();
-    assert!(!names.contains(&"hall"), "{names:?}");
+    assert!(
+        names.contains(&"hall"),
+        "turned off, it stays listed so it can be turned on: {names:?}"
+    );
     assert!(names.contains(&"annex"), "{names:?}");
 }
 
@@ -374,4 +377,160 @@ fn a_lower_layers_relative_paths_are_taken_from_the_folder_of_its_own_file() {
     assert_eq!(text("mine", "library"), "voice.dll");
     // A program named with no folder is found on the path as ever.
     assert_eq!(text("bare", "program"), "espeak-ng");
+}
+
+fn rows_of(answer: &Value) -> Vec<Value> {
+    answer["providers"].as_array().expect("rows").clone()
+}
+
+fn named(rows: &[Value], name: &str) -> Option<Value> {
+    rows.iter().find(|row| row["name"] == name).cloned()
+}
+
+#[test]
+fn a_table_of_another_layer_the_person_turned_off_is_listed_as_off_and_turned_on_again_without_writing_a_lower_file()
+ {
+    let rig = Rig::new(
+        "off-on",
+        &format!(
+            "[speech.office]\n{}",
+            recognizer("http://127.0.0.1:9", "api_key = \"installed-secret\"\n")
+        ),
+        &format!("[say.hall]\n{}", voice("http://127.0.0.1:9", "")),
+        "[say.solo]\nprovider = \"speech_say_endpoint\"\nurl = \"http://127.0.0.1:9/v1/audio/speech\"\n",
+    );
+    let before = rig.bytes();
+    let own_before = fs::read_to_string(&rig.own).expect("own");
+    let files = rig.files();
+    let layers = rig.layers();
+    let lend = Lend::from(&layers, &rig.root, None);
+    let speech = Speech::default();
+    let say = Say::default();
+    let ask_speech =
+        |method: &str, params: Value| speech.call(&Caller::Owner, &files, &lend, method, &params);
+    let ask_say = |method: &str, params: Value| {
+        say.call(&Caller::Owner, &files, &lend, None, method, &params)
+    };
+
+    ask_speech(
+        "speech/configure",
+        json!({"name": "office", "remove": true}),
+    )
+    .expect("off");
+    ask_say(
+        "speech/say_configure",
+        json!({"name": "hall", "remove": true}),
+    )
+    .expect("off");
+    assert_eq!(
+        fs::read_to_string(&rig.own)
+            .expect("own")
+            .matches("enabled = false")
+            .count(),
+        2
+    );
+
+    // Listed as off, with the layer that gives it and nothing that would start or reach it.
+    let listed = ask_speech("speech/providers", json!({})).expect("providers");
+    let office = named(&rows_of(&listed), "office").expect("office is still listed");
+    assert_eq!(office["enabled"], false, "{office}");
+    assert!(
+        office["layer"]
+            .as_str()
+            .is_some_and(|layer| layer.contains("installed.cfg")),
+        "{office}"
+    );
+    assert!(
+        office.get("problem").is_none()
+            && office
+                .get("models")
+                .is_none_or(|m| m.as_array().is_some_and(Vec::is_empty)),
+        "{office}"
+    );
+    assert!(!listed.to_string().contains("installed-secret"));
+    let voices = ask_say("speech/voices", json!({})).expect("voices");
+    let hall = named(&rows_of(&voices), "hall").expect("hall is still listed");
+    assert_eq!(hall["enabled"], false, "{hall}");
+    assert!(
+        hall.get("voices").is_none() && hall.get("problem").is_none(),
+        "{hall}"
+    );
+    let one = ask_say("speech/voices", json!({"provider": "hall"})).expect("one");
+    assert_eq!(rows_of(&one).len(), 1, "{one}");
+
+    // It cannot be chosen: no backend, and a recording says it is off.
+    let ids = backend_ids(&rig.assist());
+    assert!(!ids.contains(&"speech:office".to_owned()), "{ids:?}");
+    assert!(!ids.contains(&"say:hall".to_owned()), "{ids:?}");
+    let refused = ask_speech("speech/open", json!({"provider": "office"})).expect_err("off");
+    assert!(refused.1.contains("turned off"), "{refused:?}");
+
+    // On again: the person's file is what it was, the lower files were never written.
+    ask_speech(
+        "speech/configure",
+        json!({"name": "office", "enabled": true}),
+    )
+    .expect("on");
+    ask_say(
+        "speech/say_configure",
+        json!({"name": "hall", "enabled": true}),
+    )
+    .expect("on");
+    assert_eq!(fs::read_to_string(&rig.own).expect("own"), own_before);
+    assert_eq!(rig.bytes(), before, "a lower file is never written");
+    let listed = ask_speech("speech/providers", json!({})).expect("providers");
+    let office = named(&rows_of(&listed), "office").expect("office");
+    assert!(office.get("enabled").is_none(), "{office}");
+    assert!(office["layer"].as_str().is_some(), "{office}");
+    let ids = backend_ids(&rig.assist());
+    assert!(ids.contains(&"speech:office".to_owned()), "{ids:?}");
+    assert!(ids.contains(&"say:hall".to_owned()), "{ids:?}");
+
+    // A person's own table that is off and has no lower one stays out of the list, as it always did.
+    fs::write(&rig.own, "[say.solo]\nenabled = false\n").expect("own");
+    let voices = ask_say("speech/voices", json!({})).expect("voices");
+    assert!(named(&rows_of(&voices), "solo").is_none(), "{voices}");
+}
+
+#[test]
+fn turning_on_a_table_that_says_more_than_off_removes_only_the_key() {
+    let rig = Rig::new(
+        "off-more",
+        &format!("[speech.office]\n{}", recognizer("http://127.0.0.1:9", "")),
+        "",
+        &format!(
+            "[speech.office]\nenabled = false\n{}",
+            recognizer("http://127.0.0.1:9", "")
+        ),
+    );
+    let files = rig.files();
+    let layers = rig.layers();
+    let lend = Lend::from(&layers, &rig.root, None);
+    let speech = Speech::default();
+    let listed = speech
+        .call(
+            &Caller::Owner,
+            &files,
+            &lend,
+            "speech/providers",
+            &json!({}),
+        )
+        .expect("providers");
+    let office = named(&rows_of(&listed), "office").expect("listed");
+    assert_eq!(office["enabled"], false, "{office}");
+    speech
+        .call(
+            &Caller::Owner,
+            &files,
+            &lend,
+            "speech/configure",
+            &json!({"name": "office", "enabled": true}),
+        )
+        .expect("on");
+    let own = fs::read_to_string(&rig.own).expect("own");
+    assert!(!own.contains("enabled"), "{own}");
+    assert!(
+        own.contains("[speech.office]") && own.contains("model = \"m\""),
+        "{own}"
+    );
 }

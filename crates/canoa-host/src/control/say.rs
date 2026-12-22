@@ -35,8 +35,8 @@ use serde_json::{Map, Value};
 use super::files::Files;
 use super::params::{read, reply};
 use super::say_rows::{
-    AudioParams, Chunk, ConfigureParams, Removed, Saved, SayEntry, SayParams, SayType, Spoken,
-    StopParams, Stopped, VoicesAnswer, VoicesParams,
+    AudioParams, Chunk, ConfigureParams, Enabled, Removed, Saved, SayEntry, SayParams, SayType,
+    Spoken, StopParams, Stopped, VoicesAnswer, VoicesParams,
 };
 use super::speech::{Doc, Form, form_of, schema_of, shown, table_settings, valid_name, written};
 use super::speech_offers::Lend;
@@ -528,6 +528,12 @@ impl Say {
         for (name, table) in lend.account_output_tables() {
             all.entry(name).or_insert(table);
         }
+        // A table the person turned off is not a provider to choose, whatever the host offers by the same name.
+        for each in files.layered_tables_all(SECTION)? {
+            if each.off {
+                all.remove(&each.name);
+            }
+        }
         Ok(all)
     }
 
@@ -610,8 +616,10 @@ impl Say {
         let only = params.provider.as_deref();
         let language = params.language.as_deref();
         let all = self.all_tables(files, lend, stores)?;
+        let turned_off = files.layered_tables_all(SECTION)?;
         if let Some(only) = only
             && !all.contains_key(only)
+            && !turned_off.iter().any(|each| each.off && each.name == only)
         {
             return Err((NOT_FOUND, format!("this host has no voice provider {only}")));
         }
@@ -622,6 +630,11 @@ impl Say {
         kinds.extend(carried_kinds());
         let in_file = files.layered_tables(SECTION)?;
         let mut listed = Vec::new();
+        let off: Vec<_> = turned_off
+            .into_iter()
+            .filter(|each| each.off)
+            .filter(|each| only.is_none_or(|only| only == each.name))
+            .collect();
         for (name, table) in &all {
             if only.is_some_and(|only| only != name) {
                 continue;
@@ -635,6 +648,13 @@ impl Say {
                 &mut kinds,
             )?;
             entry.layer = held.and_then(|each| each.layer.clone());
+            listed.push(entry);
+        }
+        for each in off {
+            // Nothing of a table that is off is built, asked or reached: its row is there to turn it on.
+            let mut entry = SayEntry::named(&each.name, each.provider(), false, None);
+            entry.layer = each.layer;
+            entry.enabled = Some(false);
             listed.push(entry);
         }
         let mut seen = BTreeSet::new();
@@ -949,6 +969,17 @@ impl Say {
             return Err(bad(
                 "a name is letters, digits, - and _, at most 40 characters",
             ));
+        }
+        if params.enabled == Some(true) {
+            files.turn_on_table(SECTION, name)?;
+            self.kept
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+            return Ok(reply(&Enabled {
+                name: name.to_owned(),
+                enabled: true,
+            }));
         }
         if params.remove == Some(true) {
             files.remove_table(SECTION, name)?;

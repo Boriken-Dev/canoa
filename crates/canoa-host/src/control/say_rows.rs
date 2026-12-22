@@ -62,6 +62,8 @@ pub(super) struct ConfigureParams {
     pub name: String,
     /// Takes the table out.
     pub remove: Option<bool>,
+    /// `true` turns on a table the person's file turned off: its `enabled = false` is taken out and nothing else is written.
+    pub enabled: Option<bool>,
     /// The provider the table is for.
     pub provider: Option<String>,
     /// The provider's own settings, the members its schema names: each is checked against that schema before it is written.
@@ -105,6 +107,10 @@ pub(super) struct SayEntry {
     /// name to the person's own, which replaces it, and a removal turns it off there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
+    /// `false` when the person's own file turns the table of another layer off: it is listed so it can be turned on, and nothing
+    /// of it is started or reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
 }
 
 impl SayEntry {
@@ -159,6 +165,13 @@ pub(super) struct Stopped {}
 pub(super) struct Removed {
     pub name: String,
     pub removed: bool,
+}
+
+/// `speech/say_configure` that turned a table on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Enabled {
+    pub name: String,
+    pub enabled: bool,
 }
 
 /// `speech/say_configure` that wrote a table.

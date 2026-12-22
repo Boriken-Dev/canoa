@@ -101,6 +101,8 @@ struct ConfigureParams {
     name: String,
     /// Takes the table out.
     remove: Option<bool>,
+    /// `true` turns on a table the person's file turned off: its `enabled = false` is taken out and nothing else is written.
+    enabled: Option<bool>,
     /// The kind of provider the table is for.
     provider: Option<String>,
     /// The provider's own settings, which its schema names.
@@ -138,6 +140,10 @@ struct ProviderRow {
     /// name to the person's own, which replaces it, and a removal turns it off there.
     #[serde(skip_serializing_if = "Option::is_none")]
     layer: Option<String>,
+    /// `false` when the person's own file turns the table of another layer off: the row is listed so it can be turned on, and
+    /// nothing of it is started or reached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enabled: Option<bool>,
 }
 
 /// `speech/providers`.
@@ -177,6 +183,13 @@ struct Cancelled {}
 struct Removed {
     name: String,
     removed: bool,
+}
+
+/// `speech/configure` that turned a table on.
+#[derive(Debug, Serialize)]
+struct Enabled {
+    name: String,
+    enabled: bool,
 }
 
 /// `speech/configure` that wrote a table.
@@ -530,9 +543,16 @@ impl Speech {
         let name = asked.provider.as_str();
         let tables = tables(files)?;
         let table = tables.get(name).ok_or_else(|| {
+            let off = files
+                .layered_tables_all(SECTION)
+                .is_ok_and(|all| all.iter().any(|each| each.name == name && each.off));
             (
                 NOT_FOUND,
-                format!("this host has no speech provider {name}"),
+                if off {
+                    format!("the speech provider {name} is turned off")
+                } else {
+                    format!("this host has no speech provider {name}")
+                },
             )
         })?;
         let table = &speech_offers::with_model(table, asked.model.as_deref())?;
@@ -685,11 +705,16 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
     }
     kinds.extend(carried_kinds());
     let mut listed = Vec::new();
-    for crate::assist::voice_tables::Merged { name, table, layer } in
-        files.layered_tables(SECTION)?
+    for crate::assist::voice_tables::Merged {
+        name,
+        table,
+        layer,
+        off,
+    } in files.layered_tables_all(SECTION)?
     {
         let mut entry = ProviderRow {
             layer,
+            enabled: off.then_some(false),
             provider: table
                 .get("provider")
                 .and_then(Value::as_str)
@@ -703,6 +728,11 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
             info: None,
             problem: None,
         };
+        if off {
+            // Nothing of a table that is off is built, asked or reached: its row is there to turn it on.
+            listed.push(entry);
+            continue;
+        }
         let found = resolve_table(files, &table);
         let settings = table_settings(
             &Settings(table.as_object().cloned().unwrap_or_default()),
@@ -771,6 +801,13 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
         return Err(bad(
             "a name is letters, digits, - and _, at most 40 characters",
         ));
+    }
+    if asked.enabled == Some(true) {
+        files.turn_on_table(SECTION, name)?;
+        return Ok(reply(&Enabled {
+            name: name.to_owned(),
+            enabled: true,
+        }));
     }
     if asked.remove == Some(true) {
         files.remove_table(SECTION, name)?;

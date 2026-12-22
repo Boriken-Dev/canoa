@@ -600,6 +600,7 @@ fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Offer>, (i32, St
                 .iter()
                 .map(|model| ModelChoice::transcribing(&model.id, &model.label))
                 .collect();
+            let (provider, off) = made_of(files, &id)?;
             rows.push(Offer {
                 title: format!("{}, account {name}", service.title),
                 summary: format!("{} Under the API key of your account {name}.", service.summary)
@@ -618,7 +619,8 @@ fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Offer>, (i32, St
                 installed: None,
                 version: None,
                 unavailable: verdict.err().or(why),
-                provider: enabled(files, &id)?,
+                provider,
+                enabled: off.then_some(false),
                 id,
             });
         }
@@ -678,6 +680,7 @@ fn program_offer(
         (Some(_), Ok(report)) => report.unavailable.clone(),
         (Some(_), Err(why)) => Some(why.clone()),
     };
+    let (provider, off) = made_of(files, id)?;
     Ok(Offer {
         id: id.to_owned(),
         title: how.title.clone(),
@@ -693,7 +696,8 @@ fn program_offer(
         installed: Some(installed.is_some()),
         version: Some(installed),
         unavailable,
-        provider: enabled(files, id)?,
+        provider,
+        enabled: off.then_some(false),
     })
 }
 
@@ -710,6 +714,7 @@ fn service_offer(
         Err(why) => Some(why.clone()),
     };
     let models = model_choices(&report);
+    let (provider, off) = made_of(files, id)?;
     Ok(Offer {
         id: id.to_owned(),
         title: how.title.clone(),
@@ -725,17 +730,18 @@ fn service_offer(
         installed: Some(unavailable.is_none()),
         version: None,
         unavailable,
-        provider: enabled(files, id)?,
+        provider,
+        enabled: off.then_some(false),
     })
 }
 
-/// The name of the provider canoa.cfg has that was made from the offer `id`, if any.
-fn enabled(files: &Files, id: &str) -> Result<Option<String>, (i32, String)> {
+/// The name of the provider canoa.cfg has that was made from the offer `id`, if any, and whether the person's file turns it off.
+fn made_of(files: &Files, id: &str) -> Result<(Option<String>, bool), (i32, String)> {
     Ok(files
-        .layered_tables(SECTION)?
+        .layered_tables_all(SECTION)?
         .into_iter()
         .find(|each| each.table.get(OFFER_KEY).and_then(Value::as_str) == Some(id))
-        .map(|each| each.name))
+        .map_or((None, false), |each| (Some(each.name), each.off)))
 }
 
 fn offers(files: &Files, lend: &Lend<'_>) -> Outcome {

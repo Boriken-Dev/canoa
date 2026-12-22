@@ -118,9 +118,18 @@ pub(crate) struct Merged {
     pub(crate) table: Value,
     /// What the layer that gives it is called, when it is not the person's own.
     pub(crate) layer: Option<String>,
+    /// Whether the person's own `enabled = false` turns off a table a lower layer gives: it is listed, so it can be turned on
+    /// again, and nothing starts or reaches it.
+    pub(crate) off: bool,
 }
 
 impl Merged {
+    /// The id of the provider the table names.
+    pub(crate) fn provider(&self) -> Option<&str> {
+        const KEY: &str = "provider";
+        self.table.get(KEY).and_then(Value::as_str)
+    }
+
     /// Whether the person's own layer is the one that gives this table, so a save or a removal is theirs to make.
     pub(crate) const fn is_own(&self) -> bool {
         self.layer.is_none()
@@ -129,7 +138,8 @@ impl Merged {
 
 /// The tables of one section of every layer, lowest first, as one list. A table is one entry, named by its key: a higher layer's
 /// table of the same name replaces a lower one's whole, so an administrator's secret never meets a key of the person's. A table
-/// whose `enabled` is false (the person's own over a lower one turns it off) is not offered. `layers` are `[speech]` or `[say]` as
+/// whose `enabled` is false is left out, except the person's own over a lower one, which is listed `off` so it can be turned on
+/// again (what starts or reaches a table leaves `off` ones out). `layers` are `[speech]` or `[say]` as
 /// each layer holds it, with the label a person is told for it and whether it is the person's own, which a write reaches alone.
 pub(crate) fn merged(layers: &[crate::store::layers::StoreLayer]) -> Vec<Merged> {
     let mut tables: Vec<Merged> = Vec::new();
@@ -145,19 +155,45 @@ pub(crate) fn merged(layers: &[crate::store::layers::StoreLayer]) -> Vec<Merged>
             if let (false, Some(base)) = (layer.own, layer.base.as_deref()) {
                 from_folder(&mut table, base);
             }
-            let each = Merged {
+            let mut each = Merged {
                 name: name.clone(),
                 table,
                 layer: (!layer.own).then(|| layer.label.clone()),
+                off: false,
             };
-            match tables.iter().position(|had| had.name == *name) {
+            let at = tables.iter().position(|had| had.name == *name);
+            if let Some(at) = at
+                && layer.own
+                && is_disabled(&each.table)
+                && !is_disabled(&tables[at].table)
+                && !tables[at].is_own()
+            {
+                // The person's file turns a lower table off: it stays listed, as the lower layer gives it when that is all the
+                // person's table says, and as their own when it says more.
+                let lower = &tables[at];
+                each.layer.clone_from(&lower.layer);
+                each.off = true;
+                if only_enabled(&each.table) {
+                    each.table.clone_from(&lower.table);
+                }
+            }
+            match at {
                 Some(at) => tables[at] = each,
                 None => tables.push(each),
             }
         }
     }
-    tables.retain(|each| each.table.get("enabled") != Some(&Value::Bool(false)));
+    tables.retain(|each| each.off || !is_disabled(&each.table));
     tables
+}
+
+fn is_disabled(table: &Value) -> bool {
+    table.get("enabled") == Some(&Value::Bool(false))
+}
+
+/// Whether `enabled` is the one key of `table`.
+fn only_enabled(table: &Value) -> bool {
+    table.as_object().is_some_and(|map| map.len() == 1)
 }
 
 /// The keys of a table that name a file or a folder: where the provider comes from, and the program or the voices it runs with.
@@ -220,7 +256,7 @@ pub(crate) fn tables_over(layers: &Layers, section: &str) -> Vec<Merged> {
             table: Value::Object(tables_of(file, section).into_iter().collect()),
         })
         .collect();
-    merged(&held)
+    merged(&held).into_iter().filter(|each| !each.off).collect()
 }
 
 fn title_of(name: &str, table: &Value) -> String {
