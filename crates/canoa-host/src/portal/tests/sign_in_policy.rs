@@ -147,7 +147,7 @@ fn the_address_is_the_one_the_trusted_proxy_reports_and_unknown_when_it_reports_
     let rig = rig(
         |settings| {
             settings.sign_in_policy = network_rule();
-            settings.trusted_proxies = vec!["10.0.0.1".parse().unwrap()];
+            settings.trusted_proxies = vec!["10.0.0.1".to_owned()];
             settings.client_address_header = "x-real-ip".to_owned();
         },
         0,
@@ -559,6 +559,7 @@ impl Accounts for Flow {
             });
         Some(CertificateStatus {
             presented,
+            unreadable: false,
             pinned: true,
             disabled: false,
         })
@@ -936,7 +937,7 @@ fn a_trusted_proxy_is_compared_as_the_address_it_is_whatever_its_spelling() {
     let rig = rig(
         |settings| {
             settings.sign_in_policy = network_rule();
-            settings.trusted_proxies = vec!["10.0.0.1".parse().unwrap()];
+            settings.trusted_proxies = vec!["10.0.0.1".to_owned()];
         },
         0,
     );

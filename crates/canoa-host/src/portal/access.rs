@@ -34,9 +34,10 @@ use coqui_access_signin::SignInRules;
 use coqui_access_system::SystemAccounts;
 
 pub use certs::PinEntry;
-use certs::{PinStore, build_matcher, forwarded_chain, leaf_fields, outside_validity, pin_store};
+use certs::{PinStore, build_matcher, forwarded, now, pin_store};
 pub use codes::FactorEntry;
 use codes::{CodeStore, KeyError, code_accounts, code_files};
+use coqui_access_claims::forwarded::{Forwarded, Proxies};
 use owners::Owners;
 pub(crate) use owners::owner_of;
 use passkeys::PasskeyStore;
@@ -80,8 +81,8 @@ pub struct Access {
     system: SystemAccounts,
     passwords: Vec<Link>,
     certificates: Vec<Link>,
-    /// The header the proxy puts the verified-or-not client certificate in, lower case.
-    header: String,
+    /// Whose headers are believed, and the header the proxy puts the verified-or-not client certificate in.
+    proxies: Proxies,
     pins: Option<PinStore>,
     /// Ties the claims of a certificate to an account for a provider that names none.
     matcher: Matcher,
@@ -401,7 +402,7 @@ impl Access {
             system,
             passwords,
             certificates,
-            header: settings.certificate_header.clone(),
+            proxies: settings.proxies()?,
             pins,
             matcher,
             matcher_directory: None,
@@ -940,18 +941,16 @@ impl Accounts for Access {
         if self.certificates.is_empty() {
             return SignIn::Refused;
         }
-        if !self.carries_certificate(headers) {
-            return SignIn::NoCertificate;
-        }
-        let Some(chain) = forwarded_chain(headers, &self.header) else {
-            return SignIn::Refused;
+        let certificate = match forwarded(&self.proxies, headers) {
+            Forwarded::Certificate(certificate) => certificate,
+            Forwarded::Unreadable => return SignIn::Unreadable,
+            _ => return SignIn::NoCertificate,
         };
         // Pinned trust does not look at dates, and a certificate past them is not one to let in.
-        match chain.first().and_then(|leaf| leaf_fields(leaf)) {
-            None => return SignIn::Refused,
-            Some(fields) if outside_validity(&fields) => return SignIn::Expired,
-            Some(_) => {}
+        if certificate.expired(now()) {
+            return SignIn::Expired;
         }
+        let chain = certificate.chain;
         // The proxy proved the browser holds the leaf's key, and the portal believes the proxy only on its own socket; whether
         // the certificate is trusted is for the provider to say.
         let credential = Credential {
@@ -965,7 +964,7 @@ impl Accounts for Access {
     }
 
     fn carries_certificate(&self, headers: &[(String, String)]) -> bool {
-        headers.iter().any(|(name, _)| *name == self.header)
+        !matches!(forwarded(&self.proxies, headers), Forwarded::Absent)
     }
 
     fn certificate_status(
@@ -974,14 +973,18 @@ impl Accounts for Access {
         uid: u32,
         headers: &[(String, String)],
     ) -> Option<CertificateStatus> {
-        Some(self.pins.as_ref()?.status(&self.header, user, uid, headers))
+        Some(
+            self.pins
+                .as_ref()?
+                .status(&self.proxies, user, uid, headers),
+        )
     }
 
     fn pin(&self, user: &str, uid: u32, headers: &[(String, String)]) -> Result<(), PinError> {
         self.pins
             .as_ref()
             .ok_or(PinError::Unsupported)?
-            .pin(&self.header, user, uid, headers)
+            .pin(&self.proxies, user, uid, headers)
     }
 
     fn unpin(&self, user: &str, uid: u32) -> Result<bool, PinError> {

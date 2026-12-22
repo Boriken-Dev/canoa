@@ -24,6 +24,9 @@ pub enum SignIn {
     Refused,
     /// A certificate sign-in whose request carried no certificate: nothing was guessed, so nothing counts as a failure.
     NoCertificate,
+    /// A certificate sign-in whose certificate the proxy forwarded in a way that cannot be read: its header sent twice, longer
+    /// than 16 KiB, holding more than 8 certificates or one that does not parse. No provider is asked.
+    Unreadable,
     /// The certificate is outside its validity dates, whatever else is true of it.
     Expired,
     /// Every provider asked has never heard of the certificate: it is pinned to no one.
@@ -61,6 +64,8 @@ pub enum PinState {
 pub struct CertificateStatus {
     /// The certificate the request carried, with whose it is; none when the request carried none the portal can read.
     pub presented: Option<(Presented, PinState)>,
+    /// Whether the request carried a certificate that cannot be read (then `presented` is none).
+    pub unreadable: bool,
     /// Whether a certificate is pinned to the account (one pinned to a user id this name had before does not count).
     pub pinned: bool,
     /// Whether the account's pin is disabled by an administrator: it can then be neither replaced nor removed from here.
@@ -71,8 +76,10 @@ pub struct CertificateStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PinError {
-    /// The request carried no certificate the portal can read.
+    /// The request carried no certificate.
     NoCertificate,
+    /// The request carried a certificate that cannot be read.
+    Unreadable,
     /// It is pinned to another account.
     Taken,
     /// The certificate is outside its validity dates.

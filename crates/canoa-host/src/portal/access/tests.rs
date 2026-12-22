@@ -1575,8 +1575,15 @@ fn escaped(text: &str) -> String {
         .collect()
 }
 
+/// The bytes a forwarded header may hold, as sent.
+const MAX_HEADER: usize = 16 * 1024;
+
 fn chain_of(value: &str) -> Option<Vec<Vec<u8>>> {
-    forwarded_chain(&header(value), "x-client-cert")
+    let proxies = Settings::default().proxies().unwrap();
+    match forwarded(&proxies, &header(value)) {
+        Forwarded::Certificate(certificate) => Some(certificate.chain),
+        _ => None,
+    }
 }
 
 #[test]
@@ -1651,13 +1658,10 @@ fn a_forwarded_header_is_measured_as_sent_and_holds_eight_certificates_at_most()
     assert_eq!(chain_of(&block.repeat(9)), None);
     assert_eq!(chain_of(&escaped(&block.repeat(9))), None);
     // Over 16 KiB as sent, though little of it is certificate.
-    let padded = format!("{block}{}", " ".repeat(super::certs::MAX_HEADER));
+    let padded = format!("{block}{}", " ".repeat(MAX_HEADER));
     assert_eq!(chain_of(&padded), None);
-    let at_limit = format!(
-        "{block}{}",
-        " ".repeat(super::certs::MAX_HEADER - block.len())
-    );
-    assert_eq!(at_limit.len(), super::certs::MAX_HEADER);
+    let at_limit = format!("{block}{}", " ".repeat(MAX_HEADER - block.len()));
+    assert_eq!(at_limit.len(), MAX_HEADER);
     assert_eq!(chain_of(&at_limit).map(|chain| chain.len()), Some(1));
 }
 
@@ -1682,9 +1686,58 @@ fn a_certificate_nginx_forwards_as_escaped_pem_signs_its_account_in() {
         access.sign_in_certificate(&header(&escaped(&pem(&other, "\n"))), client(), &[]),
         SignIn::Unpinned
     );
-    assert_eq!(
-        access.sign_in_certificate(&header("%zz"), client(), &[]),
-        SignIn::Refused
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_certificate_header_that_cannot_be_read_is_refused_as_such_and_an_empty_one_is_no_certificate()
+{
+    let dir = scratch("unreadable-header");
+    let (access, me, der) = pinned(&dir.join("peers.toml"), &[]);
+    let good = pem(&der, "\n");
+    let twice = vec![
+        ("x-client-cert".to_owned(), good.clone()),
+        ("x-client-cert".to_owned(), good.clone()),
+    ];
+    let long = format!("{good}{}", " ".repeat(MAX_HEADER));
+    let (other, _) = certificate();
+    // A chain whose second certificate does not parse: every certificate of a chain must, not the leaf alone.
+    let broken = format!(
+        "{},{}",
+        data_encoding::BASE64.encode(&der),
+        data_encoding::BASE64.encode(b"not a certificate")
+    );
+    for headers in [
+        header("%zz"),
+        twice,
+        header(&long),
+        header(&good.repeat(9)),
+        header(&broken),
+        header(&escaped(&pem(&other, "\n")).replacen('%', "%Z", 1)),
+    ] {
+        assert!(access.carries_certificate(&headers));
+        assert_eq!(
+            access.sign_in_certificate(&headers, client(), &[]),
+            SignIn::Unreadable
+        );
+        assert_eq!(access.pin(&me, mine(), &headers), Err(PinError::Unreadable));
+        let status = access.certificate_status(&me, mine(), &headers).unwrap();
+        assert!(status.unreadable);
+        assert_eq!(status.presented, None);
+    }
+    // An empty header is no certificate: the browser chose none, which is no guess.
+    for empty in ["", "  "] {
+        assert!(!access.carries_certificate(&header(empty)));
+        assert_eq!(
+            access.sign_in_certificate(&header(empty), client(), &[]),
+            SignIn::NoCertificate
+        );
+    }
+    // The header's name is compared without case.
+    admits(
+        access.sign_in_certificate(&[("X-Client-Cert".to_owned(), good)], client(), &[]),
+        &me,
+        "coqui_access_mtls",
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

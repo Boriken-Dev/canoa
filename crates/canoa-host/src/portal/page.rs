@@ -27,6 +27,8 @@ pub enum Notice {
     Certificate,
     /// The browser sent no certificate.
     NoCertificate,
+    /// The certificate the proxy forwarded could not be read.
+    CertificateUnreadable,
     /// The certificate is past its validity dates.
     CertificateExpired,
     /// The certificate is pinned to no account.
@@ -50,10 +52,11 @@ pub const REFUSAL: &str = "Portal-Refusal";
 
 /// The words `Portal-Refusal` takes, a closed set: the app words each in its own language.
 #[cfg(test)]
-pub const REASONS: [&str; 13] = [
+pub const REASONS: [&str; 14] = [
     "credentials",
     "certificate-refused",
     "certificate-absent",
+    "certificate-unreadable",
     "certificate-expired",
     "certificate-unpinned",
     "code-wrong",
@@ -65,6 +68,10 @@ pub const REASONS: [&str; 13] = [
     "method-not-offered",
     "origin",
 ];
+
+/// What a person is told of a certificate the proxy forwarded that cannot be read: sent twice, too long, holding too many
+/// certificates or one that does not parse.
+pub const UNREADABLE_CERTIFICATE: &str = "The certificate your browser sent could not be read. Restart the browser and choose it again; if this goes on, tell an administrator.";
 
 /// A try made from a page that is not the portal's own.
 pub const ORIGIN: &str = "origin";
@@ -80,6 +87,7 @@ impl Notice {
             Self::Failed => "credentials",
             Self::Certificate => "certificate-refused",
             Self::NoCertificate => "certificate-absent",
+            Self::CertificateUnreadable => "certificate-unreadable",
             Self::CertificateExpired => "certificate-expired",
             Self::CertificateUnpinned => "certificate-unpinned",
             Self::CodeFailed => "code-wrong",
@@ -100,6 +108,7 @@ impl Notice {
             Self::NoCertificate => {
                 "Your browser sent no certificate. Check that the card is inserted, then restart the browser: it remembers a choice of none until it restarts."
             }
+            Self::CertificateUnreadable => UNREADABLE_CERTIFICATE,
             Self::CertificateExpired => "That certificate has expired.",
             Self::CertificateUnpinned => "That certificate is not linked to an account here.",
             Self::Throttled => "Too many failed attempts.",
@@ -274,6 +283,9 @@ pub fn render_certificate(
         Some(status) => {
             body.push_str("<h2>This browser's certificate</h2>");
             match &status.presented {
+                None if status.unreadable => {
+                    body.push_str(&format!("<p>{UNREADABLE_CERTIFICATE}</p>"));
+                }
                 None => body.push_str(
                     "<p>Your browser did not offer a certificate to this site, or this connection carries none.</p>",
                 ),

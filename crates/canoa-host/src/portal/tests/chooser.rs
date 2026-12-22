@@ -78,6 +78,7 @@ fn every_reason_a_refusal_can_give_is_in_the_documented_set() {
         Notice::Failed,
         Notice::Certificate,
         Notice::NoCertificate,
+        Notice::CertificateUnreadable,
         Notice::CertificateExpired,
         Notice::CertificateUnpinned,
         Notice::Throttled,

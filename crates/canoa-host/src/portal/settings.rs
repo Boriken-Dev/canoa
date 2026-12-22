@@ -1,6 +1,6 @@
 //! The portal's settings: the `[portal]` table of canoa.cfg's system layer, every key with a default.
 
-use core::net::{IpAddr, SocketAddr};
+use core::net::SocketAddr;
 use core::time::Duration;
 use std::path::PathBuf;
 
@@ -269,8 +269,11 @@ pub struct Settings {
     /// by `claims`). `None` is coqui-access's defaults: the UPN as a name, then the email address as an email; `Some(vec![])`
     /// matches nobody. A rule that strips the realm (`local`) names its `domain`.
     pub matcher: Option<Vec<MatcherRule>>,
-    /// `certificate_header`: the header the proxy puts a client certificate in, as base64 DER, leaf first, comma-separated. It
-    /// is read only on `socket`, and the proxy must delete any of that name the browser sent.
+    /// `certificate_header`: the header the proxy puts a client certificate in, leaf first: base64 DER separated by commas
+    /// (HAProxy's `ssl_c_der,base64`, Traefik), or PEM, plain, folded onto one line (nginx's `$ssl_client_cert`) or
+    /// percent-encoded (nginx's `$ssl_client_escaped_cert`), told apart by its content. At most 8 certificates and 16 KiB; one
+    /// sent twice, longer, or holding a certificate that does not parse is refused as unreadable. It is read only on `socket`,
+    /// and the proxy must set it on every request, so that none the browser sent passes through.
     pub certificate_header: String,
     /// `libraries_any_owner`: load a provider's `library` whoever owns it and whoever may write it. By default the file and every
     /// directory above it must be owned by root and writable by no group or other, since the portal runs the library's code.
@@ -297,10 +300,12 @@ pub struct Settings {
     pub factor_day: Duration,
     /// `hosts`: names a request may carry in `Host`, besides `localhost` and addresses; an `Origin` must match `Host`.
     pub hosts: Vec<String>,
-    /// `trusted_proxies`: addresses in `client_address_header` that are proxies of ours and so not the browser's.
-    pub trusted_proxies: Vec<IpAddr>,
-    /// `client_address_header`: the header the proxy puts the browser's address in; on `socket`, the last address in it that
-    /// is not a trusted proxy is the browser's.
+    /// `trusted_proxies`: addresses (`10.0.0.1`) and networks (`10.0.0.0/24`) in `client_address_header` that are proxies of
+    /// ours and so not the browser's. `any` and a network of prefix 0 are refused.
+    pub trusted_proxies: Vec<String>,
+    /// `client_address_header`: the header the proxy puts the browser's address in; on `socket`, read from the right, the first
+    /// address that is not a trusted proxy is the browser's. A hop that is not an address ends the reading: the browser's
+    /// address is then not known. `forwarded` is refused (it lists no bare addresses).
     pub client_address_header: String,
     /// `session_seconds`: how long a sign-in lasts.
     #[map(rename = "session_seconds", with = seconds)]
@@ -512,6 +517,7 @@ impl Settings {
     ///
     /// A message naming the setting.
     pub fn check(&self) -> Result<(), String> {
+        self.proxies()?;
         if self.socket.is_none() && self.listen.is_none() {
             return Err("socket: the portal listens nowhere".to_owned());
         }
@@ -722,6 +728,31 @@ impl Settings {
             .get("systemctl")
             .and_then(TryAsRef::<str>::try_as_ref)
             .map_or_else(|| PathBuf::from("systemctl"), PathBuf::from)
+    }
+
+    /// Whose headers the portal believes and which: the proxy on `socket`, through `client_address_header` past the
+    /// `trusted_proxies`, and the certificate in `certificate_header`.
+    ///
+    /// # Errors
+    ///
+    /// A message naming the setting and the entry refused, for an entry of `trusted_proxies` that is no address or network, `any`
+    /// or a network of prefix 0, a header name that is none, or a `client_address_header` of `forwarded`.
+    pub fn proxies(&self) -> Result<coqui_access_claims::forwarded::Proxies, String> {
+        let mut trust = coqui_access_claims::forwarded::ProxyTrust::default();
+        trust.trusted.clone_from(&self.trusted_proxies);
+        trust.address_header.clone_from(&self.client_address_header);
+        trust.certificate_header = Some(self.certificate_header.clone());
+        coqui_access_claims::forwarded::Proxies::new(&trust, &[]).map_err(|error| {
+            let key = match error.key() {
+                "trusted" => "trusted_proxies",
+                "address_header" => "client_address_header",
+                other => other,
+            };
+            match error.entry() {
+                Some(entry) => format!("{key}: `{entry}`: {}", error.reason()),
+                None => format!("{key}: {}", error.reason()),
+            }
+        })
     }
 
     /// Refuses a root helper (`systemctl` of `[instances.settings]` when it is `canoa-instance`) whose `MIN_UID` or `ALLOWED_GROUPS` is not this

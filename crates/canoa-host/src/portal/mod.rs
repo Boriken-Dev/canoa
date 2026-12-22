@@ -45,6 +45,7 @@ use std::time::{Instant, SystemTime};
 
 use canoa::instance_controller::InstanceController;
 use coqui_access::{methods, purposes};
+use coqui_access_claims::forwarded::PeerTrust;
 use coqui_transport_pipe::{PipeName, SocketGroup};
 
 pub use access::{Access, FactorEntry, PinEntry};
@@ -131,6 +132,8 @@ impl core::error::Error for PortalError {}
 
 struct Inner {
     settings: Settings,
+    /// Whose headers are believed on `socket`, and which.
+    proxies: coqui_access_claims::forwarded::Proxies,
     /// Where the portal is mounted: the prefix its paths carry.
     mount: mount::Mount,
     root: PathBuf,
@@ -273,7 +276,9 @@ impl Portal {
                 );
             }
         }
+        let proxies = settings.proxies().map_err(PortalError::Settings)?;
         let inner = Inner {
+            proxies,
             sessions: Sessions::new(
                 settings.session,
                 settings.max_sessions,
@@ -776,34 +781,26 @@ fn write_response(
 }
 
 /// The browser's address: a TCP connection's own, which is all that is believed of one anyone local can make; or, on the proxy's
-/// socket, the last address in the header the proxy sets that is not one of ours. `None` when there is none (the header is
-/// missing, malformed or all proxies of ours): the sign-in policy is told it is unknown, never a placeholder.
+/// socket, read from the right in the header the proxy sets, the first hop that is not a proxy of ours. `None` when there is none:
+/// the header is missing, every hop is ours, or that first hop is not an address (what stands left of it is the browser's own
+/// text, never read). The sign-in policy is told it is unknown, never a placeholder.
 fn client_address(inner: &Inner, request: &Request, conn: &Conn) -> Option<IpAddr> {
     if !conn.from_proxy() {
         return conn.peer_ip();
     }
-    request
-        .header(&inner.settings.client_address_header)
-        .and_then(|list| {
-            list.rsplit(',')
-                .filter_map(|part| part.trim().parse::<IpAddr>().ok())
-                .find(|address| {
-                    let address = plain(*address);
-                    !inner
-                        .settings
-                        .trusted_proxies
-                        .iter()
-                        .any(|proxy| plain(*proxy) == address)
-                })
-        })
+    inner
+        .proxies
+        .read(PeerTrust::Trusted, &pairs(request))
+        .address
 }
 
-/// An IPv4 address a dual-stack socket or a header spells as `::ffff:a.b.c.d` is that IPv4 address.
-fn plain(address: IpAddr) -> IpAddr {
-    match address {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(address, IpAddr::V4),
-        other => other,
-    }
+/// A request's headers as the forwarded identity reads them: names and the bytes of their values, in the order sent.
+fn pairs(request: &Request) -> Vec<(&str, &[u8])> {
+    request
+        .headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_bytes()))
+        .collect()
 }
 
 /// The address the throttle counts a try against: the browser's, or, when it is not known, one address shared by every such
@@ -1410,6 +1407,7 @@ fn certificate_action(
                 Err(PinError::NoCertificate) => {
                     problem("Your browser did not offer a certificate to this site.")
                 }
+                Err(PinError::Unreadable) => problem(page::UNREADABLE_CERTIFICATE),
                 Err(PinError::Expired) => problem("That certificate has expired."),
                 Err(PinError::Disabled) => problem(
                     "The certificate pinned to your account is disabled: ask an administrator.",

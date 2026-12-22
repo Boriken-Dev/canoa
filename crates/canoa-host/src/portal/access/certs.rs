@@ -1,4 +1,4 @@
-//! Forwarded certificate parsing, matcher building, and pinned certificate enrolment for the portal.
+//! The forwarded certificate as the portal shows it, matcher building, and pinned certificate enrolment for the portal.
 
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -7,17 +7,13 @@ use alloc::vec::Vec;
 use coqui_access::guatiao::Value;
 use coqui_access::guatiao::library::Registry;
 use coqui_access::{AccountInfo, AccountPut, Accounts as AccountKind, Directory, Lookup};
+use coqui_access_claims::forwarded::{Forwarded, PeerTrust, Proxies};
 use coqui_access_kit::matcher::{MatchRule, Matcher, MatcherConfig};
-use coqui_peer_tls::CertificateFields;
 
 use super::super::settings::Settings;
 use super::super::signin::{CertificateStatus, Held, PinError, PinState, Presented, valid_user};
 use super::Link;
 use super::owners::{Owners, owner_of};
-
-/// The most certificates (leaf first) and bytes a forwarded header may carry.
-pub(super) const MAX_CHAIN: usize = 8;
-pub(super) const MAX_HEADER: usize = 16 * 1024;
 
 /// Where enrolled certificates are kept: a certificate provider's account kind, and its directory to say whose one is.
 pub(super) struct PinStore {
@@ -83,115 +79,61 @@ pub(super) fn pin_store(
     })
 }
 
-pub(super) fn leaf_fields(der: &[u8]) -> Option<CertificateFields> {
-    CertificateFields::parse(der).ok()
+/// What `headers` forward of a client certificate. They come from the proxy's own socket, which only the proxy reaches, so
+/// its certificate header is believed: `Absent` when it sent none or an empty one, `Unreadable` when it was sent twice, is
+/// longer than 16 KiB, holds more than 8 certificates or one that does not parse.
+pub(super) fn forwarded(proxies: &Proxies, headers: &[(String, String)]) -> Forwarded {
+    let pairs: Vec<(&str, &[u8])> = headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_bytes()))
+        .collect();
+    proxies.read(PeerTrust::Trusted, &pairs).certificate
 }
 
-/// Whether now is before the certificate's first day or after its last.
-pub(super) fn outside_validity(fields: &CertificateFields) -> bool {
-    let now = std::time::SystemTime::now()
+/// Seconds since the Unix epoch, which a certificate's dates are compared with.
+pub(super) fn now() -> i64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
             i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        });
-    now < fields.not_before || now > fields.not_after
+        })
 }
 
-/// The certificates (DER, leaf first) in the one `header` of `headers`. The value is told by its content: base64 DER, comma
-/// separated (HAProxy's `ssl_c_der,base64`), or PEM, plain, with its lines folded by a tab or by spaces (nginx's
-/// `$ssl_client_cert`), or percent-encoded (nginx's `$ssl_client_escaped_cert`). `None` for no header, two, one over
-/// `MAX_HEADER` bytes as sent, one that does not decode or holds too many certificates.
-pub(super) fn forwarded_chain(headers: &[(String, String)], header: &str) -> Option<Vec<Vec<u8>>> {
-    let mut found = headers.iter().filter(|(name, _)| name == header);
-    let (_, value) = found.next()?;
-    if found.next().is_some() || value.len() > MAX_HEADER {
-        return None;
-    }
-    let text = if value.contains('%') {
-        percent_decode(value)?
-    } else {
-        value.clone()
+/// The certificate `headers` forward, as the person is shown it: `Ok(None)` for none, `PinError::Unreadable` for one that
+/// cannot be read.
+pub(super) fn presented(
+    proxies: &Proxies,
+    headers: &[(String, String)],
+) -> Result<Option<Presented>, PinError> {
+    let certificate = match forwarded(proxies, headers) {
+        Forwarded::Certificate(certificate) => certificate,
+        Forwarded::Unreadable => return Err(PinError::Unreadable),
+        _ => return Ok(None),
     };
-    let chain = if text.contains("-----BEGIN") {
-        pem_chain(&text)?
-    } else {
-        text.split(',')
-            .map(|part| data_encoding::BASE64.decode(part.trim().as_bytes()).ok())
-            .collect::<Option<Vec<_>>>()?
-    };
-    if chain.is_empty() || chain.len() > MAX_CHAIN || chain.iter().any(Vec::is_empty) {
-        return None;
-    }
-    Some(chain)
-}
-
-/// `text` with each `%XX` turned into its byte; `None` for a `%` without two hex digits or a result that is not UTF-8.
-fn percent_decode(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while let Some(&byte) = bytes.get(at) {
-        if byte == b'%' {
-            let pair = bytes.get(at + 1..at + 3)?;
-            let hex = core::str::from_utf8(pair).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            at += 3;
-        } else {
-            out.push(byte);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-/// The DER of each `CERTIFICATE` block of `text`, in order. Only whitespace may stand between blocks, and whitespace inside
-/// a block is dropped, so line breaks, tab-indented continuation lines and a header folded onto one line all read alike.
-fn pem_chain(text: &str) -> Option<Vec<Vec<u8>>> {
-    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
-    const END: &str = "-----END CERTIFICATE-----";
-    let mut rest = text;
-    let mut chain = Vec::new();
-    while let Some(start) = rest.find(BEGIN) {
-        if !rest[..start].trim().is_empty() {
-            return None;
-        }
-        let body = &rest[start + BEGIN.len()..];
-        let stop = body.find(END)?;
-        let encoded: String = body[..stop]
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        chain.push(data_encoding::BASE64.decode(encoded.as_bytes()).ok()?);
-        rest = &body[stop + END.len()..];
-        if chain.len() > MAX_CHAIN {
-            return None;
-        }
-    }
-    rest.trim().is_empty().then_some(chain)
-}
-
-pub(super) fn presented(headers: &[(String, String)], header: &str) -> Option<Presented> {
-    let chain = forwarded_chain(headers, header)?;
-    let fields = leaf_fields(chain.first()?)?;
-    let expired = outside_validity(&fields);
-    let map = fields.to_map();
-    let first = |key: &str| map.get(key).and_then(|values| values.first()).cloned();
-    Some(Presented {
-        subject: first("subject").unwrap_or_default(),
-        fingerprint: first("fingerprint")?,
-        expired,
-    })
+    let map = certificate.leaf.to_map();
+    let subject = map
+        .get("subject")
+        .and_then(|values| values.first())
+        .cloned()
+        .unwrap_or_default();
+    Ok(Some(Presented {
+        subject,
+        fingerprint: certificate.fingerprint(),
+        expired: certificate.expired(now()),
+    }))
 }
 
 impl PinStore {
     pub(super) fn status(
         &self,
-        header: &str,
+        proxies: &Proxies,
         user: &str,
         uid: u32,
         headers: &[(String, String)],
     ) -> CertificateStatus {
-        let presented = presented(headers, header).map(|presented| {
+        let read = presented(proxies, headers);
+        let unreadable = read.is_err();
+        let presented = read.ok().flatten().map(|presented| {
             let state = match self.directory.lookup(Lookup {
                 by: "certificate".to_owned(),
                 value: presented.fingerprint.clone(),
@@ -229,6 +171,7 @@ impl PinStore {
         });
         CertificateStatus {
             presented,
+            unreadable,
             pinned,
             disabled,
         }
@@ -236,12 +179,12 @@ impl PinStore {
 
     pub(super) fn pin(
         &self,
-        header: &str,
+        proxies: &Proxies,
         user: &str,
         uid: u32,
         headers: &[(String, String)],
     ) -> Result<(), PinError> {
-        let presented = presented(headers, header).ok_or(PinError::NoCertificate)?;
+        let presented = presented(proxies, headers)?.ok_or(PinError::NoCertificate)?;
         if presented.expired {
             return Err(PinError::Expired);
         }

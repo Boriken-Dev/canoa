@@ -108,6 +108,7 @@ impl Accounts for Fixed {
         let pinned = pins.values().any(|owner| owner == user);
         Some(CertificateStatus {
             presented,
+            unreadable: false,
             pinned,
             disabled: false,
         })
@@ -154,6 +155,9 @@ impl Accounts for Fixed {
             .map(|(_, value)| value.as_str());
         if value == Some("MIIB-expired") {
             return SignIn::Expired;
+        }
+        if value == Some("MIIB-unreadable") {
+            return SignIn::Unreadable;
         }
         let user = value.and_then(|value| self.certificates.lock().unwrap().get(value).cloned());
         let known = user.is_some();
@@ -1078,7 +1082,7 @@ fn an_address_the_proxy_names_counts_and_one_a_local_user_names_does_not() {
     let rig = self::rig(
         |settings| {
             settings.max_failures_per_pair = 2;
-            settings.trusted_proxies = vec!["10.0.0.1".parse().unwrap()];
+            settings.trusted_proxies = vec!["10.0.0.1".to_owned()];
         },
         0,
     );
@@ -2547,6 +2551,23 @@ fn a_try_with_no_certificate_says_so_is_not_counted_and_asks_no_provider() {
 }
 
 #[test]
+fn a_certificate_that_cannot_be_read_has_its_own_notice_and_counts() {
+    let rig = rig(|settings| settings.max_failures_per_pair = 1, 0);
+    let unreadable = cert_login(&rig, Some("MIIB-unreadable"), "203.0.113.81");
+    assert_eq!(unreadable.status, 401);
+    assert_eq!(
+        unreadable.header("portal-refusal"),
+        Some("certificate-unreadable")
+    );
+    assert!(unreadable.body.contains("could not be read"));
+    assert!(!unreadable.body.contains("MIIB"));
+    assert_eq!(
+        cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.81").status,
+        429
+    );
+}
+
+#[test]
 fn an_expired_and_an_unpinned_certificate_each_have_their_own_notice_and_both_count() {
     let rig = rig(|settings| settings.max_failures_per_pair = 2, 0);
     let expired = cert_login(&rig, Some("MIIB-expired"), "203.0.113.80");
@@ -3037,6 +3058,60 @@ fn the_certificate_sign_in_is_asked_for_the_browsers_address_not_the_proxys() {
         *rig.accounts.last_client.lock().unwrap(),
         Some("198.51.100.77".parse().unwrap())
     );
+}
+
+#[test]
+fn the_browsers_address_is_read_past_trusted_networks_and_a_hop_that_is_no_address_ends_the_reading()
+ {
+    let rig = rig(
+        |settings| {
+            settings.trusted_proxies = vec!["10.0.0.0/24".to_owned(), "192.0.2.1".to_owned()]
+        },
+        0,
+    );
+    let seen = |forwarded: &str| {
+        *rig.accounts.last_client.lock().unwrap() = None;
+        cert_login(&rig, Some("MIIB-test-cert"), forwarded);
+        rig.accounts.last_client.lock().unwrap().unwrap()
+    };
+    let unknown: IpAddr = Ipv4Addr::UNSPECIFIED.into();
+    // Every hop of a trusted network, and a mapped one, is passed over.
+    assert_eq!(
+        seen("198.51.100.78, 10.0.0.9, ::ffff:10.0.0.200, 192.0.2.1"),
+        "198.51.100.78".parse::<IpAddr>().unwrap()
+    );
+    // The first hop not ours does not read: what stands left of it is the browser's own text, never a reason to look further.
+    assert_eq!(seen("198.51.100.79, junk, 10.0.0.9"), unknown);
+    assert_eq!(seen("198.51.100.79, 203.0.113.5:443, 10.0.0.9"), unknown);
+    assert_eq!(seen("198.51.100.79, , 10.0.0.9"), unknown);
+    // Every hop ours, or no header: not known, never the proxy's address.
+    assert_eq!(seen("10.0.0.9"), unknown);
+}
+
+#[test]
+fn a_trusted_proxy_entry_that_is_no_address_or_network_or_trusts_everyone_stops_the_portal_at_its_start()
+ {
+    for entry in ["any", "0.0.0.0/0", "::/0", "proxy.example", "10.0.0.0/33"] {
+        let mut settings = Settings::default();
+        settings.trusted_proxies = vec![entry.to_owned()];
+        let refused = settings.check().unwrap_err();
+        assert!(
+            refused.starts_with("trusted_proxies: "),
+            "{entry}: {refused}"
+        );
+    }
+    let mut settings = Settings::default();
+    settings.client_address_header = "forwarded".to_owned();
+    assert!(
+        settings
+            .check()
+            .unwrap_err()
+            .starts_with("client_address_header: ")
+    );
+    // What a canoa.cfg holds today keeps its meaning: addresses, IPv6 too.
+    let mut settings = Settings::default();
+    settings.trusted_proxies = vec!["10.0.0.1".to_owned(), "::1".to_owned()];
+    assert!(settings.proxies().is_ok());
 }
 
 mod account;

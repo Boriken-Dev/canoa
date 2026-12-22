@@ -9,6 +9,7 @@ const portalReasons = <String>{
   'credentials',
   'certificate-refused',
   'certificate-absent',
+  'certificate-unreadable',
   'certificate-expired',
   'certificate-unpinned',
   'code-wrong',

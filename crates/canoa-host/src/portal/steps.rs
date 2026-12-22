@@ -488,6 +488,12 @@ pub fn take_step(
             "absent",
             page::Notice::NoCertificate,
         )),
+        SignIn::Unreadable => Err(certificate_failure(
+            cx,
+            address,
+            "unreadable",
+            page::Notice::CertificateUnreadable,
+        )),
         SignIn::Expired => Err(certificate_failure(
             cx,
             address,

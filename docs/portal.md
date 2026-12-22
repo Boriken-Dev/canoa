@@ -148,6 +148,7 @@ not offered here, `429` too many tries (with `Retry-After`), `503` busy or not a
 | `credentials` | `401` | A password was refused, or the account is none the portal admits: the same word for both |
 | `certificate-refused` | `401` | The certificate was not accepted |
 | `certificate-absent` | `401` | The browser sent no certificate (not counted) |
+| `certificate-unreadable` | `401` | The proxy forwarded a certificate that cannot be read: its header sent twice, over 16 KiB, with more than 8 certificates or one that does not parse |
 | `certificate-expired` | `401` | The certificate is past its validity dates |
 | `certificate-unpinned` | `401` | The certificate is pinned to no account |
 | `code-wrong` | `401` | A one-time or recovery code was not accepted, or the account's tries are used |
@@ -172,8 +173,10 @@ The same header answers `POST /portal/handoff` (below) with the address a second
 
 The browser's certificate reaches the portal only in a header the proxy sets, and only on the proxy's socket: `certificate_header`
 (default `x-client-cert`) carries it as base64 of the DER, leaf first, several certificates separated by commas (what HAProxy's
-`ssl_c_der,base64` sends), or as PEM (what nginx sends, below), told apart by the value with no setting, and a request with the
-header twice, a header over 16 KiB as sent, bad encoding or more than eight certificates is refused. The portal hands the chain to
+`ssl_c_der,base64` sends), or as PEM (what nginx sends, below), told apart by the value with no setting. A request with the
+header twice, a header over 16 KiB as sent, bad encoding, more than eight certificates or one certificate of the chain that does
+not parse is refused as `certificate-unreadable`, and the person is told to restart the browser and choose the certificate again;
+an empty header is no certificate (`certificate-absent`, not counted). The portal hands the chain to
 the providers that take a request as a transport would after verifying the key, and the **provider** decides whether to trust
 it: `coqui_access_mtls` pins certificates by their SHA-256 fingerprint (`trust = "pinned"`), accepts those a CA signed
 (`"ca"`, which needs the chain, so the proxy must forward the intermediates) or either (`"pinned-or-ca"`). Then the account is
@@ -307,7 +310,7 @@ The portal accepts `$ssl_client_escaped_cert` (percent-encoded PEM; use this one
 lines nginx prefixes with a tab, deprecated by nginx, and not valid in a header, so one that arrives with its line breaks
 folded to spaces is read too) and plain PEM, besides the base64 DER HAProxy sends. The limits are the same, measured on the
 header as sent: one header, at most 16 KiB, at most eight certificates, and a value that does not decode is a refusal. A PEM is
-read leaf first, in the order it is written.
+read leaf first, in the order it is written; percent decoding leaves `+` as it is and refuses a `%` without two hex digits.
 
 nginx forwards **only the leaf** (the chain a browser sent is not in any variable), so `trust = "ca"` cannot work behind it, since
 it needs the intermediates: use `trust = "pinned"`, which needs the leaf alone, or have nginx verify the chain
@@ -480,8 +483,8 @@ is enough alone, from anywhere.
   session stands. A session that is no longer enough ends (`401`; the app goes
   back to the sign-in page): a password session carried out of 10.0.0.0/8 ends at its next use, and a laptop that moves from
   the office to elsewhere signs in again with its certificate. A certificate session stands wherever it is.
-- **The address** is the one the proxy reports: on `socket`, the last address in `client_address_header` that is not in
-  `trusted_proxies`; on `listen`, the connection's own peer. With nginx in front, either of these sets it (the first is the
+- **The address** is the one the proxy reports: on `socket`, `client_address_header` read from the right, the first hop that is
+  not in `trusted_proxies` (an address, `10.0.0.1`, or a network, `10.0.0.0/24`); on `listen`, the connection's own peer. With nginx in front, either of these sets it (the first is the
   portal's default):
 
   ```nginx
@@ -489,8 +492,10 @@ is enough alone, from anywhere.
   proxy_set_header X-Real-IP $remote_addr;      # with client_address_header = "x-real-ip"
   ```
 
-  When the header is missing, is not an address, or every address in it is in `trusted_proxies`, the address is **unknown**:
-  it matches no network, and the policy is told so, never a placeholder. Addresses are compared as the address they are
+  When the header is missing, every hop in it is in `trusted_proxies`, or the first hop that is not is no address (text, an
+  address with a port, an empty item), the address is **unknown**; what stands left of that hop is the browser's own text and is
+  never read. An unknown address matches no
+  network, and the policy is told so, never a placeholder. Addresses are compared as the address they are
   (`::ffff:10.0.0.1` is `10.0.0.1`). **List every proxy in front of the portal in `trusted_proxies`.** With HAProxy in front of
   nginx, nginx puts the address it was connected from in the header, and that is HAProxy's own, inside your network, whenever
   HAProxy did not add the browser's: unless HAProxy is listed, the portal takes it for the browser and every browser reads as
@@ -712,7 +717,7 @@ hosts = ["{{ program }}.example"]              # Host names a request may carry,
 authenticators = [{ provider = "coqui_access_system" }]   # see "Signing in"
 certificate_header = "x-client-cert"   # where the proxy puts the browser's certificate (base64 DER, or PEM, plain or percent-encoded)
 enrol_seconds = 600                    # how long after a password sign-in a certificate may be pinned, and after showing the enrol factors a code set up
-trusted_proxies = []                   # proxies of ours that may appear in X-Forwarded-For before the browser's address
+trusted_proxies = []                   # proxies of ours, addresses or networks ("10.0.0.0/24"), that may appear in X-Forwarded-For after the browser's address
 client_address_header = "x-forwarded-for"   # or the header your proxy puts the browser's address in
 # sign_in_policy: which ways in a connection may use, from where; a table, see "Which ways in a connection may use"
 session_seconds = 28800
