@@ -2658,6 +2658,45 @@ fn a_person_signed_in_by_password_with_a_new_certificate_is_offered_it_and_pinni
 }
 
 #[test]
+fn the_app_signing_in_with_a_new_certificate_is_told_of_the_offer_in_a_header_it_can_read() {
+    let rig = rig(|_| {}, 0);
+    let to = To::Unix(rig.sock.clone());
+    let post = |cert: Option<&str>, mode: &str| {
+        let mut extra = vec![
+            ("Origin", to.origin()),
+            (
+                "Content-Type",
+                "application/x-www-form-urlencoded".to_owned(),
+            ),
+            ("X-Forwarded-For", "198.51.100.7".to_owned()),
+            ("Sec-Fetch-Mode", mode.to_owned()),
+        ];
+        if let Some(cert) = cert {
+            extra.push(("X-Client-Cert", cert.to_owned()));
+        }
+        request(
+            &to,
+            "POST",
+            LOGIN,
+            &extra,
+            "method=password&user=canoatestb&password=pw-b",
+        )
+    };
+    let offered = post(Some("MIIB-new"), "cors");
+    assert_eq!(offered.status, 200, "{}", offered.body);
+    assert!(offered.header("location").is_none());
+    assert_eq!(offered.header("portal-offer"), Some("certificate"));
+    assert!(offered.cookie().is_some());
+    // A page's form is still sent to the offer, and no certificate means nothing to offer.
+    let page = post(Some("MIIB-new"), "navigate");
+    assert_eq!(page.header("location"), Some(CERTIFICATE));
+    assert!(page.header("portal-offer").is_none());
+    let none = post(None, "cors");
+    assert_eq!(none.header("location"), Some("/"));
+    assert!(none.header("portal-offer").is_none());
+}
+
+#[test]
 fn pinning_needs_a_fresh_password_sign_in_in_the_same_session() {
     let rig = rig(|_| {}, 0);
     // A session a certificate opened never pins, however recent.

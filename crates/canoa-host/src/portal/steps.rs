@@ -13,6 +13,16 @@ use super::*;
 /// The header that names where the Office dialog goes once its sign-in is done, for a request that cannot follow a redirect.
 pub const HANDOFF: &str = "Portal-Handoff";
 
+/// The header that says a finished sign-in may go on to pin the certificate the browser offered: `certificate`.
+pub const OFFER: &str = "Portal-Offer";
+
+/// Whether the request is the app's own (a script's fetch), which cannot read where a redirect goes, and not a page's form.
+fn from_app(request: &Request) -> bool {
+    request
+        .header("sec-fetch-mode")
+        .is_some_and(|mode| mode != "navigate")
+}
+
 /// The cookie that names a browser's pending sign-in or setup.
 pub const PENDING: &str = "__Host-canoa-pending";
 
@@ -691,10 +701,7 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
         let done = format!("{OFFICE_DONE}#done={string}");
         // A page that posted the form is sent on by the redirect; the app's own request cannot read where a redirect goes, so it is
         // told in a header, and goes there itself.
-        let answer = if request
-            .header("sec-fetch-mode")
-            .is_none_or(|mode| mode == "navigate")
-        {
+        let answer = if !from_app(request) {
             Response::redirect(&done)
         } else {
             Response::text(200, "text/plain; charset=utf-8", "")
@@ -734,8 +741,15 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
             .certificate_status(&taken.user, taken.uid, &presented(request))
             .and_then(|status| status.presented)
             .is_some_and(|(cert, pin)| pin == PinState::Unpinned && !cert.expired);
-    Advance::Respond(
+    // A page that posted the form is sent on by the redirect; the app's own request cannot read where a redirect goes, so the offer is
+    // a header on a `200`, and the app shows it before it goes on.
+    let answer = if offered && from_app(request) {
+        Response::text(200, "text/plain; charset=utf-8", "").with(OFFER, "certificate".to_owned())
+    } else {
         Response::redirect(if offered { CERTIFICATE } else { "/" })
+    };
+    Advance::Respond(
+        answer
             .with(
                 "Set-Cookie",
                 format!(

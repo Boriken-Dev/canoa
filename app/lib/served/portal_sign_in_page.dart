@@ -66,6 +66,10 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
   String? _handoff;
   Object? _failure;
 
+  /// The portal offered to pin the certificate the browser presented: [_offering] once the sign-in is done and the person is asked.
+  bool _offer = false;
+  bool _offering = false;
+
   @override
   void initState() {
     super.initState();
@@ -111,7 +115,8 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
 
   SignInResult _result(PortalOutcome outcome, String? account) {
     switch (outcome) {
-      case PortalIn():
+      case PortalIn(:final offerCertificate):
+        _offer = offerCertificate;
         return const SignedIn();
       case PortalHandoff(:final to):
         _handoff = to;
@@ -172,6 +177,16 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
   }
 
   void _signedIn() {
+    if (_offer && !_offering) {
+      setState(() => _offering = true);
+      return;
+    }
+    _goOn();
+  }
+
+  void _enrol() => unawaited(Future<void>.sync(() => (widget.openPage ?? navigateTo)(widget.client.base.resolve('portal/certificate'))));
+
+  void _goOn() {
     final to = _handoff;
     if (to != null) {
       widget.onHandoff(to);
@@ -184,6 +199,15 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_offering) {
+      return _Offer(
+        text: context.t('portal_signin.certificate_offer'),
+        enrol: context.t('portal_signin.certificate_enrol'),
+        skip: context.t('portal_signin.certificate_skip'),
+        onEnrol: _enrol,
+        onSkip: _goOn,
+      );
+    }
     final state = _state;
     if (_failure != null || state is PortalUnavailable) {
       return _Message(
@@ -231,6 +255,39 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
       onSignedIn: _signedIn,
     );
   }
+}
+
+/// The step after a password sign-in whose certificate the account does not use yet: pin it now, or go on to the site.
+class _Offer extends StatelessWidget {
+  const _Offer({required this.text, required this.enrol, required this.skip, required this.onEnrol, required this.onSkip});
+
+  final String text;
+  final String enrol;
+  final String skip;
+  final VoidCallback onEnrol;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(liveRegion: true, child: Text(text, textAlign: TextAlign.center)),
+              const SizedBox(height: 16),
+              FilledButton(key: const ValueKey('certificate-offer-enrol'), onPressed: onEnrol, child: Text(enrol)),
+              const SizedBox(height: 8),
+              TextButton(key: const ValueKey('certificate-offer-skip'), onPressed: onSkip, child: Text(skip)),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Message extends StatelessWidget {

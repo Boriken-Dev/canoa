@@ -175,6 +175,49 @@ void main() {
     expect(find.text(_text('portal_signin.setup_administrator')), findsOneWidget);
   });
 
+  http.Response offered(_Portal portal) {
+    portal.session = true;
+    return http.Response('', 200, headers: {'portal-offer': 'certificate'});
+  }
+
+  testWidgets('a password sign-in the portal offers a certificate after asks first, and enrolling opens the certificate page', (tester) async {
+    final portal = _Portal();
+    portal.answers.add((form) => offered(portal));
+    final opened = <Uri>[];
+    final result = await _pump(tester, portal, openPage: opened.add);
+    await _signInWithPassword(tester);
+    expect(result.signedIn, isEmpty);
+    expect(find.text(_text('portal_signin.certificate_offer')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('certificate-offer-enrol')));
+    await tester.pump();
+    expect(opened, [Uri.parse('http://localhost:7890/portal/certificate')]);
+    expect(result.signedIn, isEmpty);
+  });
+
+  testWidgets('declining the certificate offer goes on to the site', (tester) async {
+    final portal = _Portal();
+    portal.answers.add((form) => offered(portal));
+    final opened = <Uri>[];
+    final result = await _pump(tester, portal, openPage: opened.add);
+    await _signInWithPassword(tester);
+    await tester.tap(find.byKey(const ValueKey('certificate-offer-skip')));
+    await tester.pump();
+    expect(result.signedIn, [1]);
+    expect(opened, isEmpty);
+  });
+
+  testWidgets('a sign-in with no offer goes straight to the site', (tester) async {
+    final portal = _Portal();
+    portal.answers.add((form) {
+      portal.session = true;
+      return http.Response('', 200);
+    });
+    final result = await _pump(tester, portal);
+    await _signInWithPassword(tester);
+    expect(result.signedIn, [1]);
+    expect(find.text(_text('portal_signin.certificate_offer')), findsNothing);
+  });
+
   testWidgets('a code step with a link to set one up offers the action, which opens the factor page', (tester) async {
     final portal = _Portal(methods: ['totp'], next: true)..setup = 'link';
     final opened = <Uri>[];

@@ -55,8 +55,10 @@ sealed class PortalOutcome {
 }
 
 /// The session is open.
+/// [offerCertificate] says the portal offers to pin the certificate the browser presented (`Portal-Offer: certificate`).
 final class PortalIn extends PortalOutcome {
-  const PortalIn();
+  const PortalIn({this.offerCertificate = false});
+  final bool offerCertificate;
 }
 
 /// A step passed and another is wanted, from [methods].
@@ -141,6 +143,7 @@ final class PortalSignInClient {
       return PortalMustWait(wait, _reason(response));
     }
     if (response.statusCode >= 400) return PortalRefused(_reason(response), response.statusCode);
+    if (response.statusCode == 200 && response.headers['portal-offer'] == 'certificate') return const PortalIn(offerCertificate: true);
     // A redirect is followed by the browser, so the answer is read from where it ended: a session, or the next step.
     final now = await state();
     return switch (now) {
