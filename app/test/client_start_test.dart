@@ -219,6 +219,9 @@ void main() {
 
     for (final (name, size) in const [('desktop', Size(1280, 800)), ('phone', Size(390, 844))]) {
       testWidgets('golden: the new conversation at $name width, the pills already set', (tester) async {
+        // The chat-only page follows the browser's light or dark; these pictures are of a dark browser.
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
         await pumpApp(tester, SessionStore(), config: config, mode: chatOnly, size: size);
         await settle(tester);
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/client_start_composer_$name.png'));
