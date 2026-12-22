@@ -9,6 +9,7 @@
 
 mod certs;
 mod codes;
+mod owners;
 mod passkeys;
 
 #[cfg(test)]
@@ -22,25 +23,29 @@ use core::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use coqui_access::guatiao::library::{ImportSearch, Registry};
+use coqui_access::guatiao::schema::{SchemaDoc, inline_refs};
 use coqui_access::guatiao::{Alloc, Map, ToValue, Value, ValueError};
-use coqui_access::{Attempt as Credential, Authenticator, Directory, Lookup, Verdict, takes};
+use coqui_access::{
+    Accounts as AccountKind, Attempt as Credential, Authenticator, Directory, Lookup, Verdict,
+    takes,
+};
 use coqui_access_kit::matcher::{Match, Matcher};
 use coqui_access_signin::SignInRules;
 use coqui_access_system::SystemAccounts;
 
 pub use certs::PinEntry;
-use certs::{
-    PinStore, UID_MARKER, build_matcher, forwarded_chain, leaf_fields, outside_validity, pin_store,
-};
+use certs::{PinStore, build_matcher, forwarded_chain, leaf_fields, outside_validity, pin_store};
 pub use codes::FactorEntry;
 use codes::{CodeStore, KeyError, code_accounts, code_files};
+use owners::Owners;
+pub(crate) use owners::owner_of;
 use passkeys::PasskeyStore;
 
 use super::settings::{Entry, Settings};
 use super::signin::{
-    Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, MAX_PASSWORD,
-    Method, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo, PinError, SignIn, Standing,
-    valid_user,
+    Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, Held, Kept,
+    MAX_PASSWORD, Method, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo, PinError,
+    SignIn, Standing, valid_user,
 };
 
 /// The provider id of the operating system's accounts.
@@ -64,9 +69,9 @@ struct Link {
     directory: Option<Arc<dyn Directory>>,
     /// Whether it takes the forwarded certificate rather than a password.
     takes_request: bool,
-    /// Whether the accounts it names carry the `uid:<n>` mark and are refused without it, so that an account made again under
-    /// the same name does not inherit what the one before had.
-    marked: bool,
+    /// Whose each record is, for a provider that keeps an owner for each: an answer that names another owner, or none, is
+    /// refused, so that an account made again under a name or a user id does not inherit what the one before had.
+    owners: Option<Arc<Owners>>,
 }
 
 /// The portal's accounts: the authenticators of `Settings::authenticators`, in order, over the operating system's directory.
@@ -110,10 +115,29 @@ pub(super) fn new_registry() -> Result<Registry, String> {
     Ok(registry)
 }
 
+/// The setting a provider that keeps an owner for each record declares: with it on, a record that names no owner opens nothing.
+const OWNED_ONLY: &str = "owned_only";
+
+/// Whether the provider `id` declares the setting `key` among its own.
+fn declares(registry: &Registry, id: &str, key: &str) -> bool {
+    let Some(Ok(offer)) = registry.offer::<dyn Authenticator>(id) else {
+        return false;
+    };
+    offer
+        .config_schema()
+        .and_then(|schema| inline_refs(schema).ok())
+        .and_then(|schema| SchemaDoc::from_value(&schema).ok())
+        .is_some_and(|schema| schema.property(key).is_some())
+}
+
 /// The configuration an entry builds from. The operating system's provider takes the portal's own `pam_service`, `min_uid`
-/// and `groups` for each key the entry leaves out, so the default list signs in as the portal always has.
-fn config_of(entry: &Entry, settings: &Settings) -> Result<Map, String> {
+/// and `groups` for each key the entry leaves out, so the default list signs in as the portal always has; a provider that keeps
+/// an owner for each record takes `owned_only = true` unless the entry says otherwise.
+fn config_of(entry: &Entry, settings: &Settings, registry: &Registry) -> Result<Map, String> {
     let mut config = entry.config.clone();
+    if declares(registry, &entry.provider, OWNED_ONLY) {
+        leave_out(&mut config, OWNED_ONLY, true.to_value_in(Alloc::rust()))?;
+    }
     if entry.provider == SYSTEM {
         leave_out(
             &mut config,
@@ -257,14 +281,32 @@ impl Access {
                 );
             }
             let config = Value::from(
-                config_of(entry, settings)
+                config_of(entry, settings, &registry)
                     .map_err(|why| format!("authenticators: {}: {why}", entry.provider))?,
             );
-            let link = link(&registry, &entry.provider, &config)?;
+            let mut link = link(&registry, &entry.provider, &config)?;
             let description = link
                 .authenticator
                 .describe()
                 .map_err(|error| format!("authenticators: {}: {error}", entry.provider))?;
+            // A provider that keeps an owner for each record is asked through its own account kind whose each one is.
+            let kept = match description.takes.as_deref() {
+                Some(takes::REQUEST) => Some(Kept::Certificate),
+                Some(takes::OTP) => Some(Kept::Code),
+                Some(takes::PASSKEY) => Some(Kept::Passkey),
+                _ => None,
+            };
+            if let Some(kept) = kept
+                && declares(&registry, &entry.provider, OWNED_ONLY)
+                && let Some(Ok(offer)) = registry.offer::<dyn AccountKind>(&entry.provider)
+            {
+                let accounts: Arc<dyn AccountKind> = Arc::new(
+                    offer
+                        .instantiate(&config)
+                        .map_err(|error| format!("authenticators: {}: {error}", entry.provider))?,
+                );
+                link.owners = Some(Owners::new(kept, accounts));
+            }
             if entry.enrol && description.takes.as_deref() != Some(takes::REQUEST) {
                 return Err(format!(
                     "authenticators: {} does not take a certificate, so it cannot keep enrolled ones",
@@ -307,8 +349,15 @@ impl Access {
                             entry.provider
                         ));
                     }
+                    let owners = link.owners.clone().ok_or_else(|| {
+                        format!(
+                            "authenticators: {}: it keeps no owner for its records (it has no `owned_only` setting), so an account made again under a user id would inherit their code",
+                            entry.provider
+                        )
+                    })?;
                     codes = Some(CodeStore {
                         accounts: code_accounts(&registry, &entry.provider, &config)?,
+                        owners,
                         link,
                         files: code_files(&entry.config),
                     });
@@ -331,10 +380,7 @@ impl Access {
                         &registry,
                         &entry.provider,
                         &config,
-                        Link {
-                            marked: true,
-                            ..link
-                        },
+                        link,
                         passkeys::files_of(&entry.config),
                     )?);
                 }
@@ -399,6 +445,17 @@ impl Access {
     /// A message for a key that is not one, a portal that keeps no codes or a store that cannot be written.
     pub fn reset_by_id(&self, key: &str) -> Result<bool, String> {
         if codes::split_key(key).is_none() {
+            // A record no account's key names is one that says nothing of whose it is, or cannot be read: it goes whole.
+            let listed = |found: Vec<(&'static str, Result<Vec<String>, String>)>| {
+                found.into_iter().any(|(kind, keys)| {
+                    kind == "code" && keys.is_ok_and(|keys| keys.iter().any(|each| each == key))
+                })
+            };
+            if let Some(store) = &self.codes
+                && (listed(self.unowned_records()) || listed(self.unreadable_records()))
+            {
+                return store.remove_key(key);
+            }
             return Err("not a code id: it is a user id, a colon and a user name".to_owned());
         }
         self.reset_key(key).map_err(|error| match error {
@@ -563,19 +620,66 @@ impl Access {
             match keys {
                 Ok(keys) => {
                     for key in keys {
-                        let removal = match kind {
-                            "code" => format!("canoa portal factor reset --id {key}"),
-                            "passkey" => format!("canoa portal passkeys remove {key}"),
-                            _ => format!("canoa portal certificates remove {key}"),
-                        };
                         tracing::warn!(
-                            "a {kind} record kept under {key} cannot be read: its account is refused that way in until it is removed ({removal}) or its key is given back"
+                            "a {kind} record kept under {key} cannot be read: its account is refused that way in until it is removed ({}) or its key is given back",
+                            removal(kind, &key)
                         );
                     }
                 }
                 Err(why) => tracing::warn!("the {kind} records cannot be listed: {why}"),
             }
         }
+    }
+
+    /// The providers that keep an owner for each record, with what they keep.
+    fn owned(&self) -> Vec<&Arc<Owners>> {
+        let every = self
+            .certificates
+            .iter()
+            .map(|link| link.owners.as_ref())
+            .chain([
+                self.codes.as_ref().map(|store| &store.owners),
+                self.passkeys.as_ref().map(|store| &store.owners),
+            ]);
+        let mut found: Vec<&Arc<Owners>> = Vec::new();
+        for owners in every.flatten() {
+            if !found.iter().any(|seen| Arc::ptr_eq(seen, owners)) {
+                found.push(owners);
+            }
+        }
+        found
+    }
+
+    /// Writes onto each record made before owners were kept whose it is, from the record alone (a certificate's or passkey's
+    /// name with its `uid:<n>` group, a code's key), and writes to the log each record that says nothing of whose it is, with
+    /// the command that removes it. `canoa portal` runs it once at its start, before it answers anybody. A provider whose table
+    /// cannot be reached keeps the group's check, and its claim is tried again at its next use; the portal starts all the same.
+    pub fn claim_owners(&self) {
+        for owners in self.owned() {
+            let kind = owners::kind(owners.kept());
+            match owners.claim() {
+                Ok(left) => {
+                    for key in left.unowned {
+                        tracing::warn!(
+                            "a {kind} record kept under {key} says nothing of whose it is: it opens nothing until it is removed ({})",
+                            removal(kind, &key)
+                        );
+                    }
+                }
+                Err(why) => tracing::warn!(
+                    "the {kind} records' owners could not be written: {why}; a record with no owner is judged by its group until they are"
+                ),
+            }
+        }
+    }
+
+    /// The keys of the records each provider that keeps owners holds with no owner and nothing to claim one from, by what it
+    /// keeps (`code`, `passkey`, `certificate`): they open nothing, and an administrator removes them.
+    pub fn unowned_records(&self) -> Vec<(&'static str, Result<Vec<String>, String>)> {
+        self.owned()
+            .into_iter()
+            .map(|owners| (owners::kind(owners.kept()), owners.unowned()))
+            .collect()
     }
 
     /// Whether the files the passkeys are kept in, and the folder they are made in, belong to the account this process runs as: an
@@ -624,24 +728,18 @@ impl Access {
         };
         match named {
             Ok(Some(person)) => {
-                let marker = person
-                    .groups
-                    .iter()
-                    .find_map(|group| group.strip_prefix(UID_MARKER))
-                    .map(str::to_owned);
+                // The answer and the record it found must name one owner: either, said alone, is the one compared.
+                let owner = match (lookup.owner.as_deref(), person.owner.as_deref()) {
+                    (Some(said), Some(kept)) if said != kept => return SignIn::Refused,
+                    (said, kept) => said.or(kept).map(str::to_owned),
+                };
                 match self.admit(&person.name, &link.id) {
-                    // A pin made for another user id than this name has now is not this account's.
-                    SignIn::Admitted { uid, .. }
-                        if link.takes_request
-                            && marker
-                                .as_deref()
-                                .is_some_and(|marker| marker != uid.to_string()) =>
-                    {
-                        SignIn::Refused
-                    }
-                    // A passkey is made with the mark, and one without it is nobody's.
-                    SignIn::Admitted { uid, .. }
-                        if link.marked && marker.as_deref() != Some(uid.to_string().as_str()) =>
+                    // A record of another owner, or of none, is not this account's: an account made again under the name or
+                    // the user id of the one before does not inherit it.
+                    SignIn::Admitted { ref user, uid, .. }
+                        if link.owners.as_ref().is_some_and(|owners| {
+                            !owners.fits(owner.as_deref(), &person.groups, user, uid)
+                        }) =>
                     {
                         SignIn::Refused
                     }
@@ -749,6 +847,9 @@ impl Access {
                 .collect()
         };
         for link in chosen {
+            if let Some(owners) = &link.owners {
+                owners.again();
+            }
             match link.authenticator.authenticate(credential.clone()) {
                 Ok(Verdict::Unknown) => {}
                 Ok(Verdict::Valid(lookup)) => return self.resolve(link, lookup),
@@ -792,7 +893,7 @@ fn link(registry: &Registry, id: &str, config: &Value) -> Result<Link, String> {
         authenticator,
         directory,
         takes_request: false,
-        marked: false,
+        owners: None,
     })
 }
 
@@ -883,8 +984,38 @@ impl Accounts for Access {
             .pin(&self.header, user, uid, headers)
     }
 
-    fn unpin(&self, user: &str) -> Result<bool, PinError> {
-        self.pins.as_ref().ok_or(PinError::Unsupported)?.unpin(user)
+    fn unpin(&self, user: &str, uid: u32) -> Result<bool, PinError> {
+        self.pins
+            .as_ref()
+            .ok_or(PinError::Unsupported)?
+            .unpin(user, uid)
+    }
+
+    fn held_under(&self, user: &str, uid: u32, kept: Kept) -> Option<Held> {
+        let (accounts, owners, key) = match kept {
+            Kept::Code => self
+                .codes
+                .as_ref()
+                .map(|store| (&store.accounts, &store.owners, owner_of(user, uid)))?,
+            Kept::Passkey => self
+                .passkeys
+                .as_ref()
+                .map(|store| (&store.accounts, &store.owners, user.to_owned()))?,
+            _ => self
+                .pins
+                .as_ref()
+                .map(|store| (&store.accounts, &store.owners, user.to_owned()))?,
+        };
+        let all = accounts.accounts().ok()?;
+        let record = all.iter().find(|record| record.name == key)?;
+        if record.is_unreadable() {
+            return Some(Held::Unreadable);
+        }
+        let theirs = owners.fits(record.owner.as_deref(), &record.groups, user, uid);
+        if record.owner.is_none() && !theirs {
+            return Some(Held::Unowned);
+        }
+        (theirs && record.disabled == Some(true)).then_some(Held::Disabled)
     }
 
     fn check_code(
@@ -1050,5 +1181,15 @@ impl Accounts for Access {
             Ok(_) => Standing::Gone,
             Err(_) => Standing::Unknown,
         }
+    }
+}
+
+/// The command that takes a record of `kind` kept under `key` away.
+fn removal(kind: &str, key: &str) -> String {
+    let program = canoa::brand::PROGRAM;
+    match kind {
+        "code" => format!("{program} portal factor reset --id {key}"),
+        "passkey" => format!("{program} portal passkeys remove {key}"),
+        _ => format!("{program} portal certificates remove {key}"),
     }
 }

@@ -250,6 +250,13 @@ fn page(
     status: u16,
 ) -> Response {
     let held = inner.accounts.passkeys(&who.user, who.uid).ok();
+    // A record under the name the person cannot add to is said before they try.
+    let notice = notice.or_else(|| {
+        inner
+            .accounts
+            .held_under(&who.user, who.uid, Kept::Passkey)
+            .map(|held| CertNotice::Problem(held.words(Kept::Passkey)))
+    });
     Response::text(
         status,
         "text/html; charset=utf-8",
@@ -482,6 +489,11 @@ fn begin(
             tracing::info!("adding a passkey for {} was refused: {why}", who.user);
             Response::refusal(403)
         }
+        // The page said why when it was shown.
+        Err(PasskeyError::Held(held)) => {
+            tracing::info!("adding a passkey for {} was refused: {held:?}", who.user);
+            Response::refusal(403)
+        }
         Err(other) => {
             tracing::warn!("a passkey could not be begun: {other:?}");
             Response::refusal(503)
@@ -540,6 +552,13 @@ fn confirm(
         Err(PasskeyError::Refused(why)) => {
             tracing::info!("a passkey for {} from {from} was refused: {why}", who.user);
             problem("That passkey was not accepted.", 403)
+        }
+        Err(PasskeyError::Held(held)) => {
+            tracing::info!(
+                "a passkey for {} from {from} was refused: {held:?}",
+                who.user
+            );
+            problem(held.words(Kept::Passkey), 403)
         }
         Err(other) => {
             tracing::warn!("a passkey could not be added: {other:?}");

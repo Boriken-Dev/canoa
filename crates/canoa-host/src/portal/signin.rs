@@ -81,8 +81,105 @@ pub enum PinError {
     Disabled,
     /// This portal pins no certificates.
     Unsupported,
+    /// The provider refused it for whose its record is or what it holds.
+    Held(Held),
     /// The store could not be read or written; the reason is for the log.
     Failed(String),
+}
+
+/// Why a provider that keeps an owner for each record refused a change, in words of its own for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Held {
+    /// A record kept under the name says nothing of whose it is: it opens nothing and only an administrator removes it.
+    Unowned,
+    /// What was given is another account's.
+    Others,
+    /// The provider holds as many as it may.
+    Full,
+    /// An administrator disabled the record, and nothing the person does lifts it.
+    Disabled,
+    /// The provider holds the record and cannot read it.
+    Unreadable,
+}
+
+/// What a person keeps with a provider, for the words a refusal is told in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Kept {
+    /// A one-time code.
+    Code,
+    /// A passkey.
+    Passkey,
+    /// An enrolled certificate.
+    Certificate,
+}
+
+impl Held {
+    /// The refusal `error` is, when it is one of these.
+    #[must_use]
+    pub fn of(error: &coqui_access::guatiao::library::ProviderError) -> Option<Self> {
+        use coqui_access::error;
+        if error::is_unowned(error) {
+            Some(Self::Unowned)
+        } else if error::is_others(error) {
+            Some(Self::Others)
+        } else if error::is_full(error) {
+            Some(Self::Full)
+        } else if error::is_disabled(error) {
+            Some(Self::Disabled)
+        } else if error::is_unreadable(error) {
+            Some(Self::Unreadable)
+        } else {
+            None
+        }
+    }
+
+    /// What the page says for it, plainly, with what to do.
+    #[must_use]
+    pub const fn words(self, kept: Kept) -> &'static str {
+        match (self, kept) {
+            (Self::Unowned, Kept::Code) => {
+                "A code is kept under your name that does not say whose it is, so it is not used and cannot be replaced from here. Ask an administrator to remove it, then set one up."
+            }
+            (Self::Unowned, Kept::Passkey) => {
+                "Passkeys are kept under your name that do not say whose they are, so they are not used and cannot be added to from here. Ask an administrator to remove them, then add yours."
+            }
+            (Self::Unowned, Kept::Certificate) => {
+                "A certificate is kept under your name that does not say whose it is, so it is not used and cannot be replaced from here. Ask an administrator to remove it, then enrol yours."
+            }
+            (Self::Others, Kept::Code) => "That code is another account's.",
+            (Self::Others, Kept::Passkey) => {
+                "That passkey is another account's. Use another passkey, or ask an administrator."
+            }
+            (Self::Others, Kept::Certificate) => "That certificate belongs to another account.",
+            (Self::Full, Kept::Code) => "No more codes can be kept here. Ask an administrator.",
+            (Self::Full, Kept::Passkey) => {
+                "You have as many passkeys as you may. Remove one you no longer use, then add this one."
+            }
+            (Self::Full, Kept::Certificate) => {
+                "No more certificates can be kept here. Ask an administrator."
+            }
+            (Self::Disabled, Kept::Code) => {
+                "An administrator disabled your code, and setting one up again does not change that. Ask an administrator."
+            }
+            (Self::Disabled, Kept::Passkey) => {
+                "An administrator disabled your passkeys, and adding one does not change that. Ask an administrator."
+            }
+            (Self::Disabled, Kept::Certificate) => {
+                "An administrator disabled your certificate, so it can be neither replaced nor removed here. Ask an administrator."
+            }
+            (Self::Unreadable, Kept::Code) => {
+                "Your code cannot be read right now, so it can be neither used nor replaced. Ask an administrator."
+            }
+            (Self::Unreadable, Kept::Passkey) => {
+                "Your passkeys cannot be read right now, so they can be neither used nor changed. Ask an administrator."
+            }
+            (Self::Unreadable, Kept::Certificate) => {
+                "Your certificate cannot be read right now, so it can be neither replaced nor removed. Ask an administrator."
+            }
+        }
+    }
 }
 
 /// A way to sign in that the portal can offer.
@@ -198,6 +295,8 @@ pub enum FactorError {
     NothingWaiting,
     /// The code did not confirm the setup.
     Wrong,
+    /// The provider refused it for whose its record is or what it holds.
+    Held(Held),
     /// The store could not be read or written; the reason is for the log.
     Failed(String),
 }
@@ -265,6 +364,8 @@ pub enum PasskeyError {
     NothingWaiting,
     /// The provider refused the answer or the change; the reason is for the log, never for the browser.
     Refused(String),
+    /// The provider refused it for whose its record is or what it holds.
+    Held(Held),
     /// The store could not be read or written; the reason is for the log.
     Failed(String),
 }
@@ -302,13 +403,21 @@ pub trait Accounts: Send + Sync {
         Err(PinError::Unsupported)
     }
 
-    /// Removes the certificate pinned to `user`; whether there was one.
+    /// What keeps the record `kept` under the account's name from being used or replaced from the portal's pages, when something
+    /// does: one that says nothing of whose it is, one that cannot be read, or the account's own an administrator disabled. The
+    /// default is nothing.
+    fn held_under(&self, user: &str, uid: u32, kept: Kept) -> Option<Held> {
+        let _ = (user, uid, kept);
+        None
+    }
+
+    /// Removes the certificate pinned to the account `user` with `uid`; whether there was one of its own.
     ///
     /// # Errors
     ///
-    /// [`PinError`] when the store cannot be written.
-    fn unpin(&self, user: &str) -> Result<bool, PinError> {
-        let _ = user;
+    /// [`PinError`] when the store cannot be written or refuses.
+    fn unpin(&self, user: &str, uid: u32) -> Result<bool, PinError> {
+        let _ = (user, uid);
         Err(PinError::Unsupported)
     }
 

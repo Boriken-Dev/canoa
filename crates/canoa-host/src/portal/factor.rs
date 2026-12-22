@@ -547,6 +547,21 @@ fn begin(
                 200,
             )
         }
+        Err(FactorError::Held(held)) => {
+            tracing::warn!(
+                "a one-time code for {} could not be set up: {held:?}",
+                who.user
+            );
+            page(
+                inner,
+                who,
+                standing,
+                stage_of(&gate),
+                Some(CertNotice::Problem(held.words(Kept::Code))),
+                signing_in,
+                403,
+            )
+        }
         Err(why) => {
             tracing::warn!("a one-time code could not be set up: {}", reason(&why));
             page(
@@ -702,6 +717,21 @@ fn confirm(
             signing_in,
             400,
         ),
+        Err(FactorError::Held(held)) => {
+            tracing::warn!(
+                "a one-time code for {} could not be confirmed: {held:?}",
+                who.user
+            );
+            page(
+                inner,
+                who,
+                standing,
+                FactorStage::Ready,
+                Some(CertNotice::Problem(held.words(Kept::Code))),
+                signing_in,
+                403,
+            )
+        }
         Err(why) => {
             tracing::warn!("a one-time code could not be confirmed: {}", reason(&why));
             page(

@@ -12,8 +12,11 @@ use coqui_access::{
 };
 use coqui_access_signin::{Enrolment as Enrolled, enrolment};
 
-use super::super::signin::{CodeCheck, Enrolment, FactorError, FactorStanding, Method, valid_user};
+use super::super::signin::{
+    CodeCheck, Enrolment, FactorError, FactorStanding, Held, Method, valid_user,
+};
 use super::Link;
+use super::owners::{Owners, owner_of};
 
 /// The longest one-time or recovery code a try takes, in bytes: a code is a few digits or a hyphenated group of ten.
 pub(super) const MAX_CODE: usize = 32;
@@ -36,6 +39,8 @@ pub struct FactorEntry {
     /// The provider holds a record under the id and cannot read it: the account is asked for a code and refused until the
     /// record is reset (`factor reset --id`) or can be read again.
     pub unreadable: bool,
+    /// The record says nothing of whose it is: it opens nothing, and `factor reset --id` takes it away.
+    pub unowned: bool,
 }
 
 /// The provider that keeps one-time codes: it checks them, and its account kind sets them up, resets them and clears their failure
@@ -43,6 +48,8 @@ pub struct FactorEntry {
 pub(super) struct CodeStore {
     pub(super) link: Link,
     pub(super) accounts: Arc<dyn AccountKind>,
+    /// Whose each record is.
+    pub(super) owners: Arc<Owners>,
     /// The files the provider's configuration keeps its tables in.
     pub(super) files: Vec<PathBuf>,
 }
@@ -54,9 +61,14 @@ pub(super) enum KeyError {
 }
 
 /// What a code record is called in its table: the account's user id and name, so a user id made again for another account does
-/// not find the code of the one before.
+/// not find the code of the one before. It is the record's owner too.
 pub(super) fn code_key(user: &str, uid: u32) -> String {
-    format!("{uid}:{user}")
+    owner_of(user, uid)
+}
+
+/// The refusal `error` is for a code: one of the library's own, else a failure for the log.
+fn refusal(error: &coqui_access::guatiao::library::ProviderError) -> FactorError {
+    Held::of(error).map_or_else(|| FactorError::Failed(error.to_string()), FactorError::Held)
 }
 
 /// The user id and name a code key holds, when it is one.
@@ -100,6 +112,7 @@ impl CodeStore {
             .map(|id| {
                 let found = enrolled.iter().find(|account| account.name == id);
                 let unreadable = found.is_some_and(AccountInfo::is_unreadable);
+                let unowned = found.is_some_and(|account| self.owners.says_nothing(account));
                 FactorEntry {
                     user: split_key(&id).map(|(_, name)| name.to_owned()),
                     enrolled: found.is_some_and(|account| !is_reset(account) && !unreadable),
@@ -107,6 +120,7 @@ impl CodeStore {
                     waiting: waiting.iter().any(|each| each.shown == id),
                     reset: found.is_some_and(is_reset),
                     unreadable,
+                    unowned,
                     id,
                 }
             })
@@ -130,6 +144,15 @@ impl CodeStore {
             Ok(_) => Ok(held),
             Err(error) if error.status == Status::GUATIAO_ERR_NOT_FOUND => Ok(false),
             Err(error) => Err(KeyError::Failed(error.to_string())),
+        }
+    }
+
+    /// Takes the record kept under `key` away whole: an administrator's, for one no account's key names.
+    pub(super) fn remove_key(&self, key: &str) -> Result<bool, String> {
+        match self.accounts.remove(key.to_owned()) {
+            Ok(()) => Ok(true),
+            Err(error) if error.status == Status::GUATIAO_ERR_NOT_FOUND => Ok(false),
+            Err(error) => Err(error.to_string()),
         }
     }
 
@@ -188,9 +211,15 @@ impl CodeStore {
             method: Some(method.id().to_owned()),
             ..Credential::default()
         };
+        self.owners.again();
         match self.link.authenticator.authenticate(credential) {
-            // The provider answers by the account key it was given; any other answer is not the account that was named.
-            Ok(Verdict::Valid(lookup)) if lookup.by == "id" && lookup.value == name => {
+            // The provider answers by the account key it was given, and the record must be that account's own: any other answer
+            // is not the account that was named.
+            Ok(Verdict::Valid(lookup))
+                if lookup.by == "id"
+                    && lookup.value == name
+                    && self.owners.fits(lookup.owner.as_deref(), &[], user, uid) =>
+            {
                 CodeCheck::Valid {
                     provider: self.link.id.clone(),
                 }
@@ -206,11 +235,14 @@ impl CodeStore {
         let name = code_key(user, uid);
         // What the record that was read says beyond whether it is there: disabled, and when its code was made.
         let read = core::cell::Cell::new(None::<(bool, Option<i64>)>);
+        // A record under the key with no owner counts as theirs here, the strictest reading: it is asked for, and its provider
+        // refuses it.
         let found = enrolment(self.accounts.as_ref(), &name, &[], |held| {
-            if held.name == name {
+            let theirs = held.owner.as_deref().is_none_or(|owner| owner == name);
+            if theirs && held.name == name {
                 read.set(Some((held.disabled == Some(true), held.made_unix)));
             }
-            true
+            theirs
         });
         match found {
             Enrolled::Enrolled => match read.get() {
@@ -256,9 +288,10 @@ impl CodeStore {
                 name: code_key(user, uid),
                 proved_current,
                 display_name: Some(user.to_owned()),
+                owner: Some(owner_of(user, uid)),
                 ..AccountPut::default()
             })
-            .map_err(|error| FactorError::Failed(error.to_string()))?;
+            .map_err(|error| refusal(&error))?;
         match (outcome.secret, outcome.codes) {
             (Some(uri), codes) => Ok(Enrolment {
                 uri,
@@ -283,13 +316,17 @@ impl CodeStore {
             .put(AccountPut {
                 name: code_key(user, uid),
                 secret: Some(code.to_owned()),
+                owner: Some(owner_of(user, uid)),
                 ..AccountPut::default()
             })
             .map(|_| self.link.id.clone())
-            .map_err(|error| match error.status {
-                Status::GUATIAO_ERR_NOT_FOUND => FactorError::NothingWaiting,
-                Status::GUATIAO_ERR_BAD_VALUE => FactorError::Wrong,
-                _ => FactorError::Failed(error.to_string()),
+            .map_err(|error| match Held::of(&error) {
+                Some(held) => FactorError::Held(held),
+                None if error.status == Status::GUATIAO_ERR_NOT_FOUND => {
+                    FactorError::NothingWaiting
+                }
+                None if error.status == Status::GUATIAO_ERR_BAD_VALUE => FactorError::Wrong,
+                None => FactorError::Failed(error.to_string()),
             })
     }
 }

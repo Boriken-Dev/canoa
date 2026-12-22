@@ -381,6 +381,7 @@ fn portal_factor(
                         "waiting": entry.waiting,
                         "reset": entry.reset,
                         "unreadable": entry.unreadable,
+                        "unowned": entry.unowned,
                     })
                     .to_string(),
                 )?;
@@ -625,6 +626,19 @@ fn portal_passkeys(
                         user: &name,
                         disabled: None,
                         unreadable: true,
+                        unowned: None,
+                    },
+                )?;
+            }
+            // An account that says nothing of whose it is opens nothing, whatever passkeys it holds.
+            for name in records_of(access.unowned_records(), "passkey")? {
+                print_line(
+                    front,
+                    &RecordLine {
+                        user: &name,
+                        disabled: None,
+                        unreadable: false,
+                        unowned: Some(true),
                     },
                 )?;
             }
@@ -663,10 +677,17 @@ fn portal_passkeys(
 
 /// The names of the passkey accounts the provider holds and cannot read.
 fn unreadable_passkeys(access: &crate::portal::Access) -> Result<Vec<String>, Failed> {
-    access
-        .unreadable_records()
+    records_of(access.unreadable_records(), "passkey")
+}
+
+/// The keys of the records of `kind` in a listing by kind.
+fn records_of(
+    found: Vec<(&'static str, Result<Vec<String>, String>)>,
+    kind: &str,
+) -> Result<Vec<String>, Failed> {
+    found
         .into_iter()
-        .find(|(kind, _)| *kind == "passkey")
+        .find(|(each, _)| *each == kind)
         .map_or(Ok(Vec::new()), |(_, keys)| keys.map_err(Failed::run))
 }
 
@@ -688,6 +709,7 @@ fn portal_certificates(
                         user: &entry.user,
                         disabled: Some(entry.disabled),
                         unreadable: entry.unreadable,
+                        unowned: Some(entry.unowned),
                     },
                 )?;
             }
@@ -717,6 +739,8 @@ struct RecordLine<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     disabled: Option<bool>,
     unreadable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unowned: Option<bool>,
 }
 
 /// What `remove` took away.
@@ -765,6 +789,8 @@ pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed>
     let (socket, tcp) = (settings.socket.clone(), settings.listen);
     let accounts = crate::portal::Access::new(&settings).map_err(Failed::usage)?;
     accounts.log_unreadable();
+    // Before the portal answers anybody: the records made before owners were kept are claimed from what they hold.
+    accounts.claim_owners();
     let controller = crate::portal::build_controller(&settings).map_err(Failed::usage)?;
     let portal =
         Portal::bind(settings, std::sync::Arc::new(accounts), controller).map_err(|error| {

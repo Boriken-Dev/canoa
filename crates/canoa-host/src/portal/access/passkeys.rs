@@ -1,8 +1,8 @@
 //! Passkeys for the portal: the provider's challenge, answer and account kinds, and whose a passkey is.
 //!
-//! A passkey's account is named by the operating system account's name, and carries `uid:<n>` among its groups, so that an
-//! account deleted and made again under the same name does not inherit the passkeys of the one before. The provider keeps what a
-//! ceremony needs in files its instances share, so the kinds the portal builds separately find each other's challenges.
+//! A passkey's account is named by the operating system account's name, and its owner is that account's user id and name, so
+//! that an account deleted and made again under the same name does not inherit the passkeys of the one before. The provider keeps
+//! what a ceremony needs in files its instances share, so the kinds the portal builds separately find each other's challenges.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -17,9 +17,9 @@ use coqui_access::{
 };
 use coqui_access_signin::{Enrolment as Enrolled, enrolment, unreadable};
 
-use super::super::signin::{PasskeyChallenge, PasskeyError, PasskeyInfo};
+use super::super::signin::{Held, PasskeyChallenge, PasskeyError, PasskeyInfo};
 use super::Link;
-use super::certs::UID_MARKER;
+use super::owners::{Owners, owner_of};
 
 /// The longest answer from a browser the portal passes on, in bytes. The provider bounds it too; this is the form's own limit.
 pub(super) const MAX_ANSWER: usize = 16 * 1024;
@@ -33,20 +33,17 @@ pub(super) struct PasskeyStore {
     pub(super) link: Link,
     pub(super) challenger: Arc<dyn Challenger>,
     pub(super) accounts: Arc<dyn AccountKind>,
+    /// Whose each account is.
+    pub(super) owners: Arc<Owners>,
     /// The files the provider's configuration keeps its tables in, and the folder they are made in.
     pub(super) files: Vec<std::path::PathBuf>,
 }
 
-/// Whether the groups name `uid`: a passkey kept without the mark is nobody's.
-pub(super) fn marked_for(groups: &[String], uid: u32) -> bool {
-    groups
-        .iter()
-        .find_map(|group| group.strip_prefix(UID_MARKER))
-        .is_some_and(|marker| marker == uid.to_string())
-}
-
 fn failed(error: &ProviderError) -> PasskeyError {
-    PasskeyError::Failed(error.to_string())
+    Held::of(error).map_or_else(
+        || PasskeyError::Failed(error.to_string()),
+        PasskeyError::Held,
+    )
 }
 
 fn info_of(account: &AccountInfo) -> Vec<PasskeyInfo> {
@@ -72,7 +69,10 @@ impl PasskeyStore {
     fn account_of(&self, user: &str, uid: u32) -> Result<Option<AccountInfo>, PasskeyError> {
         let read = core::cell::RefCell::new(None::<AccountInfo>);
         let found = enrolment(self.accounts.as_ref(), user, &[], |held| {
-            let theirs = held.name == user && marked_for(&held.groups, uid);
+            let theirs = held.name == user
+                && self
+                    .owners
+                    .fits(held.owner.as_deref(), &held.groups, user, uid);
             if theirs {
                 *read.borrow_mut() = Some(held.clone());
             }
@@ -171,6 +171,7 @@ impl PasskeyStore {
         {
             return Ok(Verdict::Unknown);
         }
+        self.owners.again();
         self.link
             .authenticator
             .authenticate(Credential {
@@ -187,24 +188,17 @@ impl PasskeyStore {
     pub(super) fn begin(&self, user: &str, uid: u32) -> Result<String, PasskeyError> {
         // An account of this name that cannot be read is nobody's to replace but an administrator's.
         self.account_of(user, uid)?;
-        // Whatever an account of this name held before this user id is not this account's: it goes before a passkey is added.
-        let all = self.accounts.accounts().map_err(|error| failed(&error))?;
-        if all
-            .iter()
-            .any(|account| account.name == user && !marked_for(&account.groups, uid))
-        {
-            self.accounts
-                .remove(user.to_owned())
-                .map_err(|error| failed(&error))?;
-        }
+        // What an earlier account of this name held is replaced whole by the provider once this one's passkey is confirmed, and
+        // stays as it was until then; one that says nothing of whose it is is refused (`unowned`).
         self.accounts
             .put(AccountPut {
                 name: user.to_owned(),
                 display_name: Some(user.to_owned()),
+                owner: Some(owner_of(user, uid)),
                 ..AccountPut::default()
             })
             .map_err(|error| {
-                if error.status == Status::GUATIAO_ERR_BAD_VALUE {
+                if Held::of(&error).is_none() && error.status == Status::GUATIAO_ERR_BAD_VALUE {
                     PasskeyError::Refused(error.to_string())
                 } else {
                     failed(&error)
@@ -234,14 +228,19 @@ impl PasskeyStore {
             .put(AccountPut {
                 name: user.to_owned(),
                 secret: Some(answer.to_owned()),
-                groups: Some(vec![format!("{UID_MARKER}{uid}")]),
                 display_name: (!label.is_empty()).then_some(label),
+                owner: Some(owner_of(user, uid)),
                 ..AccountPut::default()
             })
-            .map_err(|error| match error.status {
-                Status::GUATIAO_ERR_NOT_FOUND => PasskeyError::NothingWaiting,
-                Status::GUATIAO_ERR_BAD_VALUE => PasskeyError::Refused(error.to_string()),
-                _ => failed(&error),
+            .map_err(|error| match Held::of(&error) {
+                Some(held) => PasskeyError::Held(held),
+                None if error.status == Status::GUATIAO_ERR_NOT_FOUND => {
+                    PasskeyError::NothingWaiting
+                }
+                None if error.status == Status::GUATIAO_ERR_BAD_VALUE => {
+                    PasskeyError::Refused(error.to_string())
+                }
+                None => failed(&error),
             })?;
         Ok(self
             .passkeys(user, uid)?
@@ -255,14 +254,20 @@ impl PasskeyStore {
         if !self.passkeys(user, uid)?.iter().any(|each| each.id == id) {
             return Ok(false);
         }
-        self.drop_credential(user, id)
+        self.take(user, id, Some(owner_of(user, uid)))
     }
 
     /// Takes `id` from the account called `name`, whoever it was made for.
     pub(super) fn drop_credential(&self, name: &str, id: &str) -> Result<bool, PasskeyError> {
+        self.take(name, id, None)
+    }
+
+    /// Takes `id` from the account called `name`; with `owner`, only when the account is theirs.
+    fn take(&self, name: &str, id: &str, owner: Option<String>) -> Result<bool, PasskeyError> {
         match self.accounts.put(AccountPut {
             name: name.to_owned(),
             secret: Some(format!("remove:{id}")),
+            owner,
             ..AccountPut::default()
         }) {
             Ok(_) => Ok(true),
@@ -287,6 +292,7 @@ impl PasskeyStore {
                 name: user.to_owned(),
                 secret: Some(format!("label:{id}")),
                 display_name: Some(label),
+                owner: Some(owner_of(user, uid)),
                 ..AccountPut::default()
             })
             .map(drop)
@@ -336,10 +342,14 @@ pub(super) fn store(
             "it has no directory, so it cannot say whose a passkey is".to_owned(),
         ));
     }
+    let owners = link.owners.clone().ok_or_else(|| {
+        built("it keeps no owner for its accounts (it has no `owned_only` setting), so an account made again under a name would inherit their passkeys".to_owned())
+    })?;
     Ok(PasskeyStore {
         link,
         challenger,
         accounts,
+        owners,
         files,
     })
 }

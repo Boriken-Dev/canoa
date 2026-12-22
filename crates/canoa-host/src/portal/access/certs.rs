@@ -11,12 +11,9 @@ use coqui_access_kit::matcher::{MatchRule, Matcher, MatcherConfig};
 use coqui_peer_tls::CertificateFields;
 
 use super::super::settings::Settings;
-use super::super::signin::{CertificateStatus, PinError, PinState, Presented, valid_user};
+use super::super::signin::{CertificateStatus, Held, PinError, PinState, Presented, valid_user};
 use super::Link;
-
-/// The group a pinned certificate's record carries to name the user id its account had when it was pinned, so that an account
-/// deleted and made again under the same name does not inherit the pin.
-pub(super) const UID_MARKER: &str = "uid:";
+use super::owners::{Owners, owner_of};
 
 /// The most certificates (leaf first) and bytes a forwarded header may carry.
 pub(super) const MAX_CHAIN: usize = 8;
@@ -26,6 +23,8 @@ pub(super) const MAX_HEADER: usize = 16 * 1024;
 pub(super) struct PinStore {
     pub(super) accounts: Arc<dyn AccountKind>,
     pub(super) directory: Arc<dyn Directory>,
+    /// Whose each record is.
+    pub(super) owners: Arc<Owners>,
     /// The files the provider's configuration keeps its records in, their locks and the folder they are made in.
     pub(super) files: Vec<std::path::PathBuf>,
 }
@@ -52,14 +51,6 @@ pub(super) fn build_matcher(settings: &Settings) -> Result<Matcher, String> {
     Matcher::new(config).map_err(|error| format!("matcher: {error}"))
 }
 
-/// Whether a pin's groups name `uid` as the account's user id, or name none (a pin made by hand).
-pub(super) fn marker_fits(groups: &[String], uid: u32) -> bool {
-    groups
-        .iter()
-        .find_map(|group| group.strip_prefix(UID_MARKER))
-        .is_none_or(|marker| marker == uid.to_string())
-}
-
 pub(super) fn pin_store(
     registry: &Registry,
     id: &str,
@@ -81,9 +72,13 @@ pub(super) fn pin_store(
     let directory = link.directory.clone().ok_or_else(|| {
         built("it has no directory, so it cannot say whose a certificate is".to_owned())
     })?;
+    let owners = link.owners.clone().ok_or_else(|| {
+        built("it keeps no owner for its records (it has no `owned_only` setting), so an account made again under a name would inherit their certificate".to_owned())
+    })?;
     Ok(PinStore {
         accounts,
         directory,
+        owners,
         files,
     })
 }
@@ -202,21 +197,34 @@ impl PinStore {
                 value: presented.fingerprint.clone(),
                 ..Lookup::default()
             }) {
-                Ok(Some(person)) if person.name == user && marker_fits(&person.groups, uid) => {
+                Ok(Some(person))
+                    if person.name == user
+                        && self
+                            .owners
+                            .fits(person.owner.as_deref(), &person.groups, user, uid) =>
+                {
                     PinState::Yours
                 }
-                // Another name's, or this name's from before the account was made again: neither signs this account in.
+                // Another name's: it does not sign this account in.
                 Ok(Some(person)) if person.name != user => PinState::Another,
+                // This name's from before the account was made again, or one that says nothing of whose it is: it opens
+                // nothing, and enrolling it again replaces an earlier account's record (the provider refuses over the other).
                 _ => PinState::Unpinned,
             };
             (presented, state)
         });
+        // The record of this account's own: one kept under its name for another owner, or for none, is not.
         let (pinned, disabled) = self.accounts.accounts().map_or((false, false), |all| {
             all.iter()
-                .find(|account| account.name == user)
+                .find(|account| {
+                    account.name == user
+                        && self
+                            .owners
+                            .fits(account.owner.as_deref(), &account.groups, user, uid)
+                })
                 .map_or((false, false), |account| {
                     let disabled = account.disabled == Some(true);
-                    (!disabled && marker_fits(&account.groups, uid), disabled)
+                    (!disabled, disabled)
                 })
         });
         CertificateStatus {
@@ -240,46 +248,27 @@ impl PinStore {
         if !valid_user(user) {
             return Err(PinError::Failed("not an account name".to_owned()));
         }
-        let all = self
-            .accounts
-            .accounts()
-            .map_err(|error| PinError::Failed(error.to_string()))?;
-        unreadable_refused(&all, user)?;
-        // A pin an administrator disabled is theirs to lift: removing it and enrolling again would lift it from here.
-        if all
-            .iter()
-            .any(|account| account.name == user && account.disabled == Some(true))
-        {
-            return Err(PinError::Disabled);
-        }
-        match self.directory.lookup(Lookup {
-            by: "certificate".to_owned(),
-            value: presented.fingerprint.clone(),
-            ..Lookup::default()
-        }) {
-            Ok(Some(person)) if person.name != user => return Err(PinError::Taken),
-            Err(error) => return Err(PinError::Failed(error.to_string())),
-            _ => {}
-        }
-        // The provider adds a pin to an account that has one. Enrolling means this certificate is the account's only one, so the
-        // record goes first: a failure after that leaves the account with no pin, never with the old one.
-        if all.iter().any(|account| account.name == user) {
-            self.accounts
-                .remove(user.to_owned())
-                .map_err(|error| PinError::Failed(error.to_string()))?;
-        }
+        // One write: this certificate becomes the only one the account holds, an earlier account's record under the name is
+        // replaced whole, and the provider refuses a record of this account an administrator disabled, one that says nothing
+        // of whose it is, one it cannot read, and a certificate another account holds.
         self.accounts
             .put(AccountPut {
                 name: user.to_owned(),
                 secret: Some(presented.fingerprint),
-                groups: Some(vec![format!("{UID_MARKER}{uid}")]),
+                owner: Some(owner_of(user, uid)),
+                only: true,
                 ..AccountPut::default()
             })
             .map(drop)
-            .map_err(|error| PinError::Failed(error.to_string()))
+            .map_err(|error| match Held::of(&error) {
+                Some(Held::Others) => PinError::Taken,
+                Some(Held::Disabled) => PinError::Disabled,
+                Some(held) => PinError::Held(held),
+                None => PinError::Failed(error.to_string()),
+            })
     }
 
-    pub(super) fn unpin(&self, user: &str) -> Result<bool, PinError> {
+    pub(super) fn unpin(&self, user: &str, uid: u32) -> Result<bool, PinError> {
         let all = self
             .accounts
             .accounts()
@@ -288,6 +277,16 @@ impl PinStore {
         let Some(found) = all.iter().find(|account| account.name == user) else {
             return Ok(false);
         };
+        if found.owner.is_none() && !self.owners.fits(None, &found.groups, user, uid) {
+            return Err(PinError::Held(Held::Unowned));
+        }
+        // An earlier account's record under the name is not this one's to remove; it opens nothing for this one.
+        if !self
+            .owners
+            .fits(found.owner.as_deref(), &found.groups, user, uid)
+        {
+            return Ok(false);
+        }
         if found.disabled == Some(true) {
             return Err(PinError::Disabled);
         }
@@ -308,9 +307,7 @@ fn unreadable_refused(all: &[AccountInfo], user: &str) -> Result<(), PinError> {
         tracing::warn!(
             "the certificate kept under {user} cannot be read: it is not replaced until an administrator removes it (canoa portal certificates list)"
         );
-        return Err(PinError::Failed(format!(
-            "the certificate kept under {user} cannot be read"
-        )));
+        return Err(PinError::Held(Held::Unreadable));
     }
     Ok(())
 }
@@ -325,6 +322,8 @@ pub struct PinEntry {
     pub disabled: bool,
     /// The provider holds it and cannot read it.
     pub unreadable: bool,
+    /// It says nothing of whose it is: it opens nothing, and an administrator removes it.
+    pub unowned: bool,
 }
 
 impl PinStore {
@@ -338,6 +337,7 @@ impl PinStore {
             .map(|account| PinEntry {
                 disabled: account.disabled == Some(true),
                 unreadable: account.is_unreadable(),
+                unowned: self.owners.says_nothing(&account),
                 user: account.name,
             })
             .collect())

@@ -57,9 +57,9 @@ pub use settings::{
     DEFAULT_LEDGER, Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings,
 };
 pub use signin::{
-    Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, MAX_PASSWORD,
-    Method, NAME_PATTERN, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo, PinError,
-    PinState, Presented, SignIn, Standing, valid_user,
+    Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, Held, Kept,
+    MAX_PASSWORD, Method, NAME_PATTERN, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo,
+    PinError, PinState, Presented, SignIn, Standing, valid_user,
 };
 
 use crate::portal_link::introduction::{IntroductionAnswer, IntroductionRequest};
@@ -1314,6 +1314,14 @@ fn certificate_page(
         Some(page::CertNotice::Problem(_)) => 403,
         _ => 200,
     };
+    // A record under the name the person cannot replace is said before they try; a disabled one the page says itself.
+    let notice = notice.or_else(|| {
+        inner
+            .accounts
+            .held_under(&session.user, session.uid, Kept::Certificate)
+            .filter(|held| *held != Held::Disabled)
+            .map(|held| page::CertNotice::Problem(held.words(Kept::Certificate)))
+    });
     Response::text(
         code,
         "text/html; charset=utf-8",
@@ -1408,13 +1416,14 @@ fn certificate_action(
                 ),
                 Err(PinError::Taken) => problem("That certificate belongs to another account."),
                 Err(PinError::Unsupported) => problem("This portal does not keep certificates."),
+                Err(PinError::Held(held)) => problem(held.words(Kept::Certificate)),
                 Err(PinError::Failed(why)) => {
                     tracing::warn!("pinning a certificate failed: {why}");
                     problem("The certificate could not be saved.")
                 }
             }
         }
-        Some("remove") => match inner.accounts.unpin(&session.user) {
+        Some("remove") => match inner.accounts.unpin(&session.user, session.uid) {
             Ok(removed) => {
                 if removed {
                     let offered = if conn.from_proxy() {
@@ -1445,6 +1454,7 @@ fn certificate_action(
                 problem("The certificate pinned to your account is disabled: ask an administrator.")
             }
             Err(PinError::Unsupported) => problem("This portal does not keep certificates."),
+            Err(PinError::Held(held)) => problem(held.words(Kept::Certificate)),
             Err(error) => {
                 tracing::warn!("removing a pinned certificate failed: {error:?}");
                 problem("The certificate could not be removed.")

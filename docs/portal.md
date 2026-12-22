@@ -205,9 +205,12 @@ certificate alone signs them in. The same page shows whether a certificate is pi
   certificate opened, or a stolen cookie presenting its own certificate), the form asks for the password again, which goes
   through the sign-in throttle. A session a certificate opened can remove a pin.
 - A certificate pinned to another account cannot be enrolled, an expired one is never pinned, and a pin an administrator
-  disabled cannot be replaced or removed from the page.
-- The pin records the user id the account has. A pin made for another id (the account was deleted and made again under the same
-  name) is not the account's and signs no one in; the person may pin again.
+  disabled cannot be replaced or removed from the page. Enrolling is one write to the provider: the account's pins become this
+  one alone.
+- The pin records whose it is: the account's user id and name (`1000:alice`, the record's owner). A pin made for another owner
+  (the account was deleted and made again under the same name, or the user id was given to another name) is not the account's
+  and signs no one in; the person may pin again, which replaces it. A pin that says nothing of whose it is signs no one in, and
+  neither the person nor the page can replace or remove it: `{{ program }} portal certificates remove NAME` does.
 - Sessions a certificate opened end when the pin they used is removed or replaced. Every pin and removal is logged at `warn` with
   the certificate's fingerprint and the browser's address.
 - An account has one pinned certificate: enrolling another replaces it, which is how a renewed card is re-enrolled. A key is
@@ -359,9 +362,10 @@ authenticators = [
 - **A failed try is counted like a wrong password**, by the address (the provider does not throttle), and the portal's usual
   limits, floor and `429` apply; a passkey names no account until it is right, so what is counted against an account's name is
   not touched by it. An account the passkey names but the system does not admit (`min_uid`, `groups`) is refused like any other.
-- **A passkey is the account's by its user id.** It is kept with `uid:<id>` among its groups, so an account deleted and made
-  again under the same name does not inherit the passkeys of the one before: they sign no one in, and adding a passkey takes
-  them away.
+- **A passkey is the account's by its user id and name.** Its account's record names its owner (`1000:alice`), so an account
+  deleted and made again under the same name, or a user id given to another name, does not inherit the passkeys of the one
+  before: they sign no one in, and the first passkey the new account adds replaces them. A passkey account that says nothing of
+  whose it is signs no one in, and nobody adds a passkey to it: `{{ program }} portal passkeys remove NAME` takes it away.
 - **Sessions end with the passkey.** A session a passkey opened records which one. Removing it, from the Passkeys page or with
   `{{ program }} portal passkeys remove`, ends the sessions it opened at their next use (a channel within a few seconds), and no other.
 
@@ -391,9 +395,22 @@ one from the command line, since a passkey is made by the person's device:
 Enrolled certificates have the same pair, run as the portal's account:
 
 ```sh
-{{ program }} portal --config /etc/{{ program }}/{{ config_file }} certificates list                # one JSON line per record: user, disabled, unreadable; never a fingerprint
+{{ program }} portal --config /etc/{{ program }}/{{ config_file }} certificates list                # one JSON line per record: user, disabled, unreadable, unowned; never a fingerprint
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} certificates remove alice       # the record kept under alice, disabled or unreadable as it may be
 ```
+
+**Whose a record is.** Each record the portal writes for a code, a passkey or a certificate names its owner, the account's user
+id and name (`1000:alice`), and the portal compares that owner with the account at every sign-in and on every page; a record of
+another owner, or of none, opens nothing. The providers that keep owners (`coqui_access_totp`, `coqui_access_passkey`,
+`coqui_access_mtls`) are given `owned_only = true` unless the entry's `config` says otherwise, so a record of none is refused by
+the provider too. **At its first start after an upgrade**, before it answers anybody, the portal writes the owner onto each record
+made before: a code from its key (`1000:alice`), a passkey account or a certificate from its name and the `uid:<id>` group the
+portal wrote on it then, never from whoever holds the name now. A record with no such group (a certificate pinned by hand, say)
+says nothing of whose it is: it stays as it was, signs no one in, and the log names it with the command that removes it
+(`certificates remove NAME`, `passkeys remove NAME`, `factor reset --id KEY`); the listings mark it `unowned`. **Remove each such
+record**, and the person enrols again. When a provider's table cannot be reached at the start, the portal starts all the same and
+tries again at the next sign-in through that provider, at most once a minute; until then that provider's older records sign no
+one in.
 
 **A record that cannot be read.** A provider whose table reads record by record (a database, or records sealed under a key) can
 hold a record it cannot read, for one whose key is no longer given. The portal never takes such a record for none: whoever it is
@@ -604,7 +621,7 @@ an administrator does**. Two purposes, because they are not the same trust:
 `{{ program }} portal --config FILE factor ...`, run as the portal's account, is the administrator's way:
 
 ```sh
-{{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor list                    # one JSON line per account: id, user, enrolled, disabled, waiting, reset, unreadable
+{{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor list                    # one JSON line per account: id, user, enrolled, disabled, waiting, reset, unreadable, unowned
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor enrol alice              # prints the link and the recovery codes, once; refused for an account that has a code: reset it first
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor enrol alice --code 123456  # the first code from the app confirms it
 {{ program }} portal --config /etc/{{ program }}/{{ config_file }} factor reset alice              # removes the code, its recovery codes and any setup waiting

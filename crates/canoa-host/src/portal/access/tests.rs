@@ -36,8 +36,28 @@ fn file_source(path: &Path) -> serde_json::Value {
     serde_json::json!({"source": {"file": {"path": path, "format": "toml"}}})
 }
 
-/// Writes `name` into the provider's file with `secret`, through the provider's own account kind.
+/// Writes `name` into the provider's file with `secret`, through the provider's own account kind. A provider that keeps owners
+/// is told the record is this process's account's when it is named so, else an account of a user id nobody has, as the portal
+/// writes records now.
 fn seed(library: &str, id: &str, config: &serde_json::Value, name: &str, secret: &str) {
+    let uid = if name == my_name() {
+        mine()
+    } else {
+        4_000_000_000
+    };
+    let owner = (library != "coqui_access_password").then(|| owner_of(name, uid));
+    seed_as(library, id, config, name, secret, owner);
+}
+
+/// [`seed`] with the owner given, or none.
+fn seed_as(
+    library: &str,
+    id: &str,
+    config: &serde_json::Value,
+    name: &str,
+    secret: &str,
+    owner: Option<String>,
+) {
     let mut registry = Registry::new("seed", "0");
     open_library(&mut registry, &plugin(library)).unwrap();
     let config = Value::from(crate::portal::tests::map_of(config));
@@ -53,6 +73,7 @@ fn seed(library: &str, id: &str, config: &serde_json::Value, name: &str, secret:
         .put(AccountPut {
             name: name.to_owned(),
             secret: Some(secret.to_owned()),
+            owner,
             ..AccountPut::default()
         })
         .unwrap();
@@ -332,14 +353,14 @@ fn pinning_a_certificate_replaces_the_one_before_it_in_the_real_provider() {
         "coqui_access_mtls",
     );
     // Removing takes the whole record, and another account's is untouched.
-    assert_eq!(access.unpin(&me), Ok(true));
+    assert_eq!(access.unpin(&me, mine()), Ok(true));
     for probe in &headers {
         assert_eq!(
             access.sign_in_certificate(probe, client(), &[]),
             SignIn::Unpinned
         );
     }
-    assert_eq!(access.unpin(&me), Ok(false));
+    assert_eq!(access.unpin(&me, mine()), Ok(false));
     let _ = other_der;
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -404,12 +425,12 @@ fn a_certificate_is_pinned_and_removed_through_the_providers_accounts() {
         Err(PinError::NoCertificate)
     );
     // Removed, it signs no one in, and removing again finds nothing.
-    assert_eq!(access.unpin(&me), Ok(true));
+    assert_eq!(access.unpin(&me, mine()), Ok(true));
     assert_eq!(
         access.sign_in_certificate(&mine_header, client(), &[]),
         SignIn::Unpinned
     );
-    assert_eq!(access.unpin(&me), Ok(false));
+    assert_eq!(access.unpin(&me, mine()), Ok(false));
     assert!(
         !access
             .certificate_status(&me, mine(), &mine_header)
@@ -436,7 +457,7 @@ fn a_portal_that_keeps_no_enrolled_certificates_pins_none() {
     let h = header(&data_encoding::BASE64.encode(&der));
     assert_eq!(access.certificate_status(&me, mine(), &h), None);
     assert_eq!(access.pin(&me, mine(), &h), Err(PinError::Unsupported));
-    assert_eq!(access.unpin(&me), Err(PinError::Unsupported));
+    assert_eq!(access.unpin(&me, mine()), Err(PinError::Unsupported));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -607,7 +628,7 @@ fn a_pin_an_administrator_disabled_cannot_be_removed_or_replaced_from_here() {
     let (der, _) = certificate();
     let h = header(&data_encoding::BASE64.encode(&der));
     assert_eq!(access.pin(&me, mine(), &h), Err(PinError::Disabled));
-    assert_eq!(access.unpin(&me), Err(PinError::Disabled));
+    assert_eq!(access.unpin(&me, mine()), Err(PinError::Disabled));
     let status = access.certificate_status(&me, mine(), &h).unwrap();
     assert!(status.disabled && !status.pinned);
     std::fs::remove_dir_all(dir).unwrap();
@@ -1796,7 +1817,7 @@ fn a_certificate_an_administrator_disabled_signs_nobody_in_whatever_its_person_d
         .unwrap();
     assert!(!opens_mine(&access.sign_in_certificate(&h, client(), &[])));
     // Neither removing it nor pinning the same or another certificate lifts it.
-    assert_eq!(access.unpin(&me), Err(PinError::Disabled));
+    assert_eq!(access.unpin(&me, mine()), Err(PinError::Disabled));
     assert_eq!(access.pin(&me, mine(), &h), Err(PinError::Disabled));
     let (other, _) = certificate();
     let other = header(&data_encoding::BASE64.encode(&other));
@@ -1946,9 +1967,7 @@ impl AccountKind for Sealed {
     ) -> Result<coqui_access::PutOutcome, coqui_access::guatiao::library::ProviderError> {
         if self.sealed(&account.name) {
             if !account.reset {
-                return Err(coqui_access::guatiao::library::ProviderError::internal(
-                    "the record cannot be read",
-                ));
+                return Err(coqui_access::error::unreadable());
             }
             *self.key.lock().unwrap() = None;
         }
@@ -2054,11 +2073,14 @@ fn a_certificate_record_that_cannot_be_read_is_neither_replaced_nor_removed_by_i
     store.accounts = Sealed::over(&store.accounts, &me);
     let (other, _) = certificate();
     let other = header(&data_encoding::BASE64.encode(&other));
-    assert!(matches!(
+    assert_eq!(
         access.pin(&me, mine(), &other),
-        Err(PinError::Failed(_))
-    ));
-    assert!(matches!(access.unpin(&me), Err(PinError::Failed(_))));
+        Err(PinError::Held(Held::Unreadable))
+    );
+    assert_eq!(
+        access.unpin(&me, mine()),
+        Err(PinError::Held(Held::Unreadable))
+    );
     let listed = access.list_pins().unwrap();
     assert!(
         listed
@@ -2075,5 +2097,229 @@ fn a_certificate_record_that_cannot_be_read_is_neither_replaced_nor_removed_by_i
             .any(|entry| entry.user == me)
     );
     access.pin(&me, mine(), &other).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Writes a certificate record the way the portal did before it kept owners: under `name`, with `groups`, and no owner.
+fn pinned_before_owners(file: &Path, name: &str, groups: &[String]) -> Vec<u8> {
+    let (der, fingerprint) = certificate();
+    let mut registry = Registry::new("seed", "0");
+    open_library(&mut registry, &plugin("coqui_access_mtls")).unwrap();
+    let config = Value::from(crate::portal::tests::map_of(&file_source(file)));
+    let accounts: Arc<dyn AccountKind> = Arc::new(
+        registry
+            .offer::<dyn AccountKind>("coqui_access_mtls")
+            .unwrap()
+            .unwrap()
+            .instantiate(&config)
+            .unwrap(),
+    );
+    accounts
+        .put(AccountPut {
+            name: name.to_owned(),
+            secret: Some(fingerprint),
+            groups: Some(groups.to_vec()),
+            ..AccountPut::default()
+        })
+        .unwrap();
+    der
+}
+
+#[test]
+fn a_certificate_pinned_before_owners_were_kept_is_claimed_from_its_group_and_still_signs_in() {
+    let dir = scratch("claim-certificate");
+    let file = dir.join("peers.toml");
+    let me = my_name();
+    let der = pinned_before_owners(&file, &me, &[format!("uid:{}", mine())]);
+    let access = enrolling(&file);
+    access.claim_owners();
+    let h = header(&data_encoding::BASE64.encode(&der));
+    assert!(opens_mine(&access.sign_in_certificate(&h, client(), &[])));
+    let owner = access
+        .pins
+        .as_ref()
+        .unwrap()
+        .accounts
+        .accounts()
+        .unwrap()
+        .into_iter()
+        .find(|record| record.name == me)
+        .unwrap()
+        .owner;
+    assert_eq!(owner, Some(owner_of(&me, mine())));
+    assert!(
+        access
+            .list_pins()
+            .unwrap()
+            .iter()
+            .all(|entry| !entry.unowned)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_certificate_pinned_for_another_user_id_is_claimed_for_that_one_and_opens_no_account_made_again()
+ {
+    let dir = scratch("claim-other");
+    let file = dir.join("peers.toml");
+    let me = my_name();
+    // Pinned when the name had another user id: the claim names that one, never whoever holds the name now.
+    let der = pinned_before_owners(&file, &me, &[format!("uid:{}", mine() + 1)]);
+    let access = enrolling(&file);
+    access.claim_owners();
+    let h = header(&data_encoding::BASE64.encode(&der));
+    assert!(!opens_mine(&access.sign_in_certificate(&h, client(), &[])));
+    assert!(!access.certificate_status(&me, mine(), &h).unwrap().pinned);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_certificate_that_says_nothing_of_whose_it_is_opens_nothing_and_is_the_administrators_to_remove()
+ {
+    let dir = scratch("claim-none");
+    let file = dir.join("peers.toml");
+    let me = my_name();
+    let der = pinned_before_owners(&file, &me, &[]);
+    let access = enrolling(&file);
+    access.claim_owners();
+    let h = header(&data_encoding::BASE64.encode(&der));
+    assert!(!opens_mine(&access.sign_in_certificate(&h, client(), &[])));
+    assert!(
+        access
+            .unowned_records()
+            .into_iter()
+            .any(|(kind, keys)| kind == "certificate" && keys.unwrap() == [me.clone()])
+    );
+    assert!(
+        access
+            .list_pins()
+            .unwrap()
+            .iter()
+            .any(|entry| entry.user == me && entry.unowned)
+    );
+    assert_eq!(
+        access.held_under(&me, mine(), Kept::Certificate),
+        Some(Held::Unowned)
+    );
+    // The person can neither replace nor remove it; the administrator removes it, and then the person enrols.
+    let (other, _) = certificate();
+    let other = header(&data_encoding::BASE64.encode(&other));
+    assert_eq!(
+        access.pin(&me, mine(), &other),
+        Err(PinError::Held(Held::Unowned))
+    );
+    assert_eq!(
+        access.unpin(&me, mine()),
+        Err(PinError::Held(Held::Unowned))
+    );
+    assert!(access.remove_pin(&me).unwrap());
+    access.pin(&me, mine(), &other).unwrap();
+    assert!(opens_mine(&access.sign_in_certificate(
+        &other,
+        client(),
+        &[]
+    )));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_code_set_up_before_owners_were_kept_is_claimed_from_its_key_and_still_signs_in() {
+    let (access, _, me) = access_with_codes("claim-code");
+    let key = format!("{}:{me}", mine());
+    let kind = &access.codes.as_ref().unwrap().accounts;
+    // Set up the way the portal did before: under the key, with no owner.
+    let begun = kind
+        .put(AccountPut {
+            name: key.clone(),
+            display_name: Some(me.clone()),
+            ..AccountPut::default()
+        })
+        .unwrap();
+    let uri = begun.secret.unwrap();
+    kind.put(AccountPut {
+        name: key.clone(),
+        secret: Some(totp_in(&uri)),
+        ..AccountPut::default()
+    })
+    .unwrap();
+    access.claim_owners();
+    assert_eq!(
+        access.factor_standing(&me, mine()),
+        FactorStanding::Enrolled
+    );
+    let codes = begun.codes.unwrap();
+    assert!(matches!(
+        access.check_code(&me, mine(), Method::RecoveryCode, &codes[0], &[]),
+        CodeCheck::Valid { .. }
+    ));
+    let entry = access
+        .list_factors()
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.id == key)
+        .unwrap();
+    assert!(entry.enrolled && !entry.unowned);
+}
+
+#[test]
+fn a_passkey_account_that_says_nothing_of_whose_it_is_opens_nothing_and_takes_no_passkey_from_its_person()
+ {
+    let dir = scratch("claim-passkey");
+    let access = passkey_access(&dir);
+    let me = my_name();
+    let kind = &access.passkeys.as_ref().unwrap().accounts;
+    // Registered the way the portal did before, without the group a claim reads: nothing says whose it is.
+    let options = kind
+        .put(AccountPut {
+            name: me.clone(),
+            display_name: Some(me.clone()),
+            ..AccountPut::default()
+        })
+        .unwrap()
+        .secret
+        .unwrap();
+    let mut device = super::super::device::Device::new();
+    let answer = device
+        .register(super::super::device::ORIGIN, &options)
+        .unwrap();
+    kind.put(AccountPut {
+        name: me.clone(),
+        secret: Some(answer),
+        ..AccountPut::default()
+    })
+    .unwrap();
+    access.claim_owners();
+    assert!(access.passkeys(&me, mine()).unwrap().is_empty());
+    if let Ok(made) = access.passkey_challenge(None, client(), &[])
+        && let Ok(answer) = device.authenticate(super::super::device::ORIGIN, &made.options)
+    {
+        assert!(!opens_mine(
+            &access
+                .sign_in_passkey(&answer, &made.challenge, client(), &[])
+                .result
+        ));
+    }
+    assert_eq!(
+        access.held_under(&me, mine(), Kept::Passkey),
+        Some(Held::Unowned)
+    );
+    assert!(
+        access
+            .unowned_records()
+            .into_iter()
+            .any(|(kind, keys)| kind == "passkey" && keys.unwrap() == [me.clone()])
+    );
+    // Adding one over it is refused; the administrator's removal lets the person add theirs.
+    let mut fresh = super::super::device::Device::new();
+    let refused = access.begin_passkey(&me, mine()).and_then(|options| {
+        let answer = fresh
+            .register(super::super::device::ORIGIN, &options)
+            .unwrap();
+        access.confirm_passkey(&me, mine(), &answer, "laptop")
+    });
+    assert_eq!(refused, Err(PasskeyError::Held(Held::Unowned)));
+    access.remove_passkeys_of(&me, None).unwrap();
+    add_passkey(&access, &mut fresh, &me, mine(), "laptop");
+    assert!(opens_mine(&passkey_in(&access, &mut fresh, None).result));
     std::fs::remove_dir_all(dir).unwrap();
 }

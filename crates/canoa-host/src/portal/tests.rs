@@ -128,7 +128,7 @@ impl Accounts for Fixed {
         Ok(())
     }
 
-    fn unpin(&self, user: &str) -> Result<bool, PinError> {
+    fn unpin(&self, user: &str, _uid: u32) -> Result<bool, PinError> {
         let mut pins = self.certificates.lock().unwrap();
         let before = pins.len();
         pins.retain(|_, owner| owner != user);
