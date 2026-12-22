@@ -69,6 +69,13 @@ pub(crate) enum Started {
     /// No process runs under the id.
     Gone,
     /// The table cannot say.
+    #[cfg_attr(
+        windows,
+        expect(
+            dead_code,
+            reason = "Windows always says: a process this user cannot open is no runner of this user's"
+        )
+    )]
     Unknown,
 }
 
