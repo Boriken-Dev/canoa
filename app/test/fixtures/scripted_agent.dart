@@ -6,6 +6,11 @@ import 'package:canoa/acp/client.dart';
 import 'package:canoa/session_store.dart';
 
 final class ScriptedAgent {
+  ScriptedAgent({this.takesFiles = false});
+
+  /// Whether it says it takes images and embedded files with a prompt.
+  final bool takesFiles;
+
   final incoming = StreamController<String>();
   final sent = <Map<String, dynamic>>[];
   late VerifiedAgent client;
@@ -20,7 +25,10 @@ final class ScriptedAgent {
         final message = jsonDecode(line) as Map<String, dynamic>;
         sent.add(message);
         if (message['method'] == 'initialize') {
-          reply(message['id'], {'protocolVersion': 1, 'agentCapabilities': <String, Object?>{}});
+          reply(message['id'], {
+            'protocolVersion': 1,
+            'agentCapabilities': takesFiles ? {'promptCapabilities': {'image': true, 'embeddedContext': true}} : <String, Object?>{},
+          });
         } else if (message['method'] == 'session/new') {
           reply(message['id'], {'sessionId': 's1'});
         } else if (message['id'] != null && message['method'] != null && message['method'] != 'session/prompt') {

@@ -7,8 +7,8 @@ extension SessionSending on SessionStore {
   ///
   /// With [steer], a turn that runs is stopped and the message goes first, as [model.ChatSession.steer] says: this completes once
   /// the agent has the message, and throws, with the message and its attachments back in the draft, when it could not be sent.
-  /// The message goes to [to] when one is named, else to the selected session.
-  Future<void> sendText(String text, {bool steer = false, ChatSession? to}) async {
+  /// The message goes to [to] when one is named, else to the selected session, under the client name [from] when one is given.
+  Future<void> sendText(String text, {bool steer = false, ChatSession? to, String? from}) async {
     final session = to ?? selected;
     if (session == null) return;
     // A message written while a card waits declines it once and says what to do instead; the turn is not stopped.
@@ -16,7 +16,7 @@ extension SessionSending on SessionStore {
         (text.trim().isNotEmpty || session.attachments.isNotEmpty)) {
       _refuseOnce(session);
     }
-    await sendTextTo(session, text, steer: steer);
+    await sendTextTo(session, text, steer: steer, from: from);
   }
 
   /// [sendText] for [session], which need not be the selected one. With [attached] false what the composer holds for the session

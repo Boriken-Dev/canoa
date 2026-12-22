@@ -1259,7 +1259,7 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// The conversations shown in a window of their own.
   late final AppWindows _windows = widget.popoutWindows ?? context.getInheritedWidgetOfExactType<AppWindowsScope>()?.windows ?? InlineWindows();
-  late final PopoutHub _popout = PopoutHub(store, _windows, reader: _reader, onVoiceMode: _voiceModeChanged, frame: _windowFrame);
+  late final PopoutHub _popout = PopoutHub(store, _windows, reader: _reader, onVoiceMode: _voiceModeChanged, frame: _windowFrame, kit: () => _kit);
 
   /// The files and terminals shown in a window of their own.
   late final ItemWindows _itemWindows = ItemWindows(_windows, store: store, frame: _windowFrame);

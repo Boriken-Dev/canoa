@@ -138,6 +138,7 @@ class _Body extends StatelessWidget {
                         enabled: session.id == current,
                         child: PopoutChat(
                           conversation: conversation,
+                          kit: hub.kit(),
                           onDock: () => unawaited(hub.moveBack(session)),
                           renderers: switch (hub.speakerIn(windowId, session.id)) {
                             final ReplySpeaker speaker => replyRenderers(speaker),

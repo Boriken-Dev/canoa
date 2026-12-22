@@ -4,22 +4,28 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' as model;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 
-import '../chat/reply_voice.dart' show VoiceModeMenuItem, VoiceModeStatus;
+import '../chat/attach_drop.dart';
+import '../chat/composer.dart';
+import '../chat/side_chat.dart';
 import '../chat/session_views.dart' show appName;
+import '../session_store.dart';
 import '../theme/look.dart';
 import '../voice/reply_speaker.dart';
 import 'popout_conversation.dart';
 
-/// A conversation in a window of its own: the transcript, what the agent waits on, and a composer, drawn over a
+/// A conversation in a window of its own: the transcript, what the agent waits on, and the app's own composer, drawn over a
 /// [PopoutConversation], the conversation the main window holds. It keeps nothing of the conversation itself; what the person does
 /// here is asked of the conversation, and what comes of it, or of an answer given elsewhere, shows as the next state.
 class PopoutChat extends StatefulWidget {
-  const PopoutChat({super.key, required this.conversation, this.onDock, this.renderers = chat.ChatRenderers.none, this.speaker});
+  const PopoutChat({super.key, required this.conversation, this.kit = const ComposerKit(), this.onDock, this.renderers = chat.ChatRenderers.none, this.speaker});
 
   /// Reads replies aloud; null for none, which leaves voice mode's switch out.
   final ReplySpeaker? speaker;
 
   final PopoutConversation conversation;
+
+  /// What the composer offers beyond the conversation: the main window's own.
+  final ComposerKit kit;
 
   /// Called after the conversation has detached, to close the window.
   final VoidCallback? onDock;
@@ -29,9 +35,6 @@ class PopoutChat extends StatefulWidget {
   @override
   State<PopoutChat> createState() => _PopoutChatState();
 }
-
-/// What a window with no speaker listens to: nothing.
-final Listenable _noSpeaker = Listenable.merge(const []);
 
 class _PopoutChatState extends State<PopoutChat> {
   final _input = TextEditingController();
@@ -45,6 +48,8 @@ class _PopoutChatState extends State<PopoutChat> {
   void initState() {
     super.initState();
     _session.addListener(_changed);
+    // What goes with the next message, and what the controls offer, change in the store.
+    widget.conversation.store.addListener(_changed);
     // Whether anything can be read aloud can change after the transcript was first drawn.
     widget.speaker?.addListener(_changed);
     _events = _session.events.listen(_event);
@@ -54,6 +59,7 @@ class _PopoutChatState extends State<PopoutChat> {
   @override
   void dispose() {
     _session.removeListener(_changed);
+    widget.conversation.store.removeListener(_changed);
     widget.speaker?.removeListener(_changed);
     unawaited(_events?.cancel());
     _input.dispose();
@@ -75,16 +81,23 @@ class _PopoutChatState extends State<PopoutChat> {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Answered in $name.')));
   }
 
-  Future<void> _send() async {
-    final text = _input.text.trim();
-    if (text.isEmpty) return;
+  Future<void> _send({bool steer = false}) async {
+    final text = _input.text;
+    final canoa = widget.conversation.canoa;
+    // `/btw` and a question is a side chat, as in the main window: nothing of it reaches the conversation.
+    if (sideQuestionOf(text) case final question?) {
+      _input.clear();
+      unawaited(showSideChat(context, store: widget.conversation.store, parent: canoa, question: question, renderers: widget.renderers));
+      return;
+    }
+    if (text.trim().isEmpty && canoa.attachments.isEmpty) return;
     _input.clear();
     try {
-      await widget.conversation.send(text);
+      await widget.conversation.send(text, steer: steer);
       if (mounted) setState(() => _problem = null);
     } catch (error) {
       if (!mounted) return;
-      _input.text = text;
+      if (_input.text.isEmpty) _input.text = text;
       setState(() => _problem = 'Not sent: ${error is StateError ? error.message : error}');
     }
   }
@@ -133,13 +146,18 @@ class _PopoutChatState extends State<PopoutChat> {
           ),
         Expanded(
           // The transcript is its own selection area, apart from any the window sits in.
-          child: SelectionContainer.disabled(
-            child: chat.ChatTranscript(
-              entries: [for (final message in session.messages) chat.ModelEntry(message)],
-              terminals: session.terminals,
-              plan: session.plan,
-              working: working,
-              renderers: widget.renderers,
+          child: AttachDrop(
+            store: view.store,
+            session: view.canoa,
+            kit: widget.kit,
+            child: SelectionContainer.disabled(
+              child: chat.ChatTranscript(
+                entries: [for (final message in session.messages) chat.ModelEntry(message)],
+                terminals: session.terminals,
+                plan: session.plan,
+                working: working,
+                renderers: widget.renderers,
+              ),
             ),
           ),
         ),
@@ -188,23 +206,21 @@ class _PopoutChatState extends State<PopoutChat> {
             heightFactor: 1,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: context.chatLook.messageWidth + 100),
-              child: ListenableBuilder(
-                listenable: widget.speaker ?? _noSpeaker,
-                builder: (context, _) {
-                  final speaker = widget.speaker;
-                  final voice = speaker != null && speaker.available;
-                  return chat.Composer(
-                    controller: _input,
-                    focusNode: _focus,
-                    onSend: () => unawaited(_send()),
-                    enabled: view.isOpen && session.status != model.ChatStatus.disconnected,
-                    working: working,
-                    onStop: view.isOpen ? view.cancel : null,
-                    commands: session.commands,
-                    plusItems: [if (voice) VoiceModeMenuItem(reader: speaker, onChanged: (_) {})],
-                    below: [if (voice) VoiceModeStatus(reader: speaker, controller: _input, onChanged: (_) {})],
-                  );
-                },
+              child: SessionComposer(
+                store: view.store,
+                session: view.canoa,
+                controller: _input,
+                focusNode: _focus,
+                kit: widget.kit,
+                speaker: widget.speaker,
+                onSend: () => unawaited(_send()),
+                onSteer: view.isOpen ? () => unawaited(_send(steer: true)) : null,
+                enabled: view.isOpen &&
+                    !view.store.isStarting(view.canoa) &&
+                    const {SessionStatus.preview, SessionStatus.connected, SessionStatus.working}.contains(view.canoa.status),
+                working: working,
+                onStop: view.isOpen ? view.cancel : null,
+                commands: view.canoa.commands,
               ),
             ),
           ),

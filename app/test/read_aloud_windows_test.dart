@@ -128,7 +128,6 @@ void main() {
       await _settle(tester);
       expect(find.byKey(const Key('reply-play')), findsNothing);
       expect(find.byKey(const Key('voice-mode')), findsNothing);
-      expect(tester.widget<IconButton>(find.byKey(const Key('composer-plus'))).onPressed, isNull, reason: 'nothing to put in the menu');
       expect(find.text('It is done. Really.'), findsOneWidget);
     });
   });

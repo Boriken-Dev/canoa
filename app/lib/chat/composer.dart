@@ -20,6 +20,7 @@ import '../workspace/remote_host.dart' show HostChoice;
 import 'agent_events.dart' show AgentCommandInfo, MessageRole;
 import 'attachments.dart';
 import '../voice/reply_reader.dart';
+import '../voice/reply_speaker.dart';
 import 'context_pill.dart';
 import 'dictation.dart';
 import 'palette.dart' show dictationKeys;
@@ -417,7 +418,12 @@ class SessionComposer extends StatelessWidget {
     this.centred = false,
     this.assistant = false,
     this.simple = false,
+    this.speaker,
   });
+
+  /// What reads replies aloud for this composer's conversation, in place of the kit's reader: a window of its own has voice mode of
+  /// its own conversation. It keeps its own choice, so the kit's [ComposerKit.onVoiceMode] is not told.
+  final ReplySpeaker? speaker;
 
   /// Whether it is the chat-only app's: under the box only the source and the model, already set, which a draft may change; no
   /// effort, mode, account, folder or other controls. Anything more is the whole app's.
@@ -491,6 +497,8 @@ class SessionComposer extends StatelessWidget {
     final mentions = hasAnyAt ? atMentions : null;
     final actions = _actions(session);
     final dictation = kit.dictation;
+    final voice = speaker ?? kit.reader;
+    final voiceChanged = speaker != null ? (_) {} : kit.onVoiceMode ?? (_) {};
     return Composer(
       controller: controller,
       focusNode: focusNode,
@@ -555,7 +563,7 @@ class SessionComposer extends StatelessWidget {
             onPressed: dictation.cancellable ? null : () => unawaited(dictation.start()),
             child: Text(context.t('composer.dictate', {'keys': dictationKeys})),
           ),
-        if (kit.reader case final reader? when reader.available) VoiceModeMenuItem(reader: reader, onChanged: kit.onVoiceMode ?? (_) {}),
+        if (voice case final reader? when reader.available) VoiceModeMenuItem(reader: reader, onChanged: voiceChanged),
       ],
       onShiftTab: assistant || simple || session.status == SessionStatus.preview ? null : () => unawaited(store.cycleMode(session)),
       recall: _lastSent,
@@ -598,8 +606,8 @@ class SessionComposer extends StatelessWidget {
                 : null,
             onOpenDetails: kit.onDetails == null ? null : () => kit.onDetails!(session),
           ),
-        if (kit.reader case final reader? when reader.available)
-          VoiceModeStatus(reader: reader, controller: controller, dictation: kit.dictation, onChanged: kit.onVoiceMode ?? (_) {}),
+        if (voice case final reader? when reader.available)
+          VoiceModeStatus(reader: reader, controller: controller, dictation: kit.dictation, onChanged: voiceChanged),
         if (working) const _Busy(),
       ],
     );

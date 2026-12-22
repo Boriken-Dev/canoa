@@ -121,7 +121,7 @@ void main() {
     await store.sendText('from the main window');
     await tester.enterText(find.byType(TextField), 'from the window');
     await tester.pump();
-    await tester.tap(find.byTooltip('Queue'));
+    await tester.tap(find.byKey(const Key('composer-queue')));
     await _settle(tester);
 
     expect(session.queue.map((m) => m.text), ['from the main window', 'from the window']);

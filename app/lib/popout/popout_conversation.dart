@@ -20,8 +20,13 @@ abstract interface class PopoutConversation {
   /// Completes when the window is no longer attached, with why when it is known.
   Future<String?> get done;
 
-  /// Sends [text] to the conversation, queued while a turn runs; throws when it could not.
-  Future<void> send(String text);
+  /// The store the main window's actions go through, and the conversation in it: the composer of a window reads and changes the
+  /// same attachments, commands and options.
+  SessionStore get store;
+  ChatSession get canoa;
+
+  /// Sends [text] and the conversation's attachments, queued while a turn runs, or first when [steer]; throws when it could not.
+  Future<void> send(String text, {bool steer = false});
 
   /// Ends the running turn.
   void cancel();
@@ -43,7 +48,9 @@ final class LiveConversation implements PopoutConversation {
     canoa.chat.attachClient(clientId, name: name);
   }
 
+  @override
   final SessionStore store;
+  @override
   final ChatSession canoa;
   final _done = Completer<String?>();
   bool _open = true;
@@ -65,9 +72,9 @@ final class LiveConversation implements PopoutConversation {
   }
 
   @override
-  Future<void> send(String text) {
+  Future<void> send(String text, {bool steer = false}) {
     _require();
-    return store.sendTextTo(canoa, text, attached: false, from: clientId);
+    return store.sendText(text, steer: steer, to: canoa, from: clientId);
   }
 
   @override
