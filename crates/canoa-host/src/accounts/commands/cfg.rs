@@ -113,6 +113,19 @@ pub(super) fn append_account(
     append_table(store, &["host", "accounts"], name, &block)
 }
 
+/// Adds the agent entry `[host.agents.NAME]` that runs `harness` on the login it keeps in `folder`.
+pub(super) fn append_login_dir(
+    store: &dyn ConfigStore,
+    name: &str,
+    harness: &str,
+    folder: &Path,
+) -> Result<(), Failed> {
+    let mut table = Map::new();
+    table.set("harness", harness);
+    table.set("login_dir", &*folder.to_string_lossy());
+    append_table(store, &["host", "agents"], name, &table)
+}
+
 /// One change to canoa.cfg, made in whatever format the file is in.
 pub(crate) enum Change<'a> {
     /// The table at the path holds exactly this one.

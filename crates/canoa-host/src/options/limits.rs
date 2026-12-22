@@ -86,7 +86,15 @@ fn read_account(
         // The login a program has where it runs holds nothing here: the provider asks the program as it stands.
         let grant = AccountGrant::new(account.id.clone(), coqui_acp_api::HARNESS_LOGIN);
         // Every harness has an account called `local`, which the provider names as it was given: the host names it by its harness.
-        return ask(provider, &grant)
+        // It is asked with the variables the login is read with, and an entry's `login_dir` names its folder to what it starts.
+        let query = AccountUsageQuery::new(grant).environment(built.login_environment());
+        return provider
+            .usage(
+                query,
+                built.login_spawner(LocalSpawner::new().into_object()),
+                NoAccounts.into_object(),
+            )
+            .map(report_of)
             .map(|mut report| {
                 report.account = Some(account.usage_id());
                 stamp(report)

@@ -1222,6 +1222,7 @@ pub(super) struct RawAgent {
     pub(super) executable: Option<String>,
     pub(super) setting_sources: Option<Vec<String>>,
     pub(super) cache_lifetime: Option<String>,
+    pub(super) login_dir: Option<String>,
     pub(super) shell: Option<String>,
     pub(super) profiles: Option<Vec<String>>,
     pub(super) accounts: Option<Vec<String>>,

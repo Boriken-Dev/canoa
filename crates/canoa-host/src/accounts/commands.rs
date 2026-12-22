@@ -51,7 +51,7 @@ pub(crate) use cfg::{
     Change, check_cfg, config_writes, edit_cfg, read_cfg, remove_table, set_offered, set_pool,
     set_table,
 };
-use cfg::{append_account, remove_account};
+use cfg::{append_account, append_login_dir, remove_account};
 #[cfg(test)]
 pub(crate) use cfg::{remove_entry, write_cfg};
 pub(crate) use interact::{Event, Relay};
@@ -419,12 +419,70 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
             }
         }
     }
+    for line in login_folder_lines(env.cfg().config, &accounts, format) {
+        env.front.print(&line).map_err(Failed::run)?;
+    }
     if format == Format::Text
         && let Some(note) = accounts.note()
     {
         env.front.print(note).map_err(Failed::run)?;
     }
     Ok(())
+}
+
+/// One login folder as `list` shows it.
+#[derive(serde::Serialize)]
+struct FolderRow {
+    #[serde(flatten)]
+    folder: super::login_folders::LoginFolder,
+    /// What its login has left, in thousandths of its most used window; `None` when that could not be read.
+    left_permille: Option<u16>,
+    /// Why what it has left could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unread: Option<String>,
+}
+
+/// The login folders, each with whether canoa.cfg names it and what its login has left, read as an entry of its agent would read it.
+fn login_folder_lines(config: &Config, accounts: &Arc<Accounts>, format: Format) -> Vec<String> {
+    let catalogs = super::matching::Catalogs::new(config);
+    super::login_folders::all(config, &catalogs)
+        .into_iter()
+        .map(|folder| {
+            let read =
+                crate::options::usage_in_folder(config, &folder.agent, &folder.folder, accounts);
+            let (left_permille, unread) = match &read {
+                Ok(report) => (
+                    super::login_folders::left_permille(report),
+                    (!report.supported)
+                        .then(|| report.unsupported_because.clone().unwrap_or_default()),
+                ),
+                Err(why) => (None, Some(why.clone())),
+            };
+            let row = FolderRow {
+                folder,
+                left_permille,
+                unread,
+            };
+            match format {
+                Format::Json => serde_json::to_string(&row).unwrap_or_default(),
+                Format::Text => {
+                    let named = row.folder.entry.as_ref().map_or_else(
+                        || format!("not in {}", canoa::brand::CONFIG_FILE),
+                        |entry| format!("agent {entry}"),
+                    );
+                    let left = row.left_permille.map_or_else(
+                        || "left unknown".to_owned(),
+                        |left| format!("{}.{}% left", left / 10, left % 10),
+                    );
+                    format!(
+                        "login-dir {} {} {named} {left}",
+                        row.folder.agent,
+                        row.folder.folder.display()
+                    )
+                }
+            }
+        })
+        .collect()
 }
 
 /// `canoa accounts providers`: each account provider with the ways it signs in.
@@ -493,6 +551,72 @@ pub(crate) struct Added {
 /// What runs a sign-in: the stored accounts, the provider and the method's id, and what it made.
 pub(crate) type Signer<'a> =
     dyn FnMut(&Accounts, &Signing<'_>, &str) -> Result<coqui_acp_api::LoginOutcome, Failed> + 'a;
+
+/// `canoa accounts add NAME --login-dir DIR [--agent AGENT]`: the agent entry `[host.agents.NAME]` running `agent` on the login
+/// it keeps in `folder`. Nothing is signed in and no credential is read or stored: the folder holds the login.
+pub(crate) fn add_login_dir(
+    env: &Env<'_>,
+    name: &str,
+    folder: &Path,
+    agent: Option<&str>,
+    format: Format,
+) -> Result<(), Failed> {
+    let cfg = env.cfg();
+    check_label(name).map_err(Failed::usage)?;
+    if cfg.config.entry(name).is_some() {
+        return Err(Failed::usage(format!("an agent called {name} exists")));
+    }
+    let folder = std::fs::canonicalize(folder)
+        .ok()
+        .filter(|folder| folder.is_dir())
+        .ok_or_else(|| Failed::usage(format!("{} is no folder", folder.display())))?;
+    let folder = crate::share::plain(&folder).into_owned();
+    let vendors = crate::vendors::all();
+    let named = folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let vendor = match agent {
+        Some(agent) => vendors.iter().find(|vendor| vendor.agent == agent),
+        None => vendors.iter().find(|vendor| {
+            vendor.home_folder.is_some_and(|own| {
+                let own = own.rsplit('/').next().unwrap_or(own);
+                named.starts_with(own)
+            })
+        }),
+    };
+    let Some(vendor) = vendor else {
+        return Err(Failed::usage(match agent {
+            Some(agent) => format!("no agent called {agent}"),
+            None => format!(
+                "which agent's login {} holds is not plain from its name: name it with --agent",
+                folder.display()
+            ),
+        }));
+    };
+    if vendor.home_variable.is_none() {
+        return Err(Failed::usage(format!(
+            "{} names its folder by no variable, so it cannot be run on another",
+            vendor.title
+        )));
+    }
+    append_login_dir(
+        &crate::config_store::FileStore::at(cfg.config_path),
+        name,
+        vendor.agent,
+        &folder,
+    )?;
+    let line = match format {
+        Format::Json => serde_json::to_string(&super::login_folders::LoginFolder {
+            agent: vendor.agent.to_owned(),
+            folder: folder.clone(),
+            entry: Some(name.to_owned()),
+        })
+        .unwrap_or_default(),
+        Format::Text => format!("added {name} ({} on {})", vendor.agent, folder.display()),
+    };
+    env.front.print(&line).map_err(Failed::run)
+}
 
 /// `canoa accounts add NAME`.
 pub(crate) fn add(

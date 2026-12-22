@@ -21,7 +21,8 @@ use crate::home::Home;
 pub(super) fn scratch(name: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("canoa-run-{name}-{}-{number}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("canoa-run-{name}-{}-{number}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("made");
     dir
@@ -38,7 +39,11 @@ pub(super) fn example(name: &str) -> PathBuf {
     let path = profile
         .join("examples")
         .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    assert!(path.is_file(), "build the examples first: {}", path.display());
+    assert!(
+        path.is_file(),
+        "build the examples first: {}",
+        path.display()
+    );
     path
 }
 
@@ -61,7 +66,10 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, (u64, Option<SystemTime>)> {
             }
             found.insert(
                 path.strip_prefix(dir).expect("below").to_owned(),
-                (if meta.is_dir() { 0 } else { meta.len() }, meta.modified().ok()),
+                (
+                    if meta.is_dir() { 0 } else { meta.len() },
+                    meta.modified().ok(),
+                ),
             );
         }
     }
@@ -133,6 +141,87 @@ fn a_runner_opens_one_task_in_process_and_writes_nothing_of_the_home_but_runs() 
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn a_runners_pipe_answers_the_homes_key_and_refuses_any_other() {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    let root = scratch("pipe");
+    let (home, cfg, folder) = (root.join("home"), root.join("cfg"), root.join("work"));
+    for dir in [&home, &cfg, &folder] {
+        std::fs::create_dir_all(dir).expect("made");
+    }
+    let ask = Ask {
+        agent: Some("ana".to_owned()),
+        ..Ask::default()
+    };
+    let served = runner::runner_config(&config(&cfg), &ask);
+    let identity = Home::at(&home).identity(None).expect("the home's key");
+    let id = super::new_id();
+    let runs_dir = super::dir(&home);
+    let bound = runner::bind(
+        (&home, &runs_dir),
+        &served,
+        identity.clone(),
+        (host_binary(), Vec::new()),
+        (&id, folder.clone()),
+    )
+    .expect("the runner's serving binds");
+    let name = super::pipe_name(&home, &id).expect("a pipe name");
+    let listener = super::link::bind(&name).expect("the pipe binds");
+    let key = super::link::runner_key(&identity).expect("a key");
+    let runner = key.peer_id();
+    let stopping = Arc::new(AtomicBool::new(false));
+    let serving = {
+        let (seat, stopping, home_key) = (
+            Arc::clone(&bound.seat),
+            Arc::clone(&stopping),
+            identity.peer_id(),
+        );
+        std::thread::spawn(move || {
+            super::link::serve(&listener, (&key, home_key), &seat, &stopping)
+        })
+    };
+    fn cancel(
+        client: &coqui_a2a::Client<'_, '_, cabuya::auth::Sealed<'_, crate::pipe::PipeChannel>>,
+    ) -> String {
+        match client.cancel_task(&coqui_a2a::model::CancelTaskRequest {
+            id: "task-none".to_owned(),
+            ..coqui_a2a::model::CancelTaskRequest::default()
+        }) {
+            Ok(_) => "canceled".to_owned(),
+            Err(error) => format!("{error:?}"),
+        }
+    }
+    // The home's key reaches the run: the call is answered (no task of that id), so the link served it.
+    let answered = super::link::dial(&name, (identity.clone(), runner), cancel);
+    assert!(
+        matches!(&answered, Ok(said) if said.contains("TASK_NOT_FOUND")),
+        "the home's key was not answered by the run: {answered:?}"
+    );
+    // Another key is refused by the runner: its proof ends on the dialling side, and the runner drops the link unserved.
+    let stranger = cabuya::auth::Identity::generate(identity.method()).expect("a key");
+    let refused = super::link::dial(&name, (stranger, runner), cancel);
+    assert!(
+        match &refused {
+            Ok(said) => said.starts_with("Link("),
+            Err(error) => matches!(error, super::link::DialError::Failed(_)),
+        },
+        "a stranger's key reached the run: {refused:?}"
+    );
+    // A caller takes only the key the row records at the other end.
+    let elsewhere = cabuya::auth::Identity::generate(identity.method()).expect("a key");
+    let misplaced = super::link::dial(&name, (identity, elsewhere.peer_id()), cancel);
+    assert!(
+        matches!(misplaced, Err(super::link::DialError::Failed(_))),
+        "a key other than the recorded one was taken: {misplaced:?}"
+    );
+    stopping.store(true, Ordering::SeqCst);
+    serving.join().expect("the pipe ends");
+    bound.stop();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The host program this test binary was built beside.
 fn host_binary() -> PathBuf {
     let tests = std::env::current_exe().expect("the test knows where it is");
@@ -141,7 +230,11 @@ fn host_binary() -> PathBuf {
         .skip(1)
         .find(|dir| dir.join("examples").is_dir())
         .expect("a test binary is under target/<profile>");
-    let path = profile.join(format!("{}{}", canoa::brand::PROGRAM, std::env::consts::EXE_SUFFIX));
+    let path = profile.join(format!(
+        "{}{}",
+        canoa::brand::PROGRAM,
+        std::env::consts::EXE_SUFFIX
+    ));
     assert!(path.is_file(), "build the host first: {}", path.display());
     path
 }
@@ -173,7 +266,10 @@ fn a_runner_runs_beside_a_host_that_holds_the_same_home() {
     assert!(Home::at(&home).probe().is_err(), "the host holds the home");
     let ended = run_once(&home, &cfg, &folder);
     assert_eq!(ended.state, state::COMPLETED, "{ended:?}");
-    assert!(Home::at(&home).probe().is_err(), "the host still holds the home");
+    assert!(
+        Home::at(&home).probe().is_err(),
+        "the host still holds the home"
+    );
     drop(host.stdin.take());
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while host.try_wait().expect("waits").is_none() && std::time::Instant::now() < deadline {

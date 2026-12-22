@@ -35,7 +35,10 @@ use crate::makers::Makers;
 use crate::provider::{ProviderError, open};
 use coqui_acp_pool::accounts::EntryPool;
 
+pub(crate) mod login_dir;
 mod settle;
+
+pub(crate) use login_dir::LoginDir;
 
 /// The `_meta` key of a client's `initialize` that says how long its session's prompt cache should live: an object
 /// `{"lifetime": "default" | "short" | "long", "chosen": bool}`. `chosen` (true when absent) says the person chose it for
@@ -261,6 +264,8 @@ pub(crate) struct Harness {
     /// What the shell the entry uses is told to the harness with: variables added to what each connection starts with, a
     /// profile's own of the same name taking the place of them.
     shell_env: Vec<(String, String)>,
+    /// The entry's `login_dir`: the folder its own login is kept in, named to every program it starts.
+    login_dir: Option<LoginDir>,
     /// The settings the instances were built from.
     settings: Settings,
     /// The instances that keep a warm process apart from another environment's, one for each environment a connection ran in,
@@ -393,6 +398,7 @@ impl Harness {
             lifetime: None,
             entry: String::new(),
             shell_env: Vec::new(),
+            login_dir: None,
             settings: settings.clone(),
             placed: Mutex::new(BTreeMap::new()),
             pinned: false,
@@ -426,6 +432,66 @@ impl Harness {
     pub(crate) fn with_shell_env(mut self, env: Vec<(String, String)>) -> Self {
         self.shell_env = env;
         self
+    }
+
+    /// This harness running its own login from `folder`, which `variable` names: every program it starts is told the folder and
+    /// is given none of the variables a credential is read from, and its `local` account is that login's.
+    pub(crate) fn with_login_dir(mut self, variable: &str, folder: std::path::PathBuf) -> Self {
+        let removed = self
+            .catalog
+            .iter()
+            .chain([&self.listing])
+            .flat_map(|catalog| catalog.credential_variables.iter().cloned())
+            .collect();
+        self.login_dir = Some(LoginDir::new(variable, folder, removed));
+        self
+    }
+
+    /// This harness running the login in an entry's `login_dir`, when it names one, from the variable `registry`'s description of
+    /// the agent gives; refused, in words, for an agent whose folder no variable names.
+    pub(crate) fn in_login_dir(
+        self,
+        registry: &Registry,
+        folder: Option<&std::path::Path>,
+    ) -> Result<Self, String> {
+        let Some(folder) = folder else {
+            return Ok(self);
+        };
+        crate::vendors::note(registry);
+        let harness = self.id().to_owned();
+        let variable = crate::vendors::by_agent(&harness)
+            .and_then(|vendor| vendor.home_variable)
+            .ok_or_else(|| {
+                format!(
+                    "login_dir needs an agent whose folder a variable names, and {harness} names none"
+                )
+            })?;
+        Ok(self.with_login_dir(variable, folder.to_path_buf()))
+    }
+
+    /// The id the usage of this harness's own login is kept under: its `login_dir`'s, else none.
+    pub(crate) fn login_usage_id(&self) -> Option<String> {
+        self.login_dir.as_ref().map(|dir| dir.usage_id(self.id()))
+    }
+
+    /// The variables the harness's own login is asked about with: the shell's, and the entry's `login_dir`.
+    pub(crate) fn login_environment(&self) -> Environment {
+        let environment = Environment::from_iter(self.shell_env.clone());
+        match &self.login_dir {
+            Some(dir) => dir.over(environment),
+            None => environment,
+        }
+    }
+
+    /// `spawner` as the harness's programs are started with: in the entry's `login_dir` when it has one.
+    pub(crate) fn login_spawner(
+        &self,
+        spawner: Object<dyn ProcessSpawner>,
+    ) -> Object<dyn ProcessSpawner> {
+        match &self.login_dir {
+            Some(dir) => dir.spawner(spawner),
+            None => spawner,
+        }
     }
 
     /// This harness asking `lifetime` of its provider for the sessions whose client chooses none.
@@ -547,7 +613,10 @@ impl Harness {
         }
         let info = self.listing.kind(HARNESS_LOGIN)?.clone();
         let mut config = AccountConfig::local(&self.id);
-        config.id = LOCAL_ACCOUNT.to_owned();
+        // The login of a `login_dir` is told apart from the one the program keeps in its usual place.
+        config.id = self
+            .login_usage_id()
+            .unwrap_or_else(|| LOCAL_ACCOUNT.to_owned());
         Some((LOCAL_ACCOUNT.to_owned(), config, info))
     }
 
@@ -566,7 +635,7 @@ impl Harness {
         }
         Some(LoginProbe {
             provider: Arc::clone(self.accounts_of.as_ref()?),
-            environment: Environment::from_iter(self.shell_env.clone()),
+            environment: self.login_environment(),
         })
     }
 
@@ -1090,6 +1159,13 @@ impl Harness {
             _ => coqui_acp_harness::LocalSpawner::new()
                 .notices(self.log_notices())
                 .into_object(),
+        };
+        // Only the harness's own login is the folder's: another account's provider sets its own credential variables.
+        let own_login = account.is_none_or(|held| held.grant().kind == HARNESS_LOGIN);
+        let spawner = if own_login {
+            self.login_spawner(spawner)
+        } else {
+            spawner
         };
         Connection {
             harness,

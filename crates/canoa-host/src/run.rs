@@ -8,6 +8,7 @@
     reason = "paths are std's"
 )]
 
+pub(crate) mod detach;
 pub(crate) mod link;
 pub(crate) mod records;
 pub(crate) mod runner;
@@ -59,7 +60,10 @@ pub(crate) fn new_id() -> String {
 
 /// Whether `id` could be a run's: what [`new_id`] makes, so a command line never names a path.
 pub(crate) fn is_id(id: &str) -> bool {
-    (8..=32).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    (8..=32).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 /// Where the runner of run `id` answers: on Windows `canoa-run-H-ID`, H the first 8 hex digits of the home path's digest; elsewhere

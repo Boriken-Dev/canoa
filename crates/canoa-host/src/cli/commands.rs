@@ -626,15 +626,29 @@ pub(super) fn accounts(command: AccountsCommand, front: &dyn Front) -> Result<()
         }
         AccountsCommand::Add {
             name,
+            login_dir: Some(folder),
+            agent,
+            config,
+            ..
+        } => run::add_login_dir(
+            &account_env(&config, front)?,
+            &name,
+            &folder,
+            agent.as_deref(),
+            config.format,
+        ),
+        AccountsCommand::Add {
+            name,
             provider,
             method,
             inputs,
             until_stdin_closes,
             config,
+            ..
         } => run::add(
             &account_env(&config, front)?,
             &name,
-            &provider,
+            provider.as_deref().unwrap_or_default(),
             method.as_deref(),
             &run::inputs_of(&inputs)?,
             (config.format, until_stdin_closes),

@@ -1149,6 +1149,7 @@ fn build_agent_entry(
             &AgentForbiddenKeys {
                 executable: agent.executable.is_some(),
                 cache_lifetime: agent.cache_lifetime.is_some(),
+                login_dir: agent.login_dir.is_some(),
                 shell: agent.shell.is_some(),
                 library: agent.library.is_some(),
                 source: agent.source.is_some(),
@@ -1173,6 +1174,7 @@ fn build_agent_entry(
                 import_search: agent.import_search,
                 settings: agent.settings,
                 account_settings: agent.account_settings,
+                login_dir: agent.login_dir,
                 asks: &asks,
                 cache_lifetime,
                 profiles: offered,
@@ -1204,6 +1206,7 @@ fn build_agent_entry(
 struct AgentForbiddenKeys {
     executable: bool,
     cache_lifetime: bool,
+    login_dir: bool,
     shell: bool,
     library: bool,
     source: bool,
@@ -1233,6 +1236,7 @@ fn build_program_kind(
     for (set, key) in [
         (asks.setting_sources.is_some(), "setting_sources"),
         (forbidden.cache_lifetime, "cache_lifetime"),
+        (forbidden.login_dir, "login_dir"),
         (forbidden.shell, "shell"),
         (forbidden.library, "library"),
         (forbidden.source, "source"),
@@ -1294,6 +1298,7 @@ struct HarnessRaw<'a> {
     import_search: Option<String>,
     settings: Option<Map>,
     account_settings: Option<Map>,
+    login_dir: Option<String>,
     asks: &'a RawAsks,
     cache_lifetime: Option<coqui_acp_api::CacheLifetime>,
     profiles: Vec<String>,
@@ -1377,8 +1382,13 @@ fn build_harness_kind(
         }
         harness_options(name, &harness, origin.as_ref(), raw.asks, settings.as_ref())?
     };
+    if raw.login_dir.as_deref() == Some("") {
+        return Err(invalid(name, "login_dir is empty"));
+    }
     let options = HarnessOptions {
         cache_lifetime: raw.cache_lifetime,
+        // Made absolute from canoa.cfg's directory, as executable is: a session runs in a folder a client chooses.
+        login_dir: raw.login_dir.map(|dir| directory.join(dir)),
         ..options
     };
     // A path is canoa.cfg's, as a provider's library is: the command line runs in a session's directory,

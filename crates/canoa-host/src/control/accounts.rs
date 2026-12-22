@@ -43,6 +43,8 @@ pub(crate) struct Accounts {
     ask_wait: Duration,
     /// Whether this is the host of a portal, whose every socket only the person's own browser reaches.
     portal: bool,
+    /// canoa.cfg as a run's serving holds it, read in place of the files: the roles it adds are in no file.
+    fixed: Option<Config>,
 }
 
 impl core::fmt::Debug for Accounts {
@@ -274,7 +276,14 @@ impl Accounts {
             hub,
             ask_wait,
             portal,
+            fixed: None,
         }
+    }
+
+    /// These accounts reading `config` and never the files: a run's, whose canoa.cfg is the one it read when it began.
+    pub(crate) fn with_config(mut self, config: Config) -> Self {
+        self.fixed = Some(config);
+        self
     }
 
     /// The host's home, where its accounts are kept.
@@ -294,6 +303,9 @@ impl Accounts {
 
     /// canoa.cfg as it is on disk now: an app's earlier sign-in wrote to it after this host started.
     pub(super) fn config(&self) -> Result<Config, Refusal> {
+        if let Some(fixed) = &self.fixed {
+            return Ok(fixed.clone());
+        }
         self.load()
     }
 

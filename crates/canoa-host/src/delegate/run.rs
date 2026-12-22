@@ -23,7 +23,7 @@ use coqui_acp_harness::Approvals;
 
 use super::agent::DelegationAgent;
 use super::privilege;
-use super::{ConnInfo, Conn, Engine, Principal, Session, lock};
+use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 
 /// The mode ids that ask before edits only, as agents name them.
 const EDITS: [&str; 3] = ["acceptEdits", "accept_edits", "accept-edits"];
@@ -61,10 +61,7 @@ impl RunRule {
             .copied()
             .unwrap_or(Approvals::Ask);
         let found = |wanted: &dyn Fn(&str) -> bool| {
-            available
-                .iter()
-                .find(|mode| wanted(mode.as_str()))
-                .cloned()
+            available.iter().find(|mode| wanted(mode.as_str())).cloned()
         };
         let named = profile.unwrap_or("none");
         match approvals {
@@ -121,9 +118,7 @@ impl Engine {
         let session = self.make_session(&conn, folder, [0; 32], None);
         let _ = session.run.set(rule);
         *lock(&session.id) = Some(format!("run-{id}"));
-        let peer = session
-            .peer()
-            .unwrap_or_else(|| format!("local:run-{id}"));
+        let peer = session.peer().unwrap_or_else(|| format!("local:run-{id}"));
         lock(&self.state)
             .sessions
             .insert(peer.clone(), Arc::clone(&session));
@@ -156,12 +151,7 @@ impl RunSeat {
     /// The session's own caller, for one call of `caller`'s, so the call ends when `caller`'s does.
     fn call<T>(&self, caller: &Caller<'_>, work: impl FnOnce(&Caller<'_>) -> T) -> T {
         let watch = caller.watch();
-        let own = Caller::local(
-            &self.peer,
-            caller.claims,
-            caller.service_parameters,
-            &watch,
-        );
+        let own = Caller::local(&self.peer, caller.claims, caller.service_parameters, &watch);
         work(&own)
     }
 }
@@ -191,7 +181,9 @@ impl Agent for RunSeat {
         caller: &Caller<'_>,
         request: SendMessageRequest,
     ) -> Result<Events, A2aError> {
-        self.call(caller, |own| self.agent.send_streaming_message(own, request))
+        self.call(caller, |own| {
+            self.agent.send_streaming_message(own, request)
+        })
     }
 
     fn get_task(&self, caller: &Caller<'_>, request: GetTaskRequest) -> Result<Task, A2aError> {

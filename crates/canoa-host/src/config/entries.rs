@@ -591,6 +591,12 @@ pub struct HarnessOptions {
     /// "short" | "long"`), when the harness has such a control. A client's own choice for one session wins; unset leaves the client's
     /// default for its kind of session (the chat asks `long`), and the harness's own where it names none.
     pub cache_lifetime: Option<CacheLifetime>,
+    /// The folder the agent keeps its login and its own files in (`login_dir`), absolute from canoa.cfg's directory: the
+    /// value of its vendor's home variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) for every program the entry starts, its
+    /// sessions, its login check and its usage reading, with the variables that would carry a credential instead taken
+    /// out. The entry's `local` account is then that login's, with the usage id `local:<harness>:<folder>`. A vendor with
+    /// no home variable refuses it when the host starts.
+    pub login_dir: Option<PathBuf>,
 }
 
 /// The values of `cache_lifetime`, in canoa.cfg and on `canoa agent`.

@@ -11,7 +11,7 @@ pub const ACP_CAPABILITY: &str = "acp/1";
 pub const OUTPUT_LIMIT: usize = 1024 * 1024;   // what a provider's process may print per connection
 pub const START_LIMIT: Duration = 30 s;        // for a provider's process to connect back
 
-#[non_exhaustive] pub struct ServeOptions { pub provider_program: PathBuf, pub program_args: Vec<OsString>, pub key_limit: Option<u64>, pub rekey: bool, pub nothing_to_serve: bool, pub state_dir: Option<PathBuf> }
+#[non_exhaustive] pub struct ServeOptions { pub provider_program: PathBuf, pub program_args: Vec<OsString>, pub key_limit: Option<u64>, pub rekey: bool, pub nothing_to_serve: bool, pub state_dir: Option<PathBuf>, pub accounts_home: Option<PathBuf> }
 pub fn ServeOptions::new(provider_program: impl Into<PathBuf>) -> ServeOptions   // each method's defaults: key limit 2^38, rekey on
 pub const fn ServeOptions::with_ask_wait(self, wait: Duration) -> ServeOptions   // how long a form put to the person (a sign-in's, an install's) waits for its answer, and how long its request stays bound; 4 minutes by default, and the application takes no request bound for more than 5
 pub const fn ServeOptions::with_key_limit(self, bytes: u64) -> ServeOptions      // no floor; above the default the log lists it as a non-default setting
@@ -21,6 +21,7 @@ pub const fn ServeOptions::with_nothing_to_serve(self, allowed: bool) -> ServeOp
 pub const fn ServeOptions::with_local_sources(self, on: bool) -> ServeOptions   // also serve the host's own sources over Local; see "The host's own sources"
 pub fn ServeOptions::with_layers(self, layers: Layers) -> ServeOptions   // read canoa.cfg's profile again from these files at each connection to a source of the host's own; `serve` sets it
 pub fn ServeOptions::with_state_dir(self, dir: impl Into<PathBuf>) -> ServeOptions   // where a private read of an agent's quota gets its empty working directory, `<dir>/usage-read`; `canoa serve` gives the home; none, and no private agent is started
+pub fn ServeOptions::with_accounts_home(self, home: impl Into<PathBuf>) -> ServeOptions   // with no state directory: the home whose account store, secrets and `[accounts]` the entries run on, and nothing else of it is kept or written; `canoa run`'s runner gives the home (see the crate header's "run, tasks, task")
 pub fn ServeOptions::with_config_file(self, file: impl Into<PathBuf>) -> ServeOptions   // the canoa.cfg a key granted `config.write` edits; `canoa serve` gives the file `--config` lists last; none, and `config/*` is refused
 pub fn ServeOptions::with_home_dir(self, dir: impl Into<PathBuf>) -> ServeOptions   // the home a key granted `folders` may browse; the environment's (HOME, or USERPROFILE on Windows) when not given
 pub fn Serving::restart_flag(&self) -> Arc<AtomicBool>   // raised once a key asked for `host/restart`; `canoa serve` then ends with `cli::STATUS_RESTART`

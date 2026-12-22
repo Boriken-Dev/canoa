@@ -377,7 +377,8 @@ pub(crate) fn harness_of(
         Vec::new(),
         makers,
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?
+    .in_login_dir(&registry, options.login_dir.as_deref())
 }
 
 /// `built`, the provider of the harness entry `entry`, offering what the entry offers: its accounts (each pool it names standing
@@ -783,17 +784,68 @@ pub(crate) fn usage_report_for(
     store: &Arc<crate::accounts::Accounts>,
     endpoints: &limits::Endpoints,
 ) -> Result<UsageRead, String> {
+    usage_report_in(config, (name, account), store, endpoints, None)
+}
+
+/// What the login `harness` keeps in `folder` has left: the program's login read as an entry of it would with that folder as its
+/// `login_dir`, whether or not canoa.cfg names the folder.
+///
+/// # Errors
+///
+/// Why it could not be asked: the harness's provider could not be built, or it names its folder by no variable.
+pub(crate) fn usage_in_folder(
+    config: &Config,
+    harness: &str,
+    folder: &std::path::Path,
+    store: &Arc<crate::accounts::Accounts>,
+) -> Result<coqui_acp_api::UsageReport, String> {
+    let mut account = crate::config::AccountConfig::local(harness);
+    account.id = kind::login_dir::usage_id(folder, harness);
+    let name = coqui_acp_api::LOCAL_ACCOUNT;
+    usage_report_in(
+        config,
+        (name, &account),
+        store,
+        &limits::Endpoints::default(),
+        Some(folder),
+    )
+    .map(|read| read.report)
+}
+
+fn usage_report_in(
+    config: &Config,
+    (name, account): (&str, &crate::config::AccountConfig),
+    store: &Arc<crate::accounts::Accounts>,
+    endpoints: &limits::Endpoints,
+    in_folder: Option<&std::path::Path>,
+) -> Result<UsageRead, String> {
+    fn folder(entry: &crate::config::Entry) -> Option<std::path::PathBuf> {
+        match &entry.kind {
+            EntryKind::Harness { options, .. } => options.login_dir.clone(),
+            _ => None,
+        }
+    }
     let harness = crate::accounts::matching::Catalogs::new(config).reading_harness(account)?;
     let harness = harness.as_str();
     let runs = |entry: &&crate::config::Entry| matches!(&entry.kind, EntryKind::Harness { harness: each, .. } if each == harness);
+    // The login of an entry's `login_dir` is read through that entry; the program's usual login through one that names no folder.
     let entry = config
         .entries
         .iter()
         .filter(runs)
         .find(|entry| {
-            matches!(&entry.kind, EntryKind::Harness { accounts, .. } if accounts.iter().any(|each| each == name))
+            folder(entry).is_some_and(|dir| kind::login_dir::usage_id(&dir, harness) == account.id)
         })
+        .or_else(|| {
+            config.entries.iter().filter(runs).find(|entry| {
+                matches!(&entry.kind, EntryKind::Harness { accounts, .. } if accounts.iter().any(|each| each == name))
+            })
+        })
+        .or_else(|| config.entries.iter().filter(runs).find(|entry| folder(entry).is_none()))
         .or_else(|| config.entries.iter().find(runs));
+    let login_dir = in_folder
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| entry.and_then(folder));
     let (registry, configured, mut account_settings) = match entry.map(|entry| (entry, &entry.kind))
     {
         Some((
@@ -849,7 +901,8 @@ pub(crate) fn usage_report_for(
         Vec::new(),
         crate::makers::Makers::of(config),
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.to_string())?
+    .in_login_dir(&registry, login_dir.as_deref())?;
     let listed = crate::serve::offered_accounts(config, harness, &[name.to_owned()], &built)?;
     let built = built.offering(store, listed, Vec::new());
     let report = limits::read(&built, name, account)?;

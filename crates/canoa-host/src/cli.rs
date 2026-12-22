@@ -23,6 +23,7 @@ mod history;
 mod office;
 #[cfg(all(unix, feature = "portal"))]
 mod portal;
+mod run;
 mod setup;
 
 #[cfg(test)]
@@ -173,6 +174,9 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         Command::Layers(args) => commands::layers(&args, front),
         Command::Control(args) => commands::control(&args, front),
         Command::Options(args) => commands::options(&args, front),
+        Command::Run(args) => run::run(&args, front),
+        Command::Tasks(args) => run::tasks(&args, front),
+        Command::Task(args) => run::task(&args, front),
         Command::Id {
             method,
             identity: Some(path),

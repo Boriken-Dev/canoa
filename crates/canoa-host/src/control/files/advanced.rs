@@ -558,6 +558,7 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
             "executable",
             "setting_sources",
             "cache_lifetime",
+            "login_dir",
             "shell",
             "profiles",
             "accounts",

@@ -158,7 +158,8 @@ pub(crate) fn bind(
     (id, folder): (&str, PathBuf),
 ) -> Result<Bound, String> {
     crate::scripts::use_home(runs);
-    let trust = TrustStore::open(&runs.join(id).join("peers")).map_err(|error| error.to_string())?;
+    let trust =
+        TrustStore::open(&runs.join(id).join("peers")).map_err(|error| error.to_string())?;
     let options = ServeOptions::new(program)
         .with_program_args(args)
         .with_nothing_to_serve(true)
@@ -182,7 +183,12 @@ pub(crate) fn bind(
 }
 
 /// The task a run's brief starts: `brief` for the agent or role `ask` names, the agent's choices in A2A's metadata.
-pub(crate) fn request(id: &str, ask: &Ask, brief: &str, profile: Option<&str>) -> SendMessageRequest {
+pub(crate) fn request(
+    id: &str,
+    ask: &Ask,
+    brief: &str,
+    profile: Option<&str>,
+) -> SendMessageRequest {
     let mut metadata = Map::new();
     let mut set = |key: &str, value: Option<&str>| {
         if let Some(value) = value {
@@ -249,14 +255,27 @@ pub(crate) fn status_text(task: &Task) -> Option<String> {
 }
 
 /// The member a role task was given to, from the task's `served` metadata: its agent, account, model and id.
-fn served(task: &Task) -> Option<(Option<String>, Option<String>, Option<String>, Option<String>)> {
+fn served(
+    task: &Task,
+) -> Option<(
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+)> {
     let served = task.metadata.as_ref()?.get("served")?;
     let text = |key: &str| served.get(key).and_then(Value::as_str).map(str::to_owned);
-    let member = [text("agent"), text("account"), text("model"), text("effort"), text("profile")]
-        .iter()
-        .map(|part| part.clone().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("/");
+    let member = [
+        text("agent"),
+        text("account"),
+        text("model"),
+        text("effort"),
+        text("profile"),
+    ]
+    .iter()
+    .map(|part| part.clone().unwrap_or_default())
+    .collect::<Vec<_>>()
+    .join("/");
     Some((text("agent"), text("account"), text("model"), Some(member)))
 }
 
@@ -300,7 +319,14 @@ pub(crate) fn drive(
         }
         Err(error) => {
             row.state = state::REJECTED.to_owned();
-            row.last_kind = Some(if row.role.is_some() { "no_room" } else { "refused" }.to_owned());
+            row.last_kind = Some(
+                if row.role.is_some() {
+                    "no_room"
+                } else {
+                    "refused"
+                }
+                .to_owned(),
+            );
             row.ended = Some(now_ms());
             row.why = Some(error.to_string());
             runs.put_claimed(&row, holder)?;

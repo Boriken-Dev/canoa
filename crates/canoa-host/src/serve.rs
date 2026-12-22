@@ -701,11 +701,6 @@ impl Serving {
             .map(|delegation| delegation.run_seat(id, folder, depth, rule))
     }
 
-    /// Ends every listener, link and agent of this serving, as [`Stopper::stop`] does, for a serving whose [`Serving::run`] never ran.
-    pub(crate) fn stop_now(&self) {
-        self.stopper().stop();
-    }
-
     /// A way into every entry from inside this process, which outlives [`Serving::run`] taking `self`.
     #[must_use]
     pub fn local(&self) -> Local {

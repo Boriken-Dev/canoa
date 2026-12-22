@@ -478,7 +478,11 @@ fn bind_accounts_and_boxes(
     let accounts = if config.accounts.is_empty() {
         None
     } else {
-        let Some(home) = options.state_dir.as_ref().or(options.accounts_home.as_ref()) else {
+        let Some(home) = options
+            .state_dir
+            .as_ref()
+            .or(options.accounts_home.as_ref())
+        else {
             return Err(ServeError::Accounts {
                 what: "accounts need the host's directory to keep their state in".to_owned(),
             });
@@ -600,6 +604,9 @@ fn bind_harness_entry(
             entry.name
         );
     }
+    provider = provider
+        .in_login_dir(&registry, asks.login_dir.as_deref())
+        .map_err(&refused)?;
     if let Some(host) = state.accounts {
         let listed = listed.unwrap_or_default();
         let others = other_accounts(state.config, harness, &listed, &provider);
@@ -1280,6 +1287,21 @@ fn build_control_hub(
             options.ask_wait,
             portal_of(options).is_some(),
         )),
+        // A run's serving keeps no state of its own: its accounts are the home's, and its accounts and roles the configuration it
+        // serves, which it never writes, so it is given no file.
+        (_, None) => match &options.accounts_home {
+            Some(home) => kept.with_accounts(
+                control::accounts::Accounts::new(
+                    crate::config::Layers::from_files(Vec::new()),
+                    home.clone(),
+                    secrets,
+                    options.ask_wait,
+                    false,
+                )
+                .with_config(config.clone()),
+            ),
+            None => kept,
+        },
         _ => kept,
     };
     let kept = match &options.account_layers {

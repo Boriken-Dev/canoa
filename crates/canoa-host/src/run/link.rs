@@ -1,7 +1,8 @@
 //! A runner's pipe: where `canoa task` reaches the run's task while it runs. The operating system's access control stands first (a
-//! named pipe for this user alone on Windows, a `0600` socket in the run's own folder elsewhere); then each side proves the home's
-//! own key and takes no other, and the link serves `a2a/1` and nothing else, so what reaches the task is a `coqui_a2a::Client`
-//! holding the home's key.
+//! named pipe for this user alone on Windows, a `0600` socket in the run's own folder elsewhere); then the caller proves the home's
+//! own key, which the runner takes and no other, and the runner proves the key it made for the run, which the caller takes from the
+//! run's row and no other (a key cannot prove itself to itself, so the runner does not hold the home's). The link serves `a2a/1`
+//! and nothing else, so what reaches the task is a `coqui_a2a::Client` holding the home's key.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -62,14 +63,24 @@ pub(crate) fn bind(name: &PipeName) -> Result<pipe::Listener, pipe::Error> {
     pipe::Listener::bind(name)
 }
 
-/// Serves `seat` on `listener` until `stopped`, each connection on a thread of its own.
+/// The key a runner proves for its run: made now, of the home's method, and held only in its memory.
+///
+/// # Errors
+///
+/// The system gave no randomness.
+pub(crate) fn runner_key(home: &Identity) -> Result<Identity, cabuya::Error> {
+    Identity::generate(home.method())
+}
+
+/// Serves `seat` on `listener` until `stopped`, each connection on a thread of its own: `identity` is the runner's key, and `home`
+/// the one key it takes.
 pub(crate) fn serve(
     listener: &pipe::Listener,
-    identity: &Identity,
+    (identity, home): (&Identity, PeerId),
     seat: &Arc<RunSeat>,
     stopped: &Arc<AtomicBool>,
 ) {
-    let own = identity.peer_id();
+    let own = home;
     while !stopped.load(Ordering::SeqCst) {
         let stream = match listener.accept_timeout(Some(STOP_POLL)) {
             Ok(stream) => stream,
@@ -95,7 +106,7 @@ pub(crate) fn serve(
     }
 }
 
-/// One connection: the proof of the home's key, then `a2a/1` on the seat.
+/// One connection: the proof of the home's key (`own`), then `a2a/1` on the seat.
 fn answer(channel: &PipeChannel, identity: Identity, own: PeerId, seat: &Arc<RunSeat>) {
     let proof = match Proof::builder(identity)
         .initiators(Trust::pinned([own]))
@@ -128,7 +139,14 @@ fn answer(channel: &PipeChannel, identity: Identity, own: PeerId, seat: &Arc<Run
         services: &services,
         events: &NoEvents,
     };
-    link::serve(&sealed, Side::Answered, options, None, &own.to_string(), &host);
+    link::serve(
+        &sealed,
+        Side::Answered,
+        options,
+        None,
+        &own.to_string(),
+        &host,
+    );
     sealed.close();
 }
 
@@ -150,21 +168,23 @@ impl core::fmt::Display for DialError {
     }
 }
 
-/// Reaches the run on `name` with `identity`, proves the home's key both ways, and runs `work` with an A2A client on the link.
+/// Reaches the run on `name` with the home's `identity`, takes only `runner` (the key its row records) at the other end, and runs
+/// `work` with an A2A client on the link.
 ///
 /// # Errors
 ///
 /// The pipe could not be reached, a key was refused, or the link ended before `work` did.
 pub(crate) fn dial<T>(
     name: &PipeName,
-    identity: Identity,
+    (identity, runner): (Identity, PeerId),
     work: impl FnOnce(&Client<'_, '_, Sealed<'_, PipeChannel>>) -> T,
 ) -> Result<T, DialError> {
-    let own = identity.peer_id();
-    let channel = PipeChannel::connect(name, auth::MAX_PROOF_MESSAGE).map_err(|error| match error {
-        pipe::Error::NotListening => DialError::NotListening,
-        other => DialError::Failed(other.to_string()),
-    })?;
+    let own = runner;
+    let channel =
+        PipeChannel::connect(name, auth::MAX_PROOF_MESSAGE).map_err(|error| match error {
+            pipe::Error::NotListening => DialError::NotListening,
+            other => DialError::Failed(other.to_string()),
+        })?;
     let proof = Proof::builder(identity)
         .responders(Trust::pinned([own]))
         .build()
@@ -175,10 +195,10 @@ pub(crate) fn dial<T>(
         PROOF_LIMIT,
         proof.method().record_length(MAX_MESSAGE),
     )
-    .map_err(|error| DialError::Failed(format!("the run did not prove the home's key: {error}")))?;
+    .map_err(|error| DialError::Failed(format!("the run's key was not proven: {error}")))?;
     if established.peer != own {
         return Err(DialError::Failed(
-            "the run proved a key other than the home's".to_owned(),
+            "the run proved a key other than the one its row records".to_owned(),
         ));
     }
     let sealed = Sealed::new(&channel, established.session);

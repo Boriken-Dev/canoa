@@ -144,6 +144,17 @@ pub struct Cli {
     pub(super) command: Command,
 }
 
+/// How `canoa run` and `canoa task` end.
+const EXIT_CODES: &str = "Exit status:
+  0  completed: the agent ended its turn (not that its work is right; read its reply)
+  1  failed
+  2  usage, or refused
+  3  lost: the run's runner ended without a final state
+  4  no member of the role has room
+  5  the agent asked a question and waits for its answer
+  6  canceled or rejected
+  7  --timeout passed (the run goes on)";
+
 #[derive(Debug, Subcommand)]
 pub(super) enum Command {
     /// Sign people in with their accounts on this machine and give each their own host, as them: the web app for a machine
@@ -358,6 +369,17 @@ pub(super) enum Command {
     /// models with their versions and each model's efforts. SOURCE is the id of a bundled agent, run as `canoa agent` runs
     /// it, or with --entry the name of a [host.agents] entry. A source that lists its models only in its session says so.
     Options(OptionsArgs),
+    /// Give a brief to an agent with nothing else running, and wait for its reply. A process of its own runs it, so with
+    /// --detach the command prints the run's id and the run goes on after it ends; `canoa tasks` lists runs and `canoa task ID`
+    /// waits for one or stops it. Nothing in the home is written but `runs/`, and a running host is neither needed nor touched.
+    #[command(after_help = EXIT_CODES)]
+    Run(Box<super::run::RunArgs>),
+    /// List the runs `canoa run` started: those running and those that ended in the last day, or every one with --all. A run
+    /// whose runner ended without a final state is `lost`.
+    Tasks(super::run::TasksArgs),
+    /// Show one run, wait for it to end (--wait), or cancel its task (--stop).
+    #[command(after_help = EXIT_CODES)]
+    Task(super::run::TaskArgs),
     /// Make, list, sign in again to and remove accounts: logins an agent entry may run its sessions on, which keep their
     /// credentials in the account store and never in canoa.cfg.
     Accounts {
@@ -617,18 +639,27 @@ pub(super) enum AccountsCommand {
     },
     /// Make an account by signing in. A secret it asks for is typed without echo, or read from standard input when that is
     /// not a terminal, and never taken from the command line. Appends `[host.accounts.NAME]` to canoa.cfg.
+    ///
+    /// With `--login-dir DIR`, signs nothing in: appends the agent entry `[host.agents.NAME]` that runs the agent on the login
+    /// it already keeps in DIR (a folder `canoa accounts list` shows as `login-dir`).
     Add {
-        /// The account's name, as an entry's `accounts` names it.
+        /// The account's name, as an entry's `accounts` names it; with `--login-dir`, the agent entry's.
         name: String,
         /// The account provider that makes the account, by the id `canoa accounts providers` lists (`claude_accounts`, `litellm_accounts`).
-        #[arg(long)]
-        provider: String,
+        #[arg(long, required_unless_present = "login_dir")]
+        provider: Option<String>,
         /// How to sign in, one of the provider's own login methods (naming none lists them).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "login_dir")]
         method: Option<String>,
         /// An input the method asks before it runs (an email, an issuer), as KEY=VALUE.
-        #[arg(long = "input", value_name = "KEY=VALUE")]
+        #[arg(long = "input", value_name = "KEY=VALUE", conflicts_with = "login_dir")]
         inputs: Vec<String>,
+        /// A folder an agent already keeps a login in: the entry runs the agent with it as the agent's own folder.
+        #[arg(long, value_name = "DIR", conflicts_with = "provider")]
+        login_dir: Option<std::path::PathBuf>,
+        /// The agent whose login DIR holds (`claude`, `codex`); by default the one whose own folder's name DIR's starts with.
+        #[arg(long, requires = "login_dir")]
+        agent: Option<String>,
         /// Give up, with the sign-in, when standard input closes: for a program that runs this as its job.
         #[arg(long)]
         until_stdin_closes: bool,

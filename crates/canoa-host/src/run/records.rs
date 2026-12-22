@@ -44,7 +44,7 @@ pub(crate) mod state {
 }
 
 /// One run, as its row holds it.
-#[derive(ToValue, FromValue, Schema, Clone, Debug, Default, PartialEq)]
+#[derive(ToValue, FromValue, Schema, serde::Serialize, Clone, Debug, Default, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(crate) struct Run {
     /// The run's id, which is also its task's.
@@ -75,6 +75,8 @@ pub(crate) struct Run {
     pub(crate) pid: Option<i64>,
     /// Where the runner answers: `pipe:NAME` or `unix:PATH`.
     pub(crate) pipe: Option<String>,
+    /// The id of the key the runner proves on its pipe, the only one a caller takes there.
+    pub(crate) runner_key: Option<String>,
     /// Unix milliseconds.
     pub(crate) created: i64,
     pub(crate) ended: Option<i64>,
@@ -97,9 +99,7 @@ impl Run {
     /// The state a reader shows: the row's, or `lost` for a row that is not final and whose runner's claim lapsed at `now`
     /// (Unix seconds).
     pub(crate) fn shown_state(&self, now: f64) -> &str {
-        if !state::is_final(&self.state)
-            && self.claimed_until.is_none_or(|until| until < now)
-        {
+        if !state::is_final(&self.state) && self.claimed_until.is_none_or(|until| until < now) {
             state::LOST
         } else {
             &self.state
@@ -163,21 +163,15 @@ impl Runs {
     pub(crate) fn open(dir: &Path) -> Result<Self, Error> {
         std::fs::create_dir_all(dir).map_err(Error::Folder)?;
         let table = table();
-        let schema = RecordSchema::builder(SCHEMA, VERSION).table(&table).build()?;
-        let store = Store::open(Location::file(&dir.join(FILE)), &schema, Settings::default())?;
+        let schema = RecordSchema::builder(SCHEMA, VERSION)
+            .table(&table)
+            .build()?;
+        let store = Store::open(
+            Location::file(&dir.join(FILE)),
+            &schema,
+            Settings::default(),
+        )?;
         Ok(Self { store, table })
-    }
-
-    /// Writes `run` whole, as it is now.
-    ///
-    /// # Errors
-    ///
-    /// The write failed.
-    pub(crate) fn put(&self, run: &Run) -> Result<(), Error> {
-        self.store.write(|tx| {
-            tx.put(&self.table, run)?;
-            Ok(())
-        })
     }
 
     /// Writes `run` and claims it for `holder`, for [`CLAIM`] from the database's now.
@@ -247,7 +241,10 @@ impl Runs {
 
 /// An instant as Unix seconds.
 fn seconds(at: coqui_acp_api::guatiao::Timestamp) -> f64 {
-    #[allow(clippy::cast_precision_loss, reason = "a second's fraction is all a claim needs")]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a second's fraction is all a claim needs"
+    )]
     let whole = at.seconds() as f64;
     whole + f64::from(at.nanoseconds()) / 1e9
 }
