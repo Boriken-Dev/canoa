@@ -834,6 +834,48 @@ fn the_proxy_extension_stays_stopped_while_the_upstream_password_it_is_given_is_
     supervisor.stop();
 }
 
+/// The supervisor a standalone run binds, over the same declared daemon `Rig` starts: it starts no process, makes no credential
+/// and reports nothing, however long it is left.
+#[test]
+fn an_idle_supervisor_starts_no_daemon_and_makes_no_secret() {
+    use crate::stored_secrets::Book as _;
+    let folder = Folder::new("idle");
+    let mut ext = IndexMap::new();
+    ext.insert(
+        "standin".to_owned(),
+        json!({"state": folder.0.to_string_lossy()}),
+    );
+    let collected = Arc::new(Collected::collect(
+        &registries(),
+        &crate::disabled::Disabled::default(),
+        &ext,
+        &IndexMap::new(),
+    ));
+    let _named = naming(Arc::clone(&collected));
+    let book = Memory::of(&[]);
+    let _held = naming_secrets(book.clone());
+    let supervisor = Supervisor::idle(
+        book.clone(),
+        Arc::new(BookGround {
+            collected,
+            book: book.clone(),
+            marks: std::sync::Mutex::default(),
+        }),
+    );
+    thread::sleep(Duration::from_secs(2));
+    assert!(
+        supervisor.reports().is_empty(),
+        "{:?}",
+        supervisor.reports()
+    );
+    assert!(folder.starts().is_empty(), "{:?}", folder.starts());
+    assert!(
+        book.read(CREDENTIAL).expect("reads").is_none(),
+        "no credential is made for a daemon that does not run"
+    );
+    supervisor.stop();
+}
+
 /// What a first start sees of the proxy: the contributions of the libraries and the secrets of a book, nothing else held.
 struct BookGround {
     collected: Arc<Collected>,
