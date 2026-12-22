@@ -731,6 +731,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **The page of a stopped portal host waits for it and says so.** The first load after a host stopped for being idle starts it and may wait up to `start_seconds`; a `503` or a failed request was read as "this page is not served by a host" and the app opened unserved until a refresh. The page now shows "Starting your host", asks again every 2 seconds for up to 90 seconds, and then says the host did not start with a Try again button. A page that is not served by a host (another answer than `503`) does not wait.
 
 - **The Store lists the host's catalogs.** The app reads each catalog the host's `store/index` names in the form canoa.cfg writes it (`git+<repository>!/<file>?ref=<ref>`); it had read only the older `<repository>@<ref>#<file>` form and listed no catalog at all.
 - **A password manager fills the account and the password of the web sign-in together.** Flutter's web engine kept every field of a sign-in form but the focused one at no size, so a manager such as Bitwarden filled only the field it was opened from. The pinned Flutter now carries the fix of [flutter/flutter#190126](https://github.com/flutter/flutter/pull/190126), with the web SDK rebuilt from it, until upstream merges it.

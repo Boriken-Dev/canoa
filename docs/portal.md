@@ -1241,6 +1241,7 @@ and WKWebView block third-party cookies, and a pane in them is expected to ask f
   program that is running, or a session left going, keeps it up whether or not a page is open, and what it is running goes on.
   When it does stop, so does what it was running. A terminal ends with the control channel that opened it.
 - A person's host is started once, however many requests come together, and given `start_seconds` to answer.
+- The page of a person whose host is stopped says "Starting your host" while that first request waits, asks again every 2 seconds for up to 90 seconds when the portal answers `503` or the request fails, and then offers Try again; it no longer opens the app as if no host served it.
 - Kerberos tickets for the person's processes are not provided by the portal.
 - The control channel can change a person's own {{ config_file }} sections and uploads; it is the person's own account that does it.
 - The same browser key holds `store.programs` and `accounts`: from the app the person installs, updates and removes agent
