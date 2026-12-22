@@ -98,7 +98,7 @@ fn assert_what_the_files_say(config: &Config) {
     assert!(config.profiles.contains_key("plan"));
     let role = &config.roles["planner"];
     assert_eq!(role.title.as_deref(), Some("Planner"));
-    assert_eq!(role.strategy, coqui_acp_pool::Strategy::Headroom);
+    assert_eq!(role.strategies.as_slice(), [coqui_acp_pool::Strategy::Headroom]);
     assert_eq!(role.needs, ["chat"]);
     assert!(!role.stick && role.retry_task);
     assert_eq!(role.handover, Handover::Ask);

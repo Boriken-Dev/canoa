@@ -56,16 +56,18 @@ pub(super) fn set(
         strategy,
     } = read("pools/set", params)?;
     let name = name.as_str();
-    let strategy = match strategy {
-        None => coqui_acp_pool::Strategy::RoundRobin,
+    let strategies = match strategy {
+        None => coqui_acp_pool::Strategy::RoundRobin.into(),
         Some(text) => text
-            .parse()
-            .map_err(|error: coqui_acp_pool::UnknownStrategy| (BAD_PARAMS, error.to_string()))?,
+            .parse::<coqui_acp_pool::Strategies>()
+            .map_err(|error| (BAD_PARAMS, error.to_string()))?,
     };
+    coqui_acp_pool::check_strategies(strategies.as_slice())
+        .map_err(|issue| (BAD_PARAMS, issue.to_string()))?;
     let pool = PoolConfig {
         standard,
         accounts: members,
-        strategy,
+        strategies,
     };
     if let Err(issue) = pool.validate(name, &config.accounts) {
         return Err(match issue {
@@ -93,7 +95,7 @@ pub(super) fn set(
             standard: pool.standard.clone(),
             automatic: false,
             accounts: pool.accounts.clone(),
-            strategy: pool.strategy.name().to_owned(),
+            strategy: pool.strategies.to_string(),
         },
         restart: true,
     }))

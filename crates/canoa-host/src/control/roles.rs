@@ -122,7 +122,7 @@ impl Control {
             rows.push(json!({
                 "name": name,
                 "title": role.title,
-                "strategy": role.strategy.name(),
+                "strategy": role.strategies.to_string(),
                 "needs": role.needs,
                 "stick": role.stick,
                 "handover": match role.handover {

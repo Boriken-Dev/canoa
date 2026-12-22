@@ -311,8 +311,13 @@ pub(crate) fn set_pool(
         "accounts",
         pool.accounts.iter().map(String::as_str).collect::<List>(),
     );
-    if pool.strategy != coqui_acp_pool::Strategy::RoundRobin {
-        table.set("strategy", pool.strategy.name());
+    match pool.strategies.as_slice() {
+        [coqui_acp_pool::Strategy::RoundRobin] | [] => {}
+        [one] => table.set("strategy", one.name()),
+        many => table.set(
+            "strategy",
+            many.iter().map(|each| each.name()).collect::<List>(),
+        ),
     }
     let at = ["host", "pools", name];
     apply(store, vec![set_op(&at, &table)])

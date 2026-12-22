@@ -3134,7 +3134,7 @@ fn a_role_is_a_name_for_agents_with_an_account_a_model_an_effort_and_a_profile_i
     let config = parse(ROLE_FILE).expect("parses");
     let role = &config.roles["planner"];
     assert_eq!(role.title.as_deref(), Some("Planner"));
-    assert_eq!(role.strategy, coqui_acp_pool::Strategy::Headroom);
+    assert_eq!(role.strategies.as_slice(), [coqui_acp_pool::Strategy::Headroom]);
     assert_eq!(role.needs, ["chat"]);
     assert!(!role.stick);
     assert_eq!(role.handover, crate::config::Handover::Ask);
@@ -3168,7 +3168,7 @@ fn a_role_is_a_name_for_agents_with_an_account_a_model_an_effort_and_a_profile_i
     assert!(parse("").expect("parses").roles.is_empty());
     let plain = parse("[host.roles.executor]\nmembers = [{ agent = \"Pi\" }]\n").expect("parses");
     let role = &plain.roles["executor"];
-    assert_eq!(role.strategy, coqui_acp_pool::Strategy::Priority);
+    assert_eq!(role.strategies.as_slice(), [coqui_acp_pool::Strategy::Priority]);
     assert!(role.stick && !role.retry_task);
     assert_eq!(role.handover, crate::config::Handover::Auto);
     assert!(role.resume_prompt.is_none() && role.needs.is_empty());
@@ -3211,15 +3211,9 @@ fn a_role_that_names_what_does_not_exist_or_what_it_does_not_take_is_refused_by_
 fn a_pool_takes_its_accounts_by_its_strategy_and_a_headroom_role_reads_the_unknown_figure() {
     let config = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = \"priority\"\n")
         .expect("parses");
-    assert_eq!(
-        config.pools["p"].strategy,
-        coqui_acp_pool::Strategy::Priority
-    );
+    assert_eq!(config.pools["p"].strategies.as_slice(), [coqui_acp_pool::Strategy::Priority]);
     let config = parse("[host.pools.p]\nstandard = \"anthropic-api\"\n").expect("parses");
-    assert_eq!(
-        config.pools["p"].strategy,
-        coqui_acp_pool::Strategy::RoundRobin
-    );
+    assert_eq!(config.pools["p"].strategies.as_slice(), [coqui_acp_pool::Strategy::RoundRobin]);
     assert_eq!(config.usage.unknown_permille, 500);
     assert_eq!(
         parse("[host.usage]\nunknown_permille = 300\n")
@@ -3235,14 +3229,39 @@ fn a_pool_takes_its_accounts_by_its_strategy_and_a_headroom_role_reads_the_unkno
 }
 
 #[test]
+fn a_strategy_is_a_name_or_a_list_for_a_pool_and_a_role() {
+    use coqui_acp_pool::Strategy::{Headroom, Priority, RoundRobin};
+    let config = parse(
+        "[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = [\"priority\", \"headroom\"]\n\
+         [host.roles.r]\nstrategy = [\"headroom\", \"round_robin\"]\nmembers = [{ agent = \"Pi\" }]\n",
+    )
+    .expect("parses");
+    assert_eq!(config.pools["p"].strategies.as_slice(), [Priority, Headroom]);
+    assert_eq!(config.roles["r"].strategies.as_slice(), [Headroom, RoundRobin]);
+    let text = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = \"priority,headroom\"\n")
+        .expect("parses");
+    assert_eq!(text.pools["p"].strategies.as_slice(), [Priority, Headroom]);
+
+    let unknown = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = [\"priority\", \"fastest\"]\n")
+        .expect_err("refused")
+        .to_string();
+    assert!(unknown.contains("fastest") && unknown.contains("strategy"), "{unknown}");
+    let twice = parse("[host.roles.r]\nstrategy = [\"headroom\", \"headroom\"]\nmembers = [{ agent = \"Pi\" }]\n")
+        .expect_err("refused")
+        .to_string();
+    assert!(twice.contains("headroom") && twice.contains("twice"), "{twice}");
+    let early = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = [\"round_robin\", \"priority\"]\n")
+        .expect_err("refused")
+        .to_string();
+    assert!(early.contains("round_robin"), "{early}");
+}
+
+#[test]
 fn a_pool_takes_the_least_recent_strategy() {
     let config =
         parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = \"least_recent\"\n")
             .expect("parses");
-    assert_eq!(
-        config.pools["p"].strategy,
-        coqui_acp_pool::Strategy::LeastRecent
-    );
+    assert_eq!(config.pools["p"].strategies.as_slice(), [coqui_acp_pool::Strategy::LeastRecent]);
 }
 
 #[test]

@@ -14,7 +14,7 @@ use super::entries_parse::{OriginKeys, origin_of};
 use super::profiles::settings_of;
 use super::raw::{
     RawAccount, RawControl, RawFile, RawHistory, RawHistoryStore, RawNative, RawPool, RawRole,
-    RawWeb,
+    RawStrategies, RawWeb,
 };
 use super::{
     AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HistoryStoreEntry,
@@ -291,6 +291,25 @@ pub(super) fn account_of(name: &str, raw: RawAccount) -> Result<AccountConfig, C
     })
 }
 
+/// A pool's or role's `strategy`: a name, a list of names or one text of names, each strategy once and `round_robin` only alone or
+/// last; absent or empty is `default`. The refusal says which word or which rule.
+fn strategies_of(
+    raw: Option<RawStrategies>,
+    default: coqui_acp_pool::Strategy,
+) -> Result<coqui_acp_pool::Strategies, String> {
+    let read = match raw {
+        None => return Ok(default.into()),
+        Some(RawStrategies::One(text)) => text.parse(),
+        Some(RawStrategies::Many(names)) => coqui_acp_pool::Strategies::from_names(names),
+    };
+    let strategies = read.map_err(|error: coqui_acp_pool::UnknownStrategy| error.to_string())?;
+    coqui_acp_pool::check_strategies(strategies.as_slice()).map_err(|issue| issue.to_string())?;
+    if strategies.as_slice().is_empty() {
+        return Ok(default.into());
+    }
+    Ok(strategies)
+}
+
 /// One `[host.pools.NAME]`. A pool is a name for a set of accounts, so it may not be another account's or the host's own
 /// `any-<standard>` pools', and its members are accounts that exist; that they provide its standard is for [`crate::pools`] to
 /// check, which knows the kinds.
@@ -306,18 +325,12 @@ pub(super) fn pool_of(
     let standard = raw
         .standard
         .ok_or_else(|| refused("standard is missing".to_owned()))?;
-    let strategy = match raw.strategy.as_deref() {
-        None => coqui_acp_pool::Strategy::RoundRobin,
-        Some(text) => text
-            .parse()
-            .map_err(|error: coqui_acp_pool::UnknownStrategy| {
-                refused(format!("strategy: {error}"))
-            })?,
-    };
+    let strategies = strategies_of(raw.strategy, coqui_acp_pool::Strategy::RoundRobin)
+        .map_err(|why| refused(format!("strategy: {why}")))?;
     let pool = PoolConfig {
         standard,
         accounts: raw.accounts,
-        strategy,
+        strategies,
     };
     if let Err(issue) = pool.validate(name, accounts) {
         return Err(match issue {
@@ -367,14 +380,8 @@ pub(super) fn role_of(
     if let Some(title) = &raw.title {
         check_title(name, title)?;
     }
-    let strategy = match raw.strategy.as_deref() {
-        None => coqui_acp_pool::Strategy::Priority,
-        Some(text) => text
-            .parse()
-            .map_err(|error: coqui_acp_pool::UnknownStrategy| {
-                refused(format!("strategy: {error}"))
-            })?,
-    };
+    let strategies = strategies_of(raw.strategy, coqui_acp_pool::Strategy::Priority)
+        .map_err(|why| refused(format!("strategy: {why}")))?;
     let handover = match raw.handover.as_deref() {
         None | Some("auto") => Handover::Auto,
         Some("ask") => Handover::Ask,
@@ -417,7 +424,7 @@ pub(super) fn role_of(
     }
     let role = RoleConfig {
         title: raw.title,
-        strategy,
+        strategies,
         needs: raw.needs,
         stick: raw.stick.unwrap_or(true),
         handover,

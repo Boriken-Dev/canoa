@@ -79,8 +79,9 @@ pub struct PoolConfig {
     pub standard: String,
     /// The members, by name in `[host.accounts]` (or the automatic `local`), in the order the pool takes them.
     pub accounts: Vec<String>,
-    /// How the pool orders the accounts that can serve: `round_robin` unless the file says otherwise.
-    pub strategy: coqui_acp_pool::Strategy,
+    /// How the pool orders the accounts that can serve, in order, each settling the ties the ones before it left: `round_robin`
+    /// unless the file says otherwise.
+    pub strategies: coqui_acp_pool::Strategies,
 }
 
 /// Validation failure for a pool definition under [`Config`].
@@ -172,8 +173,8 @@ impl RoleMember {
 pub struct RoleConfig {
     /// What the person sees; the name when unset.
     pub title: Option<String>,
-    /// How members are ordered: `priority` unless the file says otherwise.
-    pub strategy: coqui_acp_pool::Strategy,
+    /// How members are ordered, in order: `priority` unless the file says otherwise.
+    pub strategies: coqui_acp_pool::Strategies,
     /// Capability names a member's model must report; a model that reports none passes.
     pub needs: Vec<String>,
     /// Whether a running session stays on its member while it can serve.
@@ -197,7 +198,7 @@ impl RoleConfig {
         settings: coqui_acp_pool::Settings,
     ) -> coqui_acp_pool::Pool<RoleMember> {
         let mut pool = coqui_acp_pool::Pool::new(name)
-            .strategy(self.strategy)
+            .strategies(self.strategies.clone())
             .settings(settings);
         for member in &self.members {
             let mut seat = coqui_acp_pool::Member::new(member.id(), member.clone())

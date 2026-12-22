@@ -87,6 +87,14 @@ pub(super) enum RawLines {
     Many(Vec<String>),
 }
 
+/// A pool's or role's `strategy`: one name, a list of names, or one text of names separated by commas.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum RawStrategies {
+    One(String),
+    Many(Vec<String>),
+}
+
 impl RawLines {
     pub(super) fn lines(self) -> Vec<String> {
         match self {
@@ -1116,7 +1124,7 @@ pub(super) struct RawPool {
     pub(super) standard: Option<String>,
     #[serde(default)]
     pub(super) accounts: Vec<String>,
-    pub(super) strategy: Option<String>,
+    pub(super) strategy: Option<RawStrategies>,
 }
 
 /// `[host.roles.NAME]`.
@@ -1124,7 +1132,7 @@ pub(super) struct RawPool {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawRole {
     pub(super) title: Option<String>,
-    pub(super) strategy: Option<String>,
+    pub(super) strategy: Option<RawStrategies>,
     #[serde(default)]
     pub(super) needs: Vec<String>,
     pub(super) stick: Option<bool>,
