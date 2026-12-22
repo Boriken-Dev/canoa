@@ -13,6 +13,7 @@ use std::time::Duration;
 use canoa::connection_layer::{
     Keep, PASSWORD_FIELD, Unlocking, VALUE_FIELD, Vault as VaultSeam, VaultError,
 };
+use canoa::settings_section::SECRET_PLACEHOLDER;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
@@ -134,10 +135,27 @@ impl VaultSeam for Seam {
             .filter_map(|(has, word)| has.then_some(word))
             .collect()
         };
+        // An entry's settings are answered as its provider's schema allows: a secret it marks, at any depth, is the placeholder, and a
+        // value the schema does not describe is hidden whole, so a secret written by hand into canoa.cfg is never echoed.
+        let shown = |entry: &super::settings::Entry| -> Map<String, Value> {
+            let hidden = || {
+                entry
+                    .config
+                    .keys()
+                    .map(|key| (key.clone(), Value::String(SECRET_PLACEHOLDER.to_owned())))
+                    .collect()
+            };
+            all.iter()
+                .find(|each| each.id == entry.provider)
+                .and_then(|each| each.schema.as_ref())
+                .map_or_else(hidden, |schema| {
+                    schema.redact(&entry.config).unwrap_or_else(|_| hidden())
+                })
+        };
         let mut entries: Vec<Value> = vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
             "name": name, "kind": "secret_provider", "origin": "configured", "capabilities": abilities(&entry.provider),
             "provider": entry.provider, "keep": entry.keep.id(),
-            "settings": entry.config,
+            "settings": shown(&entry),
             "lock": vault.lock_of(&name).map(|lock| lock.json()),
             "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
             "from": entry.from.iter().map(|(setting, taken)| (

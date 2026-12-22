@@ -455,18 +455,17 @@ pub(crate) fn secret_of(
     }
 }
 
-/// Sanitizes non-secret account settings into a JSON map, omitting any sensitive schema members.
-pub(crate) fn non_secret_settings(
+/// An account's settings as a listing may carry them: each secret the backend's schema marks is the placeholder, a value it does not
+/// describe is hidden, and `password` is left out. A backend with no schema has no secret to mark. Settings the schema cannot be
+/// applied to are answered empty.
+pub(crate) fn redacted_settings(
     info: Option<&BackendInfo>,
     settings: &Map<String, Value>,
 ) -> Map<String, Value> {
-    let secrets = info
-        .and_then(|info| info.schema.as_ref())
-        .map(forms::secrets_of)
-        .unwrap_or_default();
-    settings
-        .iter()
-        .filter(|(k, _)| k.as_str() != PASSWORD_KEY && !secrets.contains(k.as_str()))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect()
+    let mut shown = match info.and_then(|info| info.schema.as_ref()) {
+        Some(schema) => forms::redact(schema, settings).unwrap_or_default(),
+        None => settings.clone(),
+    };
+    shown.remove(PASSWORD_KEY);
+    shown
 }

@@ -571,7 +571,6 @@ extensions/canoa-mail/src/accounts.rs json_macro 1
 extensions/canoa-mail/src/accounts.rs key_read 1
 extensions/canoa-mail/src/accounts.rs value_sig 5
 extensions/canoa-mail/src/config.rs json_parse 1
-extensions/canoa-mail/src/forms.rs value_sig 2
 extensions/canoa-mail/src/mailboxes.rs value_sig 2
 extensions/canoa-mail/src/notifier.rs value_sig 2
 extensions/canoa-mail/src/shapes.rs value_sig 4

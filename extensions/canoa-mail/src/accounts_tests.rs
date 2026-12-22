@@ -18,7 +18,7 @@ use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
 use serde_json::{Map, json};
 
-use crate::accounts::{NewAccount, add, remove, rows};
+use crate::accounts::{NewAccount, add, edit, remove, rows};
 use crate::config::{MailAccount, MailConfig};
 use crate::mailboxes::{BackendCatalog, Mailboxes, Opened, PASSWORD_KEY, secret_of};
 use crate::testkit::FakeHost;
@@ -219,6 +219,62 @@ fn list_shows_the_state_of_each_account_and_never_a_password() {
         1,
         "only the password account has an id: {}",
         host.text()
+    );
+}
+
+#[test]
+fn a_row_holds_no_secret() {
+    let host = FakeHost::new();
+    let config = MailConfig::parse(
+        r#"{"accounts": {"work": {"backend": "ews", "server": "https://m.example/EWS", "user": "ana",
+            "api_token": "stray-by-hand", "id": "x"}}}"#,
+    )
+    .expect("parses");
+    let rows = rows(&config, &BackendCatalog::of(&*host), &*host);
+    let shown = canoa::typed::to_json(&rows[0]).expect("written");
+    assert!(!shown.contains("stray-by-hand"), "{shown}");
+    assert!(shown.contains("m.example"), "{shown}");
+    assert!(
+        shown.contains(canoa::settings_section::SECRET_PLACEHOLDER),
+        "a value the schema does not describe is hidden whole: {shown}"
+    );
+}
+
+#[test]
+fn an_edit_sending_the_placeholder_as_the_password_is_refused_and_the_kept_one_stays() {
+    let host = FakeHost::new();
+    let id = add_to(&host, "work", &exchange_new(SERVER, Some("hunter2")))
+        .expect("adds")
+        .expect("an id");
+    let before = host.text();
+    let catalog = BackendCatalog::of(&*host);
+    let mut form = exchange_new(SERVER, None);
+    form.settings.insert(
+        "password".to_owned(),
+        json!(canoa::settings_section::SECRET_PLACEHOLDER),
+    );
+    let refused = edit(&*host, &host.config_now(), &catalog, "work", &form)
+        .expect_err("a placeholder with nothing kept");
+    assert!(refused.usage, "{refused:?}");
+    assert!(refused.why.contains("none is kept"), "{}", refused.why);
+    assert_eq!(
+        host.secret(&id, PASSWORD_KEY).expect("reads").as_deref(),
+        Some("hunter2")
+    );
+    assert_eq!(host.text(), before, "nothing was written");
+
+    // Leaving the password out is the edit that keeps it.
+    edit(
+        &*host,
+        &host.config_now(),
+        &catalog,
+        "work",
+        &exchange_new(SERVER, None),
+    )
+    .expect("an edit that leaves the password out");
+    assert_eq!(
+        host.secret(&id, PASSWORD_KEY).expect("reads").as_deref(),
+        Some("hunter2")
     );
 }
 

@@ -8,6 +8,7 @@
 
 use crate::mail_backend::{BackendInfo, ValidateRequest};
 use canoa::session_service::ServiceHost;
+use canoa::settings_section::SECRET_PLACEHOLDER;
 use coqui_acp_api::guatiao::ToValue;
 use guatiao_serde::Serde;
 use serde_json::{Map, Value, json};
@@ -15,7 +16,7 @@ use zeroize::Zeroize as _;
 
 use crate::config::{MailAccount, MailConfig, SERVICE};
 use crate::forms;
-use crate::mailboxes::{BackendCatalog, PASSWORD_KEY, non_secret_settings};
+use crate::mailboxes::{BackendCatalog, PASSWORD_KEY, redacted_settings};
 
 /// Why an account could not be added, listed or removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +95,9 @@ fn extract_secret(info: &BackendInfo, raw: &Map<String, Value>) -> Result<Extrac
     let mut secret: Option<String> = None;
     for (k, v) in raw {
         if k == PASSWORD_KEY || k == &secret_key {
+            if v.as_str() == Some(SECRET_PLACEHOLDER) {
+                return Err(format!("{k} was left as it was but none is kept"));
+            }
             if let Some(text) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
                 secret = Some(text.to_owned());
             } else if !v.is_null() && v.as_str().is_none() {
@@ -235,6 +239,16 @@ pub(crate) fn edit(
             &[("name", name)],
         ));
     }
+    // A placeholder at a secret takes what the account holds there; where it holds none, the form is refused.
+    let settings = match catalog
+        .get(&new.backend)
+        .and_then(|entry| entry.info.schema.as_ref())
+    {
+        Some(schema) => {
+            forms::unredact(schema, &new.settings, &old.settings).map_err(Failed::usage)?
+        }
+        None => new.settings.clone(),
+    };
     let kept = NewAccount {
         backend: new.backend.clone(),
         id: new.id.clone().or_else(|| old.id.clone()),
@@ -243,7 +257,7 @@ pub(crate) fn edit(
             .clone()
             .or_else(|| old.password_env.clone()),
         timeout_secs: new.timeout_secs.or(Some(old.timeout_secs)),
-        settings: new.settings.clone(),
+        settings,
     };
     write(host, catalog, name, &kept, Some(old))
 }
@@ -508,7 +522,7 @@ pub(crate) fn rows(
             let backend_title = info
                 .map(|i| i.title.clone())
                 .unwrap_or_else(|| account.backend.clone());
-            let clean = non_secret_settings(info, &account.settings);
+            let clean = redacted_settings(info, &account.settings);
             let has_secret = account.id.is_some() || account.password_env.is_some();
             let details = entry
                 .and_then(|e| {
@@ -526,7 +540,8 @@ pub(crate) fn rows(
                 .unwrap_or_else(|| {
                     clean
                         .values()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .filter_map(|v| v.as_str().filter(|text| *text != SECRET_PLACEHOLDER))
+                        .map(str::to_owned)
                         .take(3)
                         .collect()
                 });

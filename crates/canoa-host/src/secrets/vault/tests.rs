@@ -33,6 +33,7 @@ struct ManagerSettings {
     /// The session key it is unlocked with: without it, it is locked.
     unlock: Option<String>,
     /// What it takes to open: when set, no key opens it.
+    #[schema(sensitive)]
     key: Option<String>,
 }
 
@@ -1077,6 +1078,32 @@ fn an_instance_a_provider_finds_is_listed_with_the_configured_entries_and_made_b
         !listed.to_string().contains(HIDDEN),
         "no listing shows what a found instance is made from"
     );
+}
+
+#[test]
+fn a_secret_written_by_hand_in_an_entry_is_answered_as_the_placeholder() {
+    use canoa::connection_layer::Vault as _;
+    let rig = rig(json!({"providers": {"mine": {
+        "provider": "manager", "tag": "by-hand", "key": "typed-by-hand", "stray": "stray-by-hand",
+    }}}));
+    let seam = crate::secrets::seam::Seam::new(
+        Arc::clone(&rig.vault),
+        Arc::new(crate::control::Files::default()),
+    );
+    let listed = seam.providers();
+    let shown = listed.to_string();
+    assert!(!shown.contains("typed-by-hand"), "{shown}");
+    assert!(!shown.contains("stray-by-hand"), "{shown}");
+    let entry = listed["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .find(|each| each["name"] == "mine")
+        .expect("the entry");
+    let placeholder = canoa::settings_section::SECRET_PLACEHOLDER;
+    assert_eq!(entry["settings"]["key"], placeholder, "{entry}");
+    assert_eq!(entry["settings"]["stray"], placeholder, "{entry}");
+    assert_eq!(entry["settings"]["tag"], "by-hand", "{entry}");
 }
 
 #[test]
