@@ -628,7 +628,6 @@ extensions/canoa-secrets/src/link.rs json_parse 3
 extensions/canoa-secrets/src/link.rs key_read 10
 extensions/canoa-secrets/src/link.rs value_sig 9
 extensions/canoa-secrets/src/tools.rs value_sig 2
-extensions/canoa-sqlite/src/db.rs value_sig 1
 extensions/canoa-whisper/src/catalog.rs json_parse 2
 extensions/canoa-whisper/src/catalog.rs key_read 3
 extensions/canoa-whispercpp/src/conversion.rs json_parse 1

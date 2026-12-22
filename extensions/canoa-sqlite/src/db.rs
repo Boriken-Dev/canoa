@@ -161,6 +161,7 @@ fn is_ident(name: &str) -> bool {
     clippy::cast_precision_loss,
     reason = "an integer stored in a real column"
 )]
+// typed-boundary: free-form coqui-db's own value of a cell, a typed enum and not a document
 pub(crate) fn cell_of(kind: Option<ColumnType>, value: Value) -> Cell {
     match value {
         Value::Null => Cell::Null,
@@ -182,6 +183,7 @@ pub(crate) fn cell_of(kind: Option<ColumnType>, value: Value) -> Cell {
 }
 
 /// What a cell is to coqui-db when it is compared with a column or bound as a parameter.
+// typed-boundary: free-form coqui-db's own value of a cell, a typed enum and not a document
 pub(crate) fn value_of(cell: &Cell) -> Value {
     match cell {
         Cell::Null => Value::Null,
