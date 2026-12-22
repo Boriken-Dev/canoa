@@ -124,7 +124,7 @@ try {
   const click = async (x, y) => {
     for (const type of ["mousePressed", "mouseReleased"]) await page.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
   };
-  await waitFor("the first frame", () => page.run('!document.getElementById("splash")').catch(() => false));
+  await waitFor("the first frame", () => page.run('!document.getElementById("caney-splash")').catch(() => false));
   await sleep(1000);
   await click(353, 418);
   await sleep(2000);

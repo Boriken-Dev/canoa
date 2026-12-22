@@ -6,48 +6,71 @@
 // Content-Security-Policy allows the site's own origin alone, and the build puts the fonts there.
 const config = { fontFallbackBaseUrl: "assets/fonts/fallback/", canvasKitBaseUrl: "canvaskit" };
 
-// Starts the engine in multi-view mode, so that a browser window the app opens is another view of the one running app (caney's
-// WindowsHost reads what this leaves in `window`). This is caney's bootstrap (`tool/web/flutter_bootstrap.js`: its `viewsReason`
-// and its list of engines) with the two pages of Canoa that have no views added: the chat alone and the extension's panel.
-//
-// The shims a pop-up view needs were measured in Chromium (Chrome, Edge) and Gecko (Firefox): `measuredEngines` names the
-// engines measured. Chromium reports "Chromium" through `navigator.userAgentData`; Gecko has no `userAgentData` and is recognised
-// by its own `window.mozInnerScreenX` getter and `-moz-orient` CSS property. A page may set `window.caneyViewEngines` before this
-// script to name others or drop one; `?caney_windows=views` asks for views in a browser that is not on the list.
-const measuredEngines = ["Chromium", "Gecko"];
-
-// Why this page starts no views, or null when it does: "frame" (in a frame, as the chat alone `mode=chat`, the extension's bridge
-// and a framing page are), "engine" (not on the list, or no `window.open`). The app reads it from `window.caneyViewsReason`.
-function viewsReason() {
-  const query = new URLSearchParams(location.search);
-  if (query.get("mode") === "chat" || window.canoaBridge) return "frame";
-  if (window.top !== window) return "frame";
-  if (typeof window.open !== "function") return "engine";
-  if (query.get("caney_windows") === "views") return null;
-  const engines = Array.isArray(window.caneyViewEngines) ? window.caneyViewEngines : measuredEngines;
-  const brands = (navigator.userAgentData?.brands ?? []).map((each) => each.brand);
-  if (typeof window.mozInnerScreenX === "number" && CSS?.supports?.("-moz-orient", "vertical")) {
-    brands.push("Gecko");
+// The splash speaks the browser's first language when the page carries it: each `data-es-*` word replaces its English one.
+(function () {
+  const splash = document.getElementById("caney-splash");
+  const language = (navigator.languages && navigator.languages[0]) || navigator.language || "";
+  if (!splash || !/^es\b/i.test(language)) return;
+  for (const attribute of Array.from(splash.attributes)) {
+    if (attribute.name.startsWith("data-es-text-")) {
+      splash.setAttribute(`data-text-${attribute.name.slice("data-es-text-".length)}`, attribute.value);
+    }
   }
-  return brands.some((each) => engines.includes(each)) ? null : "engine";
+  const text = splash.querySelector(".caney-splash-text");
+  const loading = splash.getAttribute("data-es-text");
+  if (text && loading) text.textContent = loading;
+  document.documentElement.lang = "es";
+})();
+
+// Drops a service worker an earlier build registered (this one has none), which Flutter's loader would otherwise register again
+// and wait up to 4 seconds for.
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.getRegistrations().then(
+    (all) => all.forEach((registration) => registration.unregister()),
+    () => {},
+  );
 }
 
-_flutter.loader.load({
+// A host that proves itself with Noise has the page load the Noise module and its WebAssembly once the engine runs and has read
+// the host's list, a document in the configuration file's format that the page names in `<meta name="host-index">` (the
+// brand's configuration file): ask for both now, so that they are here when it does. Where there is no list (a dev server) or
+// the host proves itself another way, nothing is asked for.
+(function () {
+  const named = document.querySelector('meta[name="host-index"]');
+  const listName = named && named.getAttribute("content");
+  if (!window.fetch || !listName) return;
+  fetch(listName, { cache: "no-store" })
+    .then((answer) => (answer.ok ? answer.text() : ""))
+    .then((text) => {
+      // The values come before the first table: `method` is one of them.
+      const start = text.search(/^\s*\[/m);
+      const values = start < 0 ? text : text.slice(0, start);
+      const method = /^\s*method\s*=\s*"([^"]*)"/m.exec(values);
+      if (!method || method[1] !== "noise") return;
+      for (const [rel, href, as] of [
+        ["modulepreload", "noise/canoa_noise.js", null],
+        ["preload", "noise/canoa_noise_bg.wasm", "fetch"],
+      ]) {
+        const link = document.createElement("link");
+        link.rel = rel;
+        link.href = href;
+        if (as) {
+          link.as = as;
+          link.crossOrigin = "";
+        }
+        document.head.appendChild(link);
+      }
+    })
+    .catch(() => {});
+})();
+
+// Starts the engine with caney's bootstrap (caney_bootstrap.js, before this file), multi-view where caney measured windows to work.
+// Two pages of Canoa start no views: the chat alone (`mode=chat`, also the extension's side panel) is a frame, and the extension's
+// full page (its bridge) opens nothing of its own.
+caneyStart({
   config,
-  onEntrypointLoaded: async (initializer) => {
-    const reason = viewsReason();
-    const views = reason === null;
-    window.caneyViewsReason = reason;
-    const engine = await initializer.initializeEngine({ ...config, multiViewEnabled: views });
-    // The app's main() runs inside runApp() and reads this; the engine's handle exists only once it returns.
-    window.caneyMultiView = views;
-    const app = await engine.runApp();
-    if (!views) return;
-    // The page's own view fills the window; the app's windows are views added to the documents of the browser windows it opens.
-    const host = document.createElement("div");
-    host.style.cssText = "position:fixed;inset:0";
-    document.body.append(host);
-    window.caneyMainView = app.addView({ hostElement: host });
-    window.caneyApp = app;
+  viewsReason: () => {
+    if (new URLSearchParams(location.search).get("mode") === "chat") return "frame";
+    return window.canoaBridge ? "app" : null;
   },
 });

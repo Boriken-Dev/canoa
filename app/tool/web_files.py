@@ -5,7 +5,7 @@ Both run on the build's output folder after Flutter and write nothing but there;
 - `version_files` renames what a release build leaves under a fixed name and the host would have to ask about at every start:
   `main.dart.js` becomes `main.dart.<digest>.js`, each deferred part of it (`main.dart.js_N.part.js`, one for each library the
   app loads on first use) becomes `main.dart.js_N.<digest>.part.js` and the script is told the new names, `canvaskit/` and
-  `assets/` move under folders named by a digest, and the bootstrap, the splash and the manifest carry theirs; `index.html`
+  `assets/` move under folders named by a digest, and the bootstraps, the splash's script and styles and the manifest carry theirs; `index.html`
   names them all. The host sends a file whose name or folder holds such a digest with `Cache-Control: ... immutable`, so a
   returning browser reads them from its cache with no request, and a new build is a new name. Only `index.html` (and the host's list, the brand's configuration file) is asked about at each start.
 - `brand_pages` says the brand's name, short name, accents and configuration file in the page, the manifest and the splash style,
@@ -32,7 +32,7 @@ BUILD_CONFIG_MAIN = '"mainJsPath":"main.dart.js"'
 CANVASKIT_SETTING = 'canvasKitBaseUrl: "canvaskit"'
 FALLBACK_SETTING = 'fontFallbackBaseUrl: "assets/fonts/fallback/"'
 # The other files `index.html` names for the start, each renamed for its contents when the build has it.
-PAGE_FILES = ("flutter_bootstrap.js", "splash.js", "splash.css", "manifest.json")
+PAGE_FILES = ("flutter_bootstrap.js", "caney_bootstrap.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json")
 
 # The files worth sending in a smaller form, by extension, and the smallest worth it.
 COMPRESSIBLE = {".js", ".wasm", ".json", ".css", ".svg", ".ttf", ".otf", ".html"}
@@ -58,8 +58,8 @@ BRANDED = {
     "index.html": [
         ("html", "<title>{}</title>", "name"),
         ("html", 'content="{} multi-session agent chat."', "name"),
-        ("html", 'aria-label="{}"', "name"),
-        ("html", "<p>Loading {}\u2026</p>", "name"),
+        ("html", ">Loading {}\u2026</p>", "name"),
+        ("html", 'data-es-text="Cargando {}\u2026"', "name"),
         ("html", '<meta name="host-index" content="{}">', "config_file"),
     ],
     "manifest.json": [
@@ -78,7 +78,7 @@ def brand_pages(dist: Path, written: Mapping[str, str], brand: Mapping[str, str]
 
     `written` and `brand` hold `name`, `short_name`, `accent`, `accent_on_dark` and `config_file`: the values the sources of `app/web`
     are written with (the default brand's) and the ones this build carries. The page (`index.html`: its title, description, the
-    mark's label, the loading line and the `host-index` the loading script asks for), the manifest (`name` and `short_name`) and the
+    loading line in English and Spanish and the `host-index` the bootstrap asks for), the manifest (`name` and `short_name`) and the
     splash style (the mark's fill, light and dark) are rewritten; a build of the default brand changes nothing. Returns the files it
     changed.
 
@@ -113,7 +113,7 @@ def digest(path: Path) -> str:
 def version_files(dist: Path) -> dict[str, str]:
     """Names what the page loads at its start after its contents, and tells the files that ask for it.
 
-    `main.dart.js`, the engine's `canvaskit/`, `flutter_bootstrap.js`, `splash.js`, `splash.css` and `manifest.json` get the
+    `main.dart.js`, the engine's `canvaskit/`, the files of `PAGE_FILES` the build has get the
     digest of their bytes in their name, and `assets/` moves under a folder named by the digest of everything in it, which the
     bootstrap gives the engine as `assetBase`. `index.html` then names them all; it alone is asked about at each start.
 
@@ -211,7 +211,7 @@ def tree_digest(folder: Path) -> str:
 def forget_earlier(dist: Path) -> None:
     """Flutter leaves what an earlier build wrote in its output folder: the names this module gave then must not stay."""
     for path in dist.iterdir():
-        if re.fullmatch(r"(main\.dart|flutter_bootstrap|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?|main\.dart\.js_\d+\.[0-9a-f]{16}\.part\.js(\.gz|\.br)?", path.name):
+        if re.fullmatch(r"(main\.dart|flutter_bootstrap|caney_bootstrap|caney_splash|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?|main\.dart\.js_\d+\.[0-9a-f]{16}\.part\.js(\.gz|\.br)?", path.name):
             path.unlink()
         elif path.is_dir() and re.fullmatch(r"[0-9a-f]{16}", path.name) and ((path / "canvaskit.wasm").is_file() or (path / "assets" / "FontManifest.json").is_file()):
             shutil.rmtree(path)

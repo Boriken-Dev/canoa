@@ -79,7 +79,7 @@ const RECORD = `(() => {
   new MutationObserver(() => {
     if (document.querySelector("flutter-view, flt-glass-pane")) mark("flutter-view");
     if (document.querySelector("flt-semantics-placeholder")) mark("semantics-placeholder");
-    if (!document.getElementById("splash") && document.body) mark("splash-removed");
+    if (!document.getElementById("caney-splash") && document.body) mark("splash-removed");
   }).observe(document, { childList: true, subtree: true });
   const send = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) { mark("first-ws-send"); return send.call(this, data); };

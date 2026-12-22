@@ -105,7 +105,7 @@ try {
     await page.call("Page.navigate", { url: `${webUrl}/` });
     const seen = { splash: false, appFirst: null, shot: false };
     await waitFor("the loading screen", async () => {
-      const state = await page.run(`(() => { const s = document.getElementById("splash"); return s ? { shown: getComputedStyle(s).display !== "none" && s.getBoundingClientRect().height > 0, text: s.innerText, app: Boolean(document.querySelector("flutter-view, flt-glass-pane")) } : null; })()`).catch(() => null);
+      const state = await page.run(`(() => { const s = document.getElementById("caney-splash"); return s ? { shown: getComputedStyle(s).display !== "none" && s.getBoundingClientRect().height > 0, text: s.innerText, app: Boolean(document.querySelector("flutter-view, flt-glass-pane")) } : null; })()`).catch(() => null);
       if (state?.shown && !state.app) {
         seen.splash = true;
         seen.text = state.text;
@@ -118,7 +118,7 @@ try {
       return state?.app;
     });
     seen.appFirst = Date.now() - started;
-    const gone = await waitFor("the loading screen to go", () => page.run(`!document.getElementById("splash")`).catch(() => false), 10_000).then(() => Date.now() - started);
+    const gone = await waitFor("the loading screen to go", () => page.run(`!document.getElementById("caney-splash")`).catch(() => false), 10_000).then(() => Date.now() - started);
     seen.goneAt = gone;
     await sleep(1500);
     if (shot) {

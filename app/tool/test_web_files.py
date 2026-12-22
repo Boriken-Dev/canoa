@@ -2,6 +2,7 @@ import gzip
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,10 +15,12 @@ BOOTSTRAP = (
     'const config = { fontFallbackBaseUrl: "assets/fonts/fallback/", canvasKitBaseUrl: "canvaskit" };\n'
 )
 INDEX = (
-    '<html><head><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="splash.css">'
+    '<html><head><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="caney_splash.css">'
+    '<link rel="stylesheet" href="splash.css">'
     '<link rel="preload" href="assets/FontManifest.json" as="fetch">'
     '<link rel="preload" href="assets/fonts/MaterialIcons-Regular.otf" as="fetch"></head>'
-    '<body><script src="splash.js"></script><script src="flutter_bootstrap.js" async></script>' + "x" * 3000
+    '<body><script src="caney_splash.js"></script><script src="caney_bootstrap.js"></script>'
+    '<script src="flutter_bootstrap.js" async></script>' + "x" * 3000
 )
 
 
@@ -33,7 +36,9 @@ def site(root: Path, bootstrap: str = BOOTSTRAP, rebuild: bool = False, parts: i
     (root / "assets" / "fonts").mkdir(parents=True, exist_ok=True)
     (root / "assets" / "FontManifest.json").write_text('[{"family":"Roboto"}]', encoding="utf-8")
     (root / "assets" / "fonts" / "MaterialIcons-Regular.otf").write_bytes(b"icons")
-    (root / "splash.js").write_text("// splash\n", encoding="utf-8")
+    (root / "caney_splash.js").write_text("// splash\n", encoding="utf-8")
+    (root / "caney_splash.css").write_text("/* caney's splash */\n", encoding="utf-8")
+    (root / "caney_bootstrap.js").write_text("// start\n", encoding="utf-8")
     (root / "splash.css").write_text("/* splash */\n", encoding="utf-8")
     (root / "manifest.json").write_text('{"name":"Canoa"}', encoding="utf-8")
     return root
@@ -60,7 +65,7 @@ class VersionFilesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dist = site(Path(tmp))
             renamed = web_files.version_files(dist)
-            for name in ("splash.js", "splash.css", "manifest.json"):
+            for name in ("caney_bootstrap.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json"):
                 self.assertRegex(renamed[name], r"^\w+\.[0-9a-f]{16}\.\w+$")
                 self.assertTrue((dist / renamed[name]).is_file(), name)
                 self.assertFalse((dist / name).exists(), name)
@@ -73,7 +78,7 @@ class VersionFilesTests(unittest.TestCase):
             text = (dist / renamed["flutter_bootstrap.js"]).read_text(encoding="utf-8")
             self.assertIn(f'assetBase: "{base}/", fontFallbackBaseUrl: "{base}/assets/fonts/fallback/"', text)
             page = (dist / "index.html").read_text(encoding="utf-8")
-            for name in ("splash.js", "splash.css", "manifest.json", "flutter_bootstrap.js"):
+            for name in web_files.PAGE_FILES:
                 self.assertIn(f'"{renamed[name]}"', page)
                 self.assertNotIn(f'"{name}"', page)
             self.assertIn(f'href="{base}/assets/FontManifest.json"', page)
@@ -89,7 +94,8 @@ class VersionFilesTests(unittest.TestCase):
             second = web_files.version_files(other)
             self.assertNotEqual(first["splash.css"], second["splash.css"])
             self.assertNotEqual(first["assets"], second["assets"])
-            self.assertEqual(first["splash.js"], second["splash.js"])
+            self.assertEqual(first["caney_splash.css"], second["caney_splash.css"])
+            self.assertEqual(first["caney_splash.js"], second["caney_splash.js"])
             self.assertEqual(first["manifest.json"], second["manifest.json"])
 
     def test_the_same_files_get_the_same_names_and_other_files_other_names(self):
@@ -112,7 +118,8 @@ class VersionFilesTests(unittest.TestCase):
             second = web_files.version_files(dist)
             self.assertEqual(first, second)
             self.assertEqual(sorted(p.name for p in dist.glob("main.dart.*")), [second["main.dart.js"]])
-            self.assertEqual(sorted(p.name for p in dist.glob("splash.*")), sorted([second["splash.js"], second["splash.css"]]))
+            self.assertEqual(sorted(p.name for p in dist.glob("*splash.*")), sorted(second[name] for name in ("splash.css", "caney_splash.js", "caney_splash.css")))
+            self.assertEqual(sorted(p.name for p in dist.glob("*bootstrap.*")), sorted(second[name] for name in ("flutter_bootstrap.js", "caney_bootstrap.js")))
             self.assertEqual(sorted(p.name for p in dist.iterdir() if p.is_dir()), sorted([second["canvaskit"], second["assets"].split("/")[0]]))
 
     def test_each_deferred_part_is_named_for_its_contents_and_the_script_asks_for_it_by_that_name(self):
@@ -272,8 +279,8 @@ class BrandPagesTests(unittest.TestCase):
             page = (dist / "index.html").read_text(encoding="utf-8")
             self.assertIn("<title>Agents</title>", page)
             self.assertIn('content="Agents multi-session agent chat."', page)
-            self.assertIn('aria-label="Agents"', page)
-            self.assertIn("<p>Loading Agents…</p>", page)
+            self.assertIn(">Loading Agents…</p>", page)
+            self.assertIn('data-es-text="Cargando Agents…"', page)
             self.assertIn('<meta name="host-index" content="agents.cfg">', page)
             self.assertNotIn("Canoa", page)
             self.assertNotIn("canoa.cfg", page)
@@ -307,6 +314,32 @@ class BrandPagesTests(unittest.TestCase):
         self.assertEqual(names["config_file"], "canoa.cfg")
         self.assertEqual(set(names), set(ANOTHER))
         self.assertEqual(names["accent_on_dark"], DEFAULT.dark_accent)
+
+
+def dart_program() -> str | None:
+    """The Dart of the Flutter in FLUTTER_ROOT, else the one on PATH."""
+    root = os.environ.get("FLUTTER_ROOT")
+    if root:
+        for name in ("dart.bat", "dart"):
+            if (Path(root) / "bin" / name).is_file():
+                return str(Path(root) / "bin" / name)
+    return shutil.which("dart")
+
+
+class CaneyFilesTests(unittest.TestCase):
+    @unittest.skipUnless(dart_program(), "needs Dart: FLUTTER_ROOT or dart on PATH, and app's packages fetched")
+    def test_the_start_files_that_are_caneys_are_as_caney_writes_them(self):
+        answer = subprocess.run(
+            [dart_program(), "run", "caney:web", "--check", "--to", "web"],
+            cwd=WEB.parent, capture_output=True, text=True, timeout=300,
+        )
+        self.assertEqual(answer.returncode, 0, answer.stdout + answer.stderr)
+
+    def test_the_page_loads_caneys_splash_and_bootstrap_before_its_own(self):
+        page = (WEB / "index.html").read_text(encoding="utf-8")
+        order = [page.index(each) for each in ('href="caney_splash.css"', 'href="splash.css"', 'src="caney_splash.js"', 'src="caney_bootstrap.js"', 'src="flutter_bootstrap.js"')]
+        self.assertEqual(order, sorted(order))
+        self.assertFalse((WEB / "splash.js").exists())
 
 
 if __name__ == "__main__":

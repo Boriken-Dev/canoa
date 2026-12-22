@@ -24,13 +24,12 @@ void main() {
     expect(RegExp(r'fontFallbackBaseUrl:\s*"(?!https?:)').hasMatch(bootstrap), isTrue);
   });
 
-  test('the web bootstrap registers no service worker, and the loading script drops one an older build left', () {
+  test('the web bootstrap registers no service worker, and drops one an older build left', () {
     final bootstrap = File('web/flutter_bootstrap.js').readAsStringSync();
     expect(bootstrap, isNot(contains('serviceWorkerSettings')));
     expect(bootstrap, isNot(contains('flutter_service_worker_version')));
-    final splash = File('web/splash.js').readAsStringSync();
-    expect(splash, contains('getRegistrations'));
-    expect(splash, contains('unregister'));
+    expect(bootstrap, contains('getRegistrations'));
+    expect(bootstrap, contains('unregister'));
   });
 
   test('the fallback fonts are pinned by digest in the CDN index, at the paths the engine requests', () {

@@ -1,72 +1,14 @@
-/* Shown from the first byte until Flutter paints; splash.js removes it. */
+/* The brand's colours for caney's splash (caney_splash.css, loaded before this): the mark and the bar in its accent. */
 :root {
-  --splash-bg: #f6f8f8;
-  --splash-fg: #3a4650;
   --splash-mark: #9A5B1E;
   --splash-mark-dark: #D9A066;
+  --caney-splash-mark: var(--splash-mark);
+  --caney-splash-bar: var(--splash-mark);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --splash-bg: #101820;
-    --splash-fg: #b8c4cc;
-    --splash-mark: var(--splash-mark-dark);
-  }
-}
-
-html,
-body {
-  margin: 0;
-  background: var(--splash-bg);
-}
-
-#splash {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  background: var(--splash-bg);
-  color: var(--splash-fg);
-  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  transition: opacity 0.15s ease-out;
-}
-
-#splash.done {
-  opacity: 0;
-  pointer-events: none;
-}
-
-#splash svg g {
-  fill: var(--splash-mark);
-}
-
-#splash svg {
-  width: 72px;
-  height: 72px;
-  animation: splash-breathe 1.6s ease-in-out infinite;
-}
-
-#splash p {
-  margin: 0;
-  letter-spacing: 0.02em;
-}
-
-@keyframes splash-breathe {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #splash svg {
-    animation: none;
+    --caney-splash-mark: var(--splash-mark-dark);
+    --caney-splash-bar: var(--splash-mark-dark);
   }
 }
