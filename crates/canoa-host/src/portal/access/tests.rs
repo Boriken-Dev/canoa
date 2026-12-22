@@ -1666,3 +1666,238 @@ fn a_certificate_nginx_forwards_as_escaped_pem_signs_its_account_in() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// ---- an account made again under an earlier one's name or user id, and a credential an administrator disabled ----
+
+/// Whether `result` signs this process's own account in.
+fn opens_mine(result: &SignIn) -> bool {
+    matches!(result, SignIn::Admitted { user, uid, .. } if *user == my_name() && *uid == mine())
+}
+
+#[test]
+fn a_certificate_of_an_earlier_account_opens_no_account_made_again_under_its_name_or_its_user_id() {
+    let dir = scratch("again-certificate");
+    let file = dir.join("peers.toml");
+    let me = my_name();
+    let (_, other) = certificate();
+    seed(
+        "coqui_access_mtls",
+        "coqui_access_mtls",
+        &file_source(&file),
+        "someone-else",
+        &other,
+    );
+    let access = enrolling(&file);
+    // Pinned when the name had another user id: the account made again under it has another.
+    let (der, _) = certificate();
+    let same_name = header(&data_encoding::BASE64.encode(&der));
+    access.pin(&me, mine() + 1, &same_name).unwrap();
+    assert!(!opens_mine(&access.sign_in_certificate(
+        &same_name,
+        client(),
+        &[]
+    )));
+    let status = access.certificate_status(&me, mine(), &same_name).unwrap();
+    assert!(!status.pinned);
+    assert_ne!(status.presented.unwrap().1, PinState::Yours);
+    // Pinned when the user id had another name: the account now under that user id is another one.
+    let (der, _) = certificate();
+    let same_uid = header(&data_encoding::BASE64.encode(&der));
+    access.pin("ana", mine(), &same_uid).unwrap();
+    assert!(!opens_mine(&access.sign_in_certificate(
+        &same_uid,
+        client(),
+        &[]
+    )));
+    assert_ne!(
+        access
+            .certificate_status(&me, mine(), &same_uid)
+            .unwrap()
+            .presented
+            .unwrap()
+            .1,
+        PinState::Yours
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_passkey_of_an_earlier_account_opens_no_account_made_again_under_its_name_or_its_user_id() {
+    let dir = scratch("again-passkey");
+    let access = passkey_access(&dir);
+    let me = my_name();
+    let mut same_name = super::super::device::Device::new();
+    add_passkey(&access, &mut same_name, &me, mine() + 1, "before");
+    assert!(!opens_mine(
+        &passkey_in(&access, &mut same_name, None).result
+    ));
+    assert_eq!(
+        access.passkey_challenge(Some((&me, mine())), client(), &[]),
+        Err(PasskeyError::NoPasskey)
+    );
+    let mut same_uid = super::super::device::Device::new();
+    add_passkey(&access, &mut same_uid, "ana", mine(), "renamed");
+    assert!(!opens_mine(
+        &passkey_in(&access, &mut same_uid, None).result
+    ));
+    assert!(access.passkeys(&me, mine()).unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_code_of_an_earlier_account_opens_no_account_made_again_under_its_name_or_its_user_id() {
+    let (access, _, me) = access_with_codes("again-code");
+    let before = access.begin_factor(&me, mine() + 1, false).unwrap();
+    access
+        .confirm_factor(&me, mine() + 1, &totp_in(&before.uri))
+        .unwrap();
+    let renamed = access.begin_factor("ana", mine(), false).unwrap();
+    access
+        .confirm_factor("ana", mine(), &totp_in(&renamed.uri))
+        .unwrap();
+    for (uri, codes) in [(&before.uri, &before.codes), (&renamed.uri, &renamed.codes)] {
+        assert_eq!(
+            access.check_code(&me, mine(), Method::Totp, &totp_in(uri), &[]),
+            CodeCheck::Refused
+        );
+        assert_eq!(
+            access.check_code(&me, mine(), Method::RecoveryCode, &codes[0], &[]),
+            CodeCheck::Refused
+        );
+    }
+    assert_ne!(
+        access.factor_standing(&me, mine()),
+        FactorStanding::Enrolled
+    );
+}
+
+#[test]
+fn a_certificate_an_administrator_disabled_signs_nobody_in_whatever_its_person_does() {
+    let dir = scratch("disabled-certificate");
+    let file = dir.join("peers.toml");
+    let me = my_name();
+    let access = enrolling(&file);
+    let (der, _) = certificate();
+    let h = header(&data_encoding::BASE64.encode(&der));
+    access.pin(&me, mine(), &h).unwrap();
+    assert!(opens_mine(&access.sign_in_certificate(&h, client(), &[])));
+    // The administrator's toggle, through the provider's own account kind.
+    access
+        .pins
+        .as_ref()
+        .unwrap()
+        .accounts
+        .put(AccountPut {
+            name: me.clone(),
+            disabled: Some(true),
+            ..AccountPut::default()
+        })
+        .unwrap();
+    assert!(!opens_mine(&access.sign_in_certificate(&h, client(), &[])));
+    // Neither removing it nor pinning the same or another certificate lifts it.
+    assert_eq!(access.unpin(&me), Err(PinError::Disabled));
+    assert_eq!(access.pin(&me, mine(), &h), Err(PinError::Disabled));
+    let (other, _) = certificate();
+    let other = header(&data_encoding::BASE64.encode(&other));
+    assert_eq!(access.pin(&me, mine(), &other), Err(PinError::Disabled));
+    assert!(!opens_mine(&access.sign_in_certificate(&h, client(), &[])));
+    assert!(!opens_mine(&access.sign_in_certificate(
+        &other,
+        client(),
+        &[]
+    )));
+    assert!(access.certificate_status(&me, mine(), &h).unwrap().disabled);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_code_an_administrator_disabled_signs_nobody_in_whatever_its_person_does() {
+    let (access, _, me) = access_with_codes("disabled-code");
+    let begun = access.begin_factor(&me, mine(), false).unwrap();
+    access
+        .confirm_factor(&me, mine(), &totp_in(&begun.uri))
+        .unwrap();
+    let key = format!("{}:{me}", mine());
+    access
+        .codes
+        .as_ref()
+        .unwrap()
+        .accounts
+        .put(AccountPut {
+            name: key,
+            disabled: Some(true),
+            ..AccountPut::default()
+        })
+        .unwrap();
+    assert_eq!(
+        access.factor_standing(&me, mine()),
+        FactorStanding::Disabled
+    );
+    assert!(!matches!(
+        access.check_code(&me, mine(), Method::RecoveryCode, &begun.codes[0], &[]),
+        CodeCheck::Valid { .. }
+    ));
+    // An unlock, and setting a code up again with or without the current one, leave it disabled.
+    access.unlock(&me, mine()).unwrap();
+    let _ = access.begin_factor(&me, mine(), false);
+    if let Ok(again) = access.begin_factor(&me, mine(), true) {
+        let _ = access.confirm_factor(&me, mine(), &totp_in(&again.uri));
+    }
+    assert_eq!(
+        access.factor_standing(&me, mine()),
+        FactorStanding::Disabled
+    );
+    assert!(!matches!(
+        access.check_code(&me, mine(), Method::RecoveryCode, &begun.codes[1], &[]),
+        CodeCheck::Valid { .. }
+    ));
+}
+
+#[test]
+fn a_passkey_account_an_administrator_disabled_signs_nobody_in_whatever_its_person_does() {
+    let dir = scratch("disabled-passkey");
+    let access = passkey_access(&dir);
+    let me = my_name();
+    let mut device = super::super::device::Device::new();
+    let id = add_passkey(&access, &mut device, &me, mine(), "laptop");
+    access
+        .passkeys
+        .as_ref()
+        .unwrap()
+        .accounts
+        .put(AccountPut {
+            name: me.clone(),
+            disabled: Some(true),
+            ..AccountPut::default()
+        })
+        .unwrap();
+    assert!(!opens_mine(&passkey_in(&access, &mut device, None).result));
+    // Labelling or removing the one there is, and adding another after: none of it is a way back in.
+    let _ = access.label_passkey(&me, mine(), &id, "renamed");
+    let _ = access.remove_passkey(&me, mine(), &id);
+    let mut fresh = super::super::device::Device::new();
+    if let Ok(options) = access.begin_passkey(&me, mine())
+        && let Ok(answer) = fresh.register(super::super::device::ORIGIN, &options)
+    {
+        let _ = access.confirm_passkey(&me, mine(), &answer, "another");
+    }
+    for each in [&mut device, &mut fresh] {
+        if let Ok(made) = access.passkey_challenge(None, client(), &[])
+            && let Ok(answer) = each.authenticate(super::super::device::ORIGIN, &made.options)
+        {
+            assert!(!opens_mine(
+                &access
+                    .sign_in_passkey(&answer, &made.challenge, client(), &[])
+                    .result
+            ));
+        }
+    }
+    assert!(
+        access
+            .passkeys(&me, mine())
+            .unwrap()
+            .iter()
+            .all(|passkey| passkey.disabled)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

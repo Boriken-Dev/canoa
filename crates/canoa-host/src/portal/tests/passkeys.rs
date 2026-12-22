@@ -1029,3 +1029,39 @@ fn the_rules_a_portal_settings_file_writes_for_passkeys_decide_as_the_guide_says
         );
     }
 }
+
+// ---- a passkey that cannot be read is a passkey there is ----
+
+#[test]
+fn a_person_whose_passkeys_cannot_be_read_is_asked_for_one_and_never_let_in_on_the_password() {
+    let rules = serde_json::json!({"rule": [
+        {"purposes": ["enrol"], "allow": [["password"]]},
+        {"allow": [["password", "passkey"]]},
+    ]});
+    let keys = keys(&rules, |_| {});
+    let mut device = Device::new();
+    keys.add(&mut device, "laptop");
+    let table = keys.dir.join("passkeys.toml");
+    let kept = std::fs::read(&table).unwrap();
+    std::fs::write(&table, b"[[accounts\nnot a table").unwrap();
+    let first = keys.password_in(INSIDE);
+    assert_eq!(
+        (first.status, first.header("location")),
+        (303, Some(LOGIN)),
+        "{}",
+        first.body
+    );
+    assert!(
+        set_to(&first, COOKIE).is_none(),
+        "no session on the password"
+    );
+    let pending = cookie_of(&first, steps::PENDING);
+    // The step's challenge cannot be made: the store could not say, which is not "this account has none".
+    let asked = keys.challenge(INSIDE, &[&pending]);
+    assert_ne!(asked.status, 200, "{}", asked.body);
+    assert_ne!(asked.status, 404, "{}", asked.body);
+    // Nobody adds a passkey in its place, and what was kept is still there once it reads again.
+    assert!(keys.rig.accounts.begin_passkey(&keys.name, mine()).is_err());
+    std::fs::write(&table, kept).unwrap();
+    assert_eq!(keys.held().len(), 1);
+}

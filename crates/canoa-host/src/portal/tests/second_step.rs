@@ -1870,3 +1870,37 @@ fn a_person_with_a_code_replaces_it_after_showing_the_code_again() {
     );
     assert_eq!(done.status, 200, "{}", done.body);
 }
+
+// ---- a code that cannot be read is a code there is ----
+
+#[test]
+fn a_person_whose_code_cannot_be_read_is_asked_for_it_and_never_let_in_on_the_password() {
+    let real = real(&first_use_may_set_up(), |_| {});
+    let (_, link) = enrolled(&real);
+    let table = real.dir.join("totp.toml");
+    std::fs::write(&table, b"[[accounts\nnot a table").unwrap();
+    // The password is right, and is not enough: the sign-in waits for the code.
+    let first = real.password_step("10.1.2.3");
+    assert_eq!(
+        (first.status, first.header("location")),
+        (303, Some(LOGIN)),
+        "{}",
+        first.body
+    );
+    assert!(
+        set_to(&first, COOKIE).is_none(),
+        "no session on the password"
+    );
+    let pending = pending_cookie_of(&first);
+    // Nobody is offered to set a code up in its place, and a setup is not begun.
+    assert_ne!(setup_said(&real.rig, &pending).as_deref(), Some("link"));
+    let begun = real.factor("10.1.2.3", &[&pending], "action=begin");
+    assert_ne!(begun.status, 200, "{}", begun.body);
+    assert!(!begun.body.contains("otpauth://"));
+    // The right code cannot be checked either, and no answer is a session.
+    for code in [code_in(&link, 2), "000000".to_owned()] {
+        let tried = real.form("10.1.2.3", &[&pending], &format!("method=totp&code={code}"));
+        assert_ne!(tried.status, 303, "{}", tried.body);
+        assert!(set_to(&tried, COOKIE).is_none());
+    }
+}
