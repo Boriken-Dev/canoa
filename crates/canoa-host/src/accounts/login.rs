@@ -95,15 +95,12 @@ impl fmt::Display for SignInError {
 
 impl core::error::Error for SignInError {}
 
-/// Runs the login `method` of the account provider `provider` with `inputs`, relaying its prompts to `interaction`. The provider works in a
-/// directory made for this sign-in, which is removed however it ended.
-pub(crate) fn sign_in(
-    accounts: &Accounts,
+/// Runs `run`, one sign-in, with its start, the forms it asked and its end in the host's log.
+fn logged(
     signing: &Signing<'_>,
     method: &str,
-    inputs: &serde_json::Map<String, serde_json::Value>,
     interaction: Arc<dyn Interaction>,
-    timeout_ms: Option<u64>,
+    run: impl FnOnce(Arc<dyn Interaction>) -> Result<LoginOutcome, SignInError>,
 ) -> Result<LoginOutcome, SignInError> {
     let what = describe(signing, method);
     tracing::info!("sign-in of {what} started by {method}");
@@ -112,7 +109,7 @@ pub(crate) fn sign_in(
         what: what.clone(),
         forms: AtomicUsize::new(0),
     });
-    let result = sign_in_with(accounts, signing, method, inputs, asked.clone(), timeout_ms);
+    let result = run(asked.clone());
     match &result {
         Ok(outcome) => tracing::info!(
             "sign-in of {what} ended with a {} account after {} forms",
@@ -190,7 +187,9 @@ impl Interaction for Asked {
     }
 }
 
-fn sign_in_with(
+/// Runs the login `method` of the account provider `provider` with `inputs`, relaying its prompts to `interaction`. The provider works in a
+/// directory made for this sign-in, which is removed however it ended.
+pub(crate) fn sign_in(
     accounts: &Accounts,
     signing: &Signing<'_>,
     method: &str,
@@ -198,50 +197,52 @@ fn sign_in_with(
     interaction: Arc<dyn Interaction>,
     timeout_ms: Option<u64>,
 ) -> Result<LoginOutcome, SignInError> {
-    let provider = signing.provider;
-    // A kind a gateway serves is made by the account provider of the library that offers the gateway, not by the harness's own.
-    let own = provider
-        .offers()
-        .is_ok_and(|offered| offered.logins.iter().any(|each| each.id == method));
-    let included = if own {
-        None
-    } else {
-        signing.makers.login_provider(method)
-    };
-    let provider: &dyn AccountProvider = included.as_deref().unwrap_or(provider);
-    // The directory goes when this returns, however the sign-in ended.
-    let dir = accounts
-        .login_dir()
-        .map_err(|error| SignInError::local(error.to_string()))?;
-    let call = || {
-        run(
-            provider,
-            method,
-            inputs,
-            dir.path(),
-            interaction,
-            timeout_ms,
-        )
-    };
-    let Some((config, account)) = signing.account else {
-        return call();
-    };
-    let route = account.route.as_deref();
-    let resolved = route
-        .map(|id| crate::network::routes::sign_in_route(config, id, &account.id))
-        .transpose()
-        .map_err(SignInError::local)?;
-    let mut grant = AccountGrant::new(&account.id, &account.kind);
-    if let Some(settings) = &account.settings {
-        grant.settings = Value::from(map_of(settings).map_err(SignInError::local)?);
-    }
-    let previous = ACCOUNT.replace(Some((grant, account.route.clone())));
-    let _restore = Restore(previous);
-    if let Some(resolved) = resolved {
-        canoa::network::Network::within(Arc::clone(&resolved.network), call)
-    } else {
-        call()
-    }
+    logged(signing, method, interaction, |interaction| {
+        let provider = signing.provider;
+        // A kind a gateway serves is made by the account provider of the library that offers the gateway, not by the harness's own.
+        let own = provider
+            .offers()
+            .is_ok_and(|offered| offered.logins.iter().any(|each| each.id == method));
+        let included = if own {
+            None
+        } else {
+            signing.makers.login_provider(method)
+        };
+        let provider: &dyn AccountProvider = included.as_deref().unwrap_or(provider);
+        // The directory goes when this returns, however the sign-in ended.
+        let dir = accounts
+            .login_dir()
+            .map_err(|error| SignInError::local(error.to_string()))?;
+        let call = || {
+            run(
+                provider,
+                method,
+                inputs,
+                dir.path(),
+                interaction,
+                timeout_ms,
+            )
+        };
+        let Some((config, account)) = signing.account else {
+            return call();
+        };
+        let route = account.route.as_deref();
+        let resolved = route
+            .map(|id| crate::network::routes::sign_in_route(config, id, &account.id))
+            .transpose()
+            .map_err(SignInError::local)?;
+        let mut grant = AccountGrant::new(&account.id, &account.kind);
+        if let Some(settings) = &account.settings {
+            grant.settings = Value::from(map_of(settings).map_err(SignInError::local)?);
+        }
+        let previous = ACCOUNT.replace(Some((grant, account.route.clone())));
+        let _restore = Restore(previous);
+        if let Some(resolved) = resolved {
+            canoa::network::Network::within(Arc::clone(&resolved.network), call)
+        } else {
+            call()
+        }
+    })
 }
 
 thread_local! {
