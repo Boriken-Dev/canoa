@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/catalog_standin.dart';
+import 'fixtures/opened_links.dart';
 import 'fixtures/store_fixtures.dart';
 
 void main() {
@@ -31,13 +32,7 @@ source = "https://example.invalid/x.git@main"
 about = { summary = "Docs.", homepage = "https://example.org/docs", repository = "https://example.org/src.git" }
 ''',
       });
-    final opened = <Uri>[];
-    final before = openLink;
-    openLink = (uri) async {
-      opened.add(uri);
-      return true;
-    };
-    addTearDown(() => openLink = before);
+    final opened = catchOpenedLinks();
     await tester.binding.setSurfaceSize(const Size(1280, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(

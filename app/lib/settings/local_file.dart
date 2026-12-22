@@ -5,22 +5,24 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../chat/pick_files.dart';
+import 'package:caney/window_files.dart' show PickedFiles, pickFiles;
+import 'package:flutter/widgets.dart' show BuildContext;
 
 /// A file the person picked.
 typedef PickedFile = ({String name, Uint8List bytes});
 
-/// Asks the person for one file of their own device; null when they chose none. It is the chat's picker, which in a browser reads the
-/// chosen `File` itself: the stock one reads through a `blob:` address that the served page's policy refuses.
-Future<PickedFile?> pickLocalFile() async {
-  final files = await pickFiles();
-  if (files.isEmpty) return null;
-  final file = files.first;
-  return (name: file.name, bytes: await file.readAsBytes());
+/// Asks the person for one file of their own device, from the window of [context], what was clicked; null when they chose none or the
+/// browser opened no chooser.
+Future<PickedFile?> pickLocalFile(BuildContext context) async {
+  if (await pickFiles(context, multiple: false) case PickedFiles(:final files)) {
+    final file = files.first;
+    return (name: file.name, bytes: await file.readAsBytes());
+  }
+  return null;
 }
 
 /// What picks the file: the system's dialog, which a test replaces with one that answers at once.
-Future<PickedFile?> Function() localFilePicker = pickLocalFile;
+Future<PickedFile?> Function(BuildContext context) localFilePicker = pickLocalFile;
 
 /// [file]'s bytes as the text a control method carries.
 String fileValue(PickedFile file) => base64Encode(file.bytes);

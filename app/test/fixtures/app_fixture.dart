@@ -20,7 +20,7 @@ import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/history/agent_switch.dart' show AgentMoves;
 import 'package:canoa/client/client_mode.dart' show ClientMode;
 import 'package:canoa/main.dart';
-import 'package:caney/caney.dart' show AppWindows;
+import 'package:caney/caney.dart' show AppWindows, PickAnswer, PickCancelled;
 import 'package:canoa/served/served_app.dart' show ServedApp;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/voice/host_speech.dart' show AudioCapture;
@@ -29,7 +29,6 @@ import 'package:canoa/voice/pcm_player.dart' show PcmPlayer;
 import 'package:canoa/workspace/open_in.dart' show workspaceOpener;
 import 'package:canoa/sources/source_choices.dart';
 import 'package:canoa/worktree/worktree.dart';
-import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:material_ui/material_ui.dart';
 import 'package:canoa/config/connection.dart' show Connection;
 import 'package:canoa/profile/profile_home.dart' show ProfileHome;
@@ -101,7 +100,7 @@ Future<List<CanoaConfig>> pumpApp(
   Size size = const Size(1280, 800),
   Future<String?> Function()? pickFolder,
   bool Function(String folder)? folderExists,
-  Future<List<XFile>> Function()? pickFiles,
+  Future<PickAnswer> Function(BuildContext context)? pickFiles,
   Map<String, int> files = const {},
   ClipboardReader? clipboard,
   HostLink Function(String name)? linked,
@@ -160,7 +159,7 @@ Future<List<CanoaConfig>> pumpApp(
     listFolder: listFolder,
     resolveInside: resolveInside,
     pickFolder: pickFolder ?? () async => '/work/repo',
-    pickFiles: pickFiles ?? () async => const [],
+    pickFiles: pickFiles ?? (_) async => const PickCancelled(),
     statFile: (path) async => files[path],
     clipboard: clipboard ?? FakeClipboard(),
     worktrees: () => worktrees ?? CountedWorktrees(),

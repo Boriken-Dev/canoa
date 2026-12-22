@@ -71,30 +71,30 @@ final class _Clip implements TerminalClipboard {
   var reads = 0;
   final _handlers = <bool Function(String)>[];
 
-  /// The view each call named: where a browser would have looked for the key, the copy or the paste event.
-  final writtenIn = <int?>[];
-  final readIn = <int?>[];
-  final listenedIn = <int?>[];
+  /// The document each call named: where a browser would have looked for the key, the copy or the paste event.
+  final writtenIn = <Object?>[];
+  final readIn = <Object?>[];
+  final listenedIn = <Object?>[];
 
   @override
-  Future<void> write(String value, {int? viewId}) async {
+  Future<void> write(String value, {Object? document}) async {
     if (refuse case final why?) throw ClipboardRefused(why);
     written.add(value);
-    writtenIn.add(viewId);
+    writtenIn.add(document);
     text = value;
   }
 
   @override
-  Future<String?> read({int? viewId}) async {
+  Future<String?> read({Object? document}) async {
     reads++;
-    readIn.add(viewId);
+    readIn.add(document);
     if (refuse case final why?) throw ClipboardRefused(why);
     return text;
   }
 
   @override
-  VoidCallback onPaste(bool Function(String text) handler, {int? viewId}) {
-    listenedIn.add(viewId);
+  VoidCallback onPaste(bool Function(String text) handler, {Object? document}) {
+    listenedIn.add(document);
     _handlers.add(handler);
     return () => _handlers.remove(handler);
   }
@@ -405,9 +405,8 @@ void main() {
     _on('the terminal listens, copies and pastes in the view it is drawn in, so a window of its own gets its own paste', TargetPlatform.windows, (tester, os) async {
       final clip = _Clip(text: 'from the menu', byEvent: true);
       final rig = await _rig(tester, clip);
-      final view = tester.view.viewId;
-      expect(clip.listenedIn, [view], reason: 'one listener, in the view the panel is in');
-      expect(rig.pane.viewId, view);
+      final view = rig.pane.document;
+      expect(clip.listenedIn, [view], reason: 'one listener, in the document the panel is in');
 
       await _select(tester, rig, 'build ok\r\n', 8);
       await _chord(tester, os, [_ctrl, _shift], LogicalKeyboardKey.keyC);

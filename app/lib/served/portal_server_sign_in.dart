@@ -1,9 +1,9 @@
+import 'package:caney/window_files.dart' show openLinkWhen;
 import 'package:material_ui/material_ui.dart';
 
 import '../acp/served_host.dart';
 import '../auth/peer_proof.dart';
 import '../l10n/app_text.dart';
-import '../store/links.dart' show openLink;
 import 'portal_link.dart';
 import 'portal_sign_in_page.dart';
 
@@ -51,7 +51,8 @@ Future<ServerSignedIn?> signInToServer(BuildContext context, Uri address) async 
           onSignedIn: () => Navigator.of(page).pop(true),
           // An Office dialog's handoff is the web app's: nothing here asks for one.
           onHandoff: (_) => Navigator.of(page).pop(true),
-          openPage: (address) => openInSystemBrowser(link, address),
+          // The handoff is asked for after the click, so the tab is asked for in it and sent there once it is known.
+          openPage: (address) => openLinkWhen(page, systemBrowserAddress(link, address)),
         ),
       ),
     ),
@@ -73,15 +74,13 @@ Future<ServerSignedIn?> signInToServer(BuildContext context, Uri address) async 
   );
 }
 
-/// Opens [page], one of the portal's own pages, in the system's browser. That browser holds none of the app's cookies, so a sign-in
-/// that waits for a code goes on there by the string the portal gives for it (`PortalSignInClient.handoff`); a portal that gives none
-/// gets the address as it is, where the person signs in again.
-Future<void> openInSystemBrowser(PortalLink link, Uri page) async {
-  Uri? carried;
+/// The address [page], one of the portal's own pages, opens at in the system's browser. That browser holds none of the app's cookies,
+/// so a sign-in that waits for a code goes on there by the string the portal gives for it (`PortalSignInClient.handoff`); a portal that
+/// gives none gets the address as it is, where the person signs in again.
+Future<Uri> systemBrowserAddress(PortalLink link, Uri page) async {
   try {
-    carried = await link.signIn.handoff();
+    return await link.signIn.handoff() ?? page;
   } on Object {
-    // The address as it is.
+    return page;
   }
-  await openLink(carried ?? page);
 }

@@ -83,7 +83,7 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
   }
 
   Future<void> _pick() async {
-    final file = await localFilePicker();
+    final file = await localFilePicker(context);
     if (file != null && mounted) setState(() => _file = file);
   }
 

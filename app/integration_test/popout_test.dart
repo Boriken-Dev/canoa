@@ -20,7 +20,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:caney/caney.dart' show AppWindows, WindowsHost;
+import 'package:caney/caney.dart' show AppWindows, PickCancelled, WindowsHost;
 import 'package:canoa/brand.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
@@ -301,7 +301,7 @@ final class _Scene {
           isGitRepository: (_) => false,
           folderExists: (_) => true,
           pickFolder: () async => '/work/repo',
-          pickFiles: () async => const [],
+          pickFiles: (_) async => const PickCancelled(),
           statFile: (_) async => null,
           clipboard: FakeClipboard(),
           worktrees: () => CountedWorktrees(),

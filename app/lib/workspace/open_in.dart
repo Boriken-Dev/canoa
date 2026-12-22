@@ -1,3 +1,4 @@
+import 'package:caney/window_files.dart' show openLink;
 import 'package:material_ui/material_ui.dart';
 
 import '../ledger/session_ledger.dart' show SessionPlace;
@@ -44,8 +45,9 @@ final class WorkspaceAction {
   /// Whether it can be done for [target] now.
   final bool Function(WorkspaceTarget target) available;
 
-  /// Does it; throws [OpenInFailure]. It checks the target again: a caller's check is not trusted.
-  final Future<void> Function(WorkspaceTarget target) run;
+  /// Does it; throws [OpenInFailure]. It checks the target again: a caller's check is not trusted. [context] is what was clicked:
+  /// an address opens from its window.
+  final Future<void> Function(BuildContext context, WorkspaceTarget target) run;
 }
 
 /// The workspace actions: the host this app reaches starts the program (or the page links to it), by its mode.
@@ -55,8 +57,8 @@ final class WorkspaceOpener {
 
   WorkspaceOpener.hosted(HostedOpening this.hosted, {this._launch});
 
-  /// Hands an address to the system's browser; [links.openLink] unless a test gave another.
-  final Future<bool> Function(Uri uri)? _launch;
+  /// Hands an address to the browser from the window of `context`; caney's `openLink` unless a test gave another.
+  final Future<bool> Function(BuildContext context, Uri uri)? _launch;
 
   /// How the host opens a workspace; null where no host is reached.
   final HostedOpening? hosted;
@@ -80,10 +82,10 @@ final class WorkspaceOpener {
 
   /// Opens [text] in the system's browser, where the extension's side panel shares its tabs under its own permissions; throws
   /// [OpenInFailure] for an address that is not a web one or that nothing took.
-  Future<void> openUrl(String text) async {
+  Future<void> openUrl(BuildContext context, String text) async {
     final uri = browserUrl(text);
     if (uri == null) throw OpenInFailure('Only an http or https address opens in the browser: $text');
-    final opened = await (_launch ?? links.openLink)(uri);
+    final opened = await (_launch ?? openLink)(context, uri);
     if (!opened) throw OpenInFailure('The system did not open $uri.');
   }
 
@@ -94,7 +96,7 @@ final class WorkspaceOpener {
     icon: Icons.open_in_browser,
     contexts: const {WorkspaceContext.browser},
     available: (target) => browserUrl(target.path) != null,
-    run: (target) => openUrl(target.path),
+    run: (context, target) => openUrl(context, target.path),
   );
 
   /// What is offered for [target] in [context], in order.

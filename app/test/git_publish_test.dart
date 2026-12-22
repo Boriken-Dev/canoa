@@ -4,12 +4,12 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:canoa/chat/git_changes.dart';
 import 'package:canoa/chat/git_publish.dart';
-import 'package:canoa/store/links.dart' as links;
 import 'package:canoa/worktree/host.dart';
 import 'package:canoa/worktree/worktree.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/opened_links.dart';
 import 'fixtures/task_agent.dart';
 
 const _desktop = Size(1280, 800);
@@ -153,13 +153,7 @@ void main() {
 
   testWidgets('with no gh the forge\'s page is opened in the browser, and gh\'s refusal is shown when it is there', (tester) async {
     final git = await _open(tester, [('a.txt', 1, 0)]);
-    final before = links.openLink;
-    addTearDown(() => links.openLink = before);
-    final browsed = <Uri>[];
-    links.openLink = (uri) async {
-      browsed.add(uri);
-      return true;
-    };
+    final browsed = catchOpenedLinks();
     git.opened = const PullRequestOpened(viaGh: false, url: 'https://github.com/acme/widgets/compare/main?expand=1', branch: 'main');
     await tester.tap(find.byKey(const ValueKey('publish pull request')));
     await tester.pumpAndSettle();

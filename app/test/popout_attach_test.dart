@@ -7,8 +7,8 @@ import 'package:canoa/chat/attach_drop.dart';
 import 'package:canoa/chat/composer.dart';
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/session_store.dart';
+import 'package:caney/window_files.dart' show PickedFiles;
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/app_fixture.dart' show FakeClipboard, settle, until;
 import 'fixtures/popout_windows.dart';
 import 'fixtures/scripted_agent.dart';
+import 'fixtures/window_file.dart';
 
 /// A PNG of one pixel.
 final Uint8List _png = Uint8List.fromList(const [
@@ -44,9 +45,9 @@ Future<_Scene> _window(WidgetTester tester, {Size size = const Size(900, 900), F
     kit: () => ComposerKit(
       statFile: statFile,
       clipboard: clipboard,
-      pickFiles: ({int? viewId}) async {
-        asked.add(viewId);
-        return [XFile.fromData(Uint8List.fromList('hello notes'.codeUnits), name: 'notes.txt', path: 'notes.txt', mimeType: 'text/plain')];
+      pickFiles: (context) async {
+        asked.add(View.of(context).viewId);
+        return PickedFiles([TextWindowFile('notes.txt', 'hello notes', path: 'notes.txt')]);
       },
     ),
   );

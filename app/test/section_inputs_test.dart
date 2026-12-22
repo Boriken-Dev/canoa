@@ -93,10 +93,10 @@ final class _Vault {
 }
 
 void main() {
-  late Future<PickedFile?> Function() before;
+  late Future<PickedFile?> Function(BuildContext context) before;
   setUp(() {
     before = localFilePicker;
-    localFilePicker = () async => (name: 'office.pem', bytes: Uint8List.fromList([1, 2, 3]));
+    localFilePicker = (_) async => (name: 'office.pem', bytes: Uint8List.fromList([1, 2, 3]));
   });
   tearDown(() => localFilePicker = before);
 

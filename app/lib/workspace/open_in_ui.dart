@@ -9,7 +9,7 @@ import 'open_in.dart';
 Future<void> runWorkspaceAction(BuildContext context, WorkspaceAction action, WorkspaceTarget target) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    await action.run(target);
+    await action.run(context, target);
   } on OpenInFailure catch (failure) {
     messenger?.showSnackBar(SnackBar(content: Text('${action.label}: ${failure.message}')));
   }

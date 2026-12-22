@@ -14,9 +14,8 @@ import 'package:canoa/net/cookie_client.dart';
 import 'package:canoa/net/cookie_vault.dart';
 import 'package:canoa/shell/hosts/host_status.dart';
 import 'package:canoa/served/portal_link.dart';
-import 'package:canoa/served/portal_server_sign_in.dart' show openInSystemBrowser;
+import 'package:canoa/served/portal_server_sign_in.dart' show systemBrowserAddress;
 import 'package:canoa/served/portal_sign_in.dart';
-import 'package:canoa/store/links.dart' show openLink;
 import 'package:coqui_transport_web/coqui_transport_web.dart' show WebChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -247,34 +246,19 @@ void main() {
 
   group('Set up a code, which the system\'s browser cannot do with the app\'s cookies', () {
     final page = Uri.parse('http://localhost/portal/factor');
-    late List<Uri> opened;
-    late Future<bool> Function(Uri) before;
-
-    setUp(() {
-      opened = [];
-      before = openLink;
-      openLink = (uri) async {
-        opened.add(uri);
-        return true;
-      };
-    });
-
-    tearDown(() => openLink = before);
 
     test('a sign-in that waits for a code is given an address a browser of this computer goes on at, and it is that the browser opens', () async {
       final waiting = PortalLink.at(portal.address, inner: http.Client(), cookies: '$_pending=p1');
       addTearDown(waiting.close);
       final to = await waiting.signIn.handoff();
       expect(to, portal.address.resolve('/portal/factor?handoff=one-use'));
-      await openInSystemBrowser(waiting, portal.address.resolve('portal/factor'));
-      expect(opened, [to], reason: 'the page alone would show the sign-in, since that browser holds no pending sign-in');
+      expect(await systemBrowserAddress(waiting, portal.address.resolve('portal/factor')), to, reason: 'the page alone would show the sign-in, since that browser holds no pending sign-in');
     });
 
     test('no handoff is given without a pending sign-in, and the page as it is opens then: the person signs in there', () async {
       expect(await link.signIn.handoff(), isNull);
       final here = portal.address.resolve('portal/factor');
-      await openInSystemBrowser(link, here);
-      expect(opened, [here]);
+      expect(await systemBrowserAddress(link, here), here);
       expect(portal.requests, contains('POST /portal/handoff'));
     });
 

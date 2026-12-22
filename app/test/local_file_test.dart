@@ -1,22 +1,33 @@
-// The file a form asks the person to pick from their own device: read through the chat's picker, which in a browser reads the chosen
+// The file a form asks the person to pick from their own device: read through caney's picker, which in a browser reads the chosen
 // `File` itself, and handed on as bytes the control methods carry as base64.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:canoa/chat/picked_file.dart';
 import 'package:canoa/settings/local_file.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _Picker extends FileSelectorPlatform {
-  List<XFile> chosen = const [];
+  XFile? chosen;
   int asked = 0;
 
   @override
-  Future<List<XFile>> openFiles({List<XTypeGroup>? acceptedTypeGroups, String? initialDirectory, String? confirmButtonText}) async {
+  Future<XFile?> openFile({List<XTypeGroup>? acceptedTypeGroups, String? initialDirectory, String? confirmButtonText}) async {
     asked++;
     return chosen;
   }
+}
+
+/// What was clicked: a widget of the test's view.
+Future<BuildContext> _clicked(WidgetTester tester) async {
+  late BuildContext clicked;
+  await tester.pumpWidget(Builder(builder: (context) {
+    clicked = context;
+    return const SizedBox();
+  }));
+  return clicked;
 }
 
 void main() {
@@ -30,22 +41,22 @@ void main() {
   });
   tearDown(() => FileSelectorPlatform.instance = before);
 
-  test('the first file the person chose is handed on with its name and its bytes, and base64 is what a control method carries', () async {
+  testWidgets('the file the person chose is handed on with its name and its bytes, and base64 is what a control method carries', (tester) async {
     final bytes = Uint8List.fromList([0x30, 0x82, 0x01, 0xFF, 0x00, 0x80]);
-    picker.chosen = [
-      PickedXFile(name: 'office.p12', length: bytes.length, read: () async => bytes),
-      PickedXFile(name: 'other', length: 1, read: () async => Uint8List(1)),
-    ];
-    final file = await pickLocalFile();
+    final folder = Directory.systemTemp.createTempSync('certs');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final chosen = File('${folder.path}/office.p12')..writeAsBytesSync(bytes);
+    picker.chosen = XFile(chosen.path);
+    final clicked = await _clicked(tester);
+    final file = await tester.runAsync(() => pickLocalFile(clicked));
     expect(picker.asked, 1);
     expect(file?.name, 'office.p12');
     expect(file?.bytes, bytes);
     expect(fileValue(file!), base64Encode(bytes));
   });
 
-  test('a person who chose nothing gives nothing', () async {
-    picker.chosen = const [];
-    expect(await pickLocalFile(), isNull);
+  testWidgets('a person who chose nothing gives nothing', (tester) async {
+    expect(await pickLocalFile(await _clicked(tester)), isNull);
     expect(picker.asked, 1);
   });
 

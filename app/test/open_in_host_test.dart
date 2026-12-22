@@ -7,7 +7,11 @@ import 'package:canoa/served/host_files.dart' show HostOpener, HostOpeners, Host
 import 'package:canoa/served/web_mode.dart';
 import 'package:canoa/workspace/open_in.dart';
 import 'package:canoa/workspace/open_in_host.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// What was clicked, for the actions that take one: the stand-in launchers here do not look at it.
+final BuildContext _clicked = StatelessElement(const Text(''));
 
 final class _Host implements HostOpening {
   _Host({this.ids = const ['vscode', 'file_manager', 'reveal'], this.openers, this.os = 'linux', this.refuse, this.openError});
@@ -41,7 +45,7 @@ Future<WorkspaceOpener> _page(WebMode mode, _Host host, {Uri? page, List<Uri>? l
     opening: host,
     hostPeer: _peer,
     page: page ?? Uri.parse('http://127.0.0.1:7800/'),
-    link: (uri) async {
+    link: (_, uri) async {
       links?.add(uri);
       return linkWorks;
     },
@@ -83,9 +87,9 @@ void main() {
       expect(_ids(opener, WorkspaceContext.header, folder), ['vscode', 'file_manager']);
       expect(_ids(opener, WorkspaceContext.files, const WorkspaceTarget('/home/ana/work/a.txt', item: true)), ['vscode', 'reveal']);
       for (final action in opener.actionsFor(WorkspaceContext.header, folder)) {
-        await action.run(folder);
+        await action.run(_clicked, folder);
       }
-      await opener.actions.firstWhere((a) => a.id == 'reveal').run(const WorkspaceTarget('/home/ana/work/a.txt', item: true));
+      await opener.actions.firstWhere((a) => a.id == 'reveal').run(_clicked, const WorkspaceTarget('/home/ana/work/a.txt', item: true));
       expect(host.started, [
         ('/home/ana/work', 'vscode'),
         ('/home/ana/work', 'file_manager'),
@@ -109,7 +113,7 @@ void main() {
       final opener = await _page(WebMode.local, failing);
       final action = opener.actions.firstWhere((a) => a.id == 'vscode');
       await expectLater(
-        action.run(folder),
+        action.run(_clicked, folder),
         throwsA(isA<OpenInFailure>().having((e) => e.message, 'message', 'VS Code was not found on this computer')),
       );
     });
@@ -124,7 +128,7 @@ void main() {
       final opener = await _page(WebMode.local, host);
       expect(_ids(opener, WorkspaceContext.header, folder), ['cursor', 'zed']);
       expect([for (final a in opener.actionsFor(WorkspaceContext.header, folder)) a.label], ['Open in Cursor', 'Open in Zed']);
-      await opener.actions.firstWhere((a) => a.id == 'cursor').run(folder);
+      await opener.actions.firstWhere((a) => a.id == 'cursor').run(_clicked, folder);
       expect(host.started, [('/home/ana/work', 'cursor')]);
     });
   });
@@ -138,7 +142,7 @@ void main() {
       final opener = await _page(WebMode.remote, host, page: reached, links: links);
       expect(_ids(opener, WorkspaceContext.header, folder), ['vscode']);
       expect(_ids(opener, WorkspaceContext.files, const WorkspaceTarget('/home/ana/work/a.txt', item: true)), ['vscode']);
-      await opener.actionsFor(WorkspaceContext.header, folder).single.run(folder);
+      await opener.actionsFor(WorkspaceContext.header, folder).single.run(_clicked, folder);
       expect(links.single.toString(), 'vscode://vscode-remote/ssh-remote+box.example/home/ana/work');
       expect(host.started, isEmpty, reason: 'the host starts nothing for a person who is elsewhere');
       expect(opener.note, contains('Files panel'));
@@ -151,7 +155,7 @@ void main() {
 
     test('a browser that opens no link says so', () async {
       final opener = await _page(WebMode.remote, _Host(), page: reached, linkWorks: false);
-      await expectLater(opener.actions.first.run(folder), throwsA(isA<OpenInFailure>()));
+      await expectLater(opener.actions.first.run(_clicked, folder), throwsA(isA<OpenInFailure>()));
     });
   });
 

@@ -76,7 +76,6 @@ import 'roles/roles_host.dart';
 import 'desktop/host_grants.dart';
 import 'chat/agent_events.dart' show Choice;
 import 'chat/cache_lifetime.dart';
-import 'chat/pick_files.dart' as browser_files;
 import 'chat/mentions.dart' show FolderServices;
 import 'chat/modes.dart' show modeEntries, modeOptionIn;
 import 'chat/session_options.dart' show OptionRole, optionIn;
@@ -118,7 +117,7 @@ import 'permissions/config_rules_backend.dart' show ConfigRulesBackend;
 import 'permissions/permission_rules.dart';
 import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
-import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows;
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, PickAnswer, pickFiles;
 import 'popout/platform.dart' as popout_platform;
 import 'popout/popout_hub.dart';
 import 'permissions/protected_paths.dart' show ProtectedPaths;
@@ -502,7 +501,7 @@ class CanoaApp extends StatefulWidget {
   @visibleForTesting
   final Future<String?> Function()? pickFolder;
   @visibleForTesting
-  final Future<List<XFile>> Function()? pickFiles;
+  final Future<PickAnswer> Function(BuildContext context)? pickFiles;
   @visibleForTesting
   final Future<int?> Function(String path)? statFile;
   @visibleForTesting
@@ -3888,7 +3887,7 @@ class _CanoaAppState extends State<CanoaApp> {
     pathUnchecked: (session) => _connection(session.host)?.kind == ConnectionKind.acp,
     // The host makes a chat's folder when its session opens; what the composer holds is a stand-in for it.
     scratchFolder: widget.served != null || _viaHost ? (_) => siteStandInFolder : null,
-    pickFiles: widget.pickFiles == null ? ({int? viewId}) => browser_files.pickFiles(viewId: viewId) : ({int? viewId}) => widget.pickFiles!(),
+    pickFiles: widget.pickFiles ?? pickFiles,
     statFile: widget.statFile ?? (canRunLocalAgents ? localFileSize : null),
     uploadFile: widget.served == null ? null : _upload,
     hostFiles: widget.served == null ? null : _onServedHost,

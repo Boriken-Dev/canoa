@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:caney/window_files.dart' show openLink;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -218,7 +219,7 @@ class _PageTabViewState extends State<PageTabView> {
     final url = widget.kind.url!;
     bool opened;
     try {
-      opened = await links.openLink(url);
+      opened = await openLink(context, url);
     } on Object {
       opened = false;
     }

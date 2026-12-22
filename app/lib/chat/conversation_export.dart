@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:file_selector/file_selector.dart';
+import 'package:caney/window_files.dart' show Saved, saveFile;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -61,22 +61,15 @@ Future<void> copyConversationMarkdown(BuildContext context, ChatSession session)
   );
 }
 
-/// Saves [session] as a `.md` file using the platform save dialog (or [markdownExporterForTest] in a test).
+/// Saves [session] as a `.md` file from the window it was asked in: the system's save dialog on a desktop, a download in a browser
+/// (or [markdownExporterForTest] in a test).
 Future<void> exportConversationMarkdown(BuildContext context, ChatSession session) async {
   final content = conversationMarkdown(session);
   final suggested = safeMarkdownFilename(session.title);
   final messenger = ScaffoldMessenger.maybeOf(context);
-  if (markdownExporterForTest case final exporter?) {
-    final saved = await exporter(suggested, content);
-    if (saved) messenger?.showSnackBar(SnackBar(content: Text('Exported $suggested'), duration: const Duration(seconds: 2)));
-    return;
-  }
-  final location = await getSaveLocation(
-    suggestedName: suggested,
-    acceptedTypeGroups: const [XTypeGroup(label: 'Markdown', extensions: ['md'])],
-  );
-  if (location == null) return;
-  final file = XFile.fromData(Uint8List.fromList(utf8.encode(content)), mimeType: 'text/markdown', name: suggested);
-  await file.saveTo(location.path);
-  messenger?.showSnackBar(SnackBar(content: Text('Exported $suggested'), duration: const Duration(seconds: 2)));
+  final exporter = markdownExporterForTest;
+  final saved = exporter != null
+      ? await exporter(suggested, content)
+      : await saveFile(context, name: suggested, bytes: utf8.encode(content), mimeType: 'text/markdown') is Saved;
+  if (saved) messenger?.showSnackBar(SnackBar(content: Text('Exported $suggested'), duration: const Duration(seconds: 2)));
 }

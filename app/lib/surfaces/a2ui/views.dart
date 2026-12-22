@@ -4,13 +4,13 @@ library;
 
 import 'dart:async';
 
+import 'package:caney/window_files.dart' show openLink;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_text.dart';
 import '../../session_store.dart';
 import '../../shell/layout_state.dart' show ShellLayout;
 import '../../shell/surface.dart';
-import '../../store/links.dart' as links;
 import 'catalog.dart';
 import 'limits.dart';
 import 'messages.dart';
@@ -161,7 +161,7 @@ class A2uiViewBody extends StatelessWidget {
       return A2uiSurfaceView(
         surface: surface,
         onAction: views.outbound == null ? null : views.act,
-        onOpenUrl: onOpenUrl ?? links.openLink,
+        onOpenUrl: onOpenUrl ?? (url) => openLink(context, url),
         words: A2uiWords(
           problems: context.t('a2ui.problems'),
           waiting: context.t('a2ui.waiting'),

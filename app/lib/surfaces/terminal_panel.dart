@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/web.dart' show viewDocument;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm2/xterm.dart';
@@ -297,19 +298,19 @@ class _ScreenState extends State<_Screen> {
 
   TerminalPane get pane => widget.pane;
   VoidCallback? _stopListening;
-  int? _listeningIn;
+  Object? _listeningIn;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // A paste the platform delivers itself (a browser's paste event) goes to the shell that has the keyboard, and only to it. It comes
     // to the window the view is in, so the listening follows the view: a terminal moved to another window listens there instead.
-    final view = View.of(context).viewId;
-    pane.viewId = view;
-    if (_stopListening != null && _listeningIn == view) return;
+    final document = viewDocument(context);
+    pane.document = document;
+    if (_stopListening != null && identical(_listeningIn, document)) return;
     _stopListening?.call();
-    _listeningIn = view;
-    _stopListening = pane.clipboard.onPaste(viewId: view, (text) {
+    _listeningIn = document;
+    _stopListening = pane.clipboard.onPaste(document: document, (text) {
       if (!pane.focusNode.hasPrimaryFocus) return false;
       pane.paste(text);
       pane.view.clearSelection();

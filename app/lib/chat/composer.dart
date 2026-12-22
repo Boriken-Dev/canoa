@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
-import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -194,8 +194,8 @@ final class ComposerKit {
   /// The folder a draft with none chosen works in; null where there is none.
   final String? Function(ChatSession session)? scratchFolder;
 
-  /// The files the person chooses; [viewId] is the view the composer is drawn in, which a browser needs to ask in the right window.
-  final Future<List<XFile>> Function({int? viewId})? pickFiles;
+  /// Asks the person for files from the window of `context`, what was clicked: caney's `pickFiles`, or a test's.
+  final Future<PickAnswer> Function(BuildContext context)? pickFiles;
 
   /// A file's size in bytes, or null where it cannot be read.
   final Future<int?> Function(String path)? statFile;
@@ -397,6 +397,10 @@ final class SessionAttachments implements ComposerAttachments {
 
 final _addPaths = addPaths;
 
+/// [file], dropped, pasted or picked, as the composer takes it: a browser's has no path, and is read when sent.
+PickedFile pickedFile(WindowFile file) =>
+    (name: file.name, path: file.path ?? '', mimeType: file.mimeType, read: file.readAsBytes);
+
 /// The message being written, in one box: `+` at the left, the text, what goes with it as cards above it, and at the right the
 /// microphone while it is empty and Send once it is not. Under the box a quiet line holds the model and effort, the mode, the
 /// account and, for a draft, the source and the rest of what it starts with. The package's [Composer] draws it; what is Canoa's
@@ -457,12 +461,23 @@ class SessionComposer extends StatelessWidget {
       // A dictation that is under way keeps its microphone in view, though text has been typed beside it.
       child: ListenableBuilder(
         listenable: kit.dictation ?? _nothing,
-        builder: (context, _) => _composer(context, narrow: box.maxWidth < Composer.wideFrom),
+        // A file or picture pasted in a browser comes as the paste itself; a desktop's is read by the paste key (`kit.clipboard`).
+        builder: (context, _) => FilePasteArea(
+          enabled: store.canAttach(session),
+          onFiles: (files) => unawaited(_pasted(context, files)),
+          child: _composer(context, narrow: box.maxWidth < Composer.wideFrom),
+        ),
       ),
     ),
   );
 
   static final Listenable _nothing = Listenable.merge(const []);
+
+  Future<void> _pasted(BuildContext context, List<WindowFile> files) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final problems = await SessionAttachments(store, session, kit).addFiles([for (final file in files) pickedFile(file)]);
+    if (problems.isNotEmpty) messenger?.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
+  }
 
   /// Up and Down, and Page Up and Page Down, in the field are the field's: the selection area around the screen has actions for
   /// the same intents, and a field that defers to it can be handed an action that is not its own. Each is answered by handing the
@@ -521,10 +536,10 @@ class SessionComposer extends StatelessWidget {
       attachments: SessionAttachments(store, session, kit),
       pickFiles: kit.pickFiles == null
           ? null
-          : () async => [
-              for (final file in await kit.pickFiles!(viewId: View.maybeOf(context)?.viewId))
-                (name: file.name, path: file.path, mimeType: file.mimeType, read: file.readAsBytes),
-            ],
+          : () async => switch (await kit.pickFiles!(context)) {
+              PickedFiles(:final files) => [for (final file in files) pickedFile(file)],
+              _ => const <PickedFile>[],
+            },
       pickFolder: simple || kit.hostFiles?.call(session) == false ? null : kit.pickFolder,
       clipboard: kit.clipboard,
       pasteAsFile: kit.pasteAsFile,

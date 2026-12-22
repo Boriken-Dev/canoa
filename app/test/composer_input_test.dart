@@ -2,9 +2,9 @@
 // the agent receives is checked in the content blocks it is sent, and what it does not take is said before Send.
 import 'dart:io';
 
+import 'package:caney/window_files.dart' show PickedFiles;
 import 'package:canoa/session_store.dart';
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/app_fixture.dart';
 import 'fixtures/options_agent.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/window_file.dart';
 
 /// A PNG of one pixel.
 final Uint8List _png = Uint8List.fromList(const [
@@ -66,7 +67,7 @@ Future<(SessionStore, OptionsAgent, FakeClipboard, _Disk)> _started(WidgetTester
   final big = disk.file('big.log', List.filled(2 * 1024 * 1024, 97));
   final shot = disk.file('shot.png', _png);
   await pumpApp(tester, store, linked: agent.openLink, clipboard: clipboard, files: disk.sizes, size: size,
-      pickFiles: () async => [XFile(notes), XFile(big), XFile(shot)]);
+      pickFiles: (_) async => PickedFiles([TextWindowFile.at(notes), TextWindowFile.at(big), TextWindowFile.at(shot)]));
   await newSession(tester);
   await chooseSource(tester, 'Scripted');
   await send(tester, 'Say hello');

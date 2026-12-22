@@ -13,6 +13,9 @@ import 'fixtures/app_fixture.dart';
 import 'fixtures/open_host.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
+/// What was clicked, for the actions that take one: the stand-in launchers here do not look at it.
+final BuildContext _clicked = StatelessElement(const Text(''));
+
 
 WorkspaceAction _action(WorkspaceOpener opener, String id) => opener.actions.firstWhere((action) => action.id == id);
 
@@ -47,33 +50,33 @@ void main() {
   group('Open in browser', () {
     test('an https address is handed to the launcher as given', () async {
       final launched = <Uri>[];
-      final opener = WorkspaceOpener.none(launch: (uri) async { launched.add(uri); return true; });
-      await _action(opener, 'browser').run(const WorkspaceTarget('https://example.com/a%20b?q=%C3%B1'));
+      final opener = WorkspaceOpener.none(launch: (_, uri) async { launched.add(uri); return true; });
+      await _action(opener, 'browser').run(_clicked, const WorkspaceTarget('https://example.com/a%20b?q=%C3%B1'));
       expect(launched.single.scheme, 'https');
       expect(launched.single.host, 'example.com');
     });
 
     test('a bare host is taken as https, and an http address stays http', () async {
       final launched = <Uri>[];
-      final opener = WorkspaceOpener.none(launch: (uri) async { launched.add(uri); return true; });
-      await opener.openUrl('localhost:3000/app');
-      await opener.openUrl('http://127.0.0.1:8080');
+      final opener = WorkspaceOpener.none(launch: (_, uri) async { launched.add(uri); return true; });
+      await opener.openUrl(_clicked, 'localhost:3000/app');
+      await opener.openUrl(_clicked, 'http://127.0.0.1:8080');
       expect(launched.map((uri) => uri.toString()), ['https://localhost:3000/app', 'http://127.0.0.1:8080']);
     });
 
     test('file, javascript, data and credentialed addresses are refused and never launched', () async {
       final launched = <Uri>[];
-      final opener = WorkspaceOpener.none(launch: (uri) async { launched.add(uri); return true; });
+      final opener = WorkspaceOpener.none(launch: (_, uri) async { launched.add(uri); return true; });
       for (final text in ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,hi', 'https://user:pw@example.com/', 'ftp://example.com/', '', 'https://']) {
-        await expectLater(opener.openUrl(text), throwsA(isA<OpenInFailure>()), reason: text);
+        await expectLater(opener.openUrl(_clicked, text), throwsA(isA<OpenInFailure>()), reason: text);
         expect(_action(opener, 'browser').available(WorkspaceTarget(text)), isFalse, reason: text);
       }
       expect(launched, isEmpty);
     });
 
     test('a launcher that nothing answers is a failure the person reads', () async {
-      final opener = WorkspaceOpener.none(launch: (uri) async => false);
-      await expectLater(opener.openUrl('https://example.com'), throwsA(isA<OpenInFailure>()));
+      final opener = WorkspaceOpener.none(launch: (_, uri) async => false);
+      await expectLater(opener.openUrl(_clicked, 'https://example.com'), throwsA(isA<OpenInFailure>()));
     });
 
     test('it is offered in its own context only, and not beside the folder actions', () async {

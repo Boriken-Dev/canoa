@@ -318,13 +318,13 @@ void main() {
 
   group('a secret that takes a file', () {
     late PickedFile Function() chosen;
-    late Future<PickedFile?> Function() before;
+    late Future<PickedFile?> Function(BuildContext context) before;
 
     setUp(() {
       before = localFilePicker;
       final bytes = Uint8List.fromList([0x30, 0x82, 0x01, 0xFF, 0x00, 0x80, 0xFE, ...List.filled(2048, 7)]);
       chosen = () => (name: 'office.p12', bytes: bytes);
-      localFilePicker = () async => chosen();
+      localFilePicker = (_) async => chosen();
     });
     tearDown(() => localFilePicker = before);
 

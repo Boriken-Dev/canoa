@@ -13,13 +13,13 @@ import 'package:canoa/shell/panel_tabs.dart';
 import 'package:canoa/shell/provider_panel_surface.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
-import 'package:canoa/store/links.dart' as links;
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/opened_links.dart';
 import 'fixtures/sample_render.dart' show loadTerminalFont;
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
@@ -302,14 +302,8 @@ void main() {
     final kinds = PanelTabKinds(host.call);
     addTearDown(kinds.dispose);
     await kinds.load();
-    final opened = <Uri>[];
     var answer = true;
-    final before = links.openLink;
-    links.openLink = (uri) async {
-      opened.add(uri);
-      return answer;
-    };
-    addTearDown(() => links.openLink = before);
+    final opened = catchOpenedLinks(taken: () => answer);
     final store = SessionStore();
     addTearDown(store.dispose);
     final session = store.addProviderSession(title: 'T', agent: 'Claude Code', peerId: 'local:claude', remoteSessionId: 'r-t');

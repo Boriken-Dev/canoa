@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../acp/pipe_channel.dart' show isPipeUrl;
 import '../desktop/control_client.dart' show ControlFailed;
 import '../ledger/session_ledger.dart' show SessionPlace;
 import '../served/host_files.dart' show HostOpener, HostOpening, HostOpeners, OpenerTarget;
 import '../served/web_mode.dart';
-import '../store/links.dart' as links;
 import 'open_in.dart';
 
 /// Open in for an app that reaches a host, by the mode that host says the page is in; the app that runs the host is in the local mode. Where the person sits at the host's computer
@@ -33,7 +33,7 @@ final class HostedOpening {
 
   /// The address this page was reached at; its host name is what Remote-SSH connects to.
   final Uri page;
-  final Future<bool> Function(Uri)? _link;
+  final Future<bool> Function(BuildContext context, Uri uri)? _link;
 
   HostOpeners? _openers;
 
@@ -92,9 +92,9 @@ final class HostedOpening {
           icon: Icons.code,
           contexts: const {WorkspaceContext.header, WorkspaceContext.palette, WorkspaceContext.chip, WorkspaceContext.files},
           available: (target) => _absolute(target.path) && page.host.isNotEmpty,
-          run: (target) async {
+          run: (context, target) async {
             if (page.host.isEmpty) throw OpenInFailure('This page has no host name to connect VS Code to.');
-            final opened = await (_link ?? links.openLink)(vsCodeRemote(page.host, target.path));
+            final opened = await (_link ?? _openVsCode)(context, vsCodeRemote(page.host, target.path));
             if (!opened) throw OpenInFailure('The browser did not open VS Code. Install the Remote - SSH extension and allow the link.');
           },
         ),
@@ -121,8 +121,12 @@ final class HostedOpening {
           OpenerTarget.folder => !target.item,
           OpenerTarget.item => target.item,
         },
-    run: (target) => _start(target.path, entry.id),
+    run: (_, target) => _start(target.path, entry.id),
   );
+
+  // caney opens only http, https and mailto addresses; a `vscode:` one goes to the browser through url_launcher, from the page's
+  // own window.
+  static Future<bool> _openVsCode(BuildContext _, Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
   Future<void> _start(String path, String opener) async {
     try {

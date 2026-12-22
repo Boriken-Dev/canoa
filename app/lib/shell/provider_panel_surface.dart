@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:caney/window_files.dart' show openLink;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../session_store.dart';
-import '../store/links.dart' as links;
 import '../surfaces/a2ui/model.dart';
 import '../surfaces/a2ui/view.dart';
 import '../surfaces/files_surface.dart';
@@ -161,7 +161,7 @@ class _ProviderPanelViewState extends State<_ProviderPanelView> {
                 final action = message['action'];
                 if (action is Map<String, Object?>) unawaited(_refresh(action: action));
               },
-              onOpenUrl: links.openLink,
+              onOpenUrl: (url) => openLink(context, url),
             ),
           ),
       ],

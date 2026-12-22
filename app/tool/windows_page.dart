@@ -9,12 +9,11 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:caney/caney.dart' show AppWindows, AppWindowsScope;
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, pickFiles;
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/chat/attach_drop.dart';
 import 'package:canoa/chat/clipboard.dart' show SystemClipboard;
 import 'package:canoa/chat/composer.dart' show ComposerKit, SessionComposer;
-import 'package:canoa/chat/pick_files.dart' as browser_files;
 import 'package:canoa/popout/item_windows.dart' show ItemWindows;
 import 'package:canoa/popout/platform.dart' as platform;
 import 'package:canoa/popout/popout_hub.dart';
@@ -160,7 +159,7 @@ class _AttachPane extends StatefulWidget {
 
 class _AttachPaneState extends State<_AttachPane> {
   final _input = TextEditingController();
-  final _kit = ComposerKit(pickFiles: browser_files.pickFiles, clipboard: const SystemClipboard());
+  final _kit = ComposerKit(pickFiles: pickFiles, clipboard: const SystemClipboard());
 
   @override
   void dispose() {
@@ -307,7 +306,7 @@ Future<void> main(List<String> args) async {
   platform.startApp(Builder(builder: (root) {
     if (!bound) {
       windows = root.getInheritedWidgetOfExactType<AppWindowsScope>()!.windows;
-      hub = PopoutHub(store, windows, kit: () => ComposerKit(pickFiles: browser_files.pickFiles, clipboard: const SystemClipboard()));
+      hub = PopoutHub(store, windows, kit: () => ComposerKit(pickFiles: pickFiles, clipboard: const SystemClipboard()));
       items = ItemWindows(windows, store: store);
       bound = true;
     }

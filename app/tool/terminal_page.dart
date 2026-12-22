@@ -54,11 +54,11 @@ final class _ReadsOnKey implements TerminalClipboard {
   final TerminalClipboard _real;
 
   @override
-  Future<void> write(String text, {int? viewId}) => _real.write(text, viewId: viewId);
+  Future<void> write(String text, {Object? document}) => _real.write(text, document: document);
   @override
-  Future<String?> read({int? viewId}) => _real.read(viewId: viewId);
+  Future<String?> read({Object? document}) => _real.read(document: document);
   @override
-  VoidCallback onPaste(bool Function(String text) handler, {int? viewId}) => _real.onPaste(handler, viewId: viewId);
+  VoidCallback onPaste(bool Function(String text) handler, {Object? document}) => _real.onPaste(handler, document: document);
   @override
   bool get pastesByEvent => false;
 }

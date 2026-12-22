@@ -1,9 +1,6 @@
+import 'package:caney/window_files.dart' show openLink;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-/// Opens [uri] in the system's handler for it; true when one took it. Tests replace it.
-Future<bool> Function(Uri uri) openLink = (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
 /// [text] as an address a person may open: a plain `http` or `https` URL with a host, no user information, and printable
 /// ASCII only, so a look-alike host or a hidden character cannot pass. Anything else stays text, since a catalog's or a
@@ -31,7 +28,7 @@ class LinkField extends StatefulWidget {
 }
 
 class _LinkFieldState extends State<LinkField> {
-  late final TapGestureRecognizer _tap = TapGestureRecognizer()..onTap = () => openLink(widget.uri);
+  late final TapGestureRecognizer _tap = TapGestureRecognizer()..onTap = () => openLink(context, widget.uri);
 
   @override
   void dispose() {

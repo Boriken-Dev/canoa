@@ -478,7 +478,7 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
   TextEditingController _secretField(String input) => _secrets.putIfAbsent(input, TextEditingController.new);
 
   Future<void> _pick(KindInput input) async {
-    final file = await localFilePicker();
+    final file = await localFilePicker(context);
     if (file != null && mounted) setState(() => _picked[input.id] = file);
   }
 

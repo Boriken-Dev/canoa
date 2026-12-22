@@ -1,7 +1,9 @@
+import 'dart:async';
+
+import 'package:caney/window_files.dart' show openLinkWhen;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
-import '../store/links.dart' show openLink;
 import '../theme/look.dart';
 import '../worktree/worktree.dart' show WorktreeFailure;
 import 'git_changes.dart';
@@ -149,12 +151,26 @@ class _GitPublishBarState extends State<GitPublishBar> {
     final t = context.t;
     final asked = await showDialog<_PullRequestForm>(context: context, builder: (_) => _PullRequestDialog(title: _lastSummary));
     if (asked == null || !mounted) return;
+    // The forge's page is known only once the host answers, after the click: the tab is asked for now, in the click's window, and
+    // closed when there is no page to show (gh made the request, or it failed).
+    final made = Completer<PullRequestOpened>();
+    final page = openLinkWhen(
+      context,
+      made.future.then((made) => made.viaGh ? throw const _NoPage() : Uri.parse(made.url)),
+    ).catchError((Object _) => false);
     await _run('pull request', () async {
-      final made = await widget.publisher.pullRequest(widget.folder, title: asked.title, body: asked.body, base: asked.base, draft: asked.draft);
-      if (made.viaGh) return t('publish.pr_opened', {'url': made.url});
-      final uri = Uri.tryParse(made.url);
-      final opened = uri != null && await openLink(uri);
-      return opened ? t('publish.pr_page_opened', {'branch': made.branch, 'url': made.url}) : t('publish.pr_page', {'url': made.url});
+      final PullRequestOpened opened;
+      try {
+        opened = await widget.publisher.pullRequest(widget.folder, title: asked.title, body: asked.body, base: asked.base, draft: asked.draft);
+      } on Object catch (error, stack) {
+        made.completeError(error, stack);
+        rethrow;
+      }
+      made.complete(opened);
+      if (opened.viaGh) return t('publish.pr_opened', {'url': opened.url});
+      return await page
+          ? t('publish.pr_page_opened', {'branch': opened.branch, 'url': opened.url})
+          : t('publish.pr_page', {'url': opened.url});
     });
   }
 
@@ -320,4 +336,9 @@ class _PullRequestDialogState extends State<_PullRequestDialog> {
     ],
   );
   }
+}
+
+/// What the address of a pull request's page is when there is no page to open.
+final class _NoPage implements Exception {
+  const _NoPage();
 }

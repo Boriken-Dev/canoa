@@ -8,7 +8,7 @@
   "lib/chat/composer.dart": 6,
   "lib/chat/composer_controls.dart": 2,
   "lib/chat/context_pill.dart": 2,
-  "lib/chat/conversation_export.dart": 4,
+  "lib/chat/conversation_export.dart": 2,
   "lib/chat/conversation_find.dart": 4,
   "lib/chat/conversation_view.dart": 9,
   "lib/chat/delegate_dialog.dart": 29,
