@@ -478,7 +478,7 @@ fn bind_accounts_and_boxes(
     let accounts = if config.accounts.is_empty() {
         None
     } else {
-        let Some(home) = &options.state_dir else {
+        let Some(home) = options.state_dir.as_ref().or(options.accounts_home.as_ref()) else {
             return Err(ServeError::Accounts {
                 what: "accounts need the host's directory to keep their state in".to_owned(),
             });

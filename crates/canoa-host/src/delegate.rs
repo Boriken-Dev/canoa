@@ -23,6 +23,7 @@ mod person;
 pub(crate) mod privilege;
 mod remote;
 pub(crate) mod role;
+pub(crate) mod run;
 mod server;
 mod tools;
 
@@ -589,9 +590,16 @@ pub(crate) struct Session {
     /// What the person was shown to hand over, by the id the preview gave it, oldest first: the task they start with that id is
     /// given exactly that.
     pub(crate) prepared: Mutex<Vec<(String, context::Bundle)>>,
+    /// Set for a run's own session, which has no parent to follow and no person on a connection to ask.
+    pub(crate) run: OnceLock<run::RunRule>,
 }
 
 impl Session {
+    /// The rule of a run's own session; `None` for any other.
+    pub(crate) fn run(&self) -> Option<&run::RunRule> {
+        self.run.get()
+    }
+
     /// The A2A caller of this session, once the agent has named it.
     pub(crate) fn peer(&self) -> Option<String> {
         if let Some(peer) = &self.remote {
@@ -1419,6 +1427,7 @@ impl Engine {
                 setup: Mutex::new(person::Setup::default()),
                 record: Mutex::new(context::Record::default()),
                 prepared: Mutex::new(Vec::new()),
+                run: OnceLock::new(),
             }
         })
     }
@@ -1529,6 +1538,17 @@ impl Delegation {
                 None
             }
         }
+    }
+
+    /// A run's own session, working in `folder`: see [`run::RunSeat`].
+    pub(crate) fn run_seat(
+        &self,
+        id: &str,
+        folder: PathBuf,
+        depth: usize,
+        rule: run::RunRule,
+    ) -> Arc<run::RunSeat> {
+        self.engine.run_seat(id, folder, depth, rule)
     }
 
     /// Gives the delegation the host its tasks run on.

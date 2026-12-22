@@ -687,6 +687,25 @@ impl Serving {
         (state.phase != crate::setup::Phase::Ready).then(|| state.line())
     }
 
+    /// A run's own session in this host's delegation, working in `folder`; `None` when `[host.delegate] enabled` is false.
+    pub(crate) fn run_seat(
+        &self,
+        id: &str,
+        folder: PathBuf,
+        depth: usize,
+        rule: crate::delegate::run::RunRule,
+    ) -> Option<Arc<crate::delegate::run::RunSeat>> {
+        self.shared
+            .delegation
+            .as_ref()
+            .map(|delegation| delegation.run_seat(id, folder, depth, rule))
+    }
+
+    /// Ends every listener, link and agent of this serving, as [`Stopper::stop`] does, for a serving whose [`Serving::run`] never ran.
+    pub(crate) fn stop_now(&self) {
+        self.stopper().stop();
+    }
+
     /// A way into every entry from inside this process, which outlives [`Serving::run`] taking `self`.
     #[must_use]
     pub fn local(&self) -> Local {

@@ -39,6 +39,9 @@ pub struct ServeOptions {
     /// The host's directory for what it keeps, where an agent started only to read its usage gets an empty working
     /// directory; without one, no such agent is started.
     pub state_dir: Option<PathBuf>,
+    /// The home whose `accounts` an `[accounts]` entry is read from when there is no state directory: a standalone run reads the
+    /// person's accounts and keeps nothing else there.
+    pub accounts_home: Option<PathBuf>,
     /// Whether the host's own sources (every bundled agent's) are served too, over [`super::Local`] only.
     pub local_sources: bool,
     /// The programs the control channel's `store/*` methods keep, and the ids of the stores it offers; without it, the built-in
@@ -74,6 +77,7 @@ impl ServeOptions {
             rekey: true,
             nothing_to_serve: false,
             state_dir: None,
+            accounts_home: None,
             local_sources: false,
             programs: None,
             layers: None,
@@ -158,6 +162,13 @@ impl ServeOptions {
     #[must_use]
     pub fn with_state_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.state_dir = Some(dir.into());
+        self
+    }
+
+    /// Reads `[accounts]` from `home` when there is no state directory.
+    #[must_use]
+    pub fn with_accounts_home(mut self, home: impl Into<PathBuf>) -> Self {
+        self.accounts_home = Some(home.into());
         self
     }
 

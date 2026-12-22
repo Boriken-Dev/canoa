@@ -1,0 +1,355 @@
+//! The runner: the process that holds one run. It binds a serving of canoa.cfg with no state folder and every entry served only
+//! inside this process (no listener, no control channel, no lock of the home), opens one session of the person's own in its
+//! delegation, hands the brief to it as one task, and keeps the run's row as the task goes, until the task ends.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "paths, threads and the clock are std's"
+)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use cabuya::auth::Identity;
+use coqui_a2a::model::{
+    CancelTaskRequest, Message, Role, SendMessageConfiguration, SendMessageRequest,
+    SendMessageResponse, Task, TaskState,
+};
+use coqui_a2a::{Agent as _, Caller, Watch};
+use coqui_peer_webcrypto::TrustStore;
+use serde_json::{Map, Value};
+
+use super::records::{self, Run, Runs, state};
+use crate::config::{Config, EntryKind, RoleConfig, RoleMember};
+use crate::delegate::run::{RunRule, RunSeat};
+use crate::serve::{ServeOptions, Serving, Stopper};
+
+/// How often the runner looks at its task.
+const LOOK: Duration = Duration::from_millis(200);
+/// The role a run with neither a role nor an agent goes to.
+pub(crate) const DEFAULT_ROLE: &str = "default";
+
+/// What a run asks for, as the caller wrote it in the run's row.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Ask {
+    pub(crate) role: Option<String>,
+    pub(crate) agent: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) effort: Option<String>,
+    pub(crate) strategy: Option<coqui_acp_pool::Strategy>,
+}
+
+/// canoa.cfg as a runner serves it: every entry inside this process only, no control channel and no web app, the delegation on
+/// with every source and role the session may use, and, for a run that names neither a role nor an agent and a file with no
+/// `default` role, a `default` role of every agent entry and each account it offers, most left first.
+pub(crate) fn runner_config(config: &Config, ask: &Ask) -> Config {
+    let mut served = config.clone();
+    for entry in &mut served.entries {
+        entry.local = true;
+    }
+    if let Some(control) = &mut served.control {
+        control.listen = None;
+    }
+    served.web = None;
+    served.delegate.enabled = true;
+    served.delegate.sources = None;
+    served.delegate.roles = None;
+    if ask.role.is_none() && ask.agent.is_none() && !served.roles.contains_key(DEFAULT_ROLE) {
+        served
+            .roles
+            .insert(DEFAULT_ROLE.to_owned(), every_account(&served));
+    }
+    if let Some(strategy) = ask.strategy {
+        let role = ask.role.as_deref().unwrap_or(DEFAULT_ROLE);
+        if ask.agent.is_none()
+            && let Some(config) = served.roles.get_mut(role)
+        {
+            config.strategy = strategy;
+        }
+    }
+    served
+}
+
+/// A role of every agent entry that can run a session, each account a harness entry offers a member of its own (the login the
+/// program has where it runs when it offers none), taken by headroom: the one with the most left first.
+fn every_account(config: &Config) -> RoleConfig {
+    let mut members = Vec::new();
+    for entry in &config.entries {
+        match &entry.kind {
+            EntryKind::Harness { accounts, .. } if !accounts.is_empty() => {
+                for account in accounts {
+                    members.push(RoleMember {
+                        agent: entry.name.clone(),
+                        account: Some(account.clone()),
+                        ..RoleMember::default()
+                    });
+                }
+            }
+            EntryKind::Harness { .. } | EntryKind::Agent { .. } | EntryKind::Provider { .. } => {
+                members.push(RoleMember {
+                    agent: entry.name.clone(),
+                    ..RoleMember::default()
+                });
+            }
+            _ => {}
+        }
+    }
+    RoleConfig {
+        title: Some("Every account".to_owned()),
+        strategy: coqui_acp_pool::Strategy::Headroom,
+        needs: Vec::new(),
+        stick: false,
+        handover: crate::config::Handover::default(),
+        resume_prompt: None,
+        retry_task: true,
+        members,
+    }
+}
+
+/// What each `[host.profiles]` profile asks before acting, for the run's rule.
+fn approvals(config: &Config) -> BTreeMap<String, coqui_acp_harness::Approvals> {
+    config
+        .profiles
+        .iter()
+        .filter_map(|(name, profile)| {
+            profile
+                .profile
+                .access
+                .approvals
+                .map(|approvals| (name.clone(), approvals))
+        })
+        .collect()
+}
+
+/// A runner's serving and its seat.
+pub(crate) struct Bound {
+    pub(crate) seat: Arc<RunSeat>,
+    stopper: Stopper,
+    running: Option<thread::JoinHandle<()>>,
+}
+
+impl Bound {
+    /// Ends the serving and every agent it runs, and waits for it.
+    pub(crate) fn stop(mut self) {
+        self.seat.stop_now();
+        self.stopper.stop();
+        if let Some(running) = self.running.take() {
+            let _ = running.join();
+        }
+    }
+}
+
+/// Binds `config` as a runner serves it, for the run `id` working in `folder`. `home` is where `[accounts]` are read from and
+/// nothing else; `runs` is the folder the host's bundled script files are kept in. `program` and `args` are this program, which
+/// a provider, a tool and the delegation's bridge are started as.
+///
+/// # Errors
+///
+/// Why the serving could not be bound, in words.
+pub(crate) fn bind(
+    (home, runs): (&Path, &Path),
+    config: &Config,
+    identity: Identity,
+    (program, args): (PathBuf, Vec<std::ffi::OsString>),
+    (id, folder): (&str, PathBuf),
+) -> Result<Bound, String> {
+    crate::scripts::use_home(runs);
+    let trust = TrustStore::open(&runs.join(id).join("peers")).map_err(|error| error.to_string())?;
+    let options = ServeOptions::new(program)
+        .with_program_args(args)
+        .with_nothing_to_serve(true)
+        .with_accounts_home(home);
+    let rule = RunRule::new(approvals(config));
+    let serving =
+        Serving::bind(config, identity, trust, &options).map_err(|error| error.to_string())?;
+    let seat = serving
+        .run_seat(id, folder, 0, rule)
+        .ok_or("the delegation is off")?;
+    let stopper = serving.stopper();
+    let running = thread::Builder::new()
+        .name("canoa-run-serving".to_owned())
+        .spawn(move || serving.run())
+        .map_err(|error| error.to_string())?;
+    Ok(Bound {
+        seat,
+        stopper,
+        running: Some(running),
+    })
+}
+
+/// The task a run's brief starts: `brief` for the agent or role `ask` names, the agent's choices in A2A's metadata.
+pub(crate) fn request(id: &str, ask: &Ask, brief: &str, profile: Option<&str>) -> SendMessageRequest {
+    let mut metadata = Map::new();
+    let mut set = |key: &str, value: Option<&str>| {
+        if let Some(value) = value {
+            metadata.insert(key.to_owned(), Value::String(value.to_owned()));
+        }
+    };
+    let role = match (&ask.role, &ask.agent) {
+        (Some(role), _) => Some(role.as_str()),
+        (None, None) => Some(DEFAULT_ROLE),
+        (None, Some(_)) => None,
+    };
+    set("role", role);
+    if role.is_none() {
+        set("model", ask.model.as_deref());
+        set("effort", ask.effort.as_deref());
+        set("profile", profile);
+    }
+    let mut configuration = SendMessageConfiguration::default();
+    configuration.return_immediately = Some(true);
+    SendMessageRequest {
+        tenant: ask.agent.clone().filter(|_| role.is_none()),
+        configuration: Some(configuration),
+        metadata: (!metadata.is_empty()).then_some(metadata),
+        ..SendMessageRequest::new(Message::text(Role::User, format!("run-{id}"), brief))
+    }
+}
+
+/// A run's state as the row names it, from A2A's.
+pub(crate) fn state_of(task: &TaskState) -> &'static str {
+    match task {
+        TaskState::Submitted => state::SUBMITTED,
+        TaskState::Working => state::WORKING,
+        TaskState::Completed => state::COMPLETED,
+        TaskState::Failed => state::FAILED,
+        TaskState::Canceled => state::CANCELED,
+        TaskState::Rejected => state::REJECTED,
+        TaskState::InputRequired | TaskState::AuthRequired => state::INPUT_REQUIRED,
+        _ => state::WORKING,
+    }
+}
+
+/// The reply of a task: the text of its `result` artifact.
+pub(crate) fn result_text(task: &Task) -> Option<String> {
+    task.artifacts
+        .as_ref()?
+        .iter()
+        .find(|artifact| artifact.name.as_deref() == Some("result"))
+        .map(|artifact| {
+            artifact
+                .parts
+                .iter()
+                .filter_map(|part| part.text.as_deref())
+                .collect::<String>()
+        })
+}
+
+/// What the task's status message says, when it says something.
+pub(crate) fn status_text(task: &Task) -> Option<String> {
+    task.status
+        .message
+        .as_ref()
+        .map(Message::joined_text)
+        .filter(|text| !text.is_empty())
+}
+
+/// The member a role task was given to, from the task's `served` metadata: its agent, account, model and id.
+fn served(task: &Task) -> Option<(Option<String>, Option<String>, Option<String>, Option<String>)> {
+    let served = task.metadata.as_ref()?.get("served")?;
+    let text = |key: &str| served.get(key).and_then(Value::as_str).map(str::to_owned);
+    let member = [text("agent"), text("account"), text("model"), text("effort"), text("profile")]
+        .iter()
+        .map(|part| part.clone().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("/");
+    Some((text("agent"), text("account"), text("model"), Some(member)))
+}
+
+/// Unix milliseconds now, by this computer's clock.
+pub(crate) fn now_ms() -> i64 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// Runs the task of `row` on `bound` to its end, keeping the row as it goes, and renewing `holder`'s claim on it. `stopped`
+/// ends it early (the task is canceled first).
+///
+/// # Errors
+///
+/// The row could not be written.
+pub(crate) fn drive(
+    bound: &Bound,
+    runs: &Runs,
+    mut row: Run,
+    request: SendMessageRequest,
+    (holder, stopped): (&str, &AtomicBool),
+) -> Result<Run, records::Error> {
+    let watch = Watch::new();
+    let claims = BTreeMap::new();
+    let parameters = coqui_a2a::wire::ServiceParameters::default();
+    let caller = Caller::local(bound.seat.peer(), &claims, &parameters, &watch);
+    let sent = bound.seat.send_message(&caller, request);
+    let task_id = match sent {
+        Ok(SendMessageResponse::Task(task)) => {
+            row.context_id.clone_from(&task.context_id);
+            task.id
+        }
+        Ok(_) => {
+            row.state = state::FAILED.to_owned();
+            row.last_kind = Some("refused".to_owned());
+            row.ended = Some(now_ms());
+            runs.put_claimed(&row, holder)?;
+            return Ok(row);
+        }
+        Err(error) => {
+            row.state = state::REJECTED.to_owned();
+            row.last_kind = Some(if row.role.is_some() { "no_room" } else { "refused" }.to_owned());
+            row.ended = Some(now_ms());
+            row.why = Some(error.to_string());
+            runs.put_claimed(&row, holder)?;
+            return Ok(row);
+        }
+    };
+    let mut renewed = Instant::now();
+    let mut seen = String::new();
+    loop {
+        if stopped.load(Ordering::SeqCst) {
+            let _ = bound.seat.cancel_task(
+                &caller,
+                CancelTaskRequest {
+                    id: task_id.clone(),
+                    ..CancelTaskRequest::default()
+                },
+            );
+            stopped.store(false, Ordering::SeqCst);
+        }
+        if let Some(task) = bound.seat.snapshot(&task_id) {
+            let text = serde_json::to_string(&task).unwrap_or_default();
+            if text != seen {
+                seen = text.clone();
+                row.state = state_of(&task.status.state).to_owned();
+                row.last_kind = Some(row.state.clone());
+                row.last_at = Some(now_ms());
+                if let Some((agent, login, model, member)) = served(&task) {
+                    if agent.is_some() {
+                        row.agent = agent;
+                    }
+                    row.login = login.or(row.login.take());
+                    row.model = model.or(row.model.take());
+                    row.member = member;
+                }
+                if task.status.state.is_terminal() {
+                    row.ended = Some(now_ms());
+                }
+                row.task = Some(text);
+                runs.put_claimed(&row, holder)?;
+                renewed = Instant::now();
+                if task.status.state.is_terminal() {
+                    return Ok(row);
+                }
+            }
+        }
+        if renewed.elapsed() >= records::RENEW {
+            runs.renew(&row.id, holder)?;
+            renewed = Instant::now();
+        }
+        thread::sleep(LOOK);
+    }
+}

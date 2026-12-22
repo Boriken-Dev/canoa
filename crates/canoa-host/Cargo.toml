@@ -95,6 +95,8 @@ agentic-host-bohio.workspace = true
 coqui-acp-provider.workspace = true
 coqui-aos = { workspace = true, features = ["index", "embeddings"] }
 coqui-a2a.workspace = true
+# The runs of a home, kept as records; already in the graph through canoa-sqlite.
+coqui-db.workspace = true
 agentic-peer.workspace = true
 cabuya.workspace = true
 coqui-peer.workspace = true

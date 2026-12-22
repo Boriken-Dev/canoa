@@ -1,0 +1,321 @@
+//! A run's place in the delegation: one session of the person's own with no client, whose one task is started, watched and
+//! stopped through A2A by the runner that holds it. The task is made and checked by the same agent as any other, so a run
+//! takes no path of its own to an agent; what a parent session would settle for its tasks a run settles itself: the mode a
+//! task runs in comes from the access of the profile its member names, and a question its agent asks waits as
+//! `INPUT_REQUIRED` for whoever holds the run, as a key's from another machine does.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "paths and locks are std's"
+)]
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use coqui_a2a::error::A2aError;
+use coqui_a2a::model::{
+    AgentCard, CancelTaskRequest, GetTaskRequest, ListTasksRequest, ListTasksResponse,
+    SendMessageRequest, SendMessageResponse, SubscribeToTaskRequest, Task,
+};
+use coqui_a2a::{Agent, Caller, Events};
+use coqui_acp_harness::Approvals;
+
+use super::agent::DelegationAgent;
+use super::privilege;
+use super::{ConnInfo, Conn, Engine, Principal, Session, lock};
+
+/// The mode ids that ask before edits only, as agents name them.
+const EDITS: [&str; 3] = ["acceptEdits", "accept_edits", "accept-edits"];
+
+/// What a run settles for its tasks that a parent session would: the mode each runs in, from the access of the profile it names.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RunRule {
+    /// What each `[host.profiles]` profile asks first, by name; a profile not here, or none, asks everything.
+    approvals: BTreeMap<String, Approvals>,
+}
+
+impl RunRule {
+    /// The rule for profiles whose access asks what `approvals` says, by profile name.
+    pub(crate) const fn new(approvals: BTreeMap<String, Approvals>) -> Self {
+        Self { approvals }
+    }
+
+    /// The mode a task run with `profile` is set to among the modes its agent lists: one that asks for nothing when the profile's
+    /// access says `never`, one that asks before edits for `edits`, else the nearest that asks for everything. `None` when the
+    /// agent lists no mode at all, so the session keeps the one it opened in (a harness started it in its profile's).
+    ///
+    /// # Errors
+    ///
+    /// Why the agent lists none that fits.
+    pub(crate) fn mode(
+        &self,
+        profile: Option<&str>,
+        available: &[String],
+    ) -> Result<Option<String>, String> {
+        if available.is_empty() {
+            return Ok(None);
+        }
+        let approvals = profile
+            .and_then(|name| self.approvals.get(name))
+            .copied()
+            .unwrap_or(Approvals::Ask);
+        let found = |wanted: &dyn Fn(&str) -> bool| {
+            available
+                .iter()
+                .find(|mode| wanted(mode.as_str()))
+                .cloned()
+        };
+        let named = profile.unwrap_or("none");
+        match approvals {
+            Approvals::Never => found(&canoa::connection_layer::is_bypass)
+                .map(Some)
+                .ok_or_else(|| {
+                    format!(
+                        "the profile {named} asks nothing first, and the agent lists no mode that asks nothing (it lists: {})",
+                        available.join(", ")
+                    )
+                }),
+            Approvals::Edits => found(&|mode| EDITS.contains(&mode))
+                .map(Some)
+                .ok_or_else(|| {
+                    format!(
+                        "the profile {named} asks before edits only, and the agent lists no such mode (it lists: {})",
+                        available.join(", ")
+                    )
+                }),
+            _ => privilege::choose_mode(None, available).map(Some),
+        }
+    }
+}
+
+/// A run's own session in the delegation, and the agent that answers for it: every caller that reaches it is the run's holder,
+/// which the link it came over proved (the home's own key) before it got here.
+pub(crate) struct RunSeat {
+    engine: Arc<Engine>,
+    /// The connection the session hangs from; it has no client, so it is told nothing.
+    _conn: Arc<Conn>,
+    session: Arc<Session>,
+    /// The session's A2A caller, which owns its tasks.
+    peer: String,
+    agent: DelegationAgent,
+}
+
+impl Engine {
+    /// A run's session: the person's own, working in `folder` (its only root), at `depth` below the person, its tasks' mode
+    /// settled by `rule`.
+    pub(crate) fn run_seat(
+        self: &Arc<Self>,
+        id: &str,
+        folder: PathBuf,
+        depth: usize,
+        rule: RunRule,
+    ) -> Arc<RunSeat> {
+        let conn = self.connect(ConnInfo {
+            principal: Principal::Owner,
+            entry: String::new(),
+            roots: vec![folder.clone()],
+            depth,
+            child: false,
+        });
+        let session = self.make_session(&conn, folder, [0; 32], None);
+        let _ = session.run.set(rule);
+        *lock(&session.id) = Some(format!("run-{id}"));
+        let peer = session
+            .peer()
+            .unwrap_or_else(|| format!("local:run-{id}"));
+        lock(&self.state)
+            .sessions
+            .insert(peer.clone(), Arc::clone(&session));
+        Arc::new(RunSeat {
+            engine: Arc::clone(self),
+            _conn: conn,
+            session,
+            peer,
+            agent: DelegationAgent::new(Arc::downgrade(self)),
+        })
+    }
+}
+
+impl RunSeat {
+    /// The caller its tasks are owned by.
+    pub(crate) fn peer(&self) -> &str {
+        &self.peer
+    }
+
+    /// The task `id` as it stands, with its artifacts, whoever asks: the runner's own view.
+    pub(crate) fn snapshot(&self, id: &str) -> Option<Task> {
+        self.session.store.snapshot(id)
+    }
+
+    /// Ends every task of the run now, with no grace.
+    pub(crate) fn stop_now(&self) {
+        self.session.stop_children();
+    }
+
+    /// The session's own caller, for one call of `caller`'s, so the call ends when `caller`'s does.
+    fn call<T>(&self, caller: &Caller<'_>, work: impl FnOnce(&Caller<'_>) -> T) -> T {
+        let watch = caller.watch();
+        let own = Caller::local(
+            &self.peer,
+            caller.claims,
+            caller.service_parameters,
+            &watch,
+        );
+        work(&own)
+    }
+}
+
+impl Drop for RunSeat {
+    fn drop(&mut self) {
+        self.engine.revoke(&self.session);
+        self.session.stop_children();
+    }
+}
+
+impl Agent for RunSeat {
+    fn agent_card(&self, caller: &Caller<'_>) -> AgentCard {
+        self.call(caller, |own| self.agent.agent_card(own))
+    }
+
+    fn send_message(
+        &self,
+        caller: &Caller<'_>,
+        request: SendMessageRequest,
+    ) -> Result<SendMessageResponse, A2aError> {
+        self.call(caller, |own| self.agent.send_message(own, request))
+    }
+
+    fn send_streaming_message(
+        &self,
+        caller: &Caller<'_>,
+        request: SendMessageRequest,
+    ) -> Result<Events, A2aError> {
+        self.call(caller, |own| self.agent.send_streaming_message(own, request))
+    }
+
+    fn get_task(&self, caller: &Caller<'_>, request: GetTaskRequest) -> Result<Task, A2aError> {
+        self.call(caller, |own| self.agent.get_task(own, request))
+    }
+
+    fn list_tasks(
+        &self,
+        caller: &Caller<'_>,
+        request: ListTasksRequest,
+    ) -> Result<ListTasksResponse, A2aError> {
+        self.call(caller, |own| self.agent.list_tasks(own, request))
+    }
+
+    fn cancel_task(
+        &self,
+        caller: &Caller<'_>,
+        request: CancelTaskRequest,
+    ) -> Result<Task, A2aError> {
+        self.call(caller, |own| self.agent.cancel_task(own, request))
+    }
+
+    fn subscribe_to_task(
+        &self,
+        caller: &Caller<'_>,
+        request: SubscribeToTaskRequest,
+    ) -> Result<Events, A2aError> {
+        self.call(caller, |own| self.agent.subscribe_to_task(own, request))
+    }
+}
+
+/// A seat as the server on a runner's pipe holds it, beside the runner's own calls.
+pub(crate) struct Shared(pub(crate) Arc<RunSeat>);
+
+impl Agent for Shared {
+    fn agent_card(&self, caller: &Caller<'_>) -> AgentCard {
+        self.0.agent_card(caller)
+    }
+
+    fn send_message(
+        &self,
+        caller: &Caller<'_>,
+        request: SendMessageRequest,
+    ) -> Result<SendMessageResponse, A2aError> {
+        self.0.send_message(caller, request)
+    }
+
+    fn send_streaming_message(
+        &self,
+        caller: &Caller<'_>,
+        request: SendMessageRequest,
+    ) -> Result<Events, A2aError> {
+        self.0.send_streaming_message(caller, request)
+    }
+
+    fn get_task(&self, caller: &Caller<'_>, request: GetTaskRequest) -> Result<Task, A2aError> {
+        self.0.get_task(caller, request)
+    }
+
+    fn list_tasks(
+        &self,
+        caller: &Caller<'_>,
+        request: ListTasksRequest,
+    ) -> Result<ListTasksResponse, A2aError> {
+        self.0.list_tasks(caller, request)
+    }
+
+    fn cancel_task(
+        &self,
+        caller: &Caller<'_>,
+        request: CancelTaskRequest,
+    ) -> Result<Task, A2aError> {
+        self.0.cancel_task(caller, request)
+    }
+
+    fn subscribe_to_task(
+        &self,
+        caller: &Caller<'_>,
+        request: SubscribeToTaskRequest,
+    ) -> Result<Events, A2aError> {
+        self.0.subscribe_to_task(caller, request)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn modes(list: &[&str]) -> Vec<String> {
+        list.iter().map(|mode| (*mode).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_run_takes_the_mode_its_profiles_access_gives_and_no_parents() {
+        let rule = RunRule::new(BTreeMap::from([
+            ("full-access".to_owned(), Approvals::Never),
+            ("edits".to_owned(), Approvals::Edits),
+            ("careful".to_owned(), Approvals::Ask),
+        ]));
+        let claude = modes(&["default", "acceptEdits", "plan", "bypassPermissions"]);
+        assert_eq!(
+            rule.mode(Some("full-access"), &claude),
+            Ok(Some("bypassPermissions".to_owned()))
+        );
+        assert_eq!(
+            rule.mode(Some("edits"), &claude),
+            Ok(Some("acceptEdits".to_owned()))
+        );
+        assert_eq!(
+            rule.mode(Some("careful"), &claude),
+            Ok(Some("default".to_owned()))
+        );
+        // No profile, or one the rule does not know, asks everything.
+        assert_eq!(rule.mode(None, &claude), Ok(Some("default".to_owned())));
+        assert_eq!(
+            rule.mode(Some("other"), &claude),
+            Ok(Some("default".to_owned()))
+        );
+        // An agent with no mode that asks nothing is refused in words, naming what it lists.
+        let refused = rule
+            .mode(Some("full-access"), &modes(&["manual", "plan"]))
+            .expect_err("no such mode");
+        assert!(refused.contains("manual, plan"), "{refused}");
+        // An agent that lists no mode keeps the one it opened in.
+        assert_eq!(rule.mode(Some("full-access"), &[]), Ok(None));
+    }
+}

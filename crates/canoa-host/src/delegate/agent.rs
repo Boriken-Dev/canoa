@@ -108,7 +108,7 @@ impl DelegationAgent {
     /// on its own connection.
     fn answer(&self, caller: &Caller<'_>, request: SendMessageRequest) -> Result<Task, A2aError> {
         let (_, session) = self.of(caller)?;
-        if !session.is_remote() {
+        if !session.is_remote() && session.run().is_none() {
             return Err(A2aError::new(
                 ErrorKind::UnsupportedOperation,
                 "a task takes no further message: it is watched and stopped, not answered",

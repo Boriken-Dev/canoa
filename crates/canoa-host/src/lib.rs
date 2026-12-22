@@ -71,6 +71,7 @@ pub mod provider;
 mod reach;
 mod replace;
 mod roles;
+mod run;
 mod schedules;
 mod scope;
 mod scripts;

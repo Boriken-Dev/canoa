@@ -685,10 +685,20 @@ impl Work<'_> {
             }
             _ => false,
         };
-        let parent = self.session.mode().filter(|_| same_kind);
-        let wanted = privilege::choose_mode(parent.as_deref(), &modes.available)
-            .map_err(Outcome::Rejected)?;
-        if modes.current.as_deref() != Some(wanted.as_str()) {
+        // A run has no parent: the access of the profile its member names gives the mode.
+        let wanted = if let Some(rule) = self.session.run() {
+            rule.mode(self.choice.profile.as_deref(), &modes.available)
+                .map_err(Outcome::Rejected)?
+        } else {
+            let parent = self.session.mode().filter(|_| same_kind);
+            Some(
+                privilege::choose_mode(parent.as_deref(), &modes.available)
+                    .map_err(Outcome::Rejected)?,
+            )
+        };
+        if let Some(wanted) = wanted
+            && modes.current.as_deref() != Some(wanted.as_str())
+        {
             self.set_mode(&modes, &id, &wanted)?;
         }
         for (category, wanted, what) in [
@@ -931,7 +941,8 @@ impl Work<'_> {
     /// Passes a question of the task's agent to the person on the delegating session's connection. The task reads as waiting on
     /// the person until they answer; no answer, or a connection that ends first, cancels the question.
     fn permission(&mut self, id: &Value, params: &Value) {
-        if self.session.is_remote() {
+        // A run's holder is asked as a key from another machine is: through the task's state, never a person's card.
+        if self.session.is_remote() || self.session.run().is_some() {
             return self.key_permission(id, params);
         }
         let mut task = json!({"taskId": self.child.task, "title": self.child.title, "source": self.child.source()});
