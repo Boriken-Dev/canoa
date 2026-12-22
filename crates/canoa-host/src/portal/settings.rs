@@ -4,20 +4,25 @@ use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use coqui_acp_api::guatiao::{FromValue, Map, MapError, Schema, ToValue, TryAsRef, Value};
 
 /// One authenticator of the sign-in list: a coqui-access provider and the configuration it is built from.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Entry {
-    /// The provider's id: `coqui_access_system` is built in; any other comes from `library`.
+    /// The provider's id: `coqui_access_system` is built in; any other comes from `library`. An authenticator names one; a
+    /// sign-in policy that names none is the rules provider.
+    #[map(default)]
     pub provider: String,
     /// The Guatiao library that provides it, for a provider that is not built in.
     pub library: Option<PathBuf>,
     /// What the provider is configured with, checked against its own schema when the portal starts.
-    pub config: serde_json::Map<String, serde_json::Value>,
+    #[map(default)]
+    pub config: Map,
     /// `enrol`: this provider keeps the certificates people pin to their accounts, through its account kind. Only a provider that
     /// takes a certificate and trusts pinned ones (`trust` of `pinned` or `pinned-or-ca`) can; at most one entry says so.
+    #[map(default)]
     pub enrol: bool,
 }
 
@@ -28,7 +33,7 @@ impl Entry {
         Self {
             provider: provider.into(),
             library: None,
-            config: serde_json::Map::new(),
+            config: Map::new(),
             enrol: false,
         }
     }
@@ -48,7 +53,8 @@ impl core::fmt::Debug for Entry {
 
 /// One rule of the matcher that ties a certificate's claims to an account: a template over the claims, and what its rendering
 /// is in the directory (`by` is `name`, `email`, `id` or `filter`). The words are coqui-access's `MatchRule`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct MatcherRule {
     /// What the rendered text is: `name`, `email`, `id` or `filter`.
@@ -74,12 +80,15 @@ impl MatcherRule {
     }
 }
 
+/// Where the portal listens when no file says.
+const DEFAULT_SOCKET: &str = "/run/canoa-portal/portal.sock";
+
 /// Where the portal keeps its ledger of people when `[instances.identity] ledger` does not say, and a controller needs one.
 pub const DEFAULT_LEDGER: &str = "/var/lib/canoa-portal/people.jsonl";
 
 /// Where a person's key comes from (`[instances.identity] source`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "kebab-case")]
 pub enum IdSource {
     /// The id the sign-in gave (`uid:N`): a person keeps their slot when they are renamed.
     #[default]
@@ -89,8 +98,8 @@ pub enum IdSource {
 }
 
 /// What the portal does when a controller cannot give each person ids of their own (`[instances] map`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
 pub enum MapMode {
     /// Ask for a slice of the range for each person, and let the controller refuse the start when it cannot map it.
     #[default]
@@ -102,8 +111,8 @@ pub enum MapMode {
 }
 
 /// What the person's identity has inside a container (`[instances] rights`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "kebab-case")]
 pub enum RightsMode {
     /// Their name on user id 0, with no `sudo`.
     #[default]
@@ -113,8 +122,8 @@ pub enum RightsMode {
 }
 
 /// Where a person's files live (`[instances] storage`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
 pub enum StorageMode {
     /// A volume that outlives the instance.
     #[default]
@@ -124,7 +133,8 @@ pub enum StorageMode {
 }
 
 /// `[instances.identity]`: who a person is to the controller, and the ids outside a container that are theirs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields, default)]
 #[non_exhaustive]
 pub struct IdentitySettings {
     /// `source`: `sign-in` (default) or `generated`.
@@ -166,7 +176,8 @@ impl IdentitySettings {
 
 /// `[instances]`: the provider of the `instance_controller` kind that starts and stops each person's host, and its own settings.
 /// `system` is built in; any other comes from `library`, which the portal loads under the rules of an authenticator's.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields, default)]
 #[non_exhaustive]
 pub struct InstanceSettings {
     /// `controller`: the provider's id; `system` runs each host as the person's account through systemd.
@@ -174,7 +185,7 @@ pub struct InstanceSettings {
     /// `library`: the Guatiao library that provides a controller that is not built in.
     pub library: Option<PathBuf>,
     /// `settings`: the provider's own keys, checked against its schema when the portal binds.
-    pub settings: serde_json::Map<String, serde_json::Value>,
+    pub settings: Map,
     /// `identity`: the people's keys, slots and ids.
     pub identity: IdentitySettings,
     /// `map`: what to do when a controller cannot give each person ids of their own.
@@ -198,7 +209,7 @@ impl Default for InstanceSettings {
         Self {
             controller: "system".to_owned(),
             library: None,
-            settings: serde_json::Map::new(),
+            settings: Map::new(),
             identity: IdentitySettings::default(),
             map: MapMode::default(),
             rights: RightsMode::default(),
@@ -213,7 +224,8 @@ impl Default for InstanceSettings {
 
 /// How the portal runs. `Settings::default()` is what runs with no file; each field is the file's key of the same name
 /// (a duration as `NAME_seconds`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields, default)]
 #[non_exhaustive]
 pub struct Settings {
     /// `socket`: the Unix socket a proxy reaches the portal at. Only a connection on it is believed when it says, in
@@ -266,8 +278,10 @@ pub struct Settings {
     /// `enrol_seconds`: how long after a password sign-in a session may pin a certificate. A session opened any other way never
     /// may. It is also how long a person has, once they have shown the factors the policy's `enrol` rule asks for, to set up a
     /// one-time code.
+    #[map(rename = "enrol_seconds", with = seconds)]
     pub enrol: Duration,
     /// `pending_seconds`: how long a sign-in that has passed a step waits for the next one.
+    #[map(rename = "pending_seconds", with = seconds)]
     pub pending: Duration,
     /// `max_pending_tries`: the tries a pending sign-in allows at its next steps, right or wrong, before it ends and the person
     /// starts again.
@@ -279,6 +293,7 @@ pub struct Settings {
     /// (a day), which a guesser keeping under the window's limit is stopped by.
     pub max_factor_failures_per_day: usize,
     /// `factor_day_seconds`: the span `max_factor_failures_per_day` counts in.
+    #[map(rename = "factor_day_seconds", with = seconds)]
     pub factor_day: Duration,
     /// `hosts`: names a request may carry in `Host`, besides `localhost` and addresses; an `Origin` must match `Host`.
     pub hosts: Vec<String>,
@@ -288,12 +303,16 @@ pub struct Settings {
     /// is not a trusted proxy is the browser's.
     pub client_address_header: String,
     /// `session_seconds`: how long a sign-in lasts.
+    #[map(rename = "session_seconds", with = seconds)]
     pub session: Duration,
     /// `idle_seconds`: how long a host nobody uses runs on.
+    #[map(rename = "idle_seconds", with = seconds)]
     pub idle: Duration,
     /// `start_seconds`: how long a started host has to answer.
+    #[map(rename = "start_seconds", with = seconds)]
     pub start: Duration,
     /// `pair_seconds`: how long an introduced key is waited for.
+    #[map(rename = "pair_seconds", with = seconds)]
     pub pair: Duration,
     /// `max_failures_per_pair`: failed sign-ins one address may make for one account in the window. Keep it, with the others,
     /// below the directory's own lockout threshold: they are the directory's only protection from a guessing browser.
@@ -303,11 +322,14 @@ pub struct Settings {
     /// `slow_after_user_failures`: failures for one account, from anywhere, after which each further try waits.
     pub slow_after_user_failures: usize,
     /// `slow_seconds`: how long each failure past that adds to a try's wait, up to thirty times it.
+    #[map(rename = "slow_seconds", with = seconds)]
     pub slow: Duration,
     /// `failure_window_seconds`: the window.
+    #[map(rename = "failure_window_seconds", with = seconds)]
     pub failure_window: Duration,
     /// `failure_floor_seconds`: a failed sign-in is answered no sooner than this after its request began, whatever it failed
     /// for, so its time says nothing of whether the account exists.
+    #[map(rename = "failure_floor_seconds", with = seconds)]
     pub failure_floor: Duration,
     /// `max_connections`: browsers served at once.
     pub max_connections: usize,
@@ -324,13 +346,17 @@ pub struct Settings {
     /// `max_relays_per_user`: channels one user may hold open.
     pub max_relays_per_user: usize,
     /// `max_message_bytes`: the largest message a channel carries either way.
+    #[map(rename = "max_message_bytes")]
     pub max_message: usize,
     /// `ping_seconds`: how often a relayed channel is pinged, so a proxy that cuts a silent connection keeps it; a channel that
     /// has not answered two pings in a row is closed. 0 sends none.
+    #[map(rename = "ping_seconds", with = seconds)]
     pub ping: Duration,
     /// `request_seconds`: how long a request has to arrive.
+    #[map(rename = "request_seconds", with = seconds)]
     pub request: Duration,
     /// `keep_alive_seconds`: how long an idle connection is kept.
+    #[map(rename = "keep_alive_seconds", with = seconds)]
     pub keep_alive: Duration,
     /// `max_requests`: requests one connection serves.
     pub max_requests: usize,
@@ -341,13 +367,14 @@ pub struct Settings {
     /// that may start with `*.` and then holds a dot more, and an optional port.
     pub office_frames: Vec<String>,
     /// `office_handoff_seconds`: how long a sign-in that ended in the Office dialog waits for the task pane to claim it.
+    #[map(rename = "office_handoff_seconds", with = seconds)]
     pub office_handoff: Duration,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            socket: Some(PathBuf::from("/run/canoa-portal/portal.sock")),
+            socket: Some(PathBuf::from(DEFAULT_SOCKET)),
             socket_group: None,
             listen: None,
             site: None,
@@ -401,291 +428,72 @@ impl Default for Settings {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawInstances {
-    controller: Option<String>,
-    library: Option<PathBuf>,
-    settings: Option<serde_json::Map<String, serde_json::Value>>,
-    identity: Option<RawIdentity>,
-    map: Option<MapMode>,
-    rights: Option<RightsMode>,
-    storage: Option<StorageMode>,
-    storage_bytes: Option<u64>,
-    cpu_millis: Option<u32>,
-    memory_bytes: Option<u64>,
-    pids: Option<u32>,
+/// A duration written as whole seconds, under a key that ends in `_seconds`.
+mod seconds {
+    use core::time::Duration;
+
+    use coqui_acp_api::guatiao::schema::KindBuilder;
+    use coqui_acp_api::guatiao::{Alloc, FromValue, MapError, Schema, ToValue, Value, ValueError};
+
+    pub(super) fn to_value_in(duration: &Duration, alloc: Alloc) -> Result<Value, ValueError> {
+        duration.as_secs().to_value_in(alloc)
+    }
+
+    pub(super) fn from_value(value: &Value) -> Result<Duration, MapError> {
+        u64::from_value(value).map(Duration::from_secs)
+    }
+
+    pub(super) fn kind(alloc: Alloc) -> KindBuilder {
+        u64::kind(alloc).description("whole seconds")
+    }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawIdentity {
-    source: Option<IdSource>,
-    ledger: Option<PathBuf>,
-    outer_base: Option<u64>,
-    map_size: Option<u32>,
-    people: Option<u32>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawEntry {
-    provider: String,
-    library: Option<PathBuf>,
-    config: Option<serde_json::Map<String, serde_json::Value>>,
-    enrol: Option<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawMatcherRule {
-    by: String,
-    template: String,
-    domain: Option<String>,
-    pins: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawPolicy {
-    provider: Option<String>,
-    library: Option<PathBuf>,
-    config: Option<serde_json::Map<String, serde_json::Value>>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Raw {
-    socket: Option<PathBuf>,
-    socket_group: Option<String>,
-    listen: Option<String>,
-    site: Option<PathBuf>,
-    brand: Option<PathBuf>,
-    base_path: Option<String>,
-    adjust_contrast: Option<bool>,
-    instances: Option<RawInstances>,
-    pam_service: Option<String>,
-    min_uid: Option<u32>,
-    groups: Option<Vec<String>>,
-    authenticators: Option<Vec<RawEntry>>,
-    sign_in_policy: Option<RawPolicy>,
-    matcher: Option<Vec<RawMatcherRule>>,
-    certificate_header: Option<String>,
-    enrol_seconds: Option<u64>,
-    pending_seconds: Option<u64>,
-    max_pending_tries: Option<usize>,
-    max_factor_failures_per_person: Option<usize>,
-    max_factor_failures_per_day: Option<usize>,
-    factor_day_seconds: Option<u64>,
-    libraries_any_owner: Option<bool>,
-    hosts: Option<Vec<String>>,
-    trusted_proxies: Option<Vec<String>>,
-    client_address_header: Option<String>,
-    session_seconds: Option<u64>,
-    idle_seconds: Option<u64>,
-    start_seconds: Option<u64>,
-    pair_seconds: Option<u64>,
-    max_failures_per_pair: Option<usize>,
-    max_failures_per_address: Option<usize>,
-    slow_after_user_failures: Option<usize>,
-    slow_seconds: Option<u64>,
-    failure_window_seconds: Option<u64>,
-    failure_floor_seconds: Option<u64>,
-    max_connections: Option<usize>,
-    max_sign_ins: Option<usize>,
-    max_sessions: Option<usize>,
-    max_passkey_ceremonies: Option<usize>,
-    max_sessions_per_user: Option<usize>,
-    max_hosts: Option<usize>,
-    max_relays_per_user: Option<usize>,
-    max_message_bytes: Option<usize>,
-    ping_seconds: Option<u64>,
-    request_seconds: Option<u64>,
-    keep_alive_seconds: Option<u64>,
-    max_requests: Option<usize>,
-    office: Option<bool>,
-    office_frames: Option<Vec<String>>,
-    office_handoff_seconds: Option<u64>,
+/// A refusal of the portal's table in words: the key's path and what it needs, never a value, and never the text of a key nobody
+/// declares (it is the person's own and may be a pasted secret).
+fn refusal(error: &MapError) -> String {
+    match error {
+        MapError::BadValue { key, expected } if expected == "a declared field" => {
+            match key.rsplit_once('.') {
+                Some((parent, _)) => format!("{parent}: a setting the portal does not know"),
+                None => "a setting the portal does not know".to_owned(),
+            }
+        }
+        MapError::BadValue { key, expected } => format!("{key}: not {expected}"),
+        MapError::MissingKey { key } => format!("{key}: a value is required"),
+        MapError::WrongType { key, .. } => format!("{key}: the wrong kind of value"),
+        _ => "not of the expected shape".to_owned(),
+    }
 }
 
 impl Settings {
-    /// The settings a file's text says, the rest at their defaults.
-    ///
-    /// # Errors
-    ///
-    /// A message naming the key, never its value, for text that is not TOML, a key the portal does not know, a `listen`
-    /// beyond loopback, a unit with no `{user}`, or a limit of zero.
-    pub fn from_toml(text: &str) -> Result<Self, String> {
-        let table: toml::Table =
-            toml::from_str(text).map_err(|error| error.message().to_owned())?;
-        Self::from_table(&table)
-    }
-
     /// The settings the `[portal]` table of canoa.cfg says, the rest at their defaults.
     ///
     /// # Errors
     ///
-    /// As [`Settings::from_toml`], and for a provider's `config` that holds a secret as text.
-    pub fn from_table(table: &toml::Table) -> Result<Self, String> {
-        let raw: Raw = toml::Value::Table(table.clone())
-            .try_into()
-            .map_err(|error: toml::de::Error| error.message().to_owned())?;
-        let mut settings = Self::default();
-        settings.socket = raw.socket.or(settings.socket);
-        settings.socket_group = raw.socket_group.or(settings.socket_group);
-        if let Some(listen) = raw.listen {
-            settings.listen = Some(
-                listen
-                    .parse()
-                    .map_err(|_| "listen: not an ADDRESS:PORT".to_owned())?,
-            );
+    /// A message naming the key, never its value, for a key the portal does not know, a value of the wrong kind, a `listen` beyond
+    /// loopback, a base path that is not one, a limit of zero, or a provider's `config` that holds a secret as text.
+    pub fn from_value(value: &Value) -> Result<Self, String> {
+        let mut settings =
+            <Self as FromValue>::from_value(value).map_err(|error| refusal(&error))?;
+        // A table that names no socket listens where the portal always has.
+        settings.socket = settings.socket.or_else(|| Self::default().socket);
+        settings.base_path = super::mount::normalise(&settings.base_path)?;
+        settings.certificate_header = settings.certificate_header.to_ascii_lowercase();
+        settings.client_address_header = settings.client_address_header.to_ascii_lowercase();
+        for name in &mut settings.hosts {
+            *name = name.to_ascii_lowercase();
         }
-        settings.site = raw.site.or(settings.site);
-        settings.brand = raw.brand.or(settings.brand);
-        if let Some(path) = raw.base_path {
-            settings.base_path = super::mount::normalise(&path)?;
+        if let Some(policy) = &mut settings.sign_in_policy {
+            if policy.enrol {
+                return Err(
+                    "sign_in_policy: `enrol` is for the authenticators, which keep certificates"
+                        .to_owned(),
+                );
+            }
+            if policy.provider.is_empty() {
+                policy.provider = super::policy::RULES.to_owned();
+            }
         }
-        settings.adjust_contrast = raw.adjust_contrast.unwrap_or(settings.adjust_contrast);
-        if let Some(instances) = raw.instances {
-            let before = settings.instances;
-            let identity = instances.identity.unwrap_or(RawIdentity {
-                source: None,
-                ledger: None,
-                outer_base: None,
-                map_size: None,
-                people: None,
-            });
-            settings.instances = InstanceSettings {
-                controller: instances.controller.unwrap_or(before.controller),
-                library: instances.library,
-                settings: instances.settings.unwrap_or_default(),
-                identity: IdentitySettings {
-                    source: identity.source.unwrap_or(before.identity.source),
-                    ledger: identity.ledger,
-                    outer_base: identity.outer_base.unwrap_or(before.identity.outer_base),
-                    map_size: identity.map_size.unwrap_or(before.identity.map_size),
-                    people: identity.people.unwrap_or(before.identity.people),
-                },
-                map: instances.map.unwrap_or(before.map),
-                rights: instances.rights.unwrap_or(before.rights),
-                storage: instances.storage.unwrap_or(before.storage),
-                storage_bytes: instances.storage_bytes,
-                cpu_millis: instances.cpu_millis.unwrap_or(before.cpu_millis),
-                memory_bytes: instances.memory_bytes.unwrap_or(before.memory_bytes),
-                pids: instances.pids.unwrap_or(before.pids),
-            };
-        }
-        if let Some(value) = raw.pam_service {
-            settings.pam_service = value;
-        }
-        if let Some(value) = raw.min_uid {
-            settings.min_uid = value;
-        }
-        settings.groups = raw.groups.unwrap_or(settings.groups);
-        settings.libraries_any_owner = raw
-            .libraries_any_owner
-            .unwrap_or(settings.libraries_any_owner);
-        if let Some(value) = raw.certificate_header {
-            settings.certificate_header = value.to_ascii_lowercase();
-        }
-        if let Some(entries) = raw.authenticators {
-            settings.authenticators = entries
-                .into_iter()
-                .map(|entry| Entry {
-                    provider: entry.provider,
-                    library: entry.library,
-                    config: entry.config.unwrap_or_default(),
-                    enrol: entry.enrol.unwrap_or(false),
-                })
-                .collect();
-        }
-        if let Some(policy) = raw.sign_in_policy {
-            settings.sign_in_policy = Some(Entry {
-                provider: policy
-                    .provider
-                    .unwrap_or_else(|| super::policy::RULES.to_owned()),
-                library: policy.library,
-                config: policy.config.unwrap_or_default(),
-                enrol: false,
-            });
-        }
-        if let Some(rules) = raw.matcher {
-            settings.matcher = Some(
-                rules
-                    .into_iter()
-                    .map(|rule| MatcherRule {
-                        by: rule.by,
-                        template: rule.template,
-                        domain: rule.domain,
-                        pins: rule.pins,
-                    })
-                    .collect(),
-            );
-        }
-        settings.hosts = raw
-            .hosts
-            .unwrap_or(settings.hosts)
-            .into_iter()
-            .map(|name| name.to_ascii_lowercase())
-            .collect();
-        if let Some(proxies) = raw.trusted_proxies {
-            settings.trusted_proxies = proxies
-                .iter()
-                .map(|text| text.parse())
-                .collect::<Result<_, _>>()
-                .map_err(|_| "trusted_proxies: not an address".to_owned())?;
-        }
-        if let Some(value) = raw.client_address_header {
-            settings.client_address_header = value.to_ascii_lowercase();
-        }
-        let seconds = |value: Option<u64>, now: Duration| value.map_or(now, Duration::from_secs);
-        settings.session = seconds(raw.session_seconds, settings.session);
-        settings.idle = seconds(raw.idle_seconds, settings.idle);
-        settings.enrol = seconds(raw.enrol_seconds, settings.enrol);
-        settings.pending = seconds(raw.pending_seconds, settings.pending);
-        settings.factor_day = seconds(raw.factor_day_seconds, settings.factor_day);
-        settings.start = seconds(raw.start_seconds, settings.start);
-        settings.pair = seconds(raw.pair_seconds, settings.pair);
-        settings.slow = seconds(raw.slow_seconds, settings.slow);
-        settings.failure_window = seconds(raw.failure_window_seconds, settings.failure_window);
-        settings.failure_floor = seconds(raw.failure_floor_seconds, settings.failure_floor);
-        settings.request = seconds(raw.request_seconds, settings.request);
-        settings.keep_alive = seconds(raw.keep_alive_seconds, settings.keep_alive);
-        settings.ping = seconds(raw.ping_seconds, settings.ping);
-        let count = |value: Option<usize>, now: usize| value.unwrap_or(now);
-        settings.max_failures_per_pair =
-            count(raw.max_failures_per_pair, settings.max_failures_per_pair);
-        settings.max_failures_per_address = count(
-            raw.max_failures_per_address,
-            settings.max_failures_per_address,
-        );
-        settings.slow_after_user_failures = count(
-            raw.slow_after_user_failures,
-            settings.slow_after_user_failures,
-        );
-        settings.max_pending_tries = count(raw.max_pending_tries, settings.max_pending_tries);
-        settings.max_factor_failures_per_person = count(
-            raw.max_factor_failures_per_person,
-            settings.max_factor_failures_per_person,
-        );
-        settings.max_factor_failures_per_day = count(
-            raw.max_factor_failures_per_day,
-            settings.max_factor_failures_per_day,
-        );
-        settings.max_connections = count(raw.max_connections, settings.max_connections);
-        settings.max_sign_ins = count(raw.max_sign_ins, settings.max_sign_ins);
-        settings.max_sessions = count(raw.max_sessions, settings.max_sessions);
-        settings.max_passkey_ceremonies =
-            count(raw.max_passkey_ceremonies, settings.max_passkey_ceremonies);
-        settings.max_sessions_per_user =
-            count(raw.max_sessions_per_user, settings.max_sessions_per_user);
-        settings.max_hosts = count(raw.max_hosts, settings.max_hosts);
-        settings.max_relays_per_user = count(raw.max_relays_per_user, settings.max_relays_per_user);
-        settings.max_message = count(raw.max_message_bytes, settings.max_message);
-        settings.max_requests = count(raw.max_requests, settings.max_requests);
-        settings.office = raw.office.unwrap_or(settings.office);
-        settings.office_frames = raw.office_frames.unwrap_or(settings.office_frames);
-        settings.office_handoff = seconds(raw.office_handoff_seconds, settings.office_handoff);
         settings.check()?;
         Ok(settings)
     }
@@ -864,8 +672,9 @@ impl Settings {
 
 /// The key of the first value in `config` that looks like a secret written out: a text under a name with `password`, `secret`,
 /// `token` or `key` among its words, unless the last word says it names a place (`_env`, `_file`, `_path`, `_var`).
-fn literal_secret(config: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
-    for (key, value) in config {
+fn literal_secret(config: &Map) -> Option<String> {
+    for entry in config {
+        let (key, value) = (entry.key(), entry.value());
         let lower = key.to_ascii_lowercase();
         let words: Vec<&str> = lower.split(['_', '-', '.']).collect();
         let names_a_place = words
@@ -874,19 +683,27 @@ fn literal_secret(config: &serde_json::Map<String, serde_json::Value>) -> Option
         let secret = words
             .iter()
             .any(|word| matches!(*word, "password" | "secret" | "token" | "key"));
-        match value {
-            serde_json::Value::String(text) if secret && !names_a_place && !text.is_empty() => {
-                return Some(key.clone());
+        if let Some(text) = TryAsRef::<str>::try_as_ref(value) {
+            if secret && !names_a_place && !text.is_empty() {
+                return Some(key.to_owned());
             }
-            serde_json::Value::Object(inner) => {
-                if let Some(found) = literal_secret(inner) {
-                    return Some(format!("{key}.{found}"));
-                }
-            }
-            _ => {}
+        } else if let Some(inner) = TryAsRef::<Map>::try_as_ref(value)
+            && let Some(found) = literal_secret(inner)
+        {
+            return Some(format!("{key}.{found}"));
         }
     }
     None
+}
+
+/// The text at `path` below `config`, each step a table: `["source", "file", "path"]`.
+pub(super) fn text_at<'a>(config: &'a Map, path: &[&str]) -> Option<&'a str> {
+    let (last, steps) = path.split_last()?;
+    let mut table = config;
+    for step in steps {
+        table = TryAsRef::<Map>::try_as_ref(table.get(step)?)?;
+    }
+    TryAsRef::<str>::try_as_ref(table.get(last)?)
 }
 
 impl Settings {
@@ -895,7 +712,7 @@ impl Settings {
         self.instances
             .settings
             .get("systemctl")
-            .and_then(serde_json::Value::as_str)
+            .and_then(TryAsRef::<str>::try_as_ref)
             .map_or_else(|| PathBuf::from("systemctl"), PathBuf::from)
     }
 
@@ -945,221 +762,4 @@ impl Settings {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::Settings;
-
-    #[test]
-    fn a_table_of_canoa_cfg_is_read_as_the_file_was() {
-        let table: toml::Table = toml::from_str(
-            "idle_seconds = 5\n[[authenticators]]\nprovider = \"coqui_access_system\"\n[authenticators.config]\nbind_password_env = \"LDAP_PASSWORD\"\n",
-        )
-        .unwrap();
-        let settings = Settings::from_table(&table).unwrap();
-        assert_eq!(settings.idle.as_secs(), 5);
-        assert_eq!(settings.authenticators.len(), 1);
-        assert_eq!(settings, Settings::from_toml(&table.to_string()).unwrap());
-    }
-
-    #[test]
-    fn a_secret_written_out_in_a_providers_config_is_refused_and_a_variable_is_not() {
-        for text in [
-            "[[authenticators]]\nprovider = \"p\"\n[authenticators.config]\nbind_password = \"hunter2\"\n",
-            "[[authenticators]]\nprovider = \"p\"\n[authenticators.config.ldap]\napi_token = \"abc\"\n",
-            "[sign_in_policy.config]\nsecret = \"x\"\n",
-        ] {
-            let refused = Settings::from_toml(text).expect_err(text);
-            assert!(refused.contains("environment variable"), "{refused}");
-            assert!(
-                !refused.contains("hunter2"),
-                "a value is never printed: {refused}"
-            );
-        }
-        let fine = "[[authenticators]]\nprovider = \"p\"\n[authenticators.config]\nbind_password_env = \"X\"\nkey_file = \"/etc/k\"\nhost = \"ldap\"\n";
-        Settings::from_toml(fine).unwrap();
-    }
-
-    #[test]
-    fn the_root_helper_and_the_portal_must_say_the_same_min_uid_and_groups() {
-        let dir = std::env::temp_dir().join(format!("canoa-helper-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let helper = dir.join("canoa-instance");
-        std::fs::write(
-            &helper,
-            "#!/bin/sh\nMIN_UID=1000\nPREFIX=canoa\nALLOWED_GROUPS=\"b a\"\n",
-        )
-        .unwrap();
-        let named = |path: &std::path::Path| {
-            let mut instances = super::InstanceSettings::default();
-            instances.settings.insert(
-                "systemctl".to_owned(),
-                path.to_string_lossy().into_owned().into(),
-            );
-            instances
-        };
-        let mut settings = Settings {
-            instances: named(&helper),
-            min_uid: 1000,
-            groups: vec!["a".to_owned(), "b".to_owned()],
-            ..Settings::default()
-        };
-        settings.check_helper().unwrap();
-        settings.min_uid = 500;
-        assert!(settings.check_helper().unwrap_err().starts_with("min_uid"));
-        settings.min_uid = 1000;
-        settings.groups = vec!["a".to_owned()];
-        assert!(settings.check_helper().unwrap_err().starts_with("groups"));
-        settings.instances = named(&dir.join("systemctl"));
-        settings.check_helper().unwrap();
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn an_empty_file_is_the_defaults() {
-        assert_eq!(Settings::from_toml("").unwrap(), Settings::default());
-    }
-
-    #[test]
-    fn what_the_file_says_replaces_the_default_and_the_rest_stays() {
-        let settings = Settings::from_toml(
-            "idle_seconds = 5\nhosts = [\"Canoa.Example\"]\nlisten = \"127.0.0.1:0\"\nmax_hosts = 3",
-        )
-        .unwrap();
-        assert_eq!(settings.idle.as_secs(), 5);
-        assert_eq!(settings.hosts, ["canoa.example"]);
-        assert_eq!(settings.max_hosts, 3);
-        assert_eq!(settings.max_failures_per_pair, 3);
-        assert!(settings.socket.is_some());
-    }
-
-    #[test]
-    fn the_instance_controller_is_the_systems_unless_the_file_names_another_and_keeps_its_own_settings()
-     {
-        let defaults = Settings::default().instances;
-        assert_eq!(defaults.controller, "system");
-        assert!(defaults.library.is_none() && defaults.settings.is_empty());
-        let settings = Settings::from_toml(
-            "[instances]\ncontroller = \"other\"\nlibrary = \"/opt/other.so\"\n[instances.settings]\nunit = \"canoa@{user}.service\"\nelevate = [\"sudo\", \"-n\"]",
-        )
-        .unwrap();
-        assert_eq!(settings.instances.controller, "other");
-        assert_eq!(
-            settings.instances.library.as_deref(),
-            Some(std::path::Path::new("/opt/other.so"))
-        );
-        assert_eq!(settings.instances.settings["unit"], "canoa@{user}.service");
-    }
-
-    #[test]
-    fn a_channel_is_pinged_every_twenty_seconds_unless_the_file_says_otherwise() {
-        assert_eq!(Settings::default().ping.as_secs(), 20);
-        assert_eq!(
-            Settings::from_toml("ping_seconds = 5")
-                .unwrap()
-                .ping
-                .as_secs(),
-            5
-        );
-        assert!(
-            Settings::from_toml("ping_seconds = 0")
-                .unwrap()
-                .ping
-                .is_zero()
-        );
-    }
-
-    #[test]
-    fn the_second_step_and_matcher_settings_read_and_default() {
-        let defaults = Settings::default();
-        assert_eq!(
-            (
-                defaults.pending.as_secs(),
-                defaults.max_pending_tries,
-                defaults.max_factor_failures_per_person,
-                defaults.matcher.is_none()
-            ),
-            (300, 5, 5, true)
-        );
-        let settings = Settings::from_toml(
-            "pending_seconds = 60\nmax_pending_tries = 2\nmax_factor_failures_per_person = 3\nmatcher = [{ by = \"name\", template = \"{san.upn|local}\", domain = \"corp.example\" }]",
-        )
-        .unwrap();
-        assert_eq!(
-            (
-                settings.pending.as_secs(),
-                settings.max_pending_tries,
-                settings.max_factor_failures_per_person
-            ),
-            (60, 2, 3)
-        );
-        let rules = settings.matcher.unwrap();
-        assert_eq!(rules.len(), 1);
-        assert_eq!(rules[0].domain.as_deref(), Some("corp.example"));
-    }
-
-    #[test]
-    fn the_authenticators_default_to_the_system_and_read_in_order_with_their_configuration() {
-        assert_eq!(
-            Settings::default()
-                .authenticators
-                .iter()
-                .map(|entry| entry.provider.as_str())
-                .collect::<Vec<_>>(),
-            ["coqui_access_system"]
-        );
-        let settings = Settings::from_toml(
-            r#"authenticators = [
-                { provider = "coqui_access_mtls", library = "/opt/canoa/libmtls.so", config = { trust = "ca", ca_file = "x-client-cert" } },
-                { provider = "coqui_access_system" },
-            ]"#,
-        )
-        .unwrap();
-        let ids: Vec<_> = settings
-            .authenticators
-            .iter()
-            .map(|e| e.provider.as_str())
-            .collect();
-        assert_eq!(ids, ["coqui_access_mtls", "coqui_access_system"]);
-        assert_eq!(
-            settings.authenticators[0].config["ca_file"],
-            "x-client-cert"
-        );
-        // A configuration's values are for the provider; the log and a panic never carry them.
-        let shown = format!("{:?}", settings.authenticators[0]);
-        assert!(shown.contains("ca_file") && !shown.contains("x-client-cert"));
-    }
-
-    #[test]
-    fn a_listen_beyond_loopback_an_unknown_key_and_a_zero_limit_are_refused() {
-        for text in [
-            "listen = \"0.0.0.0:7890\"",
-            "pasword = 1",
-            "max_sessions = 0",
-            "max_passkey_ceremonies = 0",
-            "max_hosts = 0",
-            "max_failures_per_pair = 0",
-            "[instances]\ncontroller = \"\"",
-            "[instances]\nlibrary = \"relative.so\"",
-            "[instances]\nunit = \"canoa.service\"",
-            "unit = \"canoa@{user}.service\"",
-            "socket_dir = \"/run/canoa\"",
-            "systemctl = \"systemctl\"",
-            "elevate = []",
-            "pam_service = \"../x\"",
-            "idle_seconds = 0",
-            "matcher_directory = \"x\"",
-            "pending_seconds = 0",
-            "max_pending_tries = 0",
-            "max_factor_failures_per_person = 0",
-            "matcher = [{ by = \"name\" }]",
-            "matcher = [{ by = \"name\", template = \"{san.upn}\", extra = 1 }]",
-            "min_uid = 0",
-            "authenticators = []",
-            "authenticators = [{ provider = \"\" }]",
-            "authenticators = [{ provider = \"x\", library = \"x.so\" }]",
-            "authenticators = [{ provider = \"x\", extra = 1 }]",
-            "socket = \"relative.sock\"",
-        ] {
-            assert!(Settings::from_toml(text).is_err(), "{text}");
-        }
-    }
-}
+mod tests;

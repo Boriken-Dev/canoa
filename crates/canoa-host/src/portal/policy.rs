@@ -12,12 +12,13 @@ use core::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use coqui_access::guatiao::library::Registry;
+use coqui_access::guatiao::{List, TryAsRef, Value};
 use coqui_access::{
     Factor, Person, SignInContext, SignInDecision, SignInPolicy, clients, purposes,
 };
 use coqui_access_signin::SignInRules;
 
-use super::access::{check_library, new_registry, open_library, value_of};
+use super::access::{check_library, new_registry, open_library};
 use super::settings::Settings;
 use super::signin::Method;
 
@@ -123,7 +124,7 @@ impl Policy {
             }
             (None, true) => {}
         }
-        let config = value_of(&entry.config).map_err(built)?;
+        let config = Value::from(entry.config.clone());
         let provider: Arc<dyn SignInPolicy> = Arc::new(
             registry
                 .offer::<dyn SignInPolicy>(&entry.provider)
@@ -136,8 +137,8 @@ impl Policy {
             let rules = entry
                 .config
                 .get("rule")
-                .and_then(serde_json::Value::as_array)
-                .map_or(0, Vec::len);
+                .and_then(TryAsRef::<List>::try_as_ref)
+                .map_or(0, |list| list.len());
             format!("{rules} rule{}", if rules == 1 { "" } else { "s" })
         } else {
             format!("provider {}", entry.provider)

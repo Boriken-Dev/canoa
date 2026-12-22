@@ -163,15 +163,23 @@ fn the_editor_offers_only_keys_the_host_reads() {
 fn portal_page_lists_every_key_the_portal_reads() {
     let source = include_str!("../portal/settings.rs");
     let start = source
-        .find("struct Raw {")
-        .expect("the portal's raw settings");
+        .find("pub struct Settings {")
+        .expect("the portal's settings");
     let body = &source[start..];
     let body = &body[..body.find("\n}").expect("the struct ends")];
-    let read: Vec<&str> = body
-        .lines()
-        .skip(1)
-        .filter_map(|line| line.trim().split_once(':').map(|(key, _)| key.trim()))
-        .collect();
+    // A field's key is its name, or the one its `rename` gives.
+    let mut read: Vec<String> = Vec::new();
+    let mut renamed: Option<String> = None;
+    for line in body.lines().skip(1).map(str::trim) {
+        if let Some(rest) = line.strip_prefix("#[map(rename = \"") {
+            renamed = rest.split('"').next().map(str::to_owned);
+        } else if let Some((name, _)) = line
+            .strip_prefix("pub ")
+            .and_then(|field| field.split_once(':'))
+        {
+            read.push(renamed.take().unwrap_or_else(|| name.trim().to_owned()));
+        }
+    }
     let page = TABLES
         .iter()
         .find(|table| table.path == ["portal"])
@@ -179,13 +187,13 @@ fn portal_page_lists_every_key_the_portal_reads() {
     let offered: Vec<&str> = page.fields.iter().map(|(name, _)| *name).collect();
     for key in &read {
         assert!(
-            offered.contains(key),
+            offered.contains(&key.as_str()),
             "the portal reads {key}, which its page does not list"
         );
     }
     for key in &offered {
         assert!(
-            read.contains(key),
+            read.iter().any(|read| read == key),
             "the page lists {key}, which the portal does not read"
         );
     }

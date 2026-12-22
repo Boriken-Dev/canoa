@@ -40,7 +40,7 @@ fn file_source(path: &Path) -> serde_json::Value {
 fn seed(library: &str, id: &str, config: &serde_json::Value, name: &str, secret: &str) {
     let mut registry = Registry::new("seed", "0");
     open_library(&mut registry, &plugin(library)).unwrap();
-    let config = value_of(config.as_object().unwrap()).unwrap();
+    let config = Value::from(crate::portal::tests::map_of(config));
     let accounts: Arc<dyn AccountKind> = Arc::new(
         registry
             .offer::<dyn AccountKind>(id)
@@ -61,7 +61,7 @@ fn seed(library: &str, id: &str, config: &serde_json::Value, name: &str, secret:
 fn entry(provider: &str, library: Option<PathBuf>, config: &serde_json::Value) -> Entry {
     let mut entry = Entry::new(provider);
     entry.library = library;
-    entry.config = config.as_object().cloned().unwrap_or_default();
+    entry.config = crate::portal::tests::map_of(config);
     entry
 }
 
@@ -587,7 +587,7 @@ fn a_pin_an_administrator_disabled_cannot_be_removed_or_replaced_from_here() {
     );
     let mut registry = Registry::new("seed", "0");
     open_library(&mut registry, &plugin("coqui_access_mtls")).unwrap();
-    let config = value_of(file_source(&file).as_object().unwrap()).unwrap();
+    let config = Value::from(crate::portal::tests::map_of(&file_source(&file)));
     let accounts: Arc<dyn AccountKind> = Arc::new(
         registry
             .offer::<dyn AccountKind>("coqui_access_mtls")
@@ -650,7 +650,10 @@ fn source_files_a_group_or_others_can_read_are_found() {
         "source": {"file": {"path": tight}},
         "waiting": {"file": {"path": loose}},
     });
-    assert_eq!(loose_sources(config.as_object().unwrap()), vec![loose]);
+    assert_eq!(
+        loose_sources(&crate::portal::tests::map_of(&config)),
+        vec![loose]
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1443,7 +1446,7 @@ fn a_passkey_store_needs_a_source_file_and_only_one_provider_keeps_passkeys() {
     let file = dir.join("accounts.toml");
     seed_password(&file, &my_name(), "x");
     let mut memory = passkey_entry(&dir.join("a.toml"));
-    memory.config.remove("source");
+    assert!(memory.config.remove("source").is_some());
     let error = Access::new(&settings(vec![password_entry(&file), memory])).unwrap_err();
     assert!(
         error.contains("coqui_access_passkey") && error.contains("source"),

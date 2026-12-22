@@ -76,7 +76,7 @@ fn keys_with(
         ..Settings::default()
     };
     let access = Arc::new(Access::new(&own).unwrap());
-    let rules = rules.as_object().unwrap().clone();
+    let rules = crate::portal::tests::map_of(rules);
     let rig = rig_with(
         access,
         |settings| {
@@ -961,7 +961,7 @@ allow = [["certificate"], ["passkey"], ["password", "totp"]]
 
 #[test]
 fn the_rules_a_portal_settings_file_writes_for_passkeys_decide_as_the_guide_says() {
-    let settings = Settings::from_toml(OWNER_TOML).unwrap();
+    let settings = settings_of(OWNER_TOML).unwrap();
     let policy = policy::Policy::new(
         &settings,
         &[

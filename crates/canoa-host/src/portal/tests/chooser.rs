@@ -34,7 +34,7 @@ fn methods(rig: &Rig) -> Vec<String> {
 
 fn under(policy: &str) -> Rig {
     rig(
-        |settings| settings.sign_in_policy = Settings::from_toml(policy).unwrap().sign_in_policy,
+        |settings| settings.sign_in_policy = settings_of(policy).unwrap().sign_in_policy,
         0,
     )
 }

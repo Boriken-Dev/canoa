@@ -665,7 +665,7 @@ fn the_site_cookie_still_wins_and_the_two_never_make_each_other_ambiguous() {
 
 #[test]
 fn the_settings_name_the_add_in_and_refuse_an_origin_that_is_not_one() {
-    let on = Settings::from_toml(
+    let on = settings_of(
         "office = true\noffice_frames = [\"https://*.officeapps.live.com\"]\noffice_handoff_seconds = 30",
     )
     .unwrap();
@@ -681,8 +681,8 @@ fn the_settings_name_the_add_in_and_refuse_an_origin_that_is_not_one() {
         "https://",
     ] {
         let text = format!("office = true\noffice_frames = [\"{bad}\"]");
-        let why = Settings::from_toml(&text).unwrap_err();
+        let why = settings_of(&text).unwrap_err();
         assert!(why.starts_with("office_frames"), "{bad}: {why}");
     }
-    assert!(Settings::from_toml("office_handoff_seconds = 0").is_err());
+    assert!(settings_of("office_handoff_seconds = 0").is_err());
 }

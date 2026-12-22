@@ -81,7 +81,8 @@ fn control_for(file: &Path) -> Control {
 /// The portal's own controller, as the portal builds it from `file`, which starts the instance of `name` in `slot`.
 fn start(file: &Path, name: &str, slot: u32) {
     let files = Files::at(vec![file.to_owned()], file.to_owned());
-    let settings = Settings::from_table(&files.table().expect("table")).expect("settings");
+    let settings = Settings::from_value(&guatiao::Value::from(files.table().expect("table")))
+        .expect("settings");
     let controller = crate::portal::build_controller(&settings).expect("controller");
     let mut start = Start::new(Person::new(format!("uid:{}", 1000 + slot), name, slot));
     start.person.rights = Rights::RootAlias;
@@ -156,11 +157,11 @@ fn the_instances_listed_are_the_controllers_with_their_state_storage_and_limits(
     let control = control_for(&file);
     start(&file, "ana", 7);
     start(&file, "bob", 8);
-    let settings = Settings::from_table(
-        &Files::at(vec![file.clone()], file.clone())
+    let settings = Settings::from_value(&guatiao::Value::from(
+        Files::at(vec![file.clone()], file.clone())
             .table()
             .expect("table"),
-    )
+    ))
     .expect("settings");
     crate::portal::build_controller(&settings)
         .expect("controller")

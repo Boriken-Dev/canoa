@@ -49,6 +49,22 @@ struct Fixed {
     presented: Mutex<Vec<Vec<(String, String)>>>,
 }
 
+/// The settings a TOML text says, as the `[portal]` table of a canoa.cfg would.
+pub(crate) fn settings_of(text: &str) -> Result<Settings, String> {
+    let value = guatiao_serde::text::toml::from_str(
+        text,
+        coqui_acp_api::guatiao::Alloc::rust(),
+        guatiao_serde::Presentation::new(),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    Settings::from_value(&value)
+}
+
+/// The members a provider's configuration written as JSON holds.
+pub(crate) fn map_of(json: &serde_json::Value) -> coqui_acp_api::guatiao::Map {
+    coqui_acp_api::guatiao::Map::try_from(canoa::config_store::value_of(json)).unwrap_or_default()
+}
+
 /// This process's user id: the stand-in hosts run in it, so it is whose process made their sockets.
 fn mine() -> u32 {
     rustix::process::geteuid().as_raw()
@@ -3076,9 +3092,9 @@ fn no_answer_carries_a_header_twice() {
 #[test]
 fn the_contrast_check_is_a_setting_that_defaults_on() {
     assert!(Settings::default().adjust_contrast);
-    assert!(Settings::from_toml("").unwrap().adjust_contrast);
+    assert!(settings_of("").unwrap().adjust_contrast);
     assert!(
-        !Settings::from_toml("adjust_contrast = false")
+        !settings_of("adjust_contrast = false")
             .unwrap()
             .adjust_contrast
     );

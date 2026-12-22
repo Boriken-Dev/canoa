@@ -210,8 +210,9 @@ fn portal_settings(
     canoa::policy::install(std::sync::Arc::new(
         crate::config::Config::policy_of_layers(&layers).map_err(Failed::usage)?,
     ));
-    let mut settings = Settings::from_table(&files.table().map_err(Failed::usage)?)
-        .map_err(|why| Failed::usage(format!("[portal] {why}")))?;
+    let table = guatiao::Value::from(files.table().map_err(Failed::usage)?);
+    let mut settings =
+        Settings::from_value(&table).map_err(|why| Failed::usage(format!("[portal] {why}")))?;
     if let Some(site) = &args.site {
         settings.site = Some(site.clone());
     }
@@ -245,13 +246,15 @@ fn portal_config(
     match action {
         ConfigAction::Get { key } => {
             // A table the portal would refuse to start with is not printed as if it were one it runs.
-            let settings = crate::portal::Settings::from_table(&merged).map_err(|why| {
+            let merged = guatiao::Value::from(merged);
+            let settings = crate::portal::Settings::from_value(&merged).map_err(|why| {
                 Failed::usage(format!("[portal] {why}: the portal would refuse to start"))
             })?;
             settings
                 .check_helper()
                 .map_err(|why| Failed::usage(format!("{why}: the portal would refuse to start")))?;
-            let mut here = serde_json::to_value(&merged).map_err(Failed::run)?;
+            let mut here = canoa::config_store::json_of(&merged)
+                .ok_or_else(|| Failed::run("[portal]: holds a value JSON cannot"))?;
             if let Some(key) = key {
                 for word in path_of(key)? {
                     here = here
@@ -268,11 +271,10 @@ fn portal_config(
                 .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
             let mut after = merged;
             let set = value_of(&json);
-            let toml_value = crate::format::unset(&set)
-                .and_then(|set| guatiao_serde::adapt::from_value::<toml::Value>(&set).ok())
-                .ok_or_else(|| Failed::usage("a null is no setting"))?;
-            set_in(&mut after, &keys, toml_value);
-            crate::portal::Settings::from_table(&after)
+            let held =
+                crate::format::unset(&set).ok_or_else(|| Failed::usage("a null is no setting"))?;
+            set_in(&mut after, &keys, held);
+            crate::portal::Settings::from_value(&guatiao::Value::from(after))
                 .map_err(|why| Failed::usage(format!("{key}: not taken: {why}")))?;
             crate::config_store::FileStore::at(&target)
                 .change(
@@ -307,23 +309,20 @@ fn portal_path(keys: &[String]) -> impl Iterator<Item = &str> {
 }
 
 /// Puts `value` at `keys` below `[portal]`'s table, making the tables on the way.
-fn set_in(table: &mut toml::Table, keys: &[String], value: toml::Value) {
+fn set_in(table: &mut guatiao::Map, keys: &[String], value: guatiao::Value) {
     let Some((first, rest)) = keys.split_first() else {
         return;
     };
     if rest.is_empty() {
-        table.insert(first.clone(), value);
+        table.set(first, value);
         return;
     }
-    let inner = table
-        .entry(first.clone())
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    if !inner.is_table() {
-        *inner = toml::Value::Table(toml::Table::new());
-    }
-    if let toml::Value::Table(inner) = inner {
-        set_in(inner, rest, value);
-    }
+    let mut inner = table
+        .remove(first)
+        .and_then(|held| guatiao::Map::try_from(held).ok())
+        .unwrap_or_default();
+    set_in(&mut inner, rest, value);
+    table.set(first, inner);
 }
 
 /// `canoa portal factor`: an administrator's way to set up, list and reset one-time codes, in the files the portal reads.

@@ -162,8 +162,8 @@ mod live {
 
         /// The portal's settings as the files say them, or why they are not usable.
         fn portal_settings_of(files: &Files) -> Result<Settings, Refusal> {
-            let table = files.table().map_err(refuse)?;
-            Settings::from_table(&table).map_err(|why| refuse(format!("[portal] {why}")))
+            let table = guatiao::Value::from(files.table().map_err(refuse)?);
+            Settings::from_value(&table).map_err(|why| refuse(format!("[portal] {why}")))
         }
 
         /// The instance of `name`, among those the controller lists.
@@ -282,10 +282,11 @@ mod live {
         fn settings_answer(&self) -> Result<SettingsAnswer, Refusal> {
             let files = self.portal_files()?;
             let configured = files.configured().map_err(refuse)?;
-            let table = files.table().map_err(refuse)?;
-            let whole = serde_json::to_value(&table).map_err(|error| refuse(error.to_string()))?;
+            let table = guatiao::Value::from(files.table().map_err(refuse)?);
+            let whole = canoa::config_store::json_of(&table)
+                .ok_or_else(|| refuse("[portal] holds a value JSON cannot"))?;
             let instances = member_of(&whole, "instances");
-            let (problem, settings) = match Settings::from_table(&table) {
+            let (problem, settings) = match Settings::from_value(&table) {
                 Ok(settings) => (None, Some(settings)),
                 Err(why) => (Some(format!("[portal] {why}")), None),
             };
@@ -321,9 +322,9 @@ mod live {
 
         fn save_settings(&self, change: SetParams) -> Result<Saved, Refusal> {
             let files = self.portal_files()?;
-            let table = files.table().map_err(refuse)?;
-            let mut after =
-                serde_json::to_value(&table).map_err(|error| refuse(error.to_string()))?;
+            let table = guatiao::Value::from(files.table().map_err(refuse)?);
+            let mut after = canoa::config_store::json_of(&table)
+                .ok_or_else(|| refuse("[portal] holds a value JSON cannot"))?;
             let mut ops: Vec<(Vec<String>, Option<Value>)> = Vec::new();
             if let Some(form) = &change.portal {
                 form_ops(&["portal"], form, &mut ops)?;
@@ -349,9 +350,8 @@ mod live {
                 apply(&mut after, &path[1..], value.clone());
             }
             let checked = crate::format::unset(&value_of(&after))
-                .and_then(|value| guatiao_serde::adapt::from_value::<toml::Table>(&value).ok())
                 .ok_or_else(|| refuse("the portal's settings are not a table"))?;
-            let settings = Settings::from_table(&checked)
+            let settings = Settings::from_value(&checked)
                 .map_err(|why| (super::super::BAD_PARAMS, format!("not taken: {why}")))?;
             build_controller(&settings)
                 .map_err(|why| (super::super::BAD_PARAMS, format!("not taken: {why}")))?;

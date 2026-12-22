@@ -196,7 +196,7 @@ fn the_portal_reads_the_same_in_each_format() {
         let table = crate::portal::admin::table_of(&vector(name))
             .expect("the file reads")
             .expect("a portal table");
-        Settings::from_table(&table).expect("the portal's settings")
+        Settings::from_value(&guatiao::Value::from(table)).expect("the portal's settings")
     };
     let toml = read("canoa.cfg");
     assert_eq!(toml.idle, Duration::from_secs(600));
@@ -206,8 +206,8 @@ fn the_portal_reads_the_same_in_each_format() {
     assert_eq!(toml.authenticators.len(), 1);
     assert_eq!(toml.authenticators[0].provider, "coqui_access_system");
     assert_eq!(
-        toml.authenticators[0].config["bind_password_env"],
-        "LDAP_PASSWORD"
+        <&str>::try_from(&toml.authenticators[0].config["bind_password_env"]).ok(),
+        Some("LDAP_PASSWORD")
     );
     assert_eq!(read("canoa-yaml.cfg"), toml);
     assert_eq!(read("canoa-json.cfg"), toml);

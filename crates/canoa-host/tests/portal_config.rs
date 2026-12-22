@@ -161,7 +161,10 @@ x = 1
     let said = run(file.to_str().unwrap(), &dir.0, &["config", "get"]);
     assert!(!said.status.success());
     let stderr = String::from_utf8_lossy(&said.stderr);
-    assert!(stderr.contains("unknown field `x`"), "{stderr}");
+    assert!(
+        stderr.contains("instances: a setting the portal does not know") && !stderr.contains(" x"),
+        "{stderr}"
+    );
     assert!(stderr.contains("would refuse to start"), "{stderr}");
     // The key can still be removed.
     let gone = run(

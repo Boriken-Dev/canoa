@@ -458,10 +458,10 @@ fn a_prefix_is_normalised_and_one_that_is_not_a_path_is_refused() {
     for bad in ["/a//b/", "/../", "/a/./", "/a b/", "/a?x/", "/é/", "/a.b/"] {
         assert!(normalise(bad).is_err(), "{bad}");
     }
-    let settings = Settings::from_toml("base_path = \"canoa\"").unwrap();
+    let settings = settings_of("base_path = \"canoa\"").unwrap();
     assert_eq!(settings.base_path, "/canoa/");
-    assert_eq!(Settings::from_toml("").unwrap().base_path, "/");
-    assert!(Settings::from_toml("base_path = \"/a b/\"").is_err());
+    assert_eq!(settings_of("").unwrap().base_path, "/");
+    assert!(settings_of("base_path = \"/a b/\"").is_err());
     let unchecked = Settings {
         base_path: "canoa".to_owned(),
         ..Settings::default()

@@ -271,15 +271,11 @@ impl CodeStore {
 
 /// The files a provider's configuration keeps its tables in (`source`, `pending` and `waiting`), the lock the table library keeps
 /// beside each, and the folder they are made in.
-pub(super) fn code_files(config: &serde_json::Map<String, serde_json::Value>) -> Vec<PathBuf> {
+pub(super) fn code_files(config: &coqui_access::guatiao::Map) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for key in ["source", "pending", "waiting"] {
-        let Some(source) = config
-            .get(key)
-            .and_then(|value| value.get("file"))
-            .and_then(|value| value.get("path"))
-            .and_then(serde_json::Value::as_str)
-            .map(PathBuf::from)
+        let Some(source) =
+            crate::portal::settings::text_at(config, &[key, "file", "path"]).map(PathBuf::from)
         else {
             continue;
         };

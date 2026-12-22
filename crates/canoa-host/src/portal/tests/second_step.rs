@@ -419,7 +419,7 @@ pub(super) fn file_source(path: &Path) -> serde_json::Value {
 pub(super) fn real_entry(provider: &str, config: &serde_json::Value) -> Entry {
     let mut entry = Entry::new(provider);
     entry.library = Some(plugin(provider));
-    entry.config = config.as_object().cloned().unwrap_or_default();
+    entry.config = crate::portal::tests::map_of(config);
     entry
 }
 
@@ -549,7 +549,7 @@ fn real_hosted(
         ..Settings::default()
     };
     let access = Arc::new(Access::new(&own).unwrap());
-    let rules = rules.as_object().unwrap().clone();
+    let rules = crate::portal::tests::map_of(rules);
     let rig = rig_hosted(
         access,
         |settings| {
@@ -569,7 +569,7 @@ fn real_hosted(
 }
 
 pub(super) fn access_value(value: &serde_json::Value) -> coqui_access::guatiao::Value {
-    access::value_of(value.as_object().unwrap()).unwrap()
+    coqui_access::guatiao::Value::from(crate::portal::tests::map_of(value))
 }
 
 impl Real {

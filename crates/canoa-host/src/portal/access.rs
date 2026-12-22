@@ -22,7 +22,7 @@ use core::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use coqui_access::guatiao::library::{ImportSearch, Registry};
-use coqui_access::guatiao::{Alloc, Map, Value};
+use coqui_access::guatiao::{Alloc, Map, ToValue, Value, ValueError};
 use coqui_access::{Attempt as Credential, Authenticator, Directory, Lookup, Verdict, takes};
 use coqui_access_kit::matcher::{Match, Matcher};
 use coqui_access_signin::SignInRules;
@@ -109,32 +109,39 @@ pub(super) fn new_registry() -> Result<Registry, String> {
     Ok(registry)
 }
 
-pub(super) fn value_of(map: &serde_json::Map<String, serde_json::Value>) -> Result<Value, String> {
-    let mut out = Map::new();
-    for (key, value) in map {
-        let value = guatiao_serde::adapt::to_value_in(value, Alloc::rust())
-            .map_err(|_| format!("the setting {key:?} cannot be a Guatiao value"))?;
-        out.set(key, value);
-    }
-    Ok(Value::from(out))
-}
-
 /// The configuration an entry builds from. The operating system's provider takes the portal's own `pam_service`, `min_uid`
 /// and `groups` for each key the entry leaves out, so the default list signs in as the portal always has.
-fn config_of(entry: &Entry, settings: &Settings) -> serde_json::Map<String, serde_json::Value> {
+fn config_of(entry: &Entry, settings: &Settings) -> Result<Map, String> {
     let mut config = entry.config.clone();
     if entry.provider == SYSTEM {
-        config
-            .entry("pam_service")
-            .or_insert_with(|| settings.pam_service.clone().into());
-        config
-            .entry("min_uid")
-            .or_insert_with(|| settings.min_uid.into());
-        config
-            .entry("groups")
-            .or_insert_with(|| settings.groups.clone().into());
+        leave_out(
+            &mut config,
+            "pam_service",
+            settings.pam_service.to_value_in(Alloc::rust()),
+        )?;
+        leave_out(
+            &mut config,
+            "min_uid",
+            settings.min_uid.to_value_in(Alloc::rust()),
+        )?;
+        leave_out(
+            &mut config,
+            "groups",
+            settings.groups.to_value_in(Alloc::rust()),
+        )?;
     }
-    config
+    Ok(config)
+}
+
+/// Sets `key` to `value` unless the entry's own configuration already holds it.
+fn leave_out(config: &mut Map, key: &str, value: Result<Value, ValueError>) -> Result<(), String> {
+    if !config.contains_key(key) {
+        config.set(
+            key,
+            value.map_err(|_| format!("the setting {key:?} cannot be a value"))?,
+        );
+    }
+    Ok(())
 }
 
 /// Refuses a library unless it and every directory above it belong to root and nobody else may write them: the portal runs its
@@ -159,11 +166,11 @@ pub(super) fn check_library(library: &Path) -> Result<(), String> {
 }
 
 /// The files a provider's configuration keeps accounts in (`source` and `waiting`) that a group or others can read.
-fn loose_sources(config: &serde_json::Map<String, serde_json::Value>) -> Vec<PathBuf> {
+fn loose_sources(config: &Map) -> Vec<PathBuf> {
     use std::os::unix::fs::MetadataExt as _;
     ["source", "waiting"]
         .iter()
-        .filter_map(|key| config.get(*key)?.get("file")?.get("path")?.as_str())
+        .filter_map(|key| super::settings::text_at(config, &[*key, "file", "path"]))
         .map(PathBuf::from)
         .filter(|path| {
             std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.mode() & 0o077 != 0)
@@ -248,8 +255,10 @@ impl Access {
                     path.display()
                 );
             }
-            let config = value_of(&config_of(entry, settings))
-                .map_err(|why| format!("authenticators: {}: {why}", entry.provider))?;
+            let config = Value::from(
+                config_of(entry, settings)
+                    .map_err(|why| format!("authenticators: {}: {why}", entry.provider))?,
+            );
             let link = link(&registry, &entry.provider, &config)?;
             let description = link
                 .authenticator

@@ -253,7 +253,6 @@ crates/canoa-host/src/pair_run.rs json_macro 5
 crates/canoa-host/src/pair_run.rs key_read 1
 crates/canoa-host/src/panel_tabs.rs json_macro 2
 crates/canoa-host/src/panel_tabs.rs value_sig 1
-crates/canoa-host/src/portal/access.rs key_read 2
 crates/canoa-host/src/portal/brand.rs json_parse 3
 crates/canoa-host/src/portal/device.rs json_parse 2
 crates/canoa-host/src/portal/ledger.rs json_macro 2

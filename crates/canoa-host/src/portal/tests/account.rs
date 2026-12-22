@@ -71,7 +71,7 @@ fn portal_with(
         ..Settings::default()
     };
     let access = Arc::new(Access::new(&own).unwrap());
-    let rules = rules.as_object().unwrap().clone();
+    let rules = crate::portal::tests::map_of(rules);
     let rig = rig_with(
         access,
         |settings| {

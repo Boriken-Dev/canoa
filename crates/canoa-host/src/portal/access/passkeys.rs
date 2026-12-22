@@ -321,15 +321,9 @@ pub(super) fn store(
 
 /// The files a passkey provider's configuration keeps its tables in (`source`, and by default `pending` and `ceremonies` beside
 /// it), the lock the table library keeps beside each, and the folder they are made in.
-pub(super) fn files_of(
-    config: &serde_json::Map<String, serde_json::Value>,
-) -> Vec<std::path::PathBuf> {
+pub(super) fn files_of(config: &coqui_access::guatiao::Map) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
-    let Some(source) = config
-        .get("source")
-        .and_then(|value| value.get("file"))
-        .and_then(|value| value.get("path"))
-        .and_then(serde_json::Value::as_str)
+    let Some(source) = crate::portal::settings::text_at(config, &["source", "file", "path"])
         .map(std::path::PathBuf::from)
     else {
         return files;

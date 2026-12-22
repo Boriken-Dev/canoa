@@ -67,15 +67,14 @@ impl Files {
     /// # Errors
     ///
     /// The file that cannot be read, and why.
-    pub fn table(&self) -> Result<toml::Table, String> {
+    pub fn table(&self) -> Result<guatiao::Map, String> {
         let mut merged = guatiao::Value::from(guatiao::Map::new());
         for file in &self.read {
             if let Some(value) = value_of(file)? {
                 crate::config::layers::merge_into(&mut merged, value);
             }
         }
-        guatiao_serde::adapt::from_value::<toml::Table>(&merged)
-            .map_err(|error| format!("[portal]: {error}"))
+        guatiao::Map::try_from(merged).map_err(|_| "[portal]: not a table".to_owned())
     }
 
     /// Whether any of the files holds a `[portal]` table.
@@ -98,11 +97,11 @@ impl Files {
 /// # Errors
 ///
 /// The file, and why it cannot be read.
-pub fn table_of(file: &Path) -> Result<Option<toml::Table>, String> {
+pub fn table_of(file: &Path) -> Result<Option<guatiao::Map>, String> {
     value_of(file)?
         .map(|value| {
-            guatiao_serde::adapt::from_value::<toml::Table>(&value)
-                .map_err(|error| format!("{}: {error}", file.display()))
+            guatiao::Map::try_from(value)
+                .map_err(|_| format!("{}: [portal] is not a table", file.display()))
         })
         .transpose()
 }

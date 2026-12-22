@@ -124,8 +124,10 @@ fn lines(output: &Output) -> Vec<serde_json::Value> {
 
 /// Adds a passkey to `name` as the portal's page does: the provider's options, the device's answer, the confirmation.
 fn add(config: &Path, name: &str, label: &str) -> String {
-    let table: toml::Table = toml::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
-    let settings = Settings::from_table(table["portal"].as_table().unwrap()).unwrap();
+    let table = canoa_host::portal::admin::Files::at(vec![config.to_owned()], config.to_owned())
+        .table()
+        .unwrap();
+    let settings = Settings::from_value(&guatiao::Value::from(table)).unwrap();
     let access = Access::new(&settings).unwrap();
     let mut device = device::Device::new();
     let options = access.begin_passkey(name, my_uid()).unwrap();

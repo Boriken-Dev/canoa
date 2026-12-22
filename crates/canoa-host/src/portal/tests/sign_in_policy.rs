@@ -19,7 +19,7 @@ allow = [["certificate"]]
 "#;
 
 pub(super) fn network_rule() -> Option<Entry> {
-    Settings::from_toml(NETWORK_RULE).unwrap().sign_in_policy
+    settings_of(NETWORK_RULE).unwrap().sign_in_policy
 }
 
 fn under_the_network_rule() -> Rig {
@@ -123,7 +123,7 @@ allow = [["certificate"]]
 fn a_rule_for_browsers_decides_alone_since_the_portal_fixes_its_client() {
     let rig = rig(
         |settings| {
-            settings.sign_in_policy = Settings::from_toml(BROWSER_RULE).unwrap().sign_in_policy;
+            settings.sign_in_policy = settings_of(BROWSER_RULE).unwrap().sign_in_policy;
         },
         0,
     );
@@ -460,7 +460,7 @@ fn a_policy_that_names_a_provider_or_a_library_that_is_not_there_does_not_start(
         "[[sign_in_policy.config.rule]]\nallow = []",
         "[[sign_in_policy.config.rule]]\nnetworks = [\"nonsense\"]\nallow = [[\"password\"]]",
     ] {
-        let built = Settings::from_toml(config)
+        let built = settings_of(config)
             .and_then(|settings| policy::Policy::new(&settings, &[Method::Password]).map(drop));
         assert!(built.is_err(), "{config}");
     }
@@ -621,7 +621,7 @@ pub(super) fn flow_rig(config: &serde_json::Value) -> Rig<Flow> {
     let entry = Entry {
         provider: policy::RULES.to_owned(),
         library: None,
-        config: config.as_object().unwrap().clone(),
+        config: crate::portal::tests::map_of(config),
         enrol: false,
     };
     rig_with(
@@ -643,7 +643,7 @@ pub(super) fn flow_rig_apart(
     let entry = Entry {
         provider: policy::RULES.to_owned(),
         library: None,
-        config: config.as_object().unwrap().clone(),
+        config: crate::portal::tests::map_of(config),
         enrol: false,
     };
     rig_with(
@@ -1103,7 +1103,7 @@ fn a_policy_error_after_a_valid_credential_answers_as_a_refusal_and_counts() {
 fn the_policy_says_what_it_is_when_the_portal_binds() {
     let none = policy::Policy::new(&Settings::default(), &[Method::Password]).unwrap();
     assert_eq!(none.describe(), "none: every method from anywhere");
-    let settings = Settings::from_toml(NETWORK_RULE).unwrap();
+    let settings = settings_of(NETWORK_RULE).unwrap();
     let rules = policy::Policy::new(&settings, &[Method::Password]).unwrap();
     assert_eq!(rules.describe(), "2 rules");
 }

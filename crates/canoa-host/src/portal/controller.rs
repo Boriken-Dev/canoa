@@ -9,7 +9,7 @@ use canoa::instance_controller::{
     ControllerInfo, InstanceController, Listed, RemoveStorage, Start, Started, Status, StatusOf,
     Stop,
 };
-use coqui_acp_api::guatiao::Alloc;
+use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 
 use super::access::{check_library, open_library};
@@ -82,13 +82,8 @@ pub fn build(settings: &Settings) -> Result<Arc<dyn InstanceController>, String>
             )
         })?;
     let controller: Arc<dyn InstanceController> = if offer.builds_instances() {
-        let value = guatiao_serde::adapt::to_value_in(
-            &serde_json::Value::Object(instances.settings.clone()),
-            Alloc::rust(),
-        )
-        .map_err(|_| "instances.settings: cannot be read".to_owned())?;
         let built = offer
-            .instantiate(&value)
+            .instantiate(&Value::from(instances.settings.clone()))
             .map_err(|error| format!("instances.settings: {error}"))?;
         Arc::new(built)
     } else if instances.settings.is_empty() {
@@ -166,10 +161,11 @@ mod tests {
     use canoa::instance_controller::{LinkKind, Storage};
     use canoa_containers::standin::Standin;
 
+    use super::super::tests::settings_of;
     use super::*;
 
     fn settings(toml: &str) -> Settings {
-        Settings::from_toml(toml).expect("settings")
+        settings_of(toml).expect("settings")
     }
 
     #[test]
