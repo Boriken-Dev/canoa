@@ -296,13 +296,20 @@ class _ScreenState extends State<_Screen> {
   static const _theme = TerminalThemes.defaultTheme;
 
   TerminalPane get pane => widget.pane;
-  late final VoidCallback _stopListening;
+  VoidCallback? _stopListening;
+  int? _listeningIn;
 
   @override
-  void initState() {
-    super.initState();
-    // A paste the platform delivers itself (a browser's paste event) goes to the shell that has the keyboard, and only to it.
-    _stopListening = pane.clipboard.onPaste((text) {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A paste the platform delivers itself (a browser's paste event) goes to the shell that has the keyboard, and only to it. It comes
+    // to the window the view is in, so the listening follows the view: a terminal moved to another window listens there instead.
+    final view = View.of(context).viewId;
+    pane.viewId = view;
+    if (_stopListening != null && _listeningIn == view) return;
+    _stopListening?.call();
+    _listeningIn = view;
+    _stopListening = pane.clipboard.onPaste(viewId: view, (text) {
       if (!pane.focusNode.hasPrimaryFocus) return false;
       pane.paste(text);
       pane.view.clearSelection();
@@ -312,7 +319,7 @@ class _ScreenState extends State<_Screen> {
 
   @override
   void dispose() {
-    _stopListening();
+    _stopListening?.call();
     super.dispose();
   }
 

@@ -5,7 +5,7 @@ import 'terminal_clipboard.dart' show ClipboardRefused;
 /// A desktop or phone app reads and writes the clipboard through its engine, with no permission to ask.
 const pastesByEvent = false;
 
-Future<void> writeText(String text) async {
+Future<void> writeText(String text, {int? viewId}) async {
   try {
     await Clipboard.setData(ClipboardData(text: text));
   } on PlatformException catch (error) {
@@ -13,7 +13,7 @@ Future<void> writeText(String text) async {
   }
 }
 
-Future<String?> readText() async {
+Future<String?> readText({int? viewId}) async {
   try {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     return text == null || text.isEmpty ? null : text;
@@ -25,4 +25,4 @@ Future<String?> readText() async {
 String _why(PlatformException error) => error.message == null || error.message!.isEmpty ? '' : ' (${error.message})';
 
 /// No paste event comes from outside the app, so the handler is never called.
-VoidCallback listenPaste(bool Function(String text) handler) => () {};
+VoidCallback listenPaste(bool Function(String text) handler, {int? viewId}) => () {};

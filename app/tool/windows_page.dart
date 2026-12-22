@@ -184,6 +184,9 @@ Future<void> main(List<String> args) async {
   final terminal = TerminalSurface((session) => TerminalOnHost(_Host(shells)));
   final home = GlobalKey();
   final setting = ValueNotifier('this_window');
+  // A terminal of the page's own view, for the second conversation: a shell of its own beside the one the windows draw.
+  final pageTerminalShown = ValueNotifier(false);
+  final pageTerminalController = SurfaceController(TerminalSurface.surfaceId);
 
   // Settings, Appearance, Open in: what main.dart does with `[appearance] open_in`.
   void openIn(String value) {
@@ -203,6 +206,7 @@ Future<void> main(List<String> args) async {
     'openInNewWindows': items.openInNewWindows,
     'shellsOpened': shells.length,
     'shellWrites': [for (final shell in shells) shell.writes.join()],
+    'shellWriteLists': [for (final shell in shells) shell.writes],
     'shellScreen': terminal.shellsFor(controller, store.sessions.first)?.focused?.terminal.buffer.getText() ?? '',
   });
 
@@ -212,7 +216,8 @@ Future<void> main(List<String> args) async {
   globalContext['canoaWindowsKeysReset'] = (_keys.clear).toJS;
   globalContext['canoaWindowsOpenIn'] = ((JSString value) => openIn(value.toDart)).toJS;
   globalContext['canoaWindowsState'] = (() => describe().toJS).toJS;
-  globalContext['canoaWindowsOpenSession'] = ((JSString title) {
+  globalContext['canoaWindowsShowPageTerminal'] = ((JSBoolean shown) => pageTerminalShown.value = shown.toDart).toJS;
+  globalContext['canoaWindowsOpenSession'] =((JSString title) {
     final session = store.sessions.firstWhere((each) => each.title == title.toDart);
     unawaited(hub.moveToNewWindow(session));
   }).toJS;
@@ -233,7 +238,7 @@ Future<void> main(List<String> args) async {
     debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(),
     home: ListenableBuilder(
-      listenable: Listenable.merge([store, hub, items, setting]),
+      listenable: Listenable.merge([store, hub, items, setting, pageTerminalShown]),
       builder: (context, _) => Scaffold(
         body: SurfaceEnvironment(
           store: store,
@@ -259,6 +264,8 @@ Future<void> main(List<String> args) async {
                   // A text field of the page's own view, for the checks of the focus between the page and its windows.
                   const Padding(padding: EdgeInsets.all(8), child: TextField(decoration: InputDecoration(labelText: 'opener field'))),
                   Expanded(child: filesSurface.build(context, first, filesController)),
+                  if (pageTerminalShown.value)
+                    SizedBox(height: 220, child: terminal.build(context, store.sessions.last, pageTerminalController)),
                 ]),
               ),
             ]),

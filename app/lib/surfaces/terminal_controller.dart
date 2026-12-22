@@ -144,6 +144,10 @@ class TerminalPane extends ChangeNotifier {
   /// What was typed while the shell was starting, sent once it is up.
   final _pending = StringBuffer();
 
+  /// The view the pane is drawn in, which its panel keeps up to date, so that a copy or a paste reaches the browser window that view is
+  /// in; null before it is drawn.
+  int? viewId;
+
   /// The text selected on the screen, or null.
   String? get selectedText {
     final range = view.selection;
@@ -166,7 +170,7 @@ class TerminalPane extends ChangeNotifier {
     final text = selection;
     if (text == null) return false;
     if (clear) view.clearSelection();
-    await clipboard.write(text);
+    await clipboard.write(text, viewId: viewId);
     return true;
   }
 
@@ -199,7 +203,7 @@ class TerminalPane extends ChangeNotifier {
   /// Pastes the clipboard's text; the problem in words when it could not, or null.
   Future<String?> pasteClipboard() async {
     try {
-      final text = await clipboard.read();
+      final text = await clipboard.read(viewId: viewId);
       if (text == null) return 'The clipboard holds no text.';
       paste(text);
       return null;

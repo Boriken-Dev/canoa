@@ -61,11 +61,11 @@ final class _Clip implements TerminalClipboard {
   final written = <String>[];
 
   @override
-  Future<void> write(String value) async => written.add(value);
+  Future<void> write(String value, {int? viewId}) async => written.add(value);
   @override
-  Future<String?> read() async => null;
+  Future<String?> read({int? viewId}) async => null;
   @override
-  VoidCallback onPaste(bool Function(String text) handler) => () {};
+  VoidCallback onPaste(bool Function(String text) handler, {int? viewId}) => () {};
   @override
   bool get pastesByEvent => false;
 }

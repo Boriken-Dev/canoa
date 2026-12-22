@@ -4,6 +4,8 @@
 //
 //  - a session opens in a window that is a child of the page (window.opener), sends from there, and the answer reaches both;
 //  - a terminal opens in a window that types into the page's shell, and closing the window leaves the shell where it was;
+//  - a paste key in the terminal's window (the browser's own paste event) reaches that window's shell once and no other, Ctrl+Shift+C
+//    there copies, and a terminal in the page itself still takes its own paste while the window is open;
 //  - a file opens in a window that draws the file the page serves it;
 //  - the setting: with "this window" a click on a session shows it where it is, with "new windows" the same click opens a window and
 //    shows nothing here, and a click on a file does the same;
@@ -146,17 +148,21 @@ try {
     await sleep(600);
   }
   const CTRL = 2;
+  const SHIFT = 8;
   /** One key, with the modifiers held around it, as the protocol sends a keyboard's. */
   async function key(page, { key: name, code, vk, modifiers = 0, text }) {
-    const held = [[CTRL, "Control", "ControlLeft", 17]].filter(([flag]) => modifiers & flag);
-    for (const [, modifierName, modifierCode, modifierVk] of held) {
-      await page.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: modifierName, code: modifierCode, windowsVirtualKeyCode: modifierVk, nativeVirtualKeyCode: modifierVk, modifiers });
+    const held = [[CTRL, "Control", "ControlLeft", 17], [SHIFT, "Shift", "ShiftLeft", 16]].filter(([flag]) => modifiers & flag);
+    let down = 0;
+    for (const [flag, modifierName, modifierCode, modifierVk] of held) {
+      down |= flag;
+      await page.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: modifierName, code: modifierCode, windowsVirtualKeyCode: modifierVk, nativeVirtualKeyCode: modifierVk, modifiers: down });
     }
     const base = { key: name, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers };
     await page.call("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, ...(text ? { text, unmodifiedText: text } : {}) });
     await page.call("Input.dispatchKeyEvent", { type: "keyUp", ...base });
-    for (const [, modifierName, modifierCode, modifierVk] of held) {
-      await page.call("Input.dispatchKeyEvent", { type: "keyUp", key: modifierName, code: modifierCode, windowsVirtualKeyCode: modifierVk, nativeVirtualKeyCode: modifierVk, modifiers: 0 });
+    for (const [flag, modifierName, modifierCode, modifierVk] of held.reverse()) {
+      down &= ~flag;
+      await page.call("Input.dispatchKeyEvent", { type: "keyUp", key: modifierName, code: modifierCode, windowsVirtualKeyCode: modifierVk, nativeVirtualKeyCode: modifierVk, modifiers: down });
     }
     await sleep(300);
   }
@@ -168,6 +174,8 @@ try {
     Left: { key: "ArrowLeft", code: "ArrowLeft", vk: 37 },
     K: { key: "k", code: "KeyK", vk: 75, modifiers: CTRL },
     V: { key: "v", code: "KeyV", vk: 86, modifiers: CTRL },
+    ShiftA: { key: "A", code: "KeyA", vk: 65, modifiers: CTRL | SHIFT },
+    ShiftC: { key: "C", code: "KeyC", vk: 67, modifiers: CTRL | SHIFT },
   };
   const typeKeys = async (page, text) => {
     for (const character of text) {
@@ -274,6 +282,55 @@ try {
     await waitFor("it is served", async () => (await state(app)).items.length === 1, 20_000);
     same((await state(app)).shellsOpened, 1, "no shell was made for the new window");
     await closeTarget(again.id);
+  });
+
+  await check("a paste key in the terminal's window reaches that shell once and no other, a copy key there copies, and the page's own terminal still takes its paste", async () => {
+    const writesOf = async () => (await state(app)).shellWriteLists;
+    const count = (shell, text) => shell.filter((each) => each === text).length;
+    // The page's own terminal, a second shell, beside the window's.
+    await app.run("window.canoaWindowsShowPageTerminal(true)");
+    await waitFor("the page's own shell", async () => (await state(app)).shellsOpened === 2, 20_000);
+    await app.run("window.canoaWindowsOpenTerminal()", { gesture: true });
+    const target = await newWindow(known, "the terminal's window for the paste");
+    known.push(target.id);
+    const window = await intoWindow(target);
+    try {
+      const [width, height] = await window.run("[innerWidth, innerHeight]");
+      await click(window, width / 2, height / 2);
+
+      // The browser's own paste event: the clipboard is set and Ctrl+V is a key, as a person's.
+      await window.run("navigator.clipboard.writeText('PASTE-WINDOW')", { gesture: true });
+      await key(window, keys.V);
+      await waitFor("the window's paste in its shell", async () => count((await writesOf())[0], "PASTE-WINDOW") >= 1, 5_000).catch(() => null);
+      let lists = await writesOf();
+      same(count(lists[0], "PASTE-WINDOW"), 1, "the window's shell got the paste once");
+      same(count(lists[1], "PASTE-WINDOW"), 0, "the page's shell got none");
+      if (lists.flat().some((each) => each.includes("\x16"))) throw new Error("a shell was sent ^V");
+
+      // Copy: the whole screen is selected with the keyboard, and Ctrl+Shift+C puts it on the clipboard.
+      await window.run("navigator.clipboard.writeText('stale')", { gesture: true });
+      await key(window, keys.ShiftA);
+      await key(window, keys.ShiftC);
+      const copied = await window.run("navigator.clipboard.readText()", { gesture: true });
+      if (!copied.includes("ran: echo hi")) throw new Error(`the copy put ${JSON.stringify(copied)} on the clipboard`);
+
+      // The page's own terminal, with the window open.
+      await app.call("Page.bringToFront");
+      const [pageWidth, pageHeight] = await app.run("[innerWidth, innerHeight]");
+      await click(app, 320 + (pageWidth - 320) / 2, pageHeight - 110);
+      await app.run("navigator.clipboard.writeText('PASTE-PAGE')", { gesture: true });
+      await key(app, keys.V);
+      await waitFor("the page's paste in its shell", async () => count((await writesOf())[1], "PASTE-PAGE") >= 1, 5_000).catch(() => null);
+      lists = await writesOf();
+      same(count(lists[1], "PASTE-PAGE"), 1, "the page's shell got its paste once");
+      same(count(lists[0], "PASTE-PAGE"), 0, "the window's shell got none of it");
+      same(count(lists[0], "PASTE-WINDOW"), 1, "and the window's paste is still the only one");
+
+    } finally {
+      await app.run("window.canoaWindowsShowPageTerminal(false)");
+      await closeTarget(target.id);
+      await waitFor("the window gone", async () => (await state(app)).items.length === 0, 20_000);
+    }
   });
 
 

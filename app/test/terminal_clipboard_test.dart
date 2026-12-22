@@ -71,22 +71,30 @@ final class _Clip implements TerminalClipboard {
   var reads = 0;
   final _handlers = <bool Function(String)>[];
 
+  /// The view each call named: where a browser would have looked for the key, the copy or the paste event.
+  final writtenIn = <int?>[];
+  final readIn = <int?>[];
+  final listenedIn = <int?>[];
+
   @override
-  Future<void> write(String value) async {
+  Future<void> write(String value, {int? viewId}) async {
     if (refuse case final why?) throw ClipboardRefused(why);
     written.add(value);
+    writtenIn.add(viewId);
     text = value;
   }
 
   @override
-  Future<String?> read() async {
+  Future<String?> read({int? viewId}) async {
     reads++;
+    readIn.add(viewId);
     if (refuse case final why?) throw ClipboardRefused(why);
     return text;
   }
 
   @override
-  VoidCallback onPaste(bool Function(String text) handler) {
+  VoidCallback onPaste(bool Function(String text) handler, {int? viewId}) {
+    listenedIn.add(viewId);
     _handlers.add(handler);
     return () => _handlers.remove(handler);
   }
@@ -392,6 +400,23 @@ void main() {
       expect(clip.deliver('nobody listens'), isFalse, reason: 'the page keeps a paste no terminal has the keyboard for');
       await _settle(tester);
       expect(rig.shell.writes, isEmpty);
+    });
+
+    _on('the terminal listens, copies and pastes in the view it is drawn in, so a window of its own gets its own paste', TargetPlatform.windows, (tester, os) async {
+      final clip = _Clip(text: 'from the menu', byEvent: true);
+      final rig = await _rig(tester, clip);
+      final view = tester.view.viewId;
+      expect(clip.listenedIn, [view], reason: 'one listener, in the view the panel is in');
+      expect(rig.pane.viewId, view);
+
+      await _select(tester, rig, 'build ok\r\n', 8);
+      await _chord(tester, os, [_ctrl, _shift], LogicalKeyboardKey.keyC);
+      expect(clip.writtenIn, [view]);
+      expect(await rig.pane.pasteClipboard(), isNull);
+      expect(clip.readIn, [view]);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(clip.deliver('after the panel is gone'), isFalse, reason: 'a closed window leaves no listener');
     });
 
     _on('the menu\'s Paste reads the clipboard, which is the one place a browser asks', TargetPlatform.windows, (tester, os) async {
