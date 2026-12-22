@@ -4205,3 +4205,46 @@ fn an_account_endpoint_initializes_the_session_network_even_when_profile_has_no_
         "session proxy env must be initialized from the account rule even without items.network"
     );
 }
+
+#[test]
+fn a_session_request_sent_before_initializes_answer_waits_for_it_and_one_with_no_initialize_does_not()
+ {
+    let temp = temp_with_skill();
+    let connection = team_connection(&temp);
+    let quiet = Quiet;
+    let scope = Scope::new(Vec::new());
+    let hosted = Hosted::in_process(&quiet, &scope, &connection);
+    let request = |id: u64, method: &str| {
+        serde_json::to_vec(
+            &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"cwd": "/work/proj"}}),
+        )
+        .expect("json")
+    };
+    // Nothing waits for an answer, so a session request is the client's mistake and is refused as it was.
+    assert!(!hosted.defers(&request(2, "session/new")));
+    assert!(
+        hosted
+            .forward(request(2, "session/new"), Vec::new())
+            .is_err()
+    );
+
+    hosted
+        .forward(request(1, "initialize"), Vec::new())
+        .expect("forwarded");
+    assert!(!hosted.defers(&request(3, "session/prompt")));
+    assert!(hosted.defers(&request(2, "session/new")));
+    assert!(hosted.hold().queued.is_empty());
+
+    let answer = json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentCapabilities": {}}});
+    hosted
+        .send_profiled(&serde_json::to_vec(&answer).expect("json"))
+        .expect("sent");
+    assert!(hosted.hold().parts.is_some());
+    assert_eq!(
+        hosted.hold().queued.pop_front(),
+        Some(request(2, "session/new"))
+    );
+    hosted
+        .forward(request(2, "session/new"), Vec::new())
+        .expect("the held request is read once the profile is known");
+}

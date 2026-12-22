@@ -117,12 +117,23 @@ pub(super) struct Hold {
     /// The session id (a `session/load` names it) and working directory of each session request the agent has not answered.
     pub(super) session_asks: BTreeMap<String, (Option<String>, Option<String>)>,
     /// Messages the client sent while the host waited for an approval, in order, to be read before any other.
-    queued: alloc::collections::VecDeque<Vec<u8>>,
+    pub(super) queued: alloc::collections::VecDeque<Vec<u8>>,
+    /// Session requests the client sent while its `initialize` still waited for the agent's answer, read once it comes.
+    pub(super) deferred: Vec<Vec<u8>>,
     asked: u64,
     /// Whether the client said in `initialize` that it answers approvals.
     approves: bool,
     /// What the overlays' hooks remember between messages.
     pub(super) book: Book,
+}
+
+impl Hold {
+    /// The requests held for `initialize`'s answer are read next, in the order the client sent them.
+    pub(super) fn release_deferred(&mut self) {
+        for message in core::mem::take(&mut self.deferred).into_iter().rev() {
+            self.queued.push_front(message);
+        }
+    }
 }
 
 /// What the person allowed when the host asked: the MCP servers, and the overlays whose hooks run in this session.
@@ -192,6 +203,7 @@ impl<'a, C: Channel + ?Sized> Hosted<'a, C> {
                 session_cwds: BTreeMap::new(),
                 session_asks: BTreeMap::new(),
                 queued: alloc::collections::VecDeque::new(),
+                deferred: Vec::new(),
                 asked: 0,
                 approves: false,
                 book: Book::default(),
@@ -328,6 +340,33 @@ impl<'a, C: Channel + ?Sized> Hosted<'a, C> {
             }
         }
         Approved::default()
+    }
+
+    /// Holds a session request that arrives while the client's `initialize` has no answer yet. A client of a shared entry is
+    /// answered `initialize` from what the entry's running session recorded and goes on to open its own session at once, while
+    /// its own agent is still being asked; the parts of the profile are known only from that agent's answer. A client that never
+    /// sent `initialize` has none waiting, so its request is not held.
+    pub(super) fn defers(&self, message: &[u8]) -> bool {
+        let Ok(value) = serde_json::from_slice::<Value>(message) else {
+            return false;
+        };
+        let session = value
+            .get("method")
+            .and_then(Value::as_str)
+            .is_some_and(|method| SESSION_METHODS.contains(&method));
+        if !session || value.get("id").is_none() {
+            return false;
+        }
+        let mut hold = self.hold();
+        let waiting = hold
+            .pending
+            .values()
+            .any(|pending| matches!(pending, Pending::Initialize));
+        if hold.parts.is_some() || !waiting || hold.deferred.len() >= MAX_PENDING {
+            return false;
+        }
+        hold.deferred.push(message.to_vec());
+        true
     }
 
     /// Records the request, and adds the profile's parts to a session request; `Err` is the answer refusing it.
@@ -481,6 +520,7 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                 if let (Some(result), Some(parts)) = (value.get_mut("result"), &hold.parts) {
                     add_report(result, &parts.report);
                 }
+                hold.release_deferred();
             }
             Some(Pending::Initialize) => {
                 if let Some(result) = value.get("result") {
@@ -493,6 +533,7 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                     }
                     hold.parts = Some(parts);
                 }
+                hold.release_deferred();
             }
             Some(Pending::Session(allowed)) => {
                 let key = value.get("id").map(ToString::to_string).unwrap_or_default();
@@ -576,6 +617,9 @@ impl<C: Channel + ?Sized> Channel for Hosted<'_, C> {
                 None => return Ok(None),
             },
         };
+        if self.defers(&message) {
+            return Err(Failure::Timeout);
+        }
         if !first && names_profile(&message) {
             if let Some(id) = serde_json::from_slice::<Value>(&message)
                 .ok()
