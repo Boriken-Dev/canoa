@@ -16,9 +16,6 @@ final class FakeWindow implements AppWindowHandle {
   @override
   final WindowRequest request;
 
-  @override
-  Null get link => null;
-
   /// What the window draws.
   final WidgetBuilder builder;
 
@@ -73,8 +70,6 @@ final class FakeWindows extends AppWindowList {
   /// Whether [host] draws the windows beside the app, as the platform's root does.
   final bool draw;
 
-  @override
-  bool get drawsWidgets => available;
   final opened = <FakeWindow>[];
 
   /// What [host] was asked to draw beside.

@@ -61,7 +61,6 @@ void main() {
     testWidgets('is available where the build has windowing on, and a request with a builder opens a window', (tester) async {
       await tester.pumpWidget(app(const Text('main')));
       expect(windows.available, isTrue, reason: 'flutter test runs with the windowing feature on');
-      expect(windows.drawsWidgets, isTrue);
       final window = openWindow(windows, _request('A', 'a'));
       expect(window.isClosed, isFalse);
     });

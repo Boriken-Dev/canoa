@@ -343,7 +343,7 @@ final class _Scene {
 
   Future<Map<String, Object?>> state() async => {
     'windows': [
-      for (final window in windows.windows) {'id': window.id, 'title': _plain(window.title), 'link': window.link != null, 'width': window.size.width, 'height': window.size.height},
+      for (final window in windows.windows) {'id': window.id, 'title': _plain(window.title), 'width': window.size.width, 'height': window.size.height},
     ],
     'chats': _elements((e) => e.widget is PopoutChat).length,
     'pending': [for (final q in session.pendingPermissions) q.title],
