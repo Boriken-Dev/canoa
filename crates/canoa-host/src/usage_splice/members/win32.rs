@@ -1,5 +1,5 @@
 //! The process table through the Toolhelp snapshot: one system call for the table and one per process for its creation time,
-//! and one process's CPU time and working set.
+//! and one process's CPU time and working set, and when a running process started.
 //! This is the only code in the crate that is `unsafe`; each call below is a plain query with no pointer kept past it.
 
 use alloc::string::String;
