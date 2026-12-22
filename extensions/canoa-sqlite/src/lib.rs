@@ -1,8 +1,8 @@
 //! SQLite for Canoa: the `history_store` provider that keeps recorded conversations, the list of them and the properties of every turn
 //! in one database file.
 //!
-//! [`library`] is what a Canoa host loads. SQLite is built into the binary from its amalgamation, so there is nothing to install; the
-//! file is `history.sqlite3` in the host's home folder unless the settings name another.
+//! [`library`] is what a Canoa host loads. SQLite is built into the binary through coqui-db, so there is nothing to install; the
+//! file is `history.sqlite3` in the host's home folder unless the settings name another. A file an earlier build made is not read.
 #![forbid(unsafe_code)]
 
 mod db;
@@ -30,7 +30,7 @@ pub const ID: &str = "sqlite";
 /// The file's name in the host's home folder when the settings name none.
 pub const FILE: &str = "history.sqlite3";
 
-/// The table an earlier build kept each table's description in.
+/// The table an earlier build kept each table's description in; a file that has it is not read.
 pub(crate) const HELD: &str = "canoa_tables";
 
 /// The table that holds one record for each migration the host applied.

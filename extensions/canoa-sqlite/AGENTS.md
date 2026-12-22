@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-sqlite`: the `history_store` provider that keeps a Canoa host's recorded conversations, the list of them each client shows and the properties of every turn in one SQLite database file, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `history-store`), `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json` and `rusqlite` (feature `bundled`: SQLite is compiled into the binary; no other crate of the workspace names `rusqlite`).
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `history-store`), `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json` and `coqui-db` (features `sqlite` and `records`: SQLite is compiled into the binary through coqui-db, the only crate that names `rusqlite`).
 
 ## Exports
 
@@ -12,8 +12,6 @@ pub const ID: &str = "sqlite";              // the provider's id, as canoa.cfg n
 pub const FILE: &str = "history.sqlite3";  // the file in the host's home folder when the settings name none
 
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;   // one provider, SqliteStore
-
-pub struct SqliteDialect; // SQLite's words (`?` parameters, `instr`/`substr` text tests, the `events_fts` search) for `canoa::history_store::sql`, which compiles every statement this crate runs
 
 pub struct SqliteStore;   // the `history_store` provider: default, read-write, capabilities `sql` (dialect sqlite), `search`, `blobs`, `compact`
 pub struct SqliteDb;      // an opened store (`HistoryDb`); `SqliteDb::open(&Options)`
@@ -36,13 +34,14 @@ A JSON object, every key optional, no other key accepted; they live in `canoa.cf
 ## Behaviour
 
 - A new file is created owner-only on Unix; on Windows the home folder's permissions protect it. Nothing is encrypted.
-- `migrate` runs its typed steps in one transaction and records each table's description in `canoa_tables` and the schema version in `PRAGMA user_version`; `schema()` answers from there, so `bool`, `json`, keys and `requires` survive a reopen. A table is `PRIMARY KEY (key columns)`; a `bool` is an integer, `json` text.
+- `migrate` keeps each migration as a record of `canoa_migrations` (key `to_version`, the typed steps as given) in the schema `canoa_catalog`; the host's tables are the schema `canoa_history`, rebuilt from that catalog at each open and whenever another connection added a migration, and revised by coqui-db's counters. `schema()` answers from the catalog, so `bool`, `json`, keys and `requires` survive a reopen. A table is `PRIMARY KEY (key columns)`; a `bool` is an integer, `json` text.
+- The file is `history.sqlite3`. A file an earlier build made (it holds a `canoa_tables` table) is not read: opening it, as `path` or otherwise, is `Corrupt` with words that say what it is, and the file is left as it was; delete it, or name another. Earlier conversations are not carried over.
 - `write` is one `BEGIN IMMEDIATE` transaction: every change or none. A key or unique-index duplicate is `Conflict`; `upsert` is `ON CONFLICT (key) DO UPDATE`. `{add: n}` is `col = COALESCE(col, 0) + n`.
-- Every value is bound; names are checked against the schema and quoted. A text test (`prefix`, `contains`, `suffix`) is literal and case-sensitive.
+- Every value is bound; names are checked against the schema. A text test (`prefix`, `contains`, `suffix`) is literal and case-sensitive.
 - `select` is keyset-paged (the key's columns end the order); nulls sort lowest. A reply ends at `limit` rows or `reply_bytes`.
-- `sql` runs one `SELECT` or `WITH` statement on a second, read-only connection (`query_only`); anything that would change the database, or a second statement, is `Bad`.
-- `revision()` moves when any connection changes data or schema. `compact()` checkpoints the log and runs `VACUUM`.
-- `search`: `migrate` makes an FTS5 index of `events.text` (`events_fts`, kept by triggers, filled from the rows already there) the first time the `events` table exists; `Op::Matches` on `events.text` reads it. Any other column answers no rows.
+- `sql` runs the person's own `SELECT` or `WITH` statement through coqui-db's `read_statement`, with `?` parameters bound; anything that would change the database, or a second statement, is `Bad`.
+- `revision()` is the sum of coqui-db's counters of the catalog and the host's tables: it moves when any connection changes data or schema. `compact()` is coqui-db's `compact` (checkpoint the log, `VACUUM`).
+- `search`: the `events.text` column has a coqui-db text index of kind `Simple` (case folded, diacritics kept, so `cafe` does not match `café`, as in the in-memory store), made with the table and filled from the rows already there; `Op::Matches` on `events.text` reads it. Any other column answers no rows.
 
 ## Spanish
 

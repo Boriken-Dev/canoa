@@ -441,9 +441,6 @@ crates/canoa/src/history_store/rows.rs json_fmt 1
 crates/canoa/src/history_store/rows.rs json_macro 1
 crates/canoa/src/history_store/rows.rs key_read 6
 crates/canoa/src/history_store/rows.rs value_sig 6
-crates/canoa/src/history_store/sql.rs json_macro 3
-crates/canoa/src/history_store/sql.rs json_parse 1
-crates/canoa/src/history_store/sql.rs key_read 6
 crates/canoa/src/host_daemon.rs value_sig 1
 crates/canoa/src/instance_controller.rs json_macro 2
 crates/canoa/src/instance_controller.rs key_read 1
