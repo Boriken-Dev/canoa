@@ -186,7 +186,7 @@ pub(crate) fn notes(config: &Config) -> Vec<String> {
             continue;
         };
         notes.extend(
-            judge_file(&config.policy, name, file, settings.as_map())
+            judge_file(&config.policy, name, file, &settings.to_json())
                 .iter()
                 .map(|said| said.text().to_owned()),
         );

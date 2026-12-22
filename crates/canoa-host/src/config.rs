@@ -62,12 +62,12 @@ use policy::{PolicyLayer, policy_of};
 pub use profiles::CLIENT_KINDS;
 use profiles::{
     client_loadouts_of, default_loadout_of, loadouts_of, local_profiles_of, overlay_kb_of,
-    overlay_options_of, presets_of, profile_of, settings_of, skill_pins_of,
+    overlay_options_of, presets_of, profile_of, settings_of, skill_pins_of, source_settings_of,
 };
 use raw::{
-    RawAccount, RawAgent, RawAsks, RawCommon, RawDelegate, RawEnvironment, RawExtension, RawFile,
-    RawHost, RawKb, RawLines, RawPool, RawProvider, RawRole, RawTelemetry, assist_of, network_of,
-    schedules_of,
+    Named, RawAccount, RawAgent, RawAppAgent, RawAsks, RawCommon, RawDelegate, RawEntries,
+    RawEnvironment, RawExtension, RawFile, RawHost, RawHostEntries, RawKb, RawLines, RawPool,
+    RawProvider, RawRole, RawTelemetry, assist_of, network_of, schedules_of,
 };
 use sections::{
     account_of, check_title, config_error, control_of, directory_of, history_of, invalid,
@@ -293,12 +293,17 @@ impl Config {
 
     /// The configuration a document holds, as [`crate::format::read`] gives it or [`merge_into`] merges it.
     fn from_value(value: &Value, base: &Path) -> Result<Self, ConfigError> {
-        let raw = raw_of(value).map_err(|error| config_error(&error, None))?;
+        let (raw, entries) = raw_of(value).map_err(|error| config_error(&error, None))?;
         let own = PolicyLayer::of(value, CONFIG_FILE.to_owned(), true);
-        Self::from_raw(raw, base, &own)
+        Self::from_raw(raw, entries, base, &own)
     }
 
-    fn from_raw(mut raw: RawFile, base: &Path, own: &PolicyLayer) -> Result<Self, ConfigError> {
+    fn from_raw(
+        mut raw: RawFile,
+        entries: RawEntries,
+        base: &Path,
+        own: &PolicyLayer,
+    ) -> Result<Self, ConfigError> {
         let assist = assist_of(
             &raw.assist,
             &raw.sdk,
@@ -318,7 +323,7 @@ impl Config {
             None => (IndexMap::new(), IndexMap::new(), IndexMap::new()),
         };
         let policy = policy_of(core::slice::from_ref(own))?;
-        let mut config = Self::from_raw_tables(raw, base)?;
+        let mut config = Self::from_raw_tables(raw, entries, base)?;
         config.policy = Arc::new(policy);
         config.ext = ext;
         config.env = env;
@@ -330,8 +335,12 @@ impl Config {
         Ok(config)
     }
 
-    fn from_raw_tables(mut raw: RawFile, base: &Path) -> Result<Self, ConfigError> {
-        let top = resolve_top_level(&mut raw, base)?;
+    fn from_raw_tables(
+        mut raw: RawFile,
+        mut entries_raw: RawEntries,
+        base: &Path,
+    ) -> Result<Self, ConfigError> {
+        let top = resolve_top_level(&mut raw, &entries_raw.agents, base)?;
         let Some(mut host) = raw.host else {
             return Ok(Self {
                 usage: UsageConfig {
@@ -369,7 +378,7 @@ impl Config {
             &profiles,
         )?;
         let (entries, extensions) = build_entries_and_extensions(
-            &mut host,
+            &mut entries_raw.host,
             base,
             &directory,
             &profiles,
@@ -378,7 +387,7 @@ impl Config {
             &top.remote_agents,
         )?;
         let mut environments = IndexMap::new();
-        for (name, raw) in core::mem::take(&mut host.environments) {
+        for (name, raw) in core::mem::take(&mut entries_raw.host.environments) {
             let environment = environment_of(&name, raw, base, &directory)?;
             environments.insert(name, environment);
         }
@@ -429,7 +438,10 @@ impl Config {
                 OriginKeys {
                     library: None,
                     source: Some(&raw.source),
-                    source_settings: raw.source_settings,
+                    source_settings: source_settings_of(
+                        "host.overlay_python",
+                        raw.source_settings,
+                    )?,
                     import_search: raw.import_search.as_deref(),
                 },
             )?,
@@ -617,7 +629,11 @@ fn project_trust_ok(trust: &IndexMap<String, String>) -> Result<(), ConfigError>
     Ok(())
 }
 
-fn resolve_top_level(raw: &mut RawFile, base: &Path) -> Result<TopLevel, ConfigError> {
+fn resolve_top_level(
+    raw: &mut RawFile,
+    app_agents: &Named<RawAppAgent>,
+    base: &Path,
+) -> Result<TopLevel, ConfigError> {
     let secrets = raw
         .secrets
         .take()
@@ -657,8 +673,8 @@ fn resolve_top_level(raw: &mut RawFile, base: &Path) -> Result<TopLevel, ConfigE
     let protected_paths = permissions
         .and_then(|permissions| permissions.protected)
         .map(RawLines::lines);
-    let local_agents = local_agents_of(&raw.agents)?;
-    let remote_agents = remote_agents_of(&raw.agents, &local_agents)?;
+    let local_agents = local_agents_of(app_agents)?;
+    let remote_agents = remote_agents_of(app_agents, &local_agents)?;
     let mut local_profiles =
         local_profiles_of(raw.profile.take(), &raw.overlays, &raw.agents, base)?;
     if limit_phrases
@@ -804,7 +820,7 @@ fn build_roles(
 }
 
 fn build_entries_and_extensions(
-    host: &mut RawHost,
+    host: &mut RawHostEntries,
     base: &Path,
     directory: &Path,
     profiles: &IndexMap<String, HostProfile>,
@@ -874,7 +890,7 @@ fn environment_of(
             import_search: raw.import_search.as_deref(),
         },
     )?;
-    let settings = settings_of(name, raw.settings)?;
+    let settings = Settings::new(raw.settings);
     Ok(EnvironmentConfig {
         kind,
         origin,
@@ -949,7 +965,7 @@ fn telemetry_of(
             OriginKeys {
                 library: each.library.as_deref(),
                 source: each.source.as_deref(),
-                source_settings: each.source_settings,
+                source_settings: source_settings_of(&name, each.source_settings)?,
                 import_search: each.import_search.as_deref(),
             },
         )?;
@@ -1126,13 +1142,7 @@ fn build_agent_entry(
             &name,
             program,
             agent.args,
-            (
-                agent.usage,
-                agent
-                    .usage_settings
-                    .map(|table| settings_of(&name, table))
-                    .transpose()?,
-            ),
+            (agent.usage, agent.usage_settings.map(Settings::new)),
             &asks,
             &offered_accounts,
             offered,
@@ -1274,16 +1284,16 @@ fn build_program_kind(
 
 struct HarnessRaw<'a> {
     usage: Option<String>,
-    usage_settings: Option<toml::Table>,
+    usage_settings: Option<Map>,
     args: Option<Vec<String>>,
     executable: Option<String>,
     shell: Option<String>,
     library: Option<String>,
     source: Option<String>,
-    source_settings: Option<toml::Table>,
+    source_settings: Option<Map>,
     import_search: Option<String>,
-    settings: Option<toml::Table>,
-    account_settings: Option<toml::Table>,
+    settings: Option<Map>,
+    account_settings: Option<Map>,
     asks: &'a RawAsks,
     cache_lifetime: Option<coqui_acp_api::CacheLifetime>,
     profiles: Vec<String>,
@@ -1342,14 +1352,8 @@ fn build_harness_kind(
             ),
         ));
     }
-    let settings = raw
-        .settings
-        .map(|table| settings_of(name, table))
-        .transpose()?;
-    let account_settings = raw
-        .account_settings
-        .map(|table| settings_of(name, table))
-        .transpose()?;
+    let settings = raw.settings.map(Settings::new);
+    let account_settings = raw.account_settings.map(Settings::new);
     let settings = if built_in {
         built_in_settings(name, settings, raw.executable.is_some(), directory)?
     } else {
@@ -1422,10 +1426,7 @@ fn build_provider_entry(
     else {
         return Err(invalid(&name, "a provider needs library or source"));
     };
-    let settings = provider
-        .settings
-        .map(|table| settings_of(&name, table))
-        .transpose()?;
+    let settings = provider.settings.map(Settings::new);
     let max_sessions = provider.max_sessions.unwrap_or(DEFAULT_MAX_SESSIONS);
     if max_sessions == 0 {
         return Err(invalid(&name, "max_sessions must be at least 1"));

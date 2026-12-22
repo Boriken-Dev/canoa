@@ -1,16 +1,16 @@
 //! Entry, provider, harness, extension, tool, and transport table parsers.
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use coqui_acp_api::guatiao::{Map, MapError, TryAsRef, Value};
 use coqui_peer_webcrypto::PeerId;
-use indexmap::IndexMap;
 
-use super::profiles::{absolute_paths, settings_of};
-use super::raw::{RawAsks, RawCommon};
+use super::profiles::absolute_paths;
+use super::raw::{Named, RawAppAgent, RawAsks, RawCommon, RawTool};
 use super::sections::{check_title, invalid, plain_absolute};
 use super::{
     ConfigError, DEFAULT_MAX_PEERS, Entry, EntryKind, ExtensionCheck, HarnessOptions, ImportSearch,
@@ -33,7 +33,7 @@ pub fn is_built_in_harness(id: &str) -> bool {
 pub(super) struct OriginKeys<'a> {
     pub(super) library: Option<&'a str>,
     pub(super) source: Option<&'a str>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<&'a str>,
 }
 
@@ -108,7 +108,7 @@ pub(super) fn origin_of(
         }
         (Some(library), None, None) => Ok(Some(Origin::Library(file(library)?))),
         (None, Some(source), settings) => {
-            let mut settings = settings_of(name, settings.unwrap_or_default())?;
+            let mut settings = Settings::new(settings.unwrap_or_default());
             absolute_paths(name, directory, &mut settings)?;
             // QuickJS is built into the host: a source named so is no file.
             let bundled = source == crate::provider::BUNDLED_JS;
@@ -166,18 +166,16 @@ pub(super) fn built_in_settings(
             ));
         }
     }
-    match map.get("executable") {
+    match map.get("executable").map(TryAsRef::<str>::try_as_ref) {
         None => {}
-        Some(serde_json::Value::String(path)) if path.is_empty() => {
-            return Err(invalid(name, "settings.executable is empty"));
-        }
-        Some(serde_json::Value::String(path)) => {
+        Some(Some("")) => return Err(invalid(name, "settings.executable is empty")),
+        Some(Some(path)) => {
             if path.contains(['/', '\\']) && !Path::new(path).is_absolute() {
                 let absolute = directory.join(path).to_string_lossy().into_owned();
-                map.insert("executable".to_owned(), serde_json::Value::String(absolute));
+                map.set("executable", absolute);
             }
         }
-        Some(_) => return Err(invalid(name, "settings.executable must be text")),
+        Some(None) => return Err(invalid(name, "settings.executable must be text")),
     }
     Ok(Some(Settings::new(map)))
 }
@@ -223,128 +221,58 @@ pub(super) fn harness_options(
     })
 }
 
-/// A tool entry: the settings every entry has, taken out by hand since serde does not hold `deny_unknown_fields` across
-/// `flatten`, then the rest as the tool's. Errors name a setting, never a value.
+/// A tool entry: the keys every entry has, then the rest as the tool's own rules. Errors name a setting, never a value.
 pub(super) fn tool_of(
     name: &str,
     base: &Path,
     directory: &Path,
-    mut table: toml::Table,
+    raw: RawTool,
 ) -> Result<(RawCommon, ToolSpec), ConfigError> {
-    let wrong = |key: &str| invalid(name, &format!("{key} has the wrong type"));
-    let text = |value: toml::Value, key: &str| match value {
-        toml::Value::String(text) => Ok(text),
-        _ => Err(wrong(key)),
-    };
-    let texts = |value: toml::Value, key: &str| match value {
-        toml::Value::Array(items) => items.into_iter().map(|item| text(item, key)).collect(),
-        _ => Err(wrong(key)),
-    };
-    let listen = table
-        .remove("listen")
-        .map(|value| text(value, "listen"))
-        .transpose()?;
-    let tabled = |value: toml::Value, key: &str| match value {
-        toml::Value::Table(table) => Ok(table),
-        _ => Err(wrong(key)),
-    };
-    let transport_id = table
-        .remove("transport")
-        .map(|value| text(value, "transport"))
-        .transpose()?;
-    let transport_library = table
-        .remove("transport_library")
-        .map(|value| text(value, "transport_library"))
-        .transpose()?;
-    let transport_source = table
-        .remove("transport_source")
-        .map(|value| text(value, "transport_source"))
-        .transpose()?;
-    let transport_import_search = table
-        .remove("transport_import_search")
-        .map(|value| text(value, "transport_import_search"))
-        .transpose()?;
-    let transport_source_settings = table
-        .remove("transport_source_settings")
-        .map(|value| tabled(value, "transport_source_settings"))
-        .transpose()?;
-    let transport_settings = table
-        .remove("transport_settings")
-        .map(|value| tabled(value, "transport_settings"))
-        .transpose()?;
     let transport = transport_of(
         name,
         base,
         directory,
         TransportKeys {
-            id: transport_id,
-            library: transport_library,
-            source: transport_source,
-            source_settings: transport_source_settings,
-            import_search: transport_import_search,
-            settings: transport_settings,
+            id: raw.transport,
+            library: raw.transport_library,
+            source: raw.transport_source,
+            source_settings: raw.transport_source_settings,
+            import_search: raw.transport_import_search,
+            settings: raw.transport_settings,
         },
     )?;
-    let working_roots = table
-        .remove("working_roots")
-        .map(|value| texts(value, "working_roots"))
-        .transpose()?
-        .unwrap_or_default();
-    let worktrees = match table.remove("worktrees") {
-        None => None,
-        Some(toml::Value::Boolean(on)) => Some(on),
-        Some(_) => return Err(wrong("worktrees")),
-    };
-    let peers = table
-        .remove("peers")
-        .map(|value| texts(value, "peers"))
-        .transpose()?;
-    let max_peers = match table.remove("max_peers") {
-        None => None,
-        Some(toml::Value::Integer(count)) => Some(
-            usize::try_from(count).map_err(|_| invalid(name, "max_peers must be at least 1"))?,
-        ),
-        Some(_) => return Err(wrong("max_peers")),
-    };
-    let spec: ToolSpec =
-        toml::Value::Table(table)
-            .try_into()
-            .map_err(|error: toml::de::Error| {
-                let message = error.message();
-                let what = if message.starts_with("missing field") {
-                    message.to_string()
-                } else if message.starts_with("unknown field") {
-                    "a setting this host does not know".to_owned()
-                } else if message.starts_with("unknown variant") {
-                    "a setting has a value this host does not know".to_owned()
-                } else {
-                    "a setting has the wrong type".to_owned()
-                };
-                invalid(name, &what)
-            })?;
+    let max_peers = raw.max_peers;
+    let spec: ToolSpec = guatiao_serde::adapt::from_value(&Value::from(raw.settings))
+        .map_err(|error| invalid(name, &tool_refusal(&error)))?;
     spec.check().map_err(|what| invalid(name, &what))?;
     let common = RawCommon {
-        listen,
+        listen: raw.listen,
         transport,
-        working_roots,
-        worktrees,
-        peers,
+        working_roots: raw.working_roots,
+        worktrees: raw.worktrees,
+        peers: raw.peers,
         max_peers,
     };
     Ok((common, spec))
 }
 
+/// What a tool's own rules that the host cannot read are told as: the setting's name for a missing one, never a value.
+fn tool_refusal(error: &MapError) -> String {
+    match error {
+        MapError::MissingKey { key } => format!("missing field `{key}`"),
+        MapError::BadValue { expected, .. } if expected == "a key the type declares" => {
+            "a setting this host does not know".to_owned()
+        }
+        _ => "a setting has the wrong type".to_owned(),
+    }
+}
+
 /// `[agents.NAME]` tables that name a `program`, as entries reached over [`crate::Local`] only. A table with no `program`
 /// (the app keeps an agent's profile there) names no command and is let go by.
-pub(super) fn local_agents_of(
-    agents: &IndexMap<String, toml::Value>,
-) -> Result<Vec<Entry>, ConfigError> {
+pub(super) fn local_agents_of(agents: &Named<RawAppAgent>) -> Result<Vec<Entry>, ConfigError> {
     let mut out = Vec::new();
-    for (name, table) in agents {
-        let Some(table) = table.as_table() else {
-            continue;
-        };
-        let Some(program) = table.get("program") else {
+    for (name, agent) in agents.iter() {
+        let Some(program) = &agent.program else {
             continue;
         };
         // A name the app shows, so any text a person can read: it is never part of an address.
@@ -364,19 +292,10 @@ pub(super) fn local_agents_of(
         if name == crate::control::NAME {
             return Err(bad("that name is the host's control channel"));
         }
-        let program = program
-            .as_str()
-            .filter(|program| !program.is_empty())
-            .ok_or_else(|| bad("program is not text"))?;
-        let args: Vec<String> = match table.get("args") {
-            None => Vec::new(),
-            Some(toml::Value::Array(args)) => args
-                .iter()
-                .map(|arg| arg.as_str().map(str::to_owned))
-                .collect::<Option<_>>()
-                .ok_or_else(|| bad("args is not a list of text"))?,
-            Some(_) => return Err(bad("args is not a list of text")),
-        };
+        if program.is_empty() {
+            return Err(bad("program is not text"));
+        }
+        let args = agent.args.clone().unwrap_or_default();
         let usage = usage_of_command(program, &args);
         let mut entry = entry(
             name.clone(),
@@ -405,15 +324,12 @@ pub(super) fn local_agents_of(
 /// `[agents.NAME]` tables that carry an `a2a` table: agents on another machine. A name a program has is not reused, and one
 /// table is not both.
 pub(super) fn remote_agents_of(
-    agents: &IndexMap<String, toml::Value>,
+    agents: &Named<RawAppAgent>,
     local: &[Entry],
 ) -> Result<Vec<RemoteAgent>, ConfigError> {
     let mut out = Vec::new();
-    for (name, table) in agents {
-        let Some(table) = table.as_table() else {
-            continue;
-        };
-        let Some(remote) = table.get("a2a") else {
+    for (name, agent) in agents.iter() {
+        let Some(remote) = &agent.a2a else {
             continue;
         };
         let bad = |what: &str| ConfigError::Invalid {
@@ -426,43 +342,34 @@ pub(super) fn remote_agents_of(
                 "the name is empty, too long or holds a control character",
             ));
         }
-        if table.contains_key("program") || local.iter().any(|entry| &entry.name == name) {
+        if agent.program.is_some() || local.iter().any(|entry| &entry.name == name) {
             return Err(bad("an agent is a program or another machine's, not both"));
         }
-        let remote = remote
-            .as_table()
-            .ok_or_else(|| bad("is not a table of url and peer"))?;
-        if let Some(key) = remote
-            .keys()
-            .find(|key| !["url", "peer", "source", "title"].contains(&key.as_str()))
-        {
-            return Err(bad(&format!("{key} is not a key of it")));
-        }
-        let text = |key: &str| -> Result<Option<&str>, ConfigError> {
-            match remote.get(key) {
+        let text = |value: &Option<String>, key: &str| -> Result<Option<String>, ConfigError> {
+            match value {
                 None => Ok(None),
-                Some(toml::Value::String(text)) if !text.is_empty() => Ok(Some(text)),
+                Some(text) if !text.is_empty() => Ok(Some(text.clone())),
                 Some(_) => Err(bad(&format!("{key} is not text"))),
             }
         };
-        let url = text("url")?.ok_or_else(|| bad("url is needed"))?;
+        let url = text(&remote.url, "url")?.ok_or_else(|| bad("url is needed"))?;
         if !url.starts_with("ws://") {
             return Err(bad("url is a ws:// address"));
         }
-        let peer = text("peer")?
+        let peer = text(&remote.peer, "peer")?
             .ok_or_else(|| bad("peer is needed: the key the other host proves"))?
             .parse::<PeerId>()
             .map_err(|_| bad("peer is not a peer id"))?;
-        let title = text("title")?.map(str::to_owned);
+        let title = text(&remote.title, "title")?;
         if let Some(title) = &title {
             check_title(name, title)?;
         }
         out.push(RemoteAgent {
             name: name.clone(),
             title,
-            url: url.to_owned(),
+            url,
             peer,
-            source: text("source")?.map(str::to_owned),
+            source: text(&remote.source, "source")?,
         });
     }
     Ok(out)
@@ -500,9 +407,9 @@ pub(super) struct TransportKeys {
     pub(super) id: Option<String>,
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
-    pub(super) settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
 }
 
 /// An entry's `transport` provider, before its endpoint is joined to it.
@@ -567,10 +474,7 @@ pub(super) fn transport_of(
             "transport is pipe, websocket, or the id of an outside provider that transport_library or transport_source loads",
         ));
     }
-    let settings = keys
-        .settings
-        .map(|table| settings_of(name, table))
-        .transpose()?;
+    let settings = keys.settings.map(Settings::new);
     Ok(Some(TransportSpec {
         id,
         origin,

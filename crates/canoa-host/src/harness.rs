@@ -72,12 +72,14 @@ impl AgentRun {
         &self,
         registry: &coqui_acp_api::guatiao::library::Registry,
     ) -> Result<Settings, String> {
-        let mut map = self.settings.clone();
+        let mut map = Settings::from_json(&self.settings)?.into_map();
         let takes = |key: &str| crate::kind::declares_setting(registry, &self.id, key);
         let executable = self.executable.clone();
         if let Some(access) = &self.access {
             if takes("access") {
-                map.entry("access".to_owned()).or_insert(access.clone());
+                let access = guatiao_serde::from_serde(access.clone())
+                    .map_err(|_| "the access cannot be a Guatiao value".to_owned())?;
+                Settings::fill(&mut map, "access", access);
             } else if self.access_asked {
                 return Err(format!("{} takes no access setting", self.id));
             }

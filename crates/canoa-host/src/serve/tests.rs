@@ -136,7 +136,7 @@ fn a_built_in_harness_keeps_the_request_limit_the_host_always_had_unless_the_ent
             options,
             settings.as_ref(),
         )
-        .as_map()["max_requests"]
+        .to_json()["max_requests"]
             .clone()
     };
     assert_eq!(limit("a"), serde_json::json!(HARNESS_MAX_REQUESTS));
@@ -173,7 +173,7 @@ settings = { replay_max_bytes = 4096 }
         options,
         settings.as_ref(),
     );
-    let map = map.as_map();
+    let map = map.to_json();
     assert_eq!(map["executable"], serde_json::json!("opencode"));
     assert_eq!(map["max_requests"], serde_json::json!(HARNESS_MAX_REQUESTS));
     assert_eq!(map["replay_max_bytes"], serde_json::json!(4096));
@@ -246,9 +246,7 @@ fn warmed(text: &str, warm: &str) -> serde_json::Map<String, serde_json::Value> 
         options,
         settings.as_ref(),
     );
-    super::accounts::with_warm(&registry, harness, config.warm, map)
-        .as_map()
-        .clone()
+    super::accounts::with_warm(&registry, harness, config.warm, map).to_json()
 }
 
 #[test]

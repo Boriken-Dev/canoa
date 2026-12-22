@@ -996,7 +996,7 @@ mod tests {
                         .map(|executable| executable.to_string_lossy().into_owned()),
                     settings
                         .as_ref()
-                        .and_then(|settings| settings.as_map().get("protected").cloned()),
+                        .and_then(|settings| settings.to_json().get("protected").cloned()),
                 )
             }
             other => panic!("{other:?}"),
@@ -1042,7 +1042,7 @@ mod tests {
                 ..
             } => {
                 assert!(executable.is_none());
-                let map = settings.as_ref().expect("settings").as_map();
+                let map = settings.as_ref().expect("settings").to_json();
                 assert_eq!(map["node"], "/data/pi/node/bin/node");
                 assert_eq!(map["script"], "/data/pi/cli.js");
                 assert!(!map.contains_key("protected"));

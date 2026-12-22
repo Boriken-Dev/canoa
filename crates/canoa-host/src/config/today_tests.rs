@@ -89,8 +89,8 @@ fn assert_what_the_files_say(config: &Config) {
             .settings
             .as_ref()
             .expect("settings")
-            .as_map()["region"],
-        "us"
+            .text("region"),
+        Some("us")
     );
     assert!(config.accounts["one"].settings.is_none());
     assert_eq!(config.pools["keys"].standard, "anthropic-api");
@@ -98,7 +98,10 @@ fn assert_what_the_files_say(config: &Config) {
     assert!(config.profiles.contains_key("plan"));
     let role = &config.roles["planner"];
     assert_eq!(role.title.as_deref(), Some("Planner"));
-    assert_eq!(role.strategies.as_slice(), [coqui_acp_pool::Strategy::Headroom]);
+    assert_eq!(
+        role.strategies.as_slice(),
+        [coqui_acp_pool::Strategy::Headroom]
+    );
     assert_eq!(role.needs, ["chat"]);
     assert!(!role.stick && role.retry_task);
     assert_eq!(role.handover, Handover::Ask);
@@ -111,9 +114,9 @@ fn assert_what_the_files_say(config: &Config) {
     let environment = &config.environments["box"];
     assert_eq!(environment.kind, "ssh");
     assert_eq!(environment.exec_seconds, Some(30));
-    assert_eq!(environment.settings.as_map()["host"], "box.example");
-    assert_eq!(environment.settings.as_map()["port"], 2222);
-    assert_eq!(environment.settings.as_map()["user"], "builder");
+    assert_eq!(environment.settings.text("host"), Some("box.example"));
+    assert_eq!(environment.settings.get::<u64>("port"), Some(2222));
+    assert_eq!(environment.settings.text("user"), Some("builder"));
 
     // The web table, the mail service's table (kept in the file's order) and the usage and permission tables.
     let web = config.web.as_ref().expect("a web table");
@@ -142,7 +145,7 @@ fn assert_what_the_files_say(config: &Config) {
     assert_eq!(config.notifications.routes["finished"], ["phone"]);
     let phone = &config.notifications.notifiers["phone"];
     assert_eq!(phone.provider, "ntfy");
-    assert_eq!(phone.settings.as_map()["topic"], "canoa-demo");
+    assert_eq!(phone.settings.text("topic"), Some("canoa-demo"));
 
     // Schedules, overlays, the pins and the policy in force.
     let nightly = &config.schedules["nightly"];

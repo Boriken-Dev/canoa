@@ -12,7 +12,10 @@ use super::entries_parse::{OriginKeys, origin_of};
 use super::raw::{RawNotifications, RawNotifier};
 use super::sections::directory_of;
 use super::types::{NotificationsConfig, NotifierConfig};
-use super::{ConfigError, profiles::settings_of};
+use super::{
+    ConfigError,
+    profiles::{settings_of, source_settings_of},
+};
 use crate::notify::events;
 
 fn refused(what: String) -> ConfigError {
@@ -102,7 +105,7 @@ fn notifier_of(
         OriginKeys {
             library: raw.library.as_deref(),
             source: raw.source.as_deref(),
-            source_settings: raw.source_settings,
+            source_settings: source_settings_of(name, raw.source_settings)?,
             import_search: raw.import_search.as_deref(),
         },
     )?;
@@ -153,7 +156,7 @@ settings = { server = "https://ntfy.example", topic = "t", timeout_seconds = 5 }
         assert!(config.notifications.routes["finished"].is_empty());
         let phone = &config.notifications.notifiers["phone"];
         assert_eq!(phone.provider, "ntfy");
-        assert_eq!(phone.settings.as_map()["topic"], "t");
+        assert_eq!(phone.settings.text("topic"), Some("t"));
         assert!(phone.origin.is_none());
     }
 

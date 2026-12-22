@@ -78,7 +78,7 @@ impl Access {
             names_of_ids.insert(account.id.clone(), name.clone());
             if let Some(settings) = &account.settings {
                 let mut found = BTreeSet::new();
-                for (member, value) in settings.as_map() {
+                for (member, value) in &settings.to_json() {
                     named_in(value, Some(member), &mut found);
                 }
                 owned.insert(account.id.clone(), found);

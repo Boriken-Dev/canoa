@@ -199,8 +199,9 @@ impl Reader {
             }
             let instance = offer
                 .instantiate(&GuatiaoValue::from(
-                    crate::provider::map_of(&crate::config::Settings::new(settings))
-                        .map_err(|why| format!("the reader's settings: {why}"))?,
+                    crate::config::Settings::from_json(&settings)
+                        .map_err(|why| format!("the reader's settings: {why}"))?
+                        .into_map(),
                 ))
                 .map_err(|error| format!("the reader's settings: {error}"))?;
             let reading = instance

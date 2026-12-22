@@ -3,9 +3,14 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use coqui_acp_api::guatiao::schema::KindBuilder;
+use coqui_acp_api::guatiao::{
+    Alloc, FromValue, Map, MapError, Schema, Tag, ToValue, TryAsRef, Value, ValueError,
+};
 use coqui_peer_webcrypto::PeerId;
 use indexmap::IndexMap;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use super::entries_parse::TransportSpec;
 use super::{
@@ -277,19 +282,24 @@ pub(super) struct RawUsage {
     pub(super) warn_permille: Option<u32>,
 }
 
+/// `[host]`. The tables of entries are named here so that a key nobody declares is refused; `RawHostEntries` reads them.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(
+    dead_code,
+    reason = "the tables of entries are named for the key check; RawHostEntries reads them from the document"
+)]
 pub(super) struct RawHost {
     #[serde(default)]
     pub(super) origins: Vec<String>,
     #[serde(default)]
-    pub(super) agents: IndexMap<String, RawAgent>,
+    pub(super) agents: IgnoredAny,
     #[serde(default)]
-    pub(super) providers: IndexMap<String, RawProvider>,
+    pub(super) providers: IgnoredAny,
     #[serde(default)]
-    pub(super) tools: IndexMap<String, toml::Table>,
+    pub(super) tools: IgnoredAny,
     #[serde(default)]
-    pub(super) extensions: IndexMap<String, RawExtension>,
+    pub(super) extensions: IgnoredAny,
     #[serde(default)]
     pub(super) allow_extensions: toml::Table,
     pub(super) overlay_python: Option<RawOverlayPython>,
@@ -329,7 +339,7 @@ pub(super) struct RawHost {
     pub(super) services: IndexMap<String, toml::Table>,
     pub(super) mcp_list: Option<RawMcpList>,
     #[serde(default)]
-    pub(super) environments: IndexMap<String, RawEnvironment>,
+    pub(super) environments: IgnoredAny,
     pub(super) telemetry: Option<RawTelemetry>,
     /// `[host.env.NAME]`: the person's own environment for the programs the host starts.
     #[serde(default)]
@@ -433,12 +443,13 @@ pub(super) struct RawTelemetryExporter {
 }
 
 /// `[host.environments.NAME]`: `kind`, and every other key is the provider's own setting.
-#[derive(Deserialize)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawEnvironment {
     pub(super) kind: Option<String>,
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
     pub(super) exec_seconds: Option<u64>,
     pub(super) output_bytes: Option<u64>,
@@ -449,8 +460,8 @@ pub(super) struct RawEnvironment {
     pub(super) hook_read_ms: Option<u64>,
     pub(super) hook_handlers: Option<u64>,
     pub(super) hook_seconds: Option<u64>,
-    #[serde(flatten)]
-    pub(super) settings: toml::Table,
+    #[map(rest)]
+    pub(super) settings: Map,
 }
 
 /// `[host.mcp_list]`.
@@ -1185,7 +1196,7 @@ pub(super) struct RawWeb {
     pub(super) immutable_seconds: Option<u64>,
 }
 
-/// The settings both tables share. serde does not hold `deny_unknown_fields` across `flatten`, so each table lists them.
+/// The keys every entry has, taken out of an agent, provider or tool table.
 pub(super) struct RawCommon {
     pub(super) listen: Option<String>,
     pub(super) transport: Option<TransportSpec>,
@@ -1195,18 +1206,19 @@ pub(super) struct RawCommon {
     pub(super) max_peers: Option<usize>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `[host.agents.NAME]`: a program, or a harness, and the keys every entry has.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawAgent {
     pub(super) program: Option<String>,
     pub(super) args: Option<Vec<String>>,
     pub(super) harness: Option<String>,
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
-    pub(super) settings: Option<toml::Table>,
-    pub(super) account_settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
+    pub(super) account_settings: Option<Map>,
     pub(super) executable: Option<String>,
     pub(super) setting_sources: Option<Vec<String>>,
     pub(super) cache_lifetime: Option<String>,
@@ -1214,7 +1226,7 @@ pub(super) struct RawAgent {
     pub(super) profiles: Option<Vec<String>>,
     pub(super) accounts: Option<Vec<String>>,
     pub(super) usage: Option<String>,
-    pub(super) usage_settings: Option<toml::Table>,
+    pub(super) usage_settings: Option<Map>,
     pub(super) title: Option<String>,
     pub(super) shared: Option<bool>,
     pub(super) environment: Option<String>,
@@ -1227,10 +1239,10 @@ pub(super) struct RawAgent {
     pub(super) transport: Option<String>,
     pub(super) transport_library: Option<String>,
     pub(super) transport_source: Option<String>,
-    pub(super) transport_source_settings: Option<toml::Table>,
+    pub(super) transport_source_settings: Option<Map>,
     pub(super) transport_import_search: Option<String>,
-    pub(super) transport_settings: Option<toml::Table>,
-    #[serde(default)]
+    pub(super) transport_settings: Option<Map>,
+    #[map(default)]
     pub(super) working_roots: Vec<String>,
     pub(super) worktrees: Option<bool>,
     pub(super) peers: Option<Vec<String>>,
@@ -1243,12 +1255,12 @@ pub(super) struct RawAsks {
 }
 
 /// `[host.extensions.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawExtension {
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
     pub(super) provider: String,
     pub(super) pin: Option<String>,
@@ -1256,27 +1268,143 @@ pub(super) struct RawExtension {
     pub(super) root: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `[host.providers.NAME]`.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawProvider {
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
-    pub(super) settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
     pub(super) provider: String,
     pub(super) max_sessions: Option<usize>,
     pub(super) listen: Option<String>,
     pub(super) transport: Option<String>,
     pub(super) transport_library: Option<String>,
     pub(super) transport_source: Option<String>,
-    pub(super) transport_source_settings: Option<toml::Table>,
+    pub(super) transport_source_settings: Option<Map>,
     pub(super) transport_import_search: Option<String>,
-    pub(super) transport_settings: Option<toml::Table>,
-    #[serde(default)]
+    pub(super) transport_settings: Option<Map>,
+    #[map(default)]
     pub(super) working_roots: Vec<String>,
     pub(super) peers: Option<Vec<String>>,
     pub(super) max_peers: Option<usize>,
+}
+
+/// `[host.tools.NAME]`: the keys every entry has, and every other key is the tool's own rule.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct RawTool {
+    pub(super) listen: Option<String>,
+    pub(super) transport: Option<String>,
+    pub(super) transport_library: Option<String>,
+    pub(super) transport_source: Option<String>,
+    pub(super) transport_source_settings: Option<Map>,
+    pub(super) transport_import_search: Option<String>,
+    pub(super) transport_settings: Option<Map>,
+    #[map(default)]
+    pub(super) working_roots: Vec<String>,
+    pub(super) worktrees: Option<bool>,
+    pub(super) peers: Option<Vec<String>>,
+    pub(super) max_peers: Option<usize>,
+    #[map(rest)]
+    pub(super) settings: Map,
+}
+
+/// `[agents.NAME]`, the app's table, of which the host reads a program and its arguments, or another machine's address.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct RawAppAgent {
+    pub(super) program: Option<String>,
+    pub(super) args: Option<Vec<String>>,
+    pub(super) a2a: Option<RawRemote>,
+}
+
+/// `[agents.NAME.a2a]`: an agent on another machine.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(super) struct RawRemote {
+    pub(super) url: Option<String>,
+    pub(super) peer: Option<String>,
+    pub(super) source: Option<String>,
+    pub(super) title: Option<String>,
+}
+
+/// A table of named entries, in the file's order.
+pub(super) struct Named<T>(IndexMap<String, T>);
+
+impl<T> Default for Named<T> {
+    fn default() -> Self {
+        Self(IndexMap::new())
+    }
+}
+
+impl<T> core::ops::Deref for Named<T> {
+    type Target = IndexMap<String, T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T> IntoIterator for Named<T> {
+    type Item = (String, T);
+    type IntoIter = indexmap::map::IntoIter<String, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+impl<T: FromValue> FromValue for Named<T> {
+    fn from_value(value: &Value) -> Result<Self, MapError> {
+        let table = TryAsRef::<Map>::try_as_ref(value)
+            .ok_or_else(|| MapError::wrong_type(Tag::GUATIAO_MAP, value))?;
+        let mut named = IndexMap::with_capacity(table.len());
+        for entry in table.iter() {
+            let each = T::from_value(entry.value()).map_err(|error| error.at_key(entry.key()))?;
+            named.insert(entry.key().to_owned(), each);
+        }
+        Ok(Self(named))
+    }
+}
+
+impl<T: ToValue> ToValue for Named<T> {
+    fn to_value_in(&self, alloc: Alloc) -> Result<Value, ValueError> {
+        let mut table = Map::new_in(alloc);
+        for (name, each) in &self.0 {
+            table.try_set(name, each.to_value_in(alloc)?)?;
+        }
+        Ok(table.into())
+    }
+}
+
+impl<T: Schema> Schema for Named<T> {
+    fn kind(alloc: Alloc) -> KindBuilder {
+        KindBuilder::map_of_in(alloc, T::kind(alloc))
+    }
+}
+
+/// The tables of entries, which are read from the document as guatiao describes them: serde reads the rest of the file and lets
+/// these go by.
+#[derive(Default, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, default)]
+pub(super) struct RawEntries {
+    pub(super) host: RawHostEntries,
+    /// `[agents.NAME]` of the app.
+    pub(super) agents: Named<RawAppAgent>,
+}
+
+/// `[host]`'s tables of entries.
+#[derive(Default, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, default)]
+pub(super) struct RawHostEntries {
+    pub(super) agents: Named<RawAgent>,
+    pub(super) providers: Named<RawProvider>,
+    pub(super) tools: Named<RawTool>,
+    pub(super) extensions: Named<RawExtension>,
+    pub(super) environments: Named<RawEnvironment>,
 }
 
 /// One `[[host.openers]]` entry.

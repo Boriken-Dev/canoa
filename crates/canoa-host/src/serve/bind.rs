@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use cabuya::auth::{Identity, Proof, Trust};
 use canoa::{Capability, ClientId, Registry, Service, ServiceId};
 use coqui_acp_api::guatiao::library::Registry as GuatiaoRegistry;
+use coqui_acp_api::guatiao::{List, Map, TryAsMut, TryAsRef, Value};
 use coqui_peer_webcrypto::TrustStore;
 use indexmap::IndexMap;
 
@@ -239,23 +240,22 @@ fn settings_with_origins(
         .as_ref()
         .map(|settings| settings.as_map().clone())
         .unwrap_or_default();
-    let serde_json::Value::Object(listen) = map
-        .entry("listen".to_owned())
-        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()))
-    else {
-        return None;
-    };
+    Settings::fill(&mut map, "listen", Map::new());
+    let listen = map
+        .get_mut("listen")
+        .and_then(<Value as TryAsMut<Map>>::try_as_mut)?;
     let listed = match listen.get("origins") {
         None => false,
-        Some(serde_json::Value::Array(listed)) => !listed.is_empty(),
-        Some(_) => true,
+        Some(listed) => {
+            <Value as TryAsRef<List>>::try_as_ref(listed).is_none_or(|listed| !listed.is_empty())
+        }
     };
     if listed {
         return None;
     }
-    listen.insert(
-        "origins".to_owned(),
-        serde_json::Value::from(origins.to_vec()),
+    listen.set(
+        "origins",
+        origins.iter().map(String::as_str).collect::<List>(),
     );
     tracing::info!(
         "non-default: host.{table}.{name}.transport has listen.origins from [host] origins: {}",
@@ -289,7 +289,7 @@ fn judge_source_settings(
         policy,
         &format!("host.{table}.{name}.source_settings"),
         file,
-        settings.as_map(),
+        &settings.to_json(),
     );
     if let Some(what) = crate::source_settings::refusal(&said) {
         return Err(ServeError::Policy {
@@ -337,12 +337,7 @@ fn say_origin_of(name: &str, table: &str, prefix: &str, origin: &Origin) {
             );
         }
     }
-    if settings
-        .as_map()
-        .get("isolation")
-        .and_then(|value| value.as_str())
-        == Some("inherit")
-    {
+    if settings.text("isolation") == Some("inherit") {
         tracing::info!(
             "non-default: host.{table}.{name}.{prefix}source_settings.isolation is inherit, default shipped"
         );
@@ -588,7 +583,7 @@ fn bind_harness_entry(
             );
         } else {
             let mut map = configured.as_map().clone();
-            map.insert("setting_sources".to_owned(), serde_json::json!([]));
+            map.set("setting_sources", List::new());
             provider = build(&Settings::new(map))?;
         }
     }
@@ -747,7 +742,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                         reader,
                         settings: usage_settings
                             .as_ref()
-                            .map(|settings| settings.as_map().clone())
+                            .map(Settings::to_json)
                             .unwrap_or_default(),
                         program: program.clone(),
                         args: args.clone(),

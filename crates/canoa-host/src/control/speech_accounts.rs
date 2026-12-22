@@ -20,7 +20,6 @@ use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::{Object, Registry};
 use coqui_acp_api::{AccountKindInfo, EndpointSlot, MODEL_API};
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::accounts::matching::Catalogs;
 use crate::config::{AccountConfig, Config};
@@ -419,8 +418,7 @@ fn verdict_for(
     };
     let moved = model_api(kind)
         .and_then(|slot| slot.key.as_deref())
-        .and_then(|key| account.settings.as_ref()?.as_map().get(key))
-        .and_then(Value::as_str)
+        .and_then(|key| account.settings.as_ref()?.text(key))
         .map(str::trim)
         .filter(|value| !value.is_empty() && !same(value, address));
     Some(match moved {

@@ -270,7 +270,7 @@ fn open_package(config: &Config, overlay: &Path, package: Package) -> Result<Reg
         else {
             return Err("a Python package needs [host.overlay_python]".to_owned());
         };
-        (file.clone(), settings.as_map().clone(), *import_search)
+        (file.clone(), settings.to_json(), *import_search)
     };
     settings.remove("dirs");
     settings.insert(
@@ -289,7 +289,7 @@ fn open_package(config: &Config, overlay: &Path, package: Package) -> Result<Reg
     }
     let origin = Origin::Source {
         file,
-        settings: Settings::new(settings),
+        settings: Settings::from_json(&settings)?,
         import_search,
         import_search_named: true,
     };

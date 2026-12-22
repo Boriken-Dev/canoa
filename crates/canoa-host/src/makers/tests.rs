@@ -404,7 +404,7 @@ fn a_kind_that_names_an_address_fits_only_a_harness_that_can_point_its_standard_
         owner: None,
         kind: "litellm".to_owned(),
         id: "id".to_owned(),
-        settings: Some(crate::config::Settings::new(
+        settings: Some(crate::config::Settings::literal(
             serde_json::json!({"base_url": "https://llm.example.com"})
                 .as_object()
                 .cloned()

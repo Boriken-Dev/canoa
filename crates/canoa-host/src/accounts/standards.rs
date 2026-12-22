@@ -6,7 +6,6 @@ use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::{AccountKindInfo, AccountStandards, StandardSettings};
 
 use crate::config::Settings;
-use crate::provider::map_of;
 
 /// Whether a setting's value selects the standards an account provides.
 pub(crate) fn picks_by_value(info: &AccountKindInfo) -> bool {
@@ -23,8 +22,8 @@ pub(crate) fn applied_as(
     settings: Option<&Settings>,
     standard: &str,
 ) -> StandardSettings {
-    let map = settings.and_then(|settings| map_of(settings).ok());
-    AccountStandards::new(info).applied_as(map.as_ref(), standard)
+    let map = settings.map(Settings::as_map);
+    AccountStandards::new(info).applied_as(map, standard)
 }
 
 /// The key of the account's settings that holds its address for the model API: where `applied`'s address goes.
@@ -38,8 +37,8 @@ fn address_key(info: &AccountKindInfo) -> String {
 
 /// The standards the account provides, from its kind and its settings.
 pub(crate) fn provided(info: &AccountKindInfo, settings: Option<&Settings>) -> Vec<String> {
-    let map = settings.and_then(|settings| map_of(settings).ok());
-    AccountStandards::new(info).provided(map.as_ref())
+    let map = settings.map(Settings::as_map);
+    AccountStandards::new(info).provided(map)
 }
 
 /// `info` as it is for the account with `settings`: the same kind, providing what the account provides.
@@ -58,7 +57,7 @@ pub(crate) fn for_maker(info: &AccountKindInfo, settings: Option<&Settings>) -> 
     if let Some(key) = AccountStandards::new(info).list_key() {
         map.remove(key);
     }
-    Value::from(map_of(&Settings::new(map)).unwrap_or_default())
+    Value::from(map)
 }
 
 /// The settings a harness is given for the account: without the properties that hold the standards and what each says, and with the
@@ -85,12 +84,9 @@ pub(crate) fn for_harness(
         map.remove(key);
     }
     if let Some(address) = &applied.base_url {
-        map.insert(
-            address_key(info),
-            serde_json::Value::String(address.clone()),
-        );
+        map.set(&address_key(info), address.as_str());
     }
-    Value::from(map_of(&Settings::new(map)).unwrap_or_default())
+    Value::from(map)
 }
 
 /// The keys of `credentials` a harness is given for an account applied as one of `provides`, when `borrowed` and the account holds
@@ -135,7 +131,7 @@ mod tests {
     }
 
     fn settings(value: serde_json::Value) -> Settings {
-        Settings::new(value.as_object().cloned().expect("a table"))
+        Settings::literal(value.as_object().cloned().expect("a table"))
     }
 
     #[test]

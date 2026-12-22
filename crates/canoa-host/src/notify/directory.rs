@@ -272,7 +272,7 @@ impl Directory {
             let entry = self
                 .entry(name)
                 .ok_or_else(|| format!("this host has no notifier {name}"))?;
-            (entry.provider.as_str(), entry.settings.as_map().clone())
+            (entry.provider.as_str(), entry.settings.to_json())
         };
         let offered = self.provider(provider).ok_or_else(|| {
             format!("the notifier {name} needs the provider {provider}, which is not offered")

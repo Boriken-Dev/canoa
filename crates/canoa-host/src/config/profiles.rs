@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use canoa::brand::CONFIG_FILE;
 use std::path::Path;
 
+use coqui_acp_api::guatiao::{List, Map, TryAsRef, Value};
 use indexmap::IndexMap;
 
 use super::sections::{directory_of, invalid};
@@ -15,9 +16,22 @@ use super::{
 };
 use crate::profile::{LayerKind, Profile};
 
+/// The settings a source is added with, from the table of a file read through serde: what a date or a float that is not a number
+/// holds is refused as for any setting.
+pub(super) fn source_settings_of(
+    name: &str,
+    table: Option<toml::Table>,
+) -> Result<Option<Map>, ConfigError> {
+    table
+        .map(|table| settings_of(name, table).map(Settings::into_map))
+        .transpose()
+}
+
 /// A TOML table as JSON. A date, which JSON has no type for, and a float that is not a number are refused.
 pub(super) fn settings_of(name: &str, table: toml::Table) -> Result<Settings, ConfigError> {
-    object_of(table).map(Settings).ok_or_else(|| {
+    object_of(table)
+        .and_then(|json| Settings::from_json(&json).ok())
+        .ok_or_else(|| {
         invalid(
             name,
             "a setting holds a date, or a float that is not a number, which a provider cannot be given",
@@ -554,28 +568,35 @@ pub(super) fn absolute_paths(
     directory: &Path,
     settings: &mut Settings,
 ) -> Result<(), ConfigError> {
-    let absolute = |text: &mut String| -> Result<(), ConfigError> {
-        let path = directory.join(&*text);
+    let absolute = |text: &str| -> Result<String, ConfigError> {
+        let path = directory.join(text);
         let path = std::path::absolute(&path).unwrap_or(path);
-        *text = path
+        Ok(path
             .to_str()
             .ok_or_else(|| invalid(name, &format!("{CONFIG_FILE}'s directory is not Unicode, so a relative path cannot be made absolute")))?
-            .to_owned();
-        Ok(())
+            .to_owned())
     };
     for key in PATH_LISTS {
-        let Some(serde_json::Value::Array(items)) = settings.0.get_mut(key) else {
+        let Some(items) = settings
+            .0
+            .get(key)
+            .and_then(<Value as TryAsRef<List>>::try_as_ref)
+        else {
             continue;
         };
-        for item in items {
-            if let serde_json::Value::String(text) = item {
-                absolute(text)?;
+        let mut made = List::new();
+        for item in items.iter() {
+            match <Value as TryAsRef<str>>::try_as_ref(item) {
+                Some(text) => made.push(absolute(text)?.as_str()),
+                None => made.push(item.clone()),
             }
         }
+        settings.0.set(key, made);
     }
     for key in PATHS {
-        if let Some(serde_json::Value::String(text)) = settings.0.get_mut(key) {
-            absolute(text)?;
+        if let Some(text) = settings.text(key) {
+            let made = absolute(text)?;
+            settings.0.set(key, made.as_str());
         }
     }
     Ok(())

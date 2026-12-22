@@ -332,7 +332,7 @@ impl Environments {
                 .map_err(|why| format!("environment {name}: {why}"))?
         } else {
             let config = table.ok_or_else(|| format!("this host has no environment {name}"))?;
-            self.make(&config.kind, config.settings.as_map())
+            self.make(&config.kind, &config.settings.to_json())
                 .map_err(|why| format!("environment {name}: {why}"))?
         };
         let env = Arc::new(made(name, provider, limits_of(table, self.message_bytes)));

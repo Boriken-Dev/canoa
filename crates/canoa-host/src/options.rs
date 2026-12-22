@@ -264,7 +264,10 @@ pub fn preset(harness: &str, executable: Option<&OsStr>) -> Choices {
     match kind::Harness::new(
         &registry,
         harness,
-        (&Settings::new(map), &Settings::default()),
+        (
+            &Settings::from_json(&map).unwrap_or_default(),
+            &Settings::default(),
+        ),
         false,
         Vec::new(),
         Arc::default(),
@@ -817,11 +820,7 @@ pub(crate) fn usage_report_for(
             (
                 registry,
                 configured,
-                account_settings
-                    .clone()
-                    .unwrap_or_default()
-                    .as_map()
-                    .clone(),
+                account_settings.clone().unwrap_or_default().to_json(),
             )
         }
         _ => {
@@ -842,7 +841,10 @@ pub(crate) fn usage_report_for(
     let built = kind::Harness::new(
         &registry,
         harness,
-        (&configured, &Settings::new(account_settings)),
+        (
+            &configured,
+            &Settings::from_json(&account_settings).map_err(|why| why.to_string())?,
+        ),
         false,
         Vec::new(),
         crate::makers::Makers::of(config),
@@ -885,11 +887,7 @@ fn usage_via_reader(
     if reader.info().stored {
         return Some(usage_stored(&reader, configured, own, account));
     }
-    let executable = configured
-        .as_map()
-        .get("executable")
-        .and_then(Value::as_str)
-        .map(OsString::from);
+    let executable = configured.text("executable").map(OsString::from);
     let program =
         crate::sources::resolve_agent_program(Some(harness), executable.as_deref(), None)?;
     let args: Vec<OsString> = preset
@@ -932,10 +930,13 @@ fn usage_stored(
     account: &crate::config::AccountConfig,
 ) -> UsageRead {
     let mut config = own.clone();
-    if let Some(executable) = configured.as_map().get("executable")
+    if let Some(executable) = configured.text("executable")
         && !config.contains_key("executable")
     {
-        config.insert("executable".to_owned(), executable.clone());
+        config.insert(
+            "executable".to_owned(),
+            Value::String(executable.to_owned()),
+        );
     }
     // A reader that declares a `search_path` is told where the host looks a program up by name.
     if reader.declares(canoa::search::SETTING) && !config.contains_key(canoa::search::SETTING) {

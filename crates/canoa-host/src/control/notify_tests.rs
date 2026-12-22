@@ -268,7 +268,7 @@ fn vault_hub() -> Arc<Hub> {
         crate::config::NotifierConfig {
             provider: "vault".to_owned(),
             origin: None,
-            settings: crate::config::Settings::new(settings),
+            settings: crate::config::Settings::literal(settings),
         },
     );
     Hub::fixed(Directory::from_registries(

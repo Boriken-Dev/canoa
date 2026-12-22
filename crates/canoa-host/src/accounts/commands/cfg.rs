@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use canoa::config_store::{Changes, ConfigStore, Key, Op};
-use guatiao::{Alloc, List, Map, TryAsMut, Value};
+use guatiao::{List, Map, TryAsMut, Value};
 
 use crate::format::{is_table, unset};
 
@@ -104,8 +104,7 @@ pub(super) fn append_account(
     block.set("kind", account.kind.as_str());
     block.set("id", account.id.as_str());
     if let Some(settings) = &account.settings {
-        let value = guatiao_serde::adapt::to_value_in(settings.as_map(), Alloc::rust())
-            .map_err(|error| Failed::run(error.to_string()))?;
+        let value = Value::from(settings.as_map().clone());
         // A setting the account does not have is left out, not written as a null.
         if let Some(value) = unset(&value) {
             block.set("settings", value);

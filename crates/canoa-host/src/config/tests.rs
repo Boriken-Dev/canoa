@@ -126,11 +126,11 @@ nested = { depth = 2, ratio = 0.5, on = true, list = [1, "two"] }
             .into_owned()
     };
     assert_eq!(
-        serde_json::Value::Object(source.as_map().clone()),
+        serde_json::Value::Object(source.to_json()),
         serde_json::json!({"dirs": [absolute("python")], "paths": [absolute("/opt/guatiao"), absolute("kinds")]})
     );
     assert_eq!(
-        serde_json::Value::Object(settings.expect("settings").as_map().clone()),
+        serde_json::Value::Object(settings.expect("settings").to_json()),
         serde_json::json!({"prefix": "hi", "nested": {"depth": 2, "ratio": 0.5, "on": true, "list": [1, "two"]}})
     );
 }
@@ -152,10 +152,7 @@ fn a_library_takes_settings_and_no_source_settings() {
         "[host.providers.p]\nlibrary = \"l.dll\"\nprovider = \"p\"\n[host.providers.p.settings]\nprefix = \"hi\"\n",
     );
     assert!(matches!(origin, Origin::Library(_)), "{origin:?}");
-    assert_eq!(
-        settings.expect("settings").as_map().get("prefix"),
-        Some(&serde_json::json!("hi"))
-    );
+    assert_eq!(settings.expect("settings").text("prefix"), Some("hi"));
     let error = parse(
         "[host.providers.p]\nlibrary = \"l.dll\"\nprovider = \"p\"\n[host.providers.p.source_settings]\ndirs = []\n",
     )
@@ -443,7 +440,7 @@ fn relative_paths_a_source_reads_are_made_absolute_against_the_configs_directory
             .to_owned()
     };
     let absolute = |relative: &str| serde_json::json!([absolute_one(relative)]);
-    let map = settings.as_map();
+    let map = settings.to_json();
     assert_eq!(map["dirs"], absolute("python/echo"));
     assert_eq!(map["manifests"], absolute("one.guatiao"));
     assert_eq!(map["paths"], absolute("python/guatiao"));
@@ -905,8 +902,8 @@ dirs = ["manifests"]
         ))
     );
     assert_eq!(
-        settings.as_ref().and_then(|s| s.as_map().get("title")),
-        Some(&serde_json::json!("Echo"))
+        settings.as_ref().and_then(|s| s.text("title")),
+        Some("Echo")
     );
     assert_eq!(options, &HarnessOptions::default());
     let Some(EntryKind::Harness { origin, .. }) = config.entry("Py").map(|entry| &entry.kind)
@@ -1062,8 +1059,11 @@ usage_settings = { keyring = false }
         panic!("an agent entry");
     };
     assert_eq!(
-        usage_settings.as_ref().expect("the reader's").as_map()["keyring"],
-        false
+        usage_settings
+            .as_ref()
+            .expect("the reader's")
+            .get::<bool>("keyring"),
+        Some(false)
     );
     for text in [
         "[host.agents.a]
@@ -1128,8 +1128,8 @@ fn the_settings_of_a_built_in_harness_are_held_to_what_its_keys_are() {
         panic!("a harness with settings");
     };
     assert_eq!(
-        settings.as_map()["executable"],
-        serde_json::json!(directory_of(&base()).join("bin/claude").to_string_lossy()),
+        settings.text("executable"),
+        Some(&*directory_of(&base()).join("bin/claude").to_string_lossy()),
         "a relative path is canoa.cfg's, never a session's"
     );
     for (text, what) in [
@@ -1709,6 +1709,36 @@ fn a_misspelled_setting_is_refused_without_its_text_in_each_format() {
         let shown = parse(text).expect_err("refused").to_string();
         assert!(shown.contains("host.agents.a"), "{shown}");
         assert!(!shown.contains("lsten"), "{shown}");
+        assert!(shown.contains("did you mean `listen`?"), "{shown}");
+    }
+}
+
+#[test]
+fn an_unknown_key_is_told_by_the_closest_declared_one_and_by_nothing_when_none_is_close() {
+    let secret = "sk-ant-oat01-SECRETSECRET";
+    let shown = parse("[host.agents.a]\nprogram = \"x\"\nworking_root = [\"/w\"]\n")
+        .expect_err("refused")
+        .to_string();
+    assert!(shown.contains("host.agents.a"), "{shown}");
+    assert!(shown.contains("did you mean `working_roots`?"), "{shown}");
+    assert!(!shown.contains("working_root`"), "{shown}");
+    let shown = parse("[host.providers.p]\nprovider = \"x\"\nlibary = \"l\"\n")
+        .expect_err("refused")
+        .to_string();
+    assert!(shown.contains("did you mean `library`?"), "{shown}");
+    let shown = parse("[host.agents.a]\nprogram = \"x\"\nzzz = 1\n")
+        .expect_err("refused")
+        .to_string();
+    assert!(shown.contains("host.agents.a"), "{shown}");
+    assert!(!shown.contains("did you mean"), "{shown}");
+    for text in [
+        format!("[host.agents.a]\nprogram = \"x\"\n\"{secret}\" = 1\n"),
+        format!("[host.tools.t]\nprogram = \"x\"\n\"{secret}\" = 1\n"),
+    ] {
+        let error = parse(&text).expect_err("refused");
+        assert!(!error.to_string().contains("SECRET"), "{error}");
+        assert!(!format!("{error:?}").contains("SECRET"), "{error:?}");
+        assert!(!error.to_string().contains("did you mean"), "{error}");
     }
 }
 
@@ -2514,7 +2544,7 @@ fn a_harness_entry_configures_its_account_provider_apart_from_the_harness() {
     };
     assert!(settings.is_none());
     let account_settings = account_settings.as_ref().expect("the account provider's");
-    assert_eq!(account_settings.as_map()["renew_poll_ms"], 100);
+    assert_eq!(account_settings.get::<u64>("renew_poll_ms"), Some(100));
     let refused =
         parse("[host.agents.a]\nprogram = \"x\"\naccount_settings = { renew_poll_ms = 1 }\n")
             .expect_err("a program has no account provider");
@@ -3134,7 +3164,10 @@ fn a_role_is_a_name_for_agents_with_an_account_a_model_an_effort_and_a_profile_i
     let config = parse(ROLE_FILE).expect("parses");
     let role = &config.roles["planner"];
     assert_eq!(role.title.as_deref(), Some("Planner"));
-    assert_eq!(role.strategies.as_slice(), [coqui_acp_pool::Strategy::Headroom]);
+    assert_eq!(
+        role.strategies.as_slice(),
+        [coqui_acp_pool::Strategy::Headroom]
+    );
     assert_eq!(role.needs, ["chat"]);
     assert!(!role.stick);
     assert_eq!(role.handover, crate::config::Handover::Ask);
@@ -3168,7 +3201,10 @@ fn a_role_is_a_name_for_agents_with_an_account_a_model_an_effort_and_a_profile_i
     assert!(parse("").expect("parses").roles.is_empty());
     let plain = parse("[host.roles.executor]\nmembers = [{ agent = \"Pi\" }]\n").expect("parses");
     let role = &plain.roles["executor"];
-    assert_eq!(role.strategies.as_slice(), [coqui_acp_pool::Strategy::Priority]);
+    assert_eq!(
+        role.strategies.as_slice(),
+        [coqui_acp_pool::Strategy::Priority]
+    );
     assert!(role.stick && !role.retry_task);
     assert_eq!(role.handover, crate::config::Handover::Auto);
     assert!(role.resume_prompt.is_none() && role.needs.is_empty());
@@ -3211,9 +3247,15 @@ fn a_role_that_names_what_does_not_exist_or_what_it_does_not_take_is_refused_by_
 fn a_pool_takes_its_accounts_by_its_strategy_and_a_headroom_role_reads_the_unknown_figure() {
     let config = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = \"priority\"\n")
         .expect("parses");
-    assert_eq!(config.pools["p"].strategies.as_slice(), [coqui_acp_pool::Strategy::Priority]);
+    assert_eq!(
+        config.pools["p"].strategies.as_slice(),
+        [coqui_acp_pool::Strategy::Priority]
+    );
     let config = parse("[host.pools.p]\nstandard = \"anthropic-api\"\n").expect("parses");
-    assert_eq!(config.pools["p"].strategies.as_slice(), [coqui_acp_pool::Strategy::RoundRobin]);
+    assert_eq!(
+        config.pools["p"].strategies.as_slice(),
+        [coqui_acp_pool::Strategy::RoundRobin]
+    );
     assert_eq!(config.usage.unknown_permille, 500);
     assert_eq!(
         parse("[host.usage]\nunknown_permille = 300\n")
@@ -3236,20 +3278,37 @@ fn a_strategy_is_a_name_or_a_list_for_a_pool_and_a_role() {
          [host.roles.r]\nstrategy = [\"headroom\", \"round_robin\"]\nmembers = [{ agent = \"Pi\" }]\n",
     )
     .expect("parses");
-    assert_eq!(config.pools["p"].strategies.as_slice(), [Priority, Headroom]);
-    assert_eq!(config.roles["r"].strategies.as_slice(), [Headroom, RoundRobin]);
-    let text = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = \"priority,headroom\"\n")
-        .expect("parses");
+    assert_eq!(
+        config.pools["p"].strategies.as_slice(),
+        [Priority, Headroom]
+    );
+    assert_eq!(
+        config.roles["r"].strategies.as_slice(),
+        [Headroom, RoundRobin]
+    );
+    let text =
+        parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = \"priority,headroom\"\n")
+            .expect("parses");
     assert_eq!(text.pools["p"].strategies.as_slice(), [Priority, Headroom]);
 
-    let unknown = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = [\"priority\", \"fastest\"]\n")
-        .expect_err("refused")
-        .to_string();
-    assert!(unknown.contains("fastest") && unknown.contains("strategy"), "{unknown}");
-    let twice = parse("[host.roles.r]\nstrategy = [\"headroom\", \"headroom\"]\nmembers = [{ agent = \"Pi\" }]\n")
-        .expect_err("refused")
-        .to_string();
-    assert!(twice.contains("headroom") && twice.contains("twice"), "{twice}");
+    let unknown = parse(
+        "[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = [\"priority\", \"fastest\"]\n",
+    )
+    .expect_err("refused")
+    .to_string();
+    assert!(
+        unknown.contains("fastest") && unknown.contains("strategy"),
+        "{unknown}"
+    );
+    let twice = parse(
+        "[host.roles.r]\nstrategy = [\"headroom\", \"headroom\"]\nmembers = [{ agent = \"Pi\" }]\n",
+    )
+    .expect_err("refused")
+    .to_string();
+    assert!(
+        twice.contains("headroom") && twice.contains("twice"),
+        "{twice}"
+    );
     let early = parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = [\"round_robin\", \"priority\"]\n")
         .expect_err("refused")
         .to_string();
@@ -3261,7 +3320,10 @@ fn a_pool_takes_the_least_recent_strategy() {
     let config =
         parse("[host.pools.p]\nstandard = \"anthropic-api\"\nstrategy = \"least_recent\"\n")
             .expect("parses");
-    assert_eq!(config.pools["p"].strategies.as_slice(), [coqui_acp_pool::Strategy::LeastRecent]);
+    assert_eq!(
+        config.pools["p"].strategies.as_slice(),
+        [coqui_acp_pool::Strategy::LeastRecent]
+    );
 }
 
 #[test]

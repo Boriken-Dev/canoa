@@ -248,8 +248,7 @@ fn address_of(kind: &AccountKindInfo, account: &AccountConfig) -> Option<String>
     let slot = model_api(kind)?;
     slot.key
         .as_deref()
-        .and_then(|key| account.settings.as_ref()?.as_map().get(key))
-        .and_then(serde_json::Value::as_str)
+        .and_then(|key| account.settings.as_ref()?.text(key))
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .or(slot.default.as_deref())

@@ -36,7 +36,7 @@ fn hub(server: &Standin) -> Arc<Hub> {
         NotifierConfig {
             provider: "ntfy".to_owned(),
             origin: None,
-            settings: Settings::new(settings),
+            settings: Settings::literal(settings),
         },
     );
     Hub::fixed(Directory::from_registries(

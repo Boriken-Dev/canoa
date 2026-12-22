@@ -16,7 +16,8 @@ fn account(kind: &str, settings: Option<serde_json::Value>) -> AccountConfig {
         owner: None,
         kind: kind.to_owned(),
         id: "id".to_owned(),
-        settings: settings.map(|value| Settings::new(value.as_object().cloned().expect("a table"))),
+        settings: settings
+            .map(|value| Settings::literal(value.as_object().cloned().expect("a table"))),
         route: None,
     }
 }

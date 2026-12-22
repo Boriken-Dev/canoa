@@ -129,10 +129,9 @@ fn row(
         .map(|entry| {
             entry
                 .settings
-                .as_map()
-                .iter()
-                .filter(|(key, _)| !secrets.contains(*key))
-                .map(|(key, value)| (key.clone(), value.clone()))
+                .to_json()
+                .into_iter()
+                .filter(|(key, _)| !secrets.contains(key))
                 .collect()
         })
         .unwrap_or_default();

@@ -317,7 +317,7 @@ mod tests {
         Harness::new(
             &registry,
             "claude",
-            (&Settings::new(map), &Settings::default()),
+            (&Settings::literal(map), &Settings::default()),
             false,
             Vec::new(),
             Arc::default(),

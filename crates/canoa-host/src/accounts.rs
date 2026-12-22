@@ -46,9 +46,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::schema::{SchemaRef, inline_refs, validate_value};
+use coqui_acp_api::guatiao::{TryAsRef, Value};
 use coqui_acp_api::{
     AccountGrant, AccountKeeper, AccountKindInfo, AccountLoss, AccountRenewal, Credentials,
     HARNESS_LOGIN, ProcessSpawner,
@@ -59,7 +59,6 @@ use zeroize::Zeroize as _;
 use crate::config::{AccountConfig, Config, Settings};
 use crate::gateways::{self, Lease};
 use crate::inproc::InProcess;
-use crate::provider::map_of;
 use matching::Runs;
 
 pub(crate) use gate::Gated;
@@ -916,7 +915,7 @@ fn applied_as(
 
 fn settings_value(settings: Option<&Settings>) -> Value {
     match settings {
-        Some(settings) => Value::from(map_of(settings).unwrap_or_default()),
+        Some(settings) => Value::from(settings.as_map().clone()),
         None => Value::from(coqui_acp_api::guatiao::Map::new()),
     }
 }
@@ -1159,12 +1158,17 @@ pub(crate) fn check_settings(
         }
     }
     // Each key against its own field: the kind's schema also lists its credentials, which are required and are not here.
-    for (key, setting) in &map {
-        check_key(schema, key, setting, "a setting of this kind of account")?;
+    for entry in map.iter() {
+        check_key(
+            schema,
+            entry.key(),
+            entry.value(),
+            "a setting of this kind of account",
+        )?;
     }
     for slot in &info.endpoints {
         let Some(key) = &slot.key else { continue };
-        if let Some(url) = map.get(key).and_then(serde_json::Value::as_str) {
+        if let Some(url) = map.get(key).and_then(<Value as TryAsRef<str>>::try_as_ref) {
             canoa::address::parse(url).map_err(|why| format!("{key}: {why}"))?;
             // What the policy refuses of an address stops the account; what it reports is `address_notes`'.
             for verdict in policy.judge_address(key, url) {
@@ -1193,7 +1197,7 @@ pub(crate) fn address_notes(
         .iter()
         .filter_map(|slot| slot.key.as_deref())
         .filter_map(|key| {
-            let address = settings.as_map().get(key)?.as_str()?;
+            let address = settings.text(key)?;
             Some(policy.judge_address(&format!("account {account}: {key}"), address))
         })
         .flatten()
@@ -1205,17 +1209,11 @@ pub(crate) fn address_notes(
 pub(crate) fn check_key(
     schema: SchemaRef<'_>,
     key: &str,
-    value: &serde_json::Value,
+    value: &Value,
     what: &str,
 ) -> Result<(), String> {
     let field = schema
         .find(key)
         .ok_or_else(|| format!("{key} is not {what}"))?;
-    let one = Value::from(map_of(&Settings::new(
-        core::iter::once((key.to_owned(), value.clone())).collect(),
-    ))?);
-    let typed = coqui_acp_api::guatiao::TryAsRef::<coqui_acp_api::guatiao::Map>::try_as_ref(&one)
-        .and_then(|m| m.get(key))
-        .ok_or_else(|| format!("{key} cannot be set"))?;
-    validate_value(field, typed).map_err(|error| format!("{key}: {error}"))
+    validate_value(field, value).map_err(|error| format!("{key}: {error}"))
 }

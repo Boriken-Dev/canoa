@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use coqui_acp_api::CacheLifetime;
-use coqui_acp_api::guatiao::{FromValue as _, Value as GuatiaoValue};
+use coqui_acp_api::guatiao::{Alloc, FromValue, List, Map, TryAsRef, Value, Value as GuatiaoValue};
 use coqui_peer_webcrypto::PeerId;
 use coqui_transport_pipe::PipeName;
 use indexmap::IndexMap;
@@ -741,7 +741,7 @@ impl ImportSearch {
         let listed = settings
             .as_map()
             .get("import_dirs")
-            .and_then(serde_json::Value::as_array)
+            .and_then(<Value as TryAsRef<List>>::try_as_ref)
             .is_some_and(|dirs| !dirs.is_empty());
         if listed { Self::Library } else { Self::Path }
     }
@@ -757,22 +757,77 @@ impl ImportSearch {
     }
 }
 
-/// A table of settings from canoa.cfg, as JSON, the form a provider process receives it in. `Debug` shows its keys,
-/// never its values, which may be secrets.
+/// A table of settings from canoa.cfg, as the guatiao map a provider is configured with: nothing is converted between the file and
+/// the provider. `Debug` shows its keys, never its values, which may be secrets.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Settings(pub(super) serde_json::Map<String, serde_json::Value>);
+pub struct Settings(pub(super) Map);
 
 impl Settings {
     /// Settings holding `map`.
     #[must_use]
-    pub fn new(map: serde_json::Map<String, serde_json::Value>) -> Self {
+    pub fn new(map: Map) -> Self {
         Self(map)
     }
 
     /// The table.
     #[must_use]
-    pub fn as_map(&self) -> &serde_json::Map<String, serde_json::Value> {
+    pub fn as_map(&self) -> &Map {
         &self.0
+    }
+
+    /// The table, taken.
+    #[must_use]
+    pub fn into_map(self) -> Map {
+        self.0
+    }
+
+    /// The text under `key`, when the key is there and holds text.
+    #[must_use]
+    pub fn text(&self, key: &str) -> Option<&str> {
+        self.0
+            .get(key)
+            .and_then(<Value as TryAsRef<str>>::try_as_ref)
+    }
+
+    /// The setting `key` read as a `T`, when it is there and is one.
+    #[must_use]
+    pub fn get<T: FromValue>(&self, key: &str) -> Option<T> {
+        self.0.get(key).and_then(|value| T::from_value(value).ok())
+    }
+
+    /// Puts `value` under `key` in `map` unless the key is there: a setting the person wrote stays.
+    pub(crate) fn fill(map: &mut Map, key: &str, value: impl Into<Value>) {
+        if !map.contains_key(key) {
+            map.set(key, value);
+        }
+    }
+
+    /// Settings from a JSON object, for a caller whose own wire is JSON (a control method's parameters, the line a provider
+    /// process reads first, a test's literal).
+    ///
+    /// # Errors
+    ///
+    /// The key of a setting that cannot be a guatiao value.
+    pub fn from_json(json: &serde_json::Map<String, serde_json::Value>) -> Result<Self, String> {
+        let mut map = Map::new();
+        for (key, value) in json {
+            let value = guatiao_serde::adapt::to_value_in(value, Alloc::rust())
+                .map_err(|_| format!("the setting {key:?} cannot be a Guatiao value"))?;
+            map.set(key, value);
+        }
+        Ok(Self(map))
+    }
+
+    /// Settings from a JSON object a test writes out.
+    #[cfg(test)]
+    pub(crate) fn literal(json: serde_json::Map<String, serde_json::Value>) -> Self {
+        Self::from_json(&json).expect("a JSON object whose values are Guatiao values")
+    }
+
+    /// The table as a JSON object, for a caller whose own wire is JSON.
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Map<String, serde_json::Value> {
+        guatiao_serde::adapt::from_value(&Value::from(self.0.clone())).unwrap_or_default()
     }
 }
 

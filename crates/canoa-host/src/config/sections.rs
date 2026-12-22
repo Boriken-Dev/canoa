@@ -11,17 +11,18 @@ use coqui_peer_webcrypto::PeerId;
 use indexmap::IndexMap;
 
 use super::entries_parse::{OriginKeys, origin_of};
-use super::profiles::settings_of;
+use super::profiles::{settings_of, source_settings_of};
 use super::raw::{
-    RawAccount, RawControl, RawFile, RawHistory, RawHistoryStore, RawNative, RawPool, RawRole,
-    RawStrategies, RawWeb,
+    RawAccount, RawControl, RawEntries, RawFile, RawHistory, RawHistoryStore, RawNative, RawPool,
+    RawRole, RawStrategies, RawWeb,
 };
 use super::{
     AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HistoryStoreEntry,
     HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
     RoleMember, WebConfig, WebMode, WebTls,
 };
-use guatiao::{MapError, Tag, Value};
+use crate::closest::dotted;
+use guatiao::{FromValue, MapError, Tag, Value};
 
 /// `[host.history]`. Errors name a key, never a value.
 pub(super) fn history_of(raw: RawHistory, directory: &Path) -> Result<HistoryConfig, ConfigError> {
@@ -70,7 +71,7 @@ fn stores_of(
             OriginKeys {
                 library: store.library.as_deref(),
                 source: store.source.as_deref(),
-                source_settings: store.source_settings,
+                source_settings: source_settings_of(&name, store.source_settings)?,
                 import_search: store.import_search.as_deref(),
             },
         )?;
@@ -672,8 +673,10 @@ pub(super) fn read_value(bytes: &[u8], name: Option<&str>) -> Result<Value, Read
 }
 
 /// The configuration a document of canoa.cfg's holds, or the first key or value the host does not take.
-pub(super) fn raw_of(value: &Value) -> Result<RawFile, ReadError> {
-    guatiao_serde::adapt::from_value::<RawFile>(value).map_err(ReadError::Shape)
+pub(super) fn raw_of(value: &Value) -> Result<(RawFile, RawEntries), ReadError> {
+    let file = guatiao_serde::adapt::from_value::<RawFile>(value).map_err(ReadError::Shape)?;
+    let entries = <RawEntries as FromValue>::from_value(value).map_err(ReadError::Shape)?;
+    Ok((file, entries))
 }
 
 /// What a key the host does not know is told as. Its name is a person's own text and may be a pasted secret, so it is told
@@ -686,35 +689,12 @@ fn unknown_key(table: &str, key: &str) -> String {
         (table, "own_profile") if table.starts_with("host.agents.") => format!(
             "{key} is not a setting this host knows; an entry that names no `profiles` gets {CONFIG_FILE}'s top level, and one that should run bare names an empty profile"
         ),
-        _ => "a setting this host does not know".to_owned(),
+        _ => crate::closest::unknown_with::<RawEntries>(
+            "a setting this host does not know",
+            table,
+            key,
+        ),
     }
-}
-
-/// A key's path with each open map's key written as a step of the path: `host.agents[a].x` as `host.agents.a.x`. A position
-/// in a list stays `[2]`.
-fn dotted(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    let mut rest = path;
-    while let Some((before, after)) = rest.split_once('[') {
-        out.push_str(before);
-        match after.split_once(']') {
-            Some((inside, tail)) if !inside.bytes().all(|byte| byte.is_ascii_digit()) => {
-                out.push('.');
-                out.push_str(inside);
-                // A field read inside the entry follows its bracket with no separator.
-                if !tail.is_empty() && !tail.starts_with(['.', '[']) {
-                    out.push('.');
-                }
-                rest = tail;
-            }
-            _ => {
-                out.push('[');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 /// A kind in a sentence.
@@ -734,7 +714,9 @@ fn kind_of(tag: Option<Tag>) -> &'static str {
 /// declared is told only for a removed one that `unknown_key` knows.
 fn shape_error(error: &MapError, file: Option<&Path>) -> ConfigError {
     let (path, what) = match error {
-        MapError::BadValue { key, expected } if expected == "a key the type declares" => {
+        MapError::BadValue { key, expected }
+            if expected == "a key the type declares" || expected == "a declared field" =>
+        {
             let key = dotted(key);
             match key.rsplit_once('.') {
                 Some((parent, last)) => (parent.to_owned(), unknown_key(parent, last)),

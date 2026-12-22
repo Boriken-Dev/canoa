@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use canoa::gateway::{GatewayInfo, GatewayLease, GatewayRequest, ModelGateway};
-use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::{Object, Registry};
+use coqui_acp_api::guatiao::{Map, TryAsRef, Value};
 use coqui_acp_api::{
     AccountGrant, AccountOffer, AccountProvider, Credentials, ModelListing, ProcessSpawner,
     UnknownKind,
@@ -22,8 +22,6 @@ use coqui_acp_api::{
 use coqui_acp_harness::LocalSpawner;
 
 use crate::cli::Program;
-use crate::config::Settings;
-use crate::provider::map_of;
 
 /// One gateway and the account kind it serves, with what the library that offers it says of that kind.
 #[derive(Clone)]
@@ -265,18 +263,15 @@ impl Gateways {
         let offer = self
             .offer(&grant.kind)
             .ok_or_else(|| format!("no gateway serves accounts of kind {}", grant.kind))?;
-        let settings =
-            guatiao_serde::adapt::from_value::<serde_json::Map<String, serde_json::Value>>(
-                &grant.settings,
-            )
-            .map_err(|_| "the account's settings are not a table".to_owned())?;
+        let settings = TryAsRef::<Map>::try_as_ref(&grant.settings)
+            .cloned()
+            .ok_or_else(|| "the account's settings are not a table".to_owned())?;
         let table = match (&offer.info.table, self.config.get()) {
             (Some(name), Some(store)) => crate::control::table_in(&**store, name),
             _ => serde_json::Value::Object(serde_json::Map::new()),
         };
         let mut request = GatewayRequest::new(grant.id.clone());
-        request.settings = guatiao_serde::from_serde(serde_json::Value::Object(settings))
-            .map_err(|why| why.to_string())?;
+        request.settings = Value::from(settings);
         request.table = guatiao_serde::from_serde(table).map_err(|why| why.to_string())?;
         request.home = self
             .home
@@ -360,18 +355,15 @@ pub(crate) fn grant(
     let address = format!("{}{}", lease.address(), route.suffix);
     let mut credentials = Credentials::new();
     credentials.insert(route.credential.clone(), lease.bearer().to_owned());
-    let mut kept = serde_json::Map::new();
+    let mut kept = Map::new();
     if let Some(key) = &route.address {
-        kept.insert(key.clone(), serde_json::Value::String(address.clone()));
+        kept.set(key, address.as_str());
     }
     for fixed in &route.fixed {
-        kept.insert(
-            fixed.name.clone(),
-            serde_json::Value::String(fixed.value.clone()),
-        );
+        kept.set(&fixed.name, fixed.value.as_str());
     }
     let mut mapped = AccountGrant::new(grant.id.clone(), route.kind.clone())
-        .settings(Value::from(map_of(&Settings::new(kept))?))
+        .settings(Value::from(kept))
         .credentials(credentials)
         .revision(grant.revision);
     if let Some(dir) = &grant.state_dir {

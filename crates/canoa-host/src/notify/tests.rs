@@ -138,7 +138,7 @@ fn entry(provider: &str, topic: &str) -> NotifierConfig {
     NotifierConfig {
         provider: provider.to_owned(),
         origin: None,
-        settings: Settings::new(settings),
+        settings: Settings::literal(settings),
     }
 }
 

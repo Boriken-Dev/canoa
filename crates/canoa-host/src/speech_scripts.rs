@@ -156,7 +156,7 @@ pub(crate) fn origin_of(table: &Value, base: &Path) -> Result<Option<Origin>, St
             if let Some(Value::String(path)) = map.get_mut("home") {
                 *path = file(path).to_string_lossy().into_owned();
             }
-            let settings = Settings::new(map);
+            let settings = Settings::from_json(&map)?;
             let import_search = match search {
                 None => ImportSearch::default_for(&settings),
                 Some(text) => ImportSearch::named(text)

@@ -16,7 +16,7 @@ It reads `[settings.power] keep_awake` (`Config::keep_awake`, default `false`: t
 
 It reads `[notifications]` (`Config::notifications`: each key but `notifiers` is an event id of the host's catalog, `permission`, `question`, `finished`, `failed`, `usage_warn`, `usage_stop`, `update_failed`, `host_restarted`, `host_updated` and `setup_changed`, with a list of notifier names, `[]` for none; a bool, an unknown event, a name that is `desktop` or an entry of `[notifications.notifiers.NAME]` and a repeated name are refused with the key named; an entry holds `provider`, one of `library` or `source` with `source_settings` and `import_search` as `[host.environments.NAME]` has them, and `settings`; the host follows the file through the configuration store, so a change reaches the next event).
 
-The app's tables (`desktop`, `network`, `assets`, `appearance`, `agents`, `overlays`, `profile`) are not read. Every table the host reads refuses a key it does not know.
+The app's tables (`desktop`, `network`, `assets`, `appearance`, `agents`, `overlays`, `profile`) are not read. Every table the host reads refuses a key it does not know. The refusal names the table and never the key (it is a person's own text and may be a pasted secret); when a declared key is near it, a typo of it, the refusal says `did you mean `listen`?` with the declared key, and says nothing of the kind when none is near (`closest.rs`, one helper over the type's schema, which the portal's `[portal]` table uses too).
 
 ```toml
 [host]
@@ -231,8 +231,11 @@ pub const fn ImportSearch::as_str(self) -> &'static str     // "library", "path"
 pub fn ImportSearch::named(text: &str) -> Option<ImportSearch>
 pub fn ImportSearch::default_for(settings: &Settings) -> ImportSearch   // Library when import_dirs names a directory, else Path
 pub struct Settings(..)                         // Clone, Default, Eq; Debug shows keys, never values
-pub fn Settings::new(map: serde_json::Map<String, Value>) -> Settings
-pub fn Settings::as_map(&self) -> &serde_json::Map<String, Value>
+pub fn Settings::new(map: guatiao::Map) -> Settings      // a provider's own open table, held as the guatiao value it was read as and handed to the provider with no JSON between
+pub fn Settings::as_map(&self) -> &guatiao::Map
+pub fn Settings::text(&self, key: &str) -> Option<&str>
+pub fn Settings::get<T: guatiao::FromValue>(&self, key: &str) -> Option<T>
+pub fn Settings::from_json(map: &serde_json::Map<String, serde_json::Value>) -> Result<Settings, String>   // a wire boundary's way in; `to_json` is the way out
 ```
 
 - `entries` keeps the file's order, every agent before every provider, every provider before every tool. A file with no `[host]` gives no entries.
@@ -270,7 +273,7 @@ and the app's `.*` would protect it. `index_ttl` (seconds, default 300; 0 asks o
 - A tool entry's `listen`, `working_roots`, `worktrees`, `peers` and `max_peers` are read as in the other tables; the rest is a `ToolSpec`, refused as a whole when `ToolSpec::check` refuses it. Its errors name a setting and a rule's index, never a value.
 - `library` and `source` are made absolute against `base` (the file's directory for `load`); `directory` is `base` made absolute, where the provider's process runs.
 - In `source_settings`, every text in a `dirs`, `manifests`, `paths` or `import_dirs` list, and `home` when it is text, is made absolute against the directory, since a source may otherwise resolve it against a later working directory or its own file's; other keys, `isolation` included, pass as written, for the source to refuse.
-- `source_settings` and `settings` are TOML tables held as JSON. A TOML date reads as its text, and a float that is not a number is refused; nothing checks them further until a connection loads the provider, since checking means loading its code.
+- `source_settings` and `settings` are tables held as guatiao values (`Settings`). A date is refused, which a provider cannot be given; nothing checks them further until a connection loads the provider, since checking means loading its code.
 - A leading byte-order mark is ignored; anything else not UTF-8 is a parse error.
 - `[host.web]`: `mode` is `local` or `remote` (anything else is refused, `[host]: web: mode is local or remote`); `dir`, `cert` and `key` are made absolute against the directory; `cert` and `key` go together; `listen` beyond loopback without them is refused; `hosts` are names of letters, digits, `-` and `.`, kept in lower case; each `connect` source is `http`, `https`, `ws` or `wss`, `://`, a host of letters, digits, `-` and `.`, an optional port and an optional path of letters, digits, `/`, `-`, `.`, `_` and `~`, nothing else; every limit but `immutable_seconds` must be at least 1; `office_local` needs `office = true` and a loopback `listen` (`[host]: web: office_local needs ...`; behind a proxy every request looks local), `office_secret` needs `office_local = true`, and with `office_local` a `[host.control]` that lists an address needs no key under `grants`, since the page's key is not known to canoa.cfg; `office = true` with a site whose `index.html` has a `<base href>` other than `/` or `/office/app/` (a build for the extension's `/ui/`) is refused at bind, naming `python app/tool/build.py office`, since the pane loads that page at `/office/app/`; `office_frames` needs `office = true` and each source is `https://`, a host of letters, digits, `-` and `.` that may start with `*.` (and then holds another dot), and an optional port. Errors say `[host]: web:` and a setting, never a value.
   The table read is not checked for a site: `WebServer::bind` does that.

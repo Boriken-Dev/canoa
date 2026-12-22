@@ -27,6 +27,7 @@ use canoa::connection_layer::ConnectionLayer;
 use canoa::session_service::SessionService;
 use canoa::store::extension::StoreExtension;
 use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::{List, TryAsRef, Value};
 
 use crate::config::{Config, Origin};
 use crate::control::providers::LoadedRegistries;
@@ -237,12 +238,15 @@ fn fingerprint(origin: &Origin) -> String {
                 let Some(value) = settings.as_map().get(key) else {
                     continue;
                 };
-                let names: Vec<&str> = match value {
-                    serde_json::Value::String(name) => vec![name.as_str()],
-                    serde_json::Value::Array(list) => {
-                        list.iter().filter_map(serde_json::Value::as_str).collect()
-                    }
-                    _ => Vec::new(),
+                let names: Vec<&str> = match <Value as TryAsRef<str>>::try_as_ref(value) {
+                    Some(name) => vec![name],
+                    None => <Value as TryAsRef<List>>::try_as_ref(value)
+                        .map(|list| {
+                            list.iter()
+                                .filter_map(<Value as TryAsRef<str>>::try_as_ref)
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 };
                 for name in names {
                     walk(Path::new(name), 0, &mut seen, &mut text);

@@ -162,7 +162,7 @@ fn make(
             return if offer.builds_instances() {
                 let value = guatiao_of(&file::with_home(
                     &each.provider,
-                    each.settings.as_map(),
+                    &each.settings.to_json(),
                     home,
                 ))?;
                 let built = offer

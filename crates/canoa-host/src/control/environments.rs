@@ -179,7 +179,7 @@ fn row_of(
                 os: info.os.clone(),
                 arch: info.arch.clone(),
                 offers,
-                settings: settings.map(|settings| Settings(settings.as_map().clone())),
+                settings: settings.map(|settings| Settings(settings.to_json())),
                 agents,
                 active,
                 approval: info
@@ -204,7 +204,7 @@ fn row_of(
             os: String::new(),
             arch: String::new(),
             offers: Vec::new(),
-            settings: settings.map(|settings| Settings(settings.as_map().clone())),
+            settings: settings.map(|settings| Settings(settings.to_json())),
             agents,
             active,
             approval: None,

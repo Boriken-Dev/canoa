@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use coqui_acp_api::guatiao::schema::{SchemaRef, inline_refs};
+use coqui_acp_api::guatiao::{Alloc, Map, TryAsRef};
+
 use coqui_acp_api::{AccountKindInfo, AccountProvider, LoginMethodInfo};
 
 use super::login;
@@ -162,7 +164,9 @@ fn check_inputs(
                 "{key} is a secret: the sign-in asks for it, and it is never taken from the command line"
             )));
         }
-        super::check_key(schema, key, value, &format!("an input of {}", method.id))
+        let value = guatiao_serde::adapt::to_value_in(value, Alloc::rust())
+            .map_err(|_| Failed::usage(format!("{key} cannot be set")))?;
+        super::check_key(schema, key, &value, &format!("an input of {}", method.id))
             .map_err(Failed::usage)?;
     }
     Ok(())
@@ -469,13 +473,10 @@ pub(crate) fn uuid_v4() -> Result<String, String> {
 }
 
 /// What a sign-in made, as the settings an account of that kind keeps in canoa.cfg.
-fn settings_of(
-    outcome: &coqui_acp_api::LoginOutcome,
-) -> Result<serde_json::Map<String, serde_json::Value>, Failed> {
-    guatiao_serde::adapt::from_value::<serde_json::Map<String, serde_json::Value>>(
-        &outcome.settings,
-    )
-    .map_err(|_| Failed::run("the sign-in's settings are not a table"))
+fn settings_of(outcome: &coqui_acp_api::LoginOutcome) -> Result<Map, Failed> {
+    TryAsRef::<Map>::try_as_ref(&outcome.settings)
+        .cloned()
+        .ok_or_else(|| Failed::run("the sign-in's settings are not a table"))
 }
 
 /// What a sign-in made or renewed, for the line that tells it.
@@ -606,7 +607,7 @@ pub(crate) fn add_with(
 
 fn check_account_settings(
     kind: &AccountKindInfo,
-    settings: &serde_json::Map<String, serde_json::Value>,
+    settings: &Map,
     policy: &canoa::policy::Policy,
 ) -> Result<(), Failed> {
     check_settings(kind, Some(&Settings::new(settings.clone())), policy)

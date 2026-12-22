@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use coqui_acp::lines;
 use coqui_acp_provider::guatiao::library::{ImportSearch, Registry};
-use coqui_acp_provider::guatiao::{Alloc, Map, Value};
+use coqui_acp_provider::guatiao::{List, Map, TryAsMut, Value};
 use coqui_acp_provider::{AcpFacade, AgentProvider, Settings as FacadeSettings};
 use guatiao_bridge::manifest::ManifestFormat;
 use serde::{Deserialize, Serialize};
@@ -94,8 +94,8 @@ impl HostLine {
     pub fn to_line(&self) -> Vec<u8> {
         let line = Line {
             canoa_host: LINE_VERSION,
-            source_settings: self.source_settings.as_ref().map(|s| s.as_map().clone()),
-            settings: self.settings.as_ref().map(|s| s.as_map().clone()),
+            source_settings: self.source_settings.as_ref().map(Settings::to_json),
+            settings: self.settings.as_ref().map(Settings::to_json),
             token: self.token.clone(),
         };
         serde_json::to_vec(&line).unwrap_or_default()
@@ -127,9 +127,16 @@ impl HostLine {
                 "the first line is another version's",
             ));
         }
+        let held = |json: Option<serde_json::Map<String, serde_json::Value>>| {
+            json.map(|json| Settings::from_json(&json))
+                .transpose()
+                .map_err(|_| {
+                    ProviderError::HostLine("the first line holds a setting that is not a value")
+                })
+        };
         Ok(Self {
-            source_settings: line.source_settings.map(Settings::new),
-            settings: line.settings.map(Settings::new),
+            source_settings: held(line.source_settings)?,
+            settings: held(line.settings)?,
             token: line.token,
         })
     }
@@ -416,7 +423,7 @@ fn open_origin(
                 _ => ImportSearch::Library,
             });
             if file == Path::new(BUNDLED_JS) {
-                let config = map_of(&with_kinds(settings)).map_err(ProviderError::Source)?;
+                let config = with_kinds(settings).into_map();
                 return add_js(registry, &config, strip_types);
             }
             // What the policy in force says of the settings the file declares is read from the file as data, before it is added.
@@ -428,7 +435,7 @@ fn open_origin(
                     &policy,
                     &file.display().to_string(),
                     &schema,
-                    settings.as_map(),
+                    &settings.to_json(),
                 );
                 if let Some(why) = crate::source_settings::refusal(&said) {
                     return Err(ProviderError::Source(why.to_owned()));
@@ -436,11 +443,10 @@ fn open_origin(
             }
             // A source that does not declare `kinds` refuses the key, so it is added only where the source reads it.
             let config = if declares_kinds(registry, file) {
-                map_of(&with_kinds(settings))
+                with_kinds(settings).into_map()
             } else {
-                map_of(settings)
-            }
-            .map_err(ProviderError::Source)?;
+                settings.as_map().clone()
+            };
             registry
                 .add_source_file(file, &config)
                 .map_err(|error| ProviderError::Source(error.to_string()))?;
@@ -498,10 +504,15 @@ fn with_kinds(settings: &Settings) -> Settings {
     };
     match map.get_mut("kinds") {
         None => {
-            map.insert("kinds".to_owned(), serde_json::json!([path]));
+            let mut list = List::new();
+            list.push(path.as_str());
+            map.set("kinds", list);
         }
-        Some(serde_json::Value::Array(list)) => list.push(serde_json::Value::String(path)),
-        Some(_) => {}
+        Some(kinds) => {
+            if let Some(list) = <Value as TryAsMut<List>>::try_as_mut(kinds) {
+                list.push(path.as_str());
+            }
+        }
     }
     Settings::new(map)
 }
@@ -517,7 +528,7 @@ fn load(options: &ProviderOptions) -> Result<(Registry, Arc<dyn AgentProvider>),
         None => offer.shared().ok_or(ProviderError::NeedsConfiguration)?,
         Some(_) if !offer.builds_instances() => return Err(ProviderError::TakesNoSettings),
         Some(settings) => {
-            let config = Value::from(map_of(settings).map_err(ProviderError::Settings)?);
+            let config = Value::from(settings.as_map().clone());
             Arc::new(
                 offer
                     .instantiate(&config)
@@ -526,17 +537,6 @@ fn load(options: &ProviderOptions) -> Result<(Registry, Arc<dyn AgentProvider>),
         }
     };
     Ok((registry, provider))
-}
-
-/// `settings` as a Guatiao map.
-pub(crate) fn map_of(settings: &Settings) -> Result<Map, String> {
-    let mut map = Map::new();
-    for (key, value) in settings.as_map() {
-        let value = guatiao_serde::adapt::to_value_in(value, Alloc::rust())
-            .map_err(|_| format!("the setting {key:?} cannot be a Guatiao value"))?;
-        map.set(key, value);
-    }
-    Ok(map)
 }
 
 #[cfg(test)]
@@ -554,7 +554,7 @@ mod tests {
         let serde_json::Value::Object(map) = json else {
             panic!("an object");
         };
-        Settings::new(map)
+        Settings::literal(map)
     }
 
     #[test]
@@ -618,7 +618,7 @@ mod tests {
     fn the_kinds_document_follows_the_kinds_an_entry_lists_and_a_kinds_that_is_no_list_is_left_to_the_source()
      {
         let kinds = |settings: &Settings| {
-            settings.as_map()["kinds"]
+            settings.to_json()["kinds"]
                 .as_array()
                 .expect("a list")
                 .clone()

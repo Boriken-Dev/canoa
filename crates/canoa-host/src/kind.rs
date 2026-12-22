@@ -16,11 +16,11 @@ use core::fmt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::Object;
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::guatiao::library::kind::InstantiateError;
 use coqui_acp_api::guatiao::schema::{SchemaRef, differences, inline_refs};
+use coqui_acp_api::guatiao::{Map, Value};
 use coqui_acp_api::{
     AccountCatalog, AccountKindInfo, AccountProvider, AccountsLink, AcpHarness, CacheLifetime,
     Environment, HARNESS_LOGIN, HarnessNotice, LOCAL_ACCOUNT, ProcessSpawner, SignedInCheck,
@@ -32,7 +32,7 @@ use crate::accounts::{ACCOUNT_META, Accounts, Held, Watcher};
 use crate::config::{AccountConfig, Config, Origin, Settings, cache_lifetime_named};
 use crate::environments::lookup::Program;
 use crate::makers::Makers;
-use crate::provider::{ProviderError, map_of, open};
+use crate::provider::{ProviderError, open};
 use coqui_acp_pool::accounts::EntryPool;
 
 mod settle;
@@ -367,7 +367,7 @@ impl Harness {
             account_side(registry, link.as_ref(), (settings, account_settings))?;
         let profiled = if profiles {
             let mut map = settings.as_map().clone();
-            map.insert(CLIENT_PLUGINS.to_owned(), serde_json::Value::Bool(true));
+            map.set(CLIENT_PLUGINS, true);
             match instance(registry, id, &Settings::new(map)) {
                 Ok((profiled, _)) => Some(profiled),
                 // A provider with no such setting takes no client plugin, which is the point of the switch.
@@ -887,9 +887,7 @@ impl Harness {
     /// Whether the entry keeps agent processes started ahead of its sessions (`warm_ahead` above 0).
     fn warms(&self) -> bool {
         self.settings
-            .as_map()
-            .get("warm_ahead")
-            .and_then(serde_json::Value::as_u64)
+            .get::<u64>("warm_ahead")
             .is_some_and(|ahead| ahead > 0)
     }
 
@@ -927,19 +925,16 @@ impl Harness {
         if let Some(found) = kept.get(&key) {
             return Arc::clone(found);
         }
-        let build = |map: serde_json::Map<String, serde_json::Value>| {
+        let build = |map: Map| {
             instance(&self._registry, &self.id, &Settings::new(map)).map(|(built, _)| built)
         };
         let mut map = self.settings.as_map().clone();
         if profiled {
-            map.insert(CLIENT_PLUGINS.to_owned(), serde_json::Value::Bool(true));
+            map.set(CLIENT_PLUGINS, true);
         }
         match located {
             Some(Some(file)) => {
-                map.insert(
-                    "executable".to_owned(),
-                    serde_json::Value::String(file.clone()),
-                );
+                map.set("executable", file.as_str());
             }
             Some(None) => {
                 map.remove("executable");
@@ -948,14 +943,11 @@ impl Harness {
         }
         let mut scoped = map.clone();
         if let (true, Some(environment)) = (self.warms(), environment) {
-            let own = scoped
-                .get("warm_scope")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default();
-            scoped.insert(
-                "warm_scope".to_owned(),
-                serde_json::Value::String(format!("{own}environment:{environment}")),
-            );
+            let own = Settings::new(scoped.clone())
+                .text("warm_scope")
+                .unwrap_or_default()
+                .to_owned();
+            scoped.set("warm_scope", format!("{own}environment:{environment}"));
         }
         let built = build(scoped).or_else(|error| {
             tracing::warn!(
@@ -963,7 +955,7 @@ impl Harness {
                 self.entry,
                 environment.unwrap_or("here")
             );
-            map.insert("warm_ahead".to_owned(), serde_json::Value::from(0));
+            map.set("warm_ahead", 0_u64);
             build(map)
         });
         let Ok(built) = built else {
@@ -988,9 +980,7 @@ impl Harness {
     pub(crate) fn program_missing(&self) -> bool {
         let executable = self
             .settings
-            .as_map()
-            .get("executable")
-            .and_then(serde_json::Value::as_str)
+            .text("executable")
             .map(std::ffi::OsString::from);
         crate::sources::harness_program_missing(&self.id, executable.as_deref())
     }
@@ -1188,7 +1178,7 @@ pub(crate) fn instance(
         .ok_or(ProviderError::Missing)?
         .map_err(|_| ProviderError::WrongKind)?;
     if offer.builds_instances() {
-        let config = Value::from(map_of(settings).map_err(ProviderError::Settings)?);
+        let config = Value::from(settings.as_map().clone());
         let built = offer.instantiate(&config).map_err(|error| match error {
             InstantiateError::Invalid(error) => ProviderError::Schema(error.to_string()),
             InstantiateError::Refused(error) => ProviderError::Settings(error.message().to_owned()),
@@ -1315,26 +1305,22 @@ pub(crate) fn account_instance_unchecked(
                 && declares(key)
                 && let Some(value) = settings.as_map().get(key)
             {
-                map.insert(key.clone(), value.clone());
+                map.set(key, value.clone());
             }
         }
         // A provider that declares a `search_path` is told where the host looks a program up by name.
         if declares(canoa::search::SETTING) && !map.contains_key(canoa::search::SETTING) {
-            map.insert(
-                canoa::search::SETTING.to_owned(),
-                serde_json::Value::String(
-                    crate::sources::search_path().to_string_lossy().into_owned(),
-                ),
+            map.set(
+                canoa::search::SETTING,
+                crate::sources::search_path().to_string_lossy().into_owned(),
             );
         }
         // A test never asks the person's keyring: a provider that can read one is told not to, unless the test says otherwise.
         #[cfg(test)]
         if declares("keyring") && !map.contains_key("keyring") {
-            map.insert("keyring".to_owned(), serde_json::Value::Bool(false));
+            map.set("keyring", false);
         }
-        let config = Value::from(
-            map_of(&Settings::new(map)).map_err(|why| accounts(ProviderError::Settings(why)))?,
-        );
+        let config = Value::from(map);
         let built = offer.instantiate(&config).map_err(|error| {
             accounts(match error {
                 InstantiateError::Invalid(error) => ProviderError::Schema(error.to_string()),

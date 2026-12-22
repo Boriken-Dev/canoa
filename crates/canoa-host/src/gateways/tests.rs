@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::config::Settings;
 use canoa::gateway::{GatewayInfo, GatewayLease, GatewayRequest, ModelGateway};
 use canoa_foundry::FoundryAccounts;
 use canoa_foundry::account::KIND;
@@ -173,7 +174,7 @@ fn catalog_of(_harness: &str) -> AccountCatalog {
 fn settings(model: &str) -> Settings {
     let mut map = serde_json::Map::new();
     map.insert("model".to_owned(), json!(model));
-    Settings::new(map)
+    Settings::literal(map)
 }
 
 fn config(_harness: &str) -> AccountConfig {
@@ -346,7 +347,7 @@ fn the_kinds_settings_are_checked_like_any_others() {
     let mut far = serde_json::Map::new();
     far.insert("model".to_owned(), json!("m"));
     far.insert("endpoint".to_owned(), json!("http://example.org:1"));
-    let far = Settings::new(far);
+    let far = Settings::literal(far);
     assert!(
         crate::accounts::check_settings(kind, Some(&far), &canoa::policy::Policy::shipped())
             .is_ok()
@@ -366,7 +367,7 @@ fn the_kinds_settings_are_checked_like_any_others() {
     foreign.insert("endpoint".to_owned(), json!("ftp://example.org:1"));
     let refused = crate::accounts::check_settings(
         kind,
-        Some(&Settings::new(foreign)),
+        Some(&Settings::literal(foreign)),
         &canoa::policy::Policy::shipped(),
     )
     .expect_err("not an http address");
@@ -377,7 +378,7 @@ fn the_kinds_settings_are_checked_like_any_others() {
     assert!(
         crate::accounts::check_settings(
             kind,
-            Some(&Settings::new(stray)),
+            Some(&Settings::literal(stray)),
             &canoa::policy::Policy::shipped()
         )
         .is_err()
@@ -777,7 +778,7 @@ fn the_libraries_own_gateway_answers_a_session_on_its_account_in_its_own_words_w
     // Nothing listens on port 1: the library's service engine says so, and the host passes it on.
     map.insert("endpoint".to_owned(), json!("http://127.0.0.1:1"));
     let mut account = config("claude");
-    account.settings = Some(Settings::new(map));
+    account.settings = Some(Settings::literal(map));
     let refused = accounts
         .begin("local", &account, &info, Runs::plain("claude"), "a session")
         .expect_err("no service");

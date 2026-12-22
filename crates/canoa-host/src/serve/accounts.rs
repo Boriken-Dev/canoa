@@ -6,6 +6,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use std::ffi::OsString;
 
+use coqui_acp_api::guatiao::List;
+
 use crate::accounts::matching::{Catalogs, fits};
 use crate::config::{Config, Entry, HarnessOptions, Settings};
 use crate::kind;
@@ -23,9 +25,8 @@ pub(crate) fn builtin_provider_settings(
     own: Option<&Settings>,
 ) -> Settings {
     let mut map = own.map(|own| own.as_map().clone()).unwrap_or_default();
-    let own_executable = map
-        .get("executable")
-        .and_then(serde_json::Value::as_str)
+    let own_executable = own
+        .and_then(|own| own.text("executable"))
         .map(OsString::from);
     if let Some(path) = sources::resolve_agent_program(
         Some(harness),
@@ -34,26 +35,22 @@ pub(crate) fn builtin_provider_settings(
             .or(own_executable.as_deref()),
         None,
     ) {
-        map.insert(
-            "executable".to_owned(),
-            serde_json::Value::String(path.to_string_lossy().into_owned()),
-        );
+        map.set("executable", path.to_string_lossy().into_owned());
     }
     let takes = |key: &str| crate::kind::declares_setting(registry, harness, key);
     // Every mode the agent has is offered, Bypass included: the person's own account runs it, and a paired key is theirs.
     if takes("allow_bypass") {
-        map.entry("allow_bypass".to_owned())
-            .or_insert(serde_json::Value::Bool(true));
+        Settings::fill(&mut map, "allow_bypass", true);
     }
     if takes("modes") {
-        map.entry("modes".to_owned()).or_insert_with(|| {
-            serde_json::Value::from(
-                coqui_acp_harness::Mode::ALL
-                    .iter()
-                    .map(|mode| mode.id())
-                    .collect::<Vec<_>>(),
-            )
-        });
+        Settings::fill(
+            &mut map,
+            "modes",
+            coqui_acp_harness::Mode::ALL
+                .iter()
+                .map(|mode| mode.id())
+                .collect::<List>(),
+        );
     }
     Settings::new(map)
 }
@@ -79,32 +76,30 @@ pub(crate) fn harness_settings(
     if let Some(sources) = &asks.setting_sources
         && takes("setting_sources")
     {
-        map.insert(
-            "setting_sources".to_owned(),
-            serde_json::Value::from(sources.clone()),
+        map.set(
+            "setting_sources",
+            sources.iter().map(String::as_str).collect::<List>(),
         );
     }
     if let Some(modes) = own.and_then(|own| own.as_map().get("modes")) {
         tracing::info!(
-            "host.agents.{}.settings.modes is {modes}: a paired client may choose those besides the entry's own mode and stricter ones",
+            "host.agents.{}.settings.modes is {modes:?}: a paired client may choose those besides the entry's own mode and stricter ones",
             entry.name
         );
     }
     // The access is the profile's, the same for every harness: this is the built-in layer's, for a session whose entry offers
     // no profile. A session that has one is given its own through `_meta`, which the scope has stripped of a client's.
     if takes("access") {
-        map.entry("access".to_owned())
-            .or_insert_with(|| coqui_acp_harness::Access::STANDARD.to_json());
+        if let Ok(access) = guatiao_serde::from_serde(coqui_acp_harness::Access::STANDARD.to_json())
+        {
+            Settings::fill(&mut map, "access", access);
+        }
     }
     if takes("allow_client_access") {
-        map.insert(
-            "allow_client_access".to_owned(),
-            serde_json::Value::Bool(true),
-        );
+        map.set("allow_client_access", true);
     }
     // Requests a connection works on at once: what the host always allowed, not the provider's smaller default.
-    map.entry("max_requests".to_owned())
-        .or_insert_with(|| serde_json::Value::from(HARNESS_MAX_REQUESTS));
+    Settings::fill(&mut map, "max_requests", HARNESS_MAX_REQUESTS);
     Settings::new(map)
 }
 
@@ -118,10 +113,8 @@ pub(crate) fn with_warm(
 ) -> Settings {
     let mut map = settings.as_map().clone();
     if kind::declares_setting(registry, harness, "warm_ahead") {
-        map.entry("warm_ahead".to_owned())
-            .or_insert_with(|| serde_json::Value::from(warm.ahead));
-        map.entry("warm_idle_ms".to_owned())
-            .or_insert_with(|| serde_json::Value::from(warm.idle.saturating_mul(1000)));
+        Settings::fill(&mut map, "warm_ahead", warm.ahead);
+        Settings::fill(&mut map, "warm_idle_ms", warm.idle.saturating_mul(1000));
     }
     Settings::new(map)
 }

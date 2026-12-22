@@ -33,7 +33,7 @@ use coqui_transport_guatiao::{
 };
 
 use crate::config::{Origin, Settings};
-use crate::provider::{ProviderError, map_of, open};
+use crate::provider::{ProviderError, open};
 
 /// The transports compiled into this binary: what an entry names with no library or source.
 pub const BUILT_IN_TRANSPORTS: &[&str] = &["pipe", "websocket"];
@@ -80,7 +80,7 @@ fn instance(
     let empty = Settings::default();
     let settings = settings.unwrap_or(&empty);
     if offer.builds_instances() {
-        let config = Value::from(map_of(settings).map_err(ProviderError::Settings)?);
+        let config = Value::from(settings.as_map().clone());
         let built = offer.instantiate(&config).map_err(|error| match error {
             InstantiateError::Invalid(error) => ProviderError::Schema(error.to_string()),
             InstantiateError::Refused(error) => ProviderError::Settings(error.message().to_owned()),

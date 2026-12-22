@@ -22,7 +22,6 @@ use super::Accounts;
 use super::commands::Signing;
 use super::spawner::{ChosenRoute, Routed};
 use crate::config::Settings;
-use crate::provider::map_of;
 
 /// What a person signing in sees and answers. The command line implements it with a terminal, and an application hosting
 /// the library with its own: one that cannot take a typed answer says so, and the sign-in that needs one is refused.
@@ -247,7 +246,7 @@ pub(crate) fn sign_in(
         });
         let mut grant = AccountGrant::new(&account.id, &account.kind);
         if let Some(settings) = &account.settings {
-            grant.settings = Value::from(map_of(settings).map_err(SignInError::local)?);
+            grant.settings = Value::from(settings.as_map().clone());
         }
         let previous = ACCOUNT.replace(Some((grant, account.route.clone())));
         let _restore = Restore(previous);
@@ -287,7 +286,9 @@ fn run(
 ) -> Result<LoginOutcome, SignInError> {
     let dir_text = dir.to_string_lossy().into_owned();
     let mut request = LoginRequest::new(method, dir_text.clone()).inputs(Value::from(
-        map_of(&Settings::new(inputs.clone())).map_err(SignInError::local)?,
+        Settings::from_json(inputs)
+            .map_err(SignInError::local)?
+            .into_map(),
     ));
     if let Some(ms) = timeout_ms {
         request = request.timeout_ms(ms);
@@ -360,7 +361,7 @@ pub(crate) fn answer_form(
             values.insert(key, serde_json::Value::String(text));
         }
     }
-    let values = Value::from(map_of(&Settings::new(values))?);
+    let values = Value::from(Settings::from_json(&values)?.into_map());
     Ok(LoginAnswer::new(values, secrets))
 }
 

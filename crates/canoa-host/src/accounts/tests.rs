@@ -353,7 +353,7 @@ fn endpoint_kind() -> AccountKindInfo {
 
 fn settings_of_address(address: &str) -> crate::config::Settings {
     use serde_json::json;
-    crate::config::Settings::new(
+    crate::config::Settings::literal(
         json!({"base_url": address})
             .as_object()
             .cloned()
@@ -910,7 +910,7 @@ fn a_harness_is_given_the_address_and_the_key_form_the_account_names_for_the_sta
         owner: None,
         kind: "gateway".to_owned(),
         id: "gw".to_owned(),
-        settings: Some(crate::config::Settings::new(
+        settings: Some(crate::config::Settings::literal(
             json!({
                 "base_url": "https://gw.example/default",
                 "standards": ["openai-api", "anthropic-api"],

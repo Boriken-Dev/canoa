@@ -21,7 +21,7 @@ fn built_in() -> Arc<Registry> {
 
 fn settings(value: serde_json::Value) -> Settings {
     match value {
-        serde_json::Value::Object(map) => Settings::new(map),
+        serde_json::Value::Object(map) => Settings::literal(map),
         other => panic!("settings are a table, not {other}"),
     }
 }

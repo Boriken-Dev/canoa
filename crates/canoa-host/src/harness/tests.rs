@@ -29,7 +29,7 @@ fn an_agent_is_given_the_standard_access_and_every_mode_where_its_provider_decla
         let mut asked = run(id);
         asked.executable = Some(OsString::from("/opt/agent"));
         let settings = asked.provider_settings(&registry).expect("settings");
-        let map = settings.as_map();
+        let map = settings.to_json();
         assert_eq!(map["executable"], "/opt/agent", "{id}");
         assert_eq!(
             map["access"],
@@ -57,9 +57,9 @@ fn what_the_command_line_sets_is_not_replaced() {
         .settings
         .insert("setting_sources".to_owned(), json!([]));
     let settings = asked.provider_settings(&registry).expect("settings");
-    assert_eq!(settings.as_map()["modes"], json!(["plan"]));
-    assert_eq!(settings.as_map()["allow_bypass"], false);
-    assert_eq!(settings.as_map()["setting_sources"], json!([]));
+    assert_eq!(settings.to_json()["modes"], json!(["plan"]));
+    assert_eq!(settings.to_json()["allow_bypass"], false);
+    assert_eq!(settings.to_json()["setting_sources"], json!([]));
 }
 
 #[test]

@@ -31,7 +31,6 @@ use crate::accounts::commands::{self, Cfg, Event, Relay};
 use crate::accounts::matching::{self, Catalogs};
 use crate::config::{Config, EntryKind, Layers, Settings};
 use crate::home::Home;
-use crate::provider::map_of;
 use crate::secrets::Hub;
 use crate::secrets::ask::{Asked, Asker, METHOD};
 
@@ -673,7 +672,7 @@ pub(super) fn open_answer(
     let opened = asker
         .open(asked, result)?
         .ok_or_else(|| "the person gave no answer".to_owned())?;
-    let values = map_of(&Settings::new(opened.plain))?;
+    let values = Settings::from_json(&opened.plain)?.into_map();
     let mut secrets = Credentials::new();
     for (key, value) in &opened.secrets {
         secrets.insert(key.clone(), value.to_string());
