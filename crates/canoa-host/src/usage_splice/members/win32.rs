@@ -54,6 +54,25 @@ pub(super) fn listing() -> Option<String> {
     Some(text)
 }
 
+/// When process `pid` was created, in the ticks of a `FILETIME`, while it still runs; `None` when it cannot be opened or has
+/// ended (a process another program still holds a handle to is ended once its exit code is set).
+pub(super) fn running_since(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::Foundation::STILL_ACTIVE;
+    use windows_sys::Win32::System::Threading::GetExitCodeProcess;
+    let created = created(pid)?;
+    // SAFETY: a query-only open of one process; the result is checked.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        return None;
+    }
+    let process = Handle(raw);
+    let mut code = 0_u32;
+    // SAFETY: the handle is open and `code` is writable.
+    let read = unsafe { GetExitCodeProcess(process.0, &raw mut code) };
+    let still = u32::try_from(STILL_ACTIVE).is_ok_and(|active| active == code);
+    (read != 0 && still).then_some(created)
+}
+
 /// When process `pid` was created, in the ticks of a `FILETIME`; `None` when it cannot be opened or has ended.
 fn created(pid: u32) -> Option<u64> {
     // SAFETY: a query-only open of one process; the result is checked.

@@ -1,8 +1,10 @@
 //! Starting a runner so it outlives the command that started it: on Windows in a process group of its own, with no console and
 //! outside the caller's job object (`CREATE_BREAKAWAY_FROM_JOB`), so a terminal or tool that ends its whole job does not end the
 //! run; a job that forbids leaving it refuses the start, and a detached run is refused in words rather than started inside it,
-//! while a run its caller waits for starts inside the job, which ends it only with its caller. On Unix in a process group of its
-//! own, so the terminal's signals to its group do not reach it.
+//! while a run its caller waits for starts inside the job, which ends it only with its caller. On Unix the runner makes a session
+//! of its own as the first thing it does ([`own_session`]), so it and its agents have no controlling terminal: closing the
+//! terminal does not end them, and a program of theirs that opens `/dev/tty` finds none rather than prompting on the person's
+//! terminal or being stopped there.
 //!
 //! A Windows process passes every handle it holds marked inheritable to the processes it starts, and this command's own standard
 //! streams are marked so when the program that started it gave it pipes: a runner holding them would keep that program waiting
@@ -30,11 +32,31 @@ pub(crate) fn detach(command: &mut Command, leave_job: bool) {
     command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | leave);
 }
 
-/// Makes `command` start detached; there are no jobs to leave.
+/// Makes `command` start detached: nothing to do before it starts, since the runner leaves the caller's session itself (a process
+/// that leads a group of its own could not), and there are no jobs to leave.
 #[cfg(unix)]
-pub(crate) fn detach(command: &mut Command, _leave_job: bool) {
-    use std::os::unix::process::CommandExt as _;
-    command.process_group(0);
+pub(crate) const fn detach(_command: &mut Command, _leave_job: bool) {}
+
+/// Makes this process the leader of a new session with no controlling terminal, out of its caller's session and process group.
+///
+/// # Errors
+///
+/// It leads a process group already.
+#[cfg(unix)]
+pub(crate) fn own_session() -> std::io::Result<()> {
+    rustix::process::setsid()
+        .map(|_| ())
+        .map_err(std::io::Error::from)
+}
+
+/// Makes this process the leader of a new session: a Windows runner is given its own process group and no console when it starts.
+#[cfg(windows)]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as on Unix, where it can fail"
+)]
+pub(crate) const fn own_session() -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Whether a start failed because the caller's job does not let a process leave it.

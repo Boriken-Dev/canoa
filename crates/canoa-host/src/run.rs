@@ -14,6 +14,8 @@ pub(crate) mod records;
 pub(crate) mod runner;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_exit;
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +39,8 @@ pub(crate) const EXIT_INPUT: i32 = 5;
 pub(crate) const EXIT_CANCELED: i32 = 6;
 /// `--timeout` passed first.
 pub(crate) const EXIT_TIMEOUT: i32 = 7;
+/// `task --stop` asked the run to stop, and it had not ended when the command stopped waiting.
+pub(crate) const EXIT_STOPPING: i32 = 9;
 
 /// The folder of a home's runs.
 pub(crate) fn dir(home: &Path) -> PathBuf {
@@ -85,16 +89,73 @@ pub(crate) fn pipe_name(home: &Path, id: &str) -> Result<PipeName, pipe::Error> 
     PipeName::at(run_dir(home, id).join("a2a.sock"))
 }
 
-/// The exit status a run's final state gives, and `None` while it goes on.
+/// Why a run's task never began, as its row's `last_kind` names it beside the state `rejected`.
+pub(crate) mod refusal {
+    /// The run asked for what may not be had: a role or an agent the run may not use, a choice the agent refuses.
+    pub(crate) const REFUSED: &str = "refused";
+    /// No member of the role had room.
+    pub(crate) const NO_ROOM: &str = "no_room";
+    /// The choice of a member failed (the accounts could not be read, the serving was stopping).
+    pub(crate) const FAILED: &str = "pick_failed";
+}
+
+/// The exit status a run's final state gives, and `None` while it goes on: the one table of what each ending means.
+///
+/// | state | why it never began | status |
+/// | --- | --- | --- |
+/// | `completed` | | 0 |
+/// | `failed` | | 1 |
+/// | `rejected` | `refused`, or none said | 2 |
+/// | `lost` | | 3 |
+/// | `rejected` | `no_room` | 4 |
+/// | `input_required` | | 5 |
+/// | `canceled` | | 6 |
+/// | `rejected` | `pick_failed` | 6 |
 pub(crate) fn exit_of(state: &str, last_kind: Option<&str>) -> Option<i32> {
     use records::state;
-    match state {
-        state::COMPLETED => Some(EXIT_COMPLETED),
-        state::FAILED => Some(EXIT_FAILED),
-        state::LOST => Some(EXIT_LOST),
-        state::INPUT_REQUIRED => Some(EXIT_INPUT),
-        state::REJECTED if last_kind == Some("no_room") => Some(EXIT_NO_ROOM),
-        state::CANCELED | state::REJECTED => Some(EXIT_CANCELED),
+    match (state, last_kind) {
+        (state::COMPLETED, _) => Some(EXIT_COMPLETED),
+        (state::FAILED, _) => Some(EXIT_FAILED),
+        (state::LOST, _) => Some(EXIT_LOST),
+        (state::INPUT_REQUIRED, _) => Some(EXIT_INPUT),
+        (state::REJECTED, Some(refusal::NO_ROOM)) => Some(EXIT_NO_ROOM),
+        (state::REJECTED, Some(refusal::FAILED)) | (state::CANCELED, _) => Some(EXIT_CANCELED),
+        (state::REJECTED, _) => Some(EXIT_USAGE),
+        _ => None,
+    }
+}
+
+/// Whether the process that answers for the run `row` of `home` is gone: the process its row names, told apart from one that
+/// later took its id by when it started; where the system cannot say, the runner's pipe, which nothing answers once it ended.
+pub(crate) fn runner_gone(home: &Path, row: &records::Run) -> bool {
+    use crate::usage_splice::{Started, started};
+    let pid = row.pid.and_then(|pid| u32::try_from(pid).ok());
+    let by_process = match (pid, row.pid_started) {
+        (Some(pid), Some(at)) => match started(pid) {
+            Started::At(now) => Some(i64::try_from(now).ok() != Some(at)),
+            Started::Gone => Some(true),
+            Started::Unknown => None,
+        },
+        (Some(pid), None) => (started(pid) == Started::Gone).then_some(true),
+        (None, _) => None,
+    };
+    by_process.unwrap_or_else(|| {
+        if row.pipe.is_none() {
+            return true;
+        }
+        pipe_name(home, &row.id).ok().is_none_or(|name| {
+            matches!(
+                pipe::PipeChannel::connect(&name, 64),
+                Err(pipe::Error::NotListening)
+            )
+        })
+    })
+}
+
+/// When this process started, as [`runner_gone`] reads it of another.
+pub(crate) fn own_start() -> Option<i64> {
+    match crate::usage_splice::started(std::process::id()) {
+        crate::usage_splice::Started::At(at) => i64::try_from(at).ok(),
         _ => None,
     }
 }

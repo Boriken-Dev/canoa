@@ -231,6 +231,24 @@ impl Supervisor {
         })
     }
 
+    /// A supervisor that starts no daemon, for a serving that keeps none (a standalone run's): nothing is started, published
+    /// or made for one, and stopping it ends nothing.
+    pub(crate) fn idle(book: Arc<dyn Book>, ground: Arc<dyn crate::setup::Ground>) -> Arc<Self> {
+        Arc::new(Self {
+            shared: Arc::new(Shared {
+                states: Mutex::new(BTreeMap::new()),
+                changed: Condvar::new(),
+                published: Mutex::new(BTreeMap::new()),
+                source: Box::new(crate::contributions::current),
+                book,
+                held: Box::new(move |need| ground.held(need)),
+                stopping: AtomicBool::new(false),
+                dispatch: tracing::dispatcher::get_default(Clone::clone),
+            }),
+            tick: Mutex::new(None),
+        })
+    }
+
     /// Starts the daemons of the libraries this process holds, with its secrets and what else `ground` holds.
     pub(crate) fn of_host(book: Arc<dyn Book>, ground: Arc<dyn crate::setup::Ground>) -> Arc<Self> {
         Self::start(

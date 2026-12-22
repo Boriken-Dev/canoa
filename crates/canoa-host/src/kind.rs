@@ -434,44 +434,74 @@ impl Harness {
         self
     }
 
+    /// The variables a credential is read from, which the harness's own login leaves out; refused when the provider could not say
+    /// them, since a login could then not be told from another the environment carries.
+    fn credential_variables(&self) -> Result<Vec<String>, String> {
+        let catalog = self.catalog.as_ref().ok_or_else(|| {
+            format!(
+                "{} could not say which variables carry its credentials, so the login it runs on cannot be chosen",
+                self.id
+            )
+        })?;
+        Ok(catalog
+            .credential_variables
+            .iter()
+            .chain(&self.listing.credential_variables)
+            .cloned()
+            .collect())
+    }
+
     /// This harness running its own login from `folder`, which `variable` names: every program it starts is told the folder and
     /// is given none of the variables a credential is read from, and its `local` account is that login's.
-    pub(crate) fn with_login_dir(mut self, variable: &str, folder: std::path::PathBuf) -> Self {
-        let removed = self
-            .catalog
-            .iter()
-            .chain([&self.listing])
-            .flat_map(|catalog| catalog.credential_variables.iter().cloned())
-            .collect();
+    ///
+    /// # Errors
+    ///
+    /// The provider could not say which variables carry its credentials.
+    pub(crate) fn with_login_dir(
+        mut self,
+        variable: &str,
+        folder: std::path::PathBuf,
+    ) -> Result<Self, String> {
+        let removed = self.credential_variables()?;
         self.login_dir = Some(LoginDir::new(variable, folder, removed));
-        self
+        Ok(self)
     }
 
     /// This harness running the login in an entry's `login_dir`, when it names one, from the variable `registry`'s description of
-    /// the agent gives; refused, in words, for an agent whose folder no variable names.
+    /// the agent gives; refused, in words, for an agent whose folder no variable names. With `usual` and no folder (a standalone
+    /// run), the program's usual login: its home variable and its credential variables are not passed on from this process.
+    ///
+    /// # Errors
+    ///
+    /// The agent names its folder by no variable, or its provider could not say which variables carry its credentials.
     pub(crate) fn in_login_dir(
-        self,
+        mut self,
         registry: &Registry,
-        folder: Option<&std::path::Path>,
+        (folder, usual): (Option<&std::path::Path>, bool),
     ) -> Result<Self, String> {
-        let Some(folder) = folder else {
-            return Ok(self);
-        };
         crate::vendors::note(registry);
         let harness = self.id().to_owned();
-        let variable = crate::vendors::by_agent(&harness)
-            .and_then(|vendor| vendor.home_variable)
-            .ok_or_else(|| {
-                format!(
-                    "login_dir needs an agent whose folder a variable names, and {harness} names none"
-                )
-            })?;
-        Ok(self.with_login_dir(variable, folder.to_path_buf()))
+        let variable = crate::vendors::by_agent(&harness).and_then(|vendor| vendor.home_variable);
+        let Some(folder) = folder else {
+            if usual {
+                let removed = self.credential_variables()?;
+                self.login_dir = Some(LoginDir::usual(variable, removed));
+            }
+            return Ok(self);
+        };
+        let variable = variable.ok_or_else(|| {
+            format!(
+                "login_dir needs an agent whose folder a variable names, and {harness} names none"
+            )
+        })?;
+        self.with_login_dir(variable, folder.to_path_buf())
     }
 
     /// The id the usage of this harness's own login is kept under: its `login_dir`'s, else none.
     pub(crate) fn login_usage_id(&self) -> Option<String> {
-        self.login_dir.as_ref().map(|dir| dir.usage_id(self.id()))
+        self.login_dir
+            .as_ref()
+            .and_then(|dir| dir.usage_id(self.id()))
     }
 
     /// The variables the harness's own login is asked about with: the shell's, and the entry's `login_dir`.

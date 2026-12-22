@@ -15,6 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cabuya::auth::Identity;
+use coqui_a2a::error::{A2aError, ErrorKind};
 use coqui_a2a::model::{
     CancelTaskRequest, Message, Role, SendMessageConfiguration, SendMessageRequest,
     SendMessageResponse, Task, TaskState,
@@ -50,6 +51,10 @@ pub(crate) fn runner_config(config: &Config, ask: &Ask) -> Config {
     let mut served = config.clone();
     for entry in &mut served.entries {
         entry.local = true;
+        // The login is the one canoa.cfg names, never whichever the command that started the run had in its environment.
+        if let EntryKind::Harness { options, .. } = &mut entry.kind {
+            options.usual_login = true;
+        }
     }
     if let Some(control) = &mut served.control {
         control.listen = None;
@@ -165,7 +170,8 @@ pub(crate) fn bind(
     let options = ServeOptions::new(program)
         .with_program_args(args)
         .with_nothing_to_serve(true)
-        .with_accounts_home(home);
+        .with_accounts_home(home)
+        .without_daemons();
     let rule = RunRule::new(approvals(config));
     let serving =
         Serving::bind(config, identity, trust, &options).map_err(|error| error.to_string())?;
@@ -297,24 +303,210 @@ pub(crate) fn now_ms() -> i64 {
     i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
 }
 
-/// Runs the task of `row` on `bound` to its end, keeping the row as it goes, and renewing `holder`'s claim on it. `stopped`
-/// ends it early (the task is canceled first).
-///
-/// # Errors
-///
-/// The row could not be written.
+/// How long the runner keeps trying to write its run's last row before it ends without it.
+const LAST_WRITE: Duration = Duration::from_secs(60);
+/// How long the runner waits between two tries of a write that failed.
+const RETRY: Duration = Duration::from_secs(1);
+
+/// The runner's hold on its run's row: the claim it took, renewed from a thread of its own every [`records::RENEW`] until the
+/// runner ends, whatever the runner is doing meanwhile (choosing a member, starting the agent); and the row's writes, each of
+/// which renews the claim too. A write or a renewal that fails is logged and tried again: a record that cannot be written never
+/// stops the agent. Only another holder having the row ends the hold ([`Keeper::lost`]).
+pub(crate) struct Keeper {
+    runs: Runs,
+    id: String,
+    holder: String,
+    lost: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    renewing: Option<thread::JoinHandle<()>>,
+}
+
+impl Keeper {
+    /// Keeps the run `id`, which `holder` claimed in `runs` (the rows under `dir`), renewing from now on.
+    pub(crate) fn start(runs: Runs, dir: &Path, id: &str, holder: &str) -> Self {
+        let lost = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let renewing = {
+            let (dir, id, holder) = (dir.to_owned(), id.to_owned(), holder.to_owned());
+            let (lost, stop) = (Arc::clone(&lost), Arc::clone(&stop));
+            thread::Builder::new()
+                .name("canoa-run-claim".to_owned())
+                .spawn(move || renew(&dir, (&id, &holder), &lost, &stop))
+                .map_err(|error| {
+                    tracing::warn!("the run's claim is renewed with each write only: {error}")
+                })
+                .ok()
+        };
+        Self {
+            runs,
+            id: id.to_owned(),
+            holder: holder.to_owned(),
+            lost,
+            stop,
+            renewing,
+        }
+    }
+
+    /// Whether another holder has the row: the runner stops.
+    pub(crate) fn lost(&self) -> bool {
+        self.lost.load(Ordering::SeqCst)
+    }
+
+    /// Writes `row`; false when it was not written (logged), or the row is another's.
+    pub(crate) fn write(&self, row: &Run) -> bool {
+        match self.runs.update(row, &self.holder) {
+            Ok(true) => true,
+            Ok(false) => {
+                tracing::warn!(
+                    run = self.id,
+                    "another runner holds the run: this one stops"
+                );
+                self.lost.store(true, Ordering::SeqCst);
+                false
+            }
+            Err(error) => {
+                tracing::warn!(
+                    run = self.id,
+                    "the run's row was not written, and is tried again: {error}"
+                );
+                false
+            }
+        }
+    }
+
+    /// Writes `row`, the run's last, trying again for up to [`LAST_WRITE`], and stops renewing. True when it was written.
+    pub(crate) fn finish(self, row: &Run) -> bool {
+        let until = Instant::now() + LAST_WRITE;
+        let written = loop {
+            if self.write(row) {
+                break true;
+            }
+            if self.lost() || Instant::now() >= until {
+                break false;
+            }
+            thread::sleep(RETRY);
+        };
+        self.end();
+        written
+    }
+
+    /// Stops renewing, and waits for the thread that did.
+    pub(crate) fn end(mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(renewing) = self.renewing.take() {
+            let _ = renewing.join();
+        }
+    }
+}
+
+/// The renewing thread: a claim another holds ends it and marks the hold lost; a renewal that fails is logged and tried at the
+/// next turn.
+fn renew(dir: &Path, (id, holder): (&str, &str), lost: &AtomicBool, stop: &AtomicBool) {
+    let mut runs = None;
+    let mut last = Instant::now();
+    while !stop.load(Ordering::SeqCst) {
+        thread::sleep(LOOK);
+        if last.elapsed() < records::RENEW {
+            continue;
+        }
+        last = Instant::now();
+        if runs.is_none() {
+            match Runs::open(dir) {
+                Ok(opened) => runs = Some(opened),
+                Err(error) => {
+                    tracing::warn!(
+                        run = id,
+                        "the run's claim was not renewed, and is tried again: {error}"
+                    );
+                    continue;
+                }
+            }
+        }
+        let Some(runs) = &runs else { continue };
+        match runs.renew(id, holder) {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::warn!(run = id, "another runner holds the run: this one stops");
+                lost.store(true, Ordering::SeqCst);
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    run = id,
+                    "the run's claim was not renewed, and is tried again: {error}"
+                );
+            }
+        }
+    }
+}
+
+/// Why a `SendMessage` was refused, as the run's row names it ([`super::refusal`]): the reason a role's pick gave, else a
+/// failure of the serving's own, else a refusal of what the run asked.
+pub(crate) fn refusal_of(error: &A2aError) -> &'static str {
+    let named = error
+        .data
+        .first()
+        .and_then(|info| info.get("metadata"))
+        .and_then(|metadata| metadata.get(crate::delegate::role::NO_PICK))
+        .and_then(Value::as_str);
+    match (named, error.kind()) {
+        (Some("no_room"), _) => super::refusal::NO_ROOM,
+        (Some("failed"), _) | (None, Some(ErrorKind::Internal)) => super::refusal::FAILED,
+        _ => super::refusal::REFUSED,
+    }
+}
+
+/// The login the run's agent ran on, as its row says it: an account of canoa.cfg by its name; else the program's own login, in
+/// the entry's `login_dir` (`local:<harness>:<folder>`) or in its usual place (`local:<harness>`, the caller's variables that
+/// would have chosen another taken out); `None` for an agent that is no harness.
+pub(crate) fn login_of(config: &Config, agent: &str, account: Option<&str>) -> Option<String> {
+    let entry = config.entries.iter().find(|entry| entry.name == agent)?;
+    let EntryKind::Harness {
+        harness,
+        options,
+        accounts,
+        ..
+    } = &entry.kind
+    else {
+        return account.map(str::to_owned);
+    };
+    let account = account.or_else(|| accounts.first().map(String::as_str));
+    match account {
+        Some(name) if name != coqui_acp_api::LOCAL_ACCOUNT => Some(name.to_owned()),
+        _ => Some(options.login_dir.as_deref().map_or_else(
+            || format!("{}:{harness}", coqui_acp_api::LOCAL_ACCOUNT),
+            |folder| crate::kind::login_dir::usage_id(folder, harness),
+        )),
+    }
+}
+
+/// How a run's driving ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ended {
+    /// The task reached a final state, which the row holds.
+    Final,
+    /// Another runner holds the row: nothing more is written.
+    Lost,
+}
+
+/// Runs the task of `row` on `bound` to its end, keeping the row through `keeper` as it goes; `stopped` ends it early (the task
+/// is canceled first), and so does losing the row to another holder. `config` is the configuration served, which names the
+/// login each agent runs on. The row as it ended, which the caller writes last with [`Keeper::finish`].
 pub(crate) fn drive(
     bound: &Bound,
-    runs: &Runs,
-    mut row: Run,
+    keeper: &Keeper,
+    (config, mut row): (&Config, Run),
     request: SendMessageRequest,
-    (holder, stopped): (&str, &AtomicBool),
-) -> Result<Run, records::Error> {
+    stopped: &AtomicBool,
+) -> (Run, Ended) {
     let watch = Watch::new();
     let claims = BTreeMap::new();
     let parameters = coqui_a2a::wire::ServiceParameters::default();
     let caller = Caller::local(bound.seat.peer(), &claims, &parameters, &watch);
     let sent = bound.seat.send_message(&caller, request);
+    if keeper.lost() {
+        return (row, Ended::Lost);
+    }
     let task_id = match sent {
         Ok(SendMessageResponse::Task(task)) => {
             row.context_id.clone_from(&task.context_id);
@@ -322,30 +514,32 @@ pub(crate) fn drive(
         }
         Ok(_) => {
             row.state = state::FAILED.to_owned();
-            row.last_kind = Some("refused".to_owned());
+            row.last_kind = Some(super::refusal::FAILED.to_owned());
+            row.why = Some("the delegation answered with no task".to_owned());
             row.ended = Some(now_ms());
-            runs.put_claimed(&row, holder)?;
-            return Ok(row);
+            return (row, Ended::Final);
         }
         Err(error) => {
             row.state = state::REJECTED.to_owned();
-            row.last_kind = Some(
-                if row.role.is_some() {
-                    "no_room"
-                } else {
-                    "refused"
-                }
-                .to_owned(),
-            );
+            row.last_kind = Some(refusal_of(&error).to_owned());
             row.ended = Some(now_ms());
-            row.why = Some(error.to_string());
-            runs.put_claimed(&row, holder)?;
-            return Ok(row);
+            row.why = Some(error.message);
+            return (row, Ended::Final);
         }
     };
-    let mut renewed = Instant::now();
     let mut seen = String::new();
+    let mut unwritten = false;
     loop {
+        if keeper.lost() {
+            let _ = bound.seat.cancel_task(
+                &caller,
+                CancelTaskRequest {
+                    id: task_id,
+                    ..CancelTaskRequest::default()
+                },
+            );
+            return (row, Ended::Lost);
+        }
         if stopped.load(Ordering::SeqCst) {
             let _ = bound.seat.cancel_task(
                 &caller,
@@ -367,24 +561,30 @@ pub(crate) fn drive(
                     if who.agent.is_some() {
                         row.agent = who.agent;
                     }
-                    row.login = who.account.or(row.login.take());
                     row.model = who.model.or(row.model.take());
                     row.member = Some(who.member);
+                    row.login = row
+                        .agent
+                        .as_deref()
+                        .and_then(|agent| login_of(config, agent, who.account.as_deref()));
+                } else if row.login.is_none() {
+                    row.login = row
+                        .agent
+                        .as_deref()
+                        .and_then(|agent| login_of(config, agent, None));
                 }
                 if task.status.state.is_terminal() {
                     row.ended = Some(now_ms());
                 }
                 row.task = Some(text);
-                runs.put_claimed(&row, holder)?;
-                renewed = Instant::now();
                 if task.status.state.is_terminal() {
-                    return Ok(row);
+                    return (row, Ended::Final);
                 }
+                unwritten = true;
             }
         }
-        if renewed.elapsed() >= records::RENEW {
-            runs.renew(&row.id, holder)?;
-            renewed = Instant::now();
+        if unwritten {
+            unwritten = !keeper.write(&row);
         }
         thread::sleep(LOOK);
     }

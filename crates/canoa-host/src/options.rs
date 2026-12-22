@@ -378,7 +378,10 @@ pub(crate) fn harness_of(
         makers,
     )
     .map_err(|error| error.to_string())?
-    .in_login_dir(&registry, options.login_dir.as_deref())
+    .in_login_dir(
+        &registry,
+        (options.login_dir.as_deref(), options.usual_login),
+    )
 }
 
 /// `built`, the provider of the harness entry `entry`, offering what the entry offers: its accounts (each pool it names standing
@@ -902,7 +905,15 @@ fn usage_report_in(
         crate::makers::Makers::of(config),
     )
     .map_err(|error| error.to_string())?
-    .in_login_dir(&registry, login_dir.as_deref())?;
+    .in_login_dir(
+        &registry,
+        (
+            login_dir.as_deref(),
+            entry.is_some_and(|entry| {
+                matches!(&entry.kind, EntryKind::Harness { options, .. } if options.usual_login)
+            }),
+        ),
+    )?;
     let listed = crate::serve::offered_accounts(config, harness, &[name.to_owned()], &built)?;
     let built = built.offering(store, listed, Vec::new());
     let report = limits::read(&built, name, account)?;

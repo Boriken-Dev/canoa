@@ -6,7 +6,7 @@
     reason = "files, processes and the clock are std's"
 )]
 
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use super::commands::{layers_of, print};
 use super::{Failed, Front, home_of};
 use crate::config::{Config, EntryKind};
 use crate::home::Home;
-use crate::run::records::{Run, Runs, state};
+use crate::run::records::{Claimed, Run, Runs, state};
 use crate::run::runner::{self, Ask, DEFAULT_ROLE};
 use crate::run::{self as runs, link};
 
@@ -30,6 +30,8 @@ use crate::run::{self as runs, link};
 const FIRST_RECORD: Duration = Duration::from_secs(60);
 /// How often a waiting command reads the row.
 const POLL: Duration = Duration::from_millis(250);
+/// How long `task --stop` waits for the run to end after its cancel.
+const STOP_WAIT: Duration = Duration::from_secs(30);
 /// The most runs `tasks` lists.
 const LIST: usize = 10_000;
 /// How long `tasks` keeps showing a run that ended, without `--all`.
@@ -169,9 +171,11 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         .cwd
         .as_deref()
         .ok_or_else(|| Failed::usage("--cwd names the folder the agent works in"))?;
+    // The folder as programs name it: Windows' verbatim form (`\\?\C:\...`) is not one every program takes.
     let folder = std::fs::canonicalize(folder)
         .ok()
         .filter(|folder| folder.is_dir())
+        .map(|folder| crate::share::plain(&folder).into_owned())
         .ok_or_else(|| Failed::usage(format!("--cwd {} is not a folder", folder.display())))?;
     let brief = read_brief(args.brief.as_deref().unwrap_or("-"))?;
     let config = config_of(args.config.as_deref(), front)?;
@@ -197,11 +201,23 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         (None, None) => Some(DEFAULT_ROLE.to_owned()),
     };
     let home = home_of(front)?;
+    // A home a run makes is this user's alone, as the runs in it are.
+    if !home.dir().exists() {
+        crate::control::owned_dir(home.dir()).map_err(Failed::run)?;
+    }
     let id = runs::new_id();
-    let dir = runs::run_dir(home.dir(), &id);
-    std::fs::create_dir_all(&dir).map_err(Failed::run)?;
-    std::fs::write(dir.join(BRIEF), &brief).map_err(Failed::run)?;
     let rows = runs_of(&home)?;
+    let dir = runs::run_dir(home.dir(), &id);
+    crate::control::owned_dir(&dir).map_err(Failed::run)?;
+    // The home's key, which the runner proves the caller by, is made here when the home has none, one command at a time, so
+    // two runs started at once on a new home make one key; the runner only reads it.
+    rows.one_at_a_time(|| {
+        home.identity(None)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    })
+    .map_err(Failed::run)?
+    .map_err(|why| Failed::run(format!("the home's key: {why}")))?;
     let title = args.title.clone().or_else(|| {
         brief
             .lines()
@@ -221,12 +237,18 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         title,
         state: state::STARTING.to_owned(),
         created: runner::now_ms(),
+        // This command answers for the run until its runner holds it, so a reader does not take it for lost meanwhile.
+        pid: Some(i64::from(std::process::id())),
+        pid_started: runs::own_start(),
         ..Run::default()
     };
-    // The caller holds the row until the runner takes it, so it does not read as lost meanwhile.
-    rows.put_claimed(&row, &format!("caller:{}", std::process::id()))
-        .map_err(Failed::run)?;
+    rows.put_new(&row).map_err(Failed::run)?;
     let mut child = start_runner(&id, (&dir, args.detach), args.config.as_deref(), front)?;
+    // The brief goes to the runner over its standard input, never through a file another process could change meanwhile; a
+    // runner that refused before reading it ends, which the loop below reports.
+    if let Some(mut input) = child.stdin.take() {
+        let _ = input.write_all(brief.as_bytes());
+    }
     let started = Instant::now();
     let row = loop {
         let now = rows.get(&id).map_err(Failed::run)?;
@@ -234,10 +256,19 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
             break row;
         }
         if let Ok(Some(status)) = child.try_wait() {
-            return Err(Failed::run(format!(
-                "the run's runner ended ({status}) before it started the task: see {}",
+            if let Some(row) = rows
+                .get(&id)
+                .map_err(Failed::run)?
+                .filter(|row| row.state != state::STARTING)
+            {
+                break row;
+            }
+            let why = format!(
+                "the run's runner ended ({status}) before it held the run: see {}",
                 dir.join(LOG).display()
-            )));
+            );
+            let _ = rows.fail_unheld(&id, &why, runner::now_ms());
+            return Err(Failed::run(why));
         }
         if started.elapsed() > FIRST_RECORD {
             return Err(Failed::run(format!(
@@ -248,15 +279,23 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         }
         std::thread::sleep(POLL);
     };
-    if args.detach {
-        return show(front, &row, &rows, args.json, true);
+    // A run that ended before its runner answered (refused, or failed as it started) ends this command as it ended.
+    if state::is_final(&row.state) {
+        return finish(front, &home, &row, &rows, (args.json, args.out.as_deref()));
     }
-    let ended = wait(&rows, &id, (None, Until::EndOrQuestion))?;
-    finish(front, &ended, &rows, (args.json, args.out.as_deref()))
+    if args.detach {
+        return show(front, &home, &row, &rows, (args.json, true));
+    }
+    let ended = wait(&home, &rows, &id, (None, Until::EndOrQuestion))?;
+    finish(
+        front,
+        &home,
+        &ended,
+        &rows,
+        (args.json, args.out.as_deref()),
+    )
 }
 
-/// The brief's file, under the run's folder.
-const BRIEF: &str = "brief.txt";
 /// The runner's standard output and error, under the run's folder.
 const LOG: &str = "runner.log";
 
@@ -276,8 +315,9 @@ fn read_brief(from: &str) -> Result<String, Failed> {
     Ok(text)
 }
 
-/// Starts `canoa run --runner ID` detached from this process: its own process group, no console, out of the caller's job; when
-/// the job lets no process leave it, inside it if this command waits for the run (`detached` false), else not at all.
+/// Starts `canoa run --runner ID` detached from this process: on Windows its own process group, no console, out of the caller's
+/// job (when the job lets no process leave it, inside it if this command waits for the run, `detached` false, else not at all);
+/// on Unix it leaves the caller's session itself. Its standard input is a pipe the brief is written to.
 fn start_runner(
     id: &str,
     (dir, detached): (&Path, bool),
@@ -287,12 +327,18 @@ fn start_runner(
     let program = front
         .program()
         .map_err(|error| Failed::run(format!("this program cannot find itself: {error}")))?;
-    let log = std::fs::File::create(dir.join(LOG)).map_err(Failed::run)?;
+    let path = dir.join(LOG);
+    crate::control::owned_file(&path).map_err(Failed::run)?;
+    let log = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&path)
+        .map_err(Failed::run)?;
     let mut command = Command::new(&program.path);
     command
         .args(&program.args)
         .args(["run", "--runner", id])
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(log.try_clone().map_err(Failed::run)?)
         .stderr(log);
     if let Some(config) = config {
@@ -323,34 +369,95 @@ fn start_runner(
     })
 }
 
-/// `canoa run --runner ID`: holds the run to its end.
+/// The home's key as it is, never made: the command that started the run made it.
+fn home_key(home: &Home) -> Result<cabuya::auth::Identity, String> {
+    let method = home
+        .recorded()
+        .map_err(|error| error.to_string())?
+        .ok_or("the home has no key yet")?;
+    if !home
+        .dir()
+        .join(agentic_peer::home::identity_file(method))
+        .is_file()
+    {
+        return Err("the home has no key yet".to_owned());
+    }
+    home.identity(Some(method))
+        .map_err(|error| error.to_string())
+}
+
+/// `canoa run --runner ID`: takes the run, then holds it to its end. A run another runner holds, or that ended, is refused.
 fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed> {
     if !runs::is_id(id) {
         return Err(Failed::usage("--runner takes a run's id"));
     }
+    // Out of the caller's session first, so neither the runner nor its agents have the caller's terminal.
+    if let Err(error) = runs::detach::own_session() {
+        tracing::warn!("the runner stays in its caller's session: {error}");
+    }
     let home = home_of(front)?;
+    let runs_dir = runs::dir(home.dir());
     let rows = runs_of(&home)?;
-    let mut row = rows
-        .get(id)
+    let pid = std::process::id();
+    let holder = format!("runner:{pid}:{}", runs::new_id());
+    let row = match rows
+        .claim(id, &holder, (i64::from(pid), runs::own_start()))
         .map_err(Failed::run)?
-        .ok_or_else(|| Failed::usage(format!("no run {id}")))?;
-    let holder = format!("runner:{}", std::process::id());
-    let fail = |mut row: Run, why: String| -> Failed {
-        row.state = state::FAILED.to_owned();
-        row.why = Some(why.clone());
-        row.ended = Some(runner::now_ms());
-        let _ = rows.put_claimed(&row, &holder);
-        Failed::run(why)
+    {
+        Claimed::Held(row) => *row,
+        Claimed::Missing => return Err(Failed::usage(format!("no run {id}"))),
+        Claimed::Taken => {
+            return Err(Failed::usage(format!(
+                "run {id} is held by another runner, or was: a run is held once"
+            )));
+        }
+        Claimed::Over(ended) => {
+            return Err(Failed::usage(format!("run {id} already ended: {ended}")));
+        }
     };
-    let dir = runs::run_dir(home.dir(), id);
-    let brief = match std::fs::read_to_string(dir.join(BRIEF)) {
-        Ok(brief) => brief,
-        Err(error) => return Err(fail(row, format!("the brief: {error}"))),
-    };
-    let config = match config_of(config, front) {
-        Ok(config) => config,
-        Err(failed) => return Err(fail(row, failed.why)),
-    };
+    let keeper = runner::Keeper::start(rows, &runs_dir, id, &holder);
+    let mut row = row;
+    match serve_run(id, &home, config, front, (&keeper, &mut row)) {
+        Ok((ended, runner::Ended::Final)) => {
+            if !keeper.finish(&ended) {
+                tracing::warn!(run = id, "the run's last row was not written");
+            }
+            tracing::info!(run = id, state = ended.state, "the run ended");
+            Ok(())
+        }
+        Ok((_, runner::Ended::Lost)) => {
+            keeper.end();
+            Err(Failed::run(format!(
+                "run {id} is held by another runner: this one stopped"
+            )))
+        }
+        Err(why) => {
+            row.state = state::FAILED.to_owned();
+            row.why = Some(why.clone());
+            row.ended = Some(runner::now_ms());
+            let _ = keeper.finish(&row);
+            Err(Failed::run(why))
+        }
+    }
+}
+
+/// The run `id` that `keeper` holds, served to its end: the brief from standard input, the serving, the pipe, then the task. The
+/// row as it ended, and how; an error for a run that failed before its task began.
+fn serve_run(
+    id: &str,
+    home: &Home,
+    config: Option<&str>,
+    front: &dyn Front,
+    (keeper, row): (&runner::Keeper, &mut Run),
+) -> Result<(Run, runner::Ended), String> {
+    let mut brief = String::new();
+    std::io::stdin()
+        .read_to_string(&mut brief)
+        .map_err(|error| format!("the brief: {error}"))?;
+    if brief.trim().is_empty() {
+        return Err("the brief is empty".to_owned());
+    }
+    let config = config_of(config, front).map_err(|failed| failed.why)?;
     let ask = Ask {
         role: row.role.clone().filter(|_| row.agent.is_none()),
         agent: row.agent.clone(),
@@ -363,43 +470,35 @@ fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed>
         .as_deref()
         .and_then(|agent| first_profile(&config, agent));
     let served = runner::runner_config(&config, &ask);
-    let identity = match home.identity(None) {
-        Ok(identity) => identity,
-        Err(error) => return Err(fail(row, format!("the home's key: {error}"))),
-    };
-    let program = match front.program() {
-        Ok(program) => program,
-        Err(error) => {
-            return Err(fail(
-                row,
-                format!("this program cannot find itself: {error}"),
-            ));
-        }
-    };
+    let identity = home_key(home).map_err(|why| format!("the home's key: {why}"))?;
+    let program = front
+        .program()
+        .map_err(|error| format!("this program cannot find itself: {error}"))?;
     let runs_dir = runs::dir(home.dir());
-    let bound = match runner::bind(
+    let bound = runner::bind(
         (home.dir(), &runs_dir),
         &served,
         identity.clone(),
         (program.path, program.args),
         (id, PathBuf::from(&row.folder)),
-    ) {
-        Ok(bound) => bound,
-        Err(why) => return Err(fail(row, why)),
+    )?;
+    let fail = |bound: runner::Bound, why: String| {
+        bound.stop();
+        why
     };
     let name = match runs::pipe_name(home.dir(), id) {
         Ok(name) => name,
-        Err(error) => return Err(fail(row, format!("the run's pipe: {error}"))),
+        Err(error) => return Err(fail(bound, format!("the run's pipe: {error}"))),
     };
     let listener = match link::bind(&name) {
         Ok(listener) => listener,
-        Err(error) => return Err(fail(row, format!("the run's pipe: {error}"))),
+        Err(error) => return Err(fail(bound, format!("the run's pipe: {error}"))),
     };
     let key = match link::runner_key(&identity) {
         Ok(key) => key,
-        Err(error) => return Err(fail(row, format!("the run's key: {error}"))),
+        Err(error) => return Err(fail(bound, format!("the run's key: {error}"))),
     };
-    let runner_key = key.peer_id().to_string();
+    row.runner_key = Some(key.peer_id().to_string());
     let stopping = Arc::new(AtomicBool::new(false));
     let serving = {
         let (seat, stopping, home_key) = (
@@ -407,25 +506,38 @@ fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed>
             Arc::clone(&stopping),
             identity.peer_id(),
         );
-        std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("canoa-run-pipe".to_owned())
             .spawn(move || link::serve(&listener, (&key, home_key), &seat, &stopping))
-            .map_err(Failed::run)?
+        {
+            Ok(serving) => serving,
+            Err(error) => return Err(fail(bound, format!("the run's pipe: {error}"))),
+        }
     };
-    row.pid = Some(i64::from(std::process::id()));
     row.pipe = Some(name.to_string());
-    row.runner_key = Some(runner_key);
     row.state = state::SUBMITTED.to_owned();
-    rows.put_claimed(&row, &holder).map_err(Failed::run)?;
+    // The command that started the run waits for this row: it is written before the task begins, tried again until it is.
+    let until = Instant::now() + FIRST_RECORD;
+    while !keeper.write(row) && !keeper.lost() && Instant::now() < until {
+        std::thread::sleep(Duration::from_secs(1));
+    }
     let request = runner::request(id, &ask, &brief, profile.as_deref());
     let canceled = AtomicBool::new(false);
-    let ended = runner::drive(&bound, &rows, row, request, (&holder, &canceled));
+    let ended = if keeper.lost() {
+        (row.clone(), runner::Ended::Lost)
+    } else {
+        runner::drive(&bound, keeper, (&served, row.clone()), request, &canceled)
+    };
     stopping.store(true, core::sync::atomic::Ordering::SeqCst);
     let _ = serving.join();
+    // The agent's processes end with the serving, and this process with the run.
     bound.stop();
-    let ended = ended.map_err(Failed::run)?;
-    tracing::info!(run = id, state = ended.state, "the run ended");
-    Ok(())
+    Ok(ended)
+}
+
+/// The state a reader shows for `row` at `now`: `lost` only once its claim lapsed and its runner is gone.
+fn shown_of<'row>(home: &Home, row: &'row Run, now: f64) -> &'row str {
+    row.shown_state(now, |row| runs::runner_gone(home.dir(), row))
 }
 
 /// What ends a wait for a run.
@@ -438,7 +550,12 @@ enum Until {
 }
 
 /// Reads the row of `id` until it ends, waits for a question when `until` says so, or `timeout` passes.
-fn wait(rows: &Runs, id: &str, (timeout, until): (Option<Duration>, Until)) -> Result<Run, Failed> {
+fn wait(
+    home: &Home,
+    rows: &Runs,
+    id: &str,
+    (timeout, until): (Option<Duration>, Until),
+) -> Result<Run, Failed> {
     let started = Instant::now();
     loop {
         let row = rows
@@ -446,7 +563,7 @@ fn wait(rows: &Runs, id: &str, (timeout, until): (Option<Duration>, Until)) -> R
             .map_err(Failed::run)?
             .ok_or_else(|| ending(runs::EXIT_USAGE, format!("no run {id}")))?;
         let now = rows.now().map_err(Failed::run)?;
-        let shown = row.shown_state(now);
+        let shown = shown_of(home, &row, now);
         if state::is_final(shown)
             || (until == Until::EndOrQuestion && shown == state::INPUT_REQUIRED)
         {
@@ -470,12 +587,13 @@ fn task_of(row: &Run) -> Option<Task> {
 /// Prints the run's reply (to `out` when named) and ends with the status its state gives.
 fn finish(
     front: &dyn Front,
+    home: &Home,
     row: &Run,
     rows: &Runs,
     (json, out): (bool, Option<&Path>),
 ) -> Result<(), Failed> {
     let now = rows.now().map_err(Failed::run)?;
-    let shown = row.shown_state(now).to_owned();
+    let shown = shown_of(home, row, now).to_owned();
     let task = task_of(row);
     let reply = task.as_ref().and_then(runner::result_text);
     if let (Some(out), Some(reply)) = (out, &reply) {
@@ -522,13 +640,13 @@ fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
 /// Prints one run's line, or its JSON.
 fn show(
     front: &dyn Front,
+    home: &Home,
     row: &Run,
     rows: &Runs,
-    json: bool,
-    id_only: bool,
+    (json, id_only): (bool, bool),
 ) -> Result<(), Failed> {
     let now = rows.now().map_err(Failed::run)?;
-    let shown = row.shown_state(now);
+    let shown = shown_of(home, row, now);
     if json {
         return print(front, &row_json(row, shown)?);
     }
@@ -564,7 +682,7 @@ pub(super) fn tasks(args: &TasksArgs, front: &dyn Front) -> Result<(), Failed> {
     let kept: Vec<(Run, String)> = listed
         .into_iter()
         .map(|row| {
-            let shown = row.shown_state(now).to_owned();
+            let shown = shown_of(&home, &row, now).to_owned();
             (row, shown)
         })
         .filter(|(row, shown)| {
@@ -603,15 +721,16 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
     }
     if args.wait {
         let ended = wait(
+            &home,
             &rows,
             &args.id,
             (args.timeout.map(Duration::from_secs), Until::EndOrQuestion),
         )?;
-        return finish(front, &ended, &rows, (args.json, None));
+        return finish(front, &home, &ended, &rows, (args.json, None));
     }
-    show(front, &row, &rows, args.json, false)?;
+    show(front, &home, &row, &rows, (args.json, false))?;
     let now = rows.now().map_err(Failed::run)?;
-    let shown = row.shown_state(now).to_owned();
+    let shown = shown_of(&home, &row, now).to_owned();
     match runs::exit_of(&shown, row.last_kind.as_deref()) {
         Some(runs::EXIT_COMPLETED) | None => Ok(()),
         Some(status) => Err(ending(status, why_of(&row, &shown, task_of(&row).as_ref()))),
@@ -621,7 +740,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
 /// Cancels the run's task through its runner's pipe, and waits for the row to say so.
 fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Result<(), Failed> {
     let now = rows.now().map_err(Failed::run)?;
-    let shown = row.shown_state(now).to_owned();
+    let shown = shown_of(home, &row, now).to_owned();
     if state::is_final(&shown) {
         return Err(ending(
             runs::EXIT_USAGE,
@@ -636,7 +755,7 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
             break task.id;
         }
         let now = rows.now().map_err(Failed::run)?;
-        if state::is_final(row.shown_state(now)) || Instant::now() >= deadline {
+        if state::is_final(shown_of(home, &row, now)) || Instant::now() >= deadline {
             return Err(Failed::run(format!(
                 "run {} has not started its task",
                 row.id
@@ -649,7 +768,7 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
             .ok_or_else(|| Failed::run(format!("run {} is gone", row.id)))?;
     };
     let name = runs::pipe_name(home.dir(), &row.id).map_err(Failed::run)?;
-    let identity = home.identity(None).map_err(Failed::run)?;
+    let identity = home_key(home).map_err(Failed::run)?;
     let runner: PeerId = row
         .runner_key
         .as_deref()
@@ -669,9 +788,24 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
         link::DialError::Failed(why) => Failed::run(why),
     })?;
     answered.map_err(|error| Failed::run(format!("the run refused to stop: {error}")))?;
-    let ended = wait(rows, &row.id, (Some(Duration::from_secs(30)), Until::End))?;
+    // An agent may take a while to end after its cancel: that is said in its own words, never as a --timeout no one gave.
+    let ended = match wait(home, rows, &row.id, (Some(STOP_WAIT), Until::End)) {
+        Err(failed) if i32::from(failed.status) == runs::EXIT_TIMEOUT => {
+            return Err(ending(
+                runs::EXIT_STOPPING,
+                format!(
+                    "run {} was asked to stop and had not ended {} seconds later; it may still be ending: see `{} task {} --wait`",
+                    row.id,
+                    STOP_WAIT.as_secs(),
+                    canoa::brand::PROGRAM,
+                    row.id
+                ),
+            ));
+        }
+        other => other?,
+    };
     let now = rows.now().map_err(Failed::run)?;
-    let shown = ended.shown_state(now).to_owned();
+    let shown = shown_of(home, &ended, now).to_owned();
     if json {
         print(front, &row_json(&ended, &shown)?)?;
     } else {

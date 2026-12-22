@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
-use super::records::{Run, Runs, state};
+use super::records::{Claimed, Run, Runs, state};
 use super::runner::{self, Ask};
 use crate::config::Config;
 use crate::home::Home;
@@ -114,11 +114,17 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
         created: runner::now_ms(),
         ..Run::default()
     };
+    runs.put_new(&row).expect("written");
+    let Claimed::Held(row) = runs.claim(&id, "runner-test", (1, None)).expect("claimed") else {
+        panic!("the run is this test's");
+    };
+    let keeper = runner::Keeper::start(runs, &runs_dir, &id, "runner-test");
     let stopped = AtomicBool::new(false);
     let request = runner::request(&id, &ask, "Say hello", None);
-    let ended = runner::drive(&bound, &runs, row, request, ("runner-test", &stopped))
-        .expect("the rows are written");
+    let (ended, how) = runner::drive(&bound, &keeper, (&served, *row), request, &stopped);
+    assert_eq!(how, runner::Ended::Final);
     bound.stop();
+    assert!(keeper.finish(&ended), "the last row is written");
     ended
 }
 

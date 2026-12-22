@@ -128,6 +128,48 @@ fn invalid(what: impl Into<String>) -> A2aError {
     A2aError::new(ErrorKind::InvalidParams, what)
 }
 
+/// The `ErrorInfo` metadata key a refused pick names its reason under, so a caller tells a role with no room from one it may not use.
+pub(crate) const NO_PICK: &str = "noPick";
+
+/// Why no member of a role takes a task.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NoPick {
+    /// The role is not one the caller may use, or none of its members is.
+    Refused(String),
+    /// Every member the caller may use is out of room, or has had the task.
+    NoRoom(String),
+    /// The choice could not be made (the accounts could not be read, the host is stopping).
+    Failed(String),
+}
+
+impl NoPick {
+    /// The reason, in words.
+    pub(crate) fn why(&self) -> &str {
+        match self {
+            Self::Refused(why) | Self::NoRoom(why) | Self::Failed(why) => why,
+        }
+    }
+
+    /// The name [`NO_PICK`] carries.
+    pub(crate) const fn name(&self) -> &'static str {
+        match self {
+            Self::Refused(_) => "refused",
+            Self::NoRoom(_) => "no_room",
+            Self::Failed(_) => "failed",
+        }
+    }
+
+    /// The error a `SendMessage` answers with: invalid parameters for a refusal or no room, an internal error for a choice that
+    /// failed, the reason's name in its metadata.
+    pub(crate) fn error(&self) -> A2aError {
+        let kind = match self {
+            Self::Refused(_) | Self::NoRoom(_) => ErrorKind::InvalidParams,
+            Self::Failed(_) => ErrorKind::Internal,
+        };
+        A2aError::new(kind, self.why()).with_metadata(NO_PICK, self.name())
+    }
+}
+
 /// The principal of `session`'s connection.
 fn principal(session: &Session) -> Result<Principal, A2aError> {
     session
@@ -270,22 +312,24 @@ pub(super) fn pick(
     let offered = allowed(engine, session);
     if !offered.iter().any(|offer| offer.name == role) {
         let names: Vec<&str> = offered.iter().map(|offer| offer.name.as_str()).collect();
-        return Err(invalid(format!(
+        return Err(NoPick::Refused(format!(
             "role {role:?} is not one this session may use{}",
             if names.is_empty() {
                 String::new()
             } else {
                 format!(" (it may use: {})", names.join(", "))
             }
-        )));
+        ))
+        .error());
     }
     let (host, who) = (
         engine
             .host()
-            .ok_or_else(|| A2aError::new(ErrorKind::Internal, "the host is stopping"))?,
+            .ok_or_else(|| NoPick::Failed("the host is stopping".to_owned()).error())?,
         principal(session)?,
     );
-    host.pick_role(role, &who, tried).map_err(invalid)
+    host.pick_role(role, &who, tried)
+        .map_err(|none| none.error())
 }
 
 /// The same for a task that goes on: the next member after those that had it.
@@ -298,6 +342,7 @@ pub(super) fn next(engine: &Engine, session: &Session, run: &Run) -> Result<Pick
         return Err("the delegating connection has ended".to_owned());
     };
     host.pick_role(&run.role, &who, &run.tried)
+        .map_err(|none| none.why().to_owned())
 }
 
 #[cfg(test)]

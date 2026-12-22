@@ -42,6 +42,9 @@ pub struct ServeOptions {
     /// The home whose `accounts` an `[accounts]` entry is read from when there is no state directory: a standalone run reads the
     /// person's accounts and keeps nothing else there.
     pub accounts_home: Option<PathBuf>,
+    /// Whether the daemons extensions declare are left unstarted: a standalone run's serving starts none, so nothing they make
+    /// (a credential, a port) is made by a run.
+    pub(crate) without_daemons: bool,
     /// Whether the host's own sources (every bundled agent's) are served too, over [`super::Local`] only.
     pub local_sources: bool,
     /// The programs the control channel's `store/*` methods keep, and the ids of the stores it offers; without it, the built-in
@@ -78,6 +81,7 @@ impl ServeOptions {
             nothing_to_serve: false,
             state_dir: None,
             accounts_home: None,
+            without_daemons: false,
             local_sources: false,
             programs: None,
             layers: None,
@@ -190,6 +194,13 @@ impl ServeOptions {
     #[must_use]
     pub fn with_program_args(mut self, args: Vec<OsString>) -> Self {
         self.program_args = args;
+        self
+    }
+
+    /// Options whose serving starts none of the daemons extensions declare.
+    #[must_use]
+    pub(crate) const fn without_daemons(mut self) -> Self {
+        self.without_daemons = true;
         self
     }
 

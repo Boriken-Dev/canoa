@@ -1427,15 +1427,15 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
         )
         .expect_err("every member that can serve has had it");
     assert!(
-        spent.contains("Missing") || spent.contains("no agent"),
-        "{spent}"
+        matches!(&spent, crate::delegate::role::NoPick::NoRoom(why) if why.contains("Missing") || why.contains("no agent")),
+        "{spent:?}"
     );
-    assert!(
+    assert!(matches!(
         control
             .delegation_pick("nobody", &none, &[])
-            .expect_err("no such role")
-            .contains("no role called nobody")
-    );
+            .expect_err("no such role"),
+        crate::delegate::role::NoPick::Refused(why) if why.contains("no role called nobody")
+    ));
     // A member the connection may not use is left out with its reason, in the pick and in the listing.
     let no_moved = |member: &crate::config::RoleMember| {
         (member.account.as_deref() == Some("moved")).then(|| "not for this connection".to_owned())

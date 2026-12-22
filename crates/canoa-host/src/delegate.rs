@@ -168,8 +168,8 @@ pub(crate) trait Host: Send + Sync {
         _role: &str,
         _who: &Principal,
         _tried: &[String],
-    ) -> Result<role::Pick, String> {
-        Err("this host has no roles".to_owned())
+    ) -> Result<role::Pick, role::NoPick> {
+        Err(role::NoPick::Refused("this host has no roles".to_owned()))
     }
 
     /// `member` of a role ran out of usage in a task, until `until` when the limit said when: no task or session of a role is given it

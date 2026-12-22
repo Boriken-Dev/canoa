@@ -605,7 +605,7 @@ fn bind_harness_entry(
         );
     }
     provider = provider
-        .in_login_dir(&registry, asks.login_dir.as_deref())
+        .in_login_dir(&registry, (asks.login_dir.as_deref(), asks.usual_login))
         .map_err(&refused)?;
     if let Some(host) = state.accounts {
         let listed = listed.unwrap_or_default();
@@ -1430,7 +1430,12 @@ impl Serving {
             Some(Arc::clone(secrets.vault())),
             accounts.clone(),
         );
-        let daemons = crate::daemons::Supervisor::of_host(host_services.clone(), ground.clone());
+        // A standalone run's serving starts none: the host that holds the home keeps them.
+        let daemons = if options.without_daemons {
+            crate::daemons::Supervisor::idle(host_services.clone(), ground.clone())
+        } else {
+            crate::daemons::Supervisor::of_host(host_services.clone(), ground.clone())
+        };
         ground.watching(&daemons);
         let setup = crate::setup::Setup::new(ground);
         let services = Arc::new(crate::services::Services::following(

@@ -635,12 +635,12 @@ mod roles {
             role: &str,
             _who: &Principal,
             tried: &[String],
-        ) -> Result<Pick, String> {
+        ) -> Result<Pick, role::NoPick> {
             self.picked.lock().expect("picked").push(tried.to_vec());
             let seat = [seat("a", "big"), seat("b", "small")]
                 .into_iter()
                 .find(|seat| !tried.contains(&seat.id))
-                .ok_or_else(|| "every member has had the task".to_owned())?;
+                .ok_or_else(|| role::NoPick::NoRoom("every member has had the task".to_owned()))?;
             Ok(Pick {
                 role: role.to_owned(),
                 seat,

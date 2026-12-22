@@ -219,6 +219,7 @@ pub(super) fn harness_options(
         setting_sources: agent.setting_sources.clone(),
         cache_lifetime: None,
         login_dir: None,
+        usual_login: false,
     })
 }
 

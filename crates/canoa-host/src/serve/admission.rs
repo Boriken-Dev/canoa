@@ -511,8 +511,11 @@ impl delegate::Host for DelegationHost {
         role: &str,
         who: &Principal,
         tried: &[String],
-    ) -> Result<delegate::role::Pick, String> {
-        let shared = self.shared.upgrade().ok_or("the host is stopping")?;
+    ) -> Result<delegate::role::Pick, delegate::role::NoPick> {
+        let shared = self
+            .shared
+            .upgrade()
+            .ok_or_else(|| delegate::role::NoPick::Failed("the host is stopping".to_owned()))?;
         shared
             .control
             .delegation_pick(role, &|member| self.barred(who, member), tried)

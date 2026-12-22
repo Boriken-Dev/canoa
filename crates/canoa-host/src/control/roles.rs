@@ -382,27 +382,27 @@ impl Control {
         name: &str,
         barred: Barred<'_>,
         tried: &[String],
-    ) -> Result<crate::delegate::role::Pick, String> {
-        use crate::delegate::role::{Pick, Seat};
-        let accounts = self.accounts().map_err(|(_, why)| why)?;
-        let config = accounts.config().map_err(|(_, why)| why)?;
+    ) -> Result<crate::delegate::role::Pick, crate::delegate::role::NoPick> {
+        use crate::delegate::role::{NoPick, Pick, Seat};
+        let accounts = self.accounts().map_err(|(_, why)| NoPick::Failed(why))?;
+        let config = accounts.config().map_err(|(_, why)| NoPick::Failed(why))?;
         let role = config
             .roles
             .get(name)
-            .ok_or_else(|| format!("no role called {name}"))?;
+            .ok_or_else(|| NoPick::Refused(format!("no role called {name}")))?;
         let mut usable = role.clone();
         usable
             .members
             .retain(|member| barred(member).is_none() && !tried.contains(&member.id()));
         if usable.members.is_empty() {
             return Err(if tried.is_empty() {
-                "no member of the role may be used by this connection".to_owned()
+                NoPick::Refused("no member of the role may be used by this connection".to_owned())
             } else {
-                "every member the connection may use has had the task".to_owned()
+                NoPick::NoRoom("every member the connection may use has had the task".to_owned())
             });
         }
         let store = crate::accounts::Accounts::open(&config, accounts.home_dir())
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| NoPick::Failed(error.to_string()))?;
         let endpoints = Endpoints::default();
         let pool = roles::pool_of(&config, name, &usable);
         let gather = Gather::new(&config, &store, &endpoints, &usable)
@@ -415,7 +415,7 @@ impl Control {
         let ask = Ask::new(now).stick(role.stick);
         let assigned = board
             .assign(&ask, coqui_acp_history::TurnRecord::new(now))
-            .map_err(|none| none.0.message("member"))?;
+            .map_err(|none| NoPick::NoRoom(none.0.message("member")))?;
         let member = &usable.members[assigned.chosen.index];
         Ok(Pick {
             role: name.to_owned(),

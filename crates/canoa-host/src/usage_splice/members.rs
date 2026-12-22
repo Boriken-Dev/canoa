@@ -60,6 +60,60 @@ pub(crate) fn tree_use(root: u32) -> TreeUse {
     }
 }
 
+/// What the process table says of one process id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Started {
+    /// A process runs under the id, started at this time in the system's own count (a `FILETIME` on Windows, clock ticks since
+    /// boot on Linux), so a process that took the id later is told apart by it.
+    At(u64),
+    /// No process runs under the id.
+    Gone,
+    /// The table cannot say.
+    Unknown,
+}
+
+/// Whether a process runs as `pid`, and since when.
+#[cfg(windows)]
+pub(crate) fn started(pid: u32) -> Started {
+    win32::running_since(pid).map_or(Started::Gone, Started::At)
+}
+
+/// Whether a process runs as `pid`, and since when: field 22 of `/proc/PID/stat`; a process that ended and was not yet reaped
+/// (`Z`, `X`) runs no more.
+#[cfg(target_os = "linux")]
+pub(crate) fn started(pid: u32) -> Started {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return Started::Gone;
+    };
+    // The command name is in parentheses and may hold spaces and parentheses: the fields follow the last one.
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return Started::Unknown;
+    };
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    if matches!(fields.first(), Some(&("Z" | "X" | "x"))) {
+        return Started::Gone;
+    }
+    fields
+        .get(19)
+        .and_then(|start| start.parse().ok())
+        .map_or(Started::Unknown, Started::At)
+}
+
+/// Whether a process runs as `pid`: asked of the system with no signal sent; when it does, since when is not known here.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub(crate) fn started(pid: u32) -> Started {
+    let Some(pid) = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    else {
+        return Started::Gone;
+    };
+    match rustix::process::test_kill_process(pid) {
+        Err(rustix::io::Errno::SRCH) => Started::Gone,
+        _ => Started::Unknown,
+    }
+}
+
 #[cfg(windows)]
 fn usage_of(pids: &[u32]) -> Vec<(u64, u64)> {
     pids.iter().filter_map(|&pid| win32::usage(pid)).collect()

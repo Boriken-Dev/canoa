@@ -1,6 +1,8 @@
 //! The runs of a home, kept in `HOME/runs/runs.sqlite3` through coqui-db's records: one row a run, written by the runner that
-//! holds it and read by every command that lists or waits. A runner holds its row by a claim it renews; a row that is not final
-//! and whose claim lapsed is a run whose runner ended without saying how its task ended, which every reader shows as `lost`.
+//! holds it and read by every command that lists or waits. A runner holds its row by a claim taken through coqui-db's `Claims`
+//! and renewed until it ends; a row that is not final, whose claim lapsed and whose runner is gone is a run whose runner ended
+//! without saying how its task ended, which every reader shows as `lost`. The clock alone never makes a run lost: a laptop that
+//! slept, or a clock moved forward, finds its runners still there.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -55,7 +57,8 @@ pub(crate) struct Run {
     pub(crate) role: Option<String>,
     /// The member of the role that took it.
     pub(crate) member: Option<String>,
-    /// The account or login it ran on.
+    /// The login it ran on: an account of canoa.cfg by name, or `local:<harness>` for the program's usual login (the caller's
+    /// variables that would choose another taken out), `local:<harness>:<folder>` for an entry's `login_dir`.
     pub(crate) login: Option<String>,
     /// The agent entry.
     pub(crate) agent: Option<String>,
@@ -64,15 +67,18 @@ pub(crate) struct Run {
     pub(crate) folder: String,
     pub(crate) project: Option<String>,
     pub(crate) title: Option<String>,
-    /// One of [`state`]'s, never `lost`: that is a reading of a row whose claim lapsed.
+    /// One of [`state`]'s, never `lost`: that is a reading of a row whose runner is gone.
     pub(crate) state: String,
-    /// The kind of the last update the runner saw, and when, in Unix milliseconds.
+    /// The kind of the last update the runner saw, and when, in Unix milliseconds; for a task that never began, why
+    /// ([`super::refusal`]).
     pub(crate) last_kind: Option<String>,
     pub(crate) last_at: Option<i64>,
     /// The agent's own session id.
     pub(crate) session_id: Option<String>,
-    /// The runner's process id.
+    /// The process that answers for the run: the command that made the row until its runner holds it, then the runner.
     pub(crate) pid: Option<i64>,
+    /// When that process started, in the system's own count, so a process that later took its id is not taken for it.
+    pub(crate) pid_started: Option<i64>,
     /// Where the runner answers: `pipe:NAME` or `unix:PATH`.
     pub(crate) pipe: Option<String>,
     /// The id of the key the runner proves on its pipe, the only one a caller takes there.
@@ -96,10 +102,13 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    /// The state a reader shows: the row's, or `lost` for a row that is not final and whose runner's claim lapsed at `now`
-    /// (Unix seconds).
-    pub(crate) fn shown_state(&self, now: f64) -> &str {
-        if !state::is_final(&self.state) && self.claimed_until.is_none_or(|until| until < now) {
+    /// The state a reader shows at `now` (Unix seconds by the database's clock): the row's, or `lost` for a row that is not final,
+    /// whose claim lapsed and whose runner `gone` says is no more. `gone` is asked only of such a row.
+    pub(crate) fn shown_state(&self, now: f64, gone: impl FnOnce(&Self) -> bool) -> &str {
+        if !state::is_final(&self.state)
+            && self.claimed_until.is_none_or(|until| until < now)
+            && gone(self)
+        {
             state::LOST
         } else {
             &self.state
@@ -154,43 +163,121 @@ impl core::fmt::Display for Error {
     }
 }
 
+/// What a runner's claim on its run came to.
+#[derive(Debug)]
+pub(crate) enum Claimed {
+    /// The run is the runner's now, as its row holds it.
+    Held(Box<Run>),
+    /// There is no such run.
+    Missing,
+    /// Another runner holds it, or held it: a run is held once, from its start.
+    Taken,
+    /// It already ended, in this state.
+    Over(String),
+}
+
 impl Runs {
-    /// Opens (making when absent) the rows under `dir`, which is `HOME/runs`.
+    /// Opens (making when absent) the rows under `dir`, which is `HOME/runs`: the folder and the file this user's alone, whoever
+    /// made them, since a brief and what the agent answered are kept there.
     ///
     /// # Errors
     ///
     /// The folder or the database could not be made or opened.
     pub(crate) fn open(dir: &Path) -> Result<Self, Error> {
-        std::fs::create_dir_all(dir).map_err(Error::Folder)?;
+        crate::control::owned_dir(dir).map_err(Error::Folder)?;
+        let file = dir.join(FILE);
+        // SQLite gives its journal and write-ahead files the mode of the database file, so they are this user's too.
+        crate::control::owned_file(&file).map_err(Error::Folder)?;
         let table = table();
         let schema = RecordSchema::builder(SCHEMA, VERSION)
             .table(&table)
             .build()?;
-        let store = Store::open(
-            Location::file(&dir.join(FILE)),
-            &schema,
-            Settings::default(),
-        )?;
+        let store = Store::open(Location::file(&file), &schema, Settings::default())?;
         Ok(Self { store, table })
     }
 
-    /// Writes `run` and claims it for `holder`, for [`CLAIM`] from the database's now.
+    /// Writes a new run, held by nobody: the command that made it answers for it by `run.pid` until a runner claims it.
     ///
     /// # Errors
     ///
     /// The write failed.
-    pub(crate) fn put_claimed(&self, run: &Run, holder: &str) -> Result<(), Error> {
+    pub(crate) fn put_new(&self, run: &Run) -> Result<(), Error> {
         self.store.write(|tx| {
-            let now = tx.now()?;
             let mut row = run.clone();
-            row.claimed_by = Some(holder.to_owned());
-            row.claimed_until = Some(seconds(now) + CLAIM.as_secs_f64());
+            row.claimed_by = None;
+            row.claimed_until = None;
             tx.put(&self.table, &row)?;
             Ok(())
         })
     }
 
-    /// Moves `holder`'s claim on `id` to [`CLAIM`] from now; false when another holds it.
+    /// Takes the run `id` for `holder`, the process `pid` that started at `started`: only a run that is still `starting` and
+    /// that no runner holds, so a run is held once and a second runner for it is refused.
+    ///
+    /// # Errors
+    ///
+    /// The write failed.
+    pub(crate) fn claim(
+        &self,
+        id: &str,
+        holder: &str,
+        (pid, started): (i64, Option<i64>),
+    ) -> Result<Claimed, Error> {
+        let claims = claims().ready("id = $5 AND state = $6");
+        self.store.write(|tx| {
+            let taken = tx.sql(|tx| {
+                claims.claim_with(
+                    tx,
+                    holder,
+                    CLAIM,
+                    1,
+                    &[Value::from(id), Value::from(state::STARTING)],
+                )
+            })?;
+            let Some(stored) = tx.get(&self.table, &[Value::from(id)])? else {
+                return Ok(Claimed::Missing);
+            };
+            let mut row = stored.row;
+            if taken.is_empty() {
+                return Ok(if state::is_final(&row.state) {
+                    Claimed::Over(row.state)
+                } else {
+                    Claimed::Taken
+                });
+            }
+            row.pid = Some(pid);
+            row.pid_started = started;
+            tx.put(&self.table, &row)?;
+            Ok(Claimed::Held(Box::new(row)))
+        })
+    }
+
+    /// Writes `run` for `holder`, renewing its claim in the same write; false, with nothing written, when another holds it.
+    ///
+    /// # Errors
+    ///
+    /// The write failed.
+    pub(crate) fn update(&self, run: &Run, holder: &str) -> Result<bool, Error> {
+        let claims = claims();
+        self.store.write(|tx| {
+            let key = [Value::from(run.id.as_str())];
+            let renewed = tx.sql(|tx| claims.renew(tx, holder, &key, CLAIM))?;
+            if renewed == 0 {
+                return Ok(false);
+            }
+            let Some(stored) = tx.get(&self.table, &key)? else {
+                return Ok(false);
+            };
+            let mut row = run.clone();
+            row.claimed_by = stored.row.claimed_by;
+            row.claimed_until = stored.row.claimed_until;
+            tx.put(&self.table, &row)?;
+            Ok(true)
+        })
+    }
+
+    /// Moves `holder`'s claim on `id` to [`CLAIM`] from now, a claim that lapsed meanwhile included (nobody else can take a run
+    /// that began); false when another holds it.
     ///
     /// # Errors
     ///
@@ -200,6 +287,43 @@ impl Runs {
         self.store.write(|tx| {
             let renewed = tx.sql(|tx| claims.renew(tx, holder, &[Value::from(id)], CLAIM))?;
             Ok(renewed > 0)
+        })
+    }
+
+    /// Ends the run `id` as `failed` for `why`, when it is still `starting` and no runner holds it: the command that made it saw
+    /// its runner end first. True when it did.
+    ///
+    /// # Errors
+    ///
+    /// The write failed.
+    pub(crate) fn fail_unheld(&self, id: &str, why: &str, ended: i64) -> Result<bool, Error> {
+        self.store.write(|tx| {
+            let Some(stored) = tx.get(&self.table, &[Value::from(id)])? else {
+                return Ok(false);
+            };
+            let mut row = stored.row;
+            if row.state != state::STARTING || row.claimed_by.is_some() {
+                return Ok(false);
+            }
+            row.state = state::FAILED.to_owned();
+            row.why = Some(why.to_owned());
+            row.ended = Some(ended);
+            tx.put(&self.table, &row)?;
+            Ok(true)
+        })
+    }
+
+    /// Runs `work` while this process holds the runs' write lock, so two commands doing the same work at once do it one after the
+    /// other. `work` may run again when the database was contended.
+    ///
+    /// # Errors
+    ///
+    /// The lock could not be taken.
+    pub(crate) fn one_at_a_time<T>(&self, mut work: impl FnMut() -> T) -> Result<T, Error> {
+        self.store.write(|tx| {
+            // The first statement of the write takes the lock.
+            let _ = tx.now()?;
+            Ok(work())
         })
     }
 
@@ -253,32 +377,99 @@ fn seconds(at: coqui_acp_api::guatiao::Timestamp) -> f64 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_row_whose_claim_lapsed_reads_lost_and_a_final_one_never_does() {
-        let dir = super::super::tests::scratch("records");
-        let runs = Runs::open(&dir).expect("opens");
-        let run = Run {
-            id: "r1".to_owned(),
+    fn starting(id: &str) -> Run {
+        Run {
+            id: id.to_owned(),
             folder: "/work".to_owned(),
-            state: state::WORKING.to_owned(),
+            state: state::STARTING.to_owned(),
             created: 1,
             ..Run::default()
+        }
+    }
+
+    #[test]
+    fn a_run_is_held_once_and_its_holder_alone_writes_it() {
+        let dir = super::super::tests::scratch("records");
+        let runs = Runs::open(&dir).expect("opens");
+        assert!(matches!(
+            runs.claim("r0", "runner-0", (1, None)).expect("asked"),
+            Claimed::Missing
+        ));
+        runs.put_new(&starting("r1")).expect("written");
+        let Claimed::Held(mut row) = runs.claim("r1", "runner-1", (7, Some(9))).expect("asked")
+        else {
+            panic!("the first runner holds it");
         };
-        runs.put_claimed(&run, "runner-1").expect("written");
-        let now = runs.now().expect("a clock");
-        let read = runs.get("r1").expect("read").expect("there");
-        assert_eq!(read.shown_state(now), state::WORKING);
+        assert_eq!((row.pid, row.pid_started), (Some(7), Some(9)));
+        // A second runner for the same run is refused while the first holds it, and after the first lets it lapse.
+        assert!(matches!(
+            runs.claim("r1", "runner-2", (8, None)).expect("asked"),
+            Claimed::Taken
+        ));
+        row.state = state::WORKING.to_owned();
+        assert!(runs.update(&row, "runner-1").expect("written"));
+        assert!(!runs.update(&row, "runner-2").expect("not its own"));
         assert!(runs.renew("r1", "runner-1").expect("renewed"));
         assert!(!runs.renew("r1", "another").expect("not another's"));
-        // Past its claim it is lost, unless it already ended.
-        let later = now + CLAIM.as_secs_f64() + 1.0;
-        assert_eq!(read.shown_state(later), state::LOST);
+        assert!(matches!(
+            runs.claim("r1", "runner-2", (8, None)).expect("asked"),
+            Claimed::Taken
+        ));
+        row.state = state::COMPLETED.to_owned();
+        assert!(runs.update(&row, "runner-1").expect("written"));
+        assert!(matches!(
+            runs.claim("r1", "runner-2", (8, None)).expect("asked"),
+            Claimed::Over(state) if state == state::COMPLETED
+        ));
+        // A run nobody took yet is failed by the command that made it when its runner ended first; one a runner holds is not.
+        runs.put_new(&starting("r2")).expect("written");
+        assert!(runs.fail_unheld("r2", "ended", 2).expect("written"));
+        assert!(!runs.fail_unheld("r1", "ended", 2).expect("written"));
+        let (listed, _) = runs.list(10).expect("listed");
+        assert_eq!(listed.len(), 2);
+    }
+
+    #[test]
+    fn a_lapsed_claim_reads_lost_only_when_the_runner_is_gone_and_a_final_row_never_does() {
+        let dir = super::super::tests::scratch("lapsed");
+        let runs = Runs::open(&dir).expect("opens");
+        runs.put_new(&starting("r1")).expect("written");
+        let Claimed::Held(mut row) = runs.claim("r1", "runner-1", (1, None)).expect("asked") else {
+            panic!("held");
+        };
+        row.state = state::WORKING.to_owned();
+        assert!(runs.update(&row, "runner-1").expect("written"));
+        let read = runs.get("r1").expect("read").expect("there");
+        let now = runs.now().expect("a clock");
+        let alive = |_: &Run| false;
+        let gone = |_: &Run| true;
+        assert_eq!(read.shown_state(now, gone), state::WORKING);
+        // Long past its claim, as after a sleep or a clock moved forward: still working while its runner is there.
+        let later = now + 3600.0;
+        assert_eq!(read.shown_state(later, alive), state::WORKING);
+        assert_eq!(read.shown_state(later, gone), state::LOST);
         let ended = Run {
             state: state::COMPLETED.to_owned(),
             ..read
         };
-        assert_eq!(ended.shown_state(later), state::COMPLETED);
-        let (listed, _) = runs.list(10).expect("listed");
-        assert_eq!(listed.len(), 1);
+        assert_eq!(ended.shown_state(later, gone), state::COMPLETED);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_and_the_file_are_this_users_alone_whatever_the_umask_made() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = super::super::tests::scratch("modes");
+        let runs = dir.join("runs");
+        std::fs::create_dir(&runs).expect("made");
+        std::fs::set_permissions(&runs, std::fs::Permissions::from_mode(0o775)).expect("set");
+        std::fs::write(runs.join(FILE), b"").expect("written");
+        std::fs::set_permissions(runs.join(FILE), std::fs::Permissions::from_mode(0o664))
+            .expect("set");
+        let _open = Runs::open(&runs).expect("opens");
+        let mode =
+            |path: &Path| std::fs::metadata(path).expect("there").permissions().mode() & 0o777;
+        assert_eq!(mode(&runs), 0o700);
+        assert_eq!(mode(&runs.join(FILE)), 0o600);
     }
 }

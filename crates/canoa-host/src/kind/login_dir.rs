@@ -1,6 +1,8 @@
 //! An entry's `login_dir`: the folder its agent keeps its login in, named to every program the entry starts by the vendor's home
 //! variable, with the variables that would sign the program in by themselves taken out, so the login in that folder is the one it
-//! runs on.
+//! runs on. A standalone run gives an entry with no `login_dir` the same care for the program's usual place: the home variable and
+//! the credential variables the run's own environment would pass on are taken out, so the login is the one canoa.cfg names, not
+//! whichever the command that started the run had.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -19,8 +21,10 @@ const MAX_ID: usize = 128;
 /// The folder, the variable that names it, and the variables taken out.
 #[derive(Clone, Debug)]
 pub(crate) struct LoginDir {
-    variable: String,
-    folder: PathBuf,
+    /// The vendor's home variable; `None` for a program that names its folder by none.
+    variable: Option<String>,
+    /// The folder; `None` for the program's usual place, where the variable is taken out rather than set.
+    folder: Option<PathBuf>,
     removed: Vec<String>,
 }
 
@@ -28,8 +32,8 @@ impl LoginDir {
     /// `folder` named by `variable`; `removed` are the variables a credential is read from, which every start leaves out.
     pub(crate) fn new(variable: &str, folder: PathBuf, removed: Vec<String>) -> Self {
         Self {
-            variable: variable.to_owned(),
-            folder,
+            variable: Some(variable.to_owned()),
+            folder: Some(folder),
             removed: removed
                 .into_iter()
                 .filter(|name| !alike(name, variable))
@@ -37,39 +41,77 @@ impl LoginDir {
         }
     }
 
+    /// The program's usual place: `variable` (when the program has one) and the credential variables `removed` are left out of
+    /// what this process passes on, unless what starts the program sets them itself (canoa.cfg's own).
+    pub(crate) fn usual(variable: Option<&str>, removed: Vec<String>) -> Self {
+        Self {
+            variable: variable.map(str::to_owned),
+            folder: None,
+            removed: removed
+                .into_iter()
+                .filter(|name| variable.is_none_or(|variable| !alike(name, variable)))
+                .collect(),
+        }
+    }
+
     /// The id usage is kept under for the login in the folder that `harness` runs: `local:<harness>:<folder>`, the folder as
-    /// the file system names it when it exists; a folder too long for an id is named by a digest of it.
-    pub(crate) fn usage_id(&self, harness: &str) -> String {
-        usage_id(&self.folder, harness)
+    /// the file system names it when it exists; a folder too long for an id is named by a digest of it. None for the usual place.
+    pub(crate) fn usage_id(&self, harness: &str) -> Option<String> {
+        self.folder
+            .as_deref()
+            .map(|folder| usage_id(folder, harness))
     }
 
     /// `environment` with the folder named and each credential variable set empty, which a login check reads as unset: what
-    /// the login is asked about with.
+    /// the login is asked about with. For the usual place, each such variable `environment` does not set itself is set empty.
     pub(crate) fn over(&self, mut environment: Environment) -> Environment {
+        let Some(folder) = &self.folder else {
+            for name in self.variable.iter().chain(&self.removed) {
+                if !environment.iter().any(|(set, _)| alike(set, name)) {
+                    environment.insert(name.clone(), String::new());
+                }
+            }
+            return environment;
+        };
         for name in &self.removed {
             environment.insert(name.clone(), String::new());
         }
-        environment.insert(
-            self.variable.clone(),
-            self.folder.to_string_lossy().into_owned(),
-        );
+        if let Some(variable) = &self.variable {
+            environment.insert(variable.clone(), folder.to_string_lossy().into_owned());
+        }
         environment
     }
 
-    /// `spec` with the folder named and the credential variables taken out, both those it sets and this process's.
+    /// `spec` with the folder named and the credential variables taken out, both those it sets and this process's. For the usual
+    /// place, only this process's: what `spec` sets itself stays.
     fn apply(&self, mut spec: SpawnSpec) -> SpawnSpec {
+        let Some(folder) = &self.folder else {
+            for name in self.variable.iter().chain(&self.removed) {
+                let set = spec
+                    .environment
+                    .expose()
+                    .iter()
+                    .any(|(set, _)| alike(set, name));
+                if !set && !spec.remove_environment.iter().any(|own| alike(own, name)) {
+                    spec.remove_environment.push(name.clone());
+                }
+            }
+            return spec;
+        };
+        let variable = self.variable.as_deref().unwrap_or_default();
         let kept: Environment = spec
             .environment
             .expose()
             .iter()
             .filter(|(name, _)| {
-                !alike(name, &self.variable) && !self.removed.iter().any(|own| alike(own, name))
+                !alike(name, variable) && !self.removed.iter().any(|own| alike(own, name))
             })
             .map(|(name, value)| (name.clone(), value.clone()))
-            .chain([(
-                self.variable.clone(),
-                self.folder.to_string_lossy().into_owned(),
-            )])
+            .chain(
+                self.variable
+                    .iter()
+                    .map(|variable| (variable.clone(), folder.to_string_lossy().into_owned())),
+            )
             .collect();
         spec.environment = Secret::new(kept);
         for name in &self.removed {
@@ -235,13 +277,57 @@ mod tests {
     fn the_usage_id_names_the_harness_and_the_folder() {
         let dir = LoginDir::new("CODEX_HOME", PathBuf::from("/logins/person"), Vec::new());
         // A folder that is not there is named as given.
-        assert_eq!(dir.usage_id("codex"), "local:codex:/logins/person");
+        assert_eq!(
+            dir.usage_id("codex").as_deref(),
+            Some("local:codex:/logins/person")
+        );
         let long = LoginDir::new(
             "CODEX_HOME",
             PathBuf::from(format!("/{}", "a".repeat(200))),
             Vec::new(),
         );
-        let id = long.usage_id("codex");
+        let id = long.usage_id("codex").expect("a folder");
         assert!(id.starts_with("local:codex:") && id.len() <= MAX_ID, "{id}");
+        assert_eq!(
+            LoginDir::usual(Some("CODEX_HOME"), Vec::new()).usage_id("codex"),
+            None
+        );
+    }
+
+    #[test]
+    fn the_usual_place_takes_out_what_this_process_would_pass_and_keeps_what_the_start_sets() {
+        let dir = LoginDir::usual(
+            Some("CLAUDE_CONFIG_DIR"),
+            vec![
+                "ANTHROPIC_API_KEY".to_owned(),
+                "CLAUDE_CODE_OAUTH_TOKEN".to_owned(),
+                "CLAUDE_CONFIG_DIR".to_owned(),
+            ],
+        );
+        // canoa.cfg sets the token for the entry; the key and the folder of the caller are this process's, and go.
+        let spec = SpawnSpec::new("agent").environment(
+            [
+                ("CLAUDE_CODE_OAUTH_TOKEN".to_owned(), "from-cfg".to_owned()),
+                ("PATH".to_owned(), "/bin".to_owned()),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let spec = dir.apply(spec);
+        let environment = spec.environment.expose();
+        assert_eq!(environment.get("CLAUDE_CODE_OAUTH_TOKEN"), Some("from-cfg"));
+        assert_eq!(environment.get("CLAUDE_CONFIG_DIR"), None);
+        assert_eq!(
+            spec.remove_environment,
+            ["CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"]
+        );
+        let asked = dir.over(
+            [("ANTHROPIC_API_KEY".to_owned(), "from-cfg".to_owned())]
+                .into_iter()
+                .collect(),
+        );
+        assert_eq!(asked.get("ANTHROPIC_API_KEY"), Some("from-cfg"));
+        assert_eq!(asked.get("CLAUDE_CONFIG_DIR"), Some(""));
+        assert_eq!(asked.get("CLAUDE_CODE_OAUTH_TOKEN"), Some(""));
     }
 }

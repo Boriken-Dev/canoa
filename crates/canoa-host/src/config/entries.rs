@@ -597,6 +597,9 @@ pub struct HarnessOptions {
     /// out. The entry's `local` account is then that login's, with the usage id `local:<harness>:<folder>`. A vendor with
     /// no home variable refuses it when the host starts.
     pub login_dir: Option<PathBuf>,
+    /// Set by a standalone run's serving, never by canoa.cfg: with no `login_dir`, the program's usual login, its home variable and
+    /// its credential variables left out of what the run's own environment passes on, unless canoa.cfg sets them.
+    pub(crate) usual_login: bool,
 }
 
 /// The values of `cache_lifetime`, in canoa.cfg and on `canoa agent`.

@@ -153,7 +153,8 @@ const EXIT_CODES: &str = "Exit status:
   4  no member of the role has room
   5  the agent asked a question and waits for its answer
   6  canceled or rejected
-  7  --timeout passed (the run goes on)";
+  7  --timeout passed (the run goes on)
+  9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)";
 
 #[derive(Debug, Subcommand)]
 pub(super) enum Command {
