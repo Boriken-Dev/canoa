@@ -109,9 +109,7 @@ fn nothing_the_agent_chose_is_a_path_and_the_database_is_private() {
         .map(|each| each.file_name().to_string_lossy().into_owned())
         .collect();
     assert!(
-        names
-            .iter()
-            .all(|name| name.starts_with("history.sqlite3")),
+        names.iter().all(|name| name.starts_with("history.sqlite3")),
         "{names:?}"
     );
     #[cfg(unix)]
