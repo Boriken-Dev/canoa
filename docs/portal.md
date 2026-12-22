@@ -163,6 +163,9 @@ not offered here, `429` too many tries (with `Retry-After`), `503` busy or not a
 `Portal-Setup`: `link` (the person may, at `/portal/factor`) or `administrator` (an administrator does); the header is absent when there
 is nothing to say. A sign-in made for the Office dialog ends with `303 /office/dialog.html#done=STRING` for a page that posted the
 form; to the app's own request, which cannot read where a redirect goes, it answers `200` with `Portal-Handoff: /office/dialog.html#done=STRING`.
+A password sign-in through the proxy whose certificate the account does not use yet ends the same way: `303 /portal/certificate` for a
+page that posted the form, and, to the app's own request, `200` with `Portal-Offer: certificate`, which the app shows as a choice
+between pinning the certificate (opening `/portal/certificate`) and going on to the site.
 The same header answers `POST /portal/handoff` (below) with the address a second browser goes on at.
 
 ### Signing in by certificate
