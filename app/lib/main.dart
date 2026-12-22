@@ -1297,6 +1297,7 @@ class _CanoaAppState extends State<CanoaApp> {
   Timer? _contextTimer;
   final List<VerifiedAgent> _ownedClients = [];
   HostNotices? _notices;
+  VoidCallback? _stopAttention;
   NotificationsController? _notificationsHeld;
 
   /// What the Notifications page chooses among: the host's events and notifiers, for a key that may set them up.
@@ -1324,7 +1325,7 @@ class _CanoaAppState extends State<CanoaApp> {
         return held == null ? null : (id: held.id, title: held.title);
       },
     );
-    notifier.watchAttention((attended) => notices.focused = attended);
+    _stopAttention = notifier.watchAttention(_windows.attended, (attended) => notices.focused = attended);
     notices.selected = store.selected?.remoteSessionId;
     notices.start();
   }
@@ -3745,6 +3746,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (_ownsRelations) (_relations as ChangeNotifier).dispose();
     _tabs?.dispose();
     _contextTimer?.cancel();
+    _stopAttention?.call();
     unawaited(_notices?.stop());
     _notificationsHeld?.dispose();
     store.removeListener(_selectionForNotices);

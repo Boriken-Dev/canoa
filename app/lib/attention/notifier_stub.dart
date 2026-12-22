@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
+
 import 'notifier.dart';
 
 Notifier createNotifier() => const _None();
@@ -16,7 +18,10 @@ final class _None implements Notifier {
   Future<bool> requestPermission() async => false;
 
   @override
-  void watchAttention(void Function(bool attended) onChange) => onChange(false);
+  VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) {
+    onChange(false);
+    return () {};
+  }
 
   @override
   Future<void> show({required String title, required String body, required String sessionId}) async {}

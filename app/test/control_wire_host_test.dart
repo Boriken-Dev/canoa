@@ -28,6 +28,7 @@ import 'package:canoa/settings/host_sections.dart';
 import 'package:canoa/setup/setup_controller.dart';
 import 'package:canoa/store/store_models.dart';
 import 'package:canoa/usage/limit_rules.dart';
+import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
@@ -312,7 +313,7 @@ final class _Shown implements Notifier {
   @override
   Future<bool> requestPermission() async => true;
   @override
-  void watchAttention(void Function(bool attended) onChange) {}
+  VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) => () {};
   @override
   Future<void> show({required String title, required String body, required String sessionId}) async => shown.add('$title: $body');
 }

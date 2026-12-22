@@ -53,15 +53,18 @@ final class DesktopNotifier implements Notifier {
     }
   }
 
+  /// The window's own state, which says minimized and hidden apart from unfocused; [attended] is not needed for it.
   @override
-  void watchAttention(void Function(bool attended) onChange) {
+  VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) {
     final watcher = _Watcher(() async => onChange(await _attended()));
     try {
       _platform.addListener(watcher);
     } on Object catch (error) {
       debugPrint('the window cannot be watched: $error');
+      return () {};
     }
     unawaited(_attended().then(onChange));
+    return () => _platform.removeListener(watcher);
   }
 
   @override

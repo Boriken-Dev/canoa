@@ -8,12 +8,12 @@ import 'package:canoa/attention/notifier.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _Notifier implements Notifier {
   final shown = <({String title, String body, String sessionId})>[];
   void Function(String)? open;
-  void Function(bool)? watcher;
 
   @override
   Future<void> initialize(void Function(String sessionId) onOpen) async => open = onOpen;
@@ -22,7 +22,7 @@ final class _Notifier implements Notifier {
   @override
   Future<bool> requestPermission() async => true;
   @override
-  void watchAttention(void Function(bool attended) onChange) => watcher = onChange;
+  VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) => followAttention(attended, onChange);
   @override
   Future<void> show({required String title, required String body, required String sessionId}) async =>
       shown.add((title: title, body: body, sessionId: sessionId));
@@ -55,6 +55,13 @@ final class _Link implements HostLink {
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 30));
+
+/// Whether the app's windows say the person is at the app, and whether anything still listens to that.
+final class _Attended extends ValueNotifier<bool> {
+  _Attended(super.value);
+
+  bool get listened => hasListeners;
+}
 
 void main() {
   test('what the host pushes about its setup, and each time the link is made, reach the app without a notice shown', () async {
@@ -161,6 +168,42 @@ void main() {
       await _settle();
       expect(link.told('notify/attended'), hasLength(count), reason: 'a report that says nothing new is not sent');
     });
+
+    test('whether the person is at the app is what the app\'s windows say, followed until the notifier lets go', () async {
+      final attended = _Attended(false);
+      addTearDown(attended.dispose);
+      notices.selected = 'remote-1';
+      final stop = notifier.watchAttention(attended, (value) => notices.focused = value);
+      await _settle();
+      expect(link.told('notify/attended'), isEmpty, reason: 'away from every window: no conversation is looked at, so the host notifies');
+      attended.value = true;
+      await _settle();
+      expect(link.told('notify/attended').last, {'session': 'remote-1'}, reason: 'at a window: the host does not notify about this one');
+      attended.value = false;
+      await _settle();
+      expect(link.told('notify/attended').last, {'session': null});
+      stop();
+      expect(attended.listened, isFalse, reason: 'the listener goes with the notifier');
+      final count = link.told('notify/attended').length;
+      attended.value = true;
+      await _settle();
+      expect(link.told('notify/attended'), hasLength(count));
+    });
+  });
+
+  test('attention is told at once and on each change, and no more once let go', () {
+    final attended = _Attended(true);
+    addTearDown(attended.dispose);
+    final told = <bool>[];
+    final stop = followAttention(attended, told.add);
+    expect(told, [true]);
+    attended.value = false;
+    attended.value = true;
+    expect(told, [true, false, true]);
+    stop();
+    expect(attended.listened, isFalse);
+    attended.value = false;
+    expect(told, [true, false, true]);
   });
 
   test('canoa.cfg holds the host\'s [notifications] table as it found it, and the app has no field of its own for it', () {

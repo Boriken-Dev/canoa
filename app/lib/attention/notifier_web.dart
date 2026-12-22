@@ -1,6 +1,8 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
+
 import '../brand.dart';
 import 'notifier.dart';
 
@@ -18,12 +20,6 @@ extension type _Notification._(JSObject _) implements JSObject {
 extension type _Options._(JSObject _) implements JSObject {
   external factory _Options({String body, String tag});
 }
-
-@JS('document.visibilityState')
-external String get _visibility;
-
-@JS('document.hasFocus')
-external bool _hasFocus();
 
 @JS('window.focus')
 external void _focusWindow();
@@ -48,14 +44,7 @@ final class WebNotifier implements Notifier {
   }
 
   @override
-  void watchAttention(void Function(bool attended) onChange) {
-    void report() => onChange(_visibility == 'visible' && _hasFocus());
-    final handler = report.toJS;
-    globalContext.callMethod('addEventListener'.toJS, 'focus'.toJS, handler);
-    globalContext.callMethod('addEventListener'.toJS, 'blur'.toJS, handler);
-    globalContext.callMethod('addEventListener'.toJS, 'visibilitychange'.toJS, handler);
-    report();
-  }
+  VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) => followAttention(attended, onChange);
 
   @override
   Future<void> show({required String title, required String body, required String sessionId}) async {
