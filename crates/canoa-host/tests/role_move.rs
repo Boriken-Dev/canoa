@@ -72,7 +72,7 @@ fn add(scratch: &Scratch, name: &str) {
             "--method",
             "subscription",
         ],
-        "123456\n",
+        "123456#stand-in\n",
     );
     assert!(
         added.status.success(),

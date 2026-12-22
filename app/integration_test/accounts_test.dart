@@ -183,7 +183,7 @@ peers = []
     // A scripted login: the stand-in's `claude auth login` takes a pasted code.
     await add('work', 'subscription');
     await until(() => find.byKey(const Key('sign-in-page')).evaluate().isNotEmpty || find.byType(TextField).evaluate().isNotEmpty, 'the login to ask');
-    await typeSealed('code', '123456');
+    await typeSealed('code', '123456#stand-in');
     await done('work');
     await until(() => offers('claude-accounts') == 2, 'the entry to offer both accounts');
     await until(() => host.phase == HostPhase.running && host.served.isNotEmpty, 'the host to serve again');

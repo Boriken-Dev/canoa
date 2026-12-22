@@ -101,7 +101,7 @@ impl Fixture {
                 "--method",
                 "subscription",
             ],
-            Some("123456\n"),
+            Some("123456#stand-in\n"),
         );
         assert!(added.status.success(), "{}", text(&added.stderr));
         assert_eq!(text(&added.stdout).trim(), "added work (claude-login)");
@@ -510,7 +510,7 @@ fn with_a_pool(accounts: &str) -> Fixture {
             "--method",
             "subscription",
         ],
-        Some("123456\n"),
+        Some("123456#stand-in\n"),
     );
     assert!(added.status.success(), "{}", text(&added.stderr));
     let cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
@@ -725,7 +725,7 @@ fn signing_in_makes_an_account_whose_credential_is_in_the_store_and_not_in_canoa
             "--method",
             "subscription",
         ],
-        Some("123456\n"),
+        Some("123456#stand-in\n"),
     );
     let (out, err) = (text(&added.stdout), text(&added.stderr));
     assert!(added.status.success(), "{err}");
@@ -1505,7 +1505,7 @@ fn an_account_is_removed_with_its_credential_and_its_block() {
 #[test]
 fn signing_in_again_replaces_the_stored_login() {
     let fixture = Fixture::signed_in();
-    let again = fixture.canoa(&["accounts", "login", "work"], Some("654321\n"));
+    let again = fixture.canoa(&["accounts", "login", "work"], Some("654321#stand-in\n"));
     assert!(again.status.success(), "{}", text(&again.stderr));
     assert_eq!(fixture.account()["revision"], 2);
 }
@@ -1588,7 +1588,7 @@ fn an_entry_offering_an_api_key_loads_no_settings_file_so_a_repository_cannot_mo
 
 #[test]
 fn an_entry_offering_a_login_keeps_the_providers_own_choice_of_settings() {
-    let sources = setting_sources_of(offering("subscription", "123456\n", ""));
+    let sources = setting_sources_of(offering("subscription", "123456#stand-in\n", ""));
     assert!(
         sources.iter().all(|arg| arg != "--setting-sources="),
         "{sources:?}"
@@ -1636,7 +1636,7 @@ accounts = \"file\"
             "--method",
             "subscription",
         ],
-        Some("123456\n"),
+        Some("123456#stand-in\n"),
         true,
     );
     assert!(added.status.success(), "{}", text(&added.stderr));

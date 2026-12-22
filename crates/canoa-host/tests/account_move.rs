@@ -168,8 +168,8 @@ fn a_conversation_follows_the_person_to_another_account_by_the_providers_own_exp
         ),
     )
     .expect("canoa.cfg is written");
-    add(&scratch, "work", "subscription", "123456\n");
-    add(&scratch, "other", "subscription", "123456\n");
+    add(&scratch, "work", "subscription", "123456#stand-in\n");
+    add(&scratch, "other", "subscription", "123456#stand-in\n");
     add(&scratch, "key1", "api-key", "sk-test-key-0001\n");
     add(&scratch, "key2", "api-key", "sk-test-key-0002\n");
     add(&scratch, "key3", "api-key", "sk-test-key-0003\n");

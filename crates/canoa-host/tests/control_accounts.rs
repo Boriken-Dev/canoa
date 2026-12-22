@@ -470,7 +470,7 @@ fn an_account_signs_in_again_and_is_removed() {
         1,
         "accounts/add",
         &json!({"name": "work", "provider": "claude_accounts", "method": "subscription"}),
-        &Typed::Fills(&[("code", "123456")]),
+        &Typed::Fills(&[("code", "123456#stand-in")]),
     );
     let added = added.expect("added by a pasted code");
     assert_eq!(added["account"]["kind"], "claude-login");
@@ -479,7 +479,7 @@ fn an_account_signs_in_again_and_is_removed() {
         2,
         "accounts/login",
         &json!({"name": "work"}),
-        &Typed::Fills(&[("code", "654321")]),
+        &Typed::Fills(&[("code", "654321#stand-in")]),
     );
     let again = again.expect("signed in again");
     assert_eq!(again["account"]["id"], added["account"]["id"]);
@@ -598,7 +598,7 @@ fn the_list_reads_canoa_cfg_again_so_an_account_the_command_line_added_shows() {
         .stdin
         .take()
         .expect("input")
-        .write_all(b"123456\n")
+        .write_all(b"123456#stand-in\n")
         .expect("typed");
     let output = child.wait_with_output().expect("ends");
     assert!(
@@ -816,7 +816,7 @@ fn a_pool_is_made_edited_and_removed_over_the_link_and_an_entry_offers_it() {
         2,
         "accounts/add",
         &json!({"name": "login", "provider": "claude_accounts", "method": "subscription"}),
-        &Typed::Fills(&[("code", "123456")]),
+        &Typed::Fills(&[("code", "123456#stand-in")]),
     );
     login.expect("a login");
 
