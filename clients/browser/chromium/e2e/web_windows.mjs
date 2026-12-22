@@ -6,6 +6,8 @@
 //  - a terminal opens in a window that types into the page's shell, and closing the window leaves the shell where it was;
 //  - a paste key in the terminal's window (the browser's own paste event) reaches that window's shell once and no other, Ctrl+Shift+C
 //    there copies, and a terminal in the page itself still takes its own paste while the window is open;
+//  - a file dropped in a window goes to the conversation shown there and to no hidden tab, the drag over says `copy` where a place takes
+//    it and `none` where none does, and the browser never opens it;
 //  - a file opens in a window that draws the file the page serves it;
 //  - the setting: with "this window" a click on a session shows it where it is, with "new windows" the same click opens a window and
 //    shows nothing here, and a click on a file does the same;
@@ -555,7 +557,7 @@ try {
   };
   const files = path.join(work, "files");
   mkdirSync(files, { recursive: true });
-  for (const name of ["drop.txt", "chosen.txt", "page_drop.txt", "outside.txt"]) writeFileSync(path.join(files, name), `contents of ${name}`);
+  for (const name of ["drop.txt", "chosen.txt", "page_drop.txt", "outside.txt", "tab_one.txt", "tab_two.txt"]) writeFileSync(path.join(files, name), `contents of ${name}`);
   /** A real drop of [paths] on [page] at ([x], [y]): the browser's own drag events, with files. */
   async function dropFiles(page, paths, x, y) {
     const data = { items: [], files: paths, dragOperationsMask: 1 };
@@ -635,13 +637,49 @@ try {
     const window = await intoWindow(target);
     try {
       // What the window's own handlers made of each event, read after them: a drop the browser would act on is one nobody cancelled.
-      await window.run("window.__drags = []; for (const type of ['dragover', 'drop']) window.addEventListener(type, (event) => window.__drags.push([type, event.defaultPrevented]))");
+      await window.run("window.__drags = []; for (const type of ['dragover', 'drop']) window.addEventListener(type, (event) => window.__drags.push([type, event.defaultPrevented, event.dataTransfer.dropEffect]))");
       const [width, height] = await window.run("[innerWidth, innerHeight]");
       await dropFiles(window, [path.join(files, "outside.txt")], width / 2, height / 2);
       const seen = await window.run("window.__drags");
-      same(seen.some(([type, prevented]) => type === "drop" && prevented), true, `the drop was cancelled (${JSON.stringify(seen.slice(-2))})`);
-      same(seen.some(([type, prevented]) => type === "dragover" && prevented), true, "and so was the drag over");
+      // The drag over says nothing here takes the file, so the browser sends no drop at all; one that did come would have to be cancelled.
+      same(seen.some(([type, prevented]) => type === "dragover" && prevented), true, `the drag over was cancelled (${JSON.stringify(seen.slice(-2))})`);
+      same(seen.filter(([type]) => type === "dragover").every(([, , effect]) => effect === "none"), true, "the browser was told nothing here takes it");
+      same(seen.every(([type, prevented]) => type !== "drop" || prevented), true, "and no drop the browser would act on came");
       same(await window.run("Boolean(document.querySelector('flutter-view, flt-glass-pane'))"), true, "the window still holds the app's view");
+    } finally {
+      await closeTarget(target.id);
+      await waitFor("the window gone", async () => (await state(app)).items.length === 0, 20_000);
+    }
+  });
+
+  await check("attach: with two conversations as tabs of one window, a dropped file goes to the one shown, and after the tabs are switched to the other", async () => {
+    await app.run("window.canoaWindowsOpenAttachTabs()", { gesture: true });
+    const target = await newWindow(known, "the window of two tabs");
+    known.push(target.id);
+    const window = await intoWindow(target);
+    try {
+      // The tabs are the page's conversations in the order it keeps them; the first of them is shown first.
+      const titles = (await state(app)).sessions.map((session) => session.title);
+      const held = async () => Object.fromEntries(await Promise.all(titles.map(async (title) => [title, await attachments(title)])));
+      const [width, height] = await window.run("[innerWidth, innerHeight]");
+      await window.run("window.__effects = []; window.addEventListener('dragover', (event) => window.__effects.push(event.dataTransfer.dropEffect))");
+      await dropFiles(window, [path.join(files, "tab_one.txt")], width / 2, height / 2);
+      const first = await waitFor("the file on a tab", async () => {
+        const now = await held();
+        return titles.find((title) => countOf(now[title], "tab_one.txt") >= 1);
+      }, 5_000);
+      const now = await held();
+      same(titles.map((title) => countOf(now[title], "tab_one.txt")).join(), titles.map((title) => (title === first ? 1 : 0)).join(), "the first file is in the one conversation, once");
+      same(first, titles[0], "and that is the tab shown first");
+      same((await window.run("window.__effects")).every((effect) => effect === "copy"), true, "the browser was told the drop is taken");
+      await app.run("window.canoaWindowsShowAttachTab(1)");
+      await sleep(500);
+      await dropFiles(window, [path.join(files, "tab_two.txt")], width / 2, height / 2);
+      await waitFor("the second file", async () => countOf((await held())[titles[1]], "tab_two.txt") >= 1, 5_000).catch(() => null);
+      const after = await held();
+      same(countOf(after[titles[1]], "tab_two.txt"), 1, "the second file is in the conversation now shown");
+      same(countOf(after[titles[0]], "tab_two.txt"), 0, "and not in the hidden one");
+      same(countOf(after[titles[0]], "tab_one.txt"), 1, "the first file stayed where it was");
     } finally {
       await closeTarget(target.id);
       await waitFor("the window gone", async () => (await state(app)).items.length === 0, 20_000);

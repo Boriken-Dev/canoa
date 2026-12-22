@@ -60,6 +60,82 @@ void main() {
     expect(find.byType(DropTarget), findsOneWidget);
   });
 
+  group('in a browser, a place takes a dropped file only where Flutter\'s hit test reaches it', () {
+    // Each place's own question, as the browser's listener would put it at a point of the view.
+    final asks = <String, bool Function(Offset)>{};
+    VoidCallback Function(int?, {required bool Function(Offset) accepts, required void Function(List<XFile>) onFiles}) listening(String name) =>
+        (viewId, {required accepts, required onFiles}) {
+          asks[name] = accepts;
+          return () => asks.remove(name);
+        };
+
+    Widget place(String name, ChatSession session, SessionStore store, {Widget? child}) => AttachDrop(
+      store: store,
+      session: session,
+      kit: const ComposerKit(),
+      browser: true,
+      listen: listening(name),
+      child: child ?? Center(child: Text(name)),
+    );
+
+    setUp(asks.clear);
+
+    testWidgets('a conversation kept hidden under Offstage takes nothing, the one shown takes it', (tester) async {
+      final store = SessionStore();
+      final first = await _draft(tester, store);
+      final second = store.createDraft()
+        ..peerId = 'local:claude'
+        ..agent = 'Desk';
+      await tester.pumpWidget(_around(Stack(children: [
+        Offstage(offstage: true, child: place('hidden', first, store)),
+        Offstage(offstage: false, child: place('shown', second, store)),
+      ])));
+      final inside = tester.getCenter(find.text('shown'));
+      expect(asks['shown']!(inside), isTrue);
+      expect(asks['hidden']!(inside), isFalse);
+      // Switched: the other is the one shown.
+      await tester.pumpWidget(_around(Stack(children: [
+        Offstage(offstage: false, child: place('hidden', first, store)),
+        Offstage(offstage: true, child: place('shown', second, store)),
+      ])));
+      expect(asks['hidden']!(inside), isTrue);
+      expect(asks['shown']!(inside), isFalse);
+    });
+
+    testWidgets('a conversation under a dialog takes nothing', (tester) async {
+      final store = SessionStore();
+      final session = await _draft(tester, store);
+      late BuildContext below;
+      await tester.pumpWidget(_around(Builder(builder: (context) {
+        below = context;
+        return place('chat', session, store);
+      })));
+      final inside = tester.getCenter(find.text('chat'));
+      expect(asks['chat']!(inside), isTrue);
+      showDialog<void>(context: below, builder: (_) => const AlertDialog(content: Text('sure?')));
+      await tester.pumpAndSettle();
+      expect(asks['chat']!(inside), isFalse);
+      Navigator.of(below).pop();
+      await tester.pumpAndSettle();
+      expect(asks['chat']!(inside), isTrue);
+    });
+
+    testWidgets('an empty part of the place takes the drop too, and a point outside it does not', (tester) async {
+      final store = SessionStore();
+      final session = await _draft(tester, store);
+      await tester.pumpWidget(_around(Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: 200,
+          height: 300,
+          child: place('chat', session, store, child: const Column(children: [Text('top')])),
+        ),
+      )));
+      expect(asks['chat']!(const Offset(100, 250)), isTrue);
+      expect(asks['chat']!(const Offset(300, 250)), isFalse);
+    });
+  });
+
   testWidgets('the guard against a dropped file opening in a window draws what it is given and leaves nothing behind', (tester) async {
     await tester.pumpWidget(_around(const DropGuard(child: Text('window'))));
     expect(find.text('window'), findsOneWidget);

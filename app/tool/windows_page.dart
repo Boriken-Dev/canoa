@@ -182,6 +182,29 @@ class _AttachPaneState extends State<_AttachPane> {
   );
 }
 
+/// Two conversations as the tabs of one window, built as the tabbed window builds them: each under an `Offstage`, the one not shown
+/// hidden and still alive.
+class _AttachTabs extends StatelessWidget {
+  const _AttachTabs({required this.store, required this.sessions, required this.shown});
+
+  final SessionStore store;
+  final List<ChatSession> sessions;
+  final ValueNotifier<int> shown;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: shown,
+    builder: (context, _) => Stack(fit: StackFit.expand, children: [
+      for (final (at, session) in sessions.indexed)
+        Offstage(
+          key: ValueKey('tab-${session.id}'),
+          offstage: at != shown.value,
+          child: TickerMode(enabled: at == shown.value, child: _AttachPane(store: store, session: session)),
+        ),
+    ]),
+  );
+}
+
 /// What the framework holds of the focus and of the text field that has it, in whichever window: the view it is drawn in, and the
 /// field's text, selection and composing range, which only the framework knows (the browser's own input may have moved on).
 String _focusState() {
@@ -265,6 +288,12 @@ Future<void> main(List<String> args) async {
   globalContext['canoaWindowsOpenAttach'] = (() {
     unawaited(items.show(key: 'attach', session: first.id, title: 'Attach', builder: (_) => _AttachPane(store: store, session: first)));
   }).toJS;
+  final attachTab = ValueNotifier(0);
+  globalContext['canoaWindowsOpenAttachTabs'] = (() {
+    attachTab.value = 0;
+    unawaited(items.show(key: 'attach-tabs', session: first.id, title: 'Attach tabs', builder: (_) => _AttachTabs(store: store, sessions: store.sessions.toList(), shown: attachTab)));
+  }).toJS;
+  globalContext['canoaWindowsShowAttachTab'] = ((JSNumber at) => attachTab.value = at.toDartInt).toJS;
   globalContext['canoaWindowsOpenSession'] =((JSString title) {
     final session = store.sessions.firstWhere((each) => each.title == title.toDart);
     unawaited(hub.moveToNewWindow(session));
