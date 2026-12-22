@@ -16,6 +16,8 @@ pub(crate) struct StoreLayer {
     pub(crate) label: String,
     /// Whether it is the person's own, the one layer a write reaches.
     pub(crate) own: bool,
+    /// The folder of the file that holds the layer, where its relative paths are taken from; none when it is not told.
+    pub(crate) base: Option<std::path::PathBuf>,
     /// The layer's `[store]` table, or null when it has none.
     pub(crate) table: Table,
 }
@@ -155,6 +157,7 @@ mod tests {
         let layer = |own: bool, table: Table| StoreLayer {
             label: if own { "yours" } else { "installed" }.to_owned(),
             own,
+            base: None,
             table,
         };
         let layers = [

@@ -94,6 +94,10 @@ impl Files {
                 crate::store::layers::StoreLayer {
                     label: about.map_or_else(|| layer.id.clone(), |each| each.label.clone()),
                     own: about.is_some_and(|each| each.writable),
+                    base: about
+                        .and_then(|each| each.origin.as_deref())
+                        .and_then(|file| std::path::Path::new(file).parent())
+                        .map(std::path::Path::to_path_buf),
                     table: json_of(&layer.document)
                         .and_then(|document| document.get(section).cloned())
                         .unwrap_or(Value::Null),
@@ -234,6 +238,7 @@ impl Files {
             layers.push(crate::store::layers::StoreLayer {
                 label: CONFIG_FILE.to_owned(),
                 own: true,
+                base: None,
                 table: own.unwrap_or(Value::Null),
             });
         }

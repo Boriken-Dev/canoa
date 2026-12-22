@@ -141,9 +141,13 @@ pub(crate) fn merged(layers: &[crate::store::layers::StoreLayer]) -> Vec<Merged>
             if !valid_name(name) || !table.is_object() {
                 continue;
             }
+            let mut table = table.clone();
+            if let (false, Some(base)) = (layer.own, layer.base.as_deref()) {
+                from_folder(&mut table, base);
+            }
             let each = Merged {
                 name: name.clone(),
-                table: table.clone(),
+                table,
                 layer: (!layer.own).then(|| layer.label.clone()),
             };
             match tables.iter().position(|had| had.name == *name) {
@@ -154,6 +158,51 @@ pub(crate) fn merged(layers: &[crate::store::layers::StoreLayer]) -> Vec<Merged>
     }
     tables.retain(|each| each.table.get("enabled") != Some(&Value::Bool(false)));
     tables
+}
+
+/// The keys of a table that name a file or a folder: where the provider comes from, and the program or the voices it runs with.
+const PATH_KEYS: [&str; 4] = ["library", "source", "program", "voices_dir"];
+
+/// Puts the folder of the file that holds a lower layer's `table` in front of each relative path it names, so the path means the
+/// file beside the administrator's canoa.cfg and not one of the same name in the person's folder. A program named with no folder
+/// (`espeak-ng`) is found on the path as ever, and `bundled:js` is no file.
+fn from_folder(table: &mut Value, base: &Path) {
+    let from = |text: &str| {
+        let joined = base.join(text);
+        std::path::absolute(&joined).unwrap_or(joined)
+    };
+    let relative = |text: &str| !text.is_empty() && !Path::new(text).is_absolute();
+    let Some(map) = table.as_object_mut() else {
+        return;
+    };
+    for key in PATH_KEYS {
+        let Some(Value::String(text)) = map.get_mut(key) else {
+            continue;
+        };
+        let bare_program = key == "program" && !text.contains(['/', '\\']);
+        if relative(text) && !bare_program && text.as_str() != crate::provider::BUNDLED_JS {
+            *text = from(text).to_string_lossy().into_owned();
+        }
+    }
+    let Some(Value::Object(settings)) = map.get_mut("source_settings") else {
+        return;
+    };
+    for key in ["dirs", "manifests", "paths", "import_dirs"] {
+        if let Some(Value::Array(items)) = settings.get_mut(key) {
+            for item in items {
+                if let Value::String(text) = item
+                    && relative(text)
+                {
+                    *text = from(text).to_string_lossy().into_owned();
+                }
+            }
+        }
+    }
+    if let Some(Value::String(text)) = settings.get_mut("home")
+        && relative(text)
+    {
+        *text = from(text).to_string_lossy().into_owned();
+    }
 }
 
 /// The tables of `section` as every file of `layers` says them together.
@@ -167,6 +216,7 @@ pub(crate) fn tables_over(layers: &Layers, section: &str) -> Vec<Merged> {
         .map(|file| crate::store::layers::StoreLayer {
             label: file.display().to_string(),
             own: file == layers.own,
+            base: file.parent().map(Path::to_path_buf),
             table: Value::Object(tables_of(file, section).into_iter().collect()),
         })
         .collect();

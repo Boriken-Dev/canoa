@@ -336,3 +336,42 @@ fn a_write_reaches_the_persons_own_file_and_leaves_the_lower_files_as_they_were(
     assert!(!names.contains(&"hall"), "{names:?}");
     assert!(names.contains(&"annex"), "{names:?}");
 }
+
+#[test]
+fn a_lower_layers_relative_paths_are_taken_from_the_folder_of_its_own_file() {
+    let rig = Rig::new("paths", "", "", "");
+    let folder = rig.root.join("admin");
+    fs::create_dir_all(&folder).expect("a folder");
+    let installed = folder.join("installed.cfg");
+    let table = "provider = \"speech_say_piper\"\nlibrary = \"voice.dll\"\nprogram = \"bin/piper\"\nvoices_dir = \"voices\"\n";
+    fs::write(&installed, format!("[say.admin]\n{table}")).expect("installed");
+    fs::write(&rig.own, format!("[say.mine]\n{table}[say.bare]\nprovider = \"speech_say_command\"\nprogram = \"espeak-ng\"\n"))
+        .expect("own");
+    let layers = Layers::from_files(vec![installed, rig.own.clone()]);
+    let tables = crate::assist::voice_tables::tables_over(&layers, "say");
+    let text = |name: &str, key: &str| {
+        tables
+            .iter()
+            .find(|each| each.name == name)
+            .and_then(|each| each.table.get(key))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // The administrator's paths are beside the administrator's file; the person's own stay as written, for their own folder.
+    assert_eq!(
+        PathBuf::from(text("admin", "library")),
+        std::path::absolute(folder.join("voice.dll")).expect("absolute")
+    );
+    assert_eq!(
+        PathBuf::from(text("admin", "program")),
+        std::path::absolute(folder.join("bin/piper")).expect("absolute")
+    );
+    assert_eq!(
+        PathBuf::from(text("admin", "voices_dir")),
+        std::path::absolute(folder.join("voices")).expect("absolute")
+    );
+    assert_eq!(text("mine", "library"), "voice.dll");
+    // A program named with no folder is found on the path as ever.
+    assert_eq!(text("bare", "program"), "espeak-ng");
+}
