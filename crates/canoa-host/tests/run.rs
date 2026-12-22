@@ -214,6 +214,38 @@ fn waits_for_hello(place: &Place, id: &str) {
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
 }
 
+/// Whether a process runs as `pid`.
+fn alive(pid: u64) -> bool {
+    if cfg!(windows) {
+        Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .is_ok_and(|output| {
+                String::from_utf8_lossy(&output.stdout)
+                    .split_whitespace()
+                    .any(|word| word == pid.to_string())
+            })
+    } else {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+}
+
+/// Waits up to `limit` for `pid` to end.
+fn ends_within(pid: u64, limit: Duration) -> bool {
+    let until = Instant::now() + limit;
+    while alive(pid) {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
 #[test]
 fn a_detached_run_is_listed_after_its_caller_ended_and_waited_for_with_no_host_running() {
     let place = Place::new(&scripted());
@@ -233,7 +265,225 @@ fn a_detached_run_is_listed_after_its_caller_ended_and_waited_for_with_no_host_r
     assert_eq!(row["state"], "completed");
     assert_eq!(row["role"], "r");
     assert_eq!(row["agent"], "ana");
+    // The folder as programs name it, never Windows' verbatim form.
+    let folder = row["folder"].as_str().expect("a folder");
+    assert!(!folder.starts_with(r"\\?\"), "{folder}");
     assert_eq!(files(&place.home()), before, "the run wrote outside runs/");
+    // The runner ended by itself once its task was over.
+    let pid = row["pid"].as_u64().expect("the runner's pid");
+    assert!(
+        ends_within(pid, Duration::from_secs(30)),
+        "the runner {pid} still runs"
+    );
+}
+
+#[test]
+fn a_second_runner_for_a_live_run_or_a_finished_one_is_refused() {
+    let place = Place::new(&scripted());
+    let id = place.detached("Wait", &["--agent", "ana"]);
+    let before = place.tasks()[&id].clone();
+    let again = place.run(&["run", "--runner", &id]);
+    assert_eq!(again.status.code(), Some(2), "{}", said(&again));
+    let row = place.tasks()[&id].clone();
+    assert_eq!(row["state"], "working", "{row}");
+    assert_eq!(row["pid"], before["pid"], "{row}");
+    assert_eq!(row["claimed_by"], before["claimed_by"], "{row}");
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let again = place.run(&["run", "--runner", &id]);
+    assert_eq!(again.status.code(), Some(2), "{}", said(&again));
+    assert_eq!(place.tasks()[&id]["state"], "canceled");
+}
+
+#[test]
+fn a_run_that_fails_before_its_runner_answers_ends_with_its_own_status_detached_or_not() {
+    // Pi names its folder by no variable, so an entry of it with a login_dir cannot be served: the runner fails as it starts.
+    let place = Place::new(&format!(
+        "{}\n[host.agents.pi-ana]\nharness = \"pi\"\nlogin_dir = \"logins/ana\"\n",
+        scripted()
+    ));
+    let work = place.work();
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    for detach in [true, false] {
+        let mut args = vec![
+            "run",
+            "--agent",
+            "pi-ana",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ];
+        if detach {
+            args.push("--detach");
+        }
+        let output = place.run(&args);
+        assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("login_dir"),
+            "{}",
+            said(&output)
+        );
+    }
+}
+
+/// The modes of what a run made, on a home a run made itself under umask 002.
+#[cfg(unix)]
+#[test]
+fn a_run_under_umask_002_keeps_its_home_and_its_files_to_this_user() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let place = Place::new(&scripted());
+    let home = place.scratch.0.join("new-home");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg("umask 002; exec \"$0\" \"$@\"")
+        .arg(support::host_binary())
+        .args([
+            "run",
+            "--agent",
+            "ana",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ])
+        .env("AGENTIC_PEER_HOME", &home)
+        .env(canoa::brand::CONFIG, place.config())
+        .stdin(Stdio::null());
+    let output = command.output().expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    let mode = |path: &Path| {
+        std::fs::metadata(path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    let runs = home.join("runs");
+    assert_eq!(mode(&home), 0o700);
+    assert_eq!(mode(&runs), 0o700);
+    assert_eq!(mode(&runs.join("runs.sqlite3")), 0o600);
+    let run = std::fs::read_dir(&runs)
+        .expect("listed")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.is_dir())
+        .expect("the run's folder");
+    assert_eq!(mode(&run), 0o700);
+    assert_eq!(mode(&run.join("runner.log")), 0o600);
+    assert!(!run.join("brief.txt").exists(), "the brief is never a file");
+}
+
+/// Two runs started at once on a home that does not exist yet: both run, and the home ends with one key.
+#[test]
+fn two_runs_started_at_once_on_a_new_home_make_one_key() {
+    let place = Place::new(&scripted());
+    let home = place.scratch.0.join("new-home");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let start = || {
+        place
+            .command(&[
+                "run",
+                "--agent",
+                "ana",
+                "--cwd",
+                work.to_str().expect("text"),
+                "--brief",
+                brief.to_str().expect("text"),
+            ])
+            .env("AGENTIC_PEER_HOME", &home)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("starts")
+    };
+    let (first, second) = (start(), start());
+    for child in [first, second] {
+        let output = child.wait_with_output().expect("ends");
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    }
+    let keys: Vec<String> = std::fs::read_dir(&home)
+        .expect("the home")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("identity"))
+        .collect();
+    assert_eq!(keys.len(), 1, "{keys:?}");
+}
+
+/// A run started from a terminal of its own (a pseudo-terminal that is the caller's controlling terminal): its runner has no
+/// controlling terminal and leads a session of its own, and it goes on after the terminal closed.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_started_from_a_terminal_goes_on_after_it_closes_and_has_none() {
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+    let place = Place::new(&scripted());
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("a pseudo-terminal");
+    grantpt(&master).expect("granted");
+    unlockpt(&master).expect("unlocked");
+    let name = ptsname(&master, Vec::new()).expect("its name");
+    let terminal = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(name.to_str().expect("a path"))
+        .expect("the terminal opens");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Wait").expect("written");
+    let work = place.work();
+    // `setsid -c` makes the caller lead a session whose controlling terminal is its standard input: the pseudo-terminal.
+    let mut caller = Command::new("setsid")
+        .arg("-c")
+        .arg(support::host_binary())
+        .args([
+            "run",
+            "--agent",
+            "ana",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+            "--detach",
+        ])
+        .env("AGENTIC_PEER_HOME", place.home())
+        .env(canoa::brand::CONFIG, place.config())
+        .stdin(terminal.try_clone().expect("a copy"))
+        .stdout(terminal.try_clone().expect("a copy"))
+        .stderr(terminal)
+        .spawn()
+        .expect("setsid (util-linux) runs");
+    let status = caller.wait().expect("the caller ends");
+    assert!(status.success(), "{status}");
+    // The terminal closes.
+    drop(master);
+    std::thread::sleep(Duration::from_secs(2));
+    let (id, row) = place.tasks().into_iter().next().expect("the run is listed");
+    assert_eq!(row["state"], "working", "{row}");
+    let pid = row["pid"].as_u64().expect("the runner's pid");
+    assert!(alive(pid), "the runner ended with the terminal");
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("its stat");
+    let (_, rest) = stat.rsplit_once(')').expect("a stat line");
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    // Field 6 is the session, field 7 the controlling terminal (0: none).
+    assert_eq!(
+        fields[3],
+        pid.to_string(),
+        "the runner leads its own session: {stat}"
+    );
+    assert_eq!(
+        fields[4], "0",
+        "the runner has a controlling terminal: {stat}"
+    );
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
 #[test]
@@ -355,8 +605,9 @@ fn a_role_or_an_agent_canoa_cfg_does_not_have_is_refused() {
     }
 }
 
-/// A usage endpoint on loopback, as Claude Code's provider reads it: each login's token gets the share of its window it has used.
-fn usage_standin(used: &'static [(&'static str, f64)]) -> String {
+/// A usage endpoint on loopback, as Claude Code's provider reads it: each login's token gets the share of its window it has used,
+/// after `delay`.
+fn usage_standin(used: &'static [(&'static str, f64)], delay: Duration) -> String {
     use std::io::Read as _;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
     let address = format!("http://{}", listener.local_addr().expect("an address"));
@@ -373,6 +624,7 @@ fn usage_standin(used: &'static [(&'static str, f64)]) -> String {
                     head.push(byte[0]);
                 }
                 let head = String::from_utf8_lossy(&head).into_owned();
+                std::thread::sleep(delay);
                 let body = used
                     .iter()
                     .find(|(token, _)| head.contains(&format!("Bearer {token}\r\n")))
@@ -417,7 +669,7 @@ fn claude_login(dir: &Path, name: &str, token: &str) -> PathBuf {
 fn claude_entry(name: &str, program: &Path, folder: &Path, usage: &str) -> String {
     format!(
         "[host.agents.{name}]\nharness = \"claude\"\nexecutable = {}\nlogin_dir = {}\nprofiles = [\"full-access\"]\n\
-         account_settings = {{ usage_endpoint = {} }}\n\n",
+         account_settings = {{ usage_endpoint = {}, usage_timeout_ms = 60000 }}\n\n",
         quoted(&program.to_string_lossy()),
         quoted(&folder.to_string_lossy()),
         quoted(usage)
@@ -527,15 +779,189 @@ fn a_run_on_an_entry_with_a_login_dir_runs_there_with_full_access_and_no_key_of_
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
+/// An entry with no login_dir runs the program's usual login: the folder and the key the caller's environment names are not passed
+/// on, the row says which login it was, and once the task is over the runner and the agent's programs end by themselves.
+#[test]
+fn a_run_on_the_usual_login_takes_no_login_of_the_callers_and_ends_with_its_task() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let user = place.scratch.0.join("user");
+    claude_login(&user, ".claude", "fixture-own");
+    let elsewhere = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-other",
+        "fixture-other",
+    );
+    let config = format!(
+        "{FULL_ACCESS}[host.agents.claude-own]\nharness = \"claude\"\nexecutable = {}\nprofiles = [\"full-access\"]\n\
+         account_settings = {{ usage_endpoint = \"http://127.0.0.1:9\" }}\n",
+        quoted(&program.to_string_lossy())
+    );
+    std::fs::write(place.config(), config).expect("written");
+    let record = place.scratch.0.join("record.jsonl");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place
+        .command(&[
+            "run",
+            "--agent",
+            "claude-own",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+            "--json",
+        ])
+        .env("STANDIN_RECORD", &record)
+        .env("STANDIN_ENV", "CLAUDE_CONFIG_DIR,ANTHROPIC_API_KEY")
+        .env("ANTHROPIC_API_KEY", "not-a-key")
+        .env("CLAUDE_CONFIG_DIR", &elsewhere)
+        .env("USERPROFILE", &user)
+        .env("HOME", &user)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let row: Value = serde_json::from_slice(&output.stdout).expect("the row");
+    assert_eq!(row["login"], "local:claude", "{row}");
+    let lines = recorded(&record, |lines| {
+        lines.iter().any(|line| line["env"].is_object())
+    });
+    let mut agents = Vec::new();
+    for started in lines.iter().filter(|line| line["env"].is_object()) {
+        assert_eq!(
+            started["env"]["CLAUDE_CONFIG_DIR"],
+            Value::Null,
+            "{started}"
+        );
+        assert_eq!(
+            started["env"]["ANTHROPIC_API_KEY"],
+            Value::Null,
+            "{started}"
+        );
+        agents.extend(started["pid"].as_u64());
+    }
+    let runner = row["pid"].as_u64().expect("the runner's pid");
+    assert!(
+        ends_within(runner, Duration::from_secs(30)),
+        "the runner {runner} still runs"
+    );
+    for agent in agents {
+        assert!(
+            ends_within(agent, Duration::from_secs(30)),
+            "the agent's program {agent} still runs"
+        );
+    }
+}
+
+/// Choosing a member reads each one's usage, which may take longer than a claim lasts: the run is never shown lost meanwhile,
+/// and the command waiting for it gets its end.
+#[test]
+fn a_run_whose_choice_of_member_outlasts_a_claim_is_not_lost() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let usage = usage_standin(
+        &[("fixture-ana", 10.0), ("fixture-person", 20.0)],
+        Duration::from_secs(25),
+    );
+    let logins = place.scratch.0.join("logins");
+    let ana = claude_login(&logins, ".claude-ana", "fixture-ana");
+    let person = claude_login(&logins, ".claude-person", "fixture-person");
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}{}",
+            claude_entry("claude-ana", &program, &ana, &usage),
+            claude_entry("claude-person", &program, &person, &usage)
+        ),
+    )
+    .expect("written");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let mut caller = place
+        .command(&[
+            "run",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("starts");
+    let mut states = Vec::new();
+    while caller.try_wait().expect("waits").is_none() {
+        let output = place.run(&["tasks", "--json", "--all"]);
+        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap_or_default();
+        states.extend(
+            rows.iter()
+                .filter_map(|row| row["state"].as_str().map(str::to_owned)),
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let output = caller.wait_with_output().expect("ends");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}\nstates {states:?}",
+        said(&output)
+    );
+    assert!(!states.iter().any(|state| state == "lost"), "{states:?}");
+}
+
+/// A role whose only member has no room left ends the run with status 4, naming the member.
+#[test]
+fn a_role_with_no_room_left_ends_with_its_own_status() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let usage = usage_standin(&[("fixture-ana", 100.0)], Duration::ZERO);
+    let ana = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}[host.roles.r]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
+            claude_entry("claude-ana", &program, &ana, &usage)
+        ),
+    )
+    .expect("written");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place.run(&[
+        "run",
+        "--role",
+        "r",
+        "--cwd",
+        work.to_str().expect("text"),
+        "--brief",
+        brief.to_str().expect("text"),
+    ]);
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("claude-ana"),
+        "{}",
+        said(&output)
+    );
+}
+
 #[test]
 fn with_no_role_a_run_goes_to_the_login_with_the_most_left_that_accounts_list_shows() {
     let place = Place::new("");
     let program = claude_program(&place);
-    let usage = usage_standin(&[
-        ("fixture-ana", 90.0),
-        ("fixture-person", 20.0),
-        ("fixture-other", 50.0),
-    ]);
+    let usage = usage_standin(
+        &[
+            ("fixture-ana", 90.0),
+            ("fixture-person", 20.0),
+            ("fixture-other", 50.0),
+        ],
+        Duration::ZERO,
+    );
     let logins = place.scratch.0.join("logins");
     let ana = claude_login(&logins, ".claude-ana", "fixture-ana");
     let person = claude_login(&logins, ".claude-person", "fixture-person");
