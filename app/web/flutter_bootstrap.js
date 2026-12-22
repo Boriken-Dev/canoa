@@ -6,22 +6,35 @@
 // Content-Security-Policy allows the site's own origin alone, and the build puts the fonts there.
 const config = { fontFallbackBaseUrl: "assets/fonts/fallback/", canvasKitBaseUrl: "canvaskit" };
 
-// Whether this page starts the engine in multi-view mode, so that a browser window the app opens is another view of the one
-// running app (caney's WindowsHost reads what this leaves in `window`). Not for the chat alone in a frame or the extension's panel
-// (`mode=chat`, the extension's bridge, a framing page), nor in a browser whose navigator has no `userAgentData`: the shims that view
-// needs lean on the engine's use of the opener's window and document, which was measured in Chromium only. Where it does not start,
-// the app has no windows and what would open in one stays in the page.
-function startsViews() {
+// Starts the engine in multi-view mode, so that a browser window the app opens is another view of the one running app (caney's
+// WindowsHost reads what this leaves in `window`). This is caney's bootstrap (`tool/web/flutter_bootstrap.js`: its `viewsReason`
+// and its list of engines) with the two pages of Canoa that have no views added: the chat alone and the extension's panel.
+//
+// The shims a pop-up view needs lean on the engine's use of the opener's window and document, which was measured in Chromium only:
+// `measuredEngines` names the brands `navigator.userAgentData` reports for the browsers measured (Chrome and Edge both report
+// "Chromium"). A page may set `window.caneyViewEngines` before this script to name others; `?caney_windows=views` asks for views
+// in a browser that is not on the list.
+const measuredEngines = ["Chromium"];
+
+// Why this page starts no views, or null when it does: "frame" (in a frame, as the chat alone `mode=chat`, the extension's bridge
+// and a framing page are), "engine" (not on the list, or no `window.open`). The app reads it from `window.caneyViewsReason`.
+function viewsReason() {
   const query = new URLSearchParams(location.search);
-  if (query.get("mode") === "chat" || window.canoaBridge || window.top !== window) return false;
-  if (typeof window.open !== "function") return false;
-  return navigator.userAgentData !== undefined;
+  if (query.get("mode") === "chat" || window.canoaBridge) return "frame";
+  if (window.top !== window) return "frame";
+  if (typeof window.open !== "function") return "engine";
+  if (query.get("caney_windows") === "views") return null;
+  const engines = Array.isArray(window.caneyViewEngines) ? window.caneyViewEngines : measuredEngines;
+  const brands = navigator.userAgentData?.brands ?? [];
+  return brands.some((each) => engines.includes(each.brand)) ? null : "engine";
 }
 
 _flutter.loader.load({
   config,
   onEntrypointLoaded: async (initializer) => {
-    const views = startsViews();
+    const reason = viewsReason();
+    const views = reason === null;
+    window.caneyViewsReason = reason;
     const engine = await initializer.initializeEngine({ ...config, multiViewEnabled: views });
     // The app's main() runs inside runApp() and reads this; the engine's handle exists only once it returns.
     window.caneyMultiView = views;
