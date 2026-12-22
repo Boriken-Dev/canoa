@@ -23,6 +23,8 @@ use linked::{Hosted, ask, entry, next, send};
 use serde_json::{Value, json};
 use support::{Scratch, example, quoted};
 
+/// A profile of the configuration, which every entry offers its clients.
+const CALM: &str = "[profiles.calm]\nmodel = \"small\"\n";
 /// The entry of these tests: shared, so a session can be taken up again after a restart.
 const SHARED: &str = "shared = true";
 /// The same, ended for being idle after a second by any session that is not the assistant's.
@@ -451,12 +453,13 @@ fn the_assistants_agent_is_started_with_no_built_in_tool() {
 
 #[test]
 fn only_the_assistants_connection_is_held_and_the_entrys_other_sessions_keep_their_tools() {
-    let host = host("entry = \"fixture\"\nfolder = FOLDER", "");
+    let host = host("entry = \"fixture\"\nfolder = FOLDER", CALM);
     let link = host.local.open("@control").expect("the control channel");
     call(&link, 1, "assistant/open", json!({})).expect("opened");
     assert_eq!(starts(&host.scratch.0, "claude", 1).len(), 1);
 
-    // A client of the same entry, after the assistant's session is running.
+    // A client of the same entry, after the assistant's session is running: the entry has a profile, and the client is answered
+    // `initialize` from the running session and opens its own session at once.
     let client = host.local.open("fixture").expect("the entry");
     let dir = support::cwd(&host.scratch);
     ask(
@@ -489,6 +492,22 @@ fn only_the_assistants_connection_is_held_and_the_entrys_other_sessions_keep_the
         .find(|start| !args_of(start).contains(&"--tools="))
         .expect("the other client's program");
     assert!(!args_of(other).contains(&"--strict-mcp-config"), "{other}");
+    host.stop();
+}
+
+#[test]
+fn a_client_that_never_sent_initialize_is_refused_on_an_entry_with_a_profile() {
+    let host = host("", CALM);
+    let client = host.local.open("fixture").expect("the entry");
+    let dir = support::cwd(&host.scratch);
+    let refused = ask(
+        &client,
+        1,
+        "session/new",
+        json!({"cwd": dir, "mcpServers": []}),
+    )
+    .expect_err("a session needs initialize first");
+    assert!(refused.contains("initialize comes first"), "{refused}");
     host.stop();
 }
 
