@@ -47,7 +47,7 @@ pub(crate) fn dir(home: &Path) -> PathBuf {
     home.join("runs")
 }
 
-/// The folder of one run: its log, its brief and, on Unix, its socket.
+/// The folder of one run: its log and, on Unix, its socket.
 pub(crate) fn run_dir(home: &Path, id: &str) -> PathBuf {
     dir(home).join(id)
 }

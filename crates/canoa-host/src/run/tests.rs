@@ -128,6 +128,22 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
     ended
 }
 
+/// The files under `dir` that hold `text`.
+fn holding(dir: &Path, text: &[u8]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("listed").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(holding(&path, text));
+        } else if std::fs::read(&path)
+            .is_ok_and(|bytes| bytes.windows(text.len()).any(|part| part == text))
+        {
+            found.push(path);
+        }
+    }
+    found
+}
+
 #[test]
 fn a_runner_opens_one_task_in_process_and_writes_nothing_of_the_home_but_runs() {
     let root = scratch("alone");
@@ -144,6 +160,8 @@ fn a_runner_opens_one_task_in_process_and_writes_nothing_of_the_home_but_runs() 
         serde_json::from_str(ended.task.as_deref().expect("the task")).expect("A2A's task");
     assert_eq!(runner::result_text(&task).as_deref(), Some("hello"));
     assert_eq!(files(&home), before, "the run wrote outside runs/");
+    let kept = holding(&super::dir(&home), b"Say hello");
+    assert!(kept.is_empty(), "the brief is in {kept:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

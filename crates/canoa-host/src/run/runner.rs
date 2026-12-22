@@ -550,7 +550,9 @@ pub(crate) fn drive(
             );
             stopped.store(false, Ordering::SeqCst);
         }
-        if let Some(task) = bound.seat.snapshot(&task_id) {
+        if let Some(mut task) = bound.seat.snapshot(&task_id) {
+            // The history begins with the brief, which is kept in no file.
+            task.history = None;
             let text = serde_json::to_string(&task).unwrap_or_default();
             if text != seen {
                 seen = text.clone();

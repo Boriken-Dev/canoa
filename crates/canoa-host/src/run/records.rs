@@ -97,7 +97,7 @@ pub(crate) struct Run {
     pub(crate) effort: Option<String>,
     /// How the role's members were ordered, when the run asked.
     pub(crate) strategy: Option<String>,
-    /// The A2A task as A2A writes it (its JSON form), the last the runner saw.
+    /// The A2A task as A2A writes it (its JSON form), the last the runner saw, without its history, which holds the brief.
     pub(crate) task: Option<String>,
 }
 
