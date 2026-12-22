@@ -9,13 +9,13 @@
 )]
 
 pub(crate) mod detach;
+#[cfg(test)]
+mod exit_tests;
 pub(crate) mod link;
 pub(crate) mod records;
 pub(crate) mod runner;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod exit_tests;
 
 use std::path::{Path, PathBuf};
 
