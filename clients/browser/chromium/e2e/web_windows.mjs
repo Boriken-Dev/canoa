@@ -9,6 +9,7 @@
 //  - a file dropped in a window goes to the conversation shown there and to no hidden tab, the drag over says `copy` where a place takes
 //    it and `none` where none does, and the browser never opens it;
 //  - a file opens in a window that draws the file the page serves it;
+//  - a link clicked in a window opens its page in a new tab, by that window's own click;
 //  - the setting: with "this window" a click on a session shows it where it is, with "new windows" the same click opens a window and
 //    shows nothing here, and a click on a file does the same;
 //  - with `views`, the window's keyboard, against the real composer: ASCII, non-ASCII, a composition, Backspace, the caret, Enter, Tab,
@@ -763,6 +764,26 @@ try {
   });
 
   await app.run("window.canoaWindowsShowPageAttach(false)");
+
+  await check("a link clicked in a window opens its page in a new tab, from that window's own click", async () => {
+    // Nothing serves the address: the tab that opens on it is what is checked. The page itself has no click, so a tab it opened would be blocked.
+    const address = `${origin}/linked-page`;
+    const before = (await targets()).map((each) => each.id);
+    await app.run(`window.canoaWindowsOpenLink(${JSON.stringify(address)})`, { gesture: true });
+    const target = await newWindow(known, "the link's window");
+    known.push(target.id);
+    const window = await intoWindow(target);
+    try {
+      await clickOn(window, "open the linked page");
+      const opened = await waitFor("the linked page's tab", async () => (await targets()).find((each) => !before.includes(each.id) && each.url === address), 15_000);
+      known.push(opened.id);
+      same((await targets()).filter((each) => each.url === address).length, 1, "one tab for one click");
+      await closeTarget(opened.id);
+    } finally {
+      await closeTarget(target.id);
+      await waitFor("the window gone", async () => (await state(app)).items.length === 0, 20_000);
+    }
+  });
 
   await check("a click on a session shows it here with 'this window', and opens a window with 'new windows'", async () => {
     await closeTarget(sessionWindow.id);

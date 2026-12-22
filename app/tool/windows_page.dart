@@ -22,6 +22,7 @@ import 'package:canoa/served/host_files.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/surface.dart';
+import 'package:canoa/store/links.dart' show LinkField;
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
@@ -291,6 +292,13 @@ Future<void> main(List<String> args) async {
   globalContext['canoaWindowsOpenAttachTabs'] = (() {
     attachTab.value = 0;
     unawaited(items.show(key: 'attach-tabs', session: first.id, title: 'Attach tabs', builder: (_) => _AttachTabs(store: store, sessions: store.sessions.toList(), shown: attachTab)));
+  }).toJS;
+  // A link of the app (a Store page's address) in a window of its own, to the address the driver names.
+  globalContext['canoaWindowsOpenLink'] = ((JSString address) {
+    final uri = Uri.parse(address.toDart);
+    unawaited(items.show(key: 'link', session: first.id, title: 'Link', builder: (_) => Scaffold(
+      body: Center(child: LinkField(label: 'Home page', uri: uri, shown: 'open the linked page')),
+    )));
   }).toJS;
   globalContext['canoaWindowsShowAttachTab'] = ((JSNumber at) => attachTab.value = at.toDartInt).toJS;
   globalContext['canoaWindowsOpenSession'] =((JSString title) {
