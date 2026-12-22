@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 2,
         "example": 144,
-        "test": 155
+        "test": 157
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4392,28 +4392,28 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "02d3b81e4ac93a63d3b0324a7f9565e07de30956",
+        "ref": "a51b6e2c210779835e4a66ad426e3512fcff59ff",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "e5ffca8534d37fea3b22d61e51cb471d03999fb0",
+        "ref": "0aff57a9ae2f3663fd0d830245632296e5bcedd5",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "e5ffca8534d37fea3b22d61e51cb471d03999fb0",
+        "ref": "0aff57a9ae2f3663fd0d830245632296e5bcedd5",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "e5ffca8534d37fea3b22d61e51cb471d03999fb0",
+        "ref": "0aff57a9ae2f3663fd0d830245632296e5bcedd5",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
@@ -4621,7 +4621,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "0faad1b13fa9e400808f49efc5b5abbd8a8f23ae",
+  "sourceCommit": "93a1a6467c3752fb6d3f2c3b70e7785271e3d73e",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8496,7 +8496,7 @@
       "crates": 835,
       "gitSources": 27,
       "lock": "Cargo.lock",
-      "lockSha256": "79b8ddda10dc7cd583453ef95e7cdc886d3b30ef2c3a2423c6773ce3eb581df8"
+      "lockSha256": "698e55c4deec29abb42bdc80e5a3cc8b5e344d7658518fc7104ef4d6a77f55d0"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,

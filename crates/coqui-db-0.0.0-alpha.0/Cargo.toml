@@ -1,4 +1,4 @@
-# coqui-db/. at 1c476a252320691290c0f147548622d1faa3e112, with what it inherits written out.
+# coqui-db/. at 02411b6c9e1703e88754a167b837a1d1d86bd2b3, with what it inherits written out.
 [package]
 name = "coqui-db"
 version = "0.0.0-alpha.0"
@@ -79,7 +79,7 @@ default-features = false
 features = ["std", "v4"]
 [dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "d9f211598cd37beda86e292fec5b62f920f9840c"
+rev = "2e2de028905cf9d5d272761a632d1281363987d0"
 optional = true
 [dev-dependencies]
 tempfile = "3"
