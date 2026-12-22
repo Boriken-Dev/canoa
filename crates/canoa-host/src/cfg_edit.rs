@@ -19,7 +19,7 @@ enum Kind<'a> {
 
 /// The kind of `value`: a null is no setting, and bytes have no place in a text file.
 fn kind(value: &guatiao::Value) -> Result<Kind<'_>, String> {
-    let wrong = || "a value canoa.cfg cannot hold".to_owned();
+    let wrong = || format!("a value {} cannot hold", canoa::brand::CONFIG_FILE);
     Ok(match value.tag() {
         Ok(Tag::GUATIAO_NULL) => return Err("a null is no setting".to_owned()),
         Ok(Tag::GUATIAO_BOOL) => {

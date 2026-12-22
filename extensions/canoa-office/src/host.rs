@@ -276,7 +276,10 @@ pub(crate) fn read_config(bytes: &[u8]) -> Option<GuatiaoValue> {
         formats
     });
     let document = formats
-        .from_slice(bytes, anycfg::Options::new().name("canoa.cfg"))
+        .from_slice(
+            bytes,
+            anycfg::Options::new().name(crate::brand::CONFIG_FILE),
+        )
         .ok()?;
     TryAsRef::<Map>::try_as_ref(&document)
         .is_some()
