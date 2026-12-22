@@ -178,14 +178,18 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     let role = match (&args.role, &args.agent) {
         (Some(role), _) => {
             if !config.roles.contains_key(role) {
-                return Err(Failed::usage(format!("canoa.cfg has no role {role:?}")));
+                return Err(Failed::usage(format!(
+                    "{} has no role {role:?}",
+                    canoa::brand::CONFIG_FILE
+                )));
             }
             Some(role.clone())
         }
         (None, Some(agent)) => {
             if !config.entries.iter().any(|entry| entry.name == *agent) {
                 return Err(Failed::usage(format!(
-                    "canoa.cfg has no agent entry {agent:?}"
+                    "{} has no agent entry {agent:?}",
+                    canoa::brand::CONFIG_FILE
                 )));
             }
             None
@@ -440,7 +444,7 @@ fn wait(rows: &Runs, id: &str, timeout: Option<Duration>) -> Result<Run, Failed>
 
 /// The task the row last saw, as A2A wrote it.
 fn task_of(row: &Run) -> Option<Task> {
-    serde_json::from_str(row.task.as_deref()?).ok()
+    serde_json::from_str::<Task>(row.task.as_deref()?).ok()
 }
 
 /// Prints the run's reply (to `out` when named) and ends with the status its state gives.
