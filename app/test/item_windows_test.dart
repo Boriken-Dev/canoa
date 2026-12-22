@@ -9,7 +9,6 @@ import 'dart:convert';
 import 'dart:io' show Directory;
 import 'dart:typed_data';
 
-import 'package:caney/caney.dart' show BackendWindows;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/popout/item_windows.dart';
 import 'package:canoa/served/host_files.dart';
@@ -107,10 +106,10 @@ ChatSession _session(SessionStore store, {String title = 'Fix calc'}) =>
 
 typedef _Scene = ({SessionStore store, ChatSession session, FakeWindows windows, ItemWindows items});
 
-_Scene _scene(WidgetTester tester, {bool sameEngine = true, WindowFrame? frame}) {
+_Scene _scene(WidgetTester tester, {bool available = true, WindowFrame? frame}) {
   final store = SessionStore();
   addTearDown(store.dispose);
-  final windows = FakeWindows(sameEngine: sameEngine);
+  final windows = FakeWindows(available: available);
   final items = ItemWindows(windows, store: store, frame: frame);
   addTearDown(items.dispose);
   return (store: store, session: _session(store), windows: windows, items: items);
@@ -126,7 +125,7 @@ Future<void> _showBoth(WidgetTester tester, Widget main, FakeWindows windows) as
         children: [
           Expanded(child: main),
           for (final window in windows.opened)
-            if (!window.isClosed) Expanded(child: Builder(builder: window.builder!)),
+            if (!window.isClosed) Expanded(child: Builder(builder: window.builder)),
         ],
       ),
     ),
@@ -251,17 +250,11 @@ void main() {
       expect(find.text('Open in new window|true'), findsOneWidget);
     });
 
-    testWidgets('a platform whose windows are other pages cannot show one, and the person is told why', (tester) async {
-      final store = SessionStore();
-      addTearDown(store.dispose);
-      final session = _session(store);
-      final worker = FakeWindowBackend();
-      final items = ItemWindows(BackendWindows(worker, linkFor: (_) => throw StateError('no window'), newLinkId: () => 'id'), store: store);
-      addTearDown(items.dispose);
-      final s = (store: store, session: session, items: items);
+    testWidgets('a platform with no windows cannot show one, and the person is told why', (tester) async {
+      final s = _scene(tester, available: false);
       expect(s.items.available, isFalse);
       await expectLater(s.items.show(key: 'a', session: s.session.id, title: 'x', builder: (_) => const Text('x')), throwsStateError);
-      expect(worker.opened, isEmpty);
+      expect(s.windows.opened, isEmpty);
 
       await tester.pumpWidget(
         _app(

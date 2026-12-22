@@ -1,21 +1,16 @@
-// Reading aloud in the places the main chat's buttons do not reach: a conversation in a window of its own, which plays no sound and asks
-// the main window to (so a reply is read the same way wherever it is shown), and a child's conversation, which voice mode follows
-// as it follows the one the person started.
+// Reading aloud in the places the main chat's buttons do not reach: a conversation in a window of its own, which plays no sound and
+// reads with the app's own voices and player (so a reply is read the same way wherever it is shown), and a child's conversation, which
+// voice mode follows as it follows the one the person started.
 import 'dart:async';
 
 import 'package:canoa/chat/child_thread.dart';
 import 'package:canoa/chat/reply_voice.dart';
-import 'package:canoa/popout/popout_app.dart';
-import 'package:canoa/popout/popout_conversation.dart';
 import 'package:canoa/popout/popout_hub.dart';
-import 'package:canoa/popout/popout_launch.dart';
-import 'package:canoa/popout/read_aloud.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/voice/reply_reader.dart';
 import 'package:canoa/voice/speech_output.dart' show SpeakChoices;
-import 'package:coqui_acp_chat/experimental.dart' show ChatSessionView, MemoryViewLink;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,7 +18,7 @@ import 'fixtures/fake_voice.dart';
 import 'fixtures/popout_windows.dart';
 import 'fixtures/scripted_agent.dart';
 
-/// Lets what happens outside the test's clock (the agent's lines, a link's messages, the share's timer) happen, then draws.
+/// Lets what happens outside the test's clock (the agent's lines) happen, then draws.
 Future<void> _settle(WidgetTester tester) async {
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
   await tester.pump();
@@ -65,31 +60,18 @@ Future<_Scene> _scene(WidgetTester tester) async {
   addTearDown(reader.dispose);
   final voiceModes = <bool>[];
   final windows = FakeWindows();
-  final hub = PopoutHub(store, windows, shareInterval: const Duration(milliseconds: 10), reader: reader, onVoiceMode: voiceModes.add);
+  final hub = PopoutHub(store, windows, reader: reader, onVoiceMode: voiceModes.add);
   addTearDown(hub.dispose);
   return _Scene(store, agent, session, hub, windows, reader, output, voiceModes);
 }
 
-/// The window's own program on screen: attached by a link that carries what it asks of the main window.
-Future<RemoteReplySpeaker> _show(WidgetTester tester, FakeWindow window) async {
-  // Attached on the real clock, as the window's own program would be, so what the owner sends reaches it.
-  final (link, view) = (await tester.runAsync(() async {
-    final link = ReadAloudLink(window.far!);
-    return (link, await ChatSessionView.attach(link, clientId: 'window-1', name: 'the pop-out window'));
-  }))!;
-  final speaker = RemoteReplySpeaker(link);
-  addTearDown(speaker.dispose);
-  await tester.pumpWidget(PopoutApp(launch: PopoutLaunch(link: 'test', title: window.title), conversation: LinkedConversation(view), onClose: window.closeByUser, speaker: speaker));
-  await _settle(tester);
-  return speaker;
-}
-
 void main() {
   group('a conversation in a window of its own', () {
-    testWidgets('has Play beside Copy on a reply, which the main window reads, and Stop ends it', (tester) async {
+    testWidgets('has Play beside Copy on a reply, which the app reads, and Stop ends it', (tester) async {
       final scene = await _scene(tester);
-      await tester.runAsync(() => scene.hub.popOut(scene.session));
-      await _show(tester, scene.windows.opened.single);
+      await tester.runAsync(() => scene.hub.moveToNewWindow(scene.session));
+      await showLiveWindow(tester, scene.windows.opened.single);
+      await _settle(tester);
       expect(find.byKey(const Key('reply-play')), findsOneWidget);
       expect(find.byTooltip('Copy message'), findsWidgets);
 
@@ -97,7 +79,7 @@ void main() {
       await _settle(tester);
       expect(scene.output.spoken, contains('It is done.'), reason: 'the main window\'s voice reads the reply');
       expect(scene.reader.isReading(scene.reader.reading!), isTrue);
-      expect(find.byKey(const Key('reply-stop')), findsOneWidget, reason: 'the window shows what the main window is doing');
+      expect(find.byKey(const Key('reply-stop')), findsOneWidget, reason: 'the window shows what the reader is doing');
 
       await tester.tap(find.byKey(const Key('reply-stop')));
       await _settle(tester);
@@ -108,8 +90,9 @@ void main() {
 
     testWidgets('has the voice mode switch, which follows that window\'s conversation and is kept', (tester) async {
       final scene = await _scene(tester);
-      await tester.runAsync(() => scene.hub.popOut(scene.session));
-      await _show(tester, scene.windows.opened.single);
+      await tester.runAsync(() => scene.hub.moveToNewWindow(scene.session));
+      await showLiveWindow(tester, scene.windows.opened.single);
+      await _settle(tester);
       await tester.tap(find.byKey(const Key('composer-plus')));
       await _settle(tester);
       expect(find.byKey(const Key('voice-mode')), findsOneWidget);
@@ -137,36 +120,16 @@ void main() {
 
     testWidgets('has neither where the app cannot read aloud', (tester) async {
       final scene = await _scene(tester);
-      final bare = PopoutHub(scene.store, FakeWindows(), shareInterval: const Duration(milliseconds: 10));
+      final windows = FakeWindows();
+      final bare = PopoutHub(scene.store, windows);
       addTearDown(bare.dispose);
-      await tester.runAsync(() => bare.popOut(scene.session));
-      final window = (bare.windows as FakeWindows).opened.single;
-      final view = await tester.runAsync(() => ChatSessionView.attach(window.far!, clientId: 'window-1', name: 'the pop-out window')) as ChatSessionView;
-      await tester.pumpWidget(PopoutApp(launch: PopoutLaunch(link: 'test', title: window.title), conversation: LinkedConversation(view), onClose: window.closeByUser));
+      await tester.runAsync(() => bare.moveToNewWindow(scene.session));
+      await showLiveWindow(tester, windows.opened.single);
       await _settle(tester);
       expect(find.byKey(const Key('reply-play')), findsNothing);
       expect(find.byKey(const Key('voice-mode')), findsNothing);
       expect(tester.widget<IconButton>(find.byKey(const Key('composer-plus'))).onPressed, isNull, reason: 'nothing to put in the menu');
       expect(find.text('It is done. Really.'), findsOneWidget);
-    });
-  });
-
-  group('the link a window reads aloud over', () {
-    test('keeps its own messages from the chat and the chat\'s from reading aloud', () async {
-      final (near, far) = MemoryViewLink.pair();
-      final link = ReadAloudLink(far);
-      final chat = <Map<String, Object?>>[], read = <Map<String, Object?>>[];
-      link.messages.listen(chat.add);
-      link.asks.listen(read.add);
-      near.send({'t': 'state', 'n': 1});
-      near.send({'t': readAsks, 'op': 'hello'});
-      near.send({'t': readTells, 'voice': true});
-      await pumpEventQueue();
-      expect(chat, [
-        {'t': 'state', 'n': 1},
-      ]);
-      expect(read.map((each) => each['t']), [readAsks, readTells]);
-      await link.close();
     });
   });
 

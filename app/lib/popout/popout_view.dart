@@ -14,13 +14,10 @@ import 'popout_conversation.dart';
 /// [PopoutConversation], the conversation the main window holds. It keeps nothing of the conversation itself; what the person does
 /// here is asked of the conversation, and what comes of it, or of an answer given elsewhere, shows as the next state.
 class PopoutChat extends StatefulWidget {
-  const PopoutChat({super.key, required this.conversation, this.onDock, this.banner, this.renderers = chat.ChatRenderers.none, this.speaker});
+  const PopoutChat({super.key, required this.conversation, this.onDock, this.renderers = chat.ChatRenderers.none, this.speaker});
 
-  /// Reads replies aloud, through the main window when this window is another page; null for none, which leaves voice mode's switch out.
+  /// Reads replies aloud; null for none, which leaves voice mode's switch out.
   final ReplySpeaker? speaker;
-
-  /// A line under the header, from the platform the window runs in; null for none.
-  final Widget? banner;
 
   final PopoutConversation conversation;
 
@@ -48,7 +45,7 @@ class _PopoutChatState extends State<PopoutChat> {
   void initState() {
     super.initState();
     _session.addListener(_changed);
-    // Whether anything can be read aloud is told by the main window after the transcript was first drawn.
+    // Whether anything can be read aloud can change after the transcript was first drawn.
     widget.speaker?.addListener(_changed);
     _events = _session.events.listen(_event);
     unawaited(widget.conversation.done.then((_) => _changed()));
@@ -129,7 +126,6 @@ class _PopoutChatState extends State<PopoutChat> {
             ]),
           ),
         ),
-        if (widget.banner != null) widget.banner!,
         if (!view.isOpen)
           MaterialBanner(
             content: const Text('The main window no longer holds this conversation.'),

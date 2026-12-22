@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 
+import 'package:caney/caney.dart' show AppWindows;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity, ChatLook;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
@@ -275,7 +276,10 @@ class AppearanceSection extends StatelessWidget {
           ChoiceRow<OpenIn>(
             title: context.t('settings.open_in'),
             configKey: const ['appearance', 'open_in'],
-            description: context.t('settings.open_in_description'),
+            description: switch (AppWindows.maybeOf(context)) {
+              final windows? when !windows.available => context.t('settings.open_in_unavailable'),
+              _ => context.t('settings.open_in_description'),
+            },
             fieldKey: const Key('settings-open-in'),
             value: config.openIn,
             choices: [(OpenIn.thisWindow, context.t('settings.open_in_this')), (OpenIn.newWindows, context.t('settings.open_in_new'))],

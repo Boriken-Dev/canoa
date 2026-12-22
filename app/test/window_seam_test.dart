@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 Widget _words(String text) => Directionality(textDirection: TextDirection.ltr, child: Text(text));
 
 WindowRequest _request(String title, String words, {Size size = popoutSize}) =>
-    popoutRequest(title: title, look: 'canoa', density: 'normal', size: size, builder: (_) => _words(words));
+    popoutRequest(title: title, size: size, builder: (_) => _words(words));
 
 void main() {
   test('no file of the app imports Flutter\'s windowing API: caney owns it', () {
@@ -62,7 +62,7 @@ void main() {
       await tester.pumpWidget(app(const Text('main')));
       expect(windows.available, isTrue, reason: 'flutter test runs with the windowing feature on');
       expect(windows.drawsWidgets, isTrue);
-      final window = await openWindow(windows, _request('A', 'a'));
+      final window = openWindow(windows, _request('A', 'a'));
       expect(window.isClosed, isFalse);
     });
 
@@ -71,12 +71,11 @@ void main() {
       final seen = <int>[];
       windows.addListener(() => seen.add(windows.windows.length));
 
-      final window = await openWindow(windows, _request('Fix calc', 'in the window', size: const Size(400, 500)));
+      final window = openWindow(windows, _request('Fix calc', 'in the window', size: const Size(400, 500)));
       await tester.pump();
 
       expect(windows.windows, [window]);
       expect(seen, [1]);
-      expect(window.link, isNull, reason: 'a window of the engine draws the conversation itself');
       expect(window.title, 'Fix calc');
       expect(window.size, const Size(400, 500));
       expect(find.text('main'), findsOneWidget);
@@ -86,8 +85,8 @@ void main() {
 
     testWidgets('several windows are listed in the order they opened, each with its own id', (tester) async {
       await tester.pumpWidget(app(const Text('main')));
-      final a = await openWindow(windows, _request('A', 'a'));
-      final b = await openWindow(windows, _request('B', 'b'));
+      final a = openWindow(windows, _request('A', 'a'));
+      final b = openWindow(windows, _request('B', 'b'));
       await tester.pump();
       expect(windows.windows, [a, b]);
       expect(a.id, isNot(b.id));
@@ -97,7 +96,7 @@ void main() {
 
     testWidgets('title and size are set, and focus and close go to the window', (tester) async {
       await tester.pumpWidget(app(const Text('main')));
-      final window = await openWindow(windows, _request('A', 'a'));
+      final window = openWindow(windows, _request('A', 'a'));
       await tester.pump();
 
       window.setTitle('B');
@@ -122,11 +121,11 @@ void main() {
     testWidgets('closing one window leaves the app and the other windows as they were, and says so to what asked', (tester) async {
       await tester.pumpWidget(app(const Text('main')));
       var told = 0;
-      final a = await openWindow(
+      final a = openWindow(
         windows,
-        popoutRequest(title: 'A', look: 'canoa', density: 'normal', builder: (_) => _words('a'), onClosed: () => told++),
+        popoutRequest(title: 'A', builder: (_) => _words('a'), onClosed: () => told++),
       );
-      final b = await openWindow(windows, _request('B', 'b'));
+      final b = openWindow(windows, _request('B', 'b'));
       await tester.pump();
 
       a.close();
@@ -139,21 +138,21 @@ void main() {
     });
   });
 
-  test('a platform with no windows offers none, says why, and its host is the app itself', () async {
+  test('a platform with no windows offers none, says why, and its host is the app itself', () {
     final none = InlineWindows();
     expect(none.available, isFalse);
     expect(none.windows, isEmpty);
     const app = SizedBox();
     expect(none.host(app), same(app));
-    expect(none.open(popoutRequest(title: 'T', look: 'canoa', density: 'normal')), isNull);
+    expect(none.open(popoutRequest(title: 'T', builder: (_) => const SizedBox())), isNull);
     expect(none.lastRefusal, WindowRefusal.unavailable);
-    await expectLater(openWindow(none, popoutRequest(title: 'T', look: 'canoa', density: 'normal')), throwsStateError);
+    expect(() => openWindow(none, popoutRequest(title: 'T', builder: (_) => const SizedBox())), throwsStateError);
   });
 
-  test('a window that cannot open says why in words the person reads', () async {
+  test('a window that cannot open says why in words the person reads', () {
     final blocked = InlineWindows(reason: WindowRefusal.blocked);
-    await expectLater(
-      openWindow(blocked, popoutRequest(title: 'T', look: 'canoa', density: 'normal')),
+    expect(
+      () => openWindow(blocked, popoutRequest(title: 'T', builder: (_) => const SizedBox())),
       throwsA(isA<StateError>().having((error) => error.message, 'message', contains('allow pop-ups'))),
     );
   });

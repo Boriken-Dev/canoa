@@ -45,7 +45,6 @@
   "lib/loadout/overlay_knowledge.dart": 3,
   "lib/loadout/overlay_options.dart": 5,
   "lib/main.dart": 31,
-  "lib/popout/popout_app.dart": 1,
   "lib/popout/popout_view.dart": 4,
   "lib/profile/approval_dialog.dart": 7,
   "lib/profile/effective_setup.dart": 5,

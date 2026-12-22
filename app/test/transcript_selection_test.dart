@@ -62,14 +62,14 @@ void main() {
     final agent = ScriptedAgent();
     final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
     final windows = FakeWindows();
-    final hub = PopoutHub(store, windows, shareInterval: const Duration(milliseconds: 10));
+    final hub = PopoutHub(store, windows);
     addTearDown(hub.dispose);
     unawaited(store.sendText('Fix addNumbers'));
     agent.update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'Reading calc.js.'}});
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.runAsync(() => hub.popOut(session));
-    await showWindow(tester, windows.opened.single);
+    await tester.runAsync(() => hub.moveToNewWindow(session));
+    await showLiveWindow(tester, windows.opened.single);
 
     final transcript = find.byType(SelectableTranscript);
     expect(transcript, findsOneWidget);

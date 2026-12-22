@@ -120,7 +120,6 @@ import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
 import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows;
 import 'popout/platform.dart' as popout_platform;
-import 'popout/popout_app.dart';
 import 'popout/popout_hub.dart';
 import 'permissions/protected_paths.dart' show ProtectedPaths;
 import 'permissions/rule_log.dart';
@@ -277,9 +276,6 @@ Future<void> main(List<String> args) async {
   // The executable's own entry takes this before Flutter starts; reaching here means a runner built without it, which must
   // not answer a host's own command by opening another window.
   if (args.firstOrNull == canoaChildFlag) throw StateError('this build has no entry for $canoaChildFlag');
-  // A page the app opened for one conversation runs this same program, and only shows that conversation.
-  final popped = popout_platform.popoutLaunch();
-  if (popped != null) return runPopout(popped);
   WidgetsFlutterBinding.ensureInitialized();
   // A page a `canoa` served uses that host for what a desktop does on its own computer; the probe says at once whether this
   // browser's key is accepted there, and a page that cannot reach its host's control channel keeps its sessions in the browser.

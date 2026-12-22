@@ -1,7 +1,7 @@
 // The windows of the web app as a bare Flutter page for a browser test: the session list, the Files panel and a terminal's shells of
 // the real app, over two conversations answered by an agent in the page ("echo: TEXT") and a shell that runs what is typed ("ran:
-// LINE"). A conversation, a file and a terminal each open in a browser window of their own, which is this same page started as that
-// window. Built beside the app with
+// LINE"). A conversation, a file and a terminal each open in a browser window of their own, a view of this one page. Built beside the app
+// with
 //   flutter build web --release --no-web-resources-cdn -t tool/windows_page.dart -o <dir>
 // and driven by `clients/browser/chromium/e2e/web_windows.mjs`, which reads what the page holds through `canoaWindows*`.
 import 'dart:async';
@@ -13,7 +13,6 @@ import 'package:caney/caney.dart' show AppWindows, AppWindowsScope;
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/popout/item_windows.dart' show ItemWindows;
 import 'package:canoa/popout/platform.dart' as platform;
-import 'package:canoa/popout/popout_app.dart';
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/rail/session_rail.dart';
 import 'package:canoa/served/host_files.dart';
@@ -161,8 +160,6 @@ int _frames = 0;
 final _keys = <String>[];
 
 Future<void> main(List<String> args) async {
-  final popped = platform.popoutLaunch();
-  if (popped != null) return runPopout(popped);
   WidgetsFlutterBinding.ensureInitialized();
   // What the checks of the keyboard and of the frames read: the keys the framework heard, and how many frames it drew.
   HardwareKeyboard.instance.addHandler((event) {
@@ -217,7 +214,7 @@ Future<void> main(List<String> args) async {
   globalContext['canoaWindowsState'] = (() => describe().toJS).toJS;
   globalContext['canoaWindowsOpenSession'] = ((JSString title) {
     final session = store.sessions.firstWhere((each) => each.title == title.toDart);
-    unawaited(hub.popOut(session));
+    unawaited(hub.moveToNewWindow(session));
   }).toJS;
   globalContext['canoaWindowsOpenTerminal'] = (() {
     unawaited(terminal.openInWindow(home.currentContext!, first, controller));
@@ -253,7 +250,7 @@ Future<void> main(List<String> args) async {
                   onNewSession: () {},
                   onSearch: () {},
                   onClose: store.close,
-                  onOpenWindow: hub.popOut,
+                  onOpenWindow: hub.moveToNewWindow,
                   opensInWindow: hub.openInNewWindows,
                 ),
               ),

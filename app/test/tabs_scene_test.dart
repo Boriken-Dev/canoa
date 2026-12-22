@@ -33,7 +33,7 @@ Future<_Scene> _scene(WidgetTester tester, Size size) async {
     agents.add(agent);
   }
   // A desktop's windows are of its own engine, so a session shown has its button to open it in a window.
-  await pumpApp(tester, store, size: size, popoutWindows: FakeWindows(sameEngine: true));
+  await pumpApp(tester, store, size: size, popoutWindows: FakeWindows());
   await _settle(tester);
   // Only the session shown when the app opened is a tab; choosing the others opens theirs.
   for (final session in sessions) {

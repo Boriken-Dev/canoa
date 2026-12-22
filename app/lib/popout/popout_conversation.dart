@@ -2,13 +2,11 @@ import 'dart:async';
 
 import 'package:coqui_acp/coqui_acp.dart' show AcpElicitationAnswer, AcpPermissionOption;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' as model;
-import 'package:coqui_acp_chat/experimental.dart' show ChatSessionView;
 
 import '../session_store.dart';
 
 /// What a window shows of a conversation and what it may ask of it: the conversation's model to draw, and the person's actions on it
-/// by the window's own client name. A window of the app's own engine holds the main window's conversation itself ([LiveConversation]);
-/// a window that is another page holds a copy kept by a link ([LinkedConversation]).
+/// by the window's own client name. A window holds the main window's conversation itself ([LiveConversation]).
 abstract interface class PopoutConversation {
   /// The conversation to draw. Never changed by the window: it asks through the methods below.
   model.ChatSession get session;
@@ -107,38 +105,4 @@ final class LiveConversation implements PopoutConversation {
     canoa.chat.detachClient(clientId);
     if (!_done.isCompleted) _done.complete(reason);
   }
-}
-
-/// A conversation kept in a window that is another page, by a view attached over a link.
-final class LinkedConversation implements PopoutConversation {
-  LinkedConversation(this.view);
-
-  final ChatSessionView view;
-
-  @override
-  model.ChatSession get session => view.session;
-
-  @override
-  String get clientId => view.clientId;
-
-  @override
-  bool get isOpen => view.isOpen;
-
-  @override
-  Future<String?> get done => view.done;
-
-  @override
-  Future<void> send(String text) => view.send(text);
-
-  @override
-  void cancel() => view.cancel();
-
-  @override
-  void choosePermission(model.PermissionQuestion question, AcpPermissionOption? option) => view.choosePermission(question, option);
-
-  @override
-  void answerQuestion(model.AgentQuestion question, AcpElicitationAnswer answer) => view.answerQuestion(question, answer);
-
-  @override
-  Future<void> detach() => view.detach();
 }

@@ -370,7 +370,7 @@ class _ConversationViewState extends State<ConversationView> {
     final messenger = ScaffoldMessenger.of(context);
     final text = AppText.of(context);
     try {
-      await widget.handle.popout!.popOut(session);
+      await widget.handle.popout!.moveToNewWindow(session);
       widget.assistant?.onPoppedOut?.call();
     } catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(text('window.failed', {'why': hostWords(error)}))));
@@ -396,7 +396,7 @@ class _ConversationViewState extends State<ConversationView> {
       if (session != null && !session.isDraft && !widget.chatOnly) ('Session details', Icons.view_sidebar_outlined, () => _showInspector(session)),
       if (session != null && !widget.chatOnly && (widget.handle.moveTargets?.call(session).isNotEmpty ?? false))
         ('Move to…', Icons.drive_file_move_outlined, () => unawaited(widget.handle.move!(context, session))),
-      if (session != null && (!widget.narrow || Uri.base.queryParameters['view'] == 'panel') && !session.isDraft && (widget.handle.popout?.available ?? false))
+      if (session != null && !widget.narrow && !session.isDraft && (widget.handle.popout?.available ?? false))
         if (widget.handle.popout!.isPoppedOut(session))
           (context.t('window.bring_back'), Icons.close_fullscreen, () => unawaited(widget.handle.popout!.dockBack(session)))
         else
@@ -406,7 +406,9 @@ class _ConversationViewState extends State<ConversationView> {
       if (widget.assistant?.onMemories case final memories? when session != null && !session.isDraft)
         (context.t('memories.title'), Icons.psychology_outlined, memories),
       if (!widget.chatOnly) ?_workspaceEntry(session),
-      if (widget.chatOnly && widget.onOpenFullApp != null) ('Open in ${Brand.name}', Icons.open_in_new, widget.onOpenFullApp!),
+      if (widget.chatOnly && widget.onOpenFullApp != null)
+        // The extension's side panel opens the conversation in front in a page of its own, as the browser's own tab.
+        (Uri.base.queryParameters['view'] == 'panel' ? context.t('window.full_page') : 'Open in ${Brand.name}', Icons.open_in_new, widget.onOpenFullApp!),
       if (session?.profile case final report?)
         ('Profile', Icons.tune, () => unawaited(showSelectableDialog<void>(context: context, builder: (_) => ProfileReportDialog(report: report)))),
     ];

@@ -28,7 +28,7 @@ Future<_Scene> _scene(WidgetTester tester, {int count = 3, bool narrow = false})
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final store = SessionStore();
   addTearDown(store.dispose);
-  final windows = FakeWindows(sameEngine: true, draw: true);
+  final windows = FakeWindows(draw: true);
   final hub = PopoutHub(store, windows);
   addTearDown(hub.dispose);
   final sessions = <ChatSession>[];

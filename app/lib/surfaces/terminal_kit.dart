@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
-import '../popout/item_terminal.dart';
 import '../popout/item_windows.dart';
-import '../popout/popout_window.dart' show PopoutItem;
 import '../session_store.dart';
 import '../shell/surface.dart';
 import 'terminal_clipboard.dart';
@@ -15,9 +13,8 @@ import 'terminal_surface.dart';
 
 export 'terminal_panel.dart' show TerminalPanel;
 export 'terminal_section_view.dart' show TerminalIndex, TerminalMain;
-export '../popout/terminal_window.dart' show TerminalWindow;
 
-/// The terminal as the web build loads it on first use: the shells, the emulator that draws them and their windows. The rest of the
+/// The terminal as the web build loads it on first use: the shells and the emulator that draws them. The rest of the
 /// app reaches it only through [TerminalImpl] and [TerminalWorkspaceHandle], which `terminal_surface.dart` declares.
 TerminalImpl terminalImpl() => const _Impl();
 
@@ -90,8 +87,6 @@ final class _Impl implements TerminalImpl {
       changes: Listenable.merge([workspace, env.store]),
       builder: (_) => TerminalPanel(workspace: workspace, window: true, focusOnMount: true),
       onClosed: () => workspace.inWindow = false,
-      item: PopoutItem(PopoutItem.terminal, {'lang': AppText.of(context).language}),
-      serve: (link) => serveTerminal(workspace, link),
     );
     // A window that could not open leaves the screens where they were.
     if (!windows.isOpen(key)) workspace.inWindow = false;

@@ -1,44 +1,22 @@
 import 'dart:async';
 
 import 'package:caney/caney.dart' show AppWindowHandle, AppWindows;
-import 'package:coqui_acp_chat/experimental.dart' show ChatSessionShare;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
 
 import '../chat/reply_voice.dart' show followReplies;
-import '../extension/tab_shares.dart' show sessionKeyOf;
 import '../session_store.dart';
 import '../tabs/window_tabs.dart';
 import '../voice/reply_reader.dart';
 import 'hub_tabs.dart';
 import 'item_windows.dart' show WindowFrame;
-import 'link_stream.dart';
 import 'popout_conversation.dart';
 import 'popout_window.dart';
-import 'read_aloud.dart';
-import 'shared_chat.dart';
+import 'session_reply_speaker.dart';
 
 export 'popout_window.dart';
 
-/// A conversation's window that is another page, and what serves it over its link.
-final class _Popped {
-  _Popped(this.window, {required this.share, this.reading});
-  final AppWindowHandle window;
-
-  /// The share that serves the window's link.
-  final ChatSessionShare share;
-
-  /// Answers the window's read-aloud over its link, when the app can read aloud.
-  final ReadAloudBridge? reading;
-
-  Future<void> end() async {
-    reading?.close();
-    await share.close();
-    window.close();
-  }
-}
-
-/// A window of this engine and the conversations it holds as tabs. Each tab draws the store's own conversation through a
+/// A window and the conversations it holds as tabs. Each tab draws the store's own conversation through a
 /// [LiveConversation] of its own, attached under the window's name.
 final class _Group {
   _Group(this.window);
@@ -52,17 +30,17 @@ final class _Group {
 /// A window the person can move a tab to.
 typedef TabWindow = ({String id, String title, int tabs});
 
-/// Where the conversations of a store are shown: as tabs of the main window, or of a window of their own. A window of this engine
-/// draws the main window's conversations themselves: a conversation, its turn and what the agent waits on are one set of objects,
-/// which what the person does in any window changes. A window that is another page is a view of one over a link. A session is a tab
-/// in at most one window, and moving it closes it where it was; a window closed or a tab moved back leaves the conversation as it was.
+/// Where the conversations of a store are shown: as tabs of the main window, or of a window of their own. A window draws the main
+/// window's conversations themselves: a conversation, its turn and what the agent waits on are one set of objects, which what the
+/// person does in any window changes. A session is a tab in at most one window, and moving it closes it where it was; a window
+/// closed or a tab moved back leaves the conversation as it was. Where the platform has no windows nothing is moved out: the
+/// conversations stay in the page.
 class PopoutHub extends ChangeNotifier {
   PopoutHub(
     this.store,
     this.windows, {
     this.look = 'canoa',
     this.density = 'normal',
-    this.shareInterval = const Duration(milliseconds: 80),
     this.reader,
     this.onVoiceMode,
     this.frame,
@@ -75,20 +53,17 @@ class PopoutHub extends ChangeNotifier {
   /// The key of the main window among the windows tabs are in.
   static const mainKey = 'main';
 
-  /// Reads replies aloud for the windows that play no sound of their own; null where the app cannot.
+  /// Reads replies aloud for the windows, which play no sound of their own; null where the app cannot.
   final ReplyReader? reader;
 
   /// Told when a window turns voice mode on or off, to keep the choice.
   final ValueChanged<bool>? onVoiceMode;
 
-  /// Gives a window of this engine the app's theme and words; null where the window draws its own.
+  /// Gives a window the app's theme and words; null where the window draws its own.
   final WindowFrame? frame;
 
   final SessionStore store;
   final AppWindows windows;
-
-  /// The least time between two states sent to a window that is another page.
-  final Duration shareInterval;
 
   /// The names of the app's look and density, for a window to draw with.
   String look, density;
@@ -103,7 +78,6 @@ class PopoutHub extends ChangeNotifier {
   /// Shows the start screen of a new session: told when the main window is left with no tab to show.
   VoidCallback? onNewSession;
 
-  final _popped = <String, _Popped>{};
   final _groups = <String, _Group>{};
   String? _lastMain;
   bool _syncing = false;
@@ -111,16 +85,11 @@ class PopoutHub extends ChangeNotifier {
   /// Whether this platform can show a conversation in a window of its own.
   bool get available => windows.available;
 
-  /// Whether a session moves between windows as a tab: the windows draw what this engine gives them.
-  bool get movesTabs => windows.available && windows.drawsWidgets;
-
   /// Whether [session] is shown in a window of its own now.
-  bool isPoppedOut(ChatSession session) => _popped.containsKey(session.id) || _groupOf(session.id) != null;
+  bool isPoppedOut(ChatSession session) => _groupOf(session.id) != null;
 
   /// The names the views of [session] are attached under: empty while its window has not attached yet, or it has none.
   List<String> viewsOf(ChatSession session) {
-    final held = _popped[session.id];
-    if (held != null) return held.share.views;
     final live = _groupOf(session.id)?.lives[session.id];
     return live != null && live.isOpen ? [live.clientId] : const [];
   }
@@ -147,7 +116,7 @@ class PopoutHub extends ChangeNotifier {
   /// Whether [session] is a tab where it is shown: one that has started, or is starting; not the start screen of a new session.
   bool _tabbable(ChatSession session) => !session.isDraft || store.isStarting(session);
 
-  /// The tabs of a window of its own, to listen to; null for a window that is not one of this engine's.
+  /// The tabs of a window of its own, to listen to; null for a window that is not one.
   WindowTabs? tabsOf(String key) => key == mainKey ? mainTabs : _groups[key]?.tabs;
 
   /// The conversation a tab of the window [key] draws, and what reads it aloud.
@@ -170,44 +139,11 @@ class PopoutHub extends ChangeNotifier {
   }
 
   /// Whether [session] can move to another window.
-  bool canMove(ChatSession session) => movesTabs && !session.isDraft;
+  bool canMove(ChatSession session) => available && !session.isDraft;
 
   String _titleOf(_Group group) {
     final shown = store.sessions.where((session) => session.id == group.tabs.current).firstOrNull;
     return shown?.title ?? group.window.title;
-  }
-
-  /// Opens [session] in a window of its own, or brings the one it is in forward. For a window of this engine that is a tab moved
-  /// there; for a window that is another page, a view of the conversation.
-  Future<void> popOut(ChatSession session) async {
-    if (movesTabs) return moveToNewWindow(session);
-    final held = _popped[session.id];
-    if (held != null) return held.window.activate();
-    if (!available || session.isDraft) throw StateError('This conversation cannot be shown in a window of its own yet');
-    final window = await openWindow(windows, popoutRequest(title: windowTitled(session.title), look: look, density: density, session: sessionKeyOf(session)));
-    // Two requests for the same window can pass the check above; the second window goes.
-    if (_popped.containsKey(session.id)) {
-      window.close();
-      return;
-    }
-    final windowLink = window.link;
-    if (windowLink == null) {
-      window.close();
-      throw StateError('A window of this engine draws what it is given');
-    }
-    final link = WindowViewLink(windowLink);
-    final share = ChatSessionShare(CanoaSharedChat(store, session), minInterval: shareInterval);
-    final reading = reader == null ? null : ReadAloudLink(link);
-    final bridge = reader == null || reading == null
-        ? null
-        : ReadAloudBridge(reader: reader!, link: reading, session: session.id, onVoiceMode: onVoiceMode ?? (_) {});
-    final popped = _popped[session.id] = _Popped(window, share: share, reading: bridge);
-    share.serve(reading ?? link);
-    bridge?.start();
-    // The window's own dock back button detaches its view, which leaves nothing to show there.
-    unawaited(share.events.firstWhere((event) => !event.attached, orElse: () => throw StateError('closed')).then((_) => _end(session.id), onError: (_) {}));
-    unawaited(window.closed.then((_) => _end(session.id, popped: popped)));
-    notifyListeners();
   }
 
   /// Moves [session] into a window of its own, closing its tab where it was. A session alone in a window is only brought forward.
@@ -216,20 +152,13 @@ class PopoutHub extends ChangeNotifier {
     final here = _groupOf(session.id);
     if (here != null && here.tabs.length == 1) return here.window.activate();
     _Group? group;
-    final window = await openWindow(
+    final window = openWindow(
       windows,
       popoutRequest(
         title: windowTitled(session.title),
-        look: look,
-        density: density,
         builder: (_) => group == null ? const SizedBox.shrink() : TabbedWindow(hub: this, windowId: group.window.id),
       ),
     );
-    // Another request can have placed the session while the window opened.
-    if (here == null && _groupOf(session.id) != null || !store.sessions.contains(session)) {
-      window.close();
-      return;
-    }
     final made = group = _Group(window);
     _groups[window.id] = made;
     made.tabs.addListener(notifyListeners);
@@ -290,7 +219,7 @@ class PopoutHub extends ChangeNotifier {
   void reorder(String key, int from, int to) => tabsOf(key)?.reorder(from, to);
 
   void _requireMovable(ChatSession session) {
-    if (!movesTabs || session.isDraft) throw StateError('This conversation cannot be shown in a window of its own yet');
+    if (!available || session.isDraft) throw StateError('This conversation cannot be shown in a window of its own yet');
   }
 
   /// Takes [session]'s tab out of the window it is in. The main window then shows its next tab; a window of its own with no tab
@@ -362,18 +291,7 @@ class PopoutHub extends ChangeNotifier {
 
   /// Closes [session]'s window; the conversation goes on where it is.
   Future<void> dockBack(ChatSession session) async {
-    if (_groupOf(session.id) != null) return moveBack(session);
-    final held = _popped[session.id];
-    if (held == null) return;
-    await _end(session.id);
-  }
-
-  Future<void> _end(String id, {_Popped? popped}) async {
-    final held = _popped[id];
-    if (held == null || (popped != null && !identical(held, popped))) return;
-    _popped.remove(id);
-    notifyListeners();
-    await held.end();
+    if (_groupOf(session.id) != null) await moveBack(session);
   }
 
   /// Keeps the tabs in step with the store: the sessions that went are no tab, the one selected is shown, and a selection of a
@@ -418,23 +336,13 @@ class PopoutHub extends ChangeNotifier {
 
   void _storeChanged() {
     _syncTabs();
-    // A conversation that was closed has nothing left to show.
-    final here = {for (final session in store.sessions) session.id: session};
-    for (final id in [..._popped.keys]) {
-      final session = here[id];
-      if (session == null) {
-        unawaited(_end(id));
-      } else if (_popped[id]!.window.title != windowTitled(session.title)) {
-        _popped[id]!.window.setTitle(windowTitled(session.title));
-      }
-    }
     for (final group in _groups.values) {
       _retitle(group);
     }
     // Voice mode turned on in a window reads that window's conversation as it grows, whichever one the main window shows.
     final pinned = reader?.pinned;
-    if (reader != null && pinned != null && (_popped.containsKey(pinned) || _groupOf(pinned) != null)) {
-      final session = here[pinned];
+    if (reader != null && pinned != null && _groupOf(pinned) != null) {
+      final session = store.sessions.where((session) => session.id == pinned).firstOrNull;
       if (session != null) followReplies(reader!, session.id, session.messages, working: session.status == SessionStatus.working);
     }
   }
@@ -442,9 +350,6 @@ class PopoutHub extends ChangeNotifier {
   @override
   void dispose() {
     store.removeListener(_storeChanged);
-    for (final id in [..._popped.keys]) {
-      unawaited(_end(id));
-    }
     for (final group in [..._groups.values]) {
       final lives = group.lives.values.toList();
       final speakers = group.speakers.values.toList();

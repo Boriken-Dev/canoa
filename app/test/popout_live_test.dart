@@ -1,7 +1,8 @@
-// A conversation in a window of the app's own engine: the window draws the very objects the main window holds, so there is no link,
-// no second attachment and no copy, and what either window does is one change that both show.
+// A conversation in a window: the window draws the very objects the main window holds, so there is no link, no second attachment and
+// no copy, and what either window does is one change that both show.
 import 'dart:async';
 
+import 'package:caney/caney.dart' show InlineWindows;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/popout/popout_hub.dart';
@@ -39,7 +40,7 @@ Future<_Scene> _running(WidgetTester tester, {ReplyReader? reader, ValueChanged<
   addTearDown(store.dispose);
   final agent = ScriptedAgent();
   final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
-  final windows = FakeWindows(sameEngine: true);
+  final windows = FakeWindows();
   final hub = PopoutHub(store, windows, reader: reader, onVoiceMode: onVoiceMode);
   addTearDown(hub.dispose);
   unawaited(store.sendText('Fix addNumbers'));
@@ -53,9 +54,8 @@ Future<_Scene> _running(WidgetTester tester, {ReplyReader? reader, ValueChanged<
 void main() {
   testWidgets('a window of the engine draws the conversation the main window holds: its turn, its messages and the request that waits', (tester) async {
     final (_, session, _, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     final window = windows.opened.single;
-    expect(window.link, isNull, reason: 'nothing links it to the main window');
     expect(window.title, windowTitled('Fix calc'));
     expect(hub.isPoppedOut(session), isTrue);
     await showLiveWindow(tester, window);
@@ -68,7 +68,7 @@ void main() {
 
   testWidgets('the window is attached to the conversation as a client of its own, and not a second copy of it', (tester) async {
     final (_, session, store, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     expect(hub.viewsOf(session), ['window-0']);
     expect(session.chat.clients.map((c) => c.id), contains('window-0'));
     expect(session.chat.clients.firstWhere((c) => c.id == 'window-0').name, 'the pop-out window');
@@ -86,7 +86,7 @@ void main() {
 
   testWidgets('the request is answered once from the window, by the window, and the turn goes on', (tester) async {
     final (agent, session, _, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     await showLiveWindow(tester, windows.opened.single);
 
     await tester.tap(find.byKey(const Key('permission-primary')));
@@ -102,7 +102,7 @@ void main() {
 
   testWidgets('an answer in the main window settles the window, which says where it was answered', (tester) async {
     final (agent, session, store, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     await showLiveWindow(tester, windows.opened.single);
     expect(find.byType(PermissionCard), findsOneWidget);
 
@@ -115,7 +115,7 @@ void main() {
 
   testWidgets('the main window and the window both write at once: each message waits its turn in the one queue, and each shows both', (tester) async {
     final (agent, session, store, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     await showLiveWindow(tester, windows.opened.single);
 
     await store.sendText('from the main window');
@@ -132,7 +132,7 @@ void main() {
 
   testWidgets('Stop in the window ends the turn the main window runs', (tester) async {
     final (agent, session, _, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     await showLiveWindow(tester, windows.opened.single);
     await tester.tap(find.byTooltip('Stop'));
     await _settle(tester);
@@ -142,7 +142,7 @@ void main() {
 
   testWidgets('the dock button closes the window and leaves the turn and the request as they were', (tester) async {
     final (agent, session, _, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     await showLiveWindow(tester, windows.opened.single);
     await tester.tap(find.byKey(const Key('dock-back')));
     await _settle(tester);
@@ -156,29 +156,29 @@ void main() {
 
   testWidgets('a window closed by its person leaves the conversation as it was, and it can be popped out again', (tester) async {
     final (_, session, _, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     windows.opened.single.closeByUser();
     await _settle(tester);
     expect(hub.isPoppedOut(session), isFalse);
     expect(session.chat.clients.map((c) => c.id), isNot(contains('window-0')));
     expect(session.pendingPermissions, hasLength(1));
     expect(session.status, SessionStatus.working);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     expect(windows.opened, hasLength(2));
     expect(hub.viewsOf(session), ['window-1']);
   });
 
   testWidgets('popping out a conversation that is out brings its window forward, and does not open another', (tester) async {
     final (_, session, _, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     expect(windows.opened, hasLength(1));
     expect(windows.opened.single.focused, 1);
   });
 
   testWidgets('a conversation closed in the main window takes its window with it', (tester) async {
     final (_, session, store, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     await showLiveWindow(tester, windows.opened.single);
     await tester.runAsync(() => store.close(session));
     await _settle(tester);
@@ -188,7 +188,7 @@ void main() {
 
   testWidgets('a conversation\'s window follows its title', (tester) async {
     final (_, session, store, hub, windows) = await _running(tester);
-    await tester.runAsync(() => hub.popOut(session));
+    await tester.runAsync(() => hub.moveToNewWindow(session));
     store.rename(session, 'Another name');
     expect(windows.opened.single.title, windowTitled('Another name'));
   });
@@ -197,7 +197,7 @@ void main() {
     final store = SessionStore();
     final agent = ScriptedAgent();
     final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
-    final windows = FakeWindows(sameEngine: true);
+    final windows = FakeWindows();
     await pumpApp(tester, store, popoutWindows: windows);
 
     await tester.tap(find.byTooltip('Open in new window'));
@@ -219,7 +219,7 @@ void main() {
     final first = await tester.runAsync(() => ScriptedAgent().start(store)) as ChatSession;
     final second = await tester.runAsync(() => ScriptedAgent().start(store)) as ChatSession;
     second.title = 'Second';
-    final windows = FakeWindows(sameEngine: true, draw: true);
+    final windows = FakeWindows(draw: true);
     await pumpApp(
       tester,
       store,
@@ -259,8 +259,8 @@ void main() {
     final agent2 = ScriptedAgent();
     final second = await tester.runAsync(() => agent2.start(store)) as ChatSession;
     second.title = 'Second';
-    await tester.runAsync(() => hub.popOut(first));
-    await tester.runAsync(() => hub.popOut(second));
+    await tester.runAsync(() => hub.moveToNewWindow(first));
+    await tester.runAsync(() => hub.moveToNewWindow(second));
     expect(windows.windows.map((w) => w.title), [windowTitled('Fix calc'), windowTitled('Second')]);
     expect(hub.viewsOf(first), ['window-0']);
     expect(hub.viewsOf(second), ['window-1']);
@@ -271,6 +271,33 @@ void main() {
     expect(find.text('Fix calc'), findsNothing, reason: 'the other conversation is not a tab here');
   });
 
+  testWidgets('a draft has nothing to show yet, and a platform with no windows offers none', (tester) async {
+    final store = SessionStore();
+    addTearDown(store.dispose);
+    final draft = store.createDraft();
+    final hub = PopoutHub(store, FakeWindows());
+    addTearDown(hub.dispose);
+    await expectLater(hub.moveToNewWindow(draft), throwsStateError);
+    final inline = PopoutHub(store, InlineWindows());
+    addTearDown(inline.dispose);
+    expect(inline.available, isFalse);
+    expect(inline.canMove(draft), isFalse);
+  });
+
+  testWidgets('no window action anywhere where the platform has no windows', (tester) async {
+    final store = SessionStore();
+    final session = await tester.runAsync(() => ScriptedAgent().start(store)) as ChatSession;
+    await pumpApp(tester, store, popoutWindows: FakeWindows(available: false));
+    expect(find.byTooltip('Open in new window'), findsNothing, reason: 'the conversation\'s header');
+    expect(find.byType(PopoutChat), findsNothing);
+
+    final click = await tester.createGesture(kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+    await click.down(tester.getCenter(find.ancestor(of: find.text(session.title), matching: find.byType(ListTile)).first));
+    await click.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Open in new window'), findsNothing, reason: 'the session list\'s menu');
+  });
+
   group('reading aloud', () {
     testWidgets('a window of the engine reads with the app\'s own reader, and voice mode follows its conversation until it goes', (tester) async {
       final output = FakeOutput('stand-in', 'Stand-in', hold: true);
@@ -278,7 +305,7 @@ void main() {
       addTearDown(reader.dispose);
       final kept = <bool>[];
       final (_, session, _, hub, windows) = await _running(tester, reader: reader, onVoiceMode: kept.add);
-      await tester.runAsync(() => hub.popOut(session));
+      await tester.runAsync(() => hub.moveToNewWindow(session));
       await showLiveWindow(tester, windows.opened.single);
 
       await tester.tap(find.byKey(const Key('composer-plus')));

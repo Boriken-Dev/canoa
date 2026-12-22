@@ -11,9 +11,7 @@ import '../files/viewers/file_viewer.dart';
 import '../files/viewers/standard_viewers.dart';
 import '../files/viewers/text_viewer.dart' show visibleText;
 import '../l10n/app_text.dart';
-import '../popout/item_files.dart';
 import '../popout/item_windows.dart';
-import '../popout/popout_window.dart' show PopoutItem;
 import '../served/host_files.dart';
 import '../session_store.dart';
 import '../shell/surface.dart';
@@ -95,13 +93,6 @@ class FilesSurface extends WorkSurface {
                   session: session.id,
                   title: path.substring(path.lastIndexOf(RegExp(r'[\\/]')) + 1),
                   builder: (_) => panel(reveal: reveal),
-                  item: PopoutItem(PopoutItem.file, {
-                    'root': root,
-                    'path': path,
-                    'lang': AppText.of(context).language,
-                    if (files is WorkspaceFileWriter && (canWrite?.call() ?? true)) 'write': '1',
-                  }),
-                  serve: (link) => serveFiles(files, link),
                 ),
               );
             },

@@ -7,18 +7,15 @@
 const config = { fontFallbackBaseUrl: "assets/fonts/fallback/", canvasKitBaseUrl: "canvaskit" };
 
 // Whether this page starts the engine in multi-view mode, so that a browser window the app opens is another view of the one
-// running app (caney's WindowsHost reads what this leaves in `window`). Not where the page is itself a second copy of the app
-// (`caney_window`), the chat alone in a frame or the extension's panel (`mode=chat`, the extension's bridge, a framing page), nor in
-// a browser whose navigator has no `userAgentData`: the shims that view needs lean on the engine's use of the opener's window and
-// document, which was measured in Chromium only. `?caney_windows=copies` asks for a second copy of the app in each window instead,
-// and `?caney_windows=views` for the views in a browser that is not measured.
+// running app (caney's WindowsHost reads what this leaves in `window`). Not for the chat alone in a frame or the extension's panel
+// (`mode=chat`, the extension's bridge, a framing page), nor in a browser whose navigator has no `userAgentData`: the shims that view
+// needs lean on the engine's use of the opener's window and document, which was measured in Chromium only. Where it does not start,
+// the app has no windows and what would open in one stays in the page.
 function startsViews() {
   const query = new URLSearchParams(location.search);
-  if (query.has("caney_window") || query.get("mode") === "chat" || window.canoaBridge || window.top !== window) return false;
+  if (query.get("mode") === "chat" || window.canoaBridge || window.top !== window) return false;
   if (typeof window.open !== "function") return false;
-  const asked = query.get("caney_windows");
-  if (asked === "copies") return false;
-  return asked === "views" || navigator.userAgentData !== undefined;
+  return navigator.userAgentData !== undefined;
 }
 
 _flutter.loader.load({

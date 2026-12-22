@@ -148,7 +148,7 @@ class CanoaHome extends StatelessWidget {
     },
     onSearch: () => unawaited(_palette(context, sessionsOnly: true)),
     onClose: conversation.close ?? store.close,
-    onOpenWindow: conversation.popout?.available ?? false ? conversation.popout!.popOut : null,
+    onOpenWindow: conversation.popout?.available ?? false ? conversation.popout!.moveToNewWindow : null,
     opensInWindow: conversation.popout?.openInNewWindows ?? false,
   );
 
