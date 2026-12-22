@@ -15,7 +15,7 @@ pub(crate) mod runner;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_exit;
+mod exit_tests;
 
 use std::path::{Path, PathBuf};
 

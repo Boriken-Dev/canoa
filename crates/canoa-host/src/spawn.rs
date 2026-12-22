@@ -1185,7 +1185,9 @@ mod tests {
         // accounts/store/real_store.rs is test code: it lists Windows' credentials with `cmdkey` to show a test left none.
         // container_entry.rs does not start a process: the container's first process becomes the host, as the person, in place.
         // terminal/pty_unix.rs lists a terminal's processes with `ps` on macOS, which has no `/proc`, to end them with it.
-        const OWN: [&str; 7] = [
+        // cli/run.rs starts a run's runner, this program again, detached so it outlives the command; run/detach.rs only sets
+        // how that start leaves the caller's job.
+        const OWN: [&str; 9] = [
             "profile/launch.rs",
             "accounts/private.rs",
             "native.rs",
@@ -1193,6 +1195,8 @@ mod tests {
             "accounts/store/real_store.rs",
             "container_entry.rs",
             "terminal/pty_unix.rs",
+            "cli/run.rs",
+            "run/detach.rs",
         ];
         fn scan(dir: &Path, root: &Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).expect("a directory") {
