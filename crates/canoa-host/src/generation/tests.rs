@@ -475,3 +475,167 @@ fn a_library_that_does_not_open_is_tried_again_the_next_time() {
         "a failure was kept"
     );
 }
+
+// An installed library whose files changed is refused on every path that opens one, before the cache or the loader is reached.
+
+/// What the Store records for a folder: its tree digest, read with the limits the installer reads with.
+fn pin_of(dir: &Path) -> String {
+    let limits = coqui_aos::Settings::default()
+        .tree_bytes(coqui_aos::Limit::at(256 * 1024 * 1024))
+        .file_bytes(coqui_aos::Limit::at(256 * 1024 * 1024));
+    coqui_aos::tree_digest(&coqui_aos::StdFs, dir, &limits)
+        .expect("a digest")
+        .digest
+        .to_string()
+}
+
+/// The native sample extension copied into a folder of its own and named in a canoa.cfg with the digest of that folder, as the
+/// Store records it; the folder, and the canoa.cfg's text.
+fn installed_sample(name: &str) -> (PathBuf, PathBuf, String) {
+    let Some(sample) = native_sample() else {
+        panic!("build the examples first: cargo build -p canoa-host --examples");
+    };
+    let root = folder(name);
+    let kept = root.join(name);
+    std::fs::create_dir_all(&kept).expect("a folder");
+    let library = kept.join(sample.file_name().expect("a name"));
+    std::fs::copy(&sample, &library).expect("the library");
+    let text = format!(
+        "[host.extensions.{name}]\nlibrary = {}\nprovider = \"sample_extension\"\npin = \"{}\"\nroot = {}\n",
+        serde_json::to_string(&library.display().to_string()).expect("text"),
+        pin_of(&kept),
+        serde_json::to_string(&kept.display().to_string()).expect("text"),
+    );
+    (root, kept, text)
+}
+
+/// A file beside the library: the library's own size and time do not move, so only the digest tells.
+fn tamper(kept: &Path) {
+    std::fs::write(kept.join("added.txt"), b"changed").expect("changed");
+}
+
+fn extension_of(config: &Config, name: &str) -> crate::config::Extension {
+    config
+        .extensions
+        .iter()
+        .find(|each| each.name == name)
+        .cloned()
+        .unwrap_or_else(|| panic!("{name} is named"))
+}
+
+#[test]
+fn a_library_that_changed_after_it_was_installed_is_refused_with_a_typed_error_whatever_the_cache_holds()
+ {
+    use super::{Checked, OpenError, open};
+    let (root, kept, text) = installed_sample("tamper_open");
+    let config = Config::from_str_in(&text, &root).expect("parses");
+    let extension = extension_of(&config, "tamper_open");
+    let first = open(&Checked::extension(&extension)).expect("the library as installed opens");
+    tamper(&kept);
+    // The registry is in the cache under a key the change does not move: the check comes before the cache.
+    let Err(OpenError::Tampered(refused)) = open(&Checked::extension(&extension)) else {
+        panic!("a changed library was handed out");
+    };
+    assert_eq!(refused.name, "tamper_open");
+    assert!(
+        refused.library.contains("tamper_open"),
+        "it names the library: {}",
+        refused.library
+    );
+    assert!(
+        refused
+            .to_string()
+            .contains("changed after it was installed"),
+        "{refused}"
+    );
+    drop(first);
+}
+
+#[test]
+fn a_package_of_scripts_that_changed_after_it_was_installed_is_refused_with_a_typed_error() {
+    use super::{Checked, OpenError, open};
+    let root = folder("tamper_js");
+    let notes = package(&root, "tamper_js", "tamper_js_type");
+    let dirs = serde_json::to_string(&notes.display().to_string()).expect("text");
+    let text = format!(
+        "[host.extensions.tamper_js]\nsource = \"bundled:js\"\nsource_settings = {{ dirs = [{dirs}] }}\nprovider = \"tamper_js_notes\"\npin = \"{}\"\nroot = {dirs}\n",
+        pin_of(&notes)
+    );
+    let config = Config::from_str_in(&text, &root).expect("parses");
+    let extension = extension_of(&config, "tamper_js");
+    open(&Checked::extension(&extension)).expect("the package as installed opens");
+    let module = notes.join("tamper_js.js");
+    let mut source = std::fs::read_to_string(&module).expect("the module");
+    source.push_str("// changed\n");
+    std::fs::write(&module, source).expect("changed");
+    assert!(matches!(
+        open(&Checked::extension(&extension)),
+        Err(OpenError::Tampered(refused)) if refused.name == "tamper_js"
+    ));
+}
+
+#[test]
+fn a_library_that_changed_after_it_was_installed_reaches_no_list_no_generation_and_no_store() {
+    let (root, kept, text) = installed_sample("tamper_paths");
+    let good = Config::from_str_in(&text, &root).expect("parses");
+    // The host starts with the library and publishes it as a generation, as a hot load does.
+    let generations = Generations::new(&config_of(&root, &[]));
+    let published = generations.extend(&good).expect("added");
+    assert_eq!(published.added, ["tamper_paths"]);
+    assert!(generations.current().holds("tamper_paths"));
+
+    tamper(&kept);
+    // Every reading of canoa.cfg after the change: the lists of providers, the next generation and the Store's types.
+    let after = Config::from_str_in(&text, &root).expect("parses");
+    assert!(
+        loaded(&after)
+            .iter()
+            .all(|(each, _)| each != "tamper_paths"),
+        "the lists offer a changed library"
+    );
+    let next = generations.extend(&after).expect("published");
+    assert_eq!(
+        next.removed,
+        ["tamper_paths"],
+        "the next generation keeps it"
+    );
+    assert!(!generations.current().holds("tamper_paths"));
+    let programs = crate::store::programs::Programs::new(
+        crate::store::shelf::Shelf::unchecked(root.join("programs")),
+        crate::store::registry::built_in().expect("the built-in stores"),
+    );
+    let stores = crate::control::stores::Stores::new(Arc::new(programs), Vec::new())
+        .extended(&after.extensions);
+    assert!(
+        stores.added_type_ids().is_empty(),
+        "the Store lists the types of a changed library: {:?}",
+        stores.added_type_ids()
+    );
+}
+
+#[test]
+fn a_changed_library_is_refused_each_time_asked_and_loads_again_once_it_is_as_installed() {
+    let (root, kept, text) = installed_sample("tamper_again");
+    tamper(&kept);
+    let config = Config::from_str_in(&text, &root).expect("parses");
+    for _ in 0..3 {
+        assert!(
+            loaded(&config)
+                .iter()
+                .all(|(each, _)| each != "tamper_again")
+        );
+        let again = Config::from_str_in(&text, &root).expect("parses");
+        assert!(
+            loaded(&again)
+                .iter()
+                .all(|(each, _)| each != "tamper_again")
+        );
+    }
+    std::fs::remove_file(kept.join("added.txt")).expect("put back");
+    let restored = Config::from_str_in(&text, &root).expect("parses");
+    assert!(
+        loaded(&restored)
+            .iter()
+            .any(|(each, _)| each == "tamper_again")
+    );
+}

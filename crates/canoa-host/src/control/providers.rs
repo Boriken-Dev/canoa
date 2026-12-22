@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::bundled::{self, Bundle};
 use crate::config::{Config, EntryKind, Origin, Settings};
+use crate::generation::{Checked, OpenError};
 use crate::kind::{account_instance, account_provider, instance};
 use crate::makers::{ACCOUNTS_SUFFIX, Makers, makers_in};
 
@@ -294,17 +295,29 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
             if seen.contains(origin) {
                 continue;
             }
-            if !entry
-                && let Some(extension) = config.extensions.iter().find(|each| each.name == name)
-                && let Err(why) = super::stores::verify_extension(extension)
-            {
-                tracing::warn!(extension = name, "not listed: {why}");
-                continue;
-            }
-            seen.push(origin.clone());
+            // An origin an installed extension names is that extension's, whichever entry reaches it first.
+            let checked = match config
+                .extensions
+                .iter()
+                .find(|each| &each.origin == origin && each.check.is_some())
+                .or_else(|| {
+                    config
+                        .extensions
+                        .iter()
+                        .find(|each| !entry && each.name == name)
+                }) {
+                Some(extension) => Checked::extension(extension),
+                None => Checked::named(origin),
+            };
             // A library is opened once per process, so a later reader gets the registry the first one made.
-            match crate::generation::open(origin, &recorded_digest(config, name)) {
-                Ok(registry) => registries.push((name.to_owned(), registry)),
+            match crate::generation::open(&checked) {
+                Ok(registry) => {
+                    seen.push(origin.clone());
+                    registries.push((name.to_owned(), registry));
+                }
+                Err(OpenError::Tampered(refused)) => {
+                    tracing::warn!(extension = name, "not listed: {refused}");
+                }
                 Err(why) => tracing::warn!(entry = name, "its providers are not listed: {why}"),
             }
         }
@@ -317,17 +330,6 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
         );
         registries.into()
     }))
-}
-
-/// The digest canoa.cfg records for the extension `name`, which a library is kept apart from another of the same file by; empty
-/// for an entry, which records none.
-fn recorded_digest(config: &Config, name: &str) -> String {
-    config
-        .extensions
-        .iter()
-        .find(|extension| extension.name == name)
-        .map(extension_digest)
-        .unwrap_or_default()
 }
 
 /// The digest canoa.cfg records for `extension`'s bytes; empty when it records none.

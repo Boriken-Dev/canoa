@@ -52,18 +52,116 @@ type Slot = Arc<OnceLock<Result<Arc<Registry>, String>>>;
 /// first registry owns the host it keeps.
 static LIBRARIES: Mutex<Vec<(Key, Slot)>> = Mutex::new(Vec::new());
 
-/// The registry of the library or source `origin` names, opened the first time it is asked for and kept for the process.
-/// `digest` is what the host recorded for its bytes (empty when it recorded none); a library whose digest or files differ from
-/// what was opened is another library and gets a registry of its own.
+/// An installed library refused because its bytes are no longer the ones the host recorded when it installed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Tampered {
+    /// The extension's name.
+    pub(crate) name: String,
+    /// The library or folder that changed.
+    pub(crate) library: String,
+    /// What the check found.
+    pub(crate) why: String,
+}
+
+impl core::fmt::Display for Tampered {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "the extension {} ({}) changed after it was installed, so it is not loaded: {}",
+            self.name, self.library, self.why
+        )
+    }
+}
+
+/// Why a library was not opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum OpenError {
+    /// The library changed after it was installed.
+    Tampered(Tampered),
+    /// The loader's words.
+    Load(String),
+}
+
+impl core::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Tampered(tampered) => tampered.fmt(f),
+            Self::Load(why) => f.write_str(why),
+        }
+    }
+}
+
+impl From<OpenError> for String {
+    fn from(error: OpenError) -> Self {
+        error.to_string()
+    }
+}
+
+/// The only thing [`open`] takes: an origin together with what the host knows of its bytes. An extension the Store installed is
+/// made with [`Checked::extension`], which carries the digest recorded at install, and [`open`] checks it before it looks in its
+/// cache or asks the loader, whichever thread or path got there; an origin the person named by hand is made with
+/// [`Checked::named`], which says out loud that nothing was recorded for it.
+pub(crate) struct Checked {
+    origin: Origin,
+    /// The installed extension the origin is, when it is one.
+    extension: Option<crate::config::Extension>,
+}
+
+impl Checked {
+    /// The library of `extension`, to be checked against what the host recorded for it.
+    pub(crate) fn extension(extension: &crate::config::Extension) -> Self {
+        Self {
+            origin: extension.origin.clone(),
+            extension: Some(extension.clone()),
+        }
+    }
+
+    /// An origin canoa.cfg names by hand: the host recorded no digest for it.
+    pub(crate) fn named(origin: &Origin) -> Self {
+        Self {
+            origin: origin.clone(),
+            extension: None,
+        }
+    }
+
+    /// Checks the bytes against the recorded digest, if there is one.
+    fn verify(&self) -> Result<(), Tampered> {
+        let Some(extension) = &self.extension else {
+            return Ok(());
+        };
+        crate::control::stores::verify_extension(extension).map_err(|why| Tampered {
+            name: extension.name.clone(),
+            library: match &extension.origin {
+                Origin::Library(path) => path.display().to_string(),
+                Origin::Source { file, .. } => file.display().to_string(),
+            },
+            why,
+        })
+    }
+
+    fn digest(&self) -> String {
+        self.extension
+            .as_ref()
+            .map(crate::control::providers::extension_digest)
+            .unwrap_or_default()
+    }
+}
+
+/// The registry of the library or source `checked` names, opened the first time it is asked for and kept for the process. What
+/// the host recorded for its bytes is checked on every call, before the cache or the loader is reached; a library whose digest or
+/// files differ from what was opened is another library and gets a registry of its own.
 ///
 /// # Errors
 ///
-/// The loader's words. A failure is not kept: the next call tries again.
-pub(crate) fn open(origin: &Origin, digest: &str) -> Result<Arc<Registry>, String> {
+/// [`OpenError::Tampered`] when the bytes are not the recorded ones, else the loader's words. A failure is not kept: the next call
+/// tries again.
+pub(crate) fn open(checked: &Checked) -> Result<Arc<Registry>, OpenError> {
+    checked.verify().map_err(OpenError::Tampered)?;
+    let origin = &checked.origin;
     let key = Key {
         origin: Some(origin.clone()),
         id: String::new(),
-        stamp: format!("{digest}|{}", fingerprint(origin)),
+        stamp: format!("{}|{}", checked.digest(), fingerprint(origin)),
     };
     cached(key, || {
         let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
@@ -71,6 +169,7 @@ pub(crate) fn open(origin: &Origin, digest: &str) -> Result<Arc<Registry>, Strin
         crate::vendors::note(&registry);
         Ok(registry)
     })
+    .map_err(OpenError::Load)
 }
 
 /// The registry of the package `id` (an overlay's script package) at `digest`, made by `make` the first time.

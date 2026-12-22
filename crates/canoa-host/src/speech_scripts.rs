@@ -186,7 +186,9 @@ pub(crate) fn registry_of(table: &Value, base: &Path) -> Result<Option<Arc<Regis
     let Some(origin) = origin_of(table, base)? else {
         return Ok(None);
     };
-    crate::generation::open(&origin, "").map(Some)
+    crate::generation::open(&crate::generation::Checked::named(&origin))
+        .map(Some)
+        .map_err(String::from)
 }
 
 /// One provider of a kind a registry offers, as a table of canoa.cfg names it.

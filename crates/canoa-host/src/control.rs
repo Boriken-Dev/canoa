@@ -1531,7 +1531,7 @@ mod store_jobs;
 #[cfg(test)]
 mod store_jobs_tests;
 pub(super) mod store_rows;
-mod stores;
+pub(crate) mod stores;
 #[cfg(test)]
 mod telemetry_tests;
 pub(crate) mod tunnel;

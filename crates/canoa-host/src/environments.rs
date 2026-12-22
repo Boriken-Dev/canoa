@@ -190,7 +190,7 @@ impl Environments {
             let Some(origin) = &environment.origin else {
                 continue;
             };
-            match crate::generation::open(origin, "") {
+            match crate::generation::open(&crate::generation::Checked::named(origin)) {
                 Ok(registry) => registries.push((name.clone(), registry)),
                 Err(why) => {
                     tracing::warn!(environment = name, "its provider is not loaded: {why}");

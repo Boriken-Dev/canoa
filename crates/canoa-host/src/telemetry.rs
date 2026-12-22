@@ -127,7 +127,7 @@ fn registries_for(
     }
     found.extend(crate::control::providers::loaded(config).iter().cloned());
     if let Some(origin) = exporter.and_then(|each| each.origin.as_ref()) {
-        match crate::generation::open(origin, "") {
+        match crate::generation::open(&crate::generation::Checked::named(origin)) {
             Ok(registry) => found.push(("exporter".to_owned(), registry)),
             Err(why) => tracing::warn!("a telemetry exporter's provider is not loaded: {why}"),
         }

@@ -1279,8 +1279,10 @@ is offered to the lists and to the connections opened after it. The host asks fo
 does not load, or offers a layer, a service or a Store type another library serves. A package of scripts installed again with other files is loaded again at once:
 what asks after that finds the new files, and a call that was running on the old ones finishes on them. A Python package is loaded again with the modules under its own folder; a module it imports from elsewhere is not read again until the host starts.
 Removing a package of scripts takes it out at once; a native library
-leaves the lists at once but stays loaded until the host starts again. The digest is checked again each time the host loads the extension, before
-the file is opened, and an extension whose bytes changed is skipped and logged. Settings, Extensions lists what is installed (marking
+leaves the lists at once but stays loaded until the host starts again. The digest is checked again each time the host loads the extension, whichever way it gets there (the host starting, a hot load into
+the running host, the Store reading its types), before the host looks for a copy it already opened and before the file is opened. An extension whose
+bytes changed is refused by name, the log saying that it changed after it was installed, and the host goes on without it; it loads again when its files
+are as they were installed. Settings, Extensions lists what is installed (marking
 what the Store installed) and removes an extension with its files; one you name there by hand has no digest and is loaded as it is.
 
 ### What the Store keeps fresh

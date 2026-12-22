@@ -209,6 +209,15 @@ impl Stores {
         self
     }
 
+    /// The ids of the store types the extensions added, for a test.
+    #[cfg(test)]
+    pub(crate) fn added_type_ids(&self) -> Vec<String> {
+        self.types
+            .iter()
+            .map(|added| added.info.id.clone())
+            .collect()
+    }
+
     /// These stores offering `sources`, as a host with the extensions that add them loaded does.
     #[cfg(test)]
     pub(crate) fn with_sources(mut self, sources: crate::store::sources::Sources) -> Self {
@@ -425,15 +434,11 @@ impl Stores {
         &mut self,
         extension: &crate::config::Extension,
     ) -> Result<Option<Arc<coqui_acp_api::guatiao::library::Registry>>, String> {
-        verify_extension(extension)?;
         if crate::disabled::off::<dyn StoreExtension>(&extension.provider) {
             return Ok(None);
         }
-        // The library is the one every other reader of canoa.cfg has: it is opened once per process.
-        let registry = crate::generation::open(
-            &extension.origin,
-            &super::providers::extension_digest(extension),
-        )?;
+        // The library is the one every other reader of canoa.cfg has: it is opened once per process, and checked first.
+        let registry = crate::generation::open(&crate::generation::Checked::extension(extension))?;
         let Some(found) = registry.offer::<dyn StoreExtension>(&extension.provider) else {
             return Err(format!("no provider {}", extension.provider));
         };
