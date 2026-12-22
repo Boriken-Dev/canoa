@@ -60,12 +60,16 @@ final class HostVoiceProvider {
     this.problem,
     this.voicesProblem,
     this.layer,
+    this.enabled = true,
   });
 
   final String name, kind, title, description;
 
   /// What the layer of canoa.cfg that gives the table is called, when it is not the person's own.
   final String? layer;
+
+  /// False when the person's own canoa.cfg turns off a table another layer gives: nothing speaks with it until it is turned on.
+  final bool enabled;
 
   /// Whether the host offers it with no table in canoa.cfg (the operating system's voices, the voices of a Store program that is installed).
   final bool builtin;
@@ -116,6 +120,7 @@ final class HostVoiceProvider {
       problem: _text(json['problem']),
       voicesProblem: _text(json['voices_problem']),
       layer: _text(json['layer']),
+      enabled: json['enabled'] != false,
     );
   }
 }
@@ -156,7 +161,7 @@ final class HostVoiceCatalog extends ChangeNotifier {
       _providers = const [];
       _problem = failure.message;
     }
-    _outputs = [for (final provider in _providers.where((p) => p.problem == null)) HostSpeechOutput(_call, provider)];
+    _outputs = [for (final provider in _providers.where((p) => p.problem == null && p.enabled)) HostSpeechOutput(_call, provider)];
     _loaded = true;
     notifyListeners();
   }
@@ -170,6 +175,12 @@ final class HostVoiceCatalog extends ChangeNotifier {
 
   Future<void> remove(String name) async {
     await _call('speech/say_configure', {'name': name, 'remove': true});
+    await refresh();
+  }
+
+  /// Turns on a provider of another layer that the person's canoa.cfg turned off.
+  Future<void> turnOn(String name) async {
+    await _call('speech/say_configure', {'name': name, 'enabled': true});
     await refresh();
   }
 }

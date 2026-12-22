@@ -70,7 +70,16 @@ final class _Host implements HostLink {
         };
       case 'speech/configure':
         configured.add(params);
-        if (params['remove'] == true) providers.removeWhere((p) => p['name'] == params['name']);
+        // The host turns off a table another layer gives, and takes the table of the person's own out.
+        if (params['remove'] == true) {
+          final held = providers.where((p) => p['name'] == params['name']).firstOrNull;
+          if (held?['layer'] != null) {
+            held!['enabled'] = false;
+          } else {
+            providers.removeWhere((p) => p['name'] == params['name']);
+          }
+        }
+        if (params['enabled'] == true) providers.where((p) => p['name'] == params['name']).forEach((p) => p.remove('enabled'));
         result = {'saved': true};
       default:
         _out.add(jsonEncode({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32601, 'message': 'no'}}));
@@ -212,6 +221,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(link.configured.single, {'name': 'office', 'remove': true});
     expect(find.byKey(const Key('confirm-remove')), findsNothing, reason: 'turning off asks nothing');
+    // The row stays, its switch shown off, so it can be turned on again; nothing of it is edited while it is off.
+    bool on() => tester.widget<Switch>(find.descendant(of: find.byKey(const Key('speech-switch-office')), matching: find.byType(Switch))).value;
+    expect(find.byKey(const Key('speech-provider-office')), findsOneWidget);
+    expect(on(), isFalse);
+    expect(find.byKey(const Key('speech-edit-office')), findsNothing);
+    expect(find.textContaining('From the installed canoa.cfg'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('speech-switch-office')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(link.configured.last, {'name': 'office', 'enabled': true});
+    expect(on(), isTrue);
+    expect(find.byKey(const Key('speech-edit-office')), findsOneWidget);
   });
 
   testWidgets('a host that gives this page no grant says so, and the page still opens', (tester) async {

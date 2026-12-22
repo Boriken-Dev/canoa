@@ -54,10 +54,11 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
     }
   }
 
-  /// Turns off a table only a lower layer gives: the host writes `enabled = false` in the person's own file and leaves the other alone.
-  Future<void> _turnOff(String name) async {
+  /// Turns off a table only a lower layer gives (the host writes `enabled = false` in the person's own file and leaves the other alone),
+  /// or on again (the host takes that key out).
+  Future<void> _turn(String name, {required bool on}) async {
     try {
-      await widget.catalog.remove(name);
+      await (on ? widget.catalog.turnOn(name) : widget.catalog.remove(name));
       if (mounted) setState(() => _editing = _editing == name ? null : _editing);
     } on Object catch (error) {
       if (mounted) setState(() => _problem = error.toString());
@@ -89,21 +90,22 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
             key: Key('speech-provider-${provider.name}'),
             title: provider.name,
             description: [
-              provider.problem ?? (provider.description.isEmpty ? provider.title : provider.description),
+              if (!provider.enabled) context.t('switch.off') else provider.problem ?? (provider.description.isEmpty ? provider.title : provider.description),
               if (provider.layer case final layer?) context.t('voice.host.layer', {'layer': layer}),
             ].join(' · '),
             control: Row(mainAxisSize: MainAxisSize.min, children: [
-              TextButton(
-                key: Key('speech-edit-${provider.name}'),
-                onPressed: () => setState(() => _editing = _editing == provider.name ? null : provider.name),
-                child: Text(context.t(_editing == provider.name ? 'tasks.close' : 'nav.settings')),
-              ),
+              if (provider.enabled)
+                TextButton(
+                  key: Key('speech-edit-${provider.name}'),
+                  onPressed: () => setState(() => _editing = _editing == provider.name ? null : provider.name),
+                  child: Text(context.t(_editing == provider.name ? 'tasks.close' : 'nav.settings')),
+                ),
               if (provider.layer != null)
                 OffSwitch(
                   key: Key('speech-switch-${provider.name}'),
-                  on: true,
+                  on: provider.enabled,
                   label: context.t('switch.turn', {'name': provider.name}),
-                  onChanged: (_) => _turnOff(provider.name),
+                  onChanged: (on) => _turn(provider.name, on: on),
                 )
               else
                 IconButton(
@@ -114,7 +116,7 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
                 ),
             ]),
           ),
-          if (_editing == provider.name)
+          if (_editing == provider.name && provider.enabled)
             if (catalog.types.where((t) => t.id == provider.kind).firstOrNull case final kind?)
               ProviderSettingsForm(key: Key('speech-form-${provider.name}'), catalog: catalog, kind: kind, name: provider.name, provider: provider),
         ],

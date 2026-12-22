@@ -194,6 +194,16 @@ void main() {
     await _settle(tester);
     expect(speech.configured.single, {'name': 'openai-work', 'remove': true});
     expect(find.byKey(const Key('confirm-remove')), findsNothing);
+    // The row stays with its switch shown off, no way to use it, and the switch turns it on again.
+    bool on() => tester.widget<Switch>(find.descendant(of: find.byKey(const Key('offer-off-openai:work')), matching: find.byType(Switch))).value;
+    expect(on(), isFalse);
+    expect(find.byKey(const Key('offer-use-openai:work')), findsNothing);
+    expect(find.byKey(const Key('offer-in-use')), findsNothing);
+    await tester.tap(find.byKey(const Key('offer-off-openai:work')));
+    await _settle(tester);
+    expect(speech.configured.last, {'name': 'openai-work', 'enabled': true});
+    expect(on(), isTrue);
+    expect(find.byKey(const Key('offer-use-openai:work')), findsOneWidget);
   });
 
   testWidgets('a key the host has not given the grants says what is missing instead of failing later', (tester) async {

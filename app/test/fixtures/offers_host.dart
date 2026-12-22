@@ -108,6 +108,7 @@ final class OffersHost implements HostLink {
                 'account': entry.value['account'],
                 'account_kind': entry.value['account'] == null ? null : 'API key',
                 'layer': entry.value['layer'],
+                if (entry.value['off'] == true) 'enabled': false,
               },
             if (enabled)
               {
@@ -141,6 +142,10 @@ final class OffersHost implements HostLink {
         }
       case 'speech/configure':
         configured.add(given);
+        // The host turns off a table another layer gives and takes out the person's own; a switch on takes the off mark away.
+        final held = made[given['name']];
+        if (given['remove'] == true && held?['layer'] != null) held!['off'] = true;
+        if (given['enabled'] == true) held?.remove('off');
         result = {'saved': true};
       default:
         _out.add(jsonEncode({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32601, 'message': 'no'}}));

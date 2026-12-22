@@ -95,6 +95,9 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
   /// What the layer that gives the provider [name] is called, when it is not the person's own.
   String? _layerOf(String name) => _catalog.providers.where((p) => p.name == name).firstOrNull?.layer;
 
+  /// Whether the person's canoa.cfg turns the provider [name] off, a table another layer gives.
+  bool _isOff(String name) => _catalog.providers.where((p) => p.name == name).firstOrNull?.enabled == false;
+
   Future<void> _remove(String name) async {
     if (!await confirmRemoval(
       context,
@@ -127,17 +130,20 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
     Widget action;
     String? why;
     if (made != null) {
+      final off = _isOff(made);
       action = Row(mainAxisSize: MainAxisSize.min, children: [
-        if (inUse)
+        if (off)
+          const SizedBox.shrink()
+        else if (inUse)
           Chip(key: const Key('offer-in-use'), label: Text(context.t('voice.host.in_use')), visualDensity: VisualDensity.compact)
         else
           OutlinedButton(key: Key('offer-use-${offer.id}'), onPressed: () => widget.onChosen(hostSpeechId(made)), child: Text(context.t('voice.host.use_it'))),
         if (_layerOf(made) != null)
           OffSwitch(
             key: Key('offer-off-${offer.id}'),
-            on: true,
+            on: !off,
             label: context.t('switch.turn', {'name': made}),
-            onChanged: busy || !setup ? null : (_) => unawaited(_run(made, () => _catalog.remove(made))),
+            onChanged: busy || !setup ? null : (on) => unawaited(_run(made, () => on ? _catalog.turnOn(made) : _catalog.remove(made))),
           )
         else
           IconButton(

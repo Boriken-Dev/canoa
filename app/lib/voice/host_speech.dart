@@ -61,12 +61,16 @@ final class HostSpeechProvider {
     this.version,
     this.builtFor,
     this.layer,
+    this.enabled = true,
   });
 
   final String name, kind, title, description;
 
   /// What the layer of canoa.cfg that gives the table is called, when it is not the person's own: the person can turn it off, not take it out.
   final String? layer;
+
+  /// False when the person's own canoa.cfg turns off a table another layer gives: it stays listed so it can be turned on, and nothing runs it.
+  final bool enabled;
   final Map<String, Object?> settings;
   final bool partials;
 
@@ -105,6 +109,7 @@ final class HostSpeechProvider {
       version: json['version'] is String ? json['version']! as String : null,
       builtFor: json['built_for'] is String ? json['built_for']! as String : null,
       layer: json['layer'] is String ? json['layer']! as String : null,
+      enabled: json['enabled'] != false,
     );
   }
 }
@@ -299,7 +304,7 @@ final class HostSpeechCatalog extends ChangeNotifier {
       _problem = failure.message;
     }
     // One backend per provider, kept until the next read, so a screen holding one is not handed another on each build.
-    _backends = [for (final provider in _providers.where((p) => p.problem == null)) HostSpeech(this, provider)];
+    _backends = [for (final provider in _providers.where((p) => p.problem == null && p.enabled)) HostSpeech(this, provider)];
     _loaded = true;
     notifyListeners();
   }
@@ -313,6 +318,12 @@ final class HostSpeechCatalog extends ChangeNotifier {
 
   Future<void> remove(String name) async {
     await call('speech/configure', {'name': name, 'remove': true});
+    await refresh();
+  }
+
+  /// Turns on a provider of another layer that the person's canoa.cfg turned off: the host takes `enabled = false` out of the person's table.
+  Future<void> turnOn(String name) async {
+    await call('speech/configure', {'name': name, 'enabled': true});
     await refresh();
   }
 
