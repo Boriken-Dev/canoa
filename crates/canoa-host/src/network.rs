@@ -96,6 +96,13 @@ pub(crate) fn program_variables(network: &Network) -> Vec<(String, String)> {
     network.child_variables(&program_endpoints())
 }
 
+/// [`program_variables`] that says when the network's proxy cannot be written as variables.
+pub(crate) fn try_program_variables(
+    network: &Network,
+) -> Result<Vec<(String, String)>, canoa::network::NetworkError> {
+    network.try_child_variables(&program_endpoints())
+}
+
 /// The proxy variables of a program that reaches `urls`.
 pub(crate) fn variables_for(network: &Network, urls: &[String]) -> Vec<(String, String)> {
     network.variables_for(urls)

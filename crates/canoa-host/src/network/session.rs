@@ -777,7 +777,7 @@ impl Intercept {
 
 /// What says no proxy to a program: `NO_PROXY=*` is read by every client that reads a proxy from its environment, and the host's
 /// own process starter reads it as the person's word that no system proxy is to be added.
-fn direct_variables() -> Vec<(String, String)> {
+pub(crate) fn direct_variables() -> Vec<(String, String)> {
     vec![
         ("NO_PROXY".to_owned(), "*".to_owned()),
         ("no_proxy".to_owned(), "*".to_owned()),

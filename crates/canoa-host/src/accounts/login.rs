@@ -20,6 +20,7 @@ use coqui_acp_harness::LocalSpawner;
 
 use super::Accounts;
 use super::commands::Signing;
+use super::spawner::{ChosenRoute, Routed};
 use crate::config::Settings;
 use crate::provider::map_of;
 
@@ -213,7 +214,7 @@ pub(crate) fn sign_in(
         let dir = accounts
             .login_dir()
             .map_err(|error| SignInError::local(error.to_string()))?;
-        let call = || {
+        let call = |chosen: Option<ChosenRoute>| {
             run(
                 provider,
                 method,
@@ -221,16 +222,29 @@ pub(crate) fn sign_in(
                 dir.path(),
                 interaction,
                 timeout_ms,
+                chosen,
             )
         };
         let Some((config, account)) = signing.account else {
-            return call();
+            return call(None);
         };
         let route = account.route.as_deref();
         let resolved = route
             .map(|id| crate::network::routes::sign_in_route(config, id, &account.id))
             .transpose()
             .map_err(SignInError::local)?;
+        // A provider that signs in by itself presents the certificate; only a program it starts cannot be given one.
+        let chosen = resolved.as_ref().zip(route).map(|(resolved, id)| ChosenRoute {
+            unwritable: matches!(
+                resolved.settings.client_certificate,
+                canoa::network::ClientCertificate::File(_)
+            )
+            .then(|| {
+                format!(
+                    "route {id} presents a client certificate, which the program this sign-in starts cannot be given"
+                )
+            }),
+        });
         let mut grant = AccountGrant::new(&account.id, &account.kind);
         if let Some(settings) = &account.settings {
             grant.settings = Value::from(map_of(settings).map_err(SignInError::local)?);
@@ -238,9 +252,9 @@ pub(crate) fn sign_in(
         let previous = ACCOUNT.replace(Some((grant, account.route.clone())));
         let _restore = Restore(previous);
         if let Some(resolved) = resolved {
-            canoa::network::Network::within(Arc::clone(&resolved.network), call)
+            canoa::network::Network::within(Arc::clone(&resolved.network), || call(chosen))
         } else {
-            call()
+            call(None)
         }
     })
 }
@@ -269,6 +283,7 @@ fn run(
     dir: &std::path::Path,
     interaction: Arc<dyn Interaction>,
     timeout_ms: Option<u64>,
+    chosen: Option<ChosenRoute>,
 ) -> Result<LoginOutcome, SignInError> {
     let dir_text = dir.to_string_lossy().into_owned();
     let mut request = LoginRequest::new(method, dir_text.clone()).inputs(Value::from(
@@ -277,7 +292,12 @@ fn run(
     if let Some(ms) = timeout_ms {
         request = request.timeout_ms(ms);
     }
-    let spawner = LocalSpawner::new().files(&dir_text);
+    // The network in force now, on this thread: a provider that starts its program from another thread still gets it.
+    let spawner = Routed::new(
+        LocalSpawner::new().files(&dir_text),
+        canoa::network::Network::current(),
+        chosen,
+    );
     provider
         .login(
             request,
@@ -343,3 +363,7 @@ pub(crate) fn answer_form(
     let values = Value::from(map_of(&Settings::new(values))?);
     Ok(LoginAnswer::new(values, secrets))
 }
+
+#[cfg(test)]
+#[path = "login_tests.rs"]
+mod login_tests;

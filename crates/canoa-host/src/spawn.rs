@@ -73,6 +73,9 @@ pub struct Command {
     flags: u32,
 }
 
+/// The variables that name a proxy, in lower case; programs read them in either.
+pub(crate) const PROXY_NAMES: [&str; 3] = ["http_proxy", "https_proxy", "all_proxy"];
+
 impl Command {
     /// `program`, found as the operating system finds a command.
     pub fn new(program: impl AsRef<OsStr>) -> Self {
@@ -395,10 +398,7 @@ impl Command {
                 }
             }
         };
-        if ["http_proxy", "https_proxy", "all_proxy"]
-            .iter()
-            .any(|name| has(self, name))
-        {
+        if PROXY_NAMES.iter().any(|name| has(self, name)) {
             return;
         }
         // `NO_PROXY=*` in the environment it was given says no proxy for anything: adding the system's would contradict it.
@@ -425,6 +425,21 @@ impl Command {
                     .push((OsString::from(name), Some(OsString::from(value))));
             }
         }
+    }
+
+    /// What [`Command::spawn`] would add to `env` (set `Some`, removed `None`) to give a process the proxy of `network`: the rules of
+    /// `put_proxy_variables`, for a spawner that starts the process itself and would otherwise give it the system's.
+    pub(crate) fn proxy_additions(
+        env: &[(OsString, Option<OsString>)],
+        clear_env: bool,
+        network: alloc::sync::Arc<canoa::network::Network>,
+    ) -> Vec<(OsString, Option<OsString>)> {
+        let mut command = Self::new("");
+        command.env = env.to_vec();
+        command.clear_env = clear_env;
+        command.network = Some(network);
+        command.put_proxy_variables();
+        command.env.split_off(env.len())
     }
 
     /// The process as a child of this one, started by std.

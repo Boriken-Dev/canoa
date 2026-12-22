@@ -799,6 +799,22 @@ impl Network {
     /// network's proxy for `endpoints` (and the person's `endpoints` setting), as
     /// [`ChildEnvironment::pairs`] gives them. Answers are kept for a minute.
     pub fn child_variables(&self, endpoints: &[String]) -> Vec<(String, String)> {
+        self.try_child_variables(endpoints).unwrap_or_else(|error| {
+            tracing::debug!(%error, "no proxy variables for a program");
+            Vec::new()
+        })
+    }
+
+    /// [`Network::child_variables`] that says when the network's proxy cannot be asked about `endpoints`, instead of answering
+    /// no variables, which a program would read as going direct.
+    ///
+    /// # Errors
+    ///
+    /// An endpoint is not a URL with a scheme and host, or the proxy's answer could not be had.
+    pub fn try_child_variables(
+        &self,
+        endpoints: &[String],
+    ) -> Result<Vec<(String, String)>, NetworkError> {
         let mut asked: Vec<String> = endpoints.to_vec();
         asked.extend(self.endpoints.iter().cloned());
         let mut cache = self.children.lock().unwrap_or_else(PoisonError::into_inner);
@@ -806,28 +822,24 @@ impl Network {
             && kept.at.elapsed() < CHILD_CACHE
             && kept.endpoints == asked
         {
-            return kept.variables.clone();
+            return Ok(kept.variables.clone());
         }
-        let variables = match self.resolver.child_environment(&asked) {
-            Ok(environment) => {
-                tracing::debug!(
-                    per_endpoint = environment.per_endpoint(),
-                    unexpressed = ?environment.unexpressed(),
-                    "the proxy variables of a program"
-                );
-                environment.pairs()
-            }
-            Err(error) => {
-                tracing::debug!(%error, "no proxy variables for a program");
-                Vec::new()
-            }
-        };
+        let environment = self
+            .resolver
+            .child_environment(&asked)
+            .map_err(|error| NetworkError::new(alloc::format!("{error}")))?;
+        tracing::debug!(
+            per_endpoint = environment.per_endpoint(),
+            unexpressed = ?environment.unexpressed(),
+            "the proxy variables of a program"
+        );
+        let variables = environment.pairs();
         *cache = Some(ChildCache {
             at: Instant::now(),
             endpoints: asked,
             variables: variables.clone(),
         });
-        variables
+        Ok(variables)
     }
 
     /// The same, as [`Network::child_variables`] for URLs the caller names alone (a git remote),
