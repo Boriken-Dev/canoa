@@ -337,6 +337,19 @@ pub(super) fn launch(
         }
         std::thread::sleep(POLL);
     };
+    // A detached run is shown once its task began or was refused, so a start the role refuses (no member with room, a follow-up's
+    // login full) ends this command with its own status.
+    let mut row = row;
+    while shown.detach && row.state == state::SUBMITTED && started.elapsed() <= FIRST_RECORD {
+        let ended = child.try_wait().is_ok_and(|status| status.is_some());
+        std::thread::sleep(POLL);
+        if let Some(now) = rows.get(&id).map_err(Failed::run)? {
+            row = now;
+        }
+        if ended {
+            break;
+        }
+    }
     // A run that ended before its runner answered (refused, or failed as it started) ends this command as it ended.
     if state::is_final(&row.state) {
         return task::finish(front, home, &row, rows, (shown.json, shown.out));
