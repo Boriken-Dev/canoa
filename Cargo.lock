@@ -2192,7 +2192,7 @@ dependencies = [
 [[package]]
 name = "coqui-access"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-builder",
  "guatiao",
@@ -2201,7 +2201,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-claims"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-builder",
@@ -2218,7 +2218,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-kit"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "aes-gcm",
  "argon2 0.6.0",
@@ -2239,7 +2239,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-mtls"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-claims",
@@ -2252,7 +2252,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-mtls-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2269,7 +2269,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-passkey"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2286,7 +2286,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-passkey-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2302,7 +2302,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-password"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2311,7 +2311,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-password-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2326,7 +2326,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-signin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-builder",
@@ -2337,7 +2337,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-system"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-builder",
@@ -2350,7 +2350,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-totp"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",
@@ -2367,7 +2367,7 @@ dependencies = [
 [[package]]
 name = "coqui-access-totp-plugin"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-access?rev=2a8b14edd1f834071e739dc6473029204097fded#2a8b14edd1f834071e739dc6473029204097fded"
+source = "git+https://github.com/Boriken-Dev/coqui-access?rev=b53c85f0a0db898a492b8b76f26db23c67da8d29#b53c85f0a0db898a492b8b76f26db23c67da8d29"
 dependencies = [
  "coqui-access",
  "coqui-access-kit",

@@ -268,9 +268,16 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if seen.get(&uid).is_none_or(|last| *last < stamp) {
-            seen.insert(uid, stamp);
-            inner.throttle.clear_person(&owner_of(name, uid));
-            tracing::info!("an administrator cleared the failure counts of {name}");
+            match inner.throttle.clear_person(&owner_of(name, uid)) {
+                Ok(()) => {
+                    seen.insert(uid, stamp);
+                    tracing::info!("an administrator cleared the failure counts of {name}");
+                }
+                // Not marked as done: the next try asks again.
+                Err(error) => {
+                    tracing::warn!("the failure counts of {name} could not be cleared: {error}");
+                }
+            }
         }
     }
     let person = match cx.account {

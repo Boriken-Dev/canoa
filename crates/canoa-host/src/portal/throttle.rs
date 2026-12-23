@@ -8,6 +8,7 @@
 use core::net::IpAddr;
 use core::time::Duration;
 
+use coqui_access_kit::table::SourceError;
 use coqui_access_kit::throttle::{self, Limit, Origin, ThrottleLimits};
 
 use super::settings::Settings;
@@ -194,8 +195,12 @@ impl Throttle {
     }
 
     /// Forgets what was counted against `person`'s later steps: an administrator's unlock.
-    pub fn clear_person(&self, person: &str) {
-        self.named.clear_person(person);
+    ///
+    /// # Errors
+    ///
+    /// The counts could not be cleared, and the person may still be refused.
+    pub fn clear_person(&self, person: &str) -> Result<(), SourceError> {
+        self.named.clear_person(person)
     }
 
     /// How many failures the portal counted from `address` (an IPv6 one by its /64; the unspecified address for every one not
@@ -411,7 +416,7 @@ mod tests {
         assert!(throttle.begin_person("1001:person").is_ok());
         throttle.person_succeeded(one);
         assert!(throttle.begin_person("1000:ana").is_ok());
-        throttle.clear_person("1000:ana");
+        throttle.clear_person("1000:ana").unwrap();
         assert!(throttle.begin_person("1000:ana").is_ok());
     }
 
