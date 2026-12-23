@@ -2,10 +2,10 @@
 /// many. Choosing one shows it in the main view; the choice is kept with the shell's layout.
 library;
 
+import 'package:caney/shell.dart' show SidePane, SideRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/canoa_config.dart';
-import '../shell/index_pane.dart';
 import '../shell/layout_state.dart';
 import 'loadout_editor.dart' show LoadoutDraft;
 
@@ -94,7 +94,7 @@ class _LoadoutsIndexState extends State<LoadoutsIndex> {
           if (_query.isEmpty || key.toLowerCase().contains(_query.toLowerCase()) || value.description.toLowerCase().contains(_query.toLowerCase()))
             (key, value),
       ];
-      return IndexPane(
+      return SidePane(
         title: 'Loadouts',
         aboveDivider: [
           InkWell(
@@ -129,8 +129,8 @@ class _LoadoutsIndexState extends State<LoadoutsIndex> {
               )
             : ListView(children: [
                 for (final (name, loadout) in shown)
-                  IndexRow(
-                    rowKey: Key('loadouts-index-$name'),
+                  SideRow(
+                    key: Key('loadouts-index-$name'),
                     leading: Icon(Icons.inventory_2_outlined, size: 20, color: scheme.onSurfaceVariant),
                     titleWidget: Row(children: [
                       Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),

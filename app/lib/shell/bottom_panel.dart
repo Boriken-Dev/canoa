@@ -1,7 +1,7 @@
+import 'package:caney/shell.dart' show ResizeDivider, ShellWords;
 import 'package:material_ui/material_ui.dart';
 
 import 'layout_state.dart';
-import 'split.dart';
 
 /// The bottom panel's frame: a divider that resizes it, and [child] (a work panel) in the height [layout] holds. It is drawn only
 /// while a surface offers the bottom slot, so a window with none has no empty panel.
@@ -24,9 +24,11 @@ class BottomPanel extends StatelessWidget {
     height: height,
     child: Column(children: [
       ResizeDivider(
+        key: const ValueKey('divider Resize the bottom panel'),
+        axis: Axis.vertical,
         label: 'Resize the bottom panel',
-        value: '${height.round()} pixels',
-        vertical: false,
+        value: ShellWords.of(context).pixels(height.round()),
+        growsTowardEnd: false,
         onDelta: (delta) => layout.setBottomHeight(_held(layout.bottomHeight) - delta),
         onEnd: () => layout.setBottomHeight(_held(layout.bottomHeight), keep: true),
         onReset: layout.resetBottomHeight,

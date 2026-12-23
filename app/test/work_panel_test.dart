@@ -262,7 +262,7 @@ void main() {
       expect(find.text('Terminal 1'), findsOneWidget);
       await tester.tap(_key('tab files'));
       await tester.pump();
-      expect(find.text('Terminal 1'), findsNothing, reason: 'it is out of sight');
+      expect(find.text('Terminal 1').hitTestable(), findsNothing, reason: 'it is out of sight');
       expect(_made, hasLength(2), reason: 'neither was built again');
       await tester.tap(_key('tab terminal'));
       await tester.pump();
@@ -287,7 +287,7 @@ void main() {
       final state = _made.single;
       await tester.tap(_key('layout-right'));
       await tester.pump();
-      expect(find.byType(WorkPanel), findsNothing, reason: 'hidden');
+      expect(find.byType(WorkPanel).hitTestable(), findsNothing, reason: 'hidden');
       expect(rig.layout.rightWidth, 500);
       await tester.tap(_key('layout-right'));
       await tester.pump();
@@ -330,7 +330,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(rig.layout.focus, PanelFocus.right);
       expect(_rightWidth(tester), 1200);
-      expect(find.text('conversation of One'), findsNothing);
+      expect(find.text('conversation of One').hitTestable(), findsNothing);
       expect(_key('panel-restore'), findsOneWidget);
       expect(find.byTooltip('Restore the panel to its size'), findsOneWidget);
       await tester.tap(_key('panel-restore'));
@@ -444,12 +444,12 @@ void main() {
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
       expect(_rightWidth(tester), 390);
-      expect(find.text('conversation of One'), findsNothing);
+      expect(find.text('conversation of One').hitTestable(), findsNothing);
       await tester.tap(_key('panel-back'));
       await tester.pumpAndSettle();
-      expect(find.byType(WorkPanel), findsNothing);
+      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
       expect(find.text('conversation of One'), findsOneWidget);
-      expect(_key('probe Files'), findsNothing);
+      expect(_key('probe Files').hitTestable(), findsNothing);
     });
   });
 

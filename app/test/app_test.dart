@@ -175,7 +175,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Hosts'));
     await tester.pumpAndSettle();
-    expect(find.text('Agents this computer hosts'), findsOneWidget, reason: 'Hosting is part of Local\'s overview');
+    expect(find.text('Agents this computer hosts').hitTestable(), findsOneWidget, reason: 'Hosting is part of Local\'s overview');
     await tester.tap(find.byTooltip('Conversations'));
     await tester.pumpAndSettle();
 
@@ -271,7 +271,7 @@ void _staleDialogs() {
     await tester.enterText(fields.at(0), 'new');
     await tester.enterText(fields.at(1), 'agent');
     final before = written.length;
-    await tester.tap(find.text('Add'));
+    await tester.tap(find.text('Add').hitTestable());
     // The port and the check are real input and output, which run only outside the test's clock.
     for (var turn = 0; turn < 40 && written.length == before; turn++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -284,10 +284,10 @@ void _staleDialogs() {
     // One view at a time: Settings from the tray leaves Hosts, and Hosting brings it back.
     settings.value++;
     await tester.pumpAndSettle();
-    expect(find.text('Agents this computer hosts'), findsNothing);
+    expect(find.text('Agents this computer hosts').hitTestable(), findsNothing);
     hosting.value++;
     await tester.pumpAndSettle();
-    expect(find.text('Agents this computer hosts'), findsOneWidget);
+    expect(find.text('Agents this computer hosts').hitTestable(), findsOneWidget);
   });
 }
 

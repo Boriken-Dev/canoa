@@ -636,13 +636,13 @@ void main() {
       expect(find.text('Background tasks · 4 running'), findsOneWidget);
       await tester.tap(find.byTooltip('Back to the conversation'));
       await tester.pumpAndSettle();
-      expect(find.byType(WorkPanel), findsNothing);
+      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
       await details(tester);
       expect(find.byType(WorkPanel), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('lineage c1')));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(WorkPanel), findsNothing);
+      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
       expect(scene.session.openChild, 'c1');
       expect(scene.session.tasks['c1']!.phase, TaskPhase.working);
     });
@@ -718,7 +718,7 @@ void main() {
       expect(find.text('Environment'), findsOneWidget);
       await tester.tap(find.byTooltip('Back to the conversation'));
       await tester.pumpAndSettle();
-      expect(find.byType(WorkPanel), findsNothing);
+      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
     });
   });
 

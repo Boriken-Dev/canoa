@@ -1,7 +1,7 @@
+import 'package:caney/shell.dart' show SidePane, SideRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
-import '../shell/index_pane.dart';
 import 'store_icon.dart';
 import 'store_selection.dart';
 
@@ -18,9 +18,9 @@ class StoreIndex extends StatelessWidget {
     builder: (context, _) {
       final chosen = selection.selected;
       final scheme = Theme.of(context).colorScheme;
-      return IndexPane(
+      return SidePane(
         title: 'Store',
-        headerBottomPadding: 10,
+        titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 14, 8, 10),
         aboveDivider: [
           if (selection.updates > 0 && selection.onUpdateAll != null)
             Padding(
@@ -38,8 +38,8 @@ class StoreIndex extends StatelessWidget {
         ],
         body: ListView(children: [
           for (final type in selection.types)
-            IndexRow(
-              rowKey: Key('store-index-${type.id}'),
+            SideRow(
+              key: Key('store-index-${type.id}'),
               leading: type.image == null
                   ? Icon(type.icon, size: 20, color: scheme.onSurfaceVariant)
                   : StillIcon(

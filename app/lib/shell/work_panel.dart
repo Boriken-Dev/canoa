@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show KeptAlive, ResizeDivider, ShellWords;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'dart:async';
 
@@ -7,8 +8,6 @@ import '../session_store.dart';
 import '../theme/look.dart';
 import 'bottom_panel.dart';
 import 'layout_state.dart';
-import 'shown.dart';
-import 'split.dart';
 import 'surface.dart';
 
 /// A panel of surfaces: tabs for the ones open in it, a menu that opens another, and the chosen surface. Empty, it offers a
@@ -228,7 +227,7 @@ class WorkPanel extends StatelessWidget {
     if (here.isEmpty) return _launcher(context);
     return Stack(fit: StackFit.expand, children: [
       for (final each in here)
-        Shown(
+        KeptAlive(
           key: ValueKey('surface ${each.surface.id}'),
           shown: identical(each, active),
           child: KeyedSubtree(key: each.key, child: _built(context, each)),
@@ -387,30 +386,50 @@ class PanelFrame extends StatelessWidget {
       final rightBuilt = surfaces.inSlot(SurfaceSlot.right).isNotEmpty || showRight;
       final bottomBuilt = surfaces.inSlot(SurfaceSlot.bottom).isNotEmpty || showBottom;
       final bottomAlone = focus == PanelFocus.bottom && showBottom;
-      final rightAlone = showRight && (focus == PanelFocus.right || narrow);
+      // A panel alone takes the window; hidden it keeps the width it is shown at.
+      final rightWhole = focus == PanelFocus.right || narrow;
+      final rightAlone = showRight && rightWhole;
 
       final main = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Flexible(flex: bottomAlone ? 0 : 1, child: Shown(shown: !bottomAlone, child: child)),
+        Flexible(
+          flex: bottomAlone ? 0 : 1,
+          child: _Tucked(axis: Axis.vertical, shown: !bottomAlone, extent: constraints.maxHeight - bottomHeight, child: child),
+        ),
         if (bottomAlone)
           Expanded(child: panel(SurfaceSlot.bottom, bottomOffered))
         else if (bottomBuilt)
-          Shown(
+          _Tucked(
+            axis: Axis.vertical,
             shown: showBottom,
+            extent: bottomHeight,
+            fixed: true,
             child: BottomPanel(layout: layout, height: bottomHeight, maxHeight: maxBottom, child: panel(SurfaceSlot.bottom, bottomOffered)),
           ),
       ]);
 
       final panels = Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(child: Shown(shown: !rightAlone, child: main)),
+        Expanded(
+          child: _Tucked(
+            axis: Axis.horizontal,
+            shown: !rightAlone,
+            extent: rightWhole ? constraints.maxWidth : constraints.maxWidth - rightWidth - _dividerWidth,
+            child: main,
+          ),
+        ),
         if (rightBuilt)
-          Shown(
+          _Tucked(
+            axis: Axis.horizontal,
             shown: showRight,
-            child: rightAlone
+            extent: rightWhole ? constraints.maxWidth : rightWidth + _dividerWidth,
+            fixed: true,
+            child: rightWhole
                 ? SizedBox(width: constraints.maxWidth, child: panel(SurfaceSlot.right, rightOffered))
                 : Row(children: [
                     ResizeDivider(
+                      key: const ValueKey('divider Resize the right panel'),
                       label: 'Resize the right panel',
-                      value: '${rightWidth.round()} pixels',
+                      value: ShellWords.of(context).pixels(rightWidth.round()),
+                      growsTowardEnd: false,
                       onDelta: (delta) => layout.setRightWidth(_within(layout.rightWidth, ShellLayout.rightMin, maxRight) - delta),
                       onEnd: () => layout.setRightWidth(_within(layout.rightWidth, ShellLayout.rightMin, maxRight), keep: true),
                       onReset: layout.resetRightWidth,
@@ -422,4 +441,39 @@ class PanelFrame extends StatelessWidget {
       return wrap(panels);
     }),
   );
+}
+
+/// The width of a divider between panes.
+const double _dividerWidth = 9;
+
+/// [child] kept built while hidden, laid out [extent] long along [axis] as it was in view, and taking no room: a hidden panel or
+/// main view comes back with its size and its state, and a terminal in it keeps its columns. In view it is [extent] long when
+/// [fixed], else as long as its parent allows.
+class _Tucked extends StatelessWidget {
+  const _Tucked({required this.axis, required this.shown, required this.extent, this.fixed = false, required this.child});
+
+  final Axis axis;
+  final bool shown, fixed;
+  final double extent;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final across = axis == Axis.horizontal;
+    final length = extent < 0 ? 0.0 : extent;
+    final room = shown ? (fixed ? length : null) : 0.0;
+    final laid = shown && !fixed ? null : length;
+    return SizedBox(
+      width: across ? room : null,
+      height: across ? null : room,
+      child: OverflowBox(
+        alignment: AlignmentDirectional.topStart,
+        minWidth: across ? laid : null,
+        maxWidth: across ? laid : null,
+        minHeight: across ? null : laid,
+        maxHeight: across ? null : laid,
+        child: KeptAlive(shown: shown, child: child),
+      ),
+    );
+  }
 }

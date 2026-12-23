@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show KeptAlive;
 import 'package:caney/web.dart' show viewDocument;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,7 +8,6 @@ import 'package:xterm2/xterm.dart';
 
 import '../l10n/app_text.dart';
 import '../theme/look.dart';
-import '../shell/shown.dart';
 import 'terminal_clipboard.dart';
 import 'terminal_controller.dart';
 import 'terminal_keys.dart';
@@ -75,7 +75,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final shown = Shown.of(context);
+    final shown = KeptAlive.shownOf(context);
     if (shown && _wasShown == false) _takeKeyboard();
     _wasShown = shown;
   }
@@ -241,7 +241,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
               : Stack(fit: StackFit.expand, children: [
                   // Every tab stays built, so its screen and scroll position are where they were left.
                   for (final tab in workspace.tabs)
-                    Shown(
+                    KeptAlive(
                       key: ValueKey('terminal screen ${tab.id}'),
                       shown: identical(tab, active),
                       child: Row(children: [

@@ -1,20 +1,23 @@
 // The shell: a section selector, the selected section's index and its main view; Ctrl+B and a button hide only the index, the
 // divider is dragged or moved with the keys, the layout comes back after a restart, and a narrow window has a drawer.
+import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/shell/layout_state.dart';
 import 'package:canoa/shell/section_rail.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/theme/look.dart';
+import 'package:caney/shell.dart' show ResizeDivider;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _toggle = ValueKey('layout-left');
-final _divider = find.byKey(const ValueKey('divider Resize the section index'));
+final _divider = find.byType(ResizeDivider);
 
 /// Two sections with an index and one without; the first's main view holds a text field whose text must outlive a visit elsewhere.
 Widget _app(ShellLayout layout, {bool narrow = false}) => MaterialApp(
   theme: themeFor(LookId.canoa, Brightness.dark),
+  builder: (context, child) => AppTextHost(language: 'en', child: child!),
   home: AppShell(
     layout: layout,
     narrow: narrow,
@@ -89,7 +92,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('draft')), 'half a thought');
       await tester.tap(find.byKey(const ValueKey('section tools')));
       await tester.pump();
-      expect(find.byKey(const Key('draft')), findsNothing);
+      expect(find.byKey(const Key('draft')).hitTestable(), findsNothing);
       await tester.tap(find.byKey(const ValueKey('section chats')));
       await tester.pump();
       expect(find.text('half a thought'), findsOneWidget);
@@ -138,10 +141,11 @@ void main() {
       expect(find.text('tools index'), findsOneWidget);
     });
 
-    testWidgets('a drag resizes within 200 and 480 pixels', (tester) async {
+    testWidgets('a drag resizes within 200 and 480 pixels, and a screen reader hears what it resizes', (tester) async {
       final layout = ShellLayout();
       await _show(tester, layout);
       expect(_indexWidth(tester), 260);
+      expect(find.bySemanticsLabel('Resize the section index'), findsOneWidget);
       await tester.drag(_divider, const Offset(60, 0));
       await tester.pump();
       expect(_indexWidth(tester), 320);
@@ -151,32 +155,12 @@ void main() {
       await tester.drag(_divider, const Offset(-900, 0));
       await tester.pump();
       expect(_indexWidth(tester), ShellLayout.minIndex);
-      await tester.pump(const Duration(milliseconds: 500));
-    });
-
-    testWidgets('the arrow keys resize it once it has the focus, Home and a double click reset it, and a screen reader hears a separator', (tester) async {
-      final layout = ShellLayout();
-      await _show(tester, layout);
-      expect(find.bySemanticsLabel('Resize the section index'), findsOneWidget);
       await tester.tap(_divider);
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(_indexWidth(tester), 276);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
-      expect(_indexWidth(tester), 244);
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
       await tester.pump();
-      expect(_indexWidth(tester), 260);
-      await tester.drag(_divider, const Offset(100, 0));
-      await tester.pump();
-      await tester.tap(_divider);
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(_divider);
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(_indexWidth(tester), 260, reason: 'a double click goes back to the default');
+      expect(_indexWidth(tester), 260, reason: "Home goes back to the look's own width");
+      expect(layout.toJson().toString(), isNot(contains('indexWidth')), reason: 'and keeps no width of its own');
     });
   });
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show SidePane, SideRow;
 import 'package:coqui_acp/page.dart' show AcpPage;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
@@ -12,7 +13,6 @@ import '../../l10n/app_text.dart';
 import '../../selectable.dart';
 import '../../theme/look.dart';
 import '../confirm_remove.dart';
-import '../index_pane.dart';
 import 'environment_dialog.dart';
 import 'environments.dart';
 import 'host_status.dart';
@@ -74,7 +74,7 @@ class _HostsIndexState extends State<HostsIndex> {
       final scheme = Theme.of(context).colorScheme;
       final text = AppText.of(context);
       final environments = controller.environments;
-      return IndexPane(
+      return SidePane(
         title: 'Hosts',
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           if (environments != null)
@@ -113,8 +113,8 @@ class _HostsIndexState extends State<HostsIndex> {
 
   Widget _environmentRow(BuildContext context, ColorScheme scheme, AppText text, HostItem item, bool selected) {
     final row = item.environment!;
-    return IndexRow(
-      rowKey: ValueKey('host-row ${item.id}'),
+    return SideRow(
+      key: ValueKey('host-row ${item.id}'),
       leading: Icon(_iconOf(item), size: 20, color: scheme.onSurfaceVariant),
       title: row.name,
       subtitle: row.here ? text('hosts.env.here_kind') : row.title,
@@ -140,8 +140,8 @@ class _HostsIndexState extends State<HostsIndex> {
 
   Widget _hostRow(BuildContext context, ColorScheme scheme, HostItem item, bool selected) {
     final status = item.kind == HostItemKind.saved ? controller.statusOf(item) : null;
-    return IndexRow(
-      rowKey: ValueKey('host-row ${item.id}'),
+    return SideRow(
+      key: ValueKey('host-row ${item.id}'),
       leading: Icon(_iconOf(item), size: 20, color: scheme.onSurfaceVariant),
       title: item.name,
       subtitle: item.kindLabel,

@@ -1,10 +1,9 @@
+import 'package:caney/shell.dart' show KeptAlive, ShellWords, SplitPane, chord;
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../assistant/assistant.dart';
-import 'package:caney/shell.dart' show chord;
-
 import '../l10n/app_text.dart';
 import '../store/store_jobs.dart';
 import '../theme/look.dart';
@@ -12,8 +11,6 @@ import 'layout_controls.dart';
 import 'layout_state.dart';
 import 'section_rail.dart';
 import 'sections.dart';
-import 'shown.dart';
-import 'split.dart';
 
 /// A shortcut as the person reads it on this platform: "Ctrl+B", or "⌘B" on a Mac.
 String shortcutLabel(String key) => defaultTargetPlatform == TargetPlatform.macOS ? '⌘$key' : 'Ctrl+$key';
@@ -133,11 +130,7 @@ class _AppShellState extends State<AppShell> {
     return Stack(fit: StackFit.expand, children: [
       for (final section in widget.sections)
         if (_shown.contains(section.id))
-          Shown(
-            key: ValueKey('main ${section.id}'),
-            shown: section.id == current.id,
-            child: TickerMode(enabled: section.id == current.id, child: section.main),
-          ),
+          KeptAlive(key: ValueKey('main ${section.id}'), shown: section.id == current.id, child: section.main),
     ]);
   }
 
@@ -208,7 +201,21 @@ class _AppShellState extends State<AppShell> {
             Expanded(
               child: current.index == null || hidden
                   ? main
-                  : IndexSplit(layout: layout, section: current.id, fallbackWidth: widget.indexWidth, index: current.index!, main: main),
+                  : SplitPane(
+                      first: current.index!,
+                      second: main,
+                      size: layout.indexWidth(current.id, widget.indexWidth),
+                      defaultSize: widget.indexWidth,
+                      minSize: ShellLayout.minIndex,
+                      maxSize: ShellLayout.maxIndex,
+                      otherMin: 0,
+                      label: ShellWords.of(context).resizeSide,
+                      onChanged: (width) => layout.setIndexWidth(current.id, width),
+                      // Home or a double click puts the index back at the look's own width, which follows a change of look.
+                      onEnd: (width) => width == widget.indexWidth
+                          ? layout.resetIndexWidth(current.id)
+                          : layout.setIndexWidth(current.id, width, keep: true),
+                    ),
             ),
           ])),
         ),

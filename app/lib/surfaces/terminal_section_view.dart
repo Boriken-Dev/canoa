@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show SidePane;
 import 'package:material_ui/material_ui.dart';
 
-import '../shell/index_pane.dart';
 import '../theme/look.dart';
 import '../settings/shell_settings.dart' show HostShell;
 import 'terminal_controller.dart';
@@ -68,7 +68,7 @@ class _TerminalIndexState extends State<TerminalIndex> {
 
   Widget _list(BuildContext context, Widget? _) {
     final targets = controller.targets();
-    return IndexPane(
+    return SidePane(
       title: 'Terminal',
       trailing: IconButton(
         key: const ValueKey('terminal-section new'),
