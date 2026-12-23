@@ -87,7 +87,7 @@ impl Passkeys {
             .get(name)
             .map_err(|reason| reason.reading("passkey table"))?;
         let credentials: Vec<Credential> = account
-            .filter(|account| !account.disabled)
+            .filter(|account| !account.disabled && (!self.owned_only || account.owner.is_some()))
             .map(|account| {
                 account
                     .credentials
@@ -144,7 +144,8 @@ impl Passkeys {
                     return Ok(None);
                 };
                 self.accounts
-                    .read(|records| records.iter().find(|held| &held.id == handle).cloned())
+                    // Found by its handle among those read, else it may be one that cannot be.
+                    .read(|records| Ok(records.find(|held| &held.id == handle)?.cloned()))
                     .map_err(|reason| reason.reading("passkey table"))?
             }
         };
@@ -369,7 +370,7 @@ impl Authenticator for Passkeys {
             .credentials
             .iter()
             .find(|credential| credential.id == raw)
-            .filter(|_| !account.disabled)
+            .filter(|_| !account.disabled && (!self.owned_only || account.owner.is_some()))
             .filter(|credential| !credential.disabled)
         else {
             return Ok(Verdict::Invalid);
@@ -410,6 +411,7 @@ impl Authenticator for Passkeys {
                     by: "id".to_owned(),
                     value: account.id,
                     claims: Some(claims),
+                    owner: account.owner,
                 }))
             }
             Judged::Regressed | Judged::Gone => Ok(Verdict::Invalid),

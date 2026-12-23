@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 2,
         "example": 144,
-        "test": 177
+        "test": 201
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4392,7 +4392,7 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "1755995cff8a965022db82bc59d5f097a23f4b1d",
+        "ref": "356b3a7118580592a8148f395346d515aeff2932",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
@@ -4621,7 +4621,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "55c9404b824b15a2b7d35c8ed330252f44247a5e",
+  "sourceCommit": "d90929e33ac98a0a9caada8217e56f4740eb5db7",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8496,7 +8496,7 @@
       "crates": 835,
       "gitSources": 27,
       "lock": "Cargo.lock",
-      "lockSha256": "5b2678db17eb91669cea7f7498644e8dd50ae2bd45382fe179d4f712d68423f0"
+      "lockSha256": "a143bb1bb55e34c0a0d9f8e9b0353a30cd4713d8da29bda86c2f2804a9602902"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,

@@ -1,4 +1,4 @@
-# coqui-access/crates/coqui-access-signin at 3a74dbfb374dd92d31112a02cd76ca1485b18d01, with what it inherits written out.
+# coqui-access/crates/coqui-access-signin at 2a8b14edd1f834071e739dc6473029204097fded, with what it inherits written out.
 [package]
 name = "coqui-access-signin"
 description = "Sign-in rules: which methods a sign-in may use from where it is made, and what it still needs"
@@ -26,6 +26,27 @@ rev = "2e2de028905cf9d5d272761a632d1281363987d0"
 [features]
 test-support = []
 [dev-dependencies]
+[dev-dependencies.coqui-access-kit]
+path = "crates/coqui-access-kit"
+features = ["db"]
+[dev-dependencies.coqui-access-password]
+path = "../../providers/access/password"
+[dev-dependencies.coqui-access-totp]
+path = "../../providers/access/totp"
+[dev-dependencies.coqui-db]
+git = "https://github.com/Boriken-Dev/coqui-db"
+rev = "02411b6c9e1703e88754a167b837a1d1d86bd2b3"
+default-features = false
+features = ["records", "databases"]
+[dev-dependencies.data-encoding]
+version = "2.11"
+[dev-dependencies.hmac]
+version = "0.13"
+[dev-dependencies.sha1]
+version = "0.11"
+default-features = false
+[dev-dependencies.tempfile]
+version = "3"
 [dev-dependencies.coqui-access-signin]
 path = "."
 features = ["test-support"]

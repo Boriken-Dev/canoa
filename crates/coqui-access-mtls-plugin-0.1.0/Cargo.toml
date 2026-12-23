@@ -1,4 +1,4 @@
-# coqui-access/providers/access/mtls/plugin at 3a74dbfb374dd92d31112a02cd76ca1485b18d01, with what it inherits written out.
+# coqui-access/providers/access/mtls/plugin at 2a8b14edd1f834071e739dc6473029204097fded, with what it inherits written out.
 [package]
 name = "coqui-access-mtls-plugin"
 description = "coqui-access-mtls as a library a host loads"
