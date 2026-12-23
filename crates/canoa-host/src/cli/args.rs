@@ -376,7 +376,10 @@ pub(super) enum Command {
     /// How the pools of canoa.cfg stand: each account with its login, the runs on it and its last usage reading, as `roles` shows
     /// them. --spent sums what the runs spent, by login.
     Pools(super::standing::StandingArgs),
-    /// Show one run, wait for it to end (--wait), or cancel its task (--stop).
+    /// Show one run, wait for it to end (--wait), cancel its task (--stop), send it words (--send: its agent's next prompt, the
+    /// answer to its question, or for a run that ended a follow-up on the same session) or answer its permission (--answer).
+    /// `watch` prints the A2A events of runs, `wait` waits for the first to ask or end; a run's agent reports, asks and
+    /// attaches from its shell with `report`, `ask` and `attach`.
     #[command(after_help = EXIT_CODES)]
     Task(super::task::TaskArgs),
     /// Make, list, sign in again to and remove accounts: logins an agent entry may run its sessions on, which keep their
