@@ -89,6 +89,8 @@ pub(crate) struct Pick {
     pub(crate) retry: bool,
     /// The words that name a limit when the person set them; the library's own when `None`.
     pub(crate) phrases: Option<Vec<String>>,
+    /// The seat the task holds on the member's login from the pick to its end; given back when the last copy is dropped.
+    pub(crate) ticket: Option<std::sync::Arc<crate::run::seats::Ticket>>,
 }
 
 /// What a task that a role gave its agent carries through its attempts.
@@ -101,6 +103,8 @@ pub(crate) struct Run {
     pub(crate) retry: bool,
     pub(crate) phrases: Option<Vec<String>>,
     pub(crate) attempt: u32,
+    /// The seat of the current attempt.
+    pub(crate) ticket: Option<std::sync::Arc<crate::run::seats::Ticket>>,
 }
 
 impl Run {
@@ -112,6 +116,7 @@ impl Run {
             retry: pick.retry,
             phrases: pick.phrases,
             attempt: 1,
+            ticket: pick.ticket,
         }
     }
 

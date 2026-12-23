@@ -967,33 +967,40 @@ pub(super) fn give_agent_flow<C: Channel>(
         store.as_deref(),
         (conn.as_ref(), link.as_ref()),
     );
+    // A session the person started counts on its login while its agent runs; a task's is counted by the pick that gave it.
+    let person = context.is_none();
     match agent {
         Agent::Program {
             program,
             args,
             named,
-        } => launch_agent_program(
-            shared,
-            served,
-            channel,
-            (peer, first),
-            (program, args, named.as_ref()),
-            scope,
-            offer.map(Arc::as_ref),
-            connection.as_ref(),
-            &identity,
-            (
-                run_env.as_ref(),
-                ConnectionLinks {
-                    conn: conn.as_ref(),
-                    link: link.as_ref(),
-                    store: store.as_ref(),
-                    tools: tools.as_ref(),
-                    envs: envs.as_ref(),
-                },
-            ),
-            pid,
-        ),
+        } => {
+            let _seat = person_seat(shared, person, || {
+                Some(crate::run::seats::agent_login(&served.name))
+            });
+            launch_agent_program(
+                shared,
+                served,
+                channel,
+                (peer, first),
+                (program, args, named.as_ref()),
+                scope,
+                offer.map(Arc::as_ref),
+                connection.as_ref(),
+                &identity,
+                (
+                    run_env.as_ref(),
+                    ConnectionLinks {
+                        conn: conn.as_ref(),
+                        link: link.as_ref(),
+                        store: store.as_ref(),
+                        tools: tools.as_ref(),
+                        envs: envs.as_ref(),
+                    },
+                ),
+                pid,
+            )
+        }
         Agent::Harness(options) => give_harness(
             shared,
             served,
@@ -1005,6 +1012,7 @@ pub(super) fn give_agent_flow<C: Channel>(
                 (pool, model),
                 requirements,
                 carrier,
+                person,
             ),
             options,
             scope,
@@ -1172,14 +1180,28 @@ type GivenTo<'a> = (
     (Option<&'a str>, Option<&'a str>),
     Vec<coqui_acp_api::Requirement>,
     &'a Arc<dyn Channel>,
+    bool,
 );
+
+/// The seat a session the person started holds on `login` while its agent runs, kept over the role's cap if need be: nobody's
+/// own session is refused for a count. `None` for a task's session, and when the host keeps no seats.
+fn person_seat(
+    shared: &Shared,
+    person: bool,
+    login: impl FnOnce() -> Option<String>,
+) -> Option<crate::run::seats::Ticket> {
+    if !person {
+        return None;
+    }
+    shared.seats.as_ref()?.keep_session(login()?)
+}
 
 /// Serves one connection with an `acp_harness` provider in this process, which [`super::Stopper::stop_agents`] ends like any agent.
 fn give_harness<C: Channel>(
     shared: &Shared,
     served: &Served,
     channel: &C,
-    (peer, first, any_account, (pool, model), requirements, carrier): GivenTo<'_>,
+    (peer, first, any_account, (pool, model), requirements, carrier, person): GivenTo<'_>,
     harness: &kind::Harness,
     scope: &Scope,
     (connection, conn, link, store, tools, identity, (run, envs)): Joined<'_>,
@@ -1281,6 +1303,14 @@ fn give_harness<C: Channel>(
     // One program per client connection, which carries every session of that connection: a second line for the same peer
     // and entry means a client connected again, never that a prompt restarted the program.
     tracing::info!(entry = %served.name, harness = harness.id(), %peer, "starting the harness program: a client connected");
+    let _seat = person_seat(shared, person, || match &account {
+        Some(held) => Some(crate::run::seats::login_named(held.name(), || {
+            held.usage_id()
+        })),
+        None => harness
+            .config()
+            .and_then(|config| crate::run::seats::login_of(config, &served.name, None)),
+    });
     let to_provider = (started.request, started.spawner);
     let given = Given::for_connection(connection);
     // What the account the connection runs on lists, asked when a session first shows its models: an account another provider made

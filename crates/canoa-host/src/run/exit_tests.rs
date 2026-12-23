@@ -59,18 +59,21 @@ fn the_row_names_the_login_the_agent_ran_on() {
     );
     let config = crate::config::Config::from_str_in(&text, &dir).expect("parses");
     assert_eq!(
-        runner::login_of(&config, "usual", None).as_deref(),
+        super::seats::login_of(&config, "usual", None).as_deref(),
         Some("local:claude")
     );
     assert_eq!(
-        runner::login_of(&config, "usual", Some("work")).as_deref(),
+        super::seats::login_of(&config, "usual", Some("work")).as_deref(),
         Some("work")
     );
     assert_eq!(
-        runner::login_of(&config, "folder", Some(coqui_acp_api::LOCAL_ACCOUNT)),
+        super::seats::login_of(&config, "folder", Some(coqui_acp_api::LOCAL_ACCOUNT)),
         Some(crate::kind::login_dir::usage_id(&dir.join("ana"), "claude"))
     );
-    assert_eq!(runner::login_of(&config, "plain", None), None);
+    assert_eq!(
+        super::seats::login_of(&config, "plain", None).as_deref(),
+        Some("agent:plain")
+    );
 }
 
 /// A row held by the process `pid` that started at `started`, whose claim lapsed an hour before `now`.

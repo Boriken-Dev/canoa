@@ -103,6 +103,7 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
         identity,
         (host_binary(), Vec::new()),
         (&id, folder.to_owned()),
+        None,
     )
     .expect("the runner's serving binds");
     let runs = Runs::open(&runs_dir).expect("the runs open");
@@ -119,7 +120,7 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
     let Claimed::Held(row) = runs.claim(&id, "runner-test", (1, None)).expect("claimed") else {
         panic!("the run is this test's");
     };
-    let keeper = runner::Keeper::start(runs, &runs_dir, &id, "runner-test");
+    let keeper = runner::Keeper::start(runs, &runs_dir, (&id, "runner-test"), None);
     let stopped = AtomicBool::new(false);
     let request = runner::request((&id, row.title.as_deref()), &ask, "Say hello", None);
     let (ended, how) = runner::drive(&bound, &keeper, (&served, *row), request, &stopped);
@@ -190,6 +191,7 @@ fn a_runners_pipe_answers_the_homes_key_and_refuses_any_other() {
         identity.clone(),
         (host_binary(), Vec::new()),
         (&id, folder.clone()),
+        None,
     )
     .expect("the runner's serving binds");
     let name = super::pipe_name(&home, &id).expect("a pipe name");

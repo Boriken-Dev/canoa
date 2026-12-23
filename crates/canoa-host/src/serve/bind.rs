@@ -1110,6 +1110,28 @@ fn make_files(config: &Config, options: &ServeOptions) -> Arc<control::Files> {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// The seats a serving counts its runs and its person's sessions in: the ones the caller opened (a runner's), else those of the
+/// home's runs when the serving has a home. A database that cannot be opened leaves the serving counting nothing across
+/// processes, as before the seats were shared, which the log says once.
+fn seats_of(options: &ServeOptions) -> Option<Arc<crate::run::seats::SeatBook>> {
+    if let Some(seats) = &options.seats {
+        return Some(Arc::clone(seats));
+    }
+    let home = options.state_dir.as_deref()?;
+    match crate::run::seats::SeatBook::open(&crate::run::dir(home), "host", None) {
+        Ok(seats) => {
+            seats.renew_in_background();
+            Some(seats)
+        }
+        Err(error) => {
+            tracing::warn!(
+                "the runs' database cannot be opened, so a role's max_concurrent counts only this host's own runs: {error}"
+            );
+            None
+        }
+    }
+}
+
 fn build_control_hub(
     config: &Config,
     options: &ServeOptions,
@@ -1570,6 +1592,7 @@ impl Serving {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }
         watch_setup(&setup, &notices);
+        let seats = seats_of(options);
         let control = build_control_hub(
             config,
             options,
@@ -1589,7 +1612,8 @@ impl Serving {
             (Arc::clone(&assist), &state.roles),
         )?
         .with_notices(Arc::clone(&notices))
-        .with_setup(Arc::clone(&setup));
+        .with_setup(Arc::clone(&setup))
+        .with_seats(seats.clone());
         let mut serving = Self {
             shared: Arc::new(Shared {
                 daemons,
@@ -1621,6 +1645,7 @@ impl Serving {
                 keep_awake: crate::awake::KeepAwake::new(config.keep_awake),
                 notices,
                 run_record,
+                seats,
                 activity: Arc::clone(crate::activity::ledger()),
                 _awake: config
                     .keep_awake

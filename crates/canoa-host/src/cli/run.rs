@@ -423,9 +423,18 @@ fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed>
             return Err(Failed::usage(format!("run {id} already ended: {ended}")));
         }
     };
-    let keeper = runner::Keeper::start(rows, &runs_dir, id, &holder);
+    // The run counts on its login in every process of the home; a runs' database whose seats cannot be read leaves it counting
+    // in this runner only, which the log says.
+    let seats = match runs::seats::SeatBook::open(&runs_dir, "runner", row.project.as_deref()) {
+        Ok(seats) => Some(seats),
+        Err(error) => {
+            tracing::warn!(run = id, "the run counts on no shared seat: {error}");
+            None
+        }
+    };
+    let keeper = runner::Keeper::start(rows, &runs_dir, (id, &holder), seats.clone());
     let mut row = row;
-    match serve_run(id, &home, config, front, (&keeper, &mut row)) {
+    match serve_run(id, &home, config, front, (&keeper, &mut row), seats) {
         Ok((ended, runner::Ended::Final)) => {
             if !keeper.finish(&ended) {
                 tracing::warn!(run = id, "the run's last row was not written");
@@ -457,6 +466,7 @@ fn serve_run(
     config: Option<&str>,
     front: &dyn Front,
     (keeper, row): (&runner::Keeper, &mut Run),
+    seats: Option<std::sync::Arc<runs::seats::SeatBook>>,
 ) -> Result<(Run, runner::Ended), String> {
     let mut brief = String::new();
     std::io::stdin()
@@ -489,6 +499,7 @@ fn serve_run(
         identity.clone(),
         (program.path, program.args),
         (id, PathBuf::from(&row.folder)),
+        seats,
     )?;
     let fail = |bound: runner::Bound, why: String| {
         bound.stop();

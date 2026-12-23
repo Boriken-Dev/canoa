@@ -164,6 +164,7 @@ pub(crate) fn bind(
     identity: Identity,
     (program, args): (PathBuf, Vec<std::ffi::OsString>),
     (id, folder): (&str, PathBuf),
+    seats: Option<Arc<super::seats::SeatBook>>,
 ) -> Result<Bound, String> {
     crate::scripts::use_home(runs);
     let trust =
@@ -172,6 +173,7 @@ pub(crate) fn bind(
         .with_program_args(args)
         .with_nothing_to_serve(true)
         .with_accounts_home(home)
+        .with_seats(seats)
         .without_daemons();
     let rule = RunRule::new(approvals(config));
     let serving =
@@ -325,8 +327,14 @@ pub(crate) struct Keeper {
 }
 
 impl Keeper {
-    /// Keeps the run `id`, which `holder` claimed in `runs` (the rows under `dir`), renewing from now on.
-    pub(crate) fn start(runs: Runs, dir: &Path, id: &str, holder: &str) -> Self {
+    /// Keeps the run `id`, which `holder` claimed in `runs` (the rows under `dir`), renewing from now on, and the seats this process
+    /// holds in `seats` with it.
+    pub(crate) fn start(
+        runs: Runs,
+        dir: &Path,
+        (id, holder): (&str, &str),
+        seats: Option<Arc<super::seats::SeatBook>>,
+    ) -> Self {
         let lost = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let renewing = {
@@ -334,7 +342,7 @@ impl Keeper {
             let (lost, stop) = (Arc::clone(&lost), Arc::clone(&stop));
             thread::Builder::new()
                 .name("canoa-run-claim".to_owned())
-                .spawn(move || renew(&dir, (&id, &holder), &lost, &stop))
+                .spawn(move || renew(&dir, (&id, &holder), seats.as_deref(), (&lost, &stop)))
                 .map_err(|error| {
                     tracing::warn!("the run's claim is renewed with each write only: {error}")
                 })
@@ -404,11 +412,20 @@ impl Keeper {
 
 /// The renewing thread: a claim another holds ends it and marks the hold lost; a renewal that fails is logged and tried at the
 /// next turn.
-fn renew(dir: &Path, (id, holder): (&str, &str), lost: &AtomicBool, stop: &AtomicBool) {
+fn renew(
+    dir: &Path,
+    (id, holder): (&str, &str),
+    seats: Option<&super::seats::SeatBook>,
+    (lost, stop): (&AtomicBool, &AtomicBool),
+) {
     let mut runs = None;
     let mut last = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         thread::sleep(LOOK);
+        // The seats are renewed every 20 seconds by the same thread, whatever the claim's own renewal comes to.
+        if let Some(seats) = seats {
+            seats.renew_due();
+        }
         if last.elapsed() < records::RENEW {
             continue;
         }
@@ -456,30 +473,6 @@ pub(crate) fn refusal_of(error: &A2aError) -> &'static str {
         (Some("no_room"), _) => super::refusal::NO_ROOM,
         (Some("failed"), _) | (None, Some(ErrorKind::Internal)) => super::refusal::FAILED,
         _ => super::refusal::REFUSED,
-    }
-}
-
-/// The login the run's agent ran on, as its row says it: an account of canoa.cfg by its name; else the program's own login, in
-/// the entry's `login_dir` (`local:<harness>:<folder>`) or in its usual place (`local:<harness>`, the caller's variables that
-/// would have chosen another taken out); `None` for an agent that is no harness.
-pub(crate) fn login_of(config: &Config, agent: &str, account: Option<&str>) -> Option<String> {
-    let entry = config.entries.iter().find(|entry| entry.name == agent)?;
-    let EntryKind::Harness {
-        harness,
-        options,
-        accounts,
-        ..
-    } = &entry.kind
-    else {
-        return account.map(str::to_owned);
-    };
-    let account = account.or_else(|| accounts.first().map(String::as_str));
-    match account {
-        Some(name) if name != coqui_acp_api::LOCAL_ACCOUNT => Some(name.to_owned()),
-        _ => Some(options.login_dir.as_deref().map_or_else(
-            || format!("{}:{harness}", coqui_acp_api::LOCAL_ACCOUNT),
-            |folder| crate::kind::login_dir::usage_id(folder, harness),
-        )),
     }
 }
 
@@ -568,15 +561,14 @@ pub(crate) fn drive(
                     }
                     row.model = who.model.or(row.model.take());
                     row.member = Some(who.member);
-                    row.login = row
-                        .agent
-                        .as_deref()
-                        .and_then(|agent| login_of(config, agent, who.account.as_deref()));
+                    row.login = row.agent.as_deref().and_then(|agent| {
+                        super::seats::login_of(config, agent, who.account.as_deref())
+                    });
                 } else if row.login.is_none() {
                     row.login = row
                         .agent
                         .as_deref()
-                        .and_then(|agent| login_of(config, agent, None));
+                        .and_then(|agent| super::seats::login_of(config, agent, None));
                 }
                 if task.status.state.is_terminal() {
                     row.ended = Some(now_ms());

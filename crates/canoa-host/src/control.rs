@@ -161,6 +161,9 @@ pub(crate) struct Control {
     usage: Option<Arc<crate::usage_log::UsageLog>>,
     /// The sessions roles serve.
     roles: Option<Arc<crate::roles::Hub>>,
+    /// The seats of the home's runs, so a role's pick counts every process's runs; `None` when the runs' database could not be
+    /// opened, and a pick counts nothing.
+    pub(crate) seats: Option<Arc<crate::run::seats::SeatBook>>,
     /// What this host exports of its sessions; export that does not run until the host hands its own in.
     telemetry: Arc<crate::telemetry::Telemetry>,
     /// Per-host `usage/read` allowance cache.
@@ -277,6 +280,7 @@ impl Control {
             layers: None,
             usage: None,
             roles: None,
+            seats: None,
             telemetry: Arc::new(crate::telemetry::Telemetry::default()),
             usage_cache: usage_read::Cache::default(),
             trust: None,
@@ -653,6 +657,13 @@ impl Control {
     #[must_use]
     pub(crate) fn with_roles(mut self, roles: Arc<crate::roles::Hub>) -> Self {
         self.roles = Some(roles);
+        self
+    }
+
+    /// Counts a role's runs in `seats`, as every process of the home does.
+    #[must_use]
+    pub(crate) fn with_seats(mut self, seats: Option<Arc<crate::run::seats::SeatBook>>) -> Self {
+        self.seats = seats;
         self
     }
 

@@ -45,6 +45,9 @@ pub struct ServeOptions {
     /// Whether the daemons extensions declare are left unstarted: a standalone run's serving starts none, so nothing they make
     /// (a credential, a port) is made by a run.
     pub(crate) without_daemons: bool,
+    /// The seats of the home's runs: a role's pick and a person's session count in them, as every process of the home does.
+    /// Without them, this serving counts its own runs only.
+    pub(crate) seats: Option<Arc<crate::run::seats::SeatBook>>,
     /// Whether the host's own sources (every bundled agent's) are served too, over [`super::Local`] only.
     pub local_sources: bool,
     /// The programs the control channel's `store/*` methods keep, and the ids of the stores it offers; without it, the built-in
@@ -82,6 +85,7 @@ impl ServeOptions {
             state_dir: None,
             accounts_home: None,
             without_daemons: false,
+            seats: None,
             local_sources: false,
             programs: None,
             layers: None,
@@ -194,6 +198,13 @@ impl ServeOptions {
     #[must_use]
     pub fn with_program_args(mut self, args: Vec<OsString>) -> Self {
         self.program_args = args;
+        self
+    }
+
+    /// Options whose serving counts its runs and sessions in `seats`.
+    #[must_use]
+    pub(crate) fn with_seats(mut self, seats: Option<Arc<crate::run::seats::SeatBook>>) -> Self {
+        self.seats = seats;
         self
     }
 

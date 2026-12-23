@@ -1,0 +1,129 @@
+//! The seats of one home, as two books of this process (two processes' worth of holders) take, keep, renew and give them back.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "paths, processes and the clock are std's"
+)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use coqui_acp_seats::{Error as SeatError, Holder, Room};
+
+use super::{SeatBook, this_machine};
+
+const LOGIN: &str = "claude-ana";
+
+/// Room for one run on the first candidate, refused otherwise.
+fn one_at_most(room: &Room) -> Result<usize, String> {
+    let first = &room.accounts[0];
+    if first.active < 1 {
+        Ok(0)
+    } else {
+        Err(format!("{} of 1 runs are in use", first.active))
+    }
+}
+
+fn book(dir: &std::path::Path, kind: &str) -> Arc<SeatBook> {
+    SeatBook::open(dir, kind, None).expect("the runs' database opens")
+}
+
+fn active(book: &SeatBook) -> u32 {
+    book.counts(&[LOGIN.to_owned()]).expect("counted").accounts[0].active
+}
+
+/// Moves `run`'s seat back by `by` in the database, as if its holder had not renewed it for that long.
+fn age(book: &SeatBook, run: &str, by: Duration) {
+    let moved = book
+        .runs
+        .store()
+        .write(|tx| -> Result<u64, SeatError> { book.seats.hold(tx, &[])?.age(&[run], by) })
+        .expect("aged");
+    assert_eq!(moved, 1, "the seat of {run} is there to age");
+}
+
+#[test]
+fn a_login_with_room_for_one_takes_one_run_across_two_holders() {
+    let dir = super::super::tests::scratch("seats-one");
+    let host = book(&dir, "host");
+    let runner = book(&dir, "runner");
+    let candidates = [LOGIN.to_owned()];
+
+    host.take("task-a", Some("p"), &candidates, one_at_most)
+        .expect("room for the first");
+    match runner.take("task-b", Some("p"), &candidates, one_at_most) {
+        Err(super::Refused::Choice(why)) => assert_eq!(why, "1 of 1 runs are in use"),
+        other => panic!("the second run on a full login is refused, not {other:?}"),
+    }
+    host.release("task-a");
+    runner
+        .take("task-b", Some("p"), &candidates, one_at_most)
+        .expect("room once the first ended");
+    assert_eq!(active(&host), 1, "both holders count the same seat");
+}
+
+#[test]
+fn a_person_s_own_session_is_kept_over_the_cap() {
+    let dir = super::super::tests::scratch("seats-keep");
+    let host = book(&dir, "host");
+    let candidates = [LOGIN.to_owned()];
+    host.take("task-a", None, &candidates, one_at_most)
+        .expect("room");
+    host.keep("session:1", None, LOGIN)
+        .expect("a person's session is never refused");
+    assert_eq!(active(&host), 2);
+}
+
+#[test]
+fn a_seat_whose_holder_stopped_renewing_lapses_and_a_run_that_goes_on_keeps_its_own() {
+    let dir = super::super::tests::scratch("seats-lapse");
+    let stalled = book(&dir, "runner");
+    let other = book(&dir, "runner");
+    let candidates = [LOGIN.to_owned()];
+    stalled
+        .take("task-a", None, &candidates, one_at_most)
+        .expect("room");
+    age(&stalled, "task-a", super::TTL + Duration::from_secs(1));
+    assert_eq!(active(&other), 0, "a lapsed seat counts for nobody");
+
+    // The run went on: its holder renews late, finds the seat gone, and keeps it again.
+    stalled.renew_now();
+    assert_eq!(
+        active(&other),
+        1,
+        "the run that goes on holds its seat again"
+    );
+    match other.take("task-b", None, &candidates, one_at_most) {
+        Err(super::Refused::Choice(_)) => {}
+        other => panic!("the kept seat counts, not {other:?}"),
+    }
+}
+
+#[test]
+fn the_seats_of_a_process_that_ended_are_dropped_by_the_next_take() {
+    let dir = super::super::tests::scratch("seats-dead");
+    let book = book(&dir, "runner");
+    let mut ended = if cfg!(windows) {
+        std::process::Command::new("cmd")
+            .args(["/c", "exit"])
+            .spawn()
+    } else {
+        std::process::Command::new("true").spawn()
+    }
+    .expect("a process that ends at once");
+    let pid = ended.id();
+    ended.wait().expect("it ended");
+    let gone = Holder::new(format!("runner:{pid}:gone"), this_machine(), pid, 0);
+    book.runs
+        .store()
+        .write(|tx| -> Result<(), SeatError> {
+            book.seats
+                .hold(tx, &[])?
+                .keep("task-gone", &gone, None, LOGIN, book.lifetime)
+                .map(drop)
+        })
+        .expect("kept for the process that ended");
+    assert_eq!(active(&book), 1);
+    book.take("task-b", None, &[LOGIN.to_owned()], one_at_most)
+        .expect("the ended process's seat was dropped first");
+}

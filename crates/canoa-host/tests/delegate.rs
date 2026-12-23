@@ -2479,7 +2479,10 @@ fn a_task_asked_for_by_role_runs_on_the_first_member_and_a_limit_starts_it_again
             && result.contains("rate limit reached"),
         "the next member is told where the first stopped: {result}"
     );
-    assert!(result.contains("may already be changed"), "{result}");
+    assert!(
+        result.contains("Another agent began it, the folder may hold half the work, read `git status` and `git log` first."),
+        "{result}"
+    );
 
     // The member that ran out is out for the next task too, for as long as its limit said ("try again in 5 hours"): that task goes
     // straight to the second member, on its first attempt.

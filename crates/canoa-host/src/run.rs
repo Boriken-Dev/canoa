@@ -12,8 +12,10 @@ pub(crate) mod detach;
 #[cfg(test)]
 mod exit_tests;
 pub(crate) mod link;
+pub(crate) mod readings;
 pub(crate) mod records;
 pub(crate) mod runner;
+pub(crate) mod seats;
 #[cfg(test)]
 mod tests;
 

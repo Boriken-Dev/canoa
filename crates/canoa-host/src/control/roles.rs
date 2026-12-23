@@ -413,17 +413,83 @@ impl Control {
             .holds(&gather);
         let now = crate::usage_splice::unix_now();
         let ask = Ask::new(now).stick(role.stick);
-        let assigned = board
-            .assign(&ask, coqui_acp_history::TurnRecord::new(now))
-            .map_err(|none| NoPick::NoRoom(none.0.message("member")))?;
-        let member = &usable.members[assigned.chosen.index];
-        Ok(Pick {
-            role: name.to_owned(),
-            seat: Seat::of(member),
-            why: assigned.chosen.why.name().to_owned(),
-            usage_known: assigned.chosen.usage_known,
-            retry: role.retry_task,
-            phrases: config.limit_phrases.clone(),
-        })
+        let pick = |chosen: &coqui_acp_pool::Chosen, ticket| {
+            let member = &usable.members[chosen.index];
+            Pick {
+                role: name.to_owned(),
+                seat: Seat::of(member),
+                why: chosen.why.name().to_owned(),
+                usage_known: chosen.usage_known,
+                retry: role.retry_task,
+                phrases: config.limit_phrases.clone(),
+                ticket,
+            }
+        };
+        let Some(book) = self.seats.clone() else {
+            // No seats: the runs of this process are all a pick sees, as before they were shared.
+            let assigned = board
+                .assign(&ask, coqui_acp_history::TurnRecord::new(now))
+                .map_err(|none| NoPick::NoRoom(no_room(&none.0)))?;
+            return Ok(pick(&assigned.chosen, None));
+        };
+        // Each member's usage is read now, outside the write (a reading older than two minutes is read again); the write then
+        // only counts the seats and decides.
+        let _warm = board.resolve(&ask);
+        let candidates: Vec<String> = usable
+            .members
+            .iter()
+            .map(|member| {
+                crate::run::seats::login_of(&config, &member.agent, member.account.as_deref())
+                    .unwrap_or_else(|| format!("agent:{}", member.agent))
+            })
+            .collect();
+        let places: std::collections::BTreeMap<String, usize> = usable
+            .members
+            .iter()
+            .enumerate()
+            .map(|(at, member)| (member.id(), at))
+            .collect();
+        let run = format!("task-{}", crate::run::new_id());
+        let mut decided = None;
+        let taken = book.take(&run, None, &candidates, |room| {
+            let counted = crate::run::seats::Counted {
+                room,
+                places: &places,
+            };
+            let chosen = Switchboard::new(&pool, &*MEMORY, &gather, &Lend)
+                .usage(&gather)
+                .holds(&gather)
+                .occupancy(&counted)
+                .resolve(&ask)?;
+            let index = chosen.index;
+            decided = Some(chosen);
+            Ok(index)
+        });
+        match taken {
+            Ok(taken) => {
+                let chosen =
+                    decided.ok_or_else(|| NoPick::Failed("the pick decided nothing".to_owned()))?;
+                coqui_acp_pool::Keeper::keep(&*MEMORY, &mut |memory| {
+                    memory.took(&pool.name, &chosen.member, now)
+                });
+                let ticket = crate::run::seats::Ticket::new(book, run, taken.seat.account);
+                Ok(pick(&chosen, Some(std::sync::Arc::new(ticket))))
+            }
+            Err(crate::run::seats::Refused::Choice(none)) => Err(NoPick::NoRoom(no_room(&none))),
+            Err(crate::run::seats::Refused::Failed(why)) => Err(NoPick::Failed(why)),
+        }
     }
+}
+
+/// A role with no member that can take a task, in words: each member and why, and when the soonest has room.
+fn no_room(none: &NoneLeft) -> String {
+    let mut said = none.message("member");
+    if none
+        .reasons
+        .iter()
+        .any(|skipped| matches!(skipped.reason, Reason::AtCapacity { .. }))
+    {
+        said.push_str("; a member at its cap has room as soon as one of its runs ends");
+    }
+    said
 }

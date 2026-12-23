@@ -272,6 +272,9 @@ struct Shared {
     /// This run, recorded as ended when the host ends.
     #[expect(dead_code, reason = "held for its drop")]
     run_record: Option<crate::notify::run::Record>,
+    /// The seats of the home's runs, which a person's session holds while its agent runs; `None` when the runs' database could
+    /// not be opened.
+    seats: Option<Arc<crate::run::seats::SeatBook>>,
     /// What the host is doing, which a portal asks it.
     activity: Arc<crate::activity::ActivityLedger>,
     /// The person's keep-awake setting also asks the host to stay, when it is on.

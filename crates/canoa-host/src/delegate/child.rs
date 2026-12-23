@@ -359,8 +359,8 @@ fn started_over(text: &str, from: &str, said: &str) -> String {
         ""
     };
     format!(
-        "{text}\n\n[An agent ({from}) began this task and stopped when its usage ran out. Its last message was: {last}{cut}\n\
-         Files in the working folder may already be changed by it: look at what is there before you start over.]"
+        "{text}\n\n[Another agent began it, the folder may hold half the work, read `git status` and `git log` first. \
+         That agent ({from}) stopped when its usage ran out; its last message was: {last}{cut}]"
     )
 }
 
@@ -387,6 +387,8 @@ fn again(
             link.close();
         }
         *lock(&child.session) = None;
+        // Its seat goes with it, before the next member is counted.
+        run.ticket = None;
         let pick = match super::role::next(engine, session, run) {
             Ok(pick) => pick,
             Err(why) => {
@@ -401,6 +403,7 @@ fn again(
         run.tried.push(run.seat.id.clone());
         run.attempt += 1;
         run.phrases = pick.phrases;
+        run.ticket = pick.ticket;
         choice.model.clone_from(&run.seat.model);
         choice.effort.clone_from(&run.seat.effort);
         choice.account.clone_from(&run.seat.account);

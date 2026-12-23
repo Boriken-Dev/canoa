@@ -146,6 +146,8 @@ pub(crate) enum Error {
     Folder(std::io::Error),
     /// The database refused.
     Db(coqui_db::Error),
+    /// The seats refused what they were asked.
+    Seats(String),
 }
 
 impl From<coqui_db::Error> for Error {
@@ -159,6 +161,7 @@ impl core::fmt::Display for Error {
         match self {
             Self::Folder(error) => write!(formatter, "the runs' folder: {error}"),
             Self::Db(error) => write!(formatter, "the runs' records: {error}"),
+            Self::Seats(error) => write!(formatter, "the runs' seats: {error}"),
         }
     }
 }
@@ -192,8 +195,17 @@ impl Runs {
         let schema = RecordSchema::builder(SCHEMA, VERSION)
             .table(&table)
             .build()?;
-        let store = Store::open(Location::file(&file), &schema, Settings::default())?;
+        let mut store = Store::open(Location::file(&file), &schema, Settings::default())?;
+        // The seats and the usage readings live beside the runs, each its own schema, so one write can take a seat and change a
+        // run's row.
+        store.attach(coqui_acp_seats::Seats::new().schema())?;
+        store.attach(super::readings::Readings::new()?.schema())?;
         Ok(Self { store, table })
+    }
+
+    /// The store the runs, the seats and the readings are kept in.
+    pub(crate) const fn store(&self) -> &Store {
+        &self.store
     }
 
     /// Writes a new run, held by nobody: the command that made it answers for it by `run.pid` until a runner claims it.

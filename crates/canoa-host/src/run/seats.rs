@@ -1,0 +1,453 @@
+//! The seats of a home: each run on a login holds a seat in `HOME/runs/runs.sqlite3` (coqui-acp-seats' tables beside the runs'), so
+//! every process that opens the home counts the same runs, and a role member's `max_concurrent` binds across them. A pick and the
+//! seat it takes are one write; a seat lasts [`TTL`] unless its holder renews it every [`RENEW`]; a process that ended has its
+//! seats taken away by the next take on this machine, and a seat whose holder stopped renewing lapses by the database's clock.
+//!
+//! What holds a seat: a task a role gave (a run's, or one a host's session handed out), from its pick to its end; and a session the
+//! person started, from when its agent's program starts to when it ends, kept over the cap if need be, since nobody's own session
+//! is refused for a count. A turn takes none of its own.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "paths, locks and the clock are std's"
+)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use coqui_acp_seats::{Error as SeatError, Holder, Lifetime, Room, Seat, Seats, TakeError, Taken};
+
+use super::records::{self, Runs};
+
+/// How long a seat lasts unless renewed.
+pub(crate) const TTL: Duration = Duration::from_secs(60);
+/// How often its holder renews it.
+pub(crate) const RENEW: Duration = Duration::from_secs(20);
+
+/// The prefix of the account of an agent entry that is no harness: no sign-in is known of it, so its runs count under its name.
+const AGENT: &str = "agent:";
+
+/// The login a run on `agent` with `account` (a name of canoa.cfg, or none for the entry's first) uses, as seats, readings and a
+/// run's row name it: an account of `[host.accounts]` by its name; the program's own login as `local:<harness>`, or
+/// `local:<harness>:<folder>` for an entry's `login_dir`; a pool by the first of its accounts; an agent entry that is no harness
+/// as `agent:<entry>`. `None` for an entry canoa.cfg does not have.
+pub(crate) fn login_of(
+    config: &crate::config::Config,
+    agent: &str,
+    account: Option<&str>,
+) -> Option<String> {
+    use crate::config::{AccountConfig, EntryKind};
+    let entry = config.entries.iter().find(|entry| entry.name == agent)?;
+    let EntryKind::Harness {
+        harness,
+        options,
+        accounts,
+        ..
+    } = &entry.kind
+    else {
+        return Some(account.map_or_else(|| agent_login(agent), str::to_owned));
+    };
+    let mut name = account.or_else(|| accounts.first().map(String::as_str));
+    // A pool's runs count on the account it would take first.
+    if let Some(pool) = name.and_then(|name| config.pools.get(name)) {
+        name = pool.accounts.first().map(String::as_str);
+    }
+    match name {
+        Some(name) if name != coqui_acp_api::LOCAL_ACCOUNT => Some(name.to_owned()),
+        _ => {
+            let mut local = AccountConfig::local(harness);
+            if let Some(folder) = &options.login_dir {
+                local.id = crate::kind::login_dir::usage_id(folder, harness);
+            }
+            Some(account_login(coqui_acp_api::LOCAL_ACCOUNT, &local))
+        }
+    }
+}
+
+/// The login of the account `name` of canoa.cfg, as [`login_of`] names it: the program's own login by its usage id, any other
+/// account by its name.
+pub(crate) fn account_login(name: &str, account: &crate::config::AccountConfig) -> String {
+    login_named(name, || account.usage_id())
+}
+
+/// The login of an account the host holds under `name`, whose usage id `usage_id` gives: its name, or its usage id for the
+/// program's own login, which every harness has under one name.
+pub(crate) fn login_named(name: &str, usage_id: impl FnOnce() -> String) -> String {
+    if name == coqui_acp_api::LOCAL_ACCOUNT {
+        usage_id()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The login of the agent entry `agent` that is no harness: no sign-in is known of it, so its runs count under its name.
+pub(crate) fn agent_login(agent: &str) -> String {
+    format!("{AGENT}{agent}")
+}
+
+/// What one of this process's seats is held for.
+#[derive(Clone, Debug)]
+struct Kept {
+    account: String,
+    project: Option<String>,
+}
+
+/// The seats this process holds in one home, and the write that takes, keeps, renews and gives them back.
+pub(crate) struct SeatBook {
+    runs: Runs,
+    seats: Seats,
+    holder: Holder,
+    lifetime: Lifetime,
+    held: Mutex<BTreeMap<String, Kept>>,
+    renewed: Mutex<Instant>,
+    /// What every seat this process takes works on, when the caller said: a runner's `--project`.
+    project: Option<String>,
+}
+
+impl core::fmt::Debug for SeatBook {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("SeatBook")
+            .field("holder", &self.holder.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a seat could not be had.
+#[derive(Debug)]
+pub(crate) enum Refused<R> {
+    /// The decision found no member with room.
+    Choice(R),
+    /// The database refused.
+    Failed(String),
+}
+
+/// Whether the process `pid`, recorded as started at `started`, still runs: a process the table cannot place counts as running, and
+/// one that started at another time took a dead one's id.
+fn alive(pid: u32, started: i64) -> bool {
+    use crate::usage_splice::{Started, started as started_at};
+    match started_at(pid) {
+        Started::Gone => false,
+        Started::At(at) => started == 0 || i64::try_from(at).ok() == Some(started),
+        Started::Unknown => true,
+    }
+}
+
+/// This machine, as the seats name the host of a holder.
+fn this_machine() -> String {
+    crate::native::computer_name()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "this-computer".to_owned())
+}
+
+impl SeatBook {
+    /// The seats of the home whose runs are kept under `dir` (`HOME/runs`), held by this process under a name `kind` begins
+    /// (`host`, `runner`).
+    ///
+    /// # Errors
+    ///
+    /// The runs' database could not be opened.
+    pub(crate) fn open(
+        dir: &Path,
+        kind: &str,
+        project: Option<&str>,
+    ) -> Result<Arc<Self>, records::Error> {
+        let runs = Runs::open(dir)?;
+        let pid = std::process::id();
+        let holder = Holder::new(
+            format!("{kind}:{pid}:{}", super::new_id()),
+            this_machine(),
+            pid,
+            super::own_start().unwrap_or(0),
+        );
+        let lifetime =
+            Lifetime::new(TTL, RENEW).map_err(|error| records::Error::Seats(error.to_string()))?;
+        Ok(Arc::new(Self {
+            runs,
+            seats: Seats::new(),
+            holder,
+            lifetime,
+            held: Mutex::new(BTreeMap::new()),
+            renewed: Mutex::new(Instant::now()),
+            project: project.map(str::to_owned),
+        }))
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Kept>> {
+        self.held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Places `run` on one of `candidates` (logins, one per member in the pool's order) in one write: the seats of this machine's
+    /// ended processes are taken away first, then `choose` is handed the live counts and the database's time and answers the
+    /// candidate. `choose` may run more than once and must act on nothing outside.
+    ///
+    /// # Errors
+    ///
+    /// `choose`'s refusal, or the database's.
+    pub(crate) fn take<R>(
+        &self,
+        run: &str,
+        project: Option<&str>,
+        candidates: &[String],
+        mut choose: impl FnMut(&Room) -> Result<usize, R>,
+    ) -> Result<Taken, Refused<R>> {
+        let project = project.or(self.project.as_deref());
+        let host = self.holder.host.clone();
+        let taken = self.runs.store().write(|tx| {
+            let mut held = self.seats.hold(tx, &[])?;
+            held.drop_dead(&host, alive)?;
+            held.take(
+                run,
+                &self.holder,
+                project,
+                self.lifetime,
+                candidates,
+                &mut choose,
+            )
+        });
+        match taken {
+            Ok(taken) => {
+                self.held().insert(
+                    run.to_owned(),
+                    Kept {
+                        account: taken.seat.account.clone(),
+                        project: project.map(str::to_owned),
+                    },
+                );
+                Ok(taken)
+            }
+            Err(TakeError::Refused(why)) => Err(Refused::Choice(why)),
+            Err(TakeError::Seats(error)) => Err(Refused::Failed(error.to_string())),
+            Err(_) => Err(Refused::Failed("the seat could not be taken".to_owned())),
+        }
+    }
+
+    /// Puts `run` on `account` whatever its count: a session the person started, which is never refused for a full account, and a
+    /// run that goes on after its seat lapsed.
+    ///
+    /// # Errors
+    ///
+    /// The database refused.
+    pub(crate) fn keep(
+        &self,
+        run: &str,
+        project: Option<&str>,
+        account: &str,
+    ) -> Result<Seat, String> {
+        let project = project.or(self.project.as_deref());
+        let kept = self
+            .runs
+            .store()
+            .write(|tx| -> Result<Seat, SeatError> {
+                self.seats
+                    .hold(tx, &[])?
+                    .keep(run, &self.holder, project, account, self.lifetime)
+            })
+            .map_err(|error| error.to_string())?;
+        self.held().insert(
+            run.to_owned(),
+            Kept {
+                account: account.to_owned(),
+                project: project.map(str::to_owned),
+            },
+        );
+        Ok(kept)
+    }
+
+    /// Puts a session the person started on `login` until the ticket is dropped, over the cap if need be; `None`, logged, when the
+    /// database refused: the session runs uncounted.
+    pub(crate) fn keep_session(self: &Arc<Self>, login: String) -> Option<Ticket> {
+        let run = format!("session-{}", super::new_id());
+        match self.keep(&run, None, &login) {
+            Ok(_) => Some(Ticket::new(Arc::clone(self), run, login)),
+            Err(why) => {
+                tracing::warn!("a session's run is not counted on its login: {why}");
+                None
+            }
+        }
+    }
+
+    /// Gives back the seat of `run`, if this process holds one.
+    pub(crate) fn release(&self, run: &str) {
+        if self.held().remove(run).is_none() {
+            return;
+        }
+        let released = self.runs.store().write(|tx| -> Result<u64, SeatError> {
+            self.seats.hold(tx, &[])?.release(&self.holder.id, &[run])
+        });
+        if let Err(error) = released {
+            tracing::warn!(
+                run,
+                "a seat was not given back, and lapses by itself: {error}"
+            );
+        }
+    }
+
+    /// Renews every seat this process holds when [`RENEW`] has passed since the last time; a seat that lapsed meanwhile (the
+    /// computer slept, the clock moved, the process stalled) is kept on the login its run uses, since the run goes on.
+    pub(crate) fn renew_due(&self) {
+        {
+            let mut renewed = self
+                .renewed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if renewed.elapsed() < RENEW {
+                return;
+            }
+            *renewed = Instant::now();
+        }
+        self.renew_now();
+    }
+
+    /// Renews this book's seats from a thread of its own for as long as the book is kept: a host's, whose sessions and tasks come
+    /// and go while it serves.
+    pub(crate) fn renew_in_background(self: &Arc<Self>) {
+        let book = Arc::downgrade(self);
+        let started = std::thread::Builder::new()
+            .name("canoa-seats".to_owned())
+            .spawn(move || {
+                while let Some(book) = book.upgrade() {
+                    book.renew_due();
+                    drop(book);
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            });
+        if let Err(error) = started {
+            tracing::warn!("the seats are not renewed, and lapse while their runs go on: {error}");
+        }
+    }
+
+    /// Renews every seat this process holds now.
+    pub(crate) fn renew_now(&self) {
+        let held: Vec<(String, Kept)> = self
+            .held()
+            .iter()
+            .map(|(run, kept)| (run.clone(), kept.clone()))
+            .collect();
+        if held.is_empty() {
+            return;
+        }
+        let runs: Vec<&str> = held.iter().map(|(run, _)| run.as_str()).collect();
+        let lost = self
+            .runs
+            .store()
+            .write(|tx| -> Result<Vec<String>, SeatError> {
+                self.seats
+                    .hold(tx, &[])?
+                    .renew(&self.holder.id, &runs, self.lifetime)
+            });
+        let lost = match lost {
+            Ok(lost) => lost,
+            Err(error) => {
+                tracing::warn!("the seats were not renewed, and are tried again: {error}");
+                return;
+            }
+        };
+        for run in lost {
+            // Released meanwhile by this process: nothing to keep.
+            let Some(kept) = self.held().get(&run).cloned() else {
+                continue;
+            };
+            tracing::info!(
+                run,
+                "a seat lapsed while its run went on: it is kept on the login the run uses"
+            );
+            if let Err(why) = self.keep(&run, kept.project.as_deref(), &kept.account) {
+                tracing::warn!(run, "a lapsed seat was not kept, and is tried again: {why}");
+            }
+        }
+    }
+
+    /// The `Room` a take would be handed for `accounts` now, removing nothing: what a listing shows.
+    ///
+    /// # Errors
+    ///
+    /// The database refused.
+    pub(crate) fn counts(&self, accounts: &[String]) -> Result<Room, String> {
+        counts_in(&self.runs, &self.seats, accounts)
+    }
+}
+
+/// The `Room` of `accounts` in `runs`, read in a transaction that writes nothing.
+///
+/// # Errors
+///
+/// The database refused.
+pub(crate) fn counts_in(runs: &Runs, seats: &Seats, accounts: &[String]) -> Result<Room, String> {
+    runs.store()
+        .read(|tx| -> Result<Room, SeatError> { seats.counts(tx, accounts) })
+        .map_err(|error| error.to_string())
+}
+
+/// The live seats of `runs`, by account.
+///
+/// # Errors
+///
+/// The database refused.
+pub(crate) fn live_in(runs: &Runs, seats: &Seats) -> Result<Vec<Seat>, String> {
+    runs.store()
+        .read(|tx| -> Result<Vec<Seat>, SeatError> { seats.live(tx) })
+        .map_err(|error| error.to_string())
+}
+
+/// What a pool's choice is handed of each member from a [`Room`]: its live runs and when it was last taken, by the member's place in
+/// the candidates.
+pub(crate) struct Counted<'a> {
+    pub(crate) room: &'a Room,
+    /// The place of each member id among the candidates.
+    pub(crate) places: &'a BTreeMap<String, usize>,
+}
+
+impl<T> coqui_acp_pool::Occupancy<T> for Counted<'_> {
+    fn active(&self, member: &coqui_acp_pool::Member<T>, _excluding: Option<&str>) -> u32 {
+        self.places
+            .get(&member.id)
+            .and_then(|at| self.room.accounts.get(*at))
+            .map_or(0, |occupancy| occupancy.active)
+    }
+
+    fn last_used(&self, member: &coqui_acp_pool::Member<T>) -> Option<i64> {
+        self.places
+            .get(&member.id)
+            .and_then(|at| self.room.accounts.get(*at))
+            .and_then(|occupancy| occupancy.last_taken)
+            .map(|at| at.seconds())
+    }
+}
+
+/// Keeps a seat a pick took until it is dropped: a task's attempt holds it from its pick to its end, however that end comes.
+#[derive(Debug)]
+pub(crate) struct Ticket {
+    book: Arc<SeatBook>,
+    run: String,
+    /// The login the seat is on.
+    pub(crate) account: String,
+}
+
+impl Ticket {
+    pub(crate) fn new(book: Arc<SeatBook>, run: String, account: String) -> Self {
+        Self { book, run, account }
+    }
+}
+
+impl PartialEq for Ticket {
+    fn eq(&self, other: &Self) -> bool {
+        self.run == other.run
+    }
+}
+
+impl Eq for Ticket {}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        self.book.release(&self.run);
+    }
+}
+
+#[cfg(test)]
+#[path = "seats_tests.rs"]
+mod tests;
