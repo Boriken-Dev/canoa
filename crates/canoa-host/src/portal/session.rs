@@ -473,6 +473,8 @@ pub struct Pending {
     pub done: Vec<Factor>,
     /// The tries left at the steps after the first, right or wrong.
     pub tries_left: u32,
+    /// When it ends, in seconds since the epoch.
+    pub ends: i64,
     /// When a password step was passed, if one was, in seconds since the epoch.
     pub password_at: Option<i64>,
     /// The fingerprint of the certificate a step carried: what a pin made from the session it opens may be.
@@ -494,6 +496,7 @@ impl Pending {
             session,
             done: Vec::new(),
             tries_left: 0,
+            ends: 0,
             password_at: None,
             fingerprint: None,
             passkey: None,
@@ -512,6 +515,7 @@ impl Pending {
             session: session.map(str::to_owned),
             done: who.steps.clone(),
             tries_left: waiting.tries_left(),
+            ends: waiting.ends(),
             password_at: who.marks.password_at,
             fingerprint: who.marks.certificate.clone(),
             passkey: who.marks.passkey.clone(),
@@ -565,7 +569,7 @@ pub enum Settled {
 }
 
 /// The policy's answer as the shared flow reads it.
-fn shared_decision(decision: &policy::Decision) -> SignInDecision {
+pub fn shared_decision(decision: &policy::Decision) -> SignInDecision {
     SignInDecision {
         complete: decision.complete,
         methods: decision
@@ -597,6 +601,11 @@ fn crowded(
             .count();
         held.records.len() - theirs + theirs.min(per_user.saturating_sub(1)) >= limit
     })
+}
+
+/// `span` in whole seconds, a part of one counting as one: the flow counts in seconds.
+fn whole_seconds(span: Duration) -> u64 {
+    span.as_secs() + u64::from(span.subsec_nanos() > 0)
 }
 
 /// Builds a flow over a table in memory, or says which limit it refuses.
@@ -634,7 +643,7 @@ impl Pendings {
     ) -> Result<Self, String> {
         let table: Arc<dyn Table<WaitingRecord>> = Arc::new(MemoryTable::default());
         let limits = FlowLimits::DEFAULT
-            .lasts_s(lifetime.as_secs())
+            .lasts_s(whole_seconds(lifetime))
             .tries(u32::try_from(max_tries).unwrap_or(u32::MAX))
             .per_person(Some(u32::try_from(per_user).unwrap_or(u32::MAX)));
         Ok(Self {
@@ -668,7 +677,7 @@ impl Pendings {
             .first(&what, pending.signed_in())
             .map_err(|error| tracing::warn!("a pending sign-in could not be kept: {error}"))
             .ok()?
-            .lasts_s(lifetime.as_secs().max(1));
+            .lasts_s(whole_seconds(lifetime).max(1));
         self.flow
             .keep(step)
             .map_err(|error| tracing::warn!("a pending sign-in could not be kept: {error}"))
@@ -790,7 +799,7 @@ impl Pendings {
     pub fn copy(&self, pending: &Pending, purpose: Purpose, lifetime: Duration) -> Option<String> {
         let waiting = pending.waiting.as_ref()?;
         self.flow
-            .copy(waiting, &what(purpose, None), Some(lifetime.as_secs().max(1)))
+            .copy(waiting, &what(purpose, None), Some(whole_seconds(lifetime).max(1)))
             .map_err(|error| tracing::warn!("a pending sign-in could not be copied: {error}"))
             .ok()
             .flatten()
@@ -872,7 +881,7 @@ impl Handoffs {
     pub fn new(lifetime: Duration, limit: usize, per_user: usize) -> Result<Self, String> {
         let table: Arc<dyn Table<WaitingRecord>> = Arc::new(MemoryTable::default());
         let limits = FlowLimits::DEFAULT
-            .lasts_s(lifetime.as_secs().max(1))
+            .lasts_s(whole_seconds(lifetime).max(1))
             .per_person(Some(u32::try_from(per_user).unwrap_or(u32::MAX)));
         Ok(Self {
             flow: flow_over(Arc::clone(&table), limits)?,

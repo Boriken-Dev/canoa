@@ -75,7 +75,7 @@ fn calls(rig: &Rig<Flow>) -> usize {
 
 #[test]
 fn a_sign_in_that_waits_too_long_ends_and_the_right_code_is_then_not_asked() {
-    let rig = two_step_rig(|settings| settings.pending = Duration::from_millis(300));
+    let rig = two_step_rig(|settings| settings.pending = Duration::from_secs(1));
     let pending = first_step(&rig, "10.1.2.3");
     assert_eq!(
         methods_holding(&rig, Some("10.1.2.3"), Some(&pending))
@@ -83,7 +83,8 @@ fn a_sign_in_that_waits_too_long_ends_and_the_right_code_is_then_not_asked() {
             .as_deref(),
         Some("next")
     );
-    thread::sleep(Duration::from_millis(450));
+    // The store counts whole seconds.
+    thread::sleep(Duration::from_millis(2100));
     let before = calls(&rig);
     let late = code_at(&rig, "10.1.2.3", &pending, "123456");
     assert_eq!(
@@ -1948,4 +1949,59 @@ fn a_person_whose_code_an_administrator_disabled_is_told_a_new_one_does_not_lift
         real.rig.accounts.begin_factor(&real.name, real.uid(), true),
         Err(FactorError::Held(Held::Disabled))
     ));
+}
+
+/// What `GET /portal/methods` answers a browser at `from` holding `cookie`, read as JSON.
+fn offered(rig: &Rig<Flow>, from: &str, cookie: Option<&str>) -> serde_json::Value {
+    let mut extra = vec![("X-Forwarded-For", from.to_owned())];
+    if let Some(cookie) = cookie {
+        extra.push(("Cookie", cookie.to_owned()));
+    }
+    let answer = request(&proxied(rig), "GET", METHODS, &extra, "");
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    serde_json::from_str(&answer.body).unwrap()
+}
+
+#[test]
+fn the_methods_answer_the_first_step_again_once_a_sign_in_has_used_its_tries() {
+    let rig = two_step_rig(|settings| {
+        settings.max_pending_tries = 2;
+        settings.max_factor_failures_per_person = 100;
+    });
+    let first = offered(&rig, "10.1.2.3", None);
+    assert_eq!(first["next"], false);
+    assert!(first.get("step").is_none() && first.get("ends_in_s").is_none());
+    let pending = first_step(&rig, "10.1.2.3");
+    let next = offered(&rig, "10.1.2.3", Some(&pending));
+    assert_eq!((&next["step"], &next["next"]), (&serde_json::json!("next"), &serde_json::json!(true)));
+    let left = next["ends_in_s"].as_u64().expect("the seconds left");
+    assert!(left > 0 && left <= 300, "{left}");
+    for _ in 0..2 {
+        let wrong = code_at(&rig, "10.1.2.3", &pending, "000000");
+        assert_eq!(wrong.header("portal-refusal"), Some("code-wrong"));
+        assert_eq!(wrong.header("portal-reason"), Some("failed"), "the shared word beside");
+    }
+    // No try has ended it yet, but none is left: the page is back at the first step.
+    let again = offered(&rig, "10.1.2.3", Some(&pending));
+    assert_eq!(again["next"], false);
+    assert!(again.get("step").is_none());
+    assert_eq!(again["methods"], first["methods"]);
+}
+
+#[test]
+fn a_sign_in_that_waits_is_kept_in_memory_and_a_restart_starts_it_over() {
+    let rig = two_step_rig(|_| {});
+    let pending = first_step(&rig, "10.1.2.3");
+    assert_eq!(offered(&rig, "10.1.2.3", Some(&pending))["next"], true);
+    rig.stopper.stop();
+    let again = restarted(&rig);
+    let answer = request(
+        &proxied(&again),
+        "GET",
+        METHODS,
+        &[("Cookie", pending.clone())],
+        "",
+    );
+    let said: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(said["next"], false);
 }

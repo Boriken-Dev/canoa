@@ -48,7 +48,31 @@ pub enum Notice {
 }
 
 /// The header a refused or unavailable answer of the sign-in routes carries: one of the words the portal's guide lists.
+pub use coqui_access_signin::Refusal;
+
 pub const REFUSAL: &str = "Portal-Refusal";
+
+/// The header that names a refusal in coqui-access's shared words (`failed`, `ended`, `not_offered`, `too_many_attempts`,
+/// `unavailable`, `no_certificate`, `certificate_expired`, `certificate_not_enrolled`), beside [`REFUSAL`]'s own.
+pub const REASON: &str = "Portal-Reason";
+
+/// The shared refusal a word of [`REFUSAL`] is, when it is one: `origin` is the portal's own, and a certificate that cannot be
+/// read is told apart only in [`REFUSAL`].
+#[must_use]
+pub fn shared(word: &str) -> Option<Refusal> {
+    Some(match word {
+        "credentials" | "certificate-refused" | "certificate-unreadable" | "code-wrong"
+        | "passkey-refused" => Refusal::Failed,
+        "certificate-absent" => Refusal::NoCertificate,
+        "certificate-expired" => Refusal::CertificateExpired,
+        "certificate-unpinned" => Refusal::CertificateNotEnrolled,
+        "sign-in-ended" => Refusal::Ended,
+        "too-many-attempts" => Refusal::TooManyAttempts,
+        "busy" | "unavailable" => Refusal::Unavailable,
+        NOT_OFFERED => Refusal::NotOffered,
+        _ => return None,
+    })
+}
 
 /// The words `Portal-Refusal` takes, a closed set: the app words each in its own language.
 #[cfg(test)]

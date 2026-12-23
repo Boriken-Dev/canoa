@@ -15,6 +15,7 @@ use coqui_access::Factor;
 use coqui_access_kit::flow::Trying;
 use coqui_access_kit::session::Marks;
 use coqui_access_kit::throttle::Limit;
+use coqui_access_signin::{Enrolment, Offered};
 use core::cell::Cell;
 
 /// The header that names where the Office dialog goes once its sign-in is done, for a request that cannot follow a redirect.
@@ -111,51 +112,34 @@ pub struct Next {
     pub groups: Vec<String>,
 }
 
-/// Whether a pending sign-in may set a one-time code up, which `GET /portal/methods` says in `Portal-Setup`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SetupOffer {
-    /// Nothing about setting one up.
-    None,
-    /// The person may set one up now, at `/portal/factor`.
-    Link,
-    /// No code is set up and the policy leaves setting one up to an administrator.
-    Administrator,
-}
-
-impl SetupOffer {
-    /// The word `Portal-Setup` carries, none when there is nothing to say.
-    pub const fn word(self) -> Option<&'static str> {
-        match self {
-            Self::None => None,
-            Self::Link => Some("link"),
-            Self::Administrator => Some("administrator"),
-        }
-    }
-}
-
 /// The header that says whether a pending sign-in may set a one-time code up: `link` or `administrator`.
 pub const SETUP: &str = "Portal-Setup";
 
-/// Whether a pending sign-in offers to set a code up.
+/// `offered` with what it says of setting a code up: whether the person has one, and whether the policy lets them set one up
+/// in the middle of their sign-in, asked only when they have none.
 pub fn setup_offer(
     inner: &Inner,
     request: &Request,
     conn: &Conn,
     pending: &Pending,
     decision: &policy::Decision,
-) -> SetupOffer {
+    offered: Offered,
+) -> Offered {
     if decision.offer(Method::Totp).is_none() {
-        return SetupOffer::None;
+        return offered;
     }
-    match inner.accounts.factor_standing(&pending.user, pending.uid) {
-        FactorStanding::NotEnrolled => {}
-        FactorStanding::Reset => return SetupOffer::Administrator,
-        _ => return SetupOffer::None,
-    }
-    match decide_pending(inner, request, conn, pending, purposes::ENROL_FIRST) {
-        Ok((enrol, _)) if enrol.complete => SetupOffer::Link,
-        _ => SetupOffer::Administrator,
-    }
+    let enrolment = match inner.accounts.factor_standing(&pending.user, pending.uid) {
+        FactorStanding::NotEnrolled => Enrolment::NotEnrolled,
+        FactorStanding::Reset => Enrolment::Reset,
+        FactorStanding::Enrolled | FactorStanding::Disabled => Enrolment::Enrolled,
+        FactorStanding::Unknown | FactorStanding::Unsupported => Enrolment::CannotTell,
+    };
+    let may = matches!(enrolment, Enrolment::NotEnrolled)
+        && matches!(
+            decide_pending(inner, request, conn, pending, purposes::ENROL_FIRST),
+            Ok((enrol, _)) if enrol.complete
+        );
+    offered.setup(enrolment, may)
 }
 
 /// The failure a step ends in, as the page it was made on shows it: the status, the notice and the seconds to wait.
@@ -263,9 +247,10 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
             return Err((cx.fail)(503, page::Notice::Busy, None));
         }
         refused => {
-            let limit = refused.and_then(Result::err).map(|refused| refused.limit);
+            let refused = refused.and_then(Result::err);
+            let limit = refused.map(|refused| refused.limit);
             tracing::info!("a sign-in from {address} was refused for its failures ({limit:?})");
-            let wait = inner.settings.failure_window.as_secs();
+            let wait = retry_after(inner, refused);
             return Err(after_floor(
                 inner,
                 cx.started,
@@ -277,9 +262,11 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
     // A try the throttle held off is checked by nobody and uses none of the pending sign-in's; one that finds it ended takes the
     // throttle's count back.
     let trying = match cx.pending {
-        Some((_, pending)) => match inner.pendings.begin_try(pending) {
+        Some((token, pending)) => match inner.pendings.begin_try(pending) {
             Tried::Allowed(trying) => Some(trying),
             Tried::Ended => {
+                // Over: the next request of this browser is a first step again.
+                inner.pendings.close(token);
                 inner.throttle.not_judged(attempt);
                 tracing::info!(
                     "a pending sign-in from {address} ended: its time or its tries are used"
@@ -364,6 +351,26 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
         person,
         trying,
     })
+}
+
+/// The seconds a refused try is told to wait (`Retry-After`): until the limit that refused it lets a try through again, in
+/// whole seconds and at least one. A limit that counts other people's tries (a network's, the visitors' of unknown address)
+/// says the whole window, so that the answer tells nobody when others tried.
+fn retry_after(inner: &Inner, refused: Option<throttle::Refused>) -> u64 {
+    let window = inner.settings.failure_window.as_secs().max(1);
+    match refused {
+        Some(refused)
+            if !matches!(
+                refused.limit,
+                Limit::Network | Limit::Unknown | Limit::AccountAll
+            ) =>
+        {
+            let whole = refused.clears_in.as_secs()
+                + u64::from(refused.clears_in.subsec_nanos() > 0);
+            whole.clamp(1, window)
+        }
+        _ => window,
+    }
 }
 
 /// The method a form word names.

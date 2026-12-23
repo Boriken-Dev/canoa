@@ -2565,7 +2565,10 @@ fn an_unknown_certificate_is_a_counted_failure_and_the_throttle_holds_every_meth
     // Past the limit even the right one is not asked of the accounts.
     let blocked = cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.50");
     assert_eq!(blocked.status, 429);
-    assert_eq!(blocked.header("retry-after"), Some("900"));
+    // Until the failures leave the window: the whole of it, less what has passed since.
+    let wait: u64 = blocked.header("retry-after").unwrap().parse().unwrap();
+    assert!((890..=900).contains(&wait), "{wait}");
+    assert_eq!(blocked.header("portal-reason"), Some("too_many_attempts"));
     assert_eq!(blocked.header("portal-refusal"), Some("too-many-attempts"));
     assert_eq!(rig.accounts.asked.load(Ordering::SeqCst), 2);
     // The password form from that address still has its own count, and another address its own.

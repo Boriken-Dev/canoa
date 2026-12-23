@@ -634,9 +634,10 @@ fn a_claimed_session_is_asked_about_again_like_any_other() {
 
 #[test]
 fn a_string_the_pane_does_not_claim_in_time_is_good_for_nothing() {
-    let rig = office_rig(|settings| settings.office_handoff = Duration::from_millis(150));
+    let rig = office_rig(|settings| settings.office_handoff = Duration::from_secs(1));
     let string = dialog_sign_in(&rig, "canoatesta", "pw-a");
-    thread::sleep(Duration::from_millis(300));
+    // The store counts whole seconds.
+    thread::sleep(Duration::from_millis(2100));
     assert_eq!(claim(&rig, &string, &[]).status, 401);
 }
 

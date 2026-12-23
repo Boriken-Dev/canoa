@@ -48,6 +48,7 @@ use std::time::{Instant, SystemTime};
 use canoa::instance_controller::InstanceController;
 use coqui_access::{methods, purposes};
 use coqui_access_kit::cookie::SessionCookie;
+use coqui_access_signin::{Offered, Setup};
 use coqui_access_kit::session::{SessionError, SessionRecord};
 use coqui_access_claims::forwarded::PeerTrust;
 use coqui_transport_pipe::{PipeName, SocketGroup};
@@ -633,11 +634,35 @@ struct Response {
     payload: Payload,
 }
 
+/// `GET /portal/methods`: coqui-access's `Offered`, with `step` beside it as the app of today reads it.
 #[derive(serde::Serialize)]
 struct MethodsAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     step: Option<&'static str>,
-    methods: Vec<&'static str>,
+    methods: Vec<String>,
+    next: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ends_in_s: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    certificate: Option<bool>,
+}
+
+impl MethodsAnswer {
+    fn of(offered: Offered) -> Self {
+        Self {
+            step: offered.next.then_some("next"),
+            setup: offered.setup.map(|setup| match setup {
+                Setup::Allowed => "allowed",
+                Setup::Administrator => "administrator",
+            }),
+            methods: offered.methods,
+            next: offered.next,
+            ends_in_s: offered.ends_in_s,
+            certificate: offered.certificate,
+        }
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -707,7 +732,11 @@ impl Response {
 
     /// A refusal that says why in `Portal-Refusal`, one of the words of `page::REASONS`.
     fn refused(status: u16, reason: &'static str) -> Self {
-        Self::refusal(status).with(page::REFUSAL, reason.to_owned())
+        let answer = Self::refusal(status).with(page::REFUSAL, reason.to_owned());
+        match page::shared(reason) {
+            Some(shared) => answer.with(page::REASON, shared.as_str().to_owned()),
+            None => answer,
+        }
     }
 
     fn redirect(to: &str) -> Self {
@@ -924,20 +953,26 @@ fn asset(kind: &'static str, body: &str) -> Response {
 /// What a browser may ask before it signs in: the ways in this portal accepts here, or, once its sign-in has passed a step, the
 /// next ones, which `"step": "next"` says.
 fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
+    // Whether the request carries a certificate, where the portal can tell: on the proxy's socket.
+    let carried = conn
+        .from_proxy()
+        .then(|| inner.accounts.carries_certificate(&presented(request)));
     // A sign-in whose tries are used up is over: the first step is answered again.
     if let Some((_, pending)) = steps::pending_of(inner, request, session::Purpose::SignIn)
         .filter(|(_, pending)| pending.tries_left > 0)
     {
         match steps::decide_pending(inner, request, conn, &pending, purposes::SIGN_IN) {
             Ok((decision, _)) if !decision.complete && !decision.offers.is_empty() => {
-                let answer = Response::json(
-                    200,
-                    &MethodsAnswer {
-                        step: Some("next"),
-                        methods: decision.methods().into_iter().map(Method::id).collect(),
-                    },
-                );
-                return match steps::setup_offer(inner, request, conn, &pending, &decision).word() {
+                let shared = session::shared_decision(&decision);
+                let offered = Offered::next(&shared.methods, pending.ends, session::unix_now(), |_| true)
+                    .certificate(carried);
+                let offered = steps::setup_offer(inner, request, conn, &pending, &decision, offered);
+                let word = offered.setup.map(|setup| match setup {
+                    Setup::Allowed => "link",
+                    Setup::Administrator => "administrator",
+                });
+                let answer = Response::json(200, &MethodsAnswer::of(offered));
+                return match word {
                     Some(word) => answer.with(steps::SETUP, word.to_owned()),
                     None => answer,
                 };
@@ -951,13 +986,8 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     let Some(decision) = offer_for(inner, request, conn) else {
         return Response::refused(503, page::Notice::Unavailable.reason());
     };
-    Response::json(
-        200,
-        &MethodsAnswer {
-            step: None,
-            methods: decision.methods().into_iter().map(Method::id).collect(),
-        },
-    )
+    let offered = Offered::first(&session::shared_decision(&decision), |_| true).certificate(carried);
+    Response::json(200, &MethodsAnswer::of(offered))
 }
 
 fn serve_connection(inner: &Inner, mut conn: Conn) {
@@ -1358,7 +1388,7 @@ fn presented(request: &Request) -> Vec<(String, String)> {
 fn confirmed(inner: &Inner, session: &Session, fingerprint: &str) -> bool {
     session.password_at.is_some_and(|at| {
         let age = session::unix_now().saturating_sub(at);
-        u64::try_from(age).is_ok_and(|age| age <= inner.settings.enrol.as_secs())
+        u64::try_from(age).is_ok_and(|age| age < inner.settings.enrol.as_secs())
     }) && session.fingerprint.as_deref() == Some(fingerprint)
 }
 
