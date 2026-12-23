@@ -69,6 +69,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("delegate.rs", "bridge: OnceLock::new(),"),
     // A run's own session: its rule, set once when the runner opens its seat
     ("delegate.rs", "run: OnceLock::new(),"),
+    // The engine's task tools server, started on the first run task that needs it
+    ("delegate.rs", "task_tools: OnceLock::new(),"),
     // One connection's account catalog, read the first time a session's models are scoped
     ("model_scope.rs", "asked: OnceLock::new(),"),
     // Generated canoa-kinds temp descriptor file & anycfg format registry
