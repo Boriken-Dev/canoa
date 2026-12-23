@@ -127,10 +127,11 @@ fn gate(
                 ),
             ));
         }
+        // Setting a code up again does not lift an administrator's disabling: the page says so, and the provider refuses it too.
         FactorStanding::Disabled => {
             return Ok((
                 standing,
-                Gate::Blocked("An administrator disabled your code: ask an administrator."),
+                Gate::Blocked(Held::Disabled.words(Kept::Code)),
             ));
         }
         _ => {}
