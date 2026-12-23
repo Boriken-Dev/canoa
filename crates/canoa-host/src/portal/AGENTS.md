@@ -60,7 +60,6 @@ pub fn Throttle::begin(&self, address: Option<IpAddr>, who: throttle::Subject<'_
 pub fn Throttle::succeeded(&self, attempt: Attempt); pub fn Throttle::not_judged(&self, attempt: Attempt)   // take the count back
 pub fn Throttle::begin_person(&self, person: &str) -> Result<PersonTry, Refused>; pub fn Throttle::person_succeeded(&self, PersonTry); pub fn Throttle::clear_person(&self, person: &str)   // a later step's count, by the account's owner text (`owner_of`)
 pub fn Instances::acquire(&self, user: &str, uid: u32) -> io::Result<Lease>   // starts the unit if no host answers; PermissionDenied when the socket was made by another user
-pub fn Instances::ask(&self, user: &str, uid: u32, request: &str) -> io::Result<serde_json::Value>   // one deadline of 5 s in all
 
 pub fn Portal::bind(settings: Settings, accounts: Arc<dyn Accounts>, controller: Arc<dyn InstanceController>) -> Result<Portal, PortalError>   // binds `socket` (mode 0660, group `socket_group`) and `listen`
 pub fn Portal::local_addr(&self) -> Option<SocketAddr>   // the loopback address taken, when `listen` asked for one
