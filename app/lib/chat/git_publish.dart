@@ -154,10 +154,9 @@ class _GitPublishBarState extends State<GitPublishBar> {
     // The forge's page is known only once the host answers, after the click: the tab is asked for now, in the click's window, and
     // closed when there is no page to show (gh made the request, or it failed).
     final made = Completer<PullRequestOpened>();
-    final page = openLinkWhen(
-      context,
-      made.future.then((made) => made.viaGh ? throw const _NoPage() : Uri.parse(made.url)),
-    ).catchError((Object _) => false);
+    // Without a click that counts nobody awaits the address, so its failure is marked handled here.
+    final address = made.future.then((made) => made.viaGh ? throw const _NoPage() : Uri.parse(made.url))..ignore();
+    final page = openLinkWhen(context, address).catchError((Object _) => false);
     await _run('pull request', () async {
       final PullRequestOpened opened;
       try {
