@@ -399,9 +399,10 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
 pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
     let accounts = accounts_of(env.cfg())?;
     // What each login had left is the home's last reading of it, kept by whichever process read it; none is read here.
-    let book = crate::run::seats::SeatBook::open(&crate::run::dir(env.cfg().home.dir()), "list", None)
-        .inspect_err(|error| tracing::warn!("no usage reading can be looked up: {error}"))
-        .ok();
+    let book =
+        crate::run::seats::SeatBook::open(&crate::run::dir(env.cfg().home.dir()), "list", None)
+            .inspect_err(|error| tracing::warn!("no usage reading can be looked up: {error}"))
+            .ok();
     for row in rows_of(env.cfg(), &accounts) {
         let login = crate::run::seats::login_named(&row.name, || row.id.clone());
         let usage = book
