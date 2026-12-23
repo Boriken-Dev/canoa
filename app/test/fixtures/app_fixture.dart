@@ -264,7 +264,8 @@ Future<void> choosePlus(WidgetTester tester, String key) async {
 
 /// Writes [text] and presses Send.
 Future<void> send(WidgetTester tester, String text) async {
-  await tester.enterText(find.byType(TextField).last, text);
+  // Sections left stay built, their fields too: the one written in is the one in view.
+  await tester.enterText(find.byType(TextField).hitTestable().last, text);
   await tester.pump();
   await tester.tap(find.byTooltip('Send'));
   await settle(tester);

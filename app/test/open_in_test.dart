@@ -7,6 +7,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/workspace/open_in.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:caney/shell.dart' show CommandPalette;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart';
@@ -165,8 +166,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await frames(tester);
-      expect(find.widgetWithText(ListTile, 'Open in VS Code'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ListTile, 'Open in VS Code'));
+      final row = find.descendant(of: find.byType(CommandPalette), matching: find.text('Open in VS Code'));
+      expect(row, findsOneWidget);
+      await tester.tap(row);
       await frames(tester);
       expect(host.started.single, ('/work', 'vscode'));
     });
