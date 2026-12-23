@@ -123,6 +123,7 @@ final class ConversationPanels {
       size: right ? CanoaLayout.rightDefault : CanoaLayout.bottomDefault,
       minSize: right ? CanoaLayout.rightMin : CanoaLayout.bottomMin,
       maxShare: right ? CanoaLayout.rightShare : CanoaLayout.bottomShare,
+      underMain: !right,
       header: (context, controls) => _Shown(
         panels: this,
         slot: slot,

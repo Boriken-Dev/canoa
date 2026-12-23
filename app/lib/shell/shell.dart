@@ -149,8 +149,7 @@ Widget _wrapWindow(BuildContext app, Widget child) => AppTextScope(
   child: PanelInWindow(
     child: InterfaceZoom(
       factor: app.findAncestorWidgetOfExactType<InterfaceZoom>()?.factor ?? 1,
-      // caney puts its overlay inside what this wraps; selecting text needs one above.
-      child: Overlay.wrap(child: Selectable(child: child)),
+      child: Selectable(child: child),
     ),
   ),
 );
