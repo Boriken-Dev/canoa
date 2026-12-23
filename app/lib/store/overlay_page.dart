@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_aos/coqui_aos.dart' as aos;
 import 'package:material_ui/material_ui.dart';
 
@@ -78,7 +79,7 @@ class OverlayPageState extends State<OverlayPage> {
         });
       }
     } on Object catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(oneLine('$error'))));
+      if (mounted) ShellNotices.maybeOf(context)?.show(oneLine('$error'), kind: NoticeKind.error);
     } finally {
       if (mounted) setState(() => _allowingExtension = false);
     }

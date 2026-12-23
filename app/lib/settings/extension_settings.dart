@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -337,7 +338,7 @@ class _ExtensionsSectionState extends State<ExtensionsSection> {
     }
     final problem = await settings.remove(entry.name);
     if (problem != null && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+      ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
     }
   }
 

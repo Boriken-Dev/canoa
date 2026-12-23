@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'dart:async';
 
@@ -101,12 +102,12 @@ class _SessionRailState extends State<SessionRail> {
   }
 
   Future<void> _openWindow(BuildContext context, ChatSession session) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final notices = ShellNotices.maybeOf(context);
     final text = AppText.of(context);
     try {
       await widget.onOpenWindow!(session);
     } on Object catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text(text('window.failed', {'why': hostWords(error)}))));
+      notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
     }
   }
 

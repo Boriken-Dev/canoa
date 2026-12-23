@@ -118,6 +118,7 @@ import 'permissions/permission_rules.dart';
 import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
 import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, PickAnswer, pickFiles;
+import 'package:caney/shell.dart' show NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
 import 'popout/platform.dart' as popout_platform;
 import 'popout/popout_hub.dart';
 import 'permissions/protected_paths.dart' show ProtectedPaths;
@@ -159,6 +160,7 @@ import 'desktop/kb_offers.dart' show KbHost;
 import 'desktop/knowledge_panel.dart' show KnowledgeSearchPanel;
 import 'shell/app_palette.dart' show ConversationHandle;
 import 'shell/canoa_home.dart';
+import 'shell/window_notices.dart';
 import 'shell/hosts/environments.dart' show EnvironmentRow, EnvironmentState, environmentsMeta;
 import 'shell/hosts/host_status.dart' show ConnectionProbe, probeConnection;
 import 'shell/hosts/hosts_controller.dart';
@@ -568,7 +570,7 @@ class _CanoaAppState extends State<CanoaApp> {
   Future<void> _write(CanoaConfig changed) async {
     // The defaults a canoa.cfg that could not be read was replaced by never go over it.
     if (config.unreadable ?? changed.unreadable case final reason?) {
-      _messenger.currentState?.showSnackBar(SnackBar(duration: const Duration(seconds: 15), content: Text(ConfigUnreadable(reason).message)));
+      _shellNotices.show(ConfigUnreadable(reason).message, kind: NoticeKind.error);
       return;
     }
     await (widget.writeConfig ?? _writeConfig)(changed);
@@ -595,8 +597,7 @@ class _CanoaAppState extends State<CanoaApp> {
   /// table the host reads only at start applies after the host restarts, which a served page offers.
   Future<void> _writeToHost(HostConfigStore store, CanoaConfig changed) async {
     if (!store.loaded) {
-      _messenger.currentState?.showSnackBar(const SnackBar(
-          content: Text('The host ${Brand.configFile} was not read whole, so that change is kept in this page and not written to the host.')));
+      _shellNotices.show('The host ${Brand.configFile} was not read whole, so that change is kept in this page and not written to the host.', kind: NoticeKind.error);
       return;
     }
     try {
@@ -604,26 +605,24 @@ class _CanoaAppState extends State<CanoaApp> {
     } on HostConfigChanged catch (error) {
       if (mounted) setState(() => config = error.config);
       _adoptSettings(error.config);
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text(error.message)));
+      _shellNotices.show(error.message, kind: NoticeKind.warning);
     } on ControlFailed catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('The host did not save that: ${error.message}')));
+      _shellNotices.show('The host did not save that: ${error.message}', kind: NoticeKind.error);
     } on Object catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('The host could not be reached to save that: $error')));
+      _shellNotices.show('The host could not be reached to save that: $error', kind: NoticeKind.error);
     }
   }
 
-  void _offerRestart() => _messenger.currentState?.showSnackBar(SnackBar(
-    duration: const Duration(seconds: 20),
-    content: const Text('The host reads that setting when it starts.'),
-    action: SnackBarAction(label: 'Restart the host', onPressed: () => unawaited(_restartHost())),
-  ));
+  void _offerRestart() => _shellNotices.show(
+    'The host reads that setting when it starts.',
+    action: NoticeAction(label: 'Restart the host', onPressed: () => unawaited(_restartHost())),
+  );
 
   /// Has the host that served this page end and start again, which a host run with `--supervised` does, and waits for it: the
   /// sessions open on it end, and the control channel is dialled again by the next request.
   Future<bool> _restartHost() async {
     final served = widget.served;
     if (served == null) return false;
-    final messenger = _messenger.currentState;
     try {
       if (_openOnHost() > 0 && !await _confirmRestart()) return false;
       await served.files.restart().onError<Object>((error, stack) {
@@ -632,12 +631,12 @@ class _CanoaAppState extends State<CanoaApp> {
       });
       await served.files.awaitHost();
       unawaited(_loadProfileItems(wait: true));
-      messenger?.showSnackBar(const SnackBar(content: Text('The host restarted.')));
+      _shellNotices.show('The host restarted.');
       return true;
     } on ControlFailed catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text('The host would not restart: ${error.message}')));
+      _shellNotices.show('The host would not restart: ${error.message}', kind: NoticeKind.error);
     } on Object catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text('The host did not come back: $error')));
+      _shellNotices.show('The host did not come back: $error', kind: NoticeKind.error);
     }
     return false;
   }
@@ -1042,8 +1041,7 @@ class _CanoaAppState extends State<CanoaApp> {
     final wanted = changed.startAtLogin;
     if (!registered && wanted != null && wanted != config.startAtLogin && widget.shell != null) {
       if (await widget.shell!.setStartAtLogin(wanted) case final problem?) {
-        _messenger.currentState?.showSnackBar(SnackBar(
-            content: Text('${Brand.name} could not ${wanted ? 'be set to start' : 'be stopped from starting'} when you sign in: $problem')));
+        _shellNotices.show('${Brand.name} could not ${wanted ? 'be set to start' : 'be stopped from starting'} when you sign in: $problem', kind: NoticeKind.error);
         changed = changed.copyWith(startAtLogin: config.startAtLogin ?? !wanted);
       }
     }
@@ -1282,7 +1280,7 @@ class _CanoaAppState extends State<CanoaApp> {
           permille: config.warnPermille,
           child: AppTextHost(
             language: config.language.isEmpty ? null : config.language,
-            child: InterfaceZoom(factor: config.zoom, child: child ?? const SizedBox.shrink()),
+            child: InterfaceZoom(factor: config.zoom, child: WindowNotices(child: child ?? const SizedBox.shrink())),
           ),
         ),
         theme: _theme(family, Brightness.light),
@@ -1295,7 +1293,8 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// This state sits above the app's Navigator, so its dialogs open in the Navigator's context.
   final _navigator = GlobalKey<NavigatorState>();
-  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  /// The main window's notices, which its frame draws; a window of its own has its own.
+  final _shellNotices = canoaNotices();
   Timer? _contextTimer;
   final List<VerifiedAgent> _ownedClients = [];
   HostNotices? _notices;
@@ -1402,7 +1401,7 @@ class _CanoaAppState extends State<CanoaApp> {
         : null;
     final opened = (widget.openPage ?? full_app.openPage)(ClientMode.fullAppOf(Uri.base, conversation: conversation));
     if (!opened) {
-      _messenger.currentState?.showSnackBar(const SnackBar(content: Text('This page cannot open the whole app in a page of its own.')));
+      _shellNotices.show('This page cannot open the whole app in a page of its own.', kind: NoticeKind.error);
     }
   }
 
@@ -1851,7 +1850,7 @@ class _CanoaAppState extends State<CanoaApp> {
         problem = '$error';
       }
       if (state != null && !state.exists) {
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text('Its worktree ${worktree.path} was already gone.')));
+        _shellNotices.show('Its worktree ${worktree.path} was already gone.');
         return;
       }
       // Changes made after the person was told of them are told again before anything is deleted.
@@ -1867,11 +1866,11 @@ class _CanoaAppState extends State<CanoaApp> {
     if (choice == null || choice == WorktreeChoice.keep) return;
     try {
       final removed = await worktrees.remove(worktree, discard: choice == WorktreeChoice.discard);
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text(removed.branchKept
+      _shellNotices.show(removed.branchKept
           ? 'Removed the worktree. Branch ${removed.branch} stays, with ${removed.commits} commit(s) of its own.'
-          : 'Removed the worktree and its branch ${removed.branch}.')));
+          : 'Removed the worktree and its branch ${removed.branch}.');
     } on Object catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('The worktree stays at ${worktree.path}: $error')));
+      _shellNotices.show('The worktree stays at ${worktree.path}: $error', kind: NoticeKind.error);
     }
   }
 
@@ -1928,7 +1927,7 @@ class _CanoaAppState extends State<CanoaApp> {
         notes: (_) => [words('turn.rewound', {'text': said.length > 80 ? '${said.substring(0, 79)}…' : said})],
       );
     } on Object catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text(words('turn.rewind_failed', {'why': reasonOf(error)}))));
+      _shellNotices.show(words('turn.rewind_failed', {'why': reasonOf(error)}), kind: NoticeKind.error);
       return null;
     }
   }
@@ -1943,7 +1942,7 @@ class _CanoaAppState extends State<CanoaApp> {
     try {
       await store.sendTextTo(back, edited, attached: false);
     } on Object catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text(words('turn.resend_failed', {'why': reasonOf(error)}))));
+      _shellNotices.show(words('turn.resend_failed', {'why': reasonOf(error)}), kind: NoticeKind.error);
     }
     return true;
   }
@@ -1953,7 +1952,7 @@ class _CanoaAppState extends State<CanoaApp> {
     final control = _control;
     final to = control == null ? null : await pickTarget(context, targets: _moveTargets(session));
     if (to == null || control == null || !mounted || !context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = ShellNotices.maybeOf(context);
     try {
       await moveSession(
         store: store,
@@ -1964,7 +1963,7 @@ class _CanoaAppState extends State<CanoaApp> {
         keep: _ownedClients.add,
       );
     } on Object catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text('That session could not be moved: ${reasonOf(error)}')));
+      notices?.show('That session could not be moved: ${reasonOf(error)}', kind: NoticeKind.error);
     }
   }
 
@@ -2268,9 +2267,9 @@ class _CanoaAppState extends State<CanoaApp> {
       });
       await served.files.awaitHost();
     } on ControlFailed catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('The host would not restart, so that applies when it next starts: ${error.message}')));
+      _shellNotices.show('The host would not restart, so that applies when it next starts: ${error.message}', kind: NoticeKind.error);
     } on Object catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('The host did not come back: $error')));
+      _shellNotices.show('The host did not come back: $error', kind: NoticeKind.error);
     }
   }
 
@@ -2635,7 +2634,7 @@ class _CanoaAppState extends State<CanoaApp> {
       if (connection.kind != ConnectionKind.acp) await _remoteOf(name);
     } on Object catch (error) {
       if (mounted && draft.host == name) {
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text('Could not read $name: ${reasonOf(error)}')));
+        _shellNotices.show('Could not read $name: ${reasonOf(error)}', kind: NoticeKind.error);
       }
       return;
     }
@@ -2681,12 +2680,12 @@ class _CanoaAppState extends State<CanoaApp> {
     try {
       remote = await _remoteOf(name);
     } on Object catch (error) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('Could not read $name: ${reasonOf(error)}')));
+      _shellNotices.show('Could not read $name: ${reasonOf(error)}', kind: NoticeKind.error);
       return null;
     }
     if (!above.mounted) return null;
     if (!remote.hasControl) {
-      _messenger.currentState?.showSnackBar(SnackBar(content: Text('$name listens for no control channel, so its workspaces cannot be browsed.')));
+      _shellNotices.show('$name listens for no control channel, so its workspaces cannot be browsed.', kind: NoticeKind.error);
       return null;
     }
     return pickHostFolder(
@@ -3648,7 +3647,7 @@ class _CanoaAppState extends State<CanoaApp> {
       if (link == null) return _land();
       // A link from the chat-only app names the conversation it was in; the window then lands on a new session only if that fails.
       unawaited(_openLinked(link).catchError((Object error) {
-        _messenger.currentState?.showSnackBar(SnackBar(content: Text(AppText.current('start.link_failed', {'why': error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}))));
+        _shellNotices.show(AppText.current('start.link_failed', {'why': error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}), kind: NoticeKind.error);
       }).whenComplete(() {
         if (mounted) _land();
       }));
@@ -3681,7 +3680,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (widget.served?.problem ?? widget.served?.configProblem ?? (config.unreadable == null ? null : ConfigUnreadable(config.unreadable!).message)
         case final problem?) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _messenger.currentState?.showSnackBar(SnackBar(duration: const Duration(seconds: 30), content: Text(problem)));
+        _shellNotices.show(problem, kind: NoticeKind.error);
       });
     }
     unawaited(_claimContext());
@@ -3733,6 +3732,7 @@ class _CanoaAppState extends State<CanoaApp> {
   @override
   void dispose() {
     unawaited(_a2uiOpened?.cancel());
+    _shellNotices.dispose();
     store.removeListener(_keepSelection);
     if (widget.layout == null) _layout.dispose();
     _surfaces.dispose();
@@ -4052,14 +4052,17 @@ class _CanoaAppState extends State<CanoaApp> {
   Widget _app(LookId family) {
     return MaterialApp(
       navigatorKey: _navigator,
-      scaffoldMessengerKey: _messenger,
       title: Brand.name,
       debugShowCheckedModeBanner: false,
       builder: (context, child) => UsageWarn(
         permille: config.warnPermille,
         child: AppTextHost(
           language: config.language.isEmpty ? null : config.language,
-          child: InterfaceZoom(factor: config.zoom, child: TrayFollower(shell: widget.shell, child: child ?? const SizedBox.shrink())),
+          child: InterfaceZoom(
+            factor: config.zoom,
+            // Above the navigator, so that a dialog's notice joins the main window's queue.
+            child: ShellNoticesScope(notices: _shellNotices, child: TrayFollower(shell: widget.shell, child: child ?? const SizedBox.shrink())),
+          ),
         ),
       ),
       theme: _theme(family, Brightness.light),

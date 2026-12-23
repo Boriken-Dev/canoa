@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show KeptAlive;
+import 'package:caney/shell.dart' show KeptAlive, NoticeKind, ShellNotices;
 import 'package:caney/web.dart' show viewDocument;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -265,7 +265,7 @@ Future<void> renameTerminalTab(BuildContext context, TerminalWorkspace workspace
 }
 
 /// Says [text] where the person looks, when there is somewhere to say it.
-void _tell(BuildContext context, String text) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+void _tell(BuildContext context, String text) => ShellNotices.maybeOf(context)?.show(text, kind: NoticeKind.error);
 
 /// Copies what is selected in [pane]; says why when the platform refused.
 Future<void> copyFromTerminal(BuildContext context, TerminalPane pane) async {

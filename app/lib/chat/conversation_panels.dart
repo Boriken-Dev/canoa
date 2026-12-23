@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert' show utf8;
 
-import 'package:caney/shell.dart' show PanelFocus, PanelPlacement, PanelSlot, ShellFrame, ShellPanel;
+import 'package:caney/shell.dart' show NoticeKind, PanelFocus, PanelPlacement, PanelSlot, ShellFrame, ShellNotices, ShellPanel;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -107,9 +107,9 @@ final class ConversationPanels {
   }
 
   void attachText(BuildContext context, ChatSession session, String name, String text) {
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = ShellNotices.maybeOf(context);
     final problem = store.addAttachment(session, name, utf8.encode(text), mimeType: 'text/plain');
-    if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null) notices?.show(problem, kind: NoticeKind.error);
   }
 
   /// [child] under what the surfaces of [session] reach of the conversation.

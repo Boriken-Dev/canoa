@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show ShellNotices;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -91,9 +92,7 @@ ChatRenderers filePathRenderers({
       return;
     }
     Clipboard.setData(ClipboardData(text: href));
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text('Address copied: $href', maxLines: 2, overflow: TextOverflow.ellipsis)),
-    );
+    ShellNotices.maybeOf(context)?.show('Address copied: $href');
   }
 
   Widget drawAgent(BuildContext context, ChatEntryData entry) {

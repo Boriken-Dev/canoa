@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -553,7 +554,7 @@ class PresetChooser extends StatelessWidget {
   Future<void> _saveChanges(BuildContext context, String name) async {
     final saved = await kit.savePreset!(name, _current(_held));
     if (!context.mounted || saved) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.t('composer.config_unwritten'))));
+    ShellNotices.maybeOf(context)?.show(context.t('composer.config_unwritten'), kind: NoticeKind.error);
   }
 
   Future<void> _saveAsNew(BuildContext context) async {
@@ -566,7 +567,7 @@ class PresetChooser extends StatelessWidget {
     final saved = await kit.savePreset!(name, made);
     if (!context.mounted) return;
     if (!saved) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.t('composer.config_unwritten'))));
+      ShellNotices.maybeOf(context)?.show(context.t('composer.config_unwritten'), kind: NoticeKind.error);
       return;
     }
     store.usePreset(session, name, made, source: session.source);

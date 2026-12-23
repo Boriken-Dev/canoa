@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show FileDropArea, WindowFile;
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
@@ -36,20 +37,20 @@ class AttachDrop extends StatelessWidget {
     if (kit.statFile == null) return child;
     return DropTarget(
       onDragDone: (details) async {
-        final messenger = ScaffoldMessenger.of(context);
+        final notices = ShellNotices.maybeOf(context);
         final problems = await addPaths(store, session, [
           for (final file in details.files)
             if (file.path.isNotEmpty) file.path,
         ], kit);
-        if (problems.isNotEmpty) messenger.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
+        if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
       },
       child: child,
     );
   }
 
   Future<void> _dropped(BuildContext context, List<WindowFile> files) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final notices = ShellNotices.maybeOf(context);
     final problems = await SessionAttachments(store, session, kit).addFiles([for (final file in files) pickedFile(file)]);
-    if (problems.isNotEmpty) messenger?.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
+    if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
   }
 }

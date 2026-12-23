@@ -1,8 +1,8 @@
 // Words the app shows come from its text provider (`context.t`), which a look can replace and a language can translate. This finds
-// the ones still written into a widget: a `Text('…')`, or a label, hint, tooltip, title or message given as a string literal. Words made
-// where no widget is at hand count too when they are a literal in a `SpeechFailure('…')`, a `_fail('…')` or the `words:` of a speech
-// service; those read through `AppText.current`. A sentence built any other way (returned from a function, joined from pieces) is out
-// of this lint's reach, since a pattern cannot tell a sentence from an identifier there.
+// the ones still written into a widget: a `Text('…')`, a notice's `.show('…')`, or a label, hint, tooltip, title or message given as a
+// string literal. Words made where no widget is at hand count too when they are a literal in a `SpeechFailure('…')`, a `_fail('…')`
+// or the `words:` of a speech service; those read through `AppText.current`. A sentence built any other way (returned from a
+// function, joined from pieces) is out of this lint's reach, since a pattern cannot tell a sentence from an identifier there.
 //
 // `l10n_baseline.json` counts them per file for the screens not converted yet. A file may not gain one, and a file that loses
 // some must lower its count, so the list only shrinks. After converting a screen, or to see what is left:
@@ -16,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _quoted = r'''(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")''';
 final _literal = RegExp(
-  r'(?:\bText\(\s*(?:const\s+)?|\b(?:SpeechFailure|_fail)\(\s*(?:const\s+)?|\b(?:label|labelText|hintText|tooltip|title|helperText|semanticLabel|message|subtitle|description|words)\s*:\s*(?:const\s+)?)r?' + _quoted,
+  r'(?:\bText\(\s*(?:const\s+)?|\.show\(\s*|\b(?:SpeechFailure|_fail)\(\s*(?:const\s+)?|\b(?:label|labelText|hintText|tooltip|title|helperText|semanticLabel|message|subtitle|description|words)\s*:\s*(?:const\s+)?)r?' + _quoted,
 );
 
 /// Whether [text] says something to a person: a letter once the interpolations are taken out.
@@ -34,6 +34,7 @@ void main() {
     expect(literalsIn("const Text(\n  'Save as'\n)"), ['Save as']);
     expect(literalsIn("ListTile(title: Text(\"Open\"), tooltip: 'Close it')"), ['Open', 'Close it']);
     expect(literalsIn("Text(context.t('x'))"), isEmpty);
+    expect(literalsIn("ShellNotices.maybeOf(context)?.show(\n  'Exported \$name', kind: NoticeKind.success)"), ['Exported \$name']);
     expect(literalsIn("Text('\$count')"), isEmpty);
     expect(literalsIn("Text('\${a} \${b}')"), isEmpty);
     expect(literalsIn("Text('→')"), isEmpty);

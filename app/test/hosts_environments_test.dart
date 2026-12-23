@@ -16,6 +16,7 @@ import 'package:canoa/shell/hosts/host_status.dart';
 import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:canoa/shell/hosts/hosts_section.dart';
 import 'package:canoa/shell/canoa_layout.dart';
+import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
@@ -127,6 +128,7 @@ Future<(HostsController, ScriptedEnvironments, List<EnvironmentRow>)> _show(
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: themeFor(LookId.canoa, sampleBrightness),
+      builder: (context, child) => WindowNotices(child: child!),
       home: Scaffold(
         body: Row(children: [
           SizedBox(width: 320, child: HostsIndex(controller: controller)),

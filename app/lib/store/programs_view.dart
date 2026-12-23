@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -253,7 +254,7 @@ Future<void> rollBack(BuildContext context, ProgramStores programs, ProgramStatu
   try {
     final version = await programs.rollback(status.info.provider);
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('$title is at ${version ?? 'the version before'} again.')));
+      ShellNotices.maybeOf(context)?.show('$title is at ${version ?? 'the version before'} again.');
     }
   } on Object catch (error) {
     if (context.mounted) await _showError(context, 'Roll back $title', hostWords(error));

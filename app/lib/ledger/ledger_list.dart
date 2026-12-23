@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'dart:async';
 
@@ -52,25 +53,25 @@ class _LedgerListState extends State<LedgerList> {
   }
 
   Future<void> _reopen(LedgerEntry entry) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = ShellNotices.maybeOf(context);
     setState(() => _opening.add(entry.key));
     try {
       await widget.onReopen!(entry);
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text('That session could not be opened: $error')));
+      notices?.show('That session could not be opened: $error', kind: NoticeKind.error);
     } finally {
       if (mounted) setState(() => _opening.remove(entry.key));
     }
   }
 
   Future<void> _attach(RunningSession session) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = ShellNotices.maybeOf(context);
     final key = _runningKey(session);
     setState(() => _attaching.add(key));
     try {
       await widget.onAttach!(session);
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text('That session could not be joined: $error')));
+      notices?.show('That session could not be joined: $error', kind: NoticeKind.error);
     } finally {
       if (mounted) setState(() => _attaching.remove(key));
     }

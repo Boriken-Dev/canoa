@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../accounts/accounts_controller.dart';
@@ -58,7 +59,7 @@ class _RolesGroupState extends State<RolesGroup> {
       await _roles.remove(role.name);
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(hostWords(error), key: const Key('role-remove-problem'))));
+      ShellNotices.maybeOf(context)?.show(hostWords(error), kind: NoticeKind.error);
     }
   }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -474,9 +475,9 @@ class SessionComposer extends StatelessWidget {
   static final Listenable _nothing = Listenable.merge(const []);
 
   Future<void> _pasted(BuildContext context, List<WindowFile> files) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final notices = ShellNotices.maybeOf(context);
     final problems = await SessionAttachments(store, session, kit).addFiles([for (final file in files) pickedFile(file)]);
-    if (problems.isNotEmpty) messenger?.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
+    if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
   }
 
   /// Up and Down, and Page Up and Page Down, in the field are the field's: the selection area around the screen has actions for

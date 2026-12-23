@@ -16,6 +16,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
+import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
@@ -136,7 +137,7 @@ Future<void> _showBoth(WidgetTester tester, Widget main, FakeWindows windows) as
 Widget _app(Widget child, {String? language}) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: themeFor(LookId.canoa, Brightness.dark),
-  builder: (context, home) => AppTextHost(language: language, child: home!),
+  builder: (context, home) => AppTextHost(language: language, child: WindowNotices(child: home!)),
   home: Scaffold(body: child),
 );
 

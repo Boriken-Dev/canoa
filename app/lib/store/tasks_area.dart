@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
@@ -254,7 +255,7 @@ class _TaskRow extends StatelessWidget {
         await jobs.cancel(job.id);
       }
     } on Object catch (error) {
-      if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(hostWords(error))));
+      if (context.mounted) ShellNotices.maybeOf(context)?.show(hostWords(error), kind: NoticeKind.error);
     }
   }
 }

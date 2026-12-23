@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../attention/notifications_host.dart';
@@ -40,7 +41,7 @@ class _NotificationsSectionState extends State<NotificationsSection> {
     if (oldWidget.controller != widget.controller) unawaited(_host?.refresh());
   }
 
-  void _say(String message) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+  void _say(String message, {NoticeKind kind = NoticeKind.error}) => ShellNotices.maybeOf(context)?.show(message, kind: kind);
 
   Future<void> _route(NotificationEvent event, String name, bool on) async {
     final host = _host;
@@ -87,7 +88,10 @@ class _NotificationsSectionState extends State<NotificationsSection> {
   Future<void> _test(NotifierRow row) async {
     final result = await _host!.test(row.name);
     if (!mounted) return;
-    _say(result.ok ? context.t('notifications.test_sent') : context.t('notifications.test_failed', {'why': result.why ?? ''}));
+    _say(
+      result.ok ? context.t('notifications.test_sent') : context.t('notifications.test_failed', {'why': result.why ?? ''}),
+      kind: result.ok ? NoticeKind.info : NoticeKind.error,
+    );
   }
 
   String _eventTitle(NotificationEvent event) => AppText.of(context).maybe('notifications.event.${event.id}') ?? event.title;
@@ -118,7 +122,10 @@ class _NotificationsSectionState extends State<NotificationsSection> {
               onPressed: () async {
                 final allowed = await widget.onAllowNotifications!();
                 if (!context.mounted) return;
-                _say(allowed ? context.t('notifications.allowed', {'brand': Brand.name}) : context.t('notifications.not_allowed'));
+                _say(
+                  allowed ? context.t('notifications.allowed', {'brand': Brand.name}) : context.t('notifications.not_allowed'),
+                  kind: allowed ? NoticeKind.info : NoticeKind.warning,
+                );
               },
               child: Text(context.t('notifications.allow_button')),
             ),

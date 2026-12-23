@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../selectable.dart';
@@ -7,11 +8,11 @@ import 'open_in.dart';
 
 /// Runs [action] on [target]; a failure is a snackbar and changes nothing else, so a draft being written stays as it is.
 Future<void> runWorkspaceAction(BuildContext context, WorkspaceAction action, WorkspaceTarget target) async {
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final notices = ShellNotices.maybeOf(context);
   try {
     await action.run(context, target);
   } on OpenInFailure catch (failure) {
-    messenger?.showSnackBar(SnackBar(content: Text('${action.label}: ${failure.message}')));
+    notices?.show('${action.label}: ${failure.message}', kind: NoticeKind.error);
   }
 }
 

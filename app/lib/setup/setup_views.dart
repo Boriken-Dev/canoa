@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeView, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../forms/schema_fields.dart';
@@ -451,7 +452,14 @@ class _SetupGateState extends State<SetupGate> {
       builder: (context, _) {
         final state = controller.state;
         if (state.phase == SetupPhase.firstStart && !_later) {
-          return FirstStartScreen(controller: controller, onLater: () => setState(() => _later = true), onUnlock: widget.onUnlock, onSignIn: widget.onSignIn, onRoute: widget.onRoute);
+          final screen = FirstStartScreen(controller: controller, onLater: () => setState(() => _later = true), onUnlock: widget.onUnlock, onSignIn: widget.onSignIn, onRoute: widget.onRoute);
+          // In the frame's place, this screen shows the window's notices until the frame does.
+          final notices = ShellNotices.maybeOf(context);
+          if (notices == null) return screen;
+          return Stack(children: [
+            Positioned.fill(child: screen),
+            Positioned(left: 0, right: 0, bottom: 0, child: NoticeView(notices: notices)),
+          ]);
         }
         final waiting = state.unmet.length;
         if (state.phase == SetupPhase.ready || waiting == 0) return widget.child;

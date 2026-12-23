@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
@@ -255,7 +256,7 @@ class _SchedulesSectionState extends State<SchedulesSection> {
 
   void _tell(String? problem) {
     if (problem == null || !mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+    ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
   }
 
   Future<void> _add() async {

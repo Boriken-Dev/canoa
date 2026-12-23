@@ -1,4 +1,4 @@
-import 'package:caney/shell.dart' show AppSection, ShellBreakpoints, ShellFrame, ShellFrameController, ShellPanel;
+import 'package:caney/shell.dart' show AppSection, ShellBreakpoints, ShellFrame, ShellFrameController, ShellNotices, ShellPanel;
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
@@ -136,21 +136,21 @@ class _CanoaFrameState extends State<CanoaFrame> {
       railFoot: widget.railFoot,
       sections: widget.sections,
       wrapWindow: _wrapWindow,
+      // The app's queue, above its navigator; a frame drawn alone makes its own.
+      notices: ShellNotices.maybeOf(context),
     ),
   );
 }
 
-/// A panel in a window of its own as the app draws it: its words, zoom and selection, a messenger for what the panel reports, and
-/// [PanelInWindow] for its surfaces.
+/// A panel in a window of its own as the app draws it: its words, zoom and selection, and [PanelInWindow] for its surfaces. Its
+/// notices are the window's, which the frame gives it.
 Widget _wrapWindow(BuildContext app, Widget child) => AppTextScope(
   text: AppText.of(app),
   child: PanelInWindow(
     child: InterfaceZoom(
       factor: app.findAncestorWidgetOfExactType<InterfaceZoom>()?.factor ?? 1,
       // caney puts its overlay inside what this wraps; selecting text needs one above.
-      child: ScaffoldMessenger(
-        child: Scaffold(backgroundColor: Colors.transparent, body: Overlay.wrap(child: Selectable(child: child))),
-      ),
+      child: Overlay.wrap(child: Selectable(child: child)),
     ),
   ),
 );

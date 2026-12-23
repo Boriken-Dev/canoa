@@ -14,6 +14,7 @@ import 'package:canoa/desktop/host_supervisor.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/profile/profile_home_io.dart';
 import 'package:canoa/session_store.dart';
+import 'package:canoa/shell/window_notices.dart';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -39,7 +40,7 @@ void main() {
 
   group('agents from the browser', () {
     Future<void> open(WidgetTester tester, Future<AcpPage?> provider, UseBrowserAgents use) async {
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: HostsIndex(controller: HostsController(
+      await tester.pumpWidget(MaterialApp(builder: (context, child) => WindowNotices(child: child!), home: Scaffold(body: HostsIndex(controller: HostsController(
         layout: CanoaLayout(store: MemoryLayoutStore()),
         save: (_) async {},
         sessions: () => const [],

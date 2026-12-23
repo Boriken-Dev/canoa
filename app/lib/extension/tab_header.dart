@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'dart:async';
 
@@ -8,12 +9,12 @@ import 'tab_bridge.dart';
 import 'tab_shares.dart';
 
 /// Toggles [tab]'s share and says what was refused.
-/// [messenger] is taken beforehand: a menu closes before it calls this, and its own context is gone.
-Future<void> shareToggle(ScaffoldMessengerState? messenger, TabShares tabs, ChatSession session, OpenTab tab) async {
+/// [notices] is taken beforehand: a menu closes before it calls this, and its own context is gone.
+Future<void> shareToggle(ShellNotices? notices, TabShares tabs, ChatSession session, OpenTab tab) async {
   try {
     await tabs.toggle(session, tab);
   } on Object catch (error) {
-    messenger?.showSnackBar(SnackBar(content: Text('$error'.replaceFirst('Bad state: ', ''))));
+    notices?.show('$error'.replaceFirst('Bad state: ', ''), kind: NoticeKind.error);
   }
 }
 
@@ -76,7 +77,7 @@ class _TabHeaderState extends State<TabHeader> {
                 _Chip(
                   key: Key('sharing-${tab.id}'),
                   text: 'Sharing "${tab.label}" with $machine',
-                  onClose: () => unawaited(shareToggle(ScaffoldMessenger.maybeOf(context), tabs, widget.session, tab)),
+                  onClose: () => unawaited(shareToggle(ShellNotices.maybeOf(context), tabs, widget.session, tab)),
                 ),
             ]),
           if (typed != null && matches.isNotEmpty)
@@ -85,7 +86,7 @@ class _TabHeaderState extends State<TabHeader> {
               shared: (tab) => tabs.isShared(key, tab.id),
               onPick: (tab) {
                 _removeToken();
-                unawaited(shareToggle(ScaffoldMessenger.maybeOf(context), tabs, widget.session, tab));
+                unawaited(shareToggle(ShellNotices.maybeOf(context), tabs, widget.session, tab));
               },
             ),
         ];

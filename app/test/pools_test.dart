@@ -11,6 +11,7 @@ import 'package:canoa/acp/client.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
+import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/sources/source_choices.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +27,7 @@ Future<void> _show(WidgetTester tester, Widget child) async {
   tester.view.physicalSize = const Size(900, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: child))));
+  await tester.pumpWidget(MaterialApp(builder: (context, child) => WindowNotices(child: child!), home: Scaffold(body: SingleChildScrollView(child: child))));
   await tester.pump();
   await tester.pump();
 }

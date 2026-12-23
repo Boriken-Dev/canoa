@@ -170,7 +170,8 @@ void main() {
       await _settle(tester);
       expect(agent.prompts, ['change course'], reason: 'the steer goes first and alone');
       expect(session.queue.single.text, 'queued one');
-      expect(find.byType(SnackBar), findsNothing);
+      expect(find.textContaining('Not steered'), findsNothing, reason: 'no notice says the steer failed');
+      expect(find.textContaining('Message not accepted'), findsNothing);
     });
 
     testWidgets('with while_working = steer, Enter steers and Alt+Enter queues, and the tooltips say so', (tester) async {

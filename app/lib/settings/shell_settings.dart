@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
@@ -502,8 +503,7 @@ class _ShellsSectionState extends State<ShellsSection> {
   Future<void> _save(BuildContext context, Future<String?> change) async {
     final problem = await change;
     if (problem != null && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(SnackBar(content: Text(problem)));
+      ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
     }
   }
 }

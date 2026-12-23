@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/surfaces/terminal_clipboard.dart';
@@ -133,6 +134,7 @@ Future<_Rig> _rig(WidgetTester tester, TerminalClipboard clip) async {
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: themeFor(LookId.canoa, Brightness.dark),
+    builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(body: TerminalPanel(workspace: workspace, focusOnMount: true)),
   ));
   await tester.pump(const Duration(milliseconds: 50));

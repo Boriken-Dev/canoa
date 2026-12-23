@@ -6,6 +6,7 @@ import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/rail/session_groups.dart';
 import 'package:canoa/rail/session_rail.dart';
 import 'package:canoa/session_store.dart';
+import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/worktree/worktree.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:flutter/gestures.dart';
@@ -40,6 +41,7 @@ Future<List<String>> _show(WidgetTester tester, SessionStore store,
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: themeFor(LookId.canoa, brightness),
+    builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(
       body: SessionRail(
         store: store,

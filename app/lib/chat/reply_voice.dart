@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ChatMessage, MessageRole;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -79,7 +80,7 @@ class _PlayReplyButtonState extends State<PlayReplyButton> {
     final why = reader.error;
     if (why == null || reader.errorKey != widget.replyKey || !mounted) return;
     reader.clearError();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(why), duration: const Duration(seconds: 6)));
+    ShellNotices.maybeOf(context)?.show(why, kind: NoticeKind.error);
   }
 
   @override
@@ -201,7 +202,7 @@ class _VoiceModeStatusState extends State<VoiceModeStatus> {
     final why = reader.error;
     if (why == null || reader.errorKey != null || !mounted) return;
     reader.clearError();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(why), duration: const Duration(seconds: 6)));
+    ShellNotices.maybeOf(context)?.show(why, kind: NoticeKind.error);
   }
 
   @override

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp/coqui_acp.dart' show AcpPermissionOption, AcpSessionInfo, AcpSessionPage;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
@@ -342,14 +343,14 @@ class SessionQueuePanel extends StatelessWidget {
   final void Function(String text) toComposer;
 
   void _say(BuildContext context, String? problem) {
-    if (problem != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null) ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
   }
 
   /// Runs [action], which sends something, saying why in a snackbar if the agent did not take it.
   void _try(BuildContext context, Future<void> Function() action, String what) {
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = ShellNotices.maybeOf(context);
     unawaited(action().catchError((Object error) {
-      messenger.showSnackBar(SnackBar(content: Text('$what: ${reasonOf(error)}')));
+      notices?.show('$what: ${reasonOf(error)}', kind: NoticeKind.error);
     }));
   }
 

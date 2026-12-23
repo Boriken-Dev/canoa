@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
@@ -404,7 +405,7 @@ class _HistorySectionState extends State<HistorySection> {
     if (problem != null && mounted) setState(() => _note = problem);
   }
 
-  void _snack(String message) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message, {NoticeKind kind = NoticeKind.info}) => ShellNotices.maybeOf(context)?.show(message, kind: kind);
 
   Future<void> _listSessions() async {
     try {
@@ -437,7 +438,10 @@ class _HistorySectionState extends State<HistorySection> {
     final found = await widget.settings.testPlace(place.name);
     if (!mounted) return;
     final text = AppText.of(context);
-    _snack(found.ok ? text('history.test_ok', {'name': place.name, 'millis': found.millis}) : text('history.test_failed', {'name': place.name, 'why': found.why ?? ''}));
+    _snack(
+      found.ok ? text('history.test_ok', {'name': place.name, 'millis': found.millis}) : text('history.test_failed', {'name': place.name, 'why': found.why ?? ''}),
+      kind: found.ok ? NoticeKind.info : NoticeKind.error,
+    );
   }
 
   Future<void> _bringIn(HistoryPlace place) async {

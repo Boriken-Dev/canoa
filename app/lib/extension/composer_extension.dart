@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../session_store.dart';
@@ -45,7 +46,7 @@ final class TabsComposerExtension implements ComposerExtension {
   List<Widget> menuItems(BuildContext context, ChatSession session) {
     if (!canShareWith(session)) return const [];
     final key = sessionKeyOf(session);
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final notices = ShellNotices.maybeOf(context);
     // The menu is built with the composer, which does not change when a tab does: this does.
     return [
       ListenableBuilder(
@@ -55,7 +56,7 @@ final class TabsComposerExtension implements ComposerExtension {
             MenuItemButton(
               key: Key('share-tab-${tab.id}'),
               leadingIcon: Icon(tabs.isShared(key, tab.id) ? Icons.check_circle : Icons.public, size: 18),
-              onPressed: () => shareToggle(messenger, tabs, session, tab),
+              onPressed: () => shareToggle(notices, tabs, session, tab),
               child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 260), child: Text(tab.label, overflow: TextOverflow.ellipsis)),
             ),
           if (tabs.tabs.isNotEmpty) const Divider(height: 1),

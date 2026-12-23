@@ -6,6 +6,7 @@ import 'package:canoa/extension/composer_extension.dart';
 import 'package:canoa/extension/tab_bridge.dart';
 import 'package:canoa/extension/tab_shares.dart';
 import 'package:canoa/session_store.dart';
+import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,7 @@ Future<_Rig> _pump(WidgetTester tester, {String? peer, FakeTabBridge? given}) as
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: themeFor(const CanoaConfig().look, Brightness.dark),
+    builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(
       body: Align(
         alignment: Alignment.bottomCenter,

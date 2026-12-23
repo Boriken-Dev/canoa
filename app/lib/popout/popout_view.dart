@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show ShellNotices;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' as model;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
@@ -85,7 +86,7 @@ class _PopoutChatState extends State<PopoutChat> {
     final by = outcome?.by;
     if (outcome == null || outcome.how != model.Settlement.answered || by == null || by == widget.conversation.clientId) return;
     final name = _session.clients.where((c) => c.id == by).firstOrNull?.name ?? by;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Answered in $name.')));
+    ShellNotices.maybeOf(context)?.show('Answered in $name.');
   }
 
   Future<void> _send({bool steer = false}) async {

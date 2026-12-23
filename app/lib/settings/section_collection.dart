@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
@@ -327,7 +328,7 @@ class _SectionCollectionListState extends State<SectionCollectionList> {
       await _rows.remove(row.name);
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('collection.remove_failed', {'name': row.name, 'why': error}))));
+      ShellNotices.maybeOf(context)?.show(t('collection.remove_failed', {'name': row.name, 'why': error}), kind: NoticeKind.error);
     }
   }
 

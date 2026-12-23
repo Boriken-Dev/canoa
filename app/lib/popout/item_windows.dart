@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:caney/caney.dart' show AppWindowHandle, AppWindows;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../session_store.dart';
+import '../shell/window_notices.dart';
 import '../theme/look.dart';
 import 'popout_window.dart';
 
@@ -92,6 +94,7 @@ class ItemWindows extends ChangeNotifier {
       debugShowCheckedModeBanner: false,
       theme: themeFor(id, Brightness.light),
       darkTheme: themeFor(id, Brightness.dark),
+      builder: (context, child) => WindowNotices(child: child!),
       home: content,
     );
   }
@@ -147,7 +150,7 @@ final class _Item {
   }
 }
 
-/// Shows an item in a window of its own as the person asked for it; says in [context]'s messenger why it could not.
+/// Shows an item in a window of its own as the person asked for it; says in [context]'s notices why it could not.
 Future<void> showItemWindow(
   BuildContext context,
   ItemWindows windows, {
@@ -159,11 +162,11 @@ Future<void> showItemWindow(
   String Function()? titleOf,
   VoidCallback? onClosed,
 }) async {
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final notices = ShellNotices.maybeOf(context);
   final text = AppText.of(context);
   try {
     await windows.show(key: key, session: session, title: title, builder: builder, changes: changes, titleOf: titleOf, onClosed: onClosed);
   } on Object catch (error) {
-    messenger?.showSnackBar(SnackBar(content: Text(text('window.failed', {'why': hostWords(error)}))));
+    notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
   }
 }

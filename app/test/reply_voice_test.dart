@@ -5,6 +5,7 @@ import 'package:canoa/chat/dictation.dart';
 import 'package:canoa/chat/reply_voice.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/session_store.dart';
+import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/voice/outputs.dart';
 import 'package:canoa/voice/reply_reader.dart';
@@ -27,6 +28,7 @@ Future<ReplyReader> _transcript(WidgetTester tester, ReplyReader reader, List<Ch
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: themeFor(const CanoaConfig().look, Brightness.dark),
+    builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(body: ChatTranscript(entries: entries, renderers: replyRenderers(reader))),
   ));
   await tester.pump();
@@ -128,6 +130,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: themeFor(const CanoaConfig().look, Brightness.dark),
+        builder: (context, child) => WindowNotices(child: child!),
         home: Scaffold(
           body: Align(
             alignment: Alignment.bottomCenter,

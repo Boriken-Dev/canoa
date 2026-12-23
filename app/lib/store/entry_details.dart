@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -241,7 +242,7 @@ class EntryFactsView extends StatelessWidget {
                   onPressed: () {
                     final why = onOpenView!(overlay!, view, shipped);
                     if (why.isNotEmpty) {
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(oneLine(why.first))));
+                      ShellNotices.maybeOf(context)?.show(oneLine(why.first), kind: NoticeKind.error);
                     }
                   },
                   child: Text(context.t('store.view_open')),

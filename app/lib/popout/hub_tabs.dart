@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,7 @@ import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../tabs/session_tab_strip.dart';
+import '../shell/window_notices.dart';
 import '../theme/look.dart';
 import '../chat/reply_voice.dart' show replyRenderers;
 import '../voice/reply_speaker.dart';
@@ -14,15 +16,15 @@ import 'popout_hub.dart';
 import 'popout_view.dart';
 
 /// What a tab's menu offers for [session] in the window [key]: moving it to a window of its own, to another window or back to the
-/// main window, and closing it. A failure to move says why in the window's messenger.
+/// main window, and closing it. A failure to move says why in the window's notices.
 List<TabAction> tabActions(BuildContext context, PopoutHub hub, String key, ChatSession session, {required bool closable}) {
   final text = AppText.of(context);
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final notices = ShellNotices.maybeOf(context);
   Future<void> run(Future<void> Function() move) async {
     try {
       await move();
     } on Object catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text(text('window.failed', {'why': hostWords(error)}))));
+      notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
     }
   }
 
@@ -105,6 +107,7 @@ class TabbedWindow extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: themeFor(look, Brightness.light, density: density),
       darkTheme: themeFor(look, Brightness.dark, density: density),
+      builder: (context, child) => WindowNotices(child: child!),
       home: body,
     );
   }

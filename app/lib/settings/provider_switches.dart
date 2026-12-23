@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
@@ -179,7 +180,7 @@ class _ProvidersSectionState extends State<ProvidersSection> {
 
   Future<void> _turn(BuildContext context, RegisteredProvider provider, bool on) async {
     final problem = await widget.switches.turn(provider.kind, provider.id, off: !on);
-    if (problem != null && context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null && context.mounted) ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
   }
 
   @override

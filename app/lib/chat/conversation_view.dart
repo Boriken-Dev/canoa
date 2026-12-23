@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show SessionUsage;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
@@ -241,7 +242,7 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   Future<void> _showEarlier(ChatSession session) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = ShellNotices.maybeOf(context);
     final handle = widget.handle;
     final brought = <String>{};
     final picked = await showSelectableDialog<AcpSessionInfo>(
@@ -263,7 +264,7 @@ class _ConversationViewState extends State<ConversationView> {
         await widget.store.openEarlier(session, picked);
       }
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text('That conversation could not be opened: $error')));
+      notices?.show('That conversation could not be opened: $error', kind: NoticeKind.error);
     }
   }
 
@@ -301,12 +302,10 @@ class _ConversationViewState extends State<ConversationView> {
           _input.text = text;
         }
         final started = session?.remoteSessionId != null;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${steer ? 'Not steered' : starting && !started ? 'Not started' : 'Message not accepted'}: ${reasonOf(error)}')),
-        );
+        ShellNotices.maybeOf(context)?.show('${steer ? 'Not steered' : starting && !started ? 'Not started' : 'Message not accepted'}: ${reasonOf(error)}', kind: NoticeKind.error);
       }));
     } on StateError {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Connect to a host before sending.')));
+      ShellNotices.maybeOf(context)?.show('Connect to a host before sending.', kind: NoticeKind.warning);
     }
     _transcript.currentState?.jumpToLatest();
   }
@@ -316,13 +315,13 @@ class _ConversationViewState extends State<ConversationView> {
   static String _state(ChatSession? session) => session == null ? 'Offline' : rowStateOf(session).word;
 
   Future<void> _popOut(ChatSession session) async {
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = ShellNotices.maybeOf(context);
     final text = AppText.of(context);
     try {
       await widget.handle.popout!.moveToNewWindow(session);
       widget.assistant?.onPoppedOut?.call();
     } catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(text('window.failed', {'why': hostWords(error)}))));
+      notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
     }
   }
 
@@ -562,9 +561,9 @@ class _ConversationViewState extends State<ConversationView> {
     onSteer: () => _send(steer: true),
     working: session.status == SessionStatus.working,
     onStop: () {
-      final messenger = ScaffoldMessenger.of(context);
+      final notices = ShellNotices.maybeOf(context);
       unawaited(widget.store.cancelSession(session).catchError((Object error) {
-        messenger.showSnackBar(SnackBar(content: Text('Could not stop: $error')));
+        notices?.show('Could not stop: $error', kind: NoticeKind.error);
       }));
     },
     commands: session.commands,

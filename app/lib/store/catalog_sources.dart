@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/catalog_specs.dart';
@@ -221,7 +222,7 @@ class _CatalogSourceTile extends StatelessWidget {
 
   Future<void> _turn(BuildContext context, bool on) async {
     final problem = await sources.set(type.id, row.label, on ? null : false);
-    if (problem != null && context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null && context.mounted) ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
   }
 
   Future<void> _remove(BuildContext context) async {
@@ -238,7 +239,7 @@ class _CatalogSourceTile extends StatelessWidget {
       return;
     }
     final problem = await sources.set(type.id, row.label, null);
-    if (problem != null && context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null && context.mounted) ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
   }
 
   /// The source of a catalog that can be pinned or let follow its branch again: one the person may change that reads a place.
@@ -247,7 +248,7 @@ class _CatalogSourceTile extends StatelessWidget {
   Future<void> _pin(BuildContext context, {required bool follow}) async {
     final spec = row.spec!;
     final problem = follow ? await sources.follow(type.id, row.label, spec) : await sources.pin(type.id, row.label, spec);
-    if (problem != null && context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
+    if (problem != null && context.mounted) ShellNotices.maybeOf(context)?.show(problem, kind: NoticeKind.error);
   }
 
   String _read(BuildContext context) {

@@ -364,9 +364,6 @@ ThemeData _components(ThemeData base, LookTokens look, ShellLook shell, ColorSch
       decoration: BoxDecoration(color: look.raised, borderRadius: BorderRadius.circular(look.controlRadius), border: Border.all(color: look.border)),
       textStyle: base.textTheme.bodySmall?.copyWith(color: look.text),
     ),
-    snackBarTheme: SnackBarThemeData(
-      backgroundColor: look.raised, contentTextStyle: base.textTheme.bodyMedium?.copyWith(color: look.text), actionTextColor: look.accent,
-      shape: menu),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: look.accent, linearTrackColor: shell.selected),
     textSelectionTheme: TextSelectionThemeData(cursorColor: look.accent, selectionColor: look.accent.withValues(alpha: 0.3)),
     scrollbarTheme: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(look.muted.withValues(alpha: 0.5))),

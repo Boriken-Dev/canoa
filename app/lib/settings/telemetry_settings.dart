@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
@@ -323,8 +324,8 @@ class _TelemetrySectionState extends State<TelemetrySection> {
     final why = await widget.settings.test(exporter.name);
     if (!mounted) return;
     final text = AppText.of(context);
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(why == null ? text('telemetry.test_ok', {'name': exporter.name}) : text('telemetry.test_failed', {'name': exporter.name, 'why': why}))),
+    ShellNotices.maybeOf(context)?.show(why == null ? text('telemetry.test_ok', {'name': exporter.name}) : text('telemetry.test_failed', {'name': exporter.name, 'why': why}),
+      kind: why == null ? NoticeKind.info : NoticeKind.error,
     );
   }
 

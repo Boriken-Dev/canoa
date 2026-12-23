@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
@@ -245,7 +246,7 @@ class _NetworkSectionState extends State<NetworkSection> {
 
   void _say(String words) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words, key: const Key('route-problem'))));
+    ShellNotices.maybeOf(context)?.show(words, kind: NoticeKind.error);
   }
 
   Future<void> _edit([RouteRow? route]) async {

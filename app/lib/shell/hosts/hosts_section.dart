@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show SidePane, SideRow;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, SidePane, SideRow;
 import 'package:coqui_acp/page.dart' show AcpPage;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
@@ -192,7 +192,7 @@ class _BrowserAgents extends StatelessWidget {
     try {
       await controller.useBrowserAgents!(acp, cwd: asked, title: '');
     } on Object catch (error) {
-      if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Connection refused: $error')));
+      if (context.mounted) ShellNotices.maybeOf(context)?.show('Connection refused: $error', kind: NoticeKind.error);
     }
   }
 
@@ -452,7 +452,7 @@ class HostsOverview extends StatelessWidget {
       try {
         await controller.environments!.remove(row.name);
       } on Object catch (error) {
-        if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(hostWords(error))));
+        if (context.mounted) ShellNotices.maybeOf(context)?.show(hostWords(error), kind: NoticeKind.error);
       }
     }
   }
@@ -537,7 +537,7 @@ class HostsOverview extends StatelessWidget {
     try {
       await controller.start!(target);
     } on Object catch (error) {
-      if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Connection refused: $error')));
+      if (context.mounted) ShellNotices.maybeOf(context)?.show('Connection refused: $error', kind: NoticeKind.error);
     }
   }
 

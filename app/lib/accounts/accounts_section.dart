@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -124,7 +125,7 @@ class _AccountsSectionState extends State<AccountsSection> {
       await _accounts.refresh();
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(hostWords(error), key: const Key('account-route-problem'))));
+      ShellNotices.maybeOf(context)?.show(hostWords(error), kind: NoticeKind.error);
     }
   }
 
@@ -147,9 +148,7 @@ class _AccountsSectionState extends State<AccountsSection> {
       await _accounts.remove(account);
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not remove ${account.name}: $error')),
-      );
+      ShellNotices.maybeOf(context)?.show('Could not remove ${account.name}: $error', kind: NoticeKind.error);
     }
   }
 

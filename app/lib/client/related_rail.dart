@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
@@ -95,7 +96,7 @@ class RelatedRail extends StatelessWidget {
                           await action();
                         } on Object catch (error) {
                           if (context.mounted) {
-                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('$error'.replaceFirst(RegExp(r'^(Bad state|Exception): '), ''))));
+                            ShellNotices.maybeOf(context)?.show('$error'.replaceFirst(RegExp(r'^(Bad state|Exception): '), ''), kind: NoticeKind.error);
                           }
                         }
                       },
