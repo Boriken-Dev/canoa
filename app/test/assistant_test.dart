@@ -191,7 +191,7 @@ void main() {
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final activator = shortcutTable().activator('assistant')!;
       expect((activator.control, activator.meta, activator.alt), (true, true, false));
-      expect(assistantKeys, 'Ctrl+⌘+I');
+      expect(assistantKeys, '⌃⌘I');
     });
   });
 

@@ -133,6 +133,8 @@ FamilyLook familyLook({
   ),
   shell: ShellLook(
     rail: rail, bar: bar, selected: selected, onSelected: text, iconRailWidth: 56, railWidth: railWidth, barHeight: kToolbarHeight,
+    // A side row reads as the body text: its title in the body's size, its second line in the text's own colour.
+    sideTitle: const TextStyle(fontSize: 14, height: 1.43, letterSpacing: .25), sideSubtitle: TextStyle(color: text),
   ),
 );
 
