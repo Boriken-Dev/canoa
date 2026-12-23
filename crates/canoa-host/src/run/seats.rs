@@ -241,15 +241,7 @@ impl SeatBook {
         account: &str,
     ) -> Result<Seat, String> {
         let project = project.or(self.project.as_deref());
-        let kept = self
-            .runs
-            .store()
-            .write(|tx| -> Result<Seat, SeatError> {
-                self.seats
-                    .hold(tx, &[])?
-                    .keep(run, &self.holder, project, account, self.lifetime)
-            })
-            .map_err(|error| error.to_string())?;
+        let kept = self.write_kept(run, project, account)?;
         self.held().insert(
             run.to_owned(),
             Kept {
@@ -258,6 +250,27 @@ impl SeatBook {
             },
         );
         Ok(kept)
+    }
+
+    fn write_kept(&self, run: &str, project: Option<&str>, account: &str) -> Result<Seat, String> {
+        self.runs
+            .store()
+            .write(|tx| -> Result<Seat, SeatError> {
+                self.seats
+                    .hold(tx, &[])?
+                    .keep(run, &self.holder, project, account, self.lifetime)
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    /// Writes the lapsed seat of `run` again. A run that ended while it was written gave its seat back before this one was there,
+    /// so nothing else would take it away: it is given back here.
+    fn keep_lapsed(&self, run: &str, kept: &Kept) -> Result<(), String> {
+        self.write_kept(run, kept.project.as_deref(), &kept.account)?;
+        if !self.held().contains_key(run) {
+            self.give_back(run);
+        }
+        Ok(())
     }
 
     /// Puts a session the person started on `login` until the ticket is dropped, over the cap if need be; `None`, logged, when the
@@ -295,9 +308,12 @@ impl SeatBook {
 
     /// Gives back the seat of `run`, if this process holds one.
     pub(crate) fn release(&self, run: &str) {
-        if self.held().remove(run).is_none() {
-            return;
+        if self.held().remove(run).is_some() {
+            self.give_back(run);
         }
+    }
+
+    fn give_back(&self, run: &str) {
         let released = self.runs.store().write(|tx| -> Result<u64, SeatError> {
             self.seats.hold(tx, &[])?.release(&self.holder.id, &[run])
         });
@@ -378,7 +394,7 @@ impl SeatBook {
                 run,
                 "a seat lapsed while its run went on: it is kept on the login the run uses"
             );
-            if let Err(why) = self.keep(&run, kept.project.as_deref(), &kept.account) {
+            if let Err(why) = self.keep_lapsed(&run, &kept) {
                 tracing::warn!(run, "a lapsed seat was not kept, and is tried again: {why}");
             }
         }

@@ -100,6 +100,20 @@ fn a_seat_whose_holder_stopped_renewing_lapses_and_a_run_that_goes_on_keeps_its_
 }
 
 #[test]
+fn a_run_that_ends_while_its_lapsed_seat_is_written_again_leaves_none_behind() {
+    let dir = super::super::tests::scratch("seats-ended");
+    let host = book(&dir, "host");
+    let other = book(&dir, "runner");
+    host.take("task-a", None, &[LOGIN.to_owned()], one_at_most)
+        .expect("room");
+    let kept = host.held()["task-a"].clone();
+    host.release("task-a");
+    host.keep_lapsed("task-a", &kept)
+        .expect("the late write itself goes through");
+    assert_eq!(active(&other), 0, "the run has ended, so nothing holds it");
+}
+
+#[test]
 fn the_seats_of_a_process_that_ended_are_dropped_by_the_next_take() {
     let dir = super::super::tests::scratch("seats-dead");
     let book = book(&dir, "runner");
