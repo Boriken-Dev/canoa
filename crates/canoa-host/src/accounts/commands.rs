@@ -398,15 +398,34 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
 /// `canoa accounts list`.
 pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
     let accounts = accounts_of(env.cfg())?;
+    // What each login had left is the home's last reading of it, kept by whichever process read it; none is read here.
+    let book = crate::run::seats::SeatBook::open(&crate::run::dir(env.cfg().home.dir()), "list", None)
+        .inspect_err(|error| tracing::warn!("no usage reading can be looked up: {error}"))
+        .ok();
     for row in rows_of(env.cfg(), &accounts) {
+        let login = crate::run::seats::login_named(&row.name, || row.id.clone());
+        let usage = book
+            .as_ref()
+            .map(|book| crate::run::standing::kept_reading(book, &login));
         let line = match format {
-            Format::Json => serde_json::to_string(&row).unwrap_or_default(),
+            Format::Json => serde_json::to_string(&ListedRow {
+                row: &row,
+                login: &login,
+                usage: usage.as_ref(),
+            })
+            .unwrap_or_default(),
             Format::Text => {
                 let said = row.via.as_deref().or(row.note.as_deref());
                 let line = format!("{} {} {} {}", row.name, row.provider, row.kind, row.state);
-                match said {
+                let line = match said {
                     Some(said) => format!("{line} {said}"),
                     None => line,
+                };
+                match &usage {
+                    Some(usage) if usage.age_seconds.is_some() => {
+                        format!("{line} {}", crate::run::standing::left_text(usage))
+                    }
+                    _ => line,
                 }
             }
         };
@@ -428,6 +447,16 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
         env.front.print(note).map_err(Failed::run)?;
     }
     Ok(())
+}
+
+/// One account as `list --json` shows it: its row, the login its runs count on and what the home last read of that login.
+#[derive(serde::Serialize)]
+struct ListedRow<'a> {
+    #[serde(flatten)]
+    row: &'a Row,
+    login: &'a str,
+    /// `None` when the home's runs' database could not be opened.
+    usage: Option<&'a crate::run::standing::Reading>,
 }
 
 /// One login folder as `list` shows it.

@@ -127,3 +127,34 @@ fn the_seats_of_a_process_that_ended_are_dropped_by_the_next_take() {
     book.take("task-b", None, &[LOGIN.to_owned()], one_at_most)
         .expect("the ended process's seat was dropped first");
 }
+
+#[test]
+fn a_reading_one_process_kept_is_what_another_lists_and_nothing_is_read_for_a_login_never_read() {
+    let dir = super::super::tests::scratch("seats-reading");
+    let host = book(&dir, "host");
+    let list = book(&dir, "list");
+    assert_eq!(
+        super::super::standing::left_text(&super::super::standing::kept_reading(&list, "work")),
+        "left unknown (never read)"
+    );
+    let mut report = coqui_acp_api::UsageReport::new();
+    report.supported = true;
+    let bucket = |id: &str, used| {
+        let mut bucket = coqui_acp_api::Bucket::new(id);
+        bucket.limit = Some(100);
+        bucket.used = Some(used);
+        bucket
+    };
+    report.buckets = vec![bucket("five_hour", 40), bucket("seven_day", 75)];
+    host.record_reading("work", Ok(&report));
+    let kept = super::super::standing::kept_reading(&list, "work");
+    assert!(kept.fresh, "{kept:?}");
+    assert_eq!(kept.windows.len(), 2, "{kept:?}");
+    let text = super::super::standing::left_text(&kept);
+    assert!(text.starts_with("25.0% left (read "), "{text}");
+    host.record_reading("work", Err("the program could not be reached"));
+    assert!(
+        super::super::standing::left_text(&super::super::standing::kept_reading(&list, "work"))
+            .starts_with("left unknown (read "),
+    );
+}

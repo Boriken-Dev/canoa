@@ -169,6 +169,35 @@ fn reading_of(last: Option<Last>) -> Reading {
     }
 }
 
+/// What the home's last reading of `login` said, as `canoa roles` shows it; nothing is read anew.
+pub(crate) fn kept_reading(book: &SeatBook, login: &str) -> Reading {
+    reading_of(book.reading(login))
+}
+
+/// A reading in a few words: the least left of its windows and how old it is, or why it is not known.
+pub(crate) fn left_text(usage: &Reading) -> String {
+    let Some(age) = usage.age_seconds else {
+        return "left unknown (never read)".to_owned();
+    };
+    let age = if usage.fresh {
+        format!("read {age} s ago")
+    } else {
+        format!("read {} min ago, old", age / 60)
+    };
+    if usage.failed.is_some() {
+        return format!("left unknown ({age})");
+    }
+    usage
+        .windows
+        .iter()
+        .filter_map(|window| window.left_permille)
+        .min()
+        .map_or_else(
+            || format!("left unknown ({age})"),
+            |left| format!("{}.{}% left ({age})", left / 10, left % 10),
+        )
+}
+
 /// The roles of `config` (or the one named `only`) as they stand, with the seats and readings of `book` when the home's runs'
 /// database opened.
 ///
