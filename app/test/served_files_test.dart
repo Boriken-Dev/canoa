@@ -225,7 +225,7 @@ peers = [${jsonEncode(browserId)}]
     final drafts = HostDraftBackend(first);
     await drafts.write(id, '{"text":"half written"}');
     await drafts.writeBlob(id, blob, image);
-    await HostLayoutBackend(first).write('{"section":"files"}');
+    await HostLayoutStore(first).write('{"section":"files"}');
     final rules = PermissionRules(HostDocumentBackend(first, 'permissions.json'), log: HostRuleLog(first));
     await rules.load();
     final made = rules.add(source: 'Claude', folder: '$home/projects/app', kind: 'command', type: RuleType.command, value: 'git status');
@@ -239,7 +239,7 @@ peers = [${jsonEncode(browserId)}]
     expect(await again.read(id), '{"text":"half written"}');
     expect(await again.blobs(id), [blob]);
     expect(await again.readBlob(id, blob), image);
-    expect(await HostLayoutBackend(second).read(), '{"section":"files"}');
+    expect(await HostLayoutStore(second).read(), '{"section":"files"}');
     final loaded = PermissionRules(HostDocumentBackend(second, 'permissions.json'), log: HostRuleLog(second));
     await loaded.load();
     expect([for (final rule in loaded.rules) rule.value], ['git status']);

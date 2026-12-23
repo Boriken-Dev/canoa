@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_text.dart';
 import '../../session_store.dart';
-import '../../shell/layout_state.dart' show ShellLayout;
+import '../../shell/canoa_layout.dart';
 import '../../shell/surface.dart';
 import 'catalog.dart';
 import 'limits.dart';
@@ -177,7 +177,7 @@ class A2uiViewBody extends StatelessWidget {
 void placeA2uiView({
   required BuildContext context,
   required WorkSurfaces surfaces,
-  required ShellLayout layout,
+  required CanoaLayout layout,
   required ChatSession session,
   required A2uiView view,
 }) {
@@ -210,5 +210,5 @@ void placeA2uiView({
   }
   final slot = view.target == A2uiTarget.tab ? SurfaceSlot.bottom : SurfaceSlot.right;
   final opened = surfaces.of(session.id).openSurface(surface, slot);
-  opened.slot == SurfaceSlot.bottom ? layout.showBottom() : layout.showRight();
+  opened.slot == SurfaceSlot.bottom ? layout.showPanel(PanelSlot.bottom) : layout.showPanel(PanelSlot.right);
 }

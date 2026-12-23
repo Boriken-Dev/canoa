@@ -15,7 +15,7 @@ import 'package:canoa/shell/hosts/environments.dart';
 import 'package:canoa/shell/hosts/host_status.dart';
 import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:canoa/shell/hosts/hosts_section.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
@@ -113,7 +113,7 @@ Future<(HostsController, ScriptedEnvironments, List<EnvironmentRow>)> _show(
   final scripted = host ?? ScriptedEnvironments();
   final shells = <EnvironmentRow>[];
   final controller = HostsController(
-    layout: ShellLayout(backend: MemoryLayoutBackend()),
+    layout: CanoaLayout(store: MemoryLayoutStore()),
     save: (changed) async {},
     sessions: () => const [],
     probe: (connection) async => HostStatus(HostState.online, peer: connection.peer, method: connection.method),
@@ -260,7 +260,7 @@ void main() {
   testWidgets('a host that lists none shows no groups: the index is as it was', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1100, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final controller = HostsController(layout: ShellLayout(backend: MemoryLayoutBackend()), save: (_) async {}, sessions: () => const [], local: () => _local)..adopt(const CanoaConfig());
+    final controller = HostsController(layout: CanoaLayout(store: MemoryLayoutStore()), save: (_) async {}, sessions: () => const [], local: () => _local)..adopt(const CanoaConfig());
     addTearDown(controller.dispose);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(width: 320, child: HostsIndex(controller: controller)))));
     await tester.pumpAndSettle();

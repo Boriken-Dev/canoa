@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:canoa/session_store.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/store/contents_store.dart';
 import 'package:canoa/store/entry_details.dart';
@@ -53,7 +53,7 @@ Future<void> settle(WidgetTester tester) async {
 }
 
 /// A shell's worth of what places a view: the surfaces, the layout, and a button-less page that places each view the store announces.
-Widget shell({required SessionStore store, required WorkSurfaces surfaces, required ShellLayout layout, Brightness brightness = Brightness.dark, LookId look = LookId.canoa}) => MaterialApp(
+Widget shell({required SessionStore store, required WorkSurfaces surfaces, required CanoaLayout layout, Brightness brightness = Brightness.dark, LookId look = LookId.canoa}) => MaterialApp(
   theme: themeFor(look, brightness),
   home: Scaffold(
     body: Builder(
@@ -88,7 +88,7 @@ void main() {
       final store = SessionStore();
       addTearDown(store.dispose);
       final session = await tester.runAsync(() => host.start(store)) as ChatSession;
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       final surfaces = surfacesOf(store);
       await tester.pumpWidget(shell(store: store, surfaces: surfaces, layout: layout));
 
@@ -97,7 +97,7 @@ void main() {
 
       final mine = surfaces.of(session.id);
       expect(mine.find('a2ui:r1')!.slot, SurfaceSlot.right);
-      expect(layout.rightOpen, isTrue);
+      expect(layout.panelOpen(PanelSlot.right), isTrue);
       expect(find.text('Ada'), findsOneWidget);
       final card = tester.widget<Card>(find.byType(Card));
       expect(card.shape ?? Theme.of(tester.element(find.byType(Card))).cardTheme.shape, isNotNull, reason: 'the card is the theme\'s own');
@@ -122,7 +122,7 @@ void main() {
       final store = SessionStore();
       addTearDown(store.dispose);
       final session = await tester.runAsync(() => host.start(store)) as ChatSession;
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       final surfaces = surfacesOf(store);
       await tester.pumpWidget(shell(store: store, surfaces: surfaces, layout: layout));
 
@@ -132,7 +132,7 @@ void main() {
       final open = surfaces.of(session.id).find('a2ui:t1')!;
       expect(open.slot, SurfaceSlot.bottom);
       expect(open.title, 'Test report');
-      expect(layout.bottomOpen, isTrue);
+      expect(layout.panelOpen(PanelSlot.bottom), isTrue);
       expect(find.text('Ada'), findsOneWidget);
     });
 
@@ -141,7 +141,7 @@ void main() {
       final store = SessionStore();
       addTearDown(store.dispose);
       final session = await tester.runAsync(() => host.start(store)) as ChatSession;
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       final surfaces = surfacesOf(store);
       await tester.pumpWidget(shell(store: store, surfaces: surfaces, layout: layout));
 
@@ -164,7 +164,7 @@ void main() {
       final store = SessionStore();
       addTearDown(store.dispose);
       await tester.runAsync(() => host.start(store));
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       final surfaces = surfacesOf(store);
       await tester.pumpWidget(shell(store: store, surfaces: surfaces, layout: layout));
       host.say(update({'a2ui': [
@@ -187,7 +187,7 @@ void main() {
       addTearDown(store.dispose);
       await tester.runAsync(() => host.start(store));
       final session = store.selected!;
-      await tester.pumpWidget(shell(store: store, surfaces: surfacesOf(store), layout: ShellLayout()));
+      await tester.pumpWidget(shell(store: store, surfaces: surfacesOf(store), layout: CanoaLayout()));
       for (var i = 0; i < 6; i++) {
         host.say(update({'a2ui': msg('updateComponents', {'surfaceId': 'ghost', 'components': []})}));
       }
@@ -256,7 +256,7 @@ void main() {
       final store = SessionStore();
       addTearDown(store.dispose);
       final session = await tester.runAsync(() => host.start(store)) as ChatSession;
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       final surfaces = surfacesOf(store);
       await tester.pumpWidget(shell(store: store, surfaces: surfaces, layout: layout));
       final read = readOverlayViews([ViewFile('catalogs/acme.json', catalog), ViewFile('surfaces/issues.json', surface)]);

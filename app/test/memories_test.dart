@@ -11,7 +11,7 @@ import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/app_palette.dart' show ConversationHandle;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -260,7 +260,7 @@ void main() {
 
       final controller = AssistantController(call, attach: (_) async => throw StateError('not reached'), widen: (_) {});
       addTearDown(controller.dispose);
-      await tester.pumpWidget(_around(AssistantPanel(controller: controller, store: SessionStore(), layout: ShellLayout(), handle: ConversationHandle())));
+      await tester.pumpWidget(_around(AssistantPanel(controller: controller, store: SessionStore(), layout: CanoaLayout(), handle: ConversationHandle())));
       await tester.runAsync(() async {
         await controller.refresh();
         await controller.show();

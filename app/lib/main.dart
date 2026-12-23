@@ -163,8 +163,8 @@ import 'shell/hosts/environments.dart' show EnvironmentRow, EnvironmentState, en
 import 'shell/hosts/host_status.dart' show ConnectionProbe, probeConnection;
 import 'shell/hosts/hosts_controller.dart';
 import 'shell/hosts/hosts_section.dart';
-import 'shell/layout_backend.dart';
-import 'shell/layout_state.dart';
+import 'shell/layout_store.dart';
+import 'shell/canoa_layout.dart';
 import 'shell/surface.dart';
 import 'usage/limit_rules.dart' show LimitsOf;
 import 'usage/usage_model.dart';
@@ -362,7 +362,9 @@ Future<void> main(List<String> args) async {
     ),
   );
   final drafts = DraftKeeper(hostState == null ? platformDraftBackend(configPath: desktopConfigPath()) : HostDraftBackend(hostState));
-  final layout = ShellLayout(backend: hostState == null ? platformLayoutBackend(configPath: desktopConfigPath()) : HostLayoutBackend(hostState));
+  final layout = CanoaLayout(
+    store: EarlierLayoutStore(hostState == null ? platformLayoutStore(configPath: desktopConfigPath()) : HostLayoutStore(hostState)),
+  );
   await Future.wait([rules.load(), layout.load()]);
   final settingsSignal = ValueNotifier<int>(0);
   final hostingSignal = ValueNotifier<int>(0);
@@ -412,7 +414,7 @@ class CanoaApp extends StatefulWidget {
   final PaneLink? paneLink;
 
   /// Which section is shown and how each section's index is sized, kept across runs; the app keeps its own when none is given.
-  final ShellLayout? layout;
+  final CanoaLayout? layout;
 
   /// How the Hosts section looks at a saved connection; the app's own reads the host's list or connects.
   @visibleForTesting
@@ -736,7 +738,7 @@ class _CanoaAppState extends State<CanoaApp> {
   /// The section Settings opens at when it is first shown.
   String? _settingsFirst;
 
-  late final ShellLayout _layout = widget.layout ?? ShellLayout();
+  late final CanoaLayout _layout = widget.layout ?? CanoaLayout();
 
   /// The viewers the Files surface shows a file with; the person's choice per file type is `[appearance.viewers]` of canoa.cfg.
   late final ViewerRegistry _fileViewers = () {
@@ -1183,7 +1185,7 @@ class _CanoaAppState extends State<CanoaApp> {
     _newSession();
     final draft = store.selected;
     if (draft != null && draft.isDraft) store.updateDraft(draft, loadout: name);
-    _layout.select(ShellLayout.conversations);
+    _layout.select(CanoaLayout.conversations);
   }
 
   /// The Loadouts section: the list and the editor of canoa.cfg's loadouts.
@@ -3284,7 +3286,7 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// Shows the assistant's conversation in the centre of the app.
   void _widenAssistant(ChatSession session) {
-    _layout.select(ShellLayout.conversations);
+    _layout.select(CanoaLayout.conversations);
     store.select(session.id);
   }
 
@@ -3606,7 +3608,7 @@ class _CanoaAppState extends State<CanoaApp> {
       if (_mode.chatOnly) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _layout.select(ShellLayout.conversations);
+        _layout.select(CanoaLayout.conversations);
         placeA2uiView(context: context, surfaces: _surfaces, layout: _layout, session: event.$1, view: event.$2);
       });
     });
@@ -3670,7 +3672,7 @@ class _CanoaAppState extends State<CanoaApp> {
     _listenForNotices();
     store.addListener(_selectionForNotices);
     store.addListener(_showWaiting);
-    final kept = _layout.of(ShellLayout.conversations).item;
+    final kept = _layout.item(CanoaLayout.conversations);
     if (kept != null && store.selectedId != kept && store.sessions.any((session) => session.id == kept)) store.select(kept);
     _keepSelection();
     store.addListener(_keepSelection);
@@ -3709,7 +3711,7 @@ class _CanoaAppState extends State<CanoaApp> {
   }
 
   /// Writes down which conversation is shown, for the next run.
-  void _keepSelection() => _layout.setItem(ShellLayout.conversations, store.selectedId);
+  void _keepSelection() => _layout.setItem(CanoaLayout.conversations, store.selectedId);
 
   /// The identity secret prompts are bound with, once this page's own key can be used: until then a host is offered nothing.
   Future<void> _loadSecretIdentity() async {
@@ -3999,7 +4001,7 @@ class _CanoaAppState extends State<CanoaApp> {
     return familyFor(
       chosen: config.look,
       follow: config.followProvider,
-      inConversations: _layout.section == ShellLayout.conversations,
+      inConversations: _layout.section == CanoaLayout.conversations,
       provider: session == null ? null : sourceProvider(session.source) ?? session.agent,
     );
   }

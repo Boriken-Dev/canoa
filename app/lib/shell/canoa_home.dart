@@ -28,7 +28,7 @@ import '../usage/spend_model.dart' show SpendRow;
 import 'app_palette.dart';
 import 'app_shortcuts.dart';
 import 'hosts/hosts_controller.dart';
-import 'layout_state.dart';
+import 'canoa_layout.dart';
 import 'sections.dart';
 import 'shell.dart';
 import 'surface.dart' show WorkSurfaces;
@@ -95,7 +95,7 @@ class CanoaHome extends StatelessWidget {
 
   final LocalHostBridge? localHost;
   final ValueNotifier<SessionGrouping> grouping;
-  final ShellLayout layout;
+  final CanoaLayout layout;
   final WorkSurfaces surfaces;
   final Widget settings, loadout, loadouts;
   final Widget hostsIndex, hostsPage, storeIndex, loadoutsIndex;
@@ -141,9 +141,9 @@ class CanoaHome extends StatelessWidget {
     running: running,
     onAttach: onAttach,
     grouping: grouping,
-    initialScroll: layout.of(ShellLayout.conversations).scroll,
+    initialScroll: layout.scroll(CanoaLayout.conversations),
     onScroll: (offset, {required end}) {
-      layout.setScroll(ShellLayout.conversations, offset);
+      layout.setScroll(CanoaLayout.conversations, offset);
       if (end) unawaited(layout.flush());
     },
     onSearch: () => unawaited(_palette(context, sessionsOnly: true)),
@@ -230,7 +230,7 @@ class CanoaHome extends StatelessWidget {
             assistantKeys: shortcutTable(shortcutOverrides).keys('assistant'),
             sections: [
               AppSection(
-                id: ShellLayout.conversations,
+                id: CanoaLayout.conversations,
                 ownsLayoutControls: true,
                 label: context.t('nav.conversations'),
                 symbol: 'conversations',

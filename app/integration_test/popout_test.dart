@@ -31,7 +31,7 @@ import 'package:canoa/chat/inspector_surfaces.dart' show builtInSurfaces;
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart' show PanelFrame;
 import 'package:canoa/surfaces/files_surface.dart';
@@ -261,7 +261,7 @@ final class _Scene {
   final ChatSession session;
   final AppWindows windows;
   final TrayShell shell;
-  final ShellLayout layout;
+  final CanoaLayout layout;
   final Directory folder;
   final FilesSurface files;
   final TerminalSurface terminals;
@@ -285,7 +285,7 @@ final class _Scene {
     final dir = Directory.systemTemp.createTempSync('canoa-popout');
     File('${dir.path}/notes.txt').writeAsStringSync('the text of the notes file');
     workspaceOpener = await OpenHost().opener();
-    final layout = ShellLayout();
+    final layout = CanoaLayout();
     final files = FilesSurface((_) => _Disk(dir));
     final terminals = TerminalSurface((_) => TerminalOnHost(_shells));
     runApp(
@@ -443,7 +443,7 @@ final class _Scene {
       case 'open_file':
         final frame = _first((e) => e.widget is PanelFrame)!.widget as PanelFrame;
         frame.surfaces.openSurface(files, SurfaceSlot.right);
-        layout.showRight();
+        layout.showPanel(PanelSlot.right);
         await until(() => _first((e) => e.widget is ListTile && e.widget.key == const ValueKey('files entry notes.txt')) != null, 'the folder to be listed');
         (_first((e) => e.widget is ListTile && e.widget.key == const ValueKey('files entry notes.txt'))!.widget as ListTile).onTap!();
         await until(() => _first((e) => e.widget is IconButton && e.widget.key == const ValueKey('files window')) != null, 'the file to be previewed');
@@ -456,7 +456,7 @@ final class _Scene {
       case 'open_terminal':
         final frame = _first((e) => e.widget is PanelFrame)!.widget as PanelFrame;
         final open = frame.surfaces.openSurface(terminals, SurfaceSlot.bottom);
-        layout.showBottom();
+        layout.showPanel(PanelSlot.bottom);
         await until(() => _first((e) => e.widget is TerminalPanel) != null, 'the terminal panel');
         await terminals.openInWindow(_first((e) => e.widget is TerminalPanel)!, second, open.controller);
         await until(() => windows.windows.any((w) => _plain(w.title) == 'Shell 1: Second'), 'the terminal\'s window');

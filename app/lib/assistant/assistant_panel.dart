@@ -8,7 +8,7 @@ import '../chat/conversation_view.dart';
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../shell/app_palette.dart' show ConversationHandle;
-import '../shell/layout_state.dart';
+import '../shell/canoa_layout.dart';
 import '../shell/surface.dart' show WorkSurfaces;
 import '../theme/look.dart';
 import 'assistant.dart';
@@ -33,7 +33,7 @@ class AssistantPanel extends StatefulWidget {
 
   final AssistantController controller;
   final SessionStore store;
-  final ShellLayout layout;
+  final CanoaLayout layout;
 
   /// The main conversation's handle, whose windows the panel's conversation pops out into.
   final ConversationHandle handle;

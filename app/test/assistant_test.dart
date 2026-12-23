@@ -11,7 +11,7 @@ import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/app_palette.dart' show ConversationHandle;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
@@ -216,7 +216,7 @@ void main() {
       if (hub != null) addTearDown(hub.dispose);
       hubs[controller] = hub;
       final handle = ConversationHandle()..popout = hub;
-      await tester.pumpWidget(_around(AssistantPanel(controller: controller, store: store, layout: ShellLayout(), handle: handle)));
+      await tester.pumpWidget(_around(AssistantPanel(controller: controller, store: store, layout: CanoaLayout(), handle: handle)));
       await tester.runAsync(() async {
         await controller.refresh();
         await controller.show();
@@ -229,7 +229,7 @@ void main() {
       await tester.pumpWidget(_around(AssistantPanel(
         controller: AssistantController(_Host().call, attach: (_) async => throw StateError('no'), widen: (_) {}),
         store: SessionStore(),
-        layout: ShellLayout(),
+        layout: CanoaLayout(),
         handle: ConversationHandle(),
       )));
       expect(find.byKey(const Key('assistant-panel')), findsNothing);
@@ -338,7 +338,7 @@ void main() {
       final host = _Host()..openFails = const ControlFailed(-32002, 'the assistant\'s source is not running');
       final controller = AssistantController(host.call, attach: (_) async => throw StateError('not reached'), widen: (_) {});
       addTearDown(controller.dispose);
-      await tester.pumpWidget(_around(AssistantPanel(controller: controller, store: SessionStore(), layout: ShellLayout(), handle: ConversationHandle())));
+      await tester.pumpWidget(_around(AssistantPanel(controller: controller, store: SessionStore(), layout: CanoaLayout(), handle: ConversationHandle())));
       await tester.runAsync(() async {
         await controller.refresh();
         await controller.show();

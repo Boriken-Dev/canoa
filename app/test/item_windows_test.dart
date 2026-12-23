@@ -14,7 +14,7 @@ import 'package:canoa/popout/item_windows.dart';
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/surfaces/files_surface.dart';
@@ -397,7 +397,7 @@ void main() {
               session: s.session,
               surfaces: open,
               offered: registry.availableFor(s.session, SurfaceSlot.bottom),
-              layout: ShellLayout(),
+              layout: CanoaLayout(),
             ),
           ),
         ),
@@ -533,7 +533,7 @@ void main() {
               session: session,
               surfaces: open,
               offered: registry.availableFor(session, SurfaceSlot.bottom),
-              layout: ShellLayout(),
+              layout: CanoaLayout(),
             ),
           ),
         ),

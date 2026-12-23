@@ -13,7 +13,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/hosts/host_status.dart';
 import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:canoa/shell/hosts/hosts_section.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,7 +74,7 @@ Future<(HostsController, List<CanoaConfig>)> _show(
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final saved = <CanoaConfig>[];
   final controller = HostsController(
-    layout: ShellLayout(backend: MemoryLayoutBackend()),
+    layout: CanoaLayout(store: MemoryLayoutStore()),
     save: (changed) async => saved.add(changed),
     sessions: () => sessions,
     probe: probe ?? (connection) async => _online(connection),

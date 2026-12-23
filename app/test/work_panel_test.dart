@@ -4,7 +4,7 @@ import 'dart:io' show Directory;
 
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/layout_controls.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/theme/look.dart';
@@ -64,7 +64,7 @@ class _ProbeState extends State<_ProbeView> {
 }
 
 class _Rig {
-  _Rig(List<WorkSurface> registry, {ShellLayout? layout}) : surfaces = WorkSurfaces(registry), layout = layout ?? ShellLayout() {
+  _Rig(List<WorkSurface> registry, {CanoaLayout? layout}) : surfaces = WorkSurfaces(registry), layout = layout ?? CanoaLayout() {
     store = SessionStore();
     first = _open('One');
     second = _open('Two');
@@ -72,7 +72,7 @@ class _Rig {
   }
 
   final WorkSurfaces surfaces;
-  final ShellLayout layout;
+  final CanoaLayout layout;
   late final SessionStore store;
   late final ChatSession first, second;
   late final ValueNotifier<ChatSession> shown;
@@ -93,7 +93,7 @@ class _Rig {
               const Spacer(),
               LayoutControls(
                 layout: layout,
-                section: ShellLayout.conversations,
+                section: CanoaLayout.conversations,
                 hasIndex: true,
                 hasRight: surfaces.offers(session, SurfaceSlot.right),
                 hasBottom: surfaces.offers(session, SurfaceSlot.bottom),
@@ -123,7 +123,7 @@ class _Rig {
   }
 }
 
-Future<_Rig> _show(WidgetTester tester, List<WorkSurface> registry, {Size size = const Size(1200, 800), bool narrow = false, ShellLayout? layout}) async {
+Future<_Rig> _show(WidgetTester tester, List<WorkSurface> registry, {Size size = const Size(1200, 800), bool narrow = false, CanoaLayout? layout}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   _made.clear();
@@ -156,7 +156,7 @@ void main() {
       final none = await _show(tester, const [_Probe('hidden', 'Hidden', shown: false)]);
       expect(_key('layout-right'), findsNothing);
       expect(_key('layout-bottom'), findsNothing);
-      expect(none.layout.rightOpen, isFalse);
+      expect(none.layout.panelOpen(PanelSlot.right), isFalse);
     });
 
     testWidgets('each has a tooltip with its shortcut and is pressed while its region shows', (tester) async {
@@ -167,12 +167,12 @@ void main() {
       expect(tester.widget<IconButton>(_key('layout-right')).isSelected, isFalse);
       await tester.tap(_key('layout-right'));
       await tester.pump();
-      expect(rig.layout.rightOpen, isTrue);
+      expect(rig.layout.panelOpen(PanelSlot.right), isTrue);
       expect(tester.widget<IconButton>(_key('layout-right')).isSelected, isTrue);
       expect(tester.widget<IconButton>(_key('layout-left')).isSelected, isTrue);
       await tester.tap(_key('layout-left'));
       await tester.pump();
-      expect(rig.layout.collapsed(ShellLayout.conversations), isTrue);
+      expect(rig.layout.sideCollapsed(CanoaLayout.conversations), isTrue);
       expect(tester.widget<IconButton>(_key('layout-left')).isSelected, isFalse);
     });
 
@@ -181,7 +181,7 @@ void main() {
       await tester.tap(_key('layout-right'));
       await tester.tap(_key('layout-bottom'));
       await tester.pump();
-      expect(rig.layout.rightOpen && rig.layout.bottomOpen, isTrue);
+      expect(rig.layout.panelOpen(PanelSlot.right) && rig.layout.panelOpen(PanelSlot.bottom), isTrue);
       await tester.tap(_key('layout-menu'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Focus main view'));
@@ -200,19 +200,19 @@ void main() {
     testWidgets('Reset layout shows the index, hides both panels and sets every size back', (tester) async {
       final rig = await _show(tester, _both);
       rig.layout
-        ..toggleIndex(ShellLayout.conversations)
-        ..setRightOpen(true)
-        ..setBottomOpen(true)
-        ..setRightWidth(500)
-        ..setBottomHeight(300);
+        ..toggleSide(CanoaLayout.conversations)
+        ..setPanelOpen(PanelSlot.right, true)
+        ..setPanelOpen(PanelSlot.bottom, true)
+        ..setPanelSize(PanelSlot.right, 500)
+        ..setPanelSize(PanelSlot.bottom, 300);
       await tester.pump();
       await tester.tap(_key('layout-menu'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reset layout'));
       await tester.pumpAndSettle();
-      expect(rig.layout.collapsed(ShellLayout.conversations), isFalse);
-      expect((rig.layout.rightOpen, rig.layout.bottomOpen), (false, false));
-      expect((rig.layout.rightWidth, rig.layout.bottomHeight), (ShellLayout.rightDefault, ShellLayout.bottomDefault));
+      expect(rig.layout.sideCollapsed(CanoaLayout.conversations), isFalse);
+      expect((rig.layout.panelOpen(PanelSlot.right), rig.layout.panelOpen(PanelSlot.bottom)), (false, false));
+      expect((rig.layout.panelExtent(PanelSlot.right), rig.layout.panelExtent(PanelSlot.bottom)), (CanoaLayout.rightDefault, CanoaLayout.bottomDefault));
     });
 
     testWidgets('a toggle pressed while the main view is alone ends that and shows its panel', (tester) async {
@@ -222,7 +222,7 @@ void main() {
       await tester.tap(_key('layout-right'));
       await tester.pumpAndSettle();
       expect(rig.layout.focus, PanelFocus.none);
-      expect(rig.layout.rightOpen, isTrue);
+      expect(rig.layout.panelOpen(PanelSlot.right), isTrue);
       expect(find.byType(WorkPanel), findsOneWidget);
     });
   });
@@ -251,8 +251,8 @@ void main() {
     testWidgets('switching tabs keeps every surface as it was, and closing one ends it', (tester) async {
       final rig = await _show(tester, _both);
       rig.layout
-        ..setRightOpen(true)
-        ..setRightWidth(520);
+        ..setPanelOpen(PanelSlot.right, true)
+        ..setPanelSize(PanelSlot.right, 520);
       final mine = rig.surfaces.of(rig.first.id)
         ..openSurface(_both[0])
         ..openSurface(_both[1], SurfaceSlot.right);
@@ -278,8 +278,8 @@ void main() {
       final rig = await _show(tester, _both);
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       rig.layout
-        ..setRightOpen(true)
-        ..setRightWidth(500);
+        ..setPanelOpen(PanelSlot.right, true)
+        ..setPanelSize(PanelSlot.right, 500);
       await tester.pump();
       expect(_rightWidth(tester), 500);
       await tester.tap(_key('probe Files'));
@@ -288,7 +288,7 @@ void main() {
       await tester.tap(_key('layout-right'));
       await tester.pump();
       expect(find.byType(WorkPanel).hitTestable(), findsNothing, reason: 'hidden');
-      expect(rig.layout.rightWidth, 500);
+      expect(rig.layout.panelExtent(PanelSlot.right), 500);
       await tester.tap(_key('layout-right'));
       await tester.pump();
       expect(_rightWidth(tester), 500);
@@ -298,7 +298,7 @@ void main() {
 
     testWidgets('it is resized by a drag within 320 and half the window, and reset by a double click', (tester) async {
       final rig = await _show(tester, _both);
-      rig.layout.setRightOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
       await tester.pump();
       expect(_rightWidth(tester), 420);
       final divider = _key('divider Resize the right panel');
@@ -310,20 +310,20 @@ void main() {
       expect(_rightWidth(tester), 600, reason: 'half of 1200');
       await tester.drag(divider, const Offset(900, 0));
       await tester.pump();
-      expect(_rightWidth(tester), ShellLayout.rightMin);
+      expect(_rightWidth(tester), CanoaLayout.rightMin);
       await tester.tap(divider);
       await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(divider);
       await tester.pump(const Duration(milliseconds: 500));
       expect(_rightWidth(tester), 420);
-      expect(rig.layout.rightWidth, ShellLayout.rightDefault);
+      expect(rig.layout.panelExtent(PanelSlot.right), CanoaLayout.rightDefault);
     });
 
     testWidgets('Maximise fills the conversation area with the panel and Restore returns to the arrangement it left', (tester) async {
       final rig = await _show(tester, _both);
       rig.layout
-        ..setRightOpen(true)
-        ..setRightWidth(500);
+        ..setPanelOpen(PanelSlot.right, true)
+        ..setPanelSize(PanelSlot.right, 500);
       await tester.pump();
       expect(find.byTooltip('Maximise the panel to the whole conversation area'), findsOneWidget);
       await tester.tap(_key('panel-focus'));
@@ -342,7 +342,7 @@ void main() {
 
     testWidgets('a surface that cannot be built says so in its place, and the conversation and the other surface go on', (tester) async {
       final rig = await _show(tester, const [_Probe('files', 'Files'), _Probe('broken', 'Broken', fails: true)]);
-      rig.layout.setRightOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
       rig.surfaces.of(rig.first.id)
         ..openSurface(rig.surfaces.registry[1])
         ..openSurface(rig.surfaces.registry[0]);
@@ -361,7 +361,7 @@ void main() {
       final rig = await _show(tester, _both);
       final mine = rig.surfaces.of(rig.first.id);
       final opened = mine.openSurface(_both[1], SurfaceSlot.right);
-      rig.layout.setRightOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
       await tester.pump();
       await tester.tap(_key('probe Terminal'));
       await tester.tap(_key('probe Terminal'));
@@ -373,7 +373,7 @@ void main() {
       await tester.tap(find.text('Move to the bottom panel'));
       await tester.pumpAndSettle();
       expect(opened.slot, SurfaceSlot.bottom);
-      expect(rig.layout.bottomOpen, isTrue, reason: 'the panel it went to shows it');
+      expect(rig.layout.panelOpen(PanelSlot.bottom), isTrue, reason: 'the panel it went to shows it');
       expect(_made, hasLength(1), reason: 'not built again');
       expect(identical(_made.single, state), isTrue);
       expect(find.text('Terminal 2'), findsOneWidget);
@@ -404,7 +404,7 @@ void main() {
     testWidgets('has a toggle only once a surface offers it, then a height set by a drag', (tester) async {
       final rig = await _show(tester, _both);
       expect(_key('layout-bottom'), findsOneWidget);
-      rig.layout.setBottomOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.bottom, true);
       await tester.pump();
       expect(tester.getSize(find.byType(WorkPanel).first).height, 251, reason: '260 less the divider');
       await tester.drag(_key('divider Resize the bottom panel'), const Offset(0, -60));
@@ -414,14 +414,14 @@ void main() {
       await tester.tap(_key('layout-bottom'));
       await tester.pump();
       expect(find.byType(WorkPanel), findsNothing);
-      expect(rig.layout.bottomHeight, 320);
+      expect(rig.layout.panelExtent(PanelSlot.bottom), 320);
     });
   });
 
   group('sessions', () {
     testWidgets('each has its own surfaces, restored when it is shown again', (tester) async {
       final rig = await _show(tester, _both);
-      rig.layout.setRightOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
       expect(_key('tab files'), findsOneWidget);
@@ -440,7 +440,7 @@ void main() {
   group('a narrow window', () {
     testWidgets('shows one panel across it with a way back to the conversation', (tester) async {
       final rig = await _show(tester, _both, size: const Size(390, 800), narrow: true);
-      rig.layout.setRightOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
       expect(_rightWidth(tester), 390);
@@ -455,17 +455,17 @@ void main() {
 
   group('persistence', () {
     test('panel flags and sizes come back, and a main view shown alone does not', () async {
-      final backend = MemoryLayoutBackend();
-      final first = ShellLayout(backend: backend)
-        ..setRightOpen(true)
-        ..setRightWidth(512, keep: true)
-        ..setBottomHeight(300, keep: true)
+      final backend = MemoryLayoutStore();
+      final first = CanoaLayout(store: backend)
+        ..setPanelOpen(PanelSlot.right, true)
+        ..setPanelSize(PanelSlot.right, 512, keep: true)
+        ..setPanelSize(PanelSlot.bottom, 300, keep: true)
         ..focusOn(PanelFocus.main);
       await first.flush();
-      final again = ShellLayout(backend: backend);
+      final again = CanoaLayout(store: backend);
       await again.load();
-      expect((again.rightOpen, again.bottomOpen), (true, false));
-      expect((again.rightWidth, again.bottomHeight), (512, 300));
+      expect((again.panelOpen(PanelSlot.right), again.panelOpen(PanelSlot.bottom)), (true, false));
+      expect((again.panelExtent(PanelSlot.right), again.panelExtent(PanelSlot.bottom)), (512, 300));
       expect(again.focus, PanelFocus.none);
     });
   });
@@ -473,7 +473,7 @@ void main() {
   group('goldens', () {
     testWidgets('the right panel with its launcher, at desktop width', (tester) async {
       final rig = await _show(tester, _both);
-      rig.layout.setRightOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
       await tester.pump();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/work_panel_launcher_desktop.png'));
     });
@@ -481,8 +481,8 @@ void main() {
     testWidgets('the right and bottom panels with tabs, at desktop width', (tester) async {
       final rig = await _show(tester, _both);
       rig.layout
-        ..setRightOpen(true)
-        ..setBottomOpen(true);
+        ..setPanelOpen(PanelSlot.right, true)
+        ..setPanelOpen(PanelSlot.bottom, true);
       rig.surfaces.of(rig.first.id)
         ..openSurface(_both[0])
         ..openSurface(_both[1], SurfaceSlot.bottom);
@@ -492,7 +492,7 @@ void main() {
 
     testWidgets('a panel across a phone, with its way back', (tester) async {
       final rig = await _show(tester, _both, size: const Size(390, 800), narrow: true);
-      rig.layout.setRightOpen(true);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/work_panel_phone.png'));
@@ -500,7 +500,7 @@ void main() {
   });
 }
 
-Widget debugRig(ShellLayout layout) {
+Widget debugRig(CanoaLayout layout) {
   final rig = _Rig(_both, layout: layout);
   rig.surfaces.of(rig.first.id).openSurface(_both[0]);
   return rig.app();

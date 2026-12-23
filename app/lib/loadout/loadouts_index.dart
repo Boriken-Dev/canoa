@@ -6,7 +6,7 @@ import 'package:caney/shell.dart' show SidePane, SideRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/canoa_config.dart';
-import '../shell/layout_state.dart';
+import '../shell/canoa_layout.dart';
 import 'loadout_editor.dart' show LoadoutDraft;
 
 /// The loadout chosen in the index and the draft being edited, which the index and the main view share.
@@ -19,7 +19,7 @@ class LoadoutsSelection extends ChangeNotifier {
   /// The section's id in the shell's layout.
   static const section = 'loadouts';
 
-  final ShellLayout? layout;
+  final CanoaLayout? layout;
 
   /// The loadout being edited, kept here so that it outlives the page: a visit to the Store leaves it as it was.
   final ValueNotifier<LoadoutDraft?> draft = ValueNotifier(null);
@@ -31,7 +31,7 @@ class LoadoutsSelection extends ChangeNotifier {
   String? selectedIn(CanoaConfig config) {
     if (!_restored) {
       _restored = true;
-      _chosen = layout?.of(section).item;
+      _chosen = layout?.item(section);
     }
     final names = config.loadouts.keys;
     if (names.contains(_chosen)) return _chosen;

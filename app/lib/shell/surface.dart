@@ -6,7 +6,7 @@ import '../popout/item_windows.dart' show ItemWindows;
 import '../chat/session_watch.dart' show SessionWatches;
 import '../session_store.dart';
 import '../usage/spend_model.dart' show SpendRow;
-import 'layout_state.dart' show ShellLayout;
+import 'canoa_layout.dart';
 
 /// Where a surface may be shown: in the right panel beside the conversation, or in the bottom panel under it.
 enum SurfaceSlot { right, bottom }
@@ -309,13 +309,13 @@ class SurfaceEnvironment extends InheritedWidget {
 
 /// What the bottom-panel key does for [session]: with the panel hidden it shows it, opening the Terminal when the host offers one
 /// and none is open yet, where it was left otherwise; with it showing it hides it. Does nothing where no surface offers the panel.
-void toggleBottomPanel({required WorkSurfaces surfaces, required ShellLayout layout, required ChatSession session}) {
+void toggleBottomPanel({required WorkSurfaces surfaces, required CanoaLayout layout, required ChatSession session}) {
   if (!surfaces.offers(session, SurfaceSlot.bottom)) return;
   final terminal = surfaces.registry.where((each) => each.id == 'terminal' && each.available(session)).firstOrNull;
-  if (terminal == null || layout.bottomOpen) {
-    layout.toggleBottom();
+  if (terminal == null || layout.panelOpen(PanelSlot.bottom)) {
+    layout.togglePanel(PanelSlot.bottom);
     return;
   }
   final opened = surfaces.of(session.id).openSurface(terminal, SurfaceSlot.bottom);
-  opened.slot == SurfaceSlot.bottom ? layout.showBottom() : layout.showRight();
+  opened.slot == SurfaceSlot.bottom ? layout.showPanel(PanelSlot.bottom) : layout.showPanel(PanelSlot.right);
 }

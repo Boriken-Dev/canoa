@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import 'layout_state.dart';
+import 'package:caney/shell.dart' show LayoutStore, MemoryLayoutStore;
 
 /// A file named [name] (`layout.json`) beside canoa.cfg at [configPath]; in memory when there is no such place.
-LayoutBackend platformLayoutBackend({String? configPath, String name = 'layout.json'}) => configPath == null
-    ? MemoryLayoutBackend()
-    : FileLayoutBackend('${File(configPath).parent.path}${Platform.pathSeparator}$name');
+LayoutStore platformLayoutStore({String? configPath, String name = 'layout.json'}) => configPath == null
+    ? MemoryLayoutStore()
+    : FileLayoutStore('${File(configPath).parent.path}${Platform.pathSeparator}$name');
 
 /// One file, written whole through a file beside it.
-final class FileLayoutBackend implements LayoutBackend {
-  FileLayoutBackend(this.path);
+final class FileLayoutStore implements LayoutStore {
+  FileLayoutStore(this.path);
   final String path;
 
   @override
@@ -19,11 +19,11 @@ final class FileLayoutBackend implements LayoutBackend {
   }
 
   @override
-  Future<void> write(String json) async {
+  Future<void> write(String text) async {
     final file = File(path);
     await file.parent.create(recursive: true);
     final next = File('$path.new');
-    await next.writeAsString(json, flush: true);
+    await next.writeAsString(text, flush: true);
     await next.rename(path);
   }
 }

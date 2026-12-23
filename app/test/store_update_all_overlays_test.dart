@@ -10,7 +10,7 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/profile/aos_support.dart';
 import 'package:canoa/profile/overlays.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/store/store_index_view.dart';
@@ -90,7 +90,7 @@ void main() {
           await shared.close();
         });
       });
-      final layout = ShellLayout()..section = 'store';
+      final layout = CanoaLayout()..select('store');
       final selection = StoreSelection(layout: layout);
       final section = StoreSection(
         readAhead: false,

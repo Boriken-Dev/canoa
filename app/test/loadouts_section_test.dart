@@ -10,7 +10,7 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/loadout/loadouts_index.dart';
 import 'package:canoa/loadout/loadouts_section.dart';
 import 'package:canoa/profile/skill_copies.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/theme/look.dart';
@@ -62,8 +62,8 @@ class _World {
   CanoaConfig config;
   final overlays = MemoryOverlays();
   final saved = <CanoaConfig>[];
-  final backend = MemoryLayoutBackend();
-  late ShellLayout layout = ShellLayout(backend: backend)..section = 'loadouts';
+  final backend = MemoryLayoutStore();
+  late CanoaLayout layout = CanoaLayout(store: backend)..select('loadouts');
   late LoadoutsSelection selection = LoadoutsSelection(layout: layout);
   final used = <String>[];
   var storeOpened = 0;
@@ -199,10 +199,10 @@ void main() {
       testWidgets('the chosen loadout is kept across a restart', (tester) async {
         await open(tester);
         await choose(tester, 'review');
-        final again = ShellLayout(backend: world.backend);
+        final again = CanoaLayout(store: world.backend);
         await again.load();
         expect(LoadoutsSelection(layout: again).selectedIn(world.config), 'review');
-        expect(LoadoutsSelection(layout: ShellLayout(backend: MemoryLayoutBackend())).selectedIn(world.config), 'writing', reason: 'nothing kept: the default');
+        expect(LoadoutsSelection(layout: CanoaLayout(store: MemoryLayoutStore())).selectedIn(world.config), 'writing', reason: 'nothing kept: the default');
       });
 
       testWidgets('no loadout yet says what new sessions start with and offers a new one', (tester) async {

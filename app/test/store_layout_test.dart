@@ -5,7 +5,7 @@
 import 'dart:io';
 
 import 'package:canoa/config/canoa_config.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/section_rail.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
@@ -59,7 +59,7 @@ void main() {
 
   group('the section rail', () {
     testWidgets('has no index toggle; the layout control at the top right is the one', (tester) async {
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       await tester.binding.setSurfaceSize(const Size(1100, 700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
@@ -89,11 +89,11 @@ void main() {
     StoreTypeRow row(String id) => StoreTypeRow(id: id, label: id, icon: Icons.apps, installed: 0);
 
     test('is kept in the layout, and a type no longer listed reads as the first', () async {
-      final backend = MemoryLayoutBackend();
-      final layout = ShellLayout(backend: backend);
+      final backend = MemoryLayoutStore();
+      final layout = CanoaLayout(store: backend);
       StoreSelection(layout: layout).select('skills');
       await layout.flush();
-      final again = ShellLayout(backend: backend);
+      final again = CanoaLayout(store: backend);
       await again.load();
       final restored = StoreSelection(layout: again);
       expect(restored.selected, 'skills', reason: 'kept until the types are listed');
@@ -108,7 +108,7 @@ void main() {
     final config = CanoaConfig.parse('[store.overlays.catalogs]\nboriken = false\nteam = "git+$_teamRepo!/catalog.toml?ref=main"\nother = "git+$_otherRepo!/catalog.toml?ref=main"\n');
     late MemoryOverlays overlays;
     late List<CanoaConfig> saved;
-    late ShellLayout layout;
+    late CanoaLayout layout;
     var installs = <String>[];
 
     setUp(() {
@@ -120,7 +120,7 @@ void main() {
         })
         ..put(_otherRepo, {'catalog.toml': _other, 'overlays/lint/overlay.cfg': '[env]\nLINT = "1"\n'});
       saved = [];
-      layout = ShellLayout();
+      layout = CanoaLayout();
       installs = [];
     });
 
@@ -141,11 +141,11 @@ void main() {
     );
 
     Future<void> open(WidgetTester tester,
-        {Size size = const Size(1200, 800), ShellLayout? using, List<ExtensionStoreType> extensions = const []}) async {
+        {Size size = const Size(1200, 800), CanoaLayout? using, List<ExtensionStoreType> extensions = const []}) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final shell = using ?? layout;
-      shell.section = 'store';
+      shell.select('store');
       final selection = StoreSelection(layout: shell);
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -325,14 +325,14 @@ void main() {
     }
 
     testWidgets('the choice comes back after a restart', (tester) async {
-      final backend = MemoryLayoutBackend();
-      final first = ShellLayout(backend: backend);
+      final backend = MemoryLayoutStore();
+      final first = CanoaLayout(store: backend);
       await open(tester, using: first);
       await tester.tap(find.byKey(const Key('store-index-skills')));
       await tester.pumpAndSettle();
       await first.flush();
       await tester.pumpWidget(const SizedBox());
-      final again = ShellLayout(backend: backend);
+      final again = CanoaLayout(store: backend);
       await again.load();
       await open(tester, using: again);
       expect(find.byKey(const Key('skills-choose-source')), findsOneWidget);

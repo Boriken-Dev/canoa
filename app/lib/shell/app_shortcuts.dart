@@ -9,7 +9,7 @@ import '../chat/palette.dart';
 import '../rail/session_groups.dart';
 import '../session_store.dart';
 import 'app_palette.dart';
-import 'layout_state.dart';
+import 'canoa_layout.dart';
 import 'surface.dart';
 
 /// Selects the session [step] places from the chosen one, wrapping around the grouped list.
@@ -43,7 +43,7 @@ Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
   BuildContext context, {
   required SessionStore store,
   required ValueNotifier<SessionGrouping> grouping,
-  required ShellLayout layout,
+  required CanoaLayout layout,
   required WorkSurfaces surfaces,
   required ConversationHandle conversation,
   required ComposerKit kit,
@@ -68,11 +68,11 @@ Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
         if (store.selected case final session?) toggleBottomPanel(surfaces: surfaces, layout: layout, session: session);
       },
       'toggle_right': () {
-        if (store.selected case final session? when surfaces.offers(session, SurfaceSlot.right)) layout.toggleRight();
+        if (store.selected case final session? when surfaces.offers(session, SurfaceSlot.right)) layout.togglePanel(PanelSlot.right);
       },
     },
     'toggle_index': () {
-      if (layout.section == ShellLayout.conversations) layout.toggleIndex(layout.section);
+      if (layout.section == CanoaLayout.conversations) layout.toggleSide(layout.section);
     },
     'settings': onSettings,
     if (onZoom != null) ...{

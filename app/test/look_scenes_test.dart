@@ -15,7 +15,7 @@ import 'package:canoa/served/host_files.dart';
 import 'package:canoa/shell/hosts/host_status.dart';
 import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:canoa/shell/hosts/hosts_section.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/store/store_section.dart';
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/theme/look.dart';
@@ -153,7 +153,7 @@ void main() {
           await tester.binding.setSurfaceSize(size);
           addTearDown(() => tester.binding.setSurfaceSize(null));
           final controller = HostsController(
-            layout: ShellLayout(backend: MemoryLayoutBackend()),
+            layout: CanoaLayout(store: MemoryLayoutStore()),
             save: (_) async {},
             sessions: () => const [],
             probe: (connection) async => connection.name == 'Desk'

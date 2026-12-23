@@ -17,7 +17,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/app_sections.dart';
 import 'package:canoa/settings/settings_controller.dart';
 import 'package:canoa/shell/app_palette.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:caney/shell.dart' show CommandItem, CommandPalette, showCommandPalette;
@@ -114,7 +114,7 @@ void main() {
               store: store,
               narrow: false,
               handle: ConversationHandle(),
-              layout: ShellLayout(),
+              layout: CanoaLayout(),
               surfaces: WorkSurfaces(const []),
               welcome: const Text('Welcome'),
             ),

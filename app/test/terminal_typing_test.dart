@@ -7,7 +7,7 @@ import 'dart:convert';
 
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/shell/surface.dart';
@@ -113,7 +113,7 @@ Future<({SessionSurfaces open, TerminalSurface surface, ChatSession session})> _
       store: store,
       onComment: (_) {},
       onOpenChild: () {},
-      child: WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: ShellLayout()),
+      child: WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
     ),
   );
   await _settle(tester);
@@ -266,7 +266,7 @@ Future<void> _click(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
 }
 
-Widget _frame(SessionStore store, ChatSession session, WorkSurfaces registry, ShellLayout layout, TextEditingController composer) => MaterialApp(
+Widget _frame(SessionStore store, ChatSession session, WorkSurfaces registry, CanoaLayout layout, TextEditingController composer) => MaterialApp(
   theme: themeFor(LookId.canoa, Brightness.dark),
   home: Scaffold(
     body: PanelFrame(
@@ -288,7 +288,7 @@ void _frameTests() {
     final session = store.addProviderSession(title: 'T', agent: 'Claude Code', peerId: 'local:claude', remoteSessionId: 'r-t', cwd: '/work/app');
     final registry = WorkSurfaces([TerminalSurface((_) => TerminalOnHost(host))]);
     addTearDown(registry.dispose);
-    final layout = ShellLayout();
+    final layout = CanoaLayout();
     final composer = TextEditingController();
     addTearDown(composer.dispose);
     await tester.binding.setSurfaceSize(const Size(900, 700));
@@ -337,7 +337,7 @@ void _sectionTests() {
     await tester.pumpWidget(MaterialApp(
       theme: themeFor(LookId.canoa, Brightness.dark),
       home: AppShell(
-        layout: ShellLayout(),
+        layout: CanoaLayout(),
         narrow: false,
         sections: [
           AppSection(id: 'chats', label: 'Chats', icon: Icons.chat_bubble_outline, main: Material(child: TextField(key: const ValueKey('composer'), controller: composer, autofocus: true))),

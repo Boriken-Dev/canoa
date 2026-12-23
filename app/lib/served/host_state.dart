@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/shell.dart' show LayoutStore;
+
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../drafts/draft_store.dart';
 import '../ledger/session_ledger.dart' show LedgerBackend;
 import '../permissions/permission_rules.dart' show RuleLog;
-import '../shell/layout_state.dart' show LayoutBackend;
 
 /// The documents the host keeps for the person (`state/*`), where a page puts what a desktop keeps in files beside canoa.cfg:
 /// drafts, the window layout and the permission rules with their log. They are the host's, so they follow the person to any browser
@@ -105,8 +106,8 @@ final class HostDocumentBackend implements LedgerBackend {
 }
 
 /// The window layout, as one document of the host's.
-final class HostLayoutBackend implements LayoutBackend {
-  HostLayoutBackend(this._state, {this.name = 'layout.json'});
+final class HostLayoutStore implements LayoutStore {
+  HostLayoutStore(this._state, {this.name = 'layout.json'});
 
   final HostState _state;
   final String name;

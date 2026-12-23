@@ -5,7 +5,7 @@ import 'dart:io' show Directory;
 import 'package:canoa/chat/new_session_view.dart';
 import 'package:canoa/rail/session_rail.dart';
 import 'package:canoa/session_store.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/section_rail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -91,21 +91,21 @@ void main() {
   });
 
   testWidgets('the section, the chosen conversation and the width come back in a new run', (tester) async {
-    final backend = MemoryLayoutBackend();
-    final first = ShellLayout(backend: backend);
+    final backend = MemoryLayoutStore();
+    final first = CanoaLayout(store: backend);
     final store = SessionStore();
     final one = store.createDraft(title: 'One');
     store.createDraft(title: 'Two');
     store.select(one.id);
     await pumpApp(tester, store, layout: first);
-    first.setIndexWidth(ShellLayout.conversations, 330, keep: true);
+    first.setSideWidth(CanoaLayout.conversations, 330, keep: true);
     await tester.pump();
     await tester.tap(find.byTooltip('Canoa settings'));
     await frames(tester);
     await first.flush();
 
     await tester.pumpWidget(const SizedBox());
-    final second = ShellLayout(backend: backend);
+    final second = CanoaLayout(store: backend);
     await second.load();
     final again = SessionStore();
     final one2 = again.createDraft(title: 'One');
@@ -114,7 +114,7 @@ void main() {
     await pumpApp(tester, again, layout: second);
     expect(second.section, 'settings');
     expect(find.byKey(const Key('settings-search')), findsOneWidget);
-    expect(second.indexWidth(ShellLayout.conversations, 260), 330);
+    expect(second.indexWidth(CanoaLayout.conversations, 260), 330);
     expect(again.selectedId, one2.id, reason: 'the conversation shown last time');
   });
 
@@ -171,7 +171,7 @@ void main() {
     testWidgets('Ctrl+Alt+B shows and hides it, and the choice is on the layout that is kept', (tester) async {
       final store = _busy();
       addTearDown(store.dispose);
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       await pumpApp(tester, store, layout: layout);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
@@ -179,7 +179,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await frames(tester);
-      expect(layout.rightOpen, isTrue);
+      expect(layout.panelOpen(PanelSlot.right), isTrue);
       expect(find.text('Open a surface'), findsOneWidget);
     });
 
@@ -193,14 +193,14 @@ void main() {
       // With the panel open the header has less room, and its actions are under one menu.
       await tester.tap(find.byKey(const ValueKey('layout-right')));
       await frames(tester);
-      expect(find.text('Environment'), findsNothing);
+      expect(find.text('Environment').hitTestable(), findsNothing);
       await tester.tap(find.byTooltip('Session details'));
       await frames(tester);
       expect(find.text('Environment'), findsOneWidget);
       expect(find.byKey(const ValueKey('tab details')), findsOneWidget, reason: 'the same surface, not a second one');
       store.select(store.sessions.first.id);
       await frames(tester);
-      expect(find.text('Open a surface'), findsOneWidget, reason: 'the other conversation has opened nothing');
+      expect(find.text('Open a surface').hitTestable(), findsOneWidget, reason: 'the other conversation has opened nothing');
       store.select(store.sessions.last.id);
       await frames(tester);
       expect(find.byKey(const ValueKey('tab details')), findsOneWidget);

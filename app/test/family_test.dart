@@ -2,7 +2,7 @@
 // one, and that a background conversation and any page but the conversations do not.
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/session_store.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/theme/follow_provider.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,7 +47,7 @@ void main() {
       final store = SessionStore();
       final claude = store.addProviderSession(title: 'One', agent: 'Claude', peerId: 'local:a', remoteSessionId: 'r1');
       final grok = store.addProviderSession(title: 'Two', agent: 'Grok', peerId: 'local:b', remoteSessionId: 'r2');
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       await pumpApp(tester, store, config: const CanoaConfig(look: LookId.terminal, followProvider: true), layout: layout);
       expect(_shown(tester), LookId.terminal, reason: 'Grok is shown: the chosen family');
 
@@ -63,7 +63,7 @@ void main() {
       layout.select('settings');
       await tester.pump();
       expect(_shown(tester), LookId.terminal, reason: 'a page that is not the conversations keeps the fallback');
-      layout.select(ShellLayout.conversations);
+      layout.select(CanoaLayout.conversations);
       await tester.pump();
       expect(_shown(tester), claudeLook);
       // A page's code loads on a timer the first frame that shows it starts: run it out.

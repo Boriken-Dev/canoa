@@ -7,7 +7,7 @@ import 'package:canoa/chat/inspector_surfaces.dart';
 import 'package:canoa/main.dart' show CanoaApp;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,7 +65,7 @@ Future<({DelegateHost host, ChatSession session, SessionStore store, _FakeTermin
   addTearDown(store.dispose);
   final session = await tester.runAsync(() => host.start(store)) as ChatSession;
   final termHost = _FakeTerminalHost();
-  final layout = ShellLayout();
+  final layout = CanoaLayout();
   await tester.pumpWidget(
     CanoaApp(
       store: store,

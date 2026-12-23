@@ -8,7 +8,7 @@ import '../l10n/app_text.dart';
 import '../store/store_jobs.dart';
 import '../theme/look.dart';
 import 'layout_controls.dart';
-import 'layout_state.dart';
+import 'canoa_layout.dart';
 import 'section_rail.dart';
 import 'sections.dart';
 
@@ -24,7 +24,7 @@ class ShellScope extends InheritedWidget {
 
   /// Opens the drawer; only meaningful when [narrow].
   final VoidCallback openNavigation;
-  final ShellLayout layout;
+  final CanoaLayout layout;
 
   /// The Store's tasks holder, when the shell shows a tasks area.
   final StoreJobs? tasks;
@@ -72,7 +72,7 @@ class AppShell extends StatefulWidget {
   /// Whether the section selector shows. The chat-only app has one section, so it has none.
   final bool selector;
 
-  final ShellLayout layout;
+  final CanoaLayout layout;
   final List<AppSection> sections;
   final bool narrow;
   final String? account;
@@ -140,7 +140,7 @@ class _AppShellState extends State<AppShell> {
     if (widget.narrow) {
       _scaffold.currentState?.openDrawer();
     } else if (current.index != null) {
-      widget.layout.toggleIndex(current.id);
+      widget.layout.toggleSide(current.id);
     }
   }
 
@@ -192,7 +192,7 @@ class _AppShellState extends State<AppShell> {
           body: SafeArea(child: _under(main)),
         );
       }
-      final hidden = layout.collapsed(current.id);
+      final hidden = layout.sideCollapsed(current.id);
       return Scaffold(
         key: _scaffold,
         body: SafeArea(
@@ -206,15 +206,15 @@ class _AppShellState extends State<AppShell> {
                       second: main,
                       size: layout.indexWidth(current.id, widget.indexWidth),
                       defaultSize: widget.indexWidth,
-                      minSize: ShellLayout.minIndex,
-                      maxSize: ShellLayout.maxIndex,
+                      minSize: CanoaLayout.minIndex,
+                      maxSize: CanoaLayout.maxIndex,
                       otherMin: 0,
                       label: ShellWords.of(context).resizeSide,
-                      onChanged: (width) => layout.setIndexWidth(current.id, width),
+                      onChanged: (width) => layout.setSideWidth(current.id, width),
                       // Home or a double click puts the index back at the look's own width, which follows a change of look.
                       onEnd: (width) => width == widget.indexWidth
-                          ? layout.resetIndexWidth(current.id)
-                          : layout.setIndexWidth(current.id, width, keep: true),
+                          ? layout.setSideWidth(current.id, null)
+                          : layout.setSideWidth(current.id, width, keep: true),
                     ),
             ),
           ])),

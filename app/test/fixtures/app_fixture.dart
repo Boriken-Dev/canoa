@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import 'package:canoa/shell/hosts/host_status.dart' show ConnectionProbe;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/accounts/accounts_host.dart';
 import 'package:canoa/roles/roles_host.dart';
 import 'package:canoa/acp/agent_commands.dart';
@@ -126,7 +126,7 @@ Future<List<CanoaConfig>> pumpApp(
   // The app's host can start an editor and the file manager, as the desktop's does; a test of an app without one says false.
   bool openIn = true,
   Future<InsideFile?> Function(String folder, String relative)? resolveInside,
-  ShellLayout? layout,
+  CanoaLayout? layout,
   ConnectionProbe? probe,
   Future<RemoteHost> Function(Connection connection)? openRemote,
   // Where a dictation through the host's speech providers gets its audio; the microphone is never opened in a test.

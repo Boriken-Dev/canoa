@@ -19,7 +19,7 @@ import '../selectable.dart';
 import '../session_store.dart';
 import '../shell/app_palette.dart';
 import '../shell/layout_controls.dart';
-import '../shell/layout_state.dart';
+import '../shell/canoa_layout.dart';
 import '../shell/surface.dart';
 import '../shell/work_panel.dart';
 import '../surfaces/files_surface.dart';
@@ -97,7 +97,7 @@ class ConversationView extends StatefulWidget {
   final chat.ChatRenderers renderers;
   final SessionStore store;
   final bool narrow;
-  final ShellLayout layout;
+  final CanoaLayout layout;
   final WorkSurfaces surfaces;
 
   @override
@@ -205,14 +205,14 @@ class _ConversationViewState extends State<ConversationView> {
     final open = mine.find(id);
     final layout = widget.layout;
     final slot = open?.slot ?? surface.placements.first;
-    final panelOpen = slot == SurfaceSlot.right ? layout.rightOpen : layout.bottomOpen;
+    final panelOpen = slot == SurfaceSlot.right ? layout.panelOpen(PanelSlot.right) : layout.panelOpen(PanelSlot.bottom);
     if (open != null && panelOpen && layout.focus != PanelFocus.main && identical(mine.activeIn(slot), open)) {
-      slot == SurfaceSlot.right ? layout.setRightOpen(false) : layout.setBottomOpen(false);
+      slot == SurfaceSlot.right ? layout.setPanelOpen(PanelSlot.right, false) : layout.setPanelOpen(PanelSlot.bottom, false);
       return;
     }
     widget.store.refreshGit(session);
     mine.openSurface(surface);
-    slot == SurfaceSlot.right ? layout.showRight() : layout.showBottom();
+    slot == SurfaceSlot.right ? layout.showPanel(PanelSlot.right) : layout.showPanel(PanelSlot.bottom);
   }
 
   /// Opens [id] and brings its panel into view without closing it if already active.
@@ -221,7 +221,7 @@ class _ConversationViewState extends State<ConversationView> {
     if (surface == null) return;
     widget.store.refreshGit(session);
     final opened = widget.surfaces.of(session.id).openSurface(surface);
-    opened.slot == SurfaceSlot.bottom ? widget.layout.showBottom() : widget.layout.showRight();
+    opened.slot == SurfaceSlot.bottom ? widget.layout.showPanel(PanelSlot.bottom) : widget.layout.showPanel(PanelSlot.right);
   }
 
   /// The shells open for [session], if its Terminal surface has made any.
@@ -245,7 +245,7 @@ class _ConversationViewState extends State<ConversationView> {
     }
     if (surface == null) return;
     final opened = widget.surfaces.of(session.id).openSurface(surface);
-    opened.slot == SurfaceSlot.bottom ? widget.layout.showBottom() : widget.layout.showRight();
+    opened.slot == SurfaceSlot.bottom ? widget.layout.showPanel(PanelSlot.bottom) : widget.layout.showPanel(PanelSlot.right);
     surface.workspaceFor(opened.controller, session)?.type(command);
   }
 
@@ -259,7 +259,7 @@ class _ConversationViewState extends State<ConversationView> {
     final surface = _filesSurface(session);
     if (surface == null) return;
     final opened = widget.surfaces.of(session.id).openSurface(surface, null, (controller) => controller.data[FilesSurface.revealKey] = FileReveal(path));
-    opened.slot == SurfaceSlot.bottom ? widget.layout.showBottom() : widget.layout.showRight();
+    opened.slot == SurfaceSlot.bottom ? widget.layout.showPanel(PanelSlot.bottom) : widget.layout.showPanel(PanelSlot.right);
   }
 
   void _attachText(ChatSession session, String name, String text) {
@@ -485,7 +485,7 @@ class _ConversationViewState extends State<ConversationView> {
               if (!widget.narrow && !widget.chatOnly)
                 LayoutControls(
                   layout: widget.layout,
-                  section: ShellLayout.conversations,
+                  section: CanoaLayout.conversations,
                   hasIndex: true,
                   hasRight: session != null && widget.surfaces.offers(session, SurfaceSlot.right),
                   hasBottom: session != null && widget.surfaces.offers(session, SurfaceSlot.bottom),
@@ -618,7 +618,7 @@ class _ConversationViewState extends State<ConversationView> {
             openShells: workspace?.shells ?? 0,
             runningShells: workspace?.runningShells ?? 0,
             onOpenChild: () {
-              if (widget.narrow) widget.layout.setRightOpen(false);
+              if (widget.narrow) widget.layout.setPanelOpen(PanelSlot.right, false);
             },
             child: panels,
           );

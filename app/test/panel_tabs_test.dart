@@ -8,7 +8,7 @@ import 'dart:io';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/panel_tabs.dart';
 import 'package:canoa/shell/provider_panel_surface.dart';
 import 'package:canoa/shell/surface.dart';
@@ -157,7 +157,7 @@ void main() {
       final registry = WorkSurfaces([tab]);
       addTearDown(registry.dispose);
       final open = registry.of(session.id);
-      final layout = ShellLayout();
+      final layout = CanoaLayout();
       addTearDown(layout.dispose);
       final other = slot == SurfaceSlot.right ? SurfaceSlot.bottom : SurfaceSlot.right;
       expect(registry.availableFor(session, other), isEmpty);
@@ -225,7 +225,7 @@ void main() {
     );
     addTearDown(registry.dispose);
     final open = registry.of(session.id)..openSurface(registry.registry.first, SurfaceSlot.bottom);
-    final layout = ShellLayout();
+    final layout = CanoaLayout();
     await tester.binding.setSurfaceSize(const Size(900, 320));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     Widget panel() => MaterialApp(
@@ -326,7 +326,7 @@ void main() {
           onOpenChild: () {},
           child: ListenableBuilder(
             listenable: registry,
-            builder: (context, _) => WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: ShellLayout()),
+            builder: (context, _) => WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
           ),
         ),
       ),
@@ -419,7 +419,7 @@ void main() {
           store: store,
           onComment: (_) {},
           onOpenChild: () {},
-          child: WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: ShellLayout()),
+          child: WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
         ),
       ),
     ));

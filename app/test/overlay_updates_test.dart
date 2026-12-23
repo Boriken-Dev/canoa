@@ -8,7 +8,7 @@ import 'dart:io';
 
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/profile/overlays.dart' show OverlayAvailability;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/theme/look.dart';
@@ -38,7 +38,7 @@ void main() {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     config = using ?? CanoaConfig.parse(withCatalog);
-    final layout = ShellLayout()..section = 'store';
+    final layout = CanoaLayout()..select('store');
     final selection = index ? StoreSelection(layout: layout) : null;
     final section = StoreSection(
       readAhead: false,

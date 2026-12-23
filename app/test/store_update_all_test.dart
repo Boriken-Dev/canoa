@@ -12,7 +12,7 @@ import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/l10n/base_text.dart' show baseStrings;
 import 'package:canoa/profile/overlays.dart' show OverlayAvailability;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/sections.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/store/store_extension.dart' show ExtensionStoreType;
@@ -470,7 +470,7 @@ void main() {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       config = using ?? CanoaConfig.parse(withCatalog);
-      final layout = ShellLayout()..section = 'store';
+      final layout = CanoaLayout()..select('store');
       final selection = StoreSelection(layout: layout);
       final section = StoreSection(
         readAhead: false,

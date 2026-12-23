@@ -12,7 +12,7 @@ import '../../desktop/control_client.dart' show ControlClient, ControlFailed;
 import '../../desktop/host_supervisor.dart' show HostPhase, HostSupervisor;
 import '../../session_store.dart' show ChatSession;
 import '../../ledger/session_ledger.dart' show SessionPlace;
-import '../layout_state.dart';
+import '../canoa_layout.dart';
 import 'environments.dart';
 import 'host_status.dart';
 
@@ -221,7 +221,7 @@ class HostsController extends ChangeNotifier {
   /// Told the id of a host that is no longer listed under that id, removed or renamed, so what ran on it can end.
   final void Function(String id)? onHostGone;
 
-  final ShellLayout layout;
+  final CanoaLayout layout;
 
   /// Writes the changed configuration where the app keeps canoa.cfg, and returns the one the app now holds.
   final Future<void> Function(CanoaConfig changed) save;
@@ -287,7 +287,7 @@ class HostsController extends ChangeNotifier {
   /// The row chosen: the one the layout kept if it is still listed, else the first.
   HostItem? get selected {
     final all = items;
-    final kept = layout.of(section).item;
+    final kept = layout.item(section);
     return all.where((item) => item.id == kept).firstOrNull ?? all.firstOrNull;
   }
 
@@ -346,7 +346,7 @@ class HostsController extends ChangeNotifier {
     if (replacing != null && replacing != connection.name) {
       final moved = _status.remove('connection:$replacing');
       if (moved != null) _status['connection:${connection.name}'] = moved;
-      if (layout.of(section).item == 'connection:$replacing') layout.setItem(section, 'connection:${connection.name}');
+      if (layout.item(section) == 'connection:$replacing') layout.setItem(section, 'connection:${connection.name}');
       onHostGone?.call('connection:$replacing');
     }
     notifyListeners();
@@ -368,7 +368,7 @@ class HostsController extends ChangeNotifier {
     await save(changed);
     _config = changed;
     _status.remove('connection:${connection.name}');
-    if (layout.of(section).item == 'connection:${connection.name}') layout.setItem(section, null);
+    if (layout.item(section) == 'connection:${connection.name}') layout.setItem(section, null);
     onHostGone?.call('connection:${connection.name}');
     notifyListeners();
   }

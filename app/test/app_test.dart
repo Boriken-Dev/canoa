@@ -8,7 +8,7 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/connect_dialog.dart' show UseBrowserAgents;
 import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:canoa/shell/hosts/hosts_section.dart';
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/desktop/desktop_shell.dart';
 import 'package:canoa/desktop/host_supervisor.dart';
 import 'package:canoa/main.dart';
@@ -40,7 +40,7 @@ void main() {
   group('agents from the browser', () {
     Future<void> open(WidgetTester tester, Future<AcpPage?> provider, UseBrowserAgents use) async {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: HostsIndex(controller: HostsController(
-        layout: ShellLayout(backend: MemoryLayoutBackend()),
+        layout: CanoaLayout(store: MemoryLayoutStore()),
         save: (_) async {},
         sessions: () => const [],
         browserProvider: provider,

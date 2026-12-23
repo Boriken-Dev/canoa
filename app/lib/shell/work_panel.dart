@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../session_store.dart';
 import '../theme/look.dart';
 import 'bottom_panel.dart';
-import 'layout_state.dart';
+import 'canoa_layout.dart';
 import 'surface.dart';
 
 /// A panel of surfaces: tabs for the ones open in it, a menu that opens another, and the chosen surface. Empty, it offers a
@@ -29,7 +29,7 @@ class WorkPanel extends StatelessWidget {
 
   /// What the panel could open for this session.
   final List<WorkSurface> offered;
-  final ShellLayout layout;
+  final CanoaLayout layout;
 
   /// Whether the panel fills the window, with a way back to the conversation.
   final bool narrow;
@@ -38,7 +38,7 @@ class WorkPanel extends StatelessWidget {
 
   PanelFocus get _mine => _right ? PanelFocus.right : PanelFocus.bottom;
 
-  void _hide() => _right ? layout.setRightOpen(false) : layout.setBottomOpen(false);
+  void _hide() => _right ? layout.setPanelOpen(PanelSlot.right, false) : layout.setPanelOpen(PanelSlot.bottom, false);
 
   Widget _header(BuildContext context, List<OpenSurface> here, OpenSurface? active) {
     final scheme = Theme.of(context).colorScheme;
@@ -126,7 +126,7 @@ class WorkPanel extends StatelessWidget {
                 case 'move':
                   surfaces.move(active!.surface.id, other);
                   // The panel it went to is the one to see it in.
-                  _right ? layout.showBottom() : layout.showRight();
+                  _right ? layout.showPanel(PanelSlot.bottom) : layout.showPanel(PanelSlot.right);
                 case 'focus':
                   layout.focusOn(_mine);
                 case 'restore':
@@ -348,7 +348,7 @@ class PanelFrame extends StatelessWidget {
     this.narrow = false,
   });
 
-  final ShellLayout layout;
+  final CanoaLayout layout;
   final ChatSession session;
   final SessionSurfaces surfaces;
   final WorkSurfaces registry;
@@ -371,12 +371,13 @@ class PanelFrame extends StatelessWidget {
       final bottomOffered = registry.availableFor(session, SurfaceSlot.bottom);
       final hasRight = rightOffered.isNotEmpty || surfaces.inSlot(SurfaceSlot.right).isNotEmpty;
       final hasBottom = bottomOffered.isNotEmpty || surfaces.inSlot(SurfaceSlot.bottom).isNotEmpty;
-      final showRight = hasRight && (focus == PanelFocus.right || (layout.rightOpen && (focus == PanelFocus.none || narrow)));
-      final showBottom = hasBottom && (focus == PanelFocus.bottom || (layout.bottomOpen && focus == PanelFocus.none));
+      final showRight = hasRight && (focus == PanelFocus.right || (layout.panelOpen(PanelSlot.right) && (focus == PanelFocus.none || narrow)));
+      final showBottom = hasBottom && (focus == PanelFocus.bottom || (layout.panelOpen(PanelSlot.bottom) && focus == PanelFocus.none));
       final maxRight = constraints.maxWidth / 2;
-      final rightWidth = _within(layout.rightWidth, ShellLayout.rightMin, maxRight);
+      double held(double width) => _within(width, CanoaLayout.rightMin, maxRight);
+      final rightWidth = held(layout.panelExtent(PanelSlot.right));
       final maxBottom = constraints.maxHeight * 0.6;
-      final bottomHeight = _within(layout.bottomHeight, ShellLayout.bottomMin, maxBottom);
+      final bottomHeight = _within(layout.panelExtent(PanelSlot.bottom), CanoaLayout.bottomMin, maxBottom);
 
       Widget panel(SurfaceSlot slot, List<WorkSurface> offered) => WorkPanel(
         slot: slot, session: session, surfaces: surfaces, offered: offered, layout: layout, narrow: narrow && slot == SurfaceSlot.right,
@@ -430,9 +431,9 @@ class PanelFrame extends StatelessWidget {
                       label: 'Resize the right panel',
                       value: ShellWords.of(context).pixels(rightWidth.round()),
                       growsTowardEnd: false,
-                      onDelta: (delta) => layout.setRightWidth(_within(layout.rightWidth, ShellLayout.rightMin, maxRight) - delta),
-                      onEnd: () => layout.setRightWidth(_within(layout.rightWidth, ShellLayout.rightMin, maxRight), keep: true),
-                      onReset: layout.resetRightWidth,
+                      onDelta: (delta) => layout.setPanelSize(PanelSlot.right, held(held(layout.panelExtent(PanelSlot.right)) - delta)),
+                      onEnd: () => layout.setPanelSize(PanelSlot.right, held(layout.panelExtent(PanelSlot.right)), keep: true),
+                      onReset: () => layout.setPanelSize(PanelSlot.right, null),
                     ),
                     SizedBox(width: rightWidth, child: panel(SurfaceSlot.right, rightOffered)),
                   ]),

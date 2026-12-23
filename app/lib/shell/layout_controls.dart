@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 
-import 'layout_state.dart';
+import 'canoa_layout.dart';
 import 'outline_icon.dart';
 import 'shell.dart' show shortcutLabel;
 
@@ -20,7 +20,7 @@ class LayoutControls extends StatelessWidget {
     this.menu = true,
   });
 
-  final ShellLayout layout;
+  final CanoaLayout layout;
 
   /// The section whose index the left toggle hides.
   final String section;
@@ -60,9 +60,9 @@ class LayoutControls extends StatelessWidget {
     listenable: layout,
     builder: (context, _) {
       final focused = layout.focus != PanelFocus.none;
-      final indexShown = !layout.collapsed(section) && !focused;
-      final rightShown = layout.rightOpen && !focused;
-      final bottomShown = layout.bottomOpen && !focused;
+      final indexShown = !layout.sideCollapsed(section) && !focused;
+      final rightShown = layout.panelOpen(PanelSlot.right) && !focused;
+      final bottomShown = layout.panelOpen(PanelSlot.bottom) && !focused;
       return Row(mainAxisSize: MainAxisSize.min, children: [
         if (focused)
           TextButton(key: const ValueKey('layout-restore'), onPressed: layout.restore, child: Text(context.t('layout.restore'))),
@@ -73,7 +73,7 @@ class LayoutControls extends StatelessWidget {
             region: WindowRegion.left,
             shown: indexShown,
             tooltip: context.t('layout.toggle_index', {'keys': shortcutLabel('B')}),
-            onPressed: () => layout.toggleIndex(section),
+            onPressed: () => layout.toggleSide(section),
           ),
         if (hasBottom)
           _toggle(
@@ -82,7 +82,7 @@ class LayoutControls extends StatelessWidget {
             region: WindowRegion.bottom,
             shown: bottomShown,
             tooltip: context.t('layout.toggle_bottom', {'keys': shortcutLabel('`')}),
-            onPressed: layout.toggleBottom,
+            onPressed: () => layout.togglePanel(PanelSlot.bottom),
           ),
         if (hasRight)
           _toggle(
@@ -91,7 +91,7 @@ class LayoutControls extends StatelessWidget {
             region: WindowRegion.right,
             shown: rightShown,
             tooltip: context.t('layout.toggle_right', {'keys': shortcutLabel('Alt+B')}),
-            onPressed: layout.toggleRight,
+            onPressed: () => layout.togglePanel(PanelSlot.right),
           ),
         if (menu)
         PopupMenuButton<String>(

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../shell/layout_state.dart';
+import '../shell/canoa_layout.dart';
 
 /// A small picture an extension ships as its type's icon: the bytes of a PNG or WebP and a file name whose extension says which.
 final class StoreMarkImage {
@@ -42,7 +42,7 @@ class StoreSelection extends ChangeNotifier {
   /// The section's id in the shell's layout.
   static const section = 'store';
 
-  final ShellLayout? layout;
+  final CanoaLayout? layout;
 
   List<StoreTypeRow> _types = const [];
   String? _chosen;
@@ -62,7 +62,7 @@ class StoreSelection extends ChangeNotifier {
   String? get selected {
     if (!_restored) {
       _restored = true;
-      _chosen = layout?.of(section).item;
+      _chosen = layout?.item(section);
     }
     if (_types.isEmpty) return _chosen;
     final chosen = _chosen;

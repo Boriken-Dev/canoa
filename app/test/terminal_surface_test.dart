@@ -11,7 +11,7 @@ import 'dart:io';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/layout_state.dart';
+import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/panel_tabs.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
@@ -110,7 +110,7 @@ Future<({WorkSurfaces registry, SessionSurfaces open, TerminalSurface surface})>
   addTearDown(registry.dispose);
   final open = registry.of(session.id)..openSurface(terminal, SurfaceSlot.bottom);
   addTearDown(() => tester.runAsync(() => Future.wait([for (final each in open.open) each.controller.release()])));
-  final layout = ShellLayout();
+  final layout = CanoaLayout();
   await _show(
     tester,
     SurfaceEnvironment(
@@ -434,25 +434,25 @@ void main() {
     final store = SessionStore();
     addTearDown(store.dispose);
     final session = _session(store, '/work/app');
-    final layout = ShellLayout();
+    final layout = CanoaLayout();
     final surfaces = WorkSurfaces([TerminalSurface((_) => TerminalOnHost(_Host()))]);
     addTearDown(surfaces.dispose);
-    expect(layout.bottomOpen, isFalse);
+    expect(layout.panelOpen(PanelSlot.bottom), isFalse);
 
     toggleBottomPanel(surfaces: surfaces, layout: layout, session: session);
-    expect(layout.bottomOpen, isTrue);
+    expect(layout.panelOpen(PanelSlot.bottom), isTrue);
     expect(surfaces.of(session.id).activeIn(SurfaceSlot.bottom)?.surface.id, TerminalSurface.surfaceId);
 
     toggleBottomPanel(surfaces: surfaces, layout: layout, session: session);
-    expect(layout.bottomOpen, isFalse);
+    expect(layout.panelOpen(PanelSlot.bottom), isFalse);
     expect(surfaces.of(session.id).find(TerminalSurface.surfaceId), isNotNull, reason: 'hiding closes nothing');
 
     // Without a host's terminal the surface is not listed, and the key has nothing to show.
     final none = WorkSurfaces([const TerminalSurface(_none)]);
     addTearDown(none.dispose);
-    final other = ShellLayout();
+    final other = CanoaLayout();
     toggleBottomPanel(surfaces: none, layout: other, session: session);
-    expect(other.bottomOpen, isFalse);
+    expect(other.panelOpen(PanelSlot.bottom), isFalse);
   });
 
   testWidgets('the panel as it is drawn: two shells as tabs, the second split, a prompt in each', (tester) async {
