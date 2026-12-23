@@ -265,6 +265,7 @@ Future<void> main(List<String> args) async {
       for (final session in store.sessions) {'title': session.title, 'poppedOut': hub.isPoppedOut(session), 'messages': [for (final message in session.messages) message.text]},
     ],
     'windows': [for (final window in windows.windows) window.title.replaceFirst(RegExp(r' - [^-]+$'), '')],
+    'attended': windows.attended.value,
     'attachments': {
       for (final session in store.sessions) session.title: [for (final attachment in session.attachments) attachment.name],
     },

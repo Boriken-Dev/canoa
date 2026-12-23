@@ -20,6 +20,8 @@
 //
 //   cd app && flutter build web --release --no-web-resources-cdn -t tool/windows_page.dart -o <dir>
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PAGE=<dir> [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs
+//   CANOA_E2E_WINDOWED=1 (real windows, not headless) adds whether the person is at the app as the focus moves between windows; the
+//   paste and minimized checks are written for headless and depend there on the desktop
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -30,6 +32,8 @@ import { lastCall, Session } from "./cdp.mjs";
 
 const { CANOA_E2E_BROWSER: browser, CANOA_E2E_PAGE: pageDir, CANOA_E2E_SHOT: shots } = process.env;
 if (!browser || !pageDir) throw new Error("set CANOA_E2E_BROWSER and CANOA_E2E_PAGE");
+// Real windows on the desktop, whose focus the system gives: only then can whether the person is at the app be read.
+const windowed = process.env.CANOA_E2E_WINDOWED === "1";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".otf": "font/otf", ".ttf": "font/ttf", ".png": "image/png", ".css": "text/css" };
 
@@ -82,7 +86,7 @@ const watchdog = setTimeout(() => {
 }, 900_000);
 try {
   chrome = spawn(browser, [
-    "--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+    ...(windowed ? [] : ["--headless=new"]), `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
     "--window-size=1100,760", "about:blank",
   ], { stdio: "ignore" });
   const debug = await waitFor("the browser", () => {
@@ -223,6 +227,45 @@ try {
     same(held.windows, ["Fix calc"], "the page lists the window");
     await shot(sessionWindow, "session_window.png");
   });
+
+  const atApp = "the person is at the app in the page and in its window, and not in a window that is not the app's";
+  if (!windowed) {
+    results.push(`skip ${atApp}: a headless browser gives every page the focus (CANOA_E2E_WINDOWED=1)`);
+    console.log(results.at(-1));
+  } else {
+    await check(atApp, async () => {
+      const attended = async () => (await state(app)).attended;
+      const pages = [app, sessionWindow];
+      for (const page of pages) await page.call("Emulation.setFocusEmulationEnabled", { enabled: false });
+      const { targetId } = await root.call("Target.createTarget", { url: "data:text/html,<title>other</title>", newWindow: true });
+      try {
+        const other = await attach({ id: targetId, webSocketDebuggerUrl: (await targets()).find((each) => each.id === targetId).webSocketDebuggerUrl });
+        await other.call("Emulation.setFocusEmulationEnabled", { enabled: false });
+        const seen = [];
+        const at = async (page, where, expected) => {
+          await page.call("Page.bringToFront");
+          const value = await waitFor(`attended ${expected} with ${where} in front`, async () => ((await attended()) === expected ? String(expected) : null), 10_000)
+            .catch(async () => String(await attended()));
+          seen.push(`${where}: ${value} (page hasFocus ${await app.run("document.hasFocus()")})`);
+          return value === String(expected);
+        };
+        const all = [
+          await at(app, "the page", true),
+          await at(sessionWindow, "the window", true),
+          await at(other, "another window", false),
+          await at(sessionWindow, "the window again", true),
+          await at(other, "another window again", false),
+          await at(app, "the page again", true),
+        ];
+        console.log(`attended: ${seen.join("; ")}`);
+        other.close();
+        if (all.includes(false)) throw new Error(seen.join("; "));
+      } finally {
+        await closeTarget(targetId);
+        for (const page of pages) await page.call("Emulation.setFocusEmulationEnabled", { enabled: true });
+      }
+    });
+  }
 
   await check("a message sent from the window reaches the conversation, and the answer is in the window and in the page", async () => {
     // The composer is the box along the bottom of the window.
