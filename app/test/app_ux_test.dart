@@ -9,6 +9,7 @@ import 'package:canoa/chat/palette.dart';
 import 'package:canoa/chat/session_views.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/connect_dialog.dart';
+import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/rail/session_groups.dart';
@@ -19,6 +20,7 @@ import 'package:canoa/shell/app_palette.dart';
 import 'package:canoa/shell/layout_state.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/theme/look.dart';
+import 'package:caney/shell.dart' show CommandItem, CommandPalette, showCommandPalette;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -90,6 +92,8 @@ final class _FakeAgent {
 }
 
 void main() {
+  _wordsTests();
+
   testWidgets('ConversationView shows human row state in header, plain offline composer hint, and omits remote composer banner', (
     tester,
   ) async {
@@ -251,11 +255,87 @@ close_session = "Ctrl+Shift+W"
     final reparsed = CanoaConfig.parse(parsed.encode());
     expect(reparsed.shortcuts, parsed.shortcuts);
 
-    final help = shortcutHelpFor(parsed.shortcuts);
+    final help = shortcutTable(parsed.shortcuts).help;
     expect(help.any((line) => line.keys == 'Ctrl+Shift+N' && line.what == 'Start a new session'), isTrue);
     expect(help.any((line) => line.keys == 'Esc' && line.what == 'Stop the working turn'), isTrue);
-    expect(parseShortcutActivator('Esc')?.trigger, LogicalKeyboardKey.escape);
-    expect(parseShortcutActivator('Ctrl+Shift+K')?.shift, isTrue);
+  });
+
+  test('every [shortcuts] line a person could save keeps its keys and its meaning', () {
+    // What Settings › Shortcuts wrote, and what a person wrote by hand: modifiers in any case, spaces, the names of the keys.
+    const raw = '''
+[shortcuts]
+palette = "Ctrl+Shift+P"
+assistant = "ctrl + alt + j"
+find = "Alt+F"
+new_session = "Mod+Shift+N"
+close_session = "Cmd+W"
+toggle_index = "Control+Option+B"
+toggle_right = "Meta+Shift+B"
+toggle_bottom = "Ctrl+backquote"
+settings = "Ctrl+comma"
+zoom_in = "Ctrl+Shift+equal"
+zoom_out = "Ctrl+minus"
+zoom_reset = "Ctrl+Shift+0"
+dictation = "Ctrl+Alt+Space"
+focus_composer = "⌘+⇧+L"
+stop_turn = "Ctrl+period"
+stop_turn_esc = "Escape"
+allow_once = "Ctrl+Shift+Y"
+reject_once = "Ctrl+Shift+slash"
+show_changes = "Alt+Tab"
+shortcut_help = "Ctrl+/"
+''';
+    final table = shortcutTable(CanoaConfig.parse(raw).shortcuts);
+    expect(table.rejected, isEmpty);
+    SingleActivator key(LogicalKeyboardKey key, {bool control = false, bool meta = false, bool shift = false, bool alt = false}) =>
+        SingleActivator(key, control: control, meta: meta, shift: shift, alt: alt);
+    final want = {
+      'palette': key(LogicalKeyboardKey.keyP, control: true, shift: true),
+      'assistant': key(LogicalKeyboardKey.keyJ, control: true, alt: true),
+      'find': key(LogicalKeyboardKey.keyF, alt: true),
+      'new_session': key(LogicalKeyboardKey.keyN, control: true, shift: true),
+      'close_session': key(LogicalKeyboardKey.keyW, meta: true),
+      'toggle_index': key(LogicalKeyboardKey.keyB, control: true, alt: true),
+      'toggle_right': key(LogicalKeyboardKey.keyB, meta: true, shift: true),
+      'toggle_bottom': key(LogicalKeyboardKey.backquote, control: true),
+      'settings': key(LogicalKeyboardKey.comma, control: true),
+      'zoom_in': key(LogicalKeyboardKey.equal, control: true, shift: true),
+      'zoom_out': key(LogicalKeyboardKey.minus, control: true),
+      'zoom_reset': key(LogicalKeyboardKey.digit0, control: true, shift: true),
+      'dictation': key(LogicalKeyboardKey.space, control: true, alt: true),
+      'focus_composer': key(LogicalKeyboardKey.keyL, meta: true, shift: true),
+      'stop_turn': key(LogicalKeyboardKey.period, control: true),
+      'stop_turn_esc': key(LogicalKeyboardKey.escape),
+      'allow_once': key(LogicalKeyboardKey.keyY, control: true, shift: true),
+      'reject_once': key(LogicalKeyboardKey.slash, control: true, shift: true),
+      'show_changes': key(LogicalKeyboardKey.tab, alt: true),
+      'shortcut_help': key(LogicalKeyboardKey.slash, control: true),
+    };
+    String describe(SingleActivator? a) => a == null ? 'none' : '${a.trigger.keyLabel} c${a.control} m${a.meta} s${a.shift} a${a.alt}';
+    for (final MapEntry(key: id, value: activator) in want.entries) {
+      expect(describe(table.activator(id)), describe(activator), reason: id);
+    }
+    expect(table.keys('assistant'), 'ctrl + alt + j', reason: 'shown as the person wrote it');
+  });
+
+  test('the defaults bind the keys they always had', () {
+    final table = shortcutTable();
+    String describe(String id) {
+      final a = table.activator(id)!;
+      return '${a.trigger.keyLabel} c${a.control} s${a.shift} a${a.alt}';
+    }
+
+    expect({for (final spec in table.specs) if (spec.keys != null) spec.id: describe(spec.id)}, {
+      'palette': 'K ctrue sfalse afalse', 'assistant': 'I ctrue sfalse atrue', 'find': 'F ctrue sfalse afalse',
+      'new_session': 'N ctrue sfalse afalse', 'close_session': 'W ctrue sfalse afalse', 'toggle_index': 'B ctrue sfalse afalse',
+      'toggle_right': 'B ctrue sfalse atrue', 'toggle_bottom': '` ctrue sfalse afalse', 'settings': ', ctrue sfalse afalse',
+      'zoom_in': '= ctrue sfalse afalse', 'zoom_out': '- ctrue sfalse afalse', 'zoom_reset': '0 ctrue sfalse afalse',
+      'dictation': '  ctrue strue afalse', 'focus_composer': 'L ctrue sfalse afalse', 'stop_turn': '. ctrue sfalse afalse',
+      'stop_turn_esc': 'Escape cfalse sfalse afalse', 'allow_once': 'A ctrue strue afalse', 'reject_once': 'R ctrue strue afalse',
+      'show_changes': 'D ctrue strue afalse', 'shortcut_help': '/ ctrue sfalse afalse',
+    });
+    expect(table.keys('paste_file'), 'Ctrl+V in a message');
+    expect(table.keys('session_digit'), 'Ctrl+1 … Ctrl+9');
   });
 
   testWidgets('Esc stops a working turn and Ctrl+W closes active session', (
@@ -314,4 +394,63 @@ close_session = "Ctrl+Shift+W"
     await tester.pumpAndSettle();
     expect(controller.config.shortcuts, isEmpty);
   });
+
+  for (final (language, wanted) in [
+    ('en', ['“Ctrl+Hyper+K” is not a key chord, so Open the command palette keeps Ctrl+K', 'keeps its own keys (Ctrl+C)', 'No shortcut is called jump']),
+    ('es', ['«Ctrl+Hyper+K» no es una combinación de teclas', 'conserva sus propias teclas (Ctrl+C)', 'Ningún atajo se llama jump']),
+  ]) {
+    testWidgets('ShortcutsSection says, in $language, which override it did not take and why', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final controller = SettingsController(
+        config: const CanoaConfig(shortcuts: {'palette': 'Ctrl+Hyper+K', 'copy': 'Ctrl+Shift+C', 'jump': 'Ctrl+J', 'find': 'Alt+F'}),
+        apply: (c) async => c,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: themeFor(LookId.canoa, Brightness.dark),
+          home: AppTextScope(
+            text: AppText(language: language),
+            child: Scaffold(body: SingleChildScrollView(child: ShortcutsSection(controller: controller))),
+          ),
+        ),
+      );
+      await tester.pump();
+      for (final id in ['palette', 'copy', 'jump']) {
+        expect(find.byKey(Key('shortcut-refused-$id')), findsOneWidget, reason: id);
+      }
+      expect(find.byKey(const Key('shortcut-refused-find')), findsNothing, reason: 'Alt+F is taken');
+      for (final text in wanted) {
+        expect(find.textContaining(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Alt+F'), findsOneWidget);
+      expect(find.text('Ctrl+Hyper+K'), findsNothing, reason: 'the palette keeps its default, as the row shows');
+    });
+  }
+}
+
+void _wordsTests() {
+  for (final (language, hint, nothing) in [
+    ('en', 'Type to find an action, a session or a command', 'Nothing matches'),
+    ('es', 'Escribe para buscar una acción, una sesión o un comando', 'Nada coincide'),
+  ]) {
+    testWidgets('the palette speaks the person\'s language ($language)', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: themeFor(LookId.canoa, Brightness.dark),
+        builder: (context, child) => AppTextHost(language: language, child: child!),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showCommandPalette(context, items: [CommandItem(label: 'Settings', run: () {})]),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text(hint), findsOneWidget);
+      await tester.enterText(find.descendant(of: find.byType(CommandPalette), matching: find.byType(TextField)), 'zzz');
+      await tester.pumpAndSettle();
+      expect(find.text(nothing), findsWidgets);
+    });
+  }
 }

@@ -7,7 +7,7 @@ import 'package:flutter/services.dart' show KeyUpEvent;
 import '../assistant/assistant.dart';
 import '../assistant/assistant_panel.dart';
 import '../chat/composer.dart' show ComposerKit;
-import '../chat/palette.dart' show appShortcutTable;
+import '../chat/palette.dart' show shortcutTable;
 import '../l10n/app_text.dart';
 import '../chat/conversation_view.dart';
 import '../chat/session_watch.dart' show SessionWatches;
@@ -227,7 +227,7 @@ class CanoaHome extends StatelessWidget {
             selector: !chatOnly,
             tasks: tasks,
             assistant: chatOnly ? null : assistant,
-            assistantKeys: appShortcutTable.firstWhere((spec) => spec.id == 'assistant').keysWith(shortcutOverrides),
+            assistantKeys: shortcutTable(shortcutOverrides).keys('assistant'),
             sections: [
               AppSection(
                 id: ShellLayout.conversations,

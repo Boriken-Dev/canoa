@@ -1,0 +1,77 @@
+import 'package:caney/shell.dart' show NoticeKind, PanelPlacement, ShellWords;
+
+import 'app_text.dart';
+
+/// caney's shell in the person's language and the look's own words: every word it shows or reads out comes from [AppText].
+final class CanoaShellWords extends ShellWords {
+  const CanoaShellWords(this.text);
+
+  final AppText text;
+
+  @override
+  String get sections => text('shell.sections');
+  @override
+  String badge(int count) => text('shell.badge', {'count': count});
+  @override
+  String get resize => text('shell.resize');
+  @override
+  String get resizeHint => text('shell.resize_hint');
+  @override
+  String pixels(int count) => text('shell.pixels', {'count': count});
+  @override
+  String get paletteLabel => text('shell.palette_label');
+  @override
+  String get paletteHint => text('shell.palette_hint');
+  @override
+  String get paletteNothing => text('shell.palette_nothing');
+  @override
+  String get paletteSearching => text('shell.palette_searching');
+  @override
+  String get paletteFailed => text('shell.palette_failed');
+  @override
+  String paletteResults(int count) => count == 1 ? text('shell.palette_result') : text('shell.palette_results', {'count': count});
+  @override
+  String get dismissNotice => text('shell.notice_dismiss');
+  @override
+  String noticesWaiting(int count) => text('shell.notices_waiting', {'count': count});
+  @override
+  String noticeKind(NoticeKind kind) => switch (kind) {
+    NoticeKind.info => '',
+    NoticeKind.success => text('shell.notice_success'),
+    NoticeKind.warning => text('shell.notice_warning'),
+    NoticeKind.error => text('shell.notice_error'),
+  };
+  @override
+  String get more => text('shell.more');
+  @override
+  String get resizeSide => text('shell.resize_side');
+  @override
+  String resizePanel(String title) => text('shell.resize_panel', {'title': title});
+  @override
+  String get panelWindow => text('shell.panel_window');
+  @override
+  String get panelBack => text('shell.panel_back');
+  @override
+  String get panelPlace => text('shell.panel_place');
+  @override
+  String panelPlacement(PanelPlacement? placement) => text(switch (placement) {
+    null => 'shell.placement_auto',
+    PanelPlacement.side => 'shell.placement_side',
+    PanelPlacement.sheet => 'shell.placement_sheet',
+    PanelPlacement.fullScreen => 'shell.placement_full_screen',
+    PanelPlacement.window => 'shell.placement_window',
+    PanelPlacement.hidden => 'shell.placement_hidden',
+  });
+  @override
+  String get panelFocus => text('shell.panel_focus');
+  @override
+  String get panelRestore => text('shell.panel_restore');
+  @override
+  String get panelClose => text('shell.panel_close');
+
+  @override
+  bool operator ==(Object other) => other is CanoaShellWords && other.text == text;
+
+  @override
+  int get hashCode => text.hashCode;
+}

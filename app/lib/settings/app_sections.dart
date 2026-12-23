@@ -1,13 +1,13 @@
 import 'dart:async' show unawaited;
 
-import 'package:caney/caney.dart' show AppWindows, WebWindowFallback;
+import 'package:caney/caney.dart' show AppWindows, ShortcutSpec, ShortcutTable, WebWindowFallback;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity, ChatLook;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
-import '../chat/palette.dart' show ShortcutSpec, appShortcutTable, parseShortcutActivator;
+import '../chat/palette.dart' show shortcutTable;
 import '../config/canoa_config.dart';
 import '../ledger/session_ledger.dart';
 import '../popout/open_in.dart';
@@ -417,7 +417,8 @@ class AppearancePreview extends StatelessWidget {
   }
 }
 
-/// The keyboard shortcuts, read from the single shortcut table with any `[shortcuts]` overrides in canoa.cfg.
+/// The keyboard shortcuts, read from the single shortcut table with any `[shortcuts]` overrides in canoa.cfg, and each override the
+/// table did not take with the reason.
 class ShortcutsSection extends StatelessWidget {
   const ShortcutsSection({super.key, this.controller});
 
@@ -438,12 +439,20 @@ class ShortcutsSection extends StatelessWidget {
     );
     if (nextValue == null) return;
     final updated = Map<String, String>.from(editController.config.shortcuts);
-    if (nextValue.isEmpty || nextValue == spec.defaultLabel()) {
+    if (nextValue.isEmpty || nextValue == shortcutTable().keys(spec.id)) {
       updated.remove(spec.id);
     } else {
       updated[spec.id] = nextValue;
     }
     await editController.change((config) => config.copyWith(shortcuts: updated));
+  }
+
+  /// Why the table did not take [id]'s override [written].
+  static String _refusal(BuildContext context, ShortcutTable table, String id, String written) {
+    final spec = table.specs.where((spec) => spec.id == id).firstOrNull;
+    if (spec == null) return context.t('shortcuts.refused.unknown', {'id': id});
+    if (spec.keys == null) return context.t('shortcuts.refused.fixed', {'what': spec.what, 'keys': table.keys(id)});
+    return context.t('shortcuts.refused.chord', {'keys': written.trim(), 'what': spec.what, 'default': table.keys(id)});
   }
 
   @override
@@ -452,21 +461,28 @@ class ShortcutsSection extends StatelessWidget {
       listenable: controller ?? _nothing,
       builder: (context, _) {
         final overrides = controller?.config.shortcuts ?? const <String, String>{};
+        final table = shortcutTable(overrides);
         return SettingsGroup(children: [
-          for (final spec in appShortcutTable)
+          for (final spec in table.specs)
             SettingsRow(
               title: spec.what,
               control: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(spec.keysWith(overrides), style: const TextStyle(fontWeight: FontWeight.w600)),
-                if (spec.rebindable && controller != null) ...[
+                Text(table.keys(spec.id)!, style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (spec.keys != null && controller != null) ...[
                   const SizedBox(width: 8),
                   TextButton(
                     key: Key('shortcut-edit-${spec.id}'),
-                    onPressed: () => unawaited(_editShortcut(context, spec, spec.keysWith(overrides))),
+                    onPressed: () => unawaited(_editShortcut(context, spec, table.keys(spec.id)!)),
                     child: const Text('Edit'),
                   ),
                 ],
               ]),
+            ),
+          for (final id in table.rejected)
+            SettingsRow(
+              key: Key('shortcut-refused-$id'),
+              title: context.t('shortcuts.refused', {'id': id}),
+              description: _refusal(context, table, id, overrides[id] ?? ''),
             ),
           if (overrides.isNotEmpty && controller != null)
             SettingsRow(
@@ -507,7 +523,7 @@ class _ShortcutEditDialogState extends State<_ShortcutEditDialog> {
 
   void _submit() {
     final trimmed = _controller.text.trim();
-    if (trimmed.isNotEmpty && parseShortcutActivator(trimmed) == null) {
+    if (trimmed.isNotEmpty && ShortcutTable.parse(trimmed) == null) {
       setState(() => _error = 'Use a chord such as Ctrl+Shift+K or Esc.');
       return;
     }
@@ -523,7 +539,7 @@ class _ShortcutEditDialogState extends State<_ShortcutEditDialog> {
       autofocus: true,
       decoration: InputDecoration(
         labelText: 'Key chord',
-        hintText: widget.spec.defaultLabel(),
+        hintText: shortcutTable().keys(widget.spec.id),
         errorText: _error,
       ),
       onSubmitted: (_) => _submit(),

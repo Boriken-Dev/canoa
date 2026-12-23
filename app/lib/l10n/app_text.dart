@@ -1,10 +1,12 @@
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:caney/shell.dart' show ShellWordsScope;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../theme/look.dart';
 import 'base_text.dart';
+import 'shell_words.dart';
 import 'text_pack.dart';
 
 /// A symbol as it is drawn: an icon, or a glyph of text a theme put in its place.
@@ -136,8 +138,8 @@ class AppTextScope extends InheritedWidget {
   bool updateShouldNotify(AppTextScope oldWidget) => oldWidget.text != text;
 }
 
-/// Builds the scope above the app's pages: the language chosen in the config (the system's when null) and the text of the look in
-/// force, which follows the platform's language when it changes.
+/// Builds the scope above the app's pages, for its own widgets and caney's shell: the language chosen in the config (the system's
+/// when null) and the text of the look in force, which follows the platform's language when it changes.
 class AppTextHost extends StatefulWidget {
   const AppTextHost({super.key, required this.language, required this.child});
 
@@ -170,7 +172,7 @@ class _AppTextHostState extends State<AppTextHost> with WidgetsBindingObserver {
     final pack = context.canoaLook.words;
     final text = AppText(language: AppText.resolveLanguage(widget.language, pack), pack: pack);
     AppText.current = text;
-    return AppTextScope(text: text, child: widget.child);
+    return AppTextScope(text: text, child: ShellWordsScope(words: CanoaShellWords(text), child: widget.child));
   }
 }
 

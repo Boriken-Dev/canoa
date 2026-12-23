@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:canoa/acp/client.dart';
+import 'package:caney/shell.dart' show CommandPalette;
 import 'package:canoa/chat/palette.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
@@ -145,7 +146,7 @@ void main() {
       expect(find.text('Go to ${session.title}'), findsOneWidget, reason: 'the one in view too');
     }
     expect(find.text('Connect to an agent'), findsNothing);
-    await tester.enterText(find.byKey(const Key('palette-search')), 'Agent 1');
+    await tester.enterText(find.descendant(of: find.byType(CommandPalette), matching: find.byType(TextField)), 'Agent 1');
     await tester.pumpAndSettle();
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
@@ -204,13 +205,13 @@ void main() {
     await _press(tester, LogicalKeyboardKey.keyK);
     expect(find.byType(CommandPalette), findsOneWidget);
     expect(find.text('New session'), findsNWidgets(2), reason: "the rail's entry and the palette's");
-    // The list builds only what is near its 480-pixel window, and the palette's own entries fill it.
-    final palette = find.descendant(of: find.descendant(of: find.byType(CommandPalette), matching: find.byType(ListView)), matching: find.byType(Scrollable));
+    // The list is 480 pixels high, and the palette's own entries fill it.
+    final palette = find.descendant(of: find.descendant(of: find.byType(CommandPalette), matching: find.byType(SingleChildScrollView)), matching: find.byType(Scrollable)).first;
     await tester.scrollUntilVisible(find.text('Go to Agent 0'), 100, scrollable: palette);
     expect(find.text('Go to Agent 0'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('/review'), 100, scrollable: palette);
     expect(find.text('/review'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('palette-search')), 'rev');
+    await tester.enterText(find.descendant(of: find.byType(CommandPalette), matching: find.byType(TextField)), 'rev');
     await tester.pumpAndSettle();
     expect(find.text('/compact'), findsNothing);
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -223,7 +224,7 @@ void main() {
     await _three(tester);
     await _press(tester, LogicalKeyboardKey.slash);
     expect(find.text('Keyboard shortcuts'), findsOneWidget);
-    for (final shortcut in shortcutHelp) {
+    for (final shortcut in shortcutTable().help) {
       expect(find.text(shortcut.what), findsOneWidget);
     }
   });

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../assistant/assistant.dart';
-import '../chat/palette.dart' show chord;
+import 'package:caney/shell.dart' show chord;
 
 import '../l10n/app_text.dart';
 import '../store/store_jobs.dart';

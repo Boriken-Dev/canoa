@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:caney/shell.dart' show chord;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../chat/composer.dart' show ComposerKit;
@@ -37,7 +38,7 @@ void stopActiveSession(SessionStore store) {
   }
 }
 
-/// Builds the window-wide keyboard shortcut bindings from [appShortcutTable], with [overrides] from `[shortcuts]` in canoa.cfg.
+/// Builds the window-wide keyboard shortcut bindings from [shortcutTable], with [overrides] from `[shortcuts]` in canoa.cfg.
 Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
   BuildContext context, {
   required SessionStore store,
@@ -91,7 +92,7 @@ Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
   };
 
   return {
-    for (final spec in appShortcutTable) ?spec.activatorWith(overrides): ?actions[spec.id],
+    ...shortcutTable(overrides).bindings(actions),
     for (final (index, key) in const [
       LogicalKeyboardKey.digit1,
       LogicalKeyboardKey.digit2,

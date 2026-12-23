@@ -176,22 +176,22 @@ void main() {
 
   group('the shortcut', () {
     test('Ctrl+Alt+I is in the table, and may be rebound like the others', () {
-      final spec = appShortcutTable.firstWhere((each) => each.id == 'assistant');
-      expect(spec.rebindable, isTrue);
-      final activator = spec.activatorWith(const {})!;
+      final table = shortcutTable();
+      final activator = table.activator('assistant')!;
       expect((activator.trigger, activator.control, activator.alt, activator.meta), (LogicalKeyboardKey.keyI, true, true, false));
-      expect(spec.keysWith(const {}), 'Ctrl+Alt+I');
-      final moved = spec.activatorWith({'assistant': 'Ctrl+Shift+J'})!;
-      expect((moved.trigger, moved.shift, moved.alt), (LogicalKeyboardKey.keyJ, true, false));
-      expect(spec.keysWith({'assistant': 'Ctrl+Shift+J'}), 'Ctrl+Shift+J');
+      expect(table.keys('assistant'), 'Ctrl+Alt+I');
+      final moved = shortcutTable({'assistant': 'Ctrl+Shift+J'});
+      final activatorMoved = moved.activator('assistant')!;
+      expect((activatorMoved.trigger, activatorMoved.shift, activatorMoved.alt), (LogicalKeyboardKey.keyJ, true, false));
+      expect(moved.keys('assistant'), 'Ctrl+Shift+J');
     });
 
     test('on a Mac it is Control+Command+I, which leaves Option+I to typing', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      final activator = assistantActivator();
+      final activator = shortcutTable().activator('assistant')!;
       expect((activator.control, activator.meta, activator.alt), (true, true, false));
-      expect(assistantKeys, '⌃⌘I');
+      expect(assistantKeys, 'Ctrl+⌘+I');
     });
   });
 
@@ -421,7 +421,7 @@ void main() {
 
     testWidgets('the shortcut is in the help sheet', (tester) async {
       await app(tester, source: 'Scripted');
-      expect(shortcutHelp.map((line) => line.what), contains('Open the assistant, or hide it'));
+      expect(shortcutTable().help.map((line) => line.what), contains('Open the assistant, or hide it'));
     });
   });
 }
