@@ -287,8 +287,13 @@ Ctrl (⌘ on a Mac) with: **K** the command palette, **N** a new session's view,
 **Shift+Tab** the next and previous session, **L** the message being written, **.** Stop, **Shift+A** and **Shift+R** the
 agent's own allow-once and refuse-once options for the question shown (never an "always" one), **Shift+D** the changes,
 **A** and **C** select all and copy, **V** pastes into the message, and **/** a sheet of all of these. Up in an empty message brings back the last message sent in that conversation. The palette lists
-what the app can do, the other sessions to go to and the agent's own commands; typing narrows it, and Enter runs the first
-left. A command chosen there is written into the message, not sent.
+what the app can do, the other sessions to go to and the agent's own commands, at most 100 rows at a time; typing narrows it
+(every word typed must be in a row's name or second line), a name equal to the text or beginning with it comes first, Up and
+Down choose a row and Enter runs it. A command chosen there is written into the message, not sent.
+
+`[shortcuts]` in {{ config_file }} gives a shortcut other keys, by its id (`palette = "Ctrl+Shift+K"`). Settings, Shortcuts lists
+each line it did not take and why: no shortcut has that id, the shortcut's keys cannot be changed, or the text is not a key
+chord. That shortcut keeps its own keys.
 
 Ctrl+= and Ctrl+- make the whole interface larger and smaller, one step at a time, and Ctrl+0 draws it at its own size; the factor is
 `[appearance] zoom` in {{ config_file }}, also chosen in Settings, Appearance.
