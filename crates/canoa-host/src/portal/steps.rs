@@ -652,7 +652,7 @@ pub enum Advance {
     /// An answer to give.
     Respond(Response),
     /// The sign-in goes on: the steps it still needs.
-    Next(Next),
+    Next(Box<Next>),
 }
 
 /// Decides again with the step `taken` added to `pending`: the session opens when the steps are enough, the sign-in waits for
@@ -716,12 +716,12 @@ pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>
         Settled::Complete(who) => who,
         Settled::More(token, pending, decision) => {
             taken.guard.succeeded(inner);
-            return Advance::Next(Next {
+            return Advance::Next(Box::new(Next {
                 token,
                 pending,
                 decision,
                 groups: taken.groups,
-            });
+            }));
         }
         Settled::Refused => {
             if undecided.get()

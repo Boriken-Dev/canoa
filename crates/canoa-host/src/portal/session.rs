@@ -660,13 +660,14 @@ impl Pendings {
         crowded(self.table.as_ref(), person, self.per_user, self.limit)
     }
 
-    /// Keeps `pending`, whose steps have passed, for the browser that holds the token returned. `None` when the table is full or
-    /// the steps name nobody.
+    /// [`Pendings::open_for`] the usual lifetime.
+    #[cfg(test)]
     pub fn open(&self, pending: &Pending) -> Option<String> {
         self.open_for(pending, self.lifetime)
     }
 
-    /// [`Pendings::open`] for a pending state that lasts `lifetime` rather than the usual.
+    /// Keeps `pending`, whose steps have passed, for `lifetime`, for the browser that holds the token returned. `None` when the
+    /// table is full or the steps name nobody.
     pub fn open_for(&self, pending: &Pending, lifetime: Duration) -> Option<String> {
         if self.full(&owner_of(&pending.user, pending.uid)) {
             return None;

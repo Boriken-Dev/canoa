@@ -494,6 +494,7 @@ fn a_passkey_after_a_password_asks_for_that_accounts_passkeys_and_a_challenge_fo
         .inner
         .sessions
         .get(&set_to(&done, COOKIE).unwrap())
+        .unwrap()
         .unwrap();
     assert_eq!(
         made.done
