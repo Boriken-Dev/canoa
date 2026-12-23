@@ -1251,7 +1251,21 @@ A task may also go to an agent on another machine. `[agents.NAME] a2a = { url = 
 {{ program }} task ID --stop
 ```
 
-`--brief -` reads it from standard input. `--agent NAME` gives it to one entry on its own account and first profile; `--role ROLE` to the member of a role with room; with neither, the role `default` when {{ config_file }} has one, else every account that can run a session, the one with the most left first. A member runs in the mode its profile's `access` gives: `access = { sandbox = "none", network = true, approvals = "never" }` is full access, which asks nothing first. The exit status says how the run ended: 0 the agent ended its turn (not that its work is right: read its reply), 1 failed, 2 a wrong command or a refusal (a role the run may not use), 3 lost (its runner ended without saying), 4 no member has room, 5 the agent asked a question, 6 canceled, rejected, or no member could be picked, 7 `--timeout` passed while the run goes on, 9 `task --stop` asked and the run had not ended 30 seconds later (it may still be ending). A run refused as it starts ends `run` with the refusal's own status, with or without `--detach`; `--detach` prints the id only once the runner holds the run and answers on its pipe.
+`--brief -` reads it from standard input. `--agent NAME` gives it to one entry on its own account and first profile; `--role ROLE` to the member of a role with room; with neither, the role `default` when {{ config_file }} has one, else every account that can run a session, the one with the most left first. A member runs in the mode its profile's `access` gives: `access = { sandbox = "none", network = true, approvals = "never" }` is full access, which asks nothing first. The exit status says how the run ended; `run --help` and `task --help` print the same table (rejected with no member that could be picked is 6, as canceled is). A run refused as it starts ends `run` with the refusal's own status, with or without `--detach`; `--detach` prints the id only once the runner holds the run and answers on its pipe.
+
+```text
+Exit status:
+  0  completed: the agent ended its turn (not that its work is right; read its reply)
+  1  failed
+  2  usage, or refused (an answer to a question that has ended, a run deeper than max_depth)
+  3  lost: the run's runner ended without a final state
+  4  no member of the role has room (a follow-up: the login its session is on has none)
+  5  the agent asked a question and waits for its answer
+  6  canceled or rejected
+  7  --timeout passed (the run goes on)
+  8  --idle passed with no update from the agent (the run goes on)
+  9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)
+```
 
 On Windows a run leaves the job object of the command that started it, so a terminal or tool that ends its whole job does not end the run. A job that lets no process leave refuses `--detach` in words (status 2), since the run would end with it; without `--detach` the run starts inside it and ends no sooner than the command waiting for it. Elsewhere the runner starts a session of its own, so it has no controlling terminal and goes on when the terminal that started it closes. A runner ends by itself when its task is over, and the agent's process with it.
 

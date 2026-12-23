@@ -32,6 +32,9 @@ foundry = ["canoa-foundry/sdk"]
 # `canoa portal`: sign users in through the operating system's accounts and give each their own host, as themselves. Unix only;
 # it links the system's libpam.
 portal = ["dep:coqui-access", "dep:coqui-access-claims", "dep:coqui-access-system", "dep:coqui-access-signin", "dep:qrcode", "dep:tungstenite", "coqui-access-kit/db-sqlite"]
+# For tests only: the clock a run's waits read (an unanswered question, --idle, --timeout) runs ahead by the seconds written in the
+# file CANOA_TEST_CLOCK names, so a test moves it rather than sleeping. A build without it reads the computer's clock alone.
+test-clock = []
 
 # build.rs checks the Office.js files it carries against the digests tools/cdn_files.json pins.
 [build-dependencies]

@@ -1,5 +1,5 @@
-//! `canoa run`, `canoa tasks` and `canoa task`: a brief run by a process of its own with nothing else running, and the commands
-//! that list it, wait for it and stop it.
+//! `canoa run`: a brief run by a process of its own with nothing else running, and the runner that holds it (`--runner`). What
+//! reads, waits for, stops and answers a run is `cli/task.rs`.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -14,12 +14,10 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use clap::Args;
-use coqui_a2a::model::{CancelTaskRequest, Task};
-use coqui_peer_webcrypto::PeerId;
 
 use super::args::{ConfigArgs, Format};
 use super::commands::{layers_of, print};
-use super::{Failed, Front, home_of};
+use super::{Failed, Front, home_of, task};
 use crate::config::{Config, EntryKind};
 use crate::home::Home;
 use crate::run::records::{Claimed, Run, Runs, state};
@@ -29,13 +27,7 @@ use crate::run::{self as runs, link};
 /// How long the caller waits for the runner's first record.
 const FIRST_RECORD: Duration = Duration::from_secs(60);
 /// How often a waiting command reads the row.
-const POLL: Duration = Duration::from_millis(250);
-/// How long `task --stop` waits for the run to end after its cancel.
-const STOP_WAIT: Duration = Duration::from_secs(30);
-/// The most runs `tasks` lists.
-const LIST: usize = 10_000;
-/// How long `tasks` keeps showing a run that ended, without `--all`.
-const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
+pub(super) const POLL: Duration = Duration::from_millis(250);
 
 /// `canoa run`.
 #[derive(Debug, Args)]
@@ -91,49 +83,19 @@ pub(super) struct RunArgs {
     pub(super) runner: Option<String>,
 }
 
-/// `canoa tasks`.
-#[derive(Debug, Args)]
-pub(super) struct TasksArgs {
-    /// Print the runs as JSON.
-    #[arg(long)]
-    pub(super) json: bool,
-    /// Every run, not only those running and those that ended in the last day.
-    #[arg(long)]
-    pub(super) all: bool,
-}
-
-/// `canoa task`.
-#[derive(Debug, Args)]
-pub(super) struct TaskArgs {
-    /// The run's id, as `canoa run` printed it.
-    pub(super) id: String,
-    /// Wait for the run to end, or to ask a question.
-    #[arg(long)]
-    pub(super) wait: bool,
-    /// With --wait, stop waiting after this many seconds (the run goes on).
-    #[arg(long, requires = "wait")]
-    pub(super) timeout: Option<u64>,
-    /// Cancel the run's task.
-    #[arg(long, conflicts_with = "wait")]
-    pub(super) stop: bool,
-    /// Print the run as JSON.
-    #[arg(long)]
-    pub(super) json: bool,
-}
-
 /// A failure that ends a run's command with one of the run's statuses.
-fn ending(status: i32, why: impl ToString) -> Failed {
+pub(super) fn ending(status: i32, why: impl ToString) -> Failed {
     Failed {
         status: u8::try_from(status).unwrap_or(1),
         why: why.to_string(),
     }
 }
 
-fn runs_of(home: &Home) -> Result<Runs, Failed> {
+pub(super) fn runs_of(home: &Home) -> Result<Runs, Failed> {
     Runs::open(&runs::dir(home.dir())).map_err(Failed::run)
 }
 
-fn config_of(config: Option<&str>, front: &dyn Front) -> Result<Config, Failed> {
+pub(super) fn config_of(config: Option<&str>, front: &dyn Front) -> Result<Config, Failed> {
     let args = ConfigArgs {
         config: config.map(str::to_owned),
         format: Format::Text,
@@ -300,13 +262,19 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     };
     // A run that ended before its runner answered (refused, or failed as it started) ends this command as it ended.
     if state::is_final(&row.state) {
-        return finish(front, &home, &row, &rows, (args.json, args.out.as_deref()));
+        return task::finish(front, &home, &row, &rows, (args.json, args.out.as_deref()));
     }
     if args.detach {
-        return show(front, &home, &row, &rows, (args.json, true));
+        return task::show(front, &home, &row, &rows, (args.json, true));
     }
-    let ended = wait(&home, &rows, &id, (None, Until::EndOrQuestion))?;
-    finish(
+    let ended = task::wait_for(
+        &home,
+        &rows,
+        core::slice::from_ref(&id),
+        task::Limits::default(),
+        task::Until::EndOrQuestion,
+    )?;
+    task::finish(
         front,
         &home,
         &ended,
@@ -389,7 +357,7 @@ fn start_runner(
 }
 
 /// The home's key as it is, never made: the command that started the run made it.
-fn home_key(home: &Home) -> Result<cabuya::auth::Identity, String> {
+pub(super) fn home_key(home: &Home) -> Result<cabuya::auth::Identity, String> {
     let method = home
         .recorded()
         .map_err(|error| error.to_string())?
@@ -563,292 +531,6 @@ fn serve_run(
     // The agent's processes end with the serving, and this process with the run.
     bound.stop();
     Ok(ended)
-}
-
-/// The state a reader shows for `row` at `now`: `lost` only once its claim lapsed and its runner is gone.
-fn shown_of<'row>(home: &Home, row: &'row Run, now: f64) -> &'row str {
-    row.shown_state(now, |row| runs::runner_gone(home.dir(), row))
-}
-
-/// What ends a wait for a run.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Until {
-    /// Its end, or a question of its agent's.
-    EndOrQuestion,
-    /// Its end only: a stopped run waiting for an answer is still to be canceled.
-    End,
-}
-
-/// Reads the row of `id` until it ends, waits for a question when `until` says so, or `timeout` passes.
-fn wait(
-    home: &Home,
-    rows: &Runs,
-    id: &str,
-    (timeout, until): (Option<Duration>, Until),
-) -> Result<Run, Failed> {
-    let started = Instant::now();
-    loop {
-        let row = rows
-            .get(id)
-            .map_err(Failed::run)?
-            .ok_or_else(|| ending(runs::EXIT_USAGE, format!("no run {id}")))?;
-        let now = rows.now().map_err(Failed::run)?;
-        let shown = shown_of(home, &row, now);
-        if state::is_final(shown)
-            || (until == Until::EndOrQuestion && shown == state::INPUT_REQUIRED)
-        {
-            return Ok(row);
-        }
-        if timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
-            return Err(ending(
-                runs::EXIT_TIMEOUT,
-                format!("run {id} is still {shown}: --timeout passed"),
-            ));
-        }
-        std::thread::sleep(POLL);
-    }
-}
-
-/// The task the row last saw, as A2A wrote it.
-fn task_of(row: &Run) -> Option<Task> {
-    serde_json::from_str::<Task>(row.task.as_deref()?).ok()
-}
-
-/// Prints the run's reply (to `out` when named) and ends with the status its state gives.
-fn finish(
-    front: &dyn Front,
-    home: &Home,
-    row: &Run,
-    rows: &Runs,
-    (json, out): (bool, Option<&Path>),
-) -> Result<(), Failed> {
-    let now = rows.now().map_err(Failed::run)?;
-    let shown = shown_of(home, row, now).to_owned();
-    let task = task_of(row);
-    let reply = task.as_ref().and_then(runner::result_text);
-    if let (Some(out), Some(reply)) = (out, &reply) {
-        std::fs::write(out, reply).map_err(Failed::run)?;
-    }
-    if json {
-        print(front, &row_json(row, &shown)?)?;
-    } else if out.is_none()
-        && let Some(reply) = &reply
-    {
-        print(front, reply)?;
-    }
-    match runs::exit_of(&shown, row.last_kind.as_deref()) {
-        Some(runs::EXIT_COMPLETED) | None => Ok(()),
-        Some(status) => Err(ending(status, why_of(row, &shown, task.as_ref()))),
-    }
-}
-
-/// Why a run ended the way it did, in words.
-fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
-    let said = row
-        .why
-        .clone()
-        .or_else(|| task.and_then(runner::status_text))
-        .map(|why| format!(": {why}"))
-        .unwrap_or_default();
-    match shown {
-        state::LOST => format!(
-            "run {} was lost: its runner ended without a final state",
-            row.id
-        ),
-        state::INPUT_REQUIRED => format!("run {} waits for an answer{said}", row.id),
-        _ => format!("run {} is {shown}{said}", row.id),
-    }
-}
-
-/// The row as JSON, with the state a reader shows.
-fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
-    let mut shown_row = row.clone();
-    shown_row.state = shown.to_owned();
-    serde_json::to_string(&shown_row).map_err(Failed::run)
-}
-
-/// Prints one run's line, or its JSON.
-fn show(
-    front: &dyn Front,
-    home: &Home,
-    row: &Run,
-    rows: &Runs,
-    (json, id_only): (bool, bool),
-) -> Result<(), Failed> {
-    let now = rows.now().map_err(Failed::run)?;
-    let shown = shown_of(home, row, now);
-    if json {
-        return print(front, &row_json(row, shown)?);
-    }
-    if id_only {
-        return print(front, &row.id);
-    }
-    print(front, &line_of(row, shown))
-}
-
-fn line_of(row: &Run, shown: &str) -> String {
-    let who = row
-        .role
-        .as_deref()
-        .map(|role| format!("role {role}"))
-        .into_iter()
-        .chain(row.agent.clone())
-        .chain(row.login.clone())
-        .collect::<Vec<_>>()
-        .join(" ");
-    format!(
-        "{}  {shown:<14}  {who}  {}",
-        row.id,
-        row.title.as_deref().unwrap_or("")
-    )
-}
-
-/// `canoa tasks`.
-pub(super) fn tasks(args: &TasksArgs, front: &dyn Front) -> Result<(), Failed> {
-    let home = home_of(front)?;
-    let rows = runs_of(&home)?;
-    let (listed, now) = rows.list(LIST).map_err(Failed::run)?;
-    let since = runner::now_ms() - RECENT_MS;
-    let kept: Vec<(Run, String)> = listed
-        .into_iter()
-        .map(|row| {
-            let shown = shown_of(&home, &row, now).to_owned();
-            (row, shown)
-        })
-        .filter(|(row, shown)| {
-            args.all || !state::is_final(shown) || row.ended.unwrap_or(row.created) >= since
-        })
-        .collect();
-    if args.json {
-        let rows: Vec<Run> = kept
-            .into_iter()
-            .map(|(mut row, shown)| {
-                row.state = shown;
-                row
-            })
-            .collect();
-        return print(front, &serde_json::to_string(&rows).map_err(Failed::run)?);
-    }
-    for (row, shown) in &kept {
-        print(front, &line_of(row, shown))?;
-    }
-    Ok(())
-}
-
-/// `canoa task ID`.
-pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
-    if !runs::is_id(&args.id) {
-        return Err(Failed::usage(format!("{:?} is not a run's id", args.id)));
-    }
-    let home = home_of(front)?;
-    let rows = runs_of(&home)?;
-    let row = rows
-        .get(&args.id)
-        .map_err(Failed::run)?
-        .ok_or_else(|| Failed::usage(format!("no run {}", args.id)))?;
-    if args.stop {
-        return stop(&home, &rows, row, args.json, front);
-    }
-    if args.wait {
-        let ended = wait(
-            &home,
-            &rows,
-            &args.id,
-            (args.timeout.map(Duration::from_secs), Until::EndOrQuestion),
-        )?;
-        return finish(front, &home, &ended, &rows, (args.json, None));
-    }
-    show(front, &home, &row, &rows, (args.json, false))?;
-    let now = rows.now().map_err(Failed::run)?;
-    let shown = shown_of(&home, &row, now).to_owned();
-    match runs::exit_of(&shown, row.last_kind.as_deref()) {
-        Some(runs::EXIT_COMPLETED) | None => Ok(()),
-        Some(status) => Err(ending(status, why_of(&row, &shown, task_of(&row).as_ref()))),
-    }
-}
-
-/// Cancels the run's task through its runner's pipe, and waits for the row to say so.
-fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Result<(), Failed> {
-    let now = rows.now().map_err(Failed::run)?;
-    let shown = shown_of(home, &row, now).to_owned();
-    if state::is_final(&shown) {
-        return Err(ending(
-            runs::EXIT_USAGE,
-            format!("run {} had already ended: {shown}", row.id),
-        ));
-    }
-    // A run just started may not have its task yet: its runner records it once the agent took the brief.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut row = row;
-    let task_id = loop {
-        if let Some(task) = task_of(&row) {
-            break task.id;
-        }
-        let now = rows.now().map_err(Failed::run)?;
-        if state::is_final(shown_of(home, &row, now)) || Instant::now() >= deadline {
-            return Err(Failed::run(format!(
-                "run {} has not started its task",
-                row.id
-            )));
-        }
-        std::thread::sleep(Duration::from_millis(200));
-        row = rows
-            .get(&row.id)
-            .map_err(Failed::run)?
-            .ok_or_else(|| Failed::run(format!("run {} is gone", row.id)))?;
-    };
-    let name = runs::pipe_name(home.dir(), &row.id).map_err(Failed::run)?;
-    let identity = home_key(home).map_err(Failed::run)?;
-    let runner: PeerId = row
-        .runner_key
-        .as_deref()
-        .and_then(|key| key.parse().ok())
-        .ok_or_else(|| Failed::run(format!("run {} has no key on record", row.id)))?;
-    let answered = link::dial(&name, (identity, runner), |client| {
-        client.cancel_task(&CancelTaskRequest {
-            id: task_id,
-            ..CancelTaskRequest::default()
-        })
-    })
-    .map_err(|error| match error {
-        link::DialError::NotListening => ending(
-            runs::EXIT_LOST,
-            format!("run {}'s runner is not running", row.id),
-        ),
-        link::DialError::Failed(why) => Failed::run(why),
-    })?;
-    answered.map_err(|error| Failed::run(format!("the run refused to stop: {error}")))?;
-    // An agent may take a while to end after its cancel: that is said in its own words, never as a --timeout no one gave.
-    let ended = match wait(home, rows, &row.id, (Some(STOP_WAIT), Until::End)) {
-        Err(failed) if i32::from(failed.status) == runs::EXIT_TIMEOUT => {
-            return Err(ending(
-                runs::EXIT_STOPPING,
-                format!(
-                    "run {} was asked to stop and had not ended {} seconds later; it may still be ending: see `{} task {} --wait`",
-                    row.id,
-                    STOP_WAIT.as_secs(),
-                    canoa::brand::PROGRAM,
-                    row.id
-                ),
-            ));
-        }
-        other => other?,
-    };
-    let now = rows.now().map_err(Failed::run)?;
-    let shown = shown_of(home, &ended, now).to_owned();
-    if json {
-        print(front, &row_json(&ended, &shown)?)?;
-    } else {
-        print(front, &line_of(&ended, &shown))?;
-    }
-    if shown == state::CANCELED {
-        Ok(())
-    } else {
-        Err(ending(
-            runs::exit_of(&shown, ended.last_kind.as_deref()).unwrap_or(runs::EXIT_FAILED),
-            why_of(&ended, &shown, task_of(&ended).as_ref()),
-        ))
-    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
     reason = "tests name what they use from std"
 )]
 
+mod run_both_ways;
 mod support;
 
 use std::collections::BTreeMap;
@@ -16,6 +17,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 use support::{Scratch, antigravity_entry, example, host_command, quoted};
+
+/// The variable naming the file whose seconds a `test-clock` build adds to a run's clock.
+const TEST_CLOCK: &str = "CANOA_TEST_CLOCK";
 
 /// A home, a folder to work in and a canoa.cfg of the test's own.
 struct Place {
@@ -104,8 +108,15 @@ impl Place {
             .args(args)
             .env("AGENTIC_PEER_HOME", self.home())
             .env(canoa::brand::CONFIG, self.config())
+            .env(TEST_CLOCK, self.scratch.0.join("clock"))
             .stdin(Stdio::null());
         command
+    }
+
+    /// Moves the run's clock `seconds` ahead of the computer's, for every process of this place from now on (a build with the
+    /// `test-clock` feature reads it at each look).
+    fn ahead(&self, seconds: u64) {
+        std::fs::write(self.scratch.0.join("clock"), seconds.to_string()).expect("written");
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -593,6 +604,7 @@ fn the_help_says_what_a_success_means() {
         "{help}"
     );
     assert!(help.contains("7  --timeout passed"), "{help}");
+    assert!(help.contains("8  --idle passed"), "{help}");
 }
 
 #[test]

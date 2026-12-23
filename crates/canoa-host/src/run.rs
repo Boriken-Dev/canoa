@@ -8,6 +8,7 @@
     reason = "paths are std's"
 )]
 
+pub(crate) mod clock;
 pub(crate) mod detach;
 #[cfg(test)]
 mod exit_tests;
@@ -15,6 +16,7 @@ pub(crate) mod link;
 pub(crate) mod readings;
 pub(crate) mod records;
 pub(crate) mod runner;
+pub(crate) mod said;
 pub(crate) mod seats;
 pub(crate) mod standing;
 #[cfg(test)]
@@ -42,8 +44,23 @@ pub(crate) const EXIT_INPUT: i32 = 5;
 pub(crate) const EXIT_CANCELED: i32 = 6;
 /// `--timeout` passed first.
 pub(crate) const EXIT_TIMEOUT: i32 = 7;
+/// `task wait --idle` saw no update from the agent for that long.
+pub(crate) const EXIT_IDLE: i32 = 8;
 /// `task --stop` asked the run to stop, and it had not ended when the command stopped waiting.
 pub(crate) const EXIT_STOPPING: i32 = 9;
+
+/// How `canoa run` and `canoa task` end: the one table, which `--help` prints and the docs repeat line for line.
+pub(crate) const EXIT_CODES: &str = "Exit status:
+  0  completed: the agent ended its turn (not that its work is right; read its reply)
+  1  failed
+  2  usage, or refused (an answer to a question that has ended, a run deeper than max_depth)
+  3  lost: the run's runner ended without a final state
+  4  no member of the role has room (a follow-up: the login its session is on has none)
+  5  the agent asked a question and waits for its answer
+  6  canceled or rejected
+  7  --timeout passed (the run goes on)
+  8  --idle passed with no update from the agent (the run goes on)
+  9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)";
 
 /// The folder of a home's runs.
 pub(crate) fn dir(home: &Path) -> PathBuf {

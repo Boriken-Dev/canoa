@@ -143,6 +143,12 @@ impl RunSeat {
         self.session.store.snapshot(id)
     }
 
+    /// The kind of the last update the agent of task `id` sent and when (Unix milliseconds, the run's clock), while the task runs or
+    /// soon after it ended.
+    pub(crate) fn activity(&self, id: &str) -> Option<(String, i64)> {
+        self.session.child_of(id)?.activity()
+    }
+
     /// Ends every task of the run now, with no grace.
     pub(crate) fn stop_now(&self) {
         self.session.stop_children();

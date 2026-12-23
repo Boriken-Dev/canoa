@@ -300,12 +300,9 @@ fn served(task: &Task) -> Option<Served> {
     })
 }
 
-/// Unix milliseconds now, by this computer's clock.
+/// Unix milliseconds now, by the run's clock.
 pub(crate) fn now_ms() -> i64 {
-    let since = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    super::clock::now_ms()
 }
 
 /// How long the runner keeps trying to write its run's last row before it ends without it.
@@ -524,6 +521,7 @@ pub(crate) fn drive(
         }
     };
     let mut seen = String::new();
+    let mut heard: Option<(String, i64)> = None;
     let mut unwritten = false;
     loop {
         if keeper.lost() {
@@ -577,6 +575,16 @@ pub(crate) fn drive(
                 if task.status.state.is_terminal() {
                     return (row, Ended::Final);
                 }
+                unwritten = true;
+            }
+        }
+        // What the agent last sent, which `task wait --idle` reads: its kind and when, never what it said.
+        let activity = bound.seat.activity(&task_id);
+        if activity.is_some() && activity != heard {
+            heard.clone_from(&activity);
+            if let Some((kind, at)) = activity {
+                row.last_kind = Some(kind);
+                row.last_at = Some(at);
                 unwritten = true;
             }
         }

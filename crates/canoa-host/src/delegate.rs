@@ -655,13 +655,17 @@ impl Session {
 
     /// The member and attempt a role gave the task, as they stand now; `None` for a task that named its source or is not this session's.
     fn served_of(&self, task: &str) -> Option<Value> {
-        let child = lock(&self.children).get(task).cloned().or_else(|| {
+        self.child_of(task)?.served()
+    }
+
+    /// The task `task` of this session, running or among the last that ended.
+    pub(crate) fn child_of(&self, task: &str) -> Option<Arc<child::Child>> {
+        lock(&self.children).get(task).cloned().or_else(|| {
             lock(&self.ended)
                 .iter()
                 .find(|child| child.task == task)
                 .cloned()
-        })?;
-        child.served()
+        })
     }
 
     /// Ends every task of the session now, with no grace.

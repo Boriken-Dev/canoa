@@ -130,3 +130,26 @@ fn a_claim_that_lapsed_while_its_runner_lives_is_no_lost_run() {
         );
     }
 }
+
+#[test]
+fn the_exit_table_is_one_and_the_docs_say_it_line_for_line() {
+    let docs = include_str!("../../../../docs/host.md");
+    let codes = [
+        super::EXIT_COMPLETED,
+        super::EXIT_FAILED,
+        super::EXIT_USAGE,
+        super::EXIT_LOST,
+        super::EXIT_NO_ROOM,
+        super::EXIT_INPUT,
+        super::EXIT_CANCELED,
+        super::EXIT_TIMEOUT,
+        super::EXIT_IDLE,
+        super::EXIT_STOPPING,
+    ];
+    let lines: Vec<&str> = super::EXIT_CODES.lines().skip(1).collect();
+    assert_eq!(lines.len(), codes.len(), "{}", super::EXIT_CODES);
+    for (line, code) in lines.iter().zip(codes) {
+        assert!(line.trim().starts_with(&format!("{code}  ")), "{line}");
+        assert!(docs.contains(line.trim()), "docs/host.md lacks: {line}");
+    }
+}

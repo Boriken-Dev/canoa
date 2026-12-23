@@ -26,6 +26,7 @@ mod portal;
 mod run;
 mod setup;
 mod standing;
+mod task;
 
 #[cfg(test)]
 mod tests;
@@ -176,10 +177,10 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         Command::Control(args) => commands::control(&args, front),
         Command::Options(args) => commands::options(&args, front),
         Command::Run(args) => run::run(&args, front),
-        Command::Tasks(args) => run::tasks(&args, front),
+        Command::Tasks(args) => task::tasks(&args, front),
         Command::Roles(args) => standing::standing(standing::Listing::Roles, &args, front),
         Command::Pools(args) => standing::standing(standing::Listing::Pools, &args, front),
-        Command::Task(args) => run::task(&args, front),
+        Command::Task(args) => task::task(&args, front),
         Command::Id {
             method,
             identity: Some(path),

@@ -144,17 +144,8 @@ pub struct Cli {
     pub(super) command: Command,
 }
 
-/// How `canoa run` and `canoa task` end.
-const EXIT_CODES: &str = "Exit status:
-  0  completed: the agent ended its turn (not that its work is right; read its reply)
-  1  failed
-  2  usage, or refused
-  3  lost: the run's runner ended without a final state
-  4  no member of the role has room
-  5  the agent asked a question and waits for its answer
-  6  canceled or rejected
-  7  --timeout passed (the run goes on)
-  9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)";
+/// How `canoa run` and `canoa task` end: the run's one table.
+const EXIT_CODES: &str = crate::run::EXIT_CODES;
 
 #[derive(Debug, Subcommand)]
 pub(super) enum Command {
@@ -377,7 +368,7 @@ pub(super) enum Command {
     Run(Box<super::run::RunArgs>),
     /// List the runs `canoa run` started: those running and those that ended in the last day, or every one with --all. A run
     /// whose runner ended without a final state is `lost`.
-    Tasks(super::run::TasksArgs),
+    Tasks(super::task::TasksArgs),
     /// How the roles of canoa.cfg stand: each member with the login its runs count on, the runs every process of the home has on
     /// it, what its last usage reading said and when it was read (read again when older than two minutes), and which member a
     /// task would go to now and why each other would not. --spent sums what the runs spent, by member.
@@ -387,7 +378,7 @@ pub(super) enum Command {
     Pools(super::standing::StandingArgs),
     /// Show one run, wait for it to end (--wait), or cancel its task (--stop).
     #[command(after_help = EXIT_CODES)]
-    Task(super::run::TaskArgs),
+    Task(super::task::TaskArgs),
     /// Make, list, sign in again to and remove accounts: logins an agent entry may run its sessions on, which keep their
     /// credentials in the account store and never in canoa.cfg.
     Accounts {

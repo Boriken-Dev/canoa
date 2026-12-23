@@ -1,0 +1,718 @@
+//! `canoa tasks` and `canoa task`: the runs `canoa run` started, listed, shown, waited for, watched and stopped. What a run's agent
+//! says (its reports, its questions and their options, its artifacts' names, its reply) is data: text output shows it with every
+//! character a terminal acts on escaped (`run::said`), and `--json` puts it under `from_agent`, apart from what the host says.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "files, threads and the clock are std's"
+)]
+
+use std::path::Path;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use clap::{Args, Subcommand};
+use coqui_a2a::model::{CancelTaskRequest, StreamResponse, SubscribeToTaskRequest, Task};
+use coqui_peer_webcrypto::PeerId;
+use serde::Serialize;
+use serde_json::Value;
+
+use super::commands::print;
+use super::run::{POLL, ending, home_key, runs_of};
+use super::{Failed, Front, home_of};
+use crate::home::Home;
+use crate::run::records::{Run, Runs, state};
+use crate::run::{self as runs, clock, link, runner, said};
+
+/// How long `task --stop` waits for the run to end after its cancel.
+const STOP_WAIT: Duration = Duration::from_secs(30);
+/// The most runs `tasks` lists.
+const LIST: usize = 10_000;
+/// How long `tasks` keeps showing a run that ended, without `--all`.
+const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
+/// The most runs one `task watch` or `task wait` follows.
+const MAX_IDS: usize = 64;
+
+/// `canoa tasks`.
+#[derive(Debug, Args)]
+pub(super) struct TasksArgs {
+    /// Print the runs as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
+    /// Every run, not only those running and those that ended in the last day.
+    #[arg(long)]
+    pub(super) all: bool,
+}
+
+/// `canoa task`.
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub(super) struct TaskArgs {
+    #[command(subcommand)]
+    pub(super) command: Option<TaskCommand>,
+    /// The run's id, as `canoa run` printed it.
+    #[arg(required = true)]
+    pub(super) id: Option<String>,
+    /// Wait for the run to end, or to ask a question.
+    #[arg(long)]
+    pub(super) wait: bool,
+    /// With --wait, stop waiting after this many seconds (the run goes on).
+    #[arg(long, requires = "wait")]
+    pub(super) timeout: Option<u64>,
+    /// With --wait, stop waiting once the agent has sent nothing for this many seconds (the run goes on).
+    #[arg(long, requires = "wait")]
+    pub(super) idle: Option<u64>,
+    /// Cancel the run's task.
+    #[arg(long, conflicts_with = "wait")]
+    pub(super) stop: bool,
+    /// Print the run as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
+}
+
+/// What `canoa task` does to several runs at once.
+#[derive(Debug, Subcommand)]
+pub(super) enum TaskCommand {
+    /// Print one line per A2A event of each run's task (A2A's own JSON: the task, then each status and artifact update) until
+    /// every task ended. A run whose runner has ended prints the task as its row last saw it.
+    Watch {
+        /// The runs' ids.
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    /// Wait for the first of the runs to ask a question (5), to end (its status), for --timeout (7) or for --idle (8), and say
+    /// which run it was, its last update and when.
+    Wait {
+        /// The runs' ids.
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Stop waiting after this many seconds (the runs go on).
+        #[arg(long)]
+        timeout: Option<u64>,
+        /// Stop waiting once a run's agent has sent nothing for this many seconds (the runs go on).
+        #[arg(long)]
+        idle: Option<u64>,
+        /// Print the run as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// The state a reader shows for `row` at `now`: `lost` only once its claim lapsed and its runner is gone.
+fn shown_of<'row>(home: &Home, row: &'row Run, now: f64) -> &'row str {
+    row.shown_state(now, |row| runs::runner_gone(home.dir(), row))
+}
+
+/// What ends a wait for a run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Until {
+    /// Its end, or a question of its agent's.
+    EndOrQuestion,
+    /// Its end only: a stopped run waiting for an answer is still to be canceled.
+    End,
+}
+
+/// How long a wait goes on: `timeout` from its start, `idle` since a run's agent last sent anything. Both on the run's clock.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Limits {
+    pub(super) timeout: Option<Duration>,
+    pub(super) idle: Option<Duration>,
+}
+
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// What a row last heard of its agent, in words: the update's kind and how long ago.
+fn last_heard(row: &Run, now: i64) -> String {
+    let at = row.last_at.unwrap_or(row.created);
+    let ago = now.saturating_sub(at).max(0) / 1000;
+    let kind = row.last_kind.as_deref().unwrap_or(state::STARTING);
+    format!("its last update, {}, came {ago} seconds ago", said::shown(kind))
+}
+
+/// Reads the rows of `ids` until one ends or, when `until` says so, asks a question: that row. A run that has not, when a limit
+/// passes, ends the wait with 7 (`timeout`) or 8 (`idle`), naming the run, its last update and when.
+pub(super) fn wait_for(
+    home: &Home,
+    rows: &Runs,
+    ids: &[String],
+    limits: Limits,
+    until: Until,
+) -> Result<Run, Failed> {
+    let started = clock::now_ms();
+    loop {
+        let mut going = Vec::with_capacity(ids.len());
+        for id in ids {
+            let row = rows
+                .get(id)
+                .map_err(Failed::run)?
+                .ok_or_else(|| ending(runs::EXIT_USAGE, format!("no run {id}")))?;
+            let now = rows.now().map_err(Failed::run)?;
+            let shown = shown_of(home, &row, now).to_owned();
+            if state::is_final(&shown)
+                || (until == Until::EndOrQuestion && shown == state::INPUT_REQUIRED)
+            {
+                return Ok(row);
+            }
+            going.push((row, shown));
+        }
+        let now = clock::now_ms();
+        if let Some(idle) = limits.idle {
+            for (row, shown) in &going {
+                let at = row.last_at.unwrap_or(row.created);
+                if now.saturating_sub(at) >= millis(idle) {
+                    return Err(ending(
+                        runs::EXIT_IDLE,
+                        format!(
+                            "run {} is {shown} and its agent has sent nothing for {} seconds (--idle): {}",
+                            row.id,
+                            idle.as_secs(),
+                            last_heard(row, now)
+                        ),
+                    ));
+                }
+            }
+        }
+        if limits
+            .timeout
+            .is_some_and(|timeout| now.saturating_sub(started) >= millis(timeout))
+        {
+            let each: Vec<String> = going
+                .iter()
+                .map(|(row, shown)| format!("run {} is still {shown}: {}", row.id, last_heard(row, now)))
+                .collect();
+            return Err(ending(
+                runs::EXIT_TIMEOUT,
+                format!("--timeout passed; {}", each.join("; ")),
+            ));
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// The task the row last saw, as A2A wrote it.
+fn task_of(row: &Run) -> Option<Task> {
+    serde_json::from_str::<Task>(row.task.as_deref()?).ok()
+}
+
+/// What a run's agent waits on: a permission its tool asked (`permission`), or a question it asked through `ask` (`ask`).
+#[derive(Debug, Default, Serialize)]
+pub(super) struct Question {
+    /// The id of the status message that asked it, which an answer names.
+    pub(super) id: String,
+    pub(super) kind: String,
+    pub(super) text: String,
+    pub(super) options: Vec<Choice>,
+}
+
+/// One option of a question.
+#[derive(Debug, Default, Serialize)]
+pub(super) struct Choice {
+    pub(super) id: String,
+    pub(super) name: String,
+}
+
+/// The question the task's status asks, when it is `input_required`.
+pub(super) fn question_of(task: &Task) -> Option<Question> {
+    if task.status.state != coqui_a2a::model::TaskState::InputRequired {
+        return None;
+    }
+    let message = task.status.message.as_ref()?;
+    let data = message.parts.iter().find_map(|part| part.data.as_ref());
+    let text_of = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let options = |list: Option<&Value>, id: &str, name: &str| -> Vec<Choice> {
+        list.and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|option| match option {
+                Value::String(text) => Choice {
+                    id: text.clone(),
+                    name: text.clone(),
+                },
+                other => Choice {
+                    id: text_of(&other[id]),
+                    name: text_of(&other[name]),
+                },
+            })
+            .collect()
+    };
+    let (kind, text, choices) = match data {
+        Some(data) if data.get("toolCall").is_some() => (
+            "permission",
+            text_of(&data["toolCall"]["title"]),
+            options(data.get("options"), "optionId", "name"),
+        ),
+        Some(data) if data.get("question").is_some() => (
+            "ask",
+            text_of(&data["question"]),
+            options(data.get("options"), "id", "name"),
+        ),
+        _ => ("ask", message.joined_text(), Vec::new()),
+    };
+    Some(Question {
+        id: message.message_id.clone(),
+        kind: kind.to_owned(),
+        text,
+        options: choices,
+    })
+}
+
+/// What the run's agent said, as `--json` gives it apart from the host's own words: its last status message, the question it
+/// waits on and the names of its artifacts.
+#[derive(Debug, Default, Serialize)]
+struct FromAgent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    question: Option<Question>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    artifacts: Vec<String>,
+}
+
+fn from_agent(task: &Task) -> FromAgent {
+    let question = question_of(task);
+    FromAgent {
+        status: runner::status_text(task).filter(|_| question.is_none()),
+        question,
+        artifacts: task
+            .artifacts
+            .iter()
+            .flatten()
+            .filter_map(|artifact| artifact.name.clone())
+            .collect(),
+    }
+}
+
+/// The lines that show a question: its words, then each option as `ID  NAME`, escaped.
+fn question_lines(question: &Question) -> String {
+    let mut lines = format!("asks: {}", said::shown(&question.text));
+    for option in &question.options {
+        lines.push_str(&format!(
+            "\n  {}  {}",
+            said::shown(&option.id),
+            said::shown(&option.name)
+        ));
+    }
+    lines
+}
+
+/// Prints the run's reply (to `out` when named), or the question it waits on, and ends with the status its state gives.
+pub(super) fn finish(
+    front: &dyn Front,
+    home: &Home,
+    row: &Run,
+    rows: &Runs,
+    (json, out): (bool, Option<&Path>),
+) -> Result<(), Failed> {
+    let now = rows.now().map_err(Failed::run)?;
+    let shown = shown_of(home, row, now).to_owned();
+    let task = task_of(row);
+    let reply = task.as_ref().and_then(runner::result_text);
+    if let (Some(out), Some(reply)) = (out, &reply) {
+        std::fs::write(out, reply).map_err(Failed::run)?;
+    }
+    if json {
+        print(front, &row_json(row, &shown)?)?;
+    } else if let Some(question) = task.as_ref().and_then(question_of) {
+        print(front, &question_lines(&question))?;
+    } else if out.is_none()
+        && let Some(reply) = &reply
+    {
+        print(front, &said::shown(reply))?;
+    }
+    match runs::exit_of(&shown, row.last_kind.as_deref()) {
+        Some(runs::EXIT_COMPLETED) | None => Ok(()),
+        Some(status) => Err(ending(status, why_of(row, &shown, task.as_ref()))),
+    }
+}
+
+/// Why a run ended the way it did, in words; what its agent said in it is escaped.
+fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
+    let said = row
+        .why
+        .clone()
+        .or_else(|| task.and_then(runner::status_text))
+        .map(|why| format!(": {}", said::shown(&why)))
+        .unwrap_or_default();
+    match shown {
+        state::LOST => format!(
+            "run {} was lost: its runner ended without a final state",
+            row.id
+        ),
+        state::INPUT_REQUIRED => {
+            let question = task.and_then(question_of);
+            let how = match question.as_ref().map(|question| question.kind.as_str()) {
+                Some("permission") => "--answer OPTION",
+                Some(_) if question.as_ref().is_some_and(|question| !question.options.is_empty()) => {
+                    "--answer OPTION or --send TEXT"
+                }
+                _ => "--send TEXT",
+            };
+            format!(
+                "run {} waits for an answer ({} task {} {how})",
+                row.id,
+                canoa::brand::PROGRAM,
+                row.id
+            )
+        }
+        _ => format!("run {} is {shown}{said}", row.id),
+    }
+}
+
+/// The row as JSON, with the state a reader shows and what its agent said under `from_agent`, every character a terminal acts on
+/// escaped.
+pub(super) fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
+    let mut value = serde_json::to_value(row).map_err(Failed::run)?;
+    value["state"] = Value::String(shown.to_owned());
+    if let Some(task) = task_of(row) {
+        value["from_agent"] = serde_json::to_value(from_agent(&task)).map_err(Failed::run)?;
+    }
+    Ok(said::json_line(
+        &serde_json::to_string(&value).map_err(Failed::run)?,
+    ))
+}
+
+/// Prints one run's line, or its JSON.
+pub(super) fn show(
+    front: &dyn Front,
+    home: &Home,
+    row: &Run,
+    rows: &Runs,
+    (json, id_only): (bool, bool),
+) -> Result<(), Failed> {
+    let now = rows.now().map_err(Failed::run)?;
+    let shown = shown_of(home, row, now);
+    if json {
+        return print(front, &row_json(row, shown)?);
+    }
+    if id_only {
+        return print(front, &row.id);
+    }
+    print(front, &line_of(row, shown))
+}
+
+fn line_of(row: &Run, shown: &str) -> String {
+    let who = row
+        .role
+        .as_deref()
+        .map(|role| format!("role {role}"))
+        .into_iter()
+        .chain(row.agent.clone())
+        .chain(row.login.clone())
+        .collect::<Vec<_>>()
+        .join(" ");
+    said::shown(&format!(
+        "{}  {shown:<14}  {who}  {}",
+        row.id,
+        row.title.as_deref().unwrap_or("")
+    ))
+}
+
+/// `canoa tasks`.
+pub(super) fn tasks(args: &TasksArgs, front: &dyn Front) -> Result<(), Failed> {
+    let home = home_of(front)?;
+    let rows = runs_of(&home)?;
+    let (listed, now) = rows.list(LIST).map_err(Failed::run)?;
+    let since = runner::now_ms() - RECENT_MS;
+    let kept: Vec<(Run, String)> = listed
+        .into_iter()
+        .map(|row| {
+            let shown = shown_of(&home, &row, now).to_owned();
+            (row, shown)
+        })
+        .filter(|(row, shown)| {
+            args.all || !state::is_final(shown) || row.ended.unwrap_or(row.created) >= since
+        })
+        .collect();
+    if args.json {
+        let mut lines = Vec::with_capacity(kept.len());
+        for (row, shown) in &kept {
+            lines.push(row_json(row, shown)?);
+        }
+        return print(front, &format!("[{}]", lines.join(",")));
+    }
+    for (row, shown) in &kept {
+        print(front, &line_of(row, shown))?;
+    }
+    Ok(())
+}
+
+/// The ids a command names, each checked as a run's.
+fn ids_of(ids: &[String]) -> Result<Vec<String>, Failed> {
+    if ids.len() > MAX_IDS {
+        return Err(Failed::usage(format!("at most {MAX_IDS} runs at once")));
+    }
+    for id in ids {
+        if !runs::is_id(id) {
+            return Err(Failed::usage(format!("{id:?} is not a run's id")));
+        }
+    }
+    let mut kept: Vec<String> = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !kept.contains(id) {
+            kept.push(id.clone());
+        }
+    }
+    Ok(kept)
+}
+
+fn seconds(value: Option<u64>) -> Option<Duration> {
+    value.map(Duration::from_secs)
+}
+
+/// `canoa task`.
+pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
+    match &args.command {
+        Some(TaskCommand::Watch { ids }) => return watch(&ids_of(ids)?, front),
+        Some(TaskCommand::Wait {
+            ids,
+            timeout,
+            idle,
+            json,
+        }) => {
+            let ids = ids_of(ids)?;
+            let home = home_of(front)?;
+            let rows = runs_of(&home)?;
+            let limits = Limits {
+                timeout: seconds(*timeout),
+                idle: seconds(*idle),
+            };
+            let ended = wait_for(&home, &rows, &ids, limits, Until::EndOrQuestion)?;
+            return finish(front, &home, &ended, &rows, (*json, None));
+        }
+        None => {}
+    }
+    let id = args.id.as_deref().unwrap_or_default();
+    if !runs::is_id(id) {
+        return Err(Failed::usage(format!("{id:?} is not a run's id")));
+    }
+    let home = home_of(front)?;
+    let rows = runs_of(&home)?;
+    let row = rows
+        .get(id)
+        .map_err(Failed::run)?
+        .ok_or_else(|| Failed::usage(format!("no run {id}")))?;
+    if args.stop {
+        return stop(&home, &rows, row, args.json, front);
+    }
+    if args.wait {
+        let limits = Limits {
+            timeout: seconds(args.timeout),
+            idle: seconds(args.idle),
+        };
+        let ended = wait_for(
+            &home,
+            &rows,
+            &[id.to_owned()],
+            limits,
+            Until::EndOrQuestion,
+        )?;
+        return finish(front, &home, &ended, &rows, (args.json, None));
+    }
+    show(front, &home, &row, &rows, (args.json, false))?;
+    let now = rows.now().map_err(Failed::run)?;
+    let shown = shown_of(&home, &row, now).to_owned();
+    let task = task_of(&row);
+    if !args.json
+        && let Some(question) = task.as_ref().and_then(question_of)
+    {
+        print(front, &question_lines(&question))?;
+    }
+    match runs::exit_of(&shown, row.last_kind.as_deref()) {
+        Some(runs::EXIT_COMPLETED) | None => Ok(()),
+        Some(status) => Err(ending(status, why_of(&row, &shown, task.as_ref()))),
+    }
+}
+
+/// What reaches the run's runner: its pipe, the home's key and the key the row records for the runner.
+struct Reach {
+    name: crate::pipe::PipeName,
+    identity: cabuya::auth::Identity,
+    runner: PeerId,
+}
+
+fn reach_of(home: &Home, row: &Run) -> Result<Reach, Failed> {
+    let name = runs::pipe_name(home.dir(), &row.id).map_err(Failed::run)?;
+    let identity = home_key(home).map_err(Failed::run)?;
+    let runner: PeerId = row
+        .runner_key
+        .as_deref()
+        .and_then(|key| key.parse().ok())
+        .ok_or_else(|| Failed::run(format!("run {} has no key on record", row.id)))?;
+    Ok(Reach {
+        name,
+        identity,
+        runner,
+    })
+}
+
+/// Cancels the run's task through its runner's pipe, and waits for the row to say so.
+fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Result<(), Failed> {
+    let now = rows.now().map_err(Failed::run)?;
+    let shown = shown_of(home, &row, now).to_owned();
+    if state::is_final(&shown) {
+        return Err(ending(
+            runs::EXIT_USAGE,
+            format!("run {} had already ended: {shown}", row.id),
+        ));
+    }
+    // A run just started may not have its task yet: its runner records it once the agent took the brief.
+    let deadline = clock::after(Duration::from_secs(30));
+    let mut row = row;
+    let task_id = loop {
+        if let Some(task) = task_of(&row) {
+            break task.id;
+        }
+        let now = rows.now().map_err(Failed::run)?;
+        if state::is_final(shown_of(home, &row, now)) || clock::passed(deadline) {
+            return Err(Failed::run(format!(
+                "run {} has not started its task",
+                row.id
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        row = rows
+            .get(&row.id)
+            .map_err(Failed::run)?
+            .ok_or_else(|| Failed::run(format!("run {} is gone", row.id)))?;
+    };
+    let reach = reach_of(home, &row)?;
+    let answered = link::dial(&reach.name, (reach.identity, reach.runner), |client| {
+        client.cancel_task(&CancelTaskRequest {
+            id: task_id,
+            ..CancelTaskRequest::default()
+        })
+    })
+    .map_err(|error| match error {
+        link::DialError::NotListening => ending(
+            runs::EXIT_LOST,
+            format!("run {}'s runner is not running", row.id),
+        ),
+        link::DialError::Failed(why) => Failed::run(why),
+    })?;
+    answered.map_err(|error| Failed::run(format!("the run refused to stop: {error}")))?;
+    // An agent may take a while to end after its cancel: that is said in its own words, never as a --timeout no one gave.
+    let limits = Limits {
+        timeout: Some(STOP_WAIT),
+        idle: None,
+    };
+    let ended = match wait_for(home, rows, core::slice::from_ref(&row.id), limits, Until::End) {
+        Err(failed) if i32::from(failed.status) == runs::EXIT_TIMEOUT => {
+            return Err(ending(
+                runs::EXIT_STOPPING,
+                format!(
+                    "run {} was asked to stop and had not ended {} seconds later; it may still be ending: see `{} task {} --wait`",
+                    row.id,
+                    STOP_WAIT.as_secs(),
+                    canoa::brand::PROGRAM,
+                    row.id
+                ),
+            ));
+        }
+        other => other?,
+    };
+    let now = rows.now().map_err(Failed::run)?;
+    let shown = shown_of(home, &ended, now).to_owned();
+    if json {
+        print(front, &row_json(&ended, &shown)?)?;
+    } else {
+        print(front, &line_of(&ended, &shown))?;
+    }
+    if shown == state::CANCELED {
+        Ok(())
+    } else {
+        Err(ending(
+            runs::exit_of(&shown, ended.last_kind.as_deref()).unwrap_or(runs::EXIT_FAILED),
+            why_of(&ended, &shown, task_of(&ended).as_ref()),
+        ))
+    }
+}
+
+/// One line `watch` prints: an A2A event as A2A writes it, with every character a terminal acts on escaped.
+fn event_line(event: &StreamResponse) -> Option<String> {
+    serde_json::to_string(event)
+        .ok()
+        .map(|line| said::json_line(&line))
+}
+
+/// `canoa task watch ID...`: each run followed on a thread of its own, its lines printed here as they come.
+fn watch(ids: &[String], front: &dyn Front) -> Result<(), Failed> {
+    let home = home_of(front)?;
+    let (lines, printed) = mpsc::channel::<Result<String, Failed>>();
+    let mut failed = None;
+    std::thread::scope(|scope| {
+        for id in ids {
+            let (home, lines) = (&home, lines.clone());
+            scope.spawn(move || {
+                if let Err(failure) = watch_one(home, id, &lines) {
+                    let _ = lines.send(Err(failure));
+                }
+            });
+        }
+        drop(lines);
+        for line in printed {
+            match line {
+                Ok(line) => {
+                    if let Err(failure) = print(front, &line) {
+                        failed.get_or_insert(failure);
+                    }
+                }
+                Err(failure) => {
+                    failed.get_or_insert(failure);
+                }
+            }
+        }
+    });
+    failed.map_or(Ok(()), Err)
+}
+
+/// Follows one run until its task ends: over its runner's pipe while it runs, else the task its row last saw.
+fn watch_one(home: &Home, id: &str, lines: &mpsc::Sender<Result<String, Failed>>) -> Result<(), Failed> {
+    let rows = runs_of(home)?;
+    loop {
+        let row = rows
+            .get(id)
+            .map_err(Failed::run)?
+            .ok_or_else(|| Failed::usage(format!("no run {id}")))?;
+        let now = rows.now().map_err(Failed::run)?;
+        let shown = shown_of(home, &row, now).to_owned();
+        let task = task_of(&row);
+        if state::is_final(&shown) {
+            // A run that ended (or was lost) has no runner to ask: its row's task is all there is.
+            if let Some(line) = task.map(StreamResponse::Task).as_ref().and_then(event_line) {
+                let _ = lines.send(Ok(line));
+            }
+            return Ok(());
+        }
+        let Some(task) = task else {
+            std::thread::sleep(POLL);
+            continue;
+        };
+        let reach = reach_of(home, &row)?;
+        let followed = link::dial(&reach.name, (reach.identity, reach.runner), |client| {
+            let events = client.subscribe_to_task(&SubscribeToTaskRequest {
+                id: task.id.clone(),
+                ..SubscribeToTaskRequest::default()
+            })?;
+            for event in events {
+                let event = event?;
+                if let Some(line) = event_line(&event) {
+                    let _ = lines.send(Ok(line));
+                }
+                if event.ends_task() {
+                    return Ok(true);
+                }
+            }
+            Ok::<bool, coqui_a2a::ClientError>(false)
+        });
+        match followed {
+            Ok(Ok(true)) => return Ok(()),
+            // The runner went, or the link broke: the row says what became of the run.
+            Ok(Ok(false) | Err(_)) | Err(link::DialError::NotListening) => {
+                std::thread::sleep(POLL);
+            }
+            Err(link::DialError::Failed(why)) => return Err(Failed::run(why)),
+        }
+    }
+}

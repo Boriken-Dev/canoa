@@ -86,6 +86,8 @@ pub(crate) struct Child {
     done: Mutex<bool>,
     ended: Condvar,
     history: Mutex<History>,
+    /// The kind of the last update the task's agent sent, and when, by the run's clock.
+    activity: Mutex<Option<(String, i64)>>,
 }
 
 impl Child {
@@ -103,7 +105,14 @@ impl Child {
             done: Mutex::new(false),
             ended: Condvar::new(),
             history: Mutex::new(History::default()),
+            activity: Mutex::new(None),
         })
+    }
+
+    /// The kind of the last update the task's agent sent (`agent_message_chunk`, `tool_call`, ...) and when, in Unix milliseconds
+    /// by the run's clock; `None` before the first.
+    pub(crate) fn activity(&self) -> Option<(String, i64)> {
+        lock(&self.activity).clone()
     }
 
     /// The entry that runs the task now.
@@ -868,6 +877,18 @@ impl Work<'_> {
     fn record(&mut self, update: &Value) {
         let limit = self.engine.config.history_bytes;
         self.child.keep(update.to_string(), limit);
+        // The kind is the agent's word: one that is not a plain name is recorded as `update`, so no row holds its text.
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .filter(|kind| {
+                (1..=64).contains(&kind.len())
+                    && kind
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            })
+            .unwrap_or("update");
+        *lock(&self.child.activity) = Some((kind.to_owned(), crate::run::clock::now_ms()));
         if let (Some(conn), Some(session)) = (self.session.conn(), self.session.session_id()) {
             conn.notify(
                 json!({"sessionId": session, "taskId": self.child.task, "update": update}),
