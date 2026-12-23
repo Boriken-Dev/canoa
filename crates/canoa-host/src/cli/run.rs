@@ -69,7 +69,8 @@ pub(super) struct RunArgs {
     /// A project the run belongs to, which `tasks` shows.
     #[arg(long)]
     pub(super) project: Option<String>,
-    /// How the role's members are ordered for this run: priority, headroom, round-robin or least-recent.
+    /// How the role's members are ordered for this run: priority, headroom, round_robin or least_recent, or several with commas,
+    /// each settling the ties of the ones before it.
     #[arg(long, conflicts_with = "agent")]
     pub(super) strategy: Option<String>,
     /// Write the agent's reply to this file rather than standard output.
@@ -154,19 +155,26 @@ fn first_profile(config: &Config, agent: &str) -> Option<String> {
         })
 }
 
+/// The strategies `--strategy` names, by the rules of a role's own `strategy`; it names at least one.
+fn strategies_of(text: &str) -> Result<coqui_acp_pool::Strategies, String> {
+    let strategies: coqui_acp_pool::Strategies = text
+        .parse()
+        .map_err(|error: coqui_acp_pool::UnknownStrategy| error.to_string())?;
+    if strategies.as_slice().is_empty() {
+        return Err("no strategy is named".to_owned());
+    }
+    coqui_acp_pool::check_strategies(strategies.as_slice()).map_err(|issue| issue.to_string())?;
+    Ok(strategies)
+}
+
 /// `canoa run`.
 pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     if let Some(id) = &args.runner {
         return hold(id, args.config.as_deref(), front);
     }
-    let strategy = args
-        .strategy
-        .as_deref()
-        .map(|text| {
-            text.parse::<coqui_acp_pool::Strategy>()
-                .map_err(|_| Failed::usage(format!("--strategy {text:?} is not one of priority, headroom, round-robin and least-recent")))
-        })
-        .transpose()?;
+    if let Some(text) = &args.strategy {
+        strategies_of(text).map_err(|why| Failed::usage(format!("--strategy: {why}")))?;
+    }
     let folder = args
         .cwd
         .as_deref()
@@ -231,7 +239,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         agent: args.agent.clone(),
         model: args.model.clone(),
         effort: args.effort.clone(),
-        strategy: args.strategy.clone().filter(|_| strategy.is_some()),
+        strategy: args.strategy.clone(),
         folder: folder.display().to_string(),
         project: args.project.clone(),
         title,
@@ -463,7 +471,7 @@ fn serve_run(
         agent: row.agent.clone(),
         model: row.model.clone(),
         effort: row.effort.clone(),
-        strategy: row.strategy.as_deref().and_then(|text| text.parse().ok()),
+        strategies: row.strategy.as_deref().map(strategies_of).transpose()?,
     };
     let profile = ask
         .agent
@@ -818,5 +826,29 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
             runs::exit_of(&shown, ended.last_kind.as_deref()).unwrap_or(runs::EXIT_FAILED),
             why_of(&ended, &shown, task_of(&ended).as_ref()),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strategies_of;
+
+    #[test]
+    fn a_run_orders_a_role_by_one_strategy_or_several_and_a_wrong_list_is_refused_in_words() {
+        for (text, read) in [
+            ("headroom", "headroom"),
+            ("priority, headroom", "priority,headroom"),
+        ] {
+            assert_eq!(strategies_of(text).expect("read").to_string(), read);
+        }
+        for (text, why) in [
+            ("round-robin", "round-robin"),
+            ("headroom,headroom", "headroom"),
+            ("round_robin,headroom", "round_robin"),
+            (" ", "no strategy"),
+        ] {
+            let refused = strategies_of(text).expect_err("refused");
+            assert!(refused.contains(why), "{text}: {refused}");
+        }
     }
 }

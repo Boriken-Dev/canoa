@@ -41,7 +41,8 @@ pub(crate) struct Ask {
     pub(crate) agent: Option<String>,
     pub(crate) model: Option<String>,
     pub(crate) effort: Option<String>,
-    pub(crate) strategy: Option<coqui_acp_pool::Strategy>,
+    /// How the role's members are ordered, in place of the role's own `strategy`.
+    pub(crate) strategies: Option<coqui_acp_pool::Strategies>,
 }
 
 /// canoa.cfg as a runner serves it: every entry inside this process only, no control channel and no web app, the delegation on
@@ -70,12 +71,12 @@ pub(crate) fn runner_config(config: &Config, ask: &Ask) -> Config {
             .roles
             .insert(DEFAULT_ROLE.to_owned(), every_account(&served));
     }
-    if let Some(strategy) = ask.strategy {
+    if let Some(strategies) = &ask.strategies {
         let role = ask.role.as_deref().unwrap_or(DEFAULT_ROLE);
         if ask.agent.is_none()
             && let Some(config) = served.roles.get_mut(role)
         {
-            config.strategy = strategy;
+            config.strategies = strategies.clone();
         }
     }
     served
@@ -107,7 +108,7 @@ fn every_account(config: &Config) -> RoleConfig {
     }
     RoleConfig {
         title: Some("Every account".to_owned()),
-        strategy: coqui_acp_pool::Strategy::Headroom,
+        strategies: coqui_acp_pool::Strategy::Headroom.into(),
         needs: Vec::new(),
         stick: false,
         handover: crate::config::Handover::default(),

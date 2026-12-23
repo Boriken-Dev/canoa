@@ -240,7 +240,7 @@ canoa accounts list [--config FILE] [--format text|json]
 canoa accounts providers [--config FILE] [--format text|json]
 canoa accounts add NAME --provider ID --method METHOD [--input KEY=VALUE]... [--until-stdin-closes] [--config FILE] [--format text|json]
 canoa accounts add NAME --login-dir DIR [--agent ID] [--config FILE] [--format text|json]   # the agent entry [host.agents.NAME] on the login DIR holds; nothing signed in
-canoa run [--role ROLE [--strategy S] | --agent NAME [--model M] [--effort E]] --cwd DIR --brief FILE|- [--title T] [--project P] [--out FILE] [--json] [--detach] [--config FILE]
+canoa run [--role ROLE [--strategy S[,S]] | --agent NAME [--model M] [--effort E]] --cwd DIR --brief FILE|- [--title T] [--project P] [--out FILE] [--json] [--detach] [--config FILE]
 canoa tasks [--all] [--json]
 canoa task ID [--wait [--timeout SECONDS] | --stop] [--json]
 canoa accounts login NAME [--method METHOD] [--input KEY=VALUE]... [--until-stdin-closes] [--config FILE] [--format text|json]

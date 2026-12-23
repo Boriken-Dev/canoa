@@ -308,6 +308,24 @@ fn a_runner_runs_beside_a_host_that_holds_the_same_home() {
 }
 
 #[test]
+fn a_runs_strategies_order_its_role_in_place_of_the_roles_own() {
+    let root = scratch("strategies");
+    let strategies: coqui_acp_pool::Strategies = "priority,headroom".parse().expect("read");
+    let ask = Ask {
+        strategies: Some(strategies.clone()),
+        ..Ask::default()
+    };
+    let served = runner::runner_config(&config(&root), &ask);
+    assert_eq!(served.roles[runner::DEFAULT_ROLE].strategies, strategies);
+    let served = runner::runner_config(&config(&root), &Ask::default());
+    assert_eq!(
+        served.roles[runner::DEFAULT_ROLE].strategies,
+        coqui_acp_pool::Strategy::Headroom.into()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_run_recorded_for_the_role_default_gets_one_of_every_account_when_canoa_cfg_has_none() {
     let text =
         "[host.agents.ana]\nprogram = \"agent\"\n\n[host.agents.person]\nprogram = \"agent\"\n";
