@@ -22,9 +22,7 @@ const MARKER_SECONDS: u64 = 10 * 60;
 
 /// The cookie that sets the pane's session.
 fn pane_cookie(token: &str, max_age: u64) -> String {
-    format!(
-        "{PANE_COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age={max_age}"
-    )
+    session_cookie(PANE_COOKIE, true, token, Duration::from_secs(max_age))
 }
 
 /// The header that clears the marker.
@@ -79,14 +77,15 @@ pub fn answer(inner: &Inner, request: &Request, conn: &Conn, path: &str) -> Opti
         ),
         // The app is the signed-in site's own page. A frame that is refused shows nothing of it, so the pane asks first.
         web::Route::App => match authed(inner, request) {
-            Some(_) => site_file(
+            Ok(Some(_)) => site_file(
                 inner,
                 request,
                 vec!["index.html".to_owned()],
                 false,
                 headers,
             ),
-            None => Response::refusal(401),
+            Ok(None) => Response::refusal(401),
+            Err(refusal) => refusal,
         },
     })
 }
@@ -108,14 +107,18 @@ fn start(request: &Request) -> Response {
 
 /// `GET /office/session`: whether the pane's frame is signed in, and as whom.
 fn state(inner: &Inner, request: &Request, conn: &Conn) -> Response {
-    let Some(session) = authed(inner, request) else {
-        return Response::json(
-            401,
-            &OfficeSessionAnswer {
-                signed_in: false,
-                user: None,
-            },
-        );
+    let session = match authed(inner, request) {
+        Ok(Some(session)) => session,
+        Ok(None) => {
+            return Response::json(
+                401,
+                &OfficeSessionAnswer {
+                    signed_in: false,
+                    user: None,
+                },
+            );
+        }
+        Err(refusal) => return refusal,
     };
     match resume(inner, request, conn, &session) {
         Ok(()) => Response::json(
@@ -162,20 +165,13 @@ fn claim(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         );
     };
     let user = handoff.user.clone();
-    let Some((token, session)) = inner.sessions.open_after(
-        &handoff.user,
-        handoff.uid,
-        handoff.method,
-        handoff.password_at,
-        handoff.fingerprint,
-        handoff.done,
-        handoff.code_made,
-        handoff.passkey,
-    ) else {
-        return Response::refusal(503);
+    let (token, session) = match inner.sessions.open(&handoff.user, handoff.uid, handoff.made) {
+        Ok(Some(opened)) => opened,
+        Ok(None) => return Response::refusal(503),
+        Err(error) => return unavailable(&error),
     };
     if let Err(refusal) = resume(inner, request, conn, &session) {
-        inner.sessions.close(&token);
+        not_ended(inner.sessions.close(&token));
         return refusal;
     }
     tracing::info!(

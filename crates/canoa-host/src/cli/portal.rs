@@ -805,7 +805,9 @@ pub(super) fn portal(args: &PortalArgs, front: &dyn Front) -> Result<(), Failed>
     let portal =
         Portal::bind(settings, std::sync::Arc::new(accounts), controller).map_err(|error| {
             match error {
-                crate::portal::PortalError::Listen(_) => Failed::run(error),
+                crate::portal::PortalError::Listen(_) | crate::portal::PortalError::Database(_) => {
+                    Failed::run(error)
+                }
                 _ => Failed::usage(error),
             }
         })?;

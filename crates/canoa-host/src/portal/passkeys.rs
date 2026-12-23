@@ -65,7 +65,7 @@ fn who_of(inner: &Inner, request: &Request, session: &Session) -> Result<Who, Re
 
 /// The signed-in person, whose session is still good.
 fn signed_in(inner: &Inner, request: &Request, conn: &Conn) -> Result<Session, Response> {
-    let Some(session) = authed(inner, request) else {
+    let Some(session) = authed(inner, request)? else {
         return Err(Response::redirect(LOGIN));
     };
     match resume(inner, request, conn, &session) {
@@ -78,8 +78,7 @@ fn signed_in(inner: &Inner, request: &Request, conn: &Conn) -> Result<Session, R
 
 /// The steps a signed-in person has shown again for the purpose `enrol`, if they have begun.
 fn enrol_pending(inner: &Inner, request: &Request, session: &Session) -> Option<(String, Pending)> {
-    steps::pending_of(inner, request, Purpose::Enrol)
-        .filter(|(_, pending)| pending.session == Some(session.id) && pending.uid == session.uid)
+    steps::enrol_of(inner, request, session)
 }
 
 /// The policy's answer for the purpose `enrol` with the steps in `done`.
@@ -403,40 +402,34 @@ fn step(
         fail: &fail,
         ended: &ended,
     };
-    let taken = match steps::take_step(&cx, &decision, method) {
+    let mut taken = match steps::take_step(&cx, &decision, method) {
         Ok(taken) => taken,
         Err(response) => return response,
     };
-    let (token, mut state) = match enrol {
-        Some(found) => found,
+    let (began, mut state) = match enrol {
+        Some((_, state)) => (true, state),
         None => (
-            String::new(),
-            Pending {
-                user: who.user.clone(),
-                uid: who.uid,
-                purpose: Purpose::Enrol,
-                session: Some(session.id),
-                done: Vec::new(),
-                tries: 0,
-                first: None,
-                password_at: None,
-                fingerprint: None,
-                passkey: None,
-            },
+            false,
+            Pending::new(
+                &who.user,
+                who.uid,
+                Purpose::Enrol,
+                Some(session.id.clone()),
+            ),
         ),
     };
-    steps::record_step(inner, request, conn, &mut state, &taken);
-    let token = if token.is_empty() {
-        match inner.pendings.open_for(state.clone(), inner.settings.enrol) {
-            Some(token) => token,
-            None => {
-                taken.guard.succeeded(inner);
-                return fail(503, page::Notice::Busy, None);
-            }
-        }
-    } else {
-        inner.pendings.record(&token, &state);
-        token
+    let (factor, marks) = steps::record_step(inner, request, conn, &mut state, &taken);
+    let trying = taken.guard.take_try();
+    let Some(token) = inner
+        .pendings
+        .keep(&state, trying, factor, marks, inner.settings.enrol)
+    else {
+        taken.guard.succeeded(inner);
+        return if began {
+            ended()
+        } else {
+            fail(503, page::Notice::Busy, None)
+        };
     };
     taken.guard.succeeded(inner);
     stand(inner, request, conn, who, Some(&state), None, 200).with(
@@ -592,7 +585,7 @@ fn remove(
                 shown(client_address(inner, request, conn))
             );
             // What the passkey let in does not outlive it.
-            inner.sessions.close_passkey(&who.user, Some(&id));
+            not_ended(inner.sessions.close_passkey(&who.user, who.uid, Some(&id)));
             CertNotice::Done("The passkey is removed.")
         }
         Ok(false) => CertNotice::Problem("That passkey is not on your account."),

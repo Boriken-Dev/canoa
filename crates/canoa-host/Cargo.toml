@@ -31,7 +31,7 @@ web = []
 foundry = ["canoa-foundry/sdk"]
 # `canoa portal`: sign users in through the operating system's accounts and give each their own host, as themselves. Unix only;
 # it links the system's libpam.
-portal = ["dep:coqui-access", "dep:coqui-access-claims", "dep:coqui-access-system", "dep:coqui-access-signin", "dep:qrcode", "dep:tungstenite"]
+portal = ["dep:coqui-access", "dep:coqui-access-claims", "dep:coqui-access-system", "dep:coqui-access-signin", "dep:qrcode", "dep:tungstenite", "coqui-access-kit/db"]
 
 # build.rs checks the Office.js files it carries against the digests tools/cdn_files.json pins.
 [build-dependencies]

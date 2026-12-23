@@ -61,8 +61,10 @@ struct CertificatePage {
 
 /// `GET /portal/account`: `401` with no session, or one that ended.
 pub fn show(inner: &Inner, request: &Request, conn: &Conn) -> Response {
-    let Some(session) = authed(inner, request) else {
-        return Response::refusal(401);
+    let session = match authed(inner, request) {
+        Ok(Some(session)) => session,
+        Ok(None) => return Response::refusal(401),
+        Err(refusal) => return refusal,
     };
     if let Err(refusal) = resume(inner, request, conn, &session) {
         return refusal;

@@ -129,6 +129,20 @@ impl Accounts for Fixed {
         Ok(())
     }
 
+    fn certificate_stands(
+        &self,
+        user: &str,
+        _uid: u32,
+        _provider: &str,
+        fingerprint: &str,
+    ) -> Result<bool, PinError> {
+        let pins = self.certificates.lock().unwrap();
+        Ok(fingerprint
+            .strip_prefix("sha256:")
+            .and_then(|cert| pins.get(cert))
+            .is_some_and(|owner| owner == user))
+    }
+
     fn unpin(&self, user: &str, _uid: u32) -> Result<bool, PinError> {
         let mut pins = self.certificates.lock().unwrap();
         let before = pins.len();
@@ -587,6 +601,10 @@ impl<A> Drop for Rig<A> {
         thread::sleep(Duration::from_millis(80));
         let _ = std::fs::remove_dir_all(&self.dir);
         let _ = std::fs::remove_dir_all(&self.root);
+        // The rest of the rig's folder: its database and the proxy's socket.
+        if let Some(base) = self.dir.parent() {
+            let _ = std::fs::remove_dir_all(base);
+        }
     }
 }
 
@@ -669,6 +687,7 @@ fn rig_hosted<A: Accounts + 'static>(
         socket: Some(sock.clone()),
         listen: Some("127.0.0.1:0".parse().unwrap()),
         site: Some(root.clone()),
+        database: base.join("portal.sqlite3"),
         pair: Duration::from_secs(3),
         failure_floor: Duration::ZERO,
         slow: Duration::ZERO,
@@ -699,6 +718,23 @@ fn rig_hosted<A: Accounts + 'static>(
         dir,
         root,
     }
+}
+
+/// The portal of `rig` started again, as after a restart: the same accounts, settings and database, on a socket and an address
+/// of its own. Stop `rig` first, with what is to change while it is stopped done after that.
+fn restarted<A: Accounts + 'static>(rig: &Rig<A>) -> Rig<A> {
+    let before = rig.inner.settings.clone();
+    rig_with(
+        Arc::clone(&rig.accounts),
+        move |settings| {
+            let (socket, listen, site) = (settings.socket.clone(), settings.listen, settings.site.clone());
+            *settings = before;
+            settings.socket = socket;
+            settings.listen = listen;
+            settings.site = site;
+        },
+        0,
+    )
 }
 
 struct Answer {

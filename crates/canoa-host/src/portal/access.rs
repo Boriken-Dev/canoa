@@ -980,6 +980,19 @@ impl Accounts for Access {
         )
     }
 
+    fn certificate_stands(
+        &self,
+        user: &str,
+        uid: u32,
+        provider: &str,
+        fingerprint: &str,
+    ) -> Result<bool, PinError> {
+        match &self.pins {
+            Some(pins) if pins.provider == provider => pins.holds(user, uid, fingerprint),
+            _ => Ok(true),
+        }
+    }
+
     fn pin(&self, user: &str, uid: u32, headers: &[(String, String)]) -> Result<(), PinError> {
         self.pins
             .as_ref()

@@ -17,6 +17,8 @@ use super::owners::{Owners, owner_of};
 
 /// Where enrolled certificates are kept: a certificate provider's account kind, and its directory to say whose one is.
 pub(super) struct PinStore {
+    /// The provider's id, which the certificate steps it passed carry.
+    pub(super) provider: String,
     pub(super) accounts: Arc<dyn AccountKind>,
     pub(super) directory: Arc<dyn Directory>,
     /// Whose each record is.
@@ -72,6 +74,7 @@ pub(super) fn pin_store(
         built("it keeps no owner for its records (it has no `owned_only` setting), so an account made again under a name would inherit their certificate".to_owned())
     })?;
     Ok(PinStore {
+        provider: id.to_owned(),
         accounts,
         directory,
         owners,
@@ -209,6 +212,35 @@ impl PinStore {
                 Some(held) => PinError::Held(held),
                 None => PinError::Failed(error.to_string()),
             })
+    }
+
+    /// Whether the certificate with `fingerprint` is the one pinned to the account `user` with `uid`, and not disabled.
+    pub(super) fn holds(&self, user: &str, uid: u32, fingerprint: &str) -> Result<bool, PinError> {
+        let found = self
+            .directory
+            .lookup(Lookup {
+                by: "certificate".to_owned(),
+                value: fingerprint.to_owned(),
+                ..Lookup::default()
+            })
+            .map_err(|error| PinError::Failed(error.to_string()))?;
+        let Some(person) = found else {
+            return Ok(false);
+        };
+        if person.name != user
+            || !self
+                .owners
+                .fits(person.owner.as_deref(), &person.groups, user, uid)
+        {
+            return Ok(false);
+        }
+        let all = self
+            .accounts
+            .accounts()
+            .map_err(|error| PinError::Failed(error.to_string()))?;
+        Ok(!all
+            .iter()
+            .any(|account| account.name == user && account.disabled == Some(true)))
     }
 
     pub(super) fn unpin(&self, user: &str, uid: u32) -> Result<bool, PinError> {

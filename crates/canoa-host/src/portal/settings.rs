@@ -86,6 +86,9 @@ const DEFAULT_SOCKET: &str = "/run/canoa-portal/portal.sock";
 /// Where the portal keeps its ledger of people when `[instances.identity] ledger` does not say, and a controller needs one.
 pub const DEFAULT_LEDGER: &str = "/var/lib/canoa-portal/people.jsonl";
 
+/// Where the portal keeps the sessions of signed-in browsers when `database` does not say.
+pub const DEFAULT_DATABASE: &str = "/var/lib/canoa-portal/portal.sqlite3";
+
 /// Where a person's key comes from (`[instances.identity] source`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "kebab-case")]
@@ -240,6 +243,10 @@ pub struct Settings {
     pub listen: Option<SocketAddr>,
     /// `site`: the web app's build, the files a signed-in browser is given. Required.
     pub site: Option<PathBuf>,
+    /// `database`: the SQLite file, in the portal's state folder, that keeps the sessions of signed-in browsers, so that a
+    /// restart signs nobody out. It holds digests of what browsers carry, never what signs one in; the portal makes it readable
+    /// by its own account alone. A file that cannot be opened stops the portal at its start.
+    pub database: PathBuf,
     /// `brand`: a `brand.json` (`name`, `icon`, `accent`, `accent_on_dark`; the icon is an SVG, its path relative to this file) whose
     /// name and mark the portal's pages carry; `accent` and `accent_on_dark` colour the mark. Unset: the build's own brand.
     pub brand: Option<PathBuf>,
@@ -385,6 +392,7 @@ impl Default for Settings {
             socket_group: None,
             listen: None,
             site: None,
+            database: PathBuf::from(DEFAULT_DATABASE),
             brand: None,
             base_path: "/".to_owned(),
             adjust_contrast: true,
@@ -532,6 +540,9 @@ impl Settings {
             .is_some_and(|socket| !socket.is_absolute())
         {
             return Err("socket: an absolute path".to_owned());
+        }
+        if !self.database.is_absolute() {
+            return Err("database: an absolute path".to_owned());
         }
         if self.instances.controller.is_empty() {
             return Err("instances: `controller` names a provider".to_owned());

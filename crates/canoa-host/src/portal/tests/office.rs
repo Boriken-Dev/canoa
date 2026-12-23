@@ -455,7 +455,7 @@ fn a_sign_in_ends_in_the_dialog_with_a_string_and_opens_no_session_there() {
         "the marker is spent"
     );
     assert_eq!(right.header("cross-origin-opener-policy"), None);
-    assert!(!rig.inner.sessions.alive(1), "no session was made");
+    assert_eq!(rig.inner.sessions.held(), 0, "no session was made");
 }
 
 #[test]

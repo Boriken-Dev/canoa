@@ -428,6 +428,24 @@ pub trait Accounts: Send + Sync {
         Err(PinError::Unsupported)
     }
 
+    /// Whether the certificate with `fingerprint`, which a sign-in of the account `user` with `uid` passed through `provider`, is
+    /// still the one pinned to that account: `false` once the pin is removed or replaced, by the person or an administrator. A
+    /// certificate another provider trusts without a pin is not asked about. The default says yes.
+    ///
+    /// # Errors
+    ///
+    /// [`PinError::Failed`] when the pinned certificates cannot be read.
+    fn certificate_stands(
+        &self,
+        user: &str,
+        uid: u32,
+        provider: &str,
+        fingerprint: &str,
+    ) -> Result<bool, PinError> {
+        let _ = (user, uid, provider, fingerprint);
+        Ok(true)
+    }
+
     /// Whether `headers` carry a forwarded certificate at all, readable or not. A certificate sign-in whose request carries none
     /// is not a try the throttle counts and no provider is asked. The default says yes.
     fn carries_certificate(&self, headers: &[(String, String)]) -> bool {

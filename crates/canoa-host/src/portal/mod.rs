@@ -12,6 +12,7 @@ pub mod admin;
 mod brand;
 mod conn;
 mod controller;
+mod database;
 #[cfg(test)]
 mod device;
 mod factor;
@@ -46,6 +47,8 @@ use std::time::{Instant, SystemTime};
 
 use canoa::instance_controller::InstanceController;
 use coqui_access::{methods, purposes};
+use coqui_access_kit::cookie::SessionCookie;
+use coqui_access_kit::session::{SessionError, SessionRecord};
 use coqui_access_claims::forwarded::PeerTrust;
 use coqui_transport_pipe::{PipeName, SocketGroup};
 
@@ -74,6 +77,19 @@ pub const COOKIE: &str = "__Host-canoa";
 /// The session cookie of an Office task pane's frame, which a third-party context only carries as `SameSite=None; Partitioned`.
 /// It names the same kind of session as [`COOKIE`], made by claiming a sign-in that ended in the Office dialog.
 pub const PANE_COOKIE: &str = "__Host-canoa-pane";
+
+/// The `Set-Cookie` that keeps `token` in the session cookie `name` for `lasts`; `partitioned` for the task pane's frame, which
+/// another site frames. Empty, it clears the cookie.
+fn session_cookie(name: &str, partitioned: bool, token: &str, lasts: Duration) -> String {
+    match SessionCookie::new(name) {
+        Ok(cookie) => {
+            let cookie = if partitioned { cookie.partitioned() } else { cookie };
+            cookie.set(token, lasts)
+        }
+        // The names are this module's constants, which the shared cookie takes.
+        Err(_) => String::new(),
+    }
+}
 /// Set while a browser signs in for the Office dialog, so that the sign-in ends there and not at the site.
 pub const OFFICE_COOKIE: &str = "__Host-canoa-office";
 /// Where the Office dialog starts a sign-in.
@@ -107,6 +123,8 @@ const MAX_FORM: usize = 16 * 1024;
 const REST: Duration = Duration::from_millis(50);
 /// How often a channel of a session made with a one-time code looks at whether the code is still the account's.
 const CODE_LOOK: Duration = Duration::from_secs(3);
+/// How often a channel's session is read again.
+const SESSION_LOOK: Duration = Duration::from_secs(1);
 
 /// The ways the portal cannot start.
 #[derive(Debug)]
@@ -118,6 +136,8 @@ pub enum PortalError {
     Site(String),
     /// The address or socket could not be bound.
     Listen(io::Error),
+    /// The portal's database could not be opened: the sentence names the file.
+    Database(String),
 }
 
 impl core::fmt::Display for PortalError {
@@ -126,6 +146,7 @@ impl core::fmt::Display for PortalError {
             Self::Settings(what) => write!(f, "portal setting {what}"),
             Self::Site(what) => write!(f, "portal site: {what}"),
             Self::Listen(error) => write!(f, "the portal could not listen: {error}"),
+            Self::Database(sentence) => f.write_str(sentence),
         }
     }
 }
@@ -228,6 +249,15 @@ impl Portal {
         };
         let root =
             web::site_root(site, &[]).map_err(|error| PortalError::Site(error.to_string()))?;
+        // Before anything listens: a portal that cannot keep sessions does not start.
+        let tables = database::open(&settings.database).map_err(PortalError::Database)?;
+        let sessions = Sessions::new(
+            Arc::new(tables.table::<SessionRecord>(database::SESSIONS)),
+            settings.session,
+            settings.max_sessions,
+            settings.max_sessions_per_user,
+        )
+        .map_err(|error| PortalError::Settings(format!("session_seconds: {error}")))?;
         let socket = match &settings.socket {
             Some(path) => {
                 let mut builder = coqui_transport_pipe::Listener::builder()
@@ -281,11 +311,7 @@ impl Portal {
         let proxies = settings.proxies().map_err(PortalError::Settings)?;
         let inner = Inner {
             proxies,
-            sessions: Sessions::new(
-                settings.session,
-                settings.max_sessions,
-                settings.max_sessions_per_user,
-            ),
+            sessions,
             warned: Mutex::new(alloc::collections::BTreeMap::new()),
             unlocked: Mutex::new(alloc::collections::BTreeMap::new()),
             pendings: session::Pendings::new(
@@ -293,7 +319,8 @@ impl Portal {
                 settings.max_pending_tries,
                 settings.max_sessions,
                 settings.max_sessions_per_user,
-            ),
+            )
+            .map_err(|error| PortalError::Settings(format!("pending_seconds: {error}")))?,
             ceremonies: session::Ceremonies::new(settings.max_passkey_ceremonies),
             throttle: Throttle::new(&settings),
             brand,
@@ -305,7 +332,8 @@ impl Portal {
                 settings.office_handoff,
                 settings.max_sessions,
                 settings.max_sessions_per_user,
-            ),
+            )
+            .map_err(|error| PortalError::Settings(format!("office_handoff_seconds: {error}")))?,
             mount: mount::Mount::new(&settings.base_path),
             root,
             instances,
@@ -474,25 +502,19 @@ impl Request {
     /// The value of the cookie called `cookie`; none when the browser sent two of that name, since it cannot be told which is
     /// its own.
     fn cookie(&self, cookie: &str) -> Option<String> {
-        let cookie = &match &self.cookie_slug {
+        let name = match &self.cookie_slug {
             Some(slug) => mount::scoped_name(cookie, slug),
             None => cookie.to_owned(),
         };
-        let mut found = None;
-        for (name, value) in &self.headers {
-            if name != "cookie" {
-                continue;
-            }
-            for part in value.split(';') {
-                if let Some(token) = part.trim().strip_prefix(&format!("{cookie}=")) {
-                    if found.is_some() {
-                        return None;
-                    }
-                    found = Some(token.to_owned());
-                }
-            }
-        }
-        found
+        let headers: Vec<(&str, &[u8])> = self
+            .headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_bytes()))
+            .collect();
+        SessionCookie::new(&name)
+            .ok()?
+            .read(&headers)
+            .map(str::to_owned)
     }
 }
 
@@ -902,7 +924,10 @@ fn asset(kind: &'static str, body: &str) -> Response {
 /// What a browser may ask before it signs in: the ways in this portal accepts here, or, once its sign-in has passed a step, the
 /// next ones, which `"step": "next"` says.
 fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
-    if let Some((_, pending)) = steps::pending_of(inner, request, session::Purpose::SignIn) {
+    // A sign-in whose tries are used up is over: the first step is answered again.
+    if let Some((_, pending)) = steps::pending_of(inner, request, session::Purpose::SignIn)
+        .filter(|(_, pending)| pending.tries_left > 0)
+    {
         match steps::decide_pending(inner, request, conn, &pending, purposes::SIGN_IN) {
             Ok((decision, _)) if !decision.complete && !decision.offers.is_empty() => {
                 let answer = Response::json(
@@ -983,8 +1008,28 @@ fn serve_connection(inner: &Inner, mut conn: Conn) {
     }
 }
 
-fn authed(inner: &Inner, request: &Request) -> Option<Session> {
-    inner.sessions.get(&request.token()?)
+/// The session the request's cookie names, when it stands; the answer to give instead when the sessions cannot be read.
+fn authed(inner: &Inner, request: &Request) -> Result<Option<Session>, Response> {
+    let Some(token) = request.token() else {
+        return Ok(None);
+    };
+    inner
+        .sessions
+        .get(&token)
+        .map_err(|error| unavailable(&error))
+}
+
+/// The answer when the portal's database cannot be read or written: `503`, and nobody is signed in or out by it.
+fn unavailable(error: &SessionError) -> Response {
+    tracing::warn!("the sessions could not be reached: {error}");
+    Response::refusal(503)
+}
+
+/// Says in the log that sessions which should have ended could not be, because the database could not be written.
+fn not_ended(result: Result<(), SessionError>) {
+    if let Err(error) = result {
+        tracing::warn!("sessions that should have ended could not be: {error}");
+    }
 }
 
 /// A host for the signed-in person, started if it must be: or the answer to give instead. An account that is no longer the one
@@ -1026,8 +1071,8 @@ fn resume(
 ) -> Result<(), Response> {
     let groups = match inner.accounts.still(&session.user, session.uid) {
         Standing::Gone => {
-            inner.sessions.close_user(&session.user);
-            inner.pendings.close_user(&session.user);
+            not_ended(inner.sessions.close_user(&session.user, session.uid));
+            inner.pendings.close_user(&session.user, session.uid);
             tracing::info!(
                 "{} is no longer an account: its sessions ended",
                 session.user
@@ -1048,8 +1093,8 @@ fn resume(
         let (standing, made) = inner.accounts.factor_record(&session.user, session.uid);
         match standing {
             FactorStanding::NotEnrolled | FactorStanding::Disabled | FactorStanding::Reset => {
-                inner.sessions.close_user(&session.user);
-                inner.pendings.close_user(&session.user);
+                not_ended(inner.sessions.close_user(&session.user, session.uid));
+                inner.pendings.close_user(&session.user, session.uid);
                 tracing::info!(
                     "{}'s one-time code is gone: its sessions ended",
                     session.user
@@ -1064,8 +1109,8 @@ fn resume(
         }
         // The code that made the session is the one the account has: one set up again since is another factor.
         if made != session.code_made {
-            inner.sessions.close_user(&session.user);
-            inner.pendings.close_user(&session.user);
+            not_ended(inner.sessions.close_user(&session.user, session.uid));
+            inner.pendings.close_user(&session.user, session.uid);
             tracing::info!(
                 "{}'s one-time code was set up again: the sessions made with the old one ended",
                 session.user
@@ -1081,9 +1126,11 @@ fn resume(
                     .iter()
                     .any(|each| each.id == *credential && !each.disabled) => {}
             Ok(_) | Err(PasskeyError::Unsupported) => {
-                inner
-                    .sessions
-                    .close_passkey(&session.user, Some(credential));
+                not_ended(inner.sessions.close_passkey(
+                    &session.user,
+                    session.uid,
+                    Some(credential),
+                ));
                 tracing::info!(
                     "{}'s passkey is gone: the sessions it opened ended",
                     session.user
@@ -1093,6 +1140,33 @@ fn resume(
             Err(_) => {
                 tracing::warn!("the passkeys could not be read: the request is not served");
                 return Err(Response::refusal(503));
+            }
+        }
+    }
+    // A session a certificate signed in does not outlive its pin: one removed or replaced, here, by an administrator or while
+    // the portal was stopped, ends it at its next use.
+    if let Some(fingerprint) = &session.fingerprint {
+        for step in session.done.iter().filter(|step| step.method == methods::CERTIFICATE) {
+            let provider = step.provider.as_deref().unwrap_or_default();
+            match inner
+                .accounts
+                .certificate_stands(&session.user, session.uid, provider, fingerprint)
+            {
+                Ok(true) => {}
+                Ok(false) => {
+                    not_ended(inner.sessions.close_id(session));
+                    tracing::info!(
+                        "{}'s certificate is no longer pinned to them: the session it opened ended",
+                        session.user
+                    );
+                    return Err(Response::refusal(401));
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        "the pinned certificates could not be read: the request is not served ({error:?})"
+                    );
+                    return Err(Response::refusal(503));
+                }
             }
         }
     }
@@ -1107,7 +1181,7 @@ fn resume(
         Ok(decision) if decision.complete => {}
         Ok(decision) => {
             if let Some(token) = request.token() {
-                inner.sessions.close(&token);
+                not_ended(inner.sessions.close(&token));
             }
             tracing::info!(
                 "{}'s session ended: not accepted from {} (rule {})",
@@ -1149,7 +1223,7 @@ fn route(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         // The sign-in is the app's own screen: this address answers the app, which asks `GET /portal/session` and
         // `GET /portal/methods` and posts the form to `POST /portal/login`.
         ("GET" | "HEAD", LOGIN) => {
-            let public = authed(inner, request).is_none();
+            let public = matches!(authed(inner, request), Ok(None));
             site_file(
                 inner,
                 request,
@@ -1163,23 +1237,25 @@ fn route(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         ("GET" | "HEAD", page::JS_PATH) => asset("text/javascript; charset=utf-8", page::JS),
         ("GET" | "HEAD", METHODS) => methods_response(inner, request, conn),
         ("GET" | "HEAD", CERTIFICATE) => match authed(inner, request) {
-            Some(session) => match resume(inner, request, conn, &session) {
+            Ok(Some(session)) => match resume(inner, request, conn, &session) {
                 Ok(()) => certificate_page(inner, request, conn, &session, None),
                 // A session that ended is a browser to sign in again.
                 Err(refusal) if refusal.status == 401 => Response::redirect(LOGIN),
                 Err(refusal) => refusal,
             },
-            None => Response::redirect(LOGIN),
+            Ok(None) => Response::redirect(LOGIN),
+            Err(refusal) => refusal,
         },
         ("POST", CERTIFICATE) => match authed(inner, request) {
-            Some(session) if from_own_page(request, conn) => {
+            Ok(Some(session)) if from_own_page(request, conn) => {
                 match resume(inner, request, conn, &session) {
                     Ok(()) => certificate_action(inner, request, conn, &session),
                     Err(refusal) => refusal,
                 }
             }
-            Some(_) => Response::refusal(403),
-            None => Response::refusal(401),
+            Ok(Some(_)) => Response::refusal(403),
+            Ok(None) => Response::refusal(401),
+            Err(refusal) => refusal,
         },
         ("POST", LOGIN) => steps::sign_in(inner, request, conn, started),
         ("POST", PASSKEY) => passkeys::challenge(inner, request, conn),
@@ -1193,45 +1269,51 @@ fn route(inner: &Inner, request: &Request, conn: &Conn) -> Response {
             if !from_own_page(request, conn) {
                 return Response::refusal(403);
             }
+            // A session that cannot be ended now is kept, cookie and all, so that the person can try again.
             for cookie in [COOKIE, PANE_COOKIE] {
-                if let Some(token) = request.cookie(cookie) {
-                    inner.sessions.close(&token);
+                if let Some(token) = request.cookie(cookie)
+                    && let Err(error) = inner.sessions.close(&token)
+                {
+                    return unavailable(&error);
                 }
             }
             Response::redirect(LOGIN)
                 .with(
                     "Set-Cookie",
-                    format!("{COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"),
+                    session_cookie(COOKIE, false, "", Duration::ZERO),
                 )
                 .with(
                     "Set-Cookie",
-                    format!(
-                        "{PANE_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=0"
-                    ),
+                    session_cookie(PANE_COOKIE, true, "", Duration::ZERO),
                 )
         }
         ("GET", "/portal/session") => match authed(inner, request) {
-            Some(session) => match resume(inner, request, conn, &session) {
+            Ok(Some(session)) => match resume(inner, request, conn, &session) {
                 Ok(()) => Response::json(200, &SessionAnswer { user: session.user }),
                 Err(refusal) => refusal,
             },
-            None => Response::refusal(401),
+            Ok(None) => Response::refusal(401),
+            Err(refusal) => refusal,
         },
         ("GET" | "HEAD", web::HOST_INDEX) => match authed(inner, request) {
             // It starts the person's host, so only the site's own page may ask for it.
-            Some(_) if !same_site(request) => Response::refusal(403),
-            Some(session) => index(inner, request, conn, &session),
-            None => Response::refusal(401),
+            Ok(Some(_)) if !same_site(request) => Response::refusal(403),
+            Ok(Some(session)) => index(inner, request, conn, &session),
+            Ok(None) => Response::refusal(401),
+            Err(refusal) => refusal,
         },
         ("POST", "/portal/pair") => match authed(inner, request) {
-            Some(session) if from_own_page(request, conn) => pair(inner, request, conn, &session),
-            Some(_) => Response::refusal(403),
-            None => Response::refusal(401),
+            Ok(Some(session)) if from_own_page(request, conn) => {
+                pair(inner, request, conn, &session)
+            }
+            Ok(Some(_)) => Response::refusal(403),
+            Ok(None) => Response::refusal(401),
+            Err(refusal) => refusal,
         },
         ("GET" | "HEAD", _) if path.starts_with("/portal/") => Response::refusal(404),
         // The app and its files are anyone's: the app draws the sign-in itself, and what it shows of a person's own comes from the
         // routes above, which need a session.
-        ("GET" | "HEAD", _) => site(inner, request, authed(inner, request).is_none()),
+        ("GET" | "HEAD", _) => site(inner, request, matches!(authed(inner, request), Ok(None))),
         _ => Response::refusal(405).with("Allow", "GET, HEAD, POST".to_owned()),
     }
 }
@@ -1274,11 +1356,10 @@ fn presented(request: &Request) -> Vec<(String, String)> {
 /// Whether the password typed to sign this session in, within `enrol`, was typed with the certificate `fingerprint` offered: then
 /// the person has confirmed that very certificate, and needs no second password to pin it.
 fn confirmed(inner: &Inner, session: &Session, fingerprint: &str) -> bool {
-    session.method == Some(Method::Password)
-        && session
-            .password_at
-            .is_some_and(|at| at.elapsed() <= inner.settings.enrol)
-        && session.fingerprint.as_deref() == Some(fingerprint)
+    session.password_at.is_some_and(|at| {
+        let age = session::unix_now().saturating_sub(at);
+        u64::try_from(age).is_ok_and(|age| age <= inner.settings.enrol.as_secs())
+    }) && session.fingerprint.as_deref() == Some(fingerprint)
 }
 
 /// The page of the signed-in person's certificates: the one their browser offers here, and the one pinned to their account.
@@ -1387,9 +1468,11 @@ fn certificate_action(
                         cert.fingerprint
                     );
                     // What a replaced pin let in does not outlive it.
-                    inner
-                        .sessions
-                        .close_certificates(&session.user, Some(&cert.fingerprint));
+                    not_ended(inner.sessions.close_certificates(
+                        &session.user,
+                        session.uid,
+                        Some(&cert.fingerprint),
+                    ));
                     certificate_page(
                         inner,
                         request,
@@ -1432,7 +1515,11 @@ fn certificate_action(
                         session.user,
                         offered.as_deref().unwrap_or("none")
                     );
-                    inner.sessions.close_certificates(&session.user, None);
+                    not_ended(
+                        inner
+                            .sessions
+                            .close_certificates(&session.user, session.uid, None),
+                    );
                 }
                 certificate_page(
                     inner,
@@ -1712,8 +1799,10 @@ fn upgrade(inner: &Inner, conn: &mut Conn, request: &Request) {
     if !host_ok(inner, request) {
         return refuse(conn, 421);
     }
-    let Some(session) = authed(inner, request) else {
-        return refuse(conn, 401);
+    let session = match authed(inner, request) {
+        Ok(Some(session)) => session,
+        Ok(None) => return refuse(conn, 401),
+        Err(refusal) => return refuse(conn, refusal.status),
     };
     if request.method != "GET" || !from_own_page(request, conn) {
         return refuse(conn, 403);
@@ -1782,16 +1871,27 @@ fn relay_to(
     {
         return;
     }
-    let id = session.id;
-    // A channel outlives the request that opened it, so a session made with a code is looked at again every few seconds: a reset
-    // ends its channels too.
+    // A channel outlives the request that opened it, so its session is looked at again each second, and a session made with a
+    // code or a passkey every few seconds: a reset ends its channels too. One that cannot be read keeps the channel, as a
+    // request that cannot be served is answered `503` and keeps its session.
     let looked = Mutex::new(Instant::now());
+    let stood = Mutex::new(Instant::now());
     relay::run(
         conn,
         channel,
         &|| {
-            if !inner.sessions.alive(id) {
-                return false;
+            {
+                let mut at = stood.lock().unwrap_or_else(PoisonError::into_inner);
+                if at.elapsed() >= SESSION_LOOK {
+                    *at = Instant::now();
+                    match inner.sessions.alive(&session.id) {
+                        Ok(true) => {}
+                        Ok(false) => return false,
+                        Err(error) => {
+                            tracing::warn!("a channel's session could not be read: {error}");
+                        }
+                    }
+                }
             }
             if coded(session) || session.passkey.is_some() {
                 let mut at = looked.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1809,7 +1909,7 @@ fn relay_to(
                                 | FactorStanding::Reset
                         ) || (standing == FactorStanding::Enrolled && made != session.code_made)
                         {
-                            inner.sessions.close_id(id);
+                            not_ended(inner.sessions.close_id(session));
                             return false;
                         }
                     }
@@ -1820,7 +1920,7 @@ fn relay_to(
                                     .iter()
                                     .any(|each| each.id == *credential && !each.disabled) => {}
                             Ok(_) | Err(PasskeyError::Unsupported) => {
-                                inner.sessions.close_id(id);
+                                not_ended(inner.sessions.close_id(session));
                                 return false;
                             }
                             Err(_) => {}

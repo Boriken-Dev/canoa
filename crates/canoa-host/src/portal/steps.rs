@@ -8,10 +8,14 @@
 //! passed are enough.
 
 use super::access::owner_of;
-use super::session::{Pending, Purpose, Tried};
+use super::session::{Made, Pending, Purpose, Settled, Tried, unix_now};
 use super::throttle::{self, PersonTry};
 use super::*;
+use coqui_access::Factor;
+use coqui_access_kit::flow::Trying;
+use coqui_access_kit::session::Marks;
 use coqui_access_kit::throttle::Limit;
+use core::cell::Cell;
 
 /// The header that names where the Office dialog goes once its sign-in is done, for a request that cannot follow a redirect.
 pub const HANDOFF: &str = "Portal-Handoff";
@@ -37,25 +41,31 @@ pub enum Stale {
     Unavailable,
 }
 
-/// The pending state of `purpose` that the request's cookie names.
+/// The pending state of `purpose` that the request's cookie names, also when its tries are used up.
 pub fn pending_of(inner: &Inner, request: &Request, purpose: Purpose) -> Option<(String, Pending)> {
     let token = request.cookie(PENDING)?;
-    let pending = inner.pendings.get(&token)?;
-    (pending.purpose == purpose).then_some((token, pending))
+    let pending = inner.pendings.get(&token, purpose, None)?;
+    Some((token, pending))
+}
+
+/// The setup the request's cookie names that the signed-in `session` began.
+pub fn enrol_of(inner: &Inner, request: &Request, session: &Session) -> Option<(String, Pending)> {
+    let token = request.cookie(PENDING)?;
+    let pending = inner
+        .pendings
+        .get(&token, Purpose::Enrol, Some(&session.id))?;
+    (pending.uid == session.uid && pending.user == session.user).then_some((token, pending))
 }
 
 /// The header that sets the pending cookie.
 pub fn pending_cookie(inner: &Inner, token: &str, lifetime: Duration) -> String {
     let _ = inner;
-    format!(
-        "{PENDING}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={}",
-        lifetime.as_secs()
-    )
+    session_cookie(PENDING, false, token, lifetime)
 }
 
 /// The header that clears the pending cookie.
 pub fn clear_pending() -> String {
-    format!("{PENDING}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0")
+    session_cookie(PENDING, false, "", Duration::ZERO)
 }
 
 /// What the policy offers for the steps a pending state has passed, and the account's groups as the directory has them now.
@@ -173,10 +183,12 @@ pub struct Cx<'a> {
 pub struct Guard {
     attempt: throttle::Attempt,
     person: Option<PersonTry>,
+    /// The try counted against the pending sign-in, held until the step is kept or decided; right or wrong, it stays counted.
+    trying: Option<Trying>,
 }
 
 impl Guard {
-    /// The step was right: its counts are taken back.
+    /// The step was right: its counts are taken back, all but the pending sign-in's try.
     pub fn succeeded(self, inner: &Inner) {
         inner.throttle.succeeded(self.attempt);
         if let Some(person) = self.person {
@@ -184,12 +196,21 @@ impl Guard {
         }
     }
 
-    /// The step could not be judged (every place to check it was taken): its counts are taken back.
+    /// The step could not be judged (every place to check it was taken): its counts are taken back, the pending sign-in's try
+    /// too.
     pub fn not_judged(self, inner: &Inner) {
         inner.throttle.not_judged(self.attempt);
         if let Some(person) = self.person {
             inner.throttle.person_succeeded(person);
         }
+        if let Some(trying) = self.trying {
+            inner.pendings.not_judged(trying);
+        }
+    }
+
+    /// The pending sign-in's try, for the step it is to be kept with.
+    pub fn take_try(&mut self) -> Option<Trying> {
+        self.trying.take()
     }
 }
 
@@ -228,12 +249,6 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
     let inner = cx.inner;
     let seen = client_address(inner, cx.request, cx.conn);
     let address = shown(seen);
-    if let Some((token, _)) = cx.pending
-        && inner.pendings.begin_try(token) == Tried::Ended
-    {
-        tracing::info!("a pending sign-in from {address} ended: its time or its tries are used");
-        return Err((cx.ended)());
-    }
     let who = match (counted, key) {
         (Counted::Certificate, _) => Some(throttle::Subject::Certificate),
         (Counted::Passkey, _) => Some(throttle::Subject::Passkey),
@@ -258,6 +273,21 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
                     .with("Retry-After", wait.to_string()),
             ));
         }
+    };
+    // A try the throttle held off is checked by nobody and uses none of the pending sign-in's; one that finds it ended takes the
+    // throttle's count back.
+    let trying = match cx.pending {
+        Some((_, pending)) => match inner.pendings.begin_try(pending) {
+            Tried::Allowed(trying) => Some(trying),
+            Tried::Ended => {
+                inner.throttle.not_judged(attempt);
+                tracing::info!(
+                    "a pending sign-in from {address} ended: its time or its tries are used"
+                );
+                return Err((cx.ended)());
+            }
+        },
+        None => None,
     };
     // An administrator's unlock, written where the portal can see it, clears what was counted for the account.
     if let Some((name, uid)) = cx.account
@@ -329,7 +359,11 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
     if !attempt.wait.is_zero() {
         thread::sleep(attempt.wait);
     }
-    Ok(Guard { attempt, person })
+    Ok(Guard {
+        attempt,
+        person,
+        trying,
+    })
 }
 
 /// The method a form word names.
@@ -558,19 +592,19 @@ fn certificate_failure(cx: &Cx<'_>, address: IpAddr, why: &str, notice: page::No
     after_floor(cx.inner, cx.started, (cx.fail)(401, notice, None))
 }
 
-/// `pending` with the step `taken` added: the steps passed, the first method, when a password was typed, and the certificate the
-/// request carried, which is what a pin made from the session this opens may be.
+/// `pending` with the step `taken` added: the steps passed, when a password was typed, and the certificate the request carried,
+/// which is what a pin made from the session this opens may be. Answers the step and its marks, as the store keeps them.
 pub fn record_step(
     inner: &Inner,
     request: &Request,
     conn: &Conn,
     pending: &mut Pending,
     taken: &Taken,
-) {
+) -> (Factor, Marks) {
     let factor = policy::factor(taken.method, &taken.provider, taken.uid);
     pending.done.retain(|done| done.method != taken.method.id());
-    pending.done.push(factor);
-    pending.first.get_or_insert(taken.method);
+    pending.done.push(factor.clone());
+    let mut marks = Marks::default();
     let carried = || {
         if conn.from_proxy() {
             inner
@@ -584,13 +618,26 @@ pub fn record_step(
     };
     match taken.method {
         Method::Password => {
-            pending.password_at = Some(Instant::now());
+            let at = unix_now();
+            pending.password_at = Some(at);
+            marks = marks.password_at(at);
             pending.fingerprint = carried();
         }
-        Method::Passkey => pending.passkey.clone_from(&taken.credential),
+        Method::Passkey => {
+            pending.passkey.clone_from(&taken.credential);
+            if let Some(id) = &taken.credential {
+                marks = marks.passkey(id.as_str());
+            }
+        }
         Method::Certificate if pending.password_at.is_none() => pending.fingerprint = carried(),
         _ => {}
     }
+    if let Some(fingerprint) = &pending.fingerprint
+        && matches!(taken.method, Method::Password | Method::Certificate)
+    {
+        marks = marks.certificate(fingerprint.as_str());
+    }
+    (factor, marks)
 }
 
 /// What a step led to.
@@ -603,7 +650,7 @@ pub enum Advance {
 
 /// Decides again with the step `taken` added to `pending`: the session opens when the steps are enough, the sign-in waits for
 /// more when the policy offers more, and a sign-in the policy offers nothing more is refused as a wrong password is.
-pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) -> Advance {
+pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>) -> Advance {
     let inner = cx.inner;
     let (request, conn) = (cx.request, cx.conn);
     let seen = client_address(inner, request, conn);
@@ -612,88 +659,85 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
         Some((token, state)) => (Some(token), state),
         None => (
             None,
-            Pending {
-                user: taken.user.clone(),
-                uid: taken.uid,
-                purpose: Purpose::SignIn,
-                session: None,
-                done: Vec::new(),
-                tries: 0,
-                first: None,
-                password_at: None,
-                fingerprint: None,
-                passkey: None,
-            },
+            Pending::new(&taken.user, taken.uid, Purpose::SignIn, None),
         ),
     };
-    record_step(inner, request, conn, &mut state, &taken);
+    let (factor, marks) = record_step(inner, request, conn, &mut state, &taken);
     let refused_notice = match taken.method {
         Method::Certificate => page::Notice::Certificate,
         Method::Password => page::Notice::Failed,
         Method::Passkey => page::Notice::Passkey,
         _ => page::Notice::CodeFailed,
     };
-    let decided = inner.policy.decide(policy::context(
-        purposes::SIGN_IN,
-        seen,
-        Some(policy::person(&taken.user, taken.uid, &taken.groups)),
-        state.done.clone(),
-    ));
+    let person = policy::person(&taken.user, taken.uid, &taken.groups);
+    let undecided = Cell::new(false);
     // The steps are not enough and nothing more is asked, or the policy could not say: the sign-in ends, answered, counted and
     // slowed as a wrong password is, so nothing tells the two apart.
-    let end = |token: &Option<String>| {
-        if let Some(token) = token {
-            inner.pendings.close(token);
-        }
-    };
-    let mut decision = match decided {
-        Ok(decision) => decision,
-        Err(why) => {
-            tracing::warn!("the sign-in policy could not decide: {why}");
-            end(&token);
-            return Advance::Respond(refused(cx, refused_notice));
-        }
-    };
-    if !decision.complete {
-        usable(inner, conn, &mut decision);
-        if decision.offers.is_empty() {
-            tracing::info!(
-                "a {} sign-in from {} is not enough (rule {})",
-                taken.method.id(),
-                shown(seen),
-                decision.rule_name()
-            );
-            end(&token);
-            return Advance::Respond(refused(cx, refused_notice));
-        }
-        let token = match token {
-            Some(token) => {
-                inner.pendings.record(&token, &state);
-                token
-            }
-            None => match inner.pendings.open(state.clone()) {
-                Some(token) => token,
-                None => {
-                    taken.guard.succeeded(inner);
-                    return Advance::Respond((cx.fail)(503, page::Notice::Busy, None));
+    let mut decide = |done: &[Factor]| {
+        match inner.policy.decide(policy::context(
+            purposes::SIGN_IN,
+            seen,
+            Some(person.clone()),
+            done.to_vec(),
+        )) {
+            Ok(mut decision) => {
+                if !decision.complete {
+                    usable(inner, conn, &mut decision);
+                    if decision.offers.is_empty() {
+                        tracing::info!(
+                            "a {} sign-in from {} is not enough (rule {})",
+                            taken.method.id(),
+                            shown(seen),
+                            decision.rule_name()
+                        );
+                    }
                 }
-            },
-        };
-        taken.guard.succeeded(inner);
-        return Advance::Next(Next {
-            token,
-            pending: state,
-            decision,
-            groups: taken.groups,
-        });
-    }
-    // Enough: the session opens with the steps it was made of.
-    end(&token);
-    let method = if state.password_at.is_some() {
-        Some(Method::Password)
-    } else {
-        state.first
+                Some(decision)
+            }
+            Err(why) => {
+                tracing::warn!("the sign-in policy could not decide: {why}");
+                undecided.set(true);
+                None
+            }
+        }
     };
+    let trying = taken.guard.take_try();
+    let who = match inner
+        .pendings
+        .settle(&state, trying, factor, marks, &mut decide)
+    {
+        Settled::Complete(who) => who,
+        Settled::More(token, pending, decision) => {
+            taken.guard.succeeded(inner);
+            return Advance::Next(Next {
+                token,
+                pending,
+                decision,
+                groups: taken.groups,
+            });
+        }
+        Settled::Refused => {
+            if undecided.get()
+                && let Some(token) = &token
+            {
+                inner.pendings.close(token);
+            }
+            return Advance::Respond(refused(cx, refused_notice));
+        }
+        Settled::Ended => {
+            taken.guard.succeeded(inner);
+            return Advance::Respond(if token.is_some() {
+                (cx.ended)()
+            } else {
+                (cx.fail)(503, page::Notice::Busy, None)
+            });
+        }
+    };
+    // Enough: the session opens with the steps it was made of, and the marks they left.
+    state.done.clone_from(&who.steps);
+    state.password_at = who.marks.password_at;
+    state.fingerprint.clone_from(&who.marks.certificate);
+    state.passkey.clone_from(&who.marks.passkey);
     // A session made with a code keeps which code it was, so that a code taken away, or set up again, does not carry it.
     let coded = state
         .done
@@ -711,18 +755,20 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
     } else {
         None
     };
+    let made = Made {
+        password_at: state.password_at,
+        fingerprint: state.fingerprint.clone(),
+        done: state.done.clone(),
+        code_made,
+        passkey: state.passkey.clone(),
+    };
     // A sign-in made for the Office dialog opens no session here: the dialog shares no cookies with the task pane, which is what
     // needs one. It leaves a handoff, and the string that names it goes back to the dialog's page.
     if inner.office.is_some() && request.cookie(OFFICE_COOKIE).is_some() {
         let handed = inner.handoffs.open(session::Handoff {
             user: taken.user.clone(),
             uid: taken.uid,
-            method,
-            password_at: state.password_at,
-            fingerprint: state.fingerprint.clone(),
-            done: state.done.clone(),
-            code_made,
-            passkey: state.passkey.clone(),
+            made,
         });
         taken.guard.succeeded(inner);
         let Some(string) = handed else {
@@ -749,17 +795,13 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
                 .with("Set-Cookie", clear_pending()),
         );
     }
-    let Some((session_token, _)) = inner.sessions.open_after(
-        &taken.user,
-        taken.uid,
-        method,
-        state.password_at,
-        state.fingerprint.clone(),
-        state.done.clone(),
-        code_made,
-        state.passkey.clone(),
-    ) else {
+    let opened = inner.sessions.open(&taken.user, taken.uid, made);
+    let Ok(Some((session_token, _))) = opened else {
         taken.guard.succeeded(inner);
+        if let Err(error) = opened {
+            tracing::warn!("{} could not be signed in: {error}", taken.user);
+            return Advance::Respond((cx.fail)(503, page::Notice::Unavailable, None));
+        }
         return Advance::Respond((cx.fail)(503, page::Notice::Busy, None));
     };
     taken.guard.succeeded(inner);
@@ -788,10 +830,7 @@ pub fn advance(cx: &Cx<'_>, taken: Taken, pending: Option<(String, Pending)>) ->
         answer
             .with(
                 "Set-Cookie",
-                format!(
-                    "{COOKIE}={session_token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={}",
-                    inner.settings.session.as_secs()
-                ),
+                session_cookie(COOKIE, false, &session_token, inner.settings.session),
             )
             .with("Set-Cookie", clear_pending()),
     )

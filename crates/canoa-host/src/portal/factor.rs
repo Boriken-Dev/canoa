@@ -37,7 +37,7 @@ enum Gate {
 }
 
 fn actor(inner: &Inner, request: &Request, conn: &Conn) -> Result<Actor, Response> {
-    if let Some(session) = authed(inner, request) {
+    if let Some(session) = authed(inner, request)? {
         return match resume(inner, request, conn, &session) {
             Ok(()) => Ok(Actor::Session(session)),
             // A session that ended is a browser to sign in again.
@@ -71,11 +71,7 @@ fn who_of(inner: &Inner, request: &Request, actor: &Actor) -> Result<Who, Respon
 /// The enrolment steps a signed-in person has passed, if they have begun.
 fn enrol_pending(inner: &Inner, request: &Request, actor: &Actor) -> Option<(String, Pending)> {
     match actor {
-        Actor::Session(session) => {
-            steps::pending_of(inner, request, Purpose::Enrol).filter(|(_, pending)| {
-                pending.session == Some(session.id) && pending.uid == session.uid
-            })
-        }
+        Actor::Session(session) => steps::enrol_of(inner, request, session),
         Actor::Setup(..) => None,
     }
 }
@@ -289,14 +285,11 @@ pub fn hand_off(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     let Some((_, pending)) = steps::pending_of(inner, request, Purpose::SignIn) else {
         return Response::refusal(401);
     };
-    let ticket = Pending {
-        purpose: Purpose::Handoff,
-        ..pending
-    };
-    let Some(string) = inner
-        .pendings
-        .open_for(ticket, Duration::from_secs(HANDOFF_SECONDS))
-    else {
+    let Some(string) = inner.pendings.copy(
+        &pending,
+        Purpose::Handoff,
+        Duration::from_secs(HANDOFF_SECONDS),
+    ) else {
         return Response::refused(503, page::Notice::Busy.reason());
     };
     Response::text(200, "text/plain; charset=utf-8", "")
@@ -310,20 +303,11 @@ pub fn hand_off(inner: &Inner, request: &Request, conn: &Conn) -> Response {
 /// `GET /portal/factor?handoff=STRING`: trades the string, once, for a pending sign-in of this browser's own, and goes on to the
 /// page. A string that is unknown, used or too old is a browser to sign in.
 fn claim(inner: &Inner, string: &str) -> Response {
-    let Some(ticket) = inner
+    let Some(token) = inner
         .pendings
-        .get(string)
-        .filter(|pending| pending.purpose == Purpose::Handoff)
+        .hand_over(string, Purpose::Handoff, Purpose::SignIn)
     else {
         return Response::redirect(LOGIN);
-    };
-    inner.pendings.close(string);
-    let state = Pending {
-        purpose: Purpose::SignIn,
-        ..ticket
-    };
-    let Some(token) = inner.pendings.open(state) else {
-        return Response::refused(503, page::Notice::Busy.reason());
     };
     Response::redirect(FACTOR)
         .with(
@@ -445,40 +429,34 @@ fn step(
         fail: &fail,
         ended: &ended,
     };
-    let taken = match steps::take_step(&cx, &decision, method) {
+    let mut taken = match steps::take_step(&cx, &decision, method) {
         Ok(taken) => taken,
         Err(response) => return response,
     };
-    let (token, mut state) = match enrol {
-        Some(found) => found,
+    let (began, mut state) = match enrol {
+        Some((_, state)) => (true, state),
         None => (
-            String::new(),
-            Pending {
-                user: who.user.clone(),
-                uid: who.uid,
-                purpose: Purpose::Enrol,
-                session: Some(session.id),
-                done: Vec::new(),
-                tries: 0,
-                first: None,
-                password_at: None,
-                fingerprint: None,
-                passkey: None,
-            },
+            false,
+            Pending::new(
+                &who.user,
+                who.uid,
+                Purpose::Enrol,
+                Some(session.id.clone()),
+            ),
         ),
     };
-    steps::record_step(inner, request, conn, &mut state, &taken);
-    let token = if token.is_empty() {
-        match inner.pendings.open_for(state.clone(), inner.settings.enrol) {
-            Some(token) => token,
-            None => {
-                taken.guard.succeeded(inner);
-                return fail(503, page::Notice::Busy, None);
-            }
-        }
-    } else {
-        inner.pendings.record(&token, &state);
-        token
+    let (factor, marks) = steps::record_step(inner, request, conn, &mut state, &taken);
+    let trying = taken.guard.take_try();
+    let Some(token) = inner
+        .pendings
+        .keep(&state, trying, factor, marks, inner.settings.enrol)
+    else {
+        taken.guard.succeeded(inner);
+        return if began {
+            ended()
+        } else {
+            fail(503, page::Notice::Busy, None)
+        };
     };
     taken.guard.succeeded(inner);
     stand(inner, request, conn, actor, who, Some(&state), None, 200).with(
