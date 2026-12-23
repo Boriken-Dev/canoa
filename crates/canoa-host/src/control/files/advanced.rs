@@ -140,6 +140,7 @@ pub(crate) const TABLES: &[Table] = &[
             ("socket_group", Text),
             ("listen", Text),
             ("site", Text),
+            ("database", Text),
             ("brand", Text),
             ("base_path", Text),
             ("adjust_contrast", Bool),

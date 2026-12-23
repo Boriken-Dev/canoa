@@ -32,8 +32,10 @@ browser ──HTTPS──> proxy ──HTTP over a Unix socket──> {{ program
   sign-in is answered no sooner than `failure_floor_seconds` after it began, so its time does not tell an account that exists
   from one that does not, as long as the difference is shorter than the floor: set it above the slowest a directory answers.
 - **Keeps the browser signed in** with one cookie, `__Host-canoa`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no
-  `Domain`. The token is never in a page's script or a response body, and only its digest is kept. An account keeps at most
-  `max_sessions_per_user` sessions; the oldest goes. A sign-in, a sign-out, a pairing and a channel need the request's `Origin`
+  `Domain`. The token is never in a page's script or a response body, and only its digest is kept, in the portal's own database
+  (`database`, below), so a restart of the portal signs nobody out. What a session stands on is asked again at each use, after a
+  restart too: the account by its name and user id, the code, passkey or pinned certificate it was signed in with, even when that
+  went while the portal was stopped. An account keeps at most `max_sessions_per_user` sessions; the one unused longest goes. A sign-in, a sign-out, a pairing and a channel need the request's `Origin`
   to be this site's own scheme and host, and `/{{ config_file }}`, which starts a host, refuses a browser that says it is a
   cross-site request. Every answer sends `Referrer-Policy: same-origin`, since a browser posts `Origin: null` from a page
   that sends no referrer.
@@ -164,6 +166,19 @@ not offered here, `429` too many tries (with `Retry-After`), `503` busy or not a
 | `unavailable` | `503` | The accounts, the policy or the passkey provider could not be asked |
 | `method-not-offered` | `403` | The sign-in policy does not offer that method here; nothing was asked or counted |
 | `origin` | `403` | The request did not come from the portal's own page |
+
+Beside it, `Portal-Reason` names the same refusal in coqui-access's shared words (`coqui_access_signin::Refusal`): `failed`
+for `credentials`, `certificate-refused`, `certificate-unreadable`, `code-wrong` and `passkey-refused`; `no_certificate`,
+`certificate_expired`, `certificate_not_enrolled` (`certificate-unpinned`), `ended`, `too_many_attempts`, `unavailable` (`busy`
+too) and `not_offered`. `origin` has none. `Retry-After` on a `429` is the seconds until the limit that refused the try lets one
+through again, if nobody tries before; for a limit that counts other people's tries (a network's, the visitors' of unknown
+address) it is the whole `failure_window_seconds`, so that it tells nobody when others tried.
+
+`GET /portal/methods` answers coqui-access's `Offered`, with `step` beside it: `{"methods": [...], "next": false}` at the first
+step, and for a sign-in that waits `{"step": "next", "methods": [...], "next": true, "ends_in_s": SECONDS}`, with `"setup":
+"allowed"` or `"administrator"` (as `Portal-Setup` below says `link` or `administrator`) and, on the proxy's socket,
+`"certificate": true` or `false` for whether the request carried a certificate. A sign-in that has used its tries, or ended, is
+answered as the first step.
 
 `GET /portal/methods` with the pending cookie also says whether the second step may set a one-time code up, in the header
 `Portal-Setup`: `link` (the person may, at `/portal/factor`) or `administrator` (an administrator does); the header is absent when there
@@ -567,9 +582,10 @@ it (the unit's `StateDirectory={{ program }}-portal`, mode `0700`). Install the 
   saying the browser must present its certificate where that is the step, and **Start over** (`POST /portal/login` with
   `method=cancel`). `GET /portal/methods` with the cookie answers `{"step": "next", "methods": [...]}`. When a sign-in by password
   carries a certificate on the proxy's socket and the next step may be a certificate, that is tried in the same request.
-  The portal restarting ends every pending sign-in.
-- **It ends.** After `pending_seconds` (default 300) or `max_pending_tries` tries (default 5), right or wrong, the sign-in ends
-  and the page starts over; the try that comes after the last is not checked.
+  The portal keeps pending sign-ins in memory, through coqui-access's flow, so its restarting ends every one of them.
+- **It ends.** After `pending_seconds` (default 300, counted in whole seconds) or `max_pending_tries` tries (default 5), right or
+  wrong, the sign-in ends and the page starts over; the try that comes after the last is not checked. A try the throttle refuses
+  (`429`) uses none of the sign-in's tries.
 - **A step names the same account.** A code is presented for the account the first step named, and nothing the browser sends
   names another. A password or certificate that names a different account fails and counts.
 - **Guessing a code is bounded four ways.** Each try is counted like a wrong password for the address and the account, which
@@ -712,6 +728,7 @@ and the portal does not start when they differ.
 socket = "/run/{{ program }}-portal/portal.sock"   # what the proxy reaches the portal at
 socket_group = "{{ program }}-proxy"                # the group that may connect to it: the proxy's user and this account only
 site = "/opt/{{ program }}/site"               # the web app's build (flutter build web --csp --no-web-resources-cdn)
+# database = "/var/lib/{{ program }}-portal/portal.sqlite3"   # where signed-in browsers are kept, see "Its database"
 # brand = "/etc/{{ program }}/brand.json"      # the name and mark of the portal's pages, see "The portal's pages carry a brand"; the build's own when unset
 # base_path = "/"                      # the path the proxy serves the portal under, such as "/{{ program }}/", see "Under a path prefix"
 # adjust_contrast = true               # move the pages' accent and notice text until each holds a contrast of 4.5; false uses the default look's colours as given
@@ -770,6 +787,17 @@ unit = "{{ program }}@{user}.service"         # the person's unit, {user} standi
 # elevate = []                         # a command put before it, such as ["sudo", "-n"], for a machine with no polkit rule
 # timeout_seconds = 60                 # how long a call to it may take
 ```
+
+### Its database
+
+The portal keeps the sessions of signed-in browsers in one SQLite file of its own, `database` (default
+`/var/lib/{{ program }}-portal/portal.sqlite3`, in the unit's `StateDirectory={{ program }}-portal`), so that a restart signs nobody
+out. It holds the digest of each token a browser carries and what each session was signed in with, never a token that opens one.
+The portal makes the file readable and writable by its own account alone (mode `0600`, narrowed at each start) and refuses a link
+or a folder in its place. A file that cannot be opened stops the portal at its start with a sentence that names it; one that cannot
+be read or written later answers `503` and signs nobody in or out until it can. Do not point it at a person's host's
+`sessions.sqlite3` or `history.sqlite3`. Waiting sign-ins and the Office dialog's hand-offs are not in it: they live in memory and a
+restart starts them over.
 
 ### The instance controller
 
