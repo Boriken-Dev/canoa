@@ -64,7 +64,7 @@ class RelatedRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = context.chatLook;
     return Material(
-      color: context.look.rail,
+      color: context.shellLook.rail,
       child: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 18, 10, 6),

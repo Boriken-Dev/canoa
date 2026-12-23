@@ -92,7 +92,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     final active = workspace.active;
     final pane = workspace.focused;
     return Material(
-      color: context.look.bar,
+      color: context.shellLook.bar,
       child: SizedBox(
         height: 38,
         child: Row(children: [
@@ -109,7 +109,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
                       selected: identical(tab, active),
                       label: tab.name,
                       child: Material(
-                        color: identical(tab, active) ? context.look.selected : Colors.transparent,
+                        color: identical(tab, active) ? context.shellLook.selected : Colors.transparent,
                         borderRadius: BorderRadius.circular(6),
                         child: InkWell(
                           key: ValueKey('terminal tab ${tab.id}'),

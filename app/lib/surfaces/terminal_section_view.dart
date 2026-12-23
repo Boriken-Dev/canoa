@@ -214,7 +214,7 @@ class _TabRow extends StatelessWidget {
     return Semantics(
       selected: shown,
       child: Material(
-        color: shown ? context.look.selected : Colors.transparent,
+        color: shown ? context.shellLook.selected : Colors.transparent,
         child: InkWell(
           key: ValueKey('terminal shell ${group.key} ${tab.id}'),
           onTap: () => controller.show(group, tab),
@@ -312,7 +312,7 @@ class TerminalMain extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Material(
-            color: context.look.bar,
+            color: context.shellLook.bar,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               child: Text(

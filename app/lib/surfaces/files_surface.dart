@@ -417,7 +417,7 @@ class _FilesPanelState extends State<FilesPanel> {
   @override
   Widget build(BuildContext context) {
     final file = _file;
-    return Material(color: context.look.rail, child: file != null ? _preview(context, file) : _listView(context));
+    return Material(color: context.shellLook.rail, child: file != null ? _preview(context, file) : _listView(context));
   }
 
   Widget _listView(BuildContext context) {

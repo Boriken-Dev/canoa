@@ -250,7 +250,7 @@ class _ChildThreadViewState extends State<ChildThreadView> {
     final child = tree[task.id] ?? ChildView.of(task);
     return Column(children: [
       Material(
-        color: context.look.bar,
+        color: context.shellLook.bar,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(children: [

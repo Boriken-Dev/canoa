@@ -49,7 +49,7 @@ class WorkPanel extends StatelessWidget {
     // Read when the menu opens, so what depends on a selection is as it is then.
     List<SurfaceAction> actionsNow() => active == null ? const <SurfaceAction>[] : active.surface.actions(context, session, active.controller);
     return Material(
-      color: context.look.bar,
+      color: context.shellLook.bar,
       child: SizedBox(
         height: 44,
         child: Row(children: [
@@ -259,7 +259,7 @@ class WorkPanel extends StatelessWidget {
       final here = surfaces.inSlot(slot);
       final active = surfaces.activeIn(slot);
       return Material(
-        color: context.look.rail,
+        color: context.shellLook.rail,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _header(context, here, active),
           const Divider(height: 1),
@@ -288,7 +288,7 @@ class _Tab extends StatelessWidget {
       selected: selected,
       label: badge == null ? title : '$title ($badge)',
       child: Material(
-        color: selected ? context.look.selected : Colors.transparent,
+        color: selected ? context.shellLook.selected : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),

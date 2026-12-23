@@ -15,7 +15,7 @@ typedef ChatTokens = ({Color user, Color notice, Color added, Color removed, Col
 final class VendorLooks extends ChangeNotifier {
   final Map<LookId, _Document> _documents = {};
   // One look per family and brightness until the answer changes: a theme compares its look by identity.
-  final Map<(LookId, Brightness), CanoaLook> _shells = {};
+  final Map<(LookId, Brightness), FamilyLook> _shells = {};
   bool _answered = false;
   String? _problem;
   int _revision = 0;
@@ -90,7 +90,7 @@ final class VendorLooks extends ChangeNotifier {
   }
 
   /// [id]'s shell tokens in [brightness], each one the document lacks taken from [fallback]; null when it has no such family.
-  CanoaLook? shell(LookId id, Brightness brightness, CanoaLook fallback) {
+  FamilyLook? shell(LookId id, Brightness brightness, FamilyLook fallback) {
     final kept = _shells[(id, brightness)];
     if (kept != null) return kept;
     final built = _shell(id, brightness, fallback);
@@ -98,30 +98,34 @@ final class VendorLooks extends ChangeNotifier {
     return built;
   }
 
-  CanoaLook? _shell(LookId id, Brightness brightness, CanoaLook fallback) {
+  FamilyLook? _shell(LookId id, Brightness brightness, FamilyLook fallback) {
     final tokens = _documents[id]?.of(brightness);
     if (tokens == null) return null;
-    final muted = tokens.color('muted') ?? fallback.muted;
-    final page = tokens.color('page') ?? fallback.page;
-    return CanoaLook(
+    final (tokens: base, shell: shell, canoa: _) = fallback;
+    final muted = tokens.color('muted') ?? base.muted;
+    final page = tokens.color('page') ?? base.bg;
+    return familyLook(
       id: id,
       page: page,
-      rail: tokens.color('rail') ?? fallback.rail,
-      bar: tokens.color('bar') ?? fallback.bar,
-      selected: tokens.color('selected') ?? fallback.selected,
-      surface: tokens.color('surface') ?? fallback.surface,
-      raised: tokens.color('raised') ?? fallback.raised,
+      rail: tokens.color('rail') ?? shell.rail,
+      bar: tokens.color('bar') ?? shell.bar,
+      selected: tokens.color('selected') ?? shell.selected,
+      surface: tokens.color('surface') ?? base.surface,
+      raised: tokens.color('raised') ?? base.raised,
       border: tokens.color('border') ?? Color.alphaBlend(muted.withValues(alpha: 0.3), page),
-      text: tokens.color('text') ?? fallback.text,
+      text: tokens.color('text') ?? base.text,
       muted: muted,
-      accent: tokens.color('accent') ?? fallback.accent,
-      onAccent: tokens.color('onAccent') ?? fallback.onAccent,
-      success: tokens.color('success') ?? fallback.success,
-      warning: tokens.color('warning') ?? fallback.warning,
-      danger: tokens.color('danger') ?? fallback.danger,
-      radius: tokens.number('radius') ?? fallback.radius,
-      controlRadius: tokens.number('controlRadius') ?? fallback.controlRadius,
-      railWidth: tokens.number('railWidth') ?? fallback.railWidth,
+      accent: tokens.color('accent') ?? base.accent,
+      onAccent: tokens.color('onAccent') ?? base.onAccent,
+      success: tokens.color('success') ?? base.success,
+      warning: tokens.color('warning') ?? base.warning,
+      danger: tokens.color('danger') ?? base.danger,
+      radius: tokens.number('radius') ?? base.radius,
+      controlRadius: tokens.number('controlRadius') ?? base.controlRadius,
+      railWidth: tokens.number('railWidth') ?? shell.railWidth,
+      gap: base.gap,
+      padding: base.padding,
+      density: base.density,
       words: _documents[id]?.text,
     );
   }

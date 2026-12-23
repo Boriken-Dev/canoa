@@ -119,7 +119,7 @@ class _SessionRailState extends State<SessionRail> {
   Widget build(BuildContext context) {
     final store = widget.store;
     return Material(
-      color: context.look.rail,
+      color: context.shellLook.rail,
       child: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 18, 10, 6),
@@ -442,7 +442,6 @@ class _SessionRowState extends State<_SessionRow> {
   Widget build(BuildContext context) {
     final session = widget.session;
     final store = widget.store;
-    final look = context.look;
     final chat = context.chatLook;
     final state = rowStateOf(session);
     final stateColor = switch (state) {
@@ -472,7 +471,7 @@ class _SessionRowState extends State<_SessionRow> {
             child: ListTile(
               dense: true,
               selected: widget.active,
-              selectedTileColor: look.selected,
+              selectedTileColor: context.shellLook.selected,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               contentPadding: const EdgeInsets.only(left: 12, right: 2),
               title: Row(children: [

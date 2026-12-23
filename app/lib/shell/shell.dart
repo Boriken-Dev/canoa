@@ -188,11 +188,11 @@ class _AppShellState extends State<AppShell> {
         return Scaffold(
           key: _scaffold,
           drawer: Drawer(
-            width: (widget.selector ? SectionRail.width : 0) + 304,
+            width: (widget.selector ? context.shellLook.iconRailWidth : 0) + 304,
             child: SafeArea(
               child: Row(children: [
                 if (widget.selector) _selector(current),
-                Expanded(child: current.index ?? ColoredBox(color: context.look.rail, child: const SizedBox.expand())),
+                Expanded(child: current.index ?? ColoredBox(color: context.shellLook.rail, child: const SizedBox.expand())),
               ]),
             ),
           ),

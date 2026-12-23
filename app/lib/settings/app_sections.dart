@@ -335,7 +335,8 @@ class AppearancePreview extends StatelessWidget {
     };
     final theme = themeFor(look, bright, density: density);
     final chat = theme.extension<ChatLook>()!;
-    final shell = theme.extension<CanoaLook>()!;
+    final tokens = theme.extension<LookTokens>()!;
+    final shell = theme.extension<ShellLook>()!;
     final mono = TextStyle(fontFamily: chat.codeFont, fontSize: 13, color: chat.text);
     Widget line(String sign, String text, Color? background) => Container(
       color: background,
@@ -379,16 +380,16 @@ class AppearancePreview extends StatelessWidget {
             Container(
               width: 96,
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: shell.rail, borderRadius: BorderRadius.circular(shell.controlRadius)),
+              decoration: BoxDecoration(color: shell.rail, borderRadius: BorderRadius.circular(tokens.controlRadius)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  decoration: BoxDecoration(color: shell.selected, borderRadius: BorderRadius.circular(shell.controlRadius)),
-                  child: Text('Fix the sum', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: shell.text, fontSize: 12)),
+                  decoration: BoxDecoration(color: shell.selected, borderRadius: BorderRadius.circular(tokens.controlRadius)),
+                  child: Text('Fix the sum', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tokens.text, fontSize: 12)),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
-                  child: Text('Notes', maxLines: 1, style: TextStyle(color: shell.muted, fontSize: 12)),
+                  child: Text('Notes', maxLines: 1, style: TextStyle(color: tokens.muted, fontSize: 12)),
                 ),
               ]),
             ),
@@ -396,9 +397,9 @@ class AppearancePreview extends StatelessWidget {
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: shell.surface, borderRadius: BorderRadius.circular(shell.radius), border: Border.all(color: shell.border)),
+                decoration: BoxDecoration(color: tokens.surface, borderRadius: BorderRadius.circular(tokens.radius), border: Border.all(color: tokens.border)),
                 child: Row(children: [
-                  Expanded(child: Text('A Store card', style: TextStyle(color: shell.text, fontSize: 13))),
+                  Expanded(child: Text('A Store card', style: TextStyle(color: tokens.text, fontSize: 13))),
                   FilledButton(onPressed: () {}, child: const Text('Add')),
                 ]),
               ),
@@ -407,7 +408,7 @@ class AppearancePreview extends StatelessWidget {
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(color: chat.composer, borderRadius: BorderRadius.circular(shell.controlRadius), border: Border.all(color: chat.border)),
+            decoration: BoxDecoration(color: chat.composer, borderRadius: BorderRadius.circular(tokens.controlRadius), border: Border.all(color: chat.border)),
             child: Text('Message the agent', style: TextStyle(color: chat.muted, fontSize: chat.bodySize - 2)),
           ),
         ]),

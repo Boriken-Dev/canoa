@@ -28,8 +28,8 @@ void main() {
   String hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}'.toUpperCase();
 
   test('the brand file draws the mark in the default look\'s accent, light and dark', () {
-    expect((file['accent'] as String).toUpperCase(), hex(lookFor(LookId.canoa, Brightness.light).accent));
-    expect((file['accent_on_dark'] as String).toUpperCase(), hex(lookFor(LookId.canoa, Brightness.dark).accent));
+    expect((file['accent'] as String).toUpperCase(), hex(lookFor(LookId.canoa, Brightness.light).tokens.accent));
+    expect((file['accent_on_dark'] as String).toUpperCase(), hex(lookFor(LookId.canoa, Brightness.dark).tokens.accent));
   });
 
   test('an environment variable carries the brand prefix', () {

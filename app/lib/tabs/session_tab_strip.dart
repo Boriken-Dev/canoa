@@ -112,10 +112,9 @@ class _SessionTabStripState extends State<SessionTabStrip> {
 
   @override
   Widget build(BuildContext context) {
-    final look = context.look;
     final narrow = widget.narrow;
     return Material(
-      color: look.rail,
+      color: context.shellLook.rail,
       child: SizedBox(
         height: narrow ? 36 : 40,
         child: ReorderableListView.builder(
@@ -180,7 +179,7 @@ class _Tab extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
           child: Material(
-            color: shown ? look.bar : Colors.transparent,
+            color: shown ? context.shellLook.bar : Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
               side: BorderSide(color: shown ? look.border : Colors.transparent),

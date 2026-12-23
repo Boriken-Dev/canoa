@@ -129,7 +129,7 @@ class _PopoutChatState extends State<PopoutChat> {
     return Scaffold(
       body: Column(children: [
         Material(
-          color: context.look.bar,
+          color: context.shellLook.bar,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(children: [

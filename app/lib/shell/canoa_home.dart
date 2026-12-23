@@ -222,7 +222,7 @@ class CanoaHome extends StatelessWidget {
             accountDetail: accountDetail,
             onSignOut: onSignOut,
             onSwitchUser: onSwitchUser,
-            indexWidth: context.look.railWidth,
+            indexWidth: context.shellLook.railWidth,
             banner: localHost == null ? null : LocalHostBanner(bridge: localHost!),
             selector: !chatOnly,
             tasks: tasks,

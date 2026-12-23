@@ -394,7 +394,7 @@ class SessionChangesPane extends StatelessWidget {
     onViewed: (file, on) => store.markViewed(session, file.path, on ? file.version : null),
     onComment: onComment,
     onClose: onClose,
-    color: context.look.rail,
+    color: context.shellLook.rail,
     dialog: (context, builder) => showSelectableDialog<String>(context: context, builder: builder),
   );
 }

@@ -175,7 +175,7 @@ final class _Draw {
   var _drawn = 0;
   var _cutNoted = false;
 
-  CanoaLook get look => context.look;
+  LookTokens get look => context.look;
   TextTheme get text => Theme.of(context).textTheme;
 
   Widget notice(String line) => Container(

@@ -146,7 +146,7 @@ class _SubagentsPanelState extends State<SubagentsPanel> {
         final all = DelegationView(tree.views);
         final canStopAll = session.tasks.hostLive.isNotEmpty;
         return Material(
-          color: context.look.rail,
+          color: context.shellLook.rail,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
@@ -350,7 +350,7 @@ class _Detail extends StatelessWidget {
     ];
     return Column(children: [
       Material(
-        color: context.look.bar,
+        color: context.shellLook.bar,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           child: LayoutBuilder(

@@ -36,9 +36,9 @@ void main() {
     });
 
     test('the four families differ in more than a colour: the shape of a control too', () {
-      final radii = {for (final id in allLooks) id: lookFor(id, Brightness.dark).controlRadius};
+      final radii = {for (final id in allLooks) id: lookFor(id, Brightness.dark).tokens.controlRadius};
       expect(radii[chatgptLook], greaterThan(radii[LookId.canoa]!));
-      expect({for (final id in allLooks) lookFor(id, Brightness.dark).accent}.length, allLooks.length);
+      expect({for (final id in allLooks) lookFor(id, Brightness.dark).tokens.accent}.length, allLooks.length);
     });
   });
 

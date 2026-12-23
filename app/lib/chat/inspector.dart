@@ -301,7 +301,7 @@ class SessionInspector extends StatelessWidget {
       OutputsList(outputs: outputs, root: workspace, onOpenInFiles: onOpenInFiles, opener: opener),
     ]);
     return Material(
-      color: context.look.rail,
+      color: context.shellLook.rail,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (!embedded) ...[
           Padding(
@@ -634,7 +634,7 @@ class _DiffView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: context.look.rail,
+    color: context.shellLook.rail,
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),

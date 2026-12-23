@@ -13,15 +13,15 @@ String _hex(Color color) => '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).
 Map<String, String> _tokens(Brightness brightness) {
   final look = lookFor(LookId.canoa, brightness);
   return {
-    'page': _hex(look.page),
-    'rail': _hex(look.rail),
-    'bar': _hex(look.bar),
-    'surface': _hex(look.surface),
-    'border': _hex(look.border),
-    'text': _hex(look.text),
-    'muted': _hex(look.muted),
-    'accent': _hex(look.accent),
-    'on_accent': _hex(look.onAccent),
+    'page': _hex(look.tokens.bg),
+    'rail': _hex(look.shell.rail),
+    'bar': _hex(look.shell.bar),
+    'surface': _hex(look.tokens.surface),
+    'border': _hex(look.tokens.border),
+    'text': _hex(look.tokens.text),
+    'muted': _hex(look.tokens.muted),
+    'accent': _hex(look.tokens.accent),
+    'on_accent': _hex(look.tokens.onAccent),
   };
 }
 

@@ -65,7 +65,7 @@ void main() {
       final settings = tester.getTopLeft(find.byKey(const ValueKey('section settings'))).dy;
       expect(settings, greaterThan(tester.getTopLeft(find.byKey(const ValueKey('section tools'))).dy));
       expect(settings, greaterThan(500), reason: 'at the foot');
-      expect(tester.getSize(find.byType(SectionRail)).width, SectionRail.width);
+      expect(tester.getSize(find.byType(SectionRail)).width, 56);
     });
 
     testWidgets('choosing a section shows its index and its main view; one with no index shows only the main view', (tester) async {

@@ -181,7 +181,7 @@ class _GitPublishBarState extends State<GitPublishBar> {
     final busy = _busy != null;
     final chosen = _chosen.length;
     return Material(
-      color: look.rail,
+      color: context.shellLook.rail,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 340),
         child: SingleChildScrollView(

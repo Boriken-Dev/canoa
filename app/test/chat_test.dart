@@ -572,7 +572,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           final context = tester.element(find.byType(TranscriptEntry).first);
-          expect(context.look.id, look);
+          expect(context.canoaLook.id, look);
           expect(Theme.of(context).brightness, brightness == 'dark' ? Brightness.dark : Brightness.light);
           expect(session.messages.length, entries);
           expect(find.text('Edit hello.txt'), findsOneWidget);

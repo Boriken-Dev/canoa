@@ -455,7 +455,7 @@ void main() {
     for (final (look, brightness) in [(LookId.canoa, Brightness.dark), (LookId.canoa, Brightness.light), (LookId.terminal, Brightness.dark)]) {
       testWidgets('${look.name} ${brightness.name}: states, the bar and the card come from the look, not the surface', (tester) async {
         await tester.pumpWidget(app(A2uiSurfaceView(surface: surface.surfaces['s']!), look: look, brightness: brightness));
-        final tokens = themeFor(look, brightness).extension<CanoaLook>()!;
+        final tokens = themeFor(look, brightness).extension<LookTokens>()!;
         Color? colourOf(String text) => tester.widget<Text>(find.text(text)).style?.color;
         expect(colourOf('Fine'), tokens.success);
         expect(colourOf('Broken'), tokens.danger);

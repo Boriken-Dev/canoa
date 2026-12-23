@@ -443,7 +443,7 @@ class _ConversationViewState extends State<ConversationView> {
     final conversation = Column(children: [
       if (tabs != null) HubTabStrip(hub: tabs, windowKey: PopoutHub.mainKey, narrow: widget.narrow),
       Material(
-        color: context.look.bar,
+        color: context.shellLook.bar,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: LayoutBuilder(

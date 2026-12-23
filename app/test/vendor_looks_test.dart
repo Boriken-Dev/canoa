@@ -24,27 +24,27 @@ void main() {
     vendorLooks.adopt(_document(dark: {'accent': '#102030', 'nonsense': '#FFFFFF', 'text': 'not a colour', 'radius': 21}));
     final canoa = lookFor(LookId.canoa, Brightness.dark);
     final look = lookFor(claudeLook, Brightness.dark);
-    expect(look.id, claudeLook);
-    expect(look.accent, const Color(0xFF102030));
-    expect(look.radius, 21);
-    expect(look.page, canoa.page, reason: 'a token the document lacks');
-    expect(look.text, canoa.text, reason: 'a token it holds in a form this app does not read');
+    expect(look.canoa.id, claudeLook);
+    expect(look.tokens.accent, const Color(0xFF102030));
+    expect(look.tokens.radius, 21);
+    expect(look.tokens.bg, canoa.tokens.bg, reason: 'a token the document lacks');
+    expect(look.tokens.text, canoa.tokens.text, reason: 'a token it holds in a form this app does not read');
     final theme = themeFor(claudeLook, Brightness.dark);
     expect(theme.colorScheme.primary, const Color(0xFF102030));
-    expect(theme.extension<CanoaLook>()!.page, canoa.page);
-    expect(theme.scaffoldBackgroundColor, canoa.page);
+    expect(theme.extension<LookTokens>()!.bg, canoa.tokens.bg);
+    expect(theme.scaffoldBackgroundColor, canoa.tokens.bg);
   });
 
   test('a brightness the document lacks draws in Canoa\'s look', () {
     vendorLooks.adopt(_document(dark: {'accent': '#102030'}));
-    expect(lookFor(claudeLook, Brightness.light).accent, lookFor(LookId.canoa, Brightness.light).accent);
-    expect(lookFor(claudeLook, Brightness.light).id, LookId.canoa);
+    expect(lookFor(claudeLook, Brightness.light).tokens.accent, lookFor(LookId.canoa, Brightness.light).tokens.accent);
+    expect(lookFor(claudeLook, Brightness.light).canoa.id, LookId.canoa);
   });
 
   test('before a host answers, and for a host that lists no such family, Claude and ChatGPT draw as Canoa and say why', () {
     vendorLooks.clear();
     for (final id in [claudeLook, chatgptLook]) {
-      expect(lookFor(id, Brightness.dark).accent, lookFor(LookId.canoa, Brightness.dark).accent);
+      expect(lookFor(id, Brightness.dark).tokens.accent, lookFor(LookId.canoa, Brightness.dark).tokens.accent);
       expect(vendorLooks.fallbackReason(id), contains('has not answered'));
     }
     expect(vendorLooks.fallbackReason(LookId.canoa), isNull);
@@ -64,14 +64,14 @@ void main() {
         {'id': 'terminal', 'vendor': 'terminal', 'dark': {'accent': '#102030'}},
       ],
     });
-    expect(lookFor(LookId.canoa, Brightness.dark).accent, isNot(const Color(0xFF102030)));
-    expect(lookFor(LookId.terminal, Brightness.dark).accent, isNot(const Color(0xFF102030)));
+    expect(lookFor(LookId.canoa, Brightness.dark).tokens.accent, isNot(const Color(0xFF102030)));
+    expect(lookFor(LookId.terminal, Brightness.dark).tokens.accent, isNot(const Color(0xFF102030)));
   });
 
   test('the crates\' documents draw the families with their own accents and shapes', () {
-    final accents = {for (final id in allLooks) lookFor(id, Brightness.dark).accent};
+    final accents = {for (final id in allLooks) lookFor(id, Brightness.dark).tokens.accent};
     expect(accents.length, allLooks.length);
-    expect(lookFor(chatgptLook, Brightness.dark).controlRadius, 20);
+    expect(lookFor(chatgptLook, Brightness.dark).tokens.controlRadius, 20);
     expect(vendorLooks.familyOfVendor('codex'), chatgptLook);
   });
 
@@ -93,7 +93,7 @@ void main() {
     });
     expect(vendorLooks.families.map((id) => id.label), ['Gizmo']);
     final gizmo = LookId.named('gizmo')!;
-    expect(lookFor(gizmo, Brightness.dark).accent, const Color(0xFF0A0B0C));
+    expect(lookFor(gizmo, Brightness.dark).tokens.accent, const Color(0xFF0A0B0C));
     expect(vendorLooks.familyOfVendor('gizmo'), gizmo);
     expect(CanoaConfig.parse('[appearance]\nlook = "gizmo"\n').look, gizmo);
   });
@@ -103,7 +103,7 @@ void main() {
     final config = CanoaConfig.parse('[appearance]\nlook = "elsewhere"\n');
     expect(config.look.name, 'elsewhere');
     expect(CanoaConfig.parse(config.encode()).look.name, 'elsewhere');
-    expect(lookFor(config.look, Brightness.dark).accent, lookFor(LookId.canoa, Brightness.dark).accent);
+    expect(lookFor(config.look, Brightness.dark).tokens.accent, lookFor(LookId.canoa, Brightness.dark).tokens.accent);
     expect(vendorLooks.fallbackReason(config.look), contains('lists no elsewhere'));
     expect(() => CanoaConfig.parse('[appearance]\nlook = "Not An Id"\n'), throwsFormatException);
   });

@@ -35,8 +35,6 @@ class SectionRail extends StatelessWidget {
   /// The keys that open the assistant as the person has them set.
   final String? assistantKeys;
 
-  /// The width of the selector.
-  static const width = 56.0;
 
   final List<AppSection> sections;
   final String selected;
@@ -76,7 +74,7 @@ class SectionRail extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           child: Material(
-            color: on ? context.look.selected : Colors.transparent,
+            color: on ? context.shellLook.selected : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             child: InkWell(
               key: ValueKey('section ${section.id}'),
@@ -100,9 +98,9 @@ class SectionRail extends StatelessWidget {
     final top = [for (final section in sections) if (!section.atFoot) section];
     final foot = [for (final section in sections) if (section.atFoot) section];
     return Material(
-      color: context.look.rail,
+      color: context.shellLook.rail,
       child: SizedBox(
-        width: width,
+        width: context.shellLook.iconRailWidth,
         child: Column(children: [
           const SizedBox(height: 10),
           for (final section in top) _item(context, section),

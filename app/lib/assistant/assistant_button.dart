@@ -32,7 +32,7 @@ class AssistantButton extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             child: Material(
-              color: on ? context.look.selected : Colors.transparent,
+              color: on ? context.shellLook.selected : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
               child: InkWell(
                 key: const Key('assistant-button'),

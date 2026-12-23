@@ -22,7 +22,7 @@ class GitChangesPane extends StatelessWidget {
     final look = context.chatLook;
     final muted = TextStyle(color: look.muted, fontSize: 12);
     return Material(
-      color: context.look.rail,
+      color: context.shellLook.rail,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),

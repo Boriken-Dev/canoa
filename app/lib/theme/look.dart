@@ -1,4 +1,7 @@
-import 'dart:ui' show lerpDouble;
+import 'package:caney/look.dart';
+import 'package:caney/shell.dart' show ShellLook;
+export 'package:caney/look.dart' show LookTokens;
+export 'package:caney/shell.dart' show ShellLook;
 
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,59 +56,16 @@ final class LookId {
   String toString() => 'LookId($name)';
 }
 
-/// The tokens every surface draws with, in one look and brightness: the shell (rail, bar, selection), the pages (settings, the
-/// store, loadouts, accounts, hosts) and the conversation. [themeFor] turns them into the colour scheme and the component themes,
-/// so a field, a button, a tab, a menu, a dialog or a card looks the same wherever it is.
+/// Canoa's own part of a look: the family and the words it sets. Its colours and sizes are caney's [LookTokens] and [ShellLook],
+/// which [themeFor] puts beside it, so caney's widgets and Canoa's draw from the same values.
 @immutable
 final class CanoaLook extends ThemeExtension<CanoaLook> {
-  const CanoaLook({
-    required this.id,
-    required this.page,
-    required this.rail,
-    required this.bar,
-    required this.selected,
-    required this.surface,
-    required this.raised,
-    required this.border,
-    required this.text,
-    required this.muted,
-    required this.accent,
-    required this.onAccent,
-    required this.success,
-    required this.warning,
-    required this.danger,
-    required this.radius,
-    required this.controlRadius,
-    required this.railWidth,
-    this.words,
-  });
+  const CanoaLook({required this.id, this.words});
 
   final LookId id;
 
-  /// The page behind everything, and the navigation (rail), the bars, and the row selected.
-  final Color page, rail, bar, selected;
-
-  /// A card or a dialog, and a field or a menu, which sit over the page.
-  final Color surface, raised;
-
-  /// A hairline, the text on the page and the quieter text beside it.
-  final Color border, text, muted;
-
-  /// The accent (buttons, links, focus, the current tab) and the text on it.
-  final Color accent, onAccent;
-
-  /// What a state reads as: working or online, needs a look, failed.
-  final Color success, warning, danger;
-
-  /// The corner of a card or dialog, and of a field or button.
-  final double radius, controlRadius;
-  final double railWidth;
-
   /// The words and symbols this look sets in place of the base ones; null when it draws the base.
   final TextPack? words;
-
-  /// The outline that shows keyboard focus.
-  Color get focus => accent;
 
   static const String monospaceFont = 'monospace';
 
@@ -113,33 +73,12 @@ final class CanoaLook extends ThemeExtension<CanoaLook> {
   CanoaLook copyWith({LookId? id}) => this;
 
   @override
-  CanoaLook lerp(CanoaLook? other, double t) {
-    if (other == null) return this;
-    Color mix(Color a, Color b) => Color.lerp(a, b, t)!;
-    double number(double a, double b) => lerpDouble(a, b, t)!;
-    return CanoaLook(
-      id: (t < 0.5 ? this : other).id,
-      page: mix(page, other.page),
-      rail: mix(rail, other.rail),
-      bar: mix(bar, other.bar),
-      selected: mix(selected, other.selected),
-      surface: mix(surface, other.surface),
-      raised: mix(raised, other.raised),
-      border: mix(border, other.border),
-      text: mix(text, other.text),
-      muted: mix(muted, other.muted),
-      accent: mix(accent, other.accent),
-      onAccent: mix(onAccent, other.onAccent),
-      success: mix(success, other.success),
-      warning: mix(warning, other.warning),
-      danger: mix(danger, other.danger),
-      radius: number(radius, other.radius),
-      controlRadius: number(controlRadius, other.controlRadius),
-      railWidth: number(railWidth, other.railWidth),
-      words: (t < 0.5 ? this : other).words,
-    );
-  }
+  CanoaLook lerp(CanoaLook? other, double t) => other == null || t < 0.5 ? this : other;
 }
+
+/// One family's look in one brightness: what every surface draws with (the page, a card, the borders, the accent, what a state
+/// reads as), the shell's grounds (rail, bar, the row selected) and sizes, and Canoa's own part.
+typedef FamilyLook = ({CanoaLook canoa, LookTokens tokens, ShellLook shell});
 
 Color _hairline(Color muted, Color page) => Color.alphaBlend(muted.withValues(alpha: 0.3), page);
 
@@ -159,10 +98,49 @@ Color onAccentFor(Color accent) {
   return contrast(white) >= contrast(_darkOnAccent) ? white : _darkOnAccent;
 }
 
+/// A family's look from its values. Every token is set here, so none of caney's defaults stands in for one of Canoa's: [gap] and
+/// [padding] are the conversation's spacing, the rail is 56 wide with icons alone and [railWidth] with labels or its index,
+/// and the bar is a toolbar's height.
+FamilyLook familyLook({
+  required LookId id,
+  required Color page,
+  required Color rail,
+  required Color bar,
+  required Color selected,
+  required Color surface,
+  required Color raised,
+  required Color border,
+  required Color text,
+  required Color muted,
+  required Color accent,
+  required Color onAccent,
+  required Color success,
+  required Color warning,
+  required Color danger,
+  required double radius,
+  required double controlRadius,
+  required double railWidth,
+  double gap = 22,
+  double padding = 12,
+  VisualDensity density = VisualDensity.standard,
+  TextPack? words,
+}) => (
+  canoa: CanoaLook(id: id, words: words),
+  tokens: LookTokens(
+    bg: page, surface: surface, raised: raised, border: border, text: text, muted: muted, accent: accent, onAccent: onAccent,
+    success: success, warning: warning, danger: danger, radius: radius, controlRadius: controlRadius, gap: gap, padding: padding,
+    density: density,
+  ),
+  shell: ShellLook(
+    rail: rail, bar: bar, selected: selected, onSelected: text, iconRailWidth: 56, railWidth: railWidth, barHeight: kToolbarHeight,
+  ),
+);
+
+
 /// The built-in look in [brightness], drawn with [accent]: the warm page and bars are the look's own, and the accent (buttons, links,
 /// focus, the current tab) and the text on it are the build's.
-CanoaLook canoaLookWith(Brightness brightness, Color accent) => brightness == Brightness.dark
-    ? CanoaLook(
+FamilyLook canoaLookWith(Brightness brightness, Color accent) => brightness == Brightness.dark
+    ? familyLook(
         id: LookId.canoa, page: const Color(0xFF262523), rail: const Color(0xFF1C1B19), bar: const Color(0xFF232220),
         selected: const Color(0xFF3A3733), surface: const Color(0xFF2E2C29), raised: const Color(0xFF302E2B),
         border: _hairline(const Color(0xFFB3AEA5), const Color(0xFF262523)), text: const Color(0xFFEDE8DE), muted: const Color(0xFFB3AEA5),
@@ -170,7 +148,7 @@ CanoaLook canoaLookWith(Brightness brightness, Color accent) => brightness == Br
         success: const Color(0xFF7FC48A), warning: const Color(0xFFE2B455), danger: const Color(0xFFEA8F85),
         radius: 12, controlRadius: 8, railWidth: 260,
       )
-    : CanoaLook(
+    : familyLook(
         id: LookId.canoa, page: const Color(0xFFFFFDF8), rail: const Color(0xFFF1EDE4), bar: const Color(0xFFFAF7F1),
         selected: const Color(0xFFE4DDCE), surface: const Color(0xFFF6F2E9), raised: const Color(0xFFFFFFFF),
         border: _hairline(const Color(0xFF6A6358), const Color(0xFFFFFDF8)), text: const Color(0xFF2B2822), muted: const Color(0xFF6A6358),
@@ -182,26 +160,26 @@ CanoaLook canoaLookWith(Brightness brightness, Color accent) => brightness == Br
 // The accents are the build's (`Brand`), which are the shipped amber ones when the brand file names none.
 final _canoaDark = canoaLookWith(Brightness.dark, brandColor(Brand.accentOnDarkHex));
 final _canoaLight = canoaLookWith(Brightness.light, brandColor(Brand.accentHex));
-final _terminalDark = CanoaLook(
+final _terminalDark = familyLook(
   id: LookId.terminal, page: const Color(0xFF0A0B0A), rail: const Color(0xFF0E0F0E), bar: const Color(0xFF121412),
   selected: const Color(0xFF243024), surface: const Color(0xFF111311), raised: const Color(0xFF131613),
   border: _hairline(const Color(0xFF8DA08D), const Color(0xFF0A0B0A)), text: const Color(0xFFD3E2D3), muted: const Color(0xFF8DA08D),
   accent: const Color(0xFF7FD67F), onAccent: const Color(0xFF04140A),
   success: const Color(0xFF7FD67F), warning: const Color(0xFFE0C060), danger: const Color(0xFFF08A82),
-  radius: 2, controlRadius: 2, railWidth: 220,
+  radius: 2, controlRadius: 2, railWidth: 220, gap: 6, padding: 4, density: VisualDensity.compact,
 );
-final _terminalLight = CanoaLook(
+final _terminalLight = familyLook(
   id: LookId.terminal, page: const Color(0xFFF8F9F6), rail: const Color(0xFFE9EBE6), bar: const Color(0xFFF0F2ED),
   selected: const Color(0xFFD3DBCD), surface: const Color(0xFFEDEFEA), raised: const Color(0xFFFFFFFF),
   border: _hairline(const Color(0xFF58665A), const Color(0xFFF8F9F6)), text: const Color(0xFF1B241C), muted: const Color(0xFF58665A),
   accent: const Color(0xFF1F6B2A), onAccent: const Color(0xFFFFFFFF),
   success: const Color(0xFF1F6B2A), warning: const Color(0xFF7A5A00), danger: const Color(0xFFB3261E),
-  radius: 2, controlRadius: 2, railWidth: 220,
+  radius: 2, controlRadius: 2, railWidth: 220, gap: 6, padding: 4, density: VisualDensity.compact,
 );
 
-/// [id]'s tokens in [brightness]. Canoa's and the terminal's are built in; every other family comes from the host ([vendorLooks])
+/// [id]'s look in [brightness]. Canoa's and the terminal's are built in; every other family comes from the host ([vendorLooks])
 /// and, until it lists it, draws as Canoa's look does.
-CanoaLook lookFor(LookId id, Brightness brightness) {
+FamilyLook lookFor(LookId id, Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final canoa = dark ? _canoaDark : _canoaLight;
   if (id == LookId.canoa) return canoa;
@@ -212,7 +190,7 @@ CanoaLook lookFor(LookId id, Brightness brightness) {
 /// The conversation's colours and sizes in each look: bubbles on a warm page, or a terminal's monospace lines.
 ChatLook chatLookFor(LookId id, Brightness brightness, ColorScheme scheme, {ChatDensity density = ChatDensity.normal}) {
   final dark = brightness == Brightness.dark;
-  final shell = lookFor(id, brightness);
+  final shell = lookFor(id, brightness).tokens;
   final ChatTokens canoa = dark
       ? (user: const Color(0xFF34322E), notice: const Color(0xFF2E2C29), added: const Color(0xFF2F4A34), removed: const Color(0xFF5C3030), code: const Color(0xFF1B1A18))
       : (user: const Color(0xFFEDE7DA), notice: const Color(0xFFEDE8DE), added: const Color(0xFFD5EDD7), removed: const Color(0xFFF6D6D3), code: const Color(0xFFF1ECE2));
@@ -226,8 +204,8 @@ ChatLook chatLookFor(LookId id, Brightness brightness, ColorScheme scheme, {Chat
       : vendorLooks.chat(id, brightness, canoa);
   final terminal = id == LookId.terminal;
   final look = ChatLook(
-    bg: shell.page,
-    surface: shell.page,
+    bg: shell.bg,
+    surface: shell.bg,
     raised: shell.raised,
     text: scheme.onSurface,
     muted: shell.muted,
@@ -237,15 +215,15 @@ ChatLook chatLookFor(LookId id, Brightness brightness, ColorScheme scheme, {Chat
     warning: scheme.tertiary,
     danger: scheme.error,
     user: user,
-    agent: shell.page,
+    agent: shell.bg,
     notice: notice,
     composer: shell.raised,
     code: code,
     added: added,
     removed: removed,
     messageWidth: terminal ? 1100 : 780,
-    gap: terminal ? 6 : 22,
-    padding: terminal ? 4 : 12,
+    gap: shell.gap,
+    padding: shell.padding,
     radius: terminal ? 2 : 12,
     bodySize: terminal ? 13 : 16,
     density: density,
@@ -260,33 +238,33 @@ ChatLook chatLookFor(LookId id, Brightness brightness, ColorScheme scheme, {Chat
 }
 
 /// The colour scheme the tokens make, so a widget reading `colorScheme` draws in the look and not in a seeded palette.
-ColorScheme _schemeFor(CanoaLook look, Brightness brightness) => ColorScheme.fromSeed(seedColor: look.accent, brightness: brightness).copyWith(
+ColorScheme _schemeFor(LookTokens look, ShellLook shell, Brightness brightness) => ColorScheme.fromSeed(seedColor: look.accent, brightness: brightness).copyWith(
   primary: look.accent,
   onPrimary: look.onAccent,
-  primaryContainer: look.selected,
+  primaryContainer: shell.selected,
   onPrimaryContainer: look.text,
   secondary: look.accent,
   onSecondary: look.onAccent,
-  secondaryContainer: look.selected,
+  secondaryContainer: shell.selected,
   onSecondaryContainer: look.text,
   tertiary: look.warning,
   error: look.danger,
   onError: brightness == Brightness.dark ? const Color(0xFF1A0705) : const Color(0xFFFFFFFF),
-  surface: look.page,
+  surface: look.bg,
   onSurface: look.text,
   onSurfaceVariant: look.muted,
-  surfaceContainerLowest: look.page,
-  surfaceContainerLow: look.rail,
+  surfaceContainerLowest: look.bg,
+  surfaceContainerLow: shell.rail,
   surfaceContainer: look.surface,
   surfaceContainerHigh: look.raised,
-  surfaceContainerHighest: look.selected,
+  surfaceContainerHighest: shell.selected,
   outline: look.muted,
   outlineVariant: look.border,
   surfaceTint: Colors.transparent,
 );
 
 /// Component themes drawn from the tokens: fields, buttons, segmented buttons, tabs, menus, dialogs, cards and list rows.
-ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
+ThemeData _components(ThemeData base, LookTokens look, ShellLook shell, ColorScheme scheme) {
   final control = RoundedRectangleBorder(borderRadius: BorderRadius.circular(look.controlRadius));
   final card = RoundedRectangleBorder(borderRadius: BorderRadius.circular(look.radius), side: BorderSide(color: look.border));
   final menu = RoundedRectangleBorder(borderRadius: BorderRadius.circular(look.controlRadius), side: BorderSide(color: look.border));
@@ -301,14 +279,14 @@ ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
   return base.copyWith(
     dividerColor: look.border,
     dividerTheme: DividerThemeData(color: look.border, space: 1, thickness: 1),
-    focusColor: look.focus.withValues(alpha: 0.18),
+    focusColor: look.accent.withValues(alpha: 0.18),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: look.raised,
       isDense: true,
       border: field(look.border),
       enabledBorder: field(look.border),
-      focusedBorder: field(look.focus, 2),
+      focusedBorder: field(look.accent, 2),
       errorBorder: field(look.danger),
       focusedErrorBorder: field(look.danger, 2),
       disabledBorder: field(look.border.withValues(alpha: 0.5)),
@@ -318,7 +296,7 @@ ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
       errorStyle: TextStyle(color: look.danger),
     ),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
-      backgroundColor: look.accent, foregroundColor: look.onAccent, disabledBackgroundColor: look.selected,
+      backgroundColor: look.accent, foregroundColor: look.onAccent, disabledBackgroundColor: shell.selected,
       disabledForegroundColor: look.muted, shape: control, elevation: 0)),
     elevatedButtonTheme: ElevatedButtonThemeData(style: ElevatedButton.styleFrom(
       backgroundColor: look.raised, foregroundColor: look.text, surfaceTintColor: Colors.transparent, shape: control, elevation: 0,
@@ -330,7 +308,7 @@ ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
     segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(
       shape: WidgetStatePropertyAll(control),
       side: WidgetStatePropertyAll(BorderSide(color: look.border)),
-      backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.selected : Colors.transparent),
+      backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? shell.selected : Colors.transparent),
       foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.text : look.muted),
       iconColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.accent : look.muted),
     )),
@@ -346,7 +324,7 @@ ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
     dropdownMenuTheme: DropdownMenuThemeData(menuStyle: menuStyle),
     menuButtonTheme: MenuButtonThemeData(style: ButtonStyle(
       foregroundColor: WidgetStatePropertyAll(look.text),
-      overlayColor: WidgetStatePropertyAll(look.selected.withValues(alpha: 0.6)),
+      overlayColor: WidgetStatePropertyAll(shell.selected.withValues(alpha: 0.6)),
     )),
     dialogTheme: DialogThemeData(backgroundColor: look.surface, surfaceTintColor: Colors.transparent, shape: card, elevation: 6),
     bottomSheetTheme: BottomSheetThemeData(
@@ -362,7 +340,7 @@ ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
     expansionTileTheme: ExpansionTileThemeData(iconColor: look.muted, collapsedIconColor: look.muted, textColor: look.text, collapsedTextColor: look.text),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.onAccent : look.muted),
-      trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.accent : look.selected),
+      trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.accent : shell.selected),
       trackOutlineColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.accent : look.border),
     ),
     checkboxTheme: CheckboxThemeData(
@@ -374,7 +352,7 @@ ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
     radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? look.accent : look.muted)),
     chipTheme: ChipThemeData(
       backgroundColor: Colors.transparent,
-      selectedColor: look.selected,
+      selectedColor: shell.selected,
       side: BorderSide(color: look.border),
       shape: control,
       labelStyle: base.textTheme.labelLarge?.copyWith(color: look.text),
@@ -387,17 +365,17 @@ ThemeData _components(ThemeData base, CanoaLook look, ColorScheme scheme) {
     snackBarTheme: SnackBarThemeData(
       backgroundColor: look.raised, contentTextStyle: base.textTheme.bodyMedium?.copyWith(color: look.text), actionTextColor: look.accent,
       shape: menu),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: look.accent, linearTrackColor: look.selected),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: look.accent, linearTrackColor: shell.selected),
     textSelectionTheme: TextSelectionThemeData(cursorColor: look.accent, selectionColor: look.accent.withValues(alpha: 0.3)),
     scrollbarTheme: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(look.muted.withValues(alpha: 0.5))),
     appBarTheme: AppBarTheme(
-      backgroundColor: look.bar, foregroundColor: look.text, surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0),
+      backgroundColor: shell.bar, foregroundColor: look.text, surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0),
   );
 }
 
 ThemeData themeFor(LookId id, Brightness brightness, {ChatDensity density = ChatDensity.normal}) {
-  final shell = lookFor(id, brightness);
-  final scheme = _schemeFor(shell, brightness);
+  final (:canoa, :tokens, :shell) = lookFor(id, brightness);
+  final scheme = _schemeFor(tokens, shell, brightness);
   final chat = chatLookFor(id, brightness, scheme, density: density);
   final base = ThemeData(
     useMaterial3: true,
@@ -405,13 +383,19 @@ ThemeData themeFor(LookId id, Brightness brightness, {ChatDensity density = Chat
     colorScheme: scheme,
     scaffoldBackgroundColor: chat.bg,
     fontFamily: chat.monospace ? CanoaLook.monospaceFont : null,
-    visualDensity: chat.monospace ? VisualDensity.compact : VisualDensity.standard,
-    extensions: [shell, chat],
+    visualDensity: tokens.density,
+    extensions: [canoa, tokens, shell, chat],
   );
-  return _components(base, shell, scheme);
+  return _components(base, tokens, shell, scheme);
 }
 
 extension CanoaLookOf on BuildContext {
-  /// The tokens every surface draws with: the page, the rail and the bar, a card, the borders, the accent and what a state reads as.
-  CanoaLook get look => Theme.of(this).extension<CanoaLook>() ?? _canoaDark;
+  /// The tokens every surface draws with: the page, a card, the borders, the accent and what a state reads as.
+  LookTokens get look => Theme.of(this).extension<LookTokens>() ?? _canoaDark.tokens;
+
+  /// The shell's grounds and sizes: the rail and its index, the bars, the row selected.
+  ShellLook get shellLook => Theme.of(this).extension<ShellLook>() ?? _canoaDark.shell;
+
+  /// Which family draws, and the words it sets.
+  CanoaLook get canoaLook => Theme.of(this).extension<CanoaLook>() ?? _canoaDark.canoa;
 }

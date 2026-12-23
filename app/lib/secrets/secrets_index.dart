@@ -18,7 +18,7 @@ class SecretsIndex extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) => Material(
-      color: context.look.rail,
+      color: context.shellLook.rail,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 14, 8, 10),
@@ -94,7 +94,7 @@ class _Row extends StatelessWidget {
     return Semantics(
       selected: selected,
       child: Material(
-        color: selected ? context.look.selected : Colors.transparent,
+        color: selected ? context.shellLook.selected : Colors.transparent,
         child: InkWell(
           key: rowKey,
           onTap: onTap,

@@ -167,7 +167,7 @@ class _AppTextHostState extends State<AppTextHost> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final pack = context.look.words;
+    final pack = context.canoaLook.words;
     final text = AppText(language: AppText.resolveLanguage(widget.language, pack), pack: pack);
     AppText.current = text;
     return AppTextScope(text: text, child: widget.child);

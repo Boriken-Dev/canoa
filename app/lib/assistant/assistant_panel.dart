@@ -62,7 +62,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
 
   Widget _memoriesPage(BuildContext context) => Column(children: [
     Material(
-      color: context.look.bar,
+      color: context.shellLook.bar,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(children: [
@@ -77,7 +77,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
 
   Widget _bare(BuildContext context, Widget child) => Column(children: [
     Material(
-      color: context.look.bar,
+      color: context.shellLook.bar,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(children: [
