@@ -1901,3 +1901,51 @@ fn a_person_whose_code_cannot_be_read_is_asked_for_it_and_never_let_in_on_the_pa
         assert!(set_to(&tried, COOKIE).is_none());
     }
 }
+
+// ---- a code an administrator disabled is not set up again over ----
+
+#[test]
+fn a_person_whose_code_an_administrator_disabled_is_told_a_new_one_does_not_lift_it() {
+    use coqui_access::guatiao::library::Registry;
+    use coqui_access::{AccountPut, Accounts as AccountKind};
+    let real = real(&first_use_may_set_up(), |_| {});
+    enrolled(&real);
+    // The administrator's toggle, through the code provider's own account kind over the same table.
+    let mut registry = Registry::new("seed", "0");
+    registry.set_import_search(coqui_access::guatiao::library::ImportSearch::Library);
+    registry.load_file(&plugin("coqui_access_totp")).unwrap();
+    let mut totp = file_source(&real.dir.join("totp.toml"));
+    totp["skew"] = 10.into();
+    totp["issuer"] = "Canoa Test".into();
+    let kind: Arc<dyn AccountKind> = Arc::new(
+        registry
+            .offer::<dyn AccountKind>("coqui_access_totp")
+            .unwrap()
+            .unwrap()
+            .instantiate(&access_value(&totp))
+            .unwrap(),
+    );
+    kind.put(AccountPut {
+        name: format!("{}:{}", real.uid(), real.name),
+        disabled: Some(true),
+        ..AccountPut::default()
+    })
+    .unwrap();
+    assert_eq!(
+        real.rig.accounts.factor_standing(&real.name, real.uid()),
+        FactorStanding::Disabled
+    );
+    let pending = pending_cookie_of(&real.password_step("10.1.2.3"));
+    let words = Held::Disabled.words(Kept::Code);
+    let page = real.factor_page("10.1.2.3", &[&pending]);
+    assert!(page.body.contains(words), "{}", page.body);
+    let begun = real.factor("10.1.2.3", &[&pending], "action=begin");
+    assert_ne!(begun.status, 200, "{}", begun.body);
+    assert!(!begun.body.contains("otpauth://"));
+    assert!(begun.body.contains(words), "{}", begun.body);
+    // Nor does the provider set one up over it when asked directly.
+    assert!(matches!(
+        real.rig.accounts.begin_factor(&real.name, real.uid(), true),
+        Err(FactorError::Held(Held::Disabled))
+    ));
+}
