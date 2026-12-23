@@ -36,7 +36,7 @@ pub struct Session {
     /// The fingerprint of the certificate the sign-in carried: the certificate step's own when one passed, else the one the
     /// password's request carried; what a pin from this session may be.
     pub fingerprint: Option<String>,
-    /// Whether the certificate step's certificate was pinned by its fingerprint when the session opened: `Some(true)` is checked
+    /// Whether the certificate step's certificate was pinned by its fingerprint when that step passed: `Some(true)` is checked
     /// again at each use and ends with its pin, `Some(false)` was accepted otherwise (a pinned key, a certificate authority) and
     /// is not, `None` says nothing (no certificate step, or a session opened before the mark was kept) and is checked.
     pub certificate_pinned: Option<bool>,
@@ -55,7 +55,7 @@ pub struct Made {
     pub password_at: Option<i64>,
     /// The fingerprint of the certificate the sign-in carried.
     pub fingerprint: Option<String>,
-    /// Whether that certificate's step was accepted by a pin of its fingerprint, as asked when the sign-in finished.
+    /// Whether that certificate's step was accepted by a pin of its fingerprint, as asked when that step passed.
     pub certificate_pinned: Option<bool>,
     /// The steps that passed.
     pub done: Vec<Factor>,

@@ -238,8 +238,8 @@ certificate alone signs them in. The same page shows whether a certificate is pi
 - Sessions a certificate opened end when the pin they used is removed or replaced. Every pin and removal is logged at `warn` with
   the certificate's fingerprint and the browser's address. A session is marked with the certificate of its certificate step,
   also when a password came first from a request that carried another certificate or none.
-- When a certificate sign-in finishes, the portal asks whether that certificate is pinned by its fingerprint and keeps the answer
-  with the session; when the pins cannot be read then, the step is answered `503` and nobody is signed in. A session so pinned is
+- When a certificate step passes, the portal asks whether that certificate is pinned by its fingerprint and keeps the answer
+  with the sign-in; when the pins cannot be read then, the step is answered `503` and nobody is signed in. A session so pinned is
   asked again at each use, after a restart too, and ends when its pin is removed, disabled or replaced, also while the portal was
   stopped. A certificate the provider accepted otherwise (a CA under `"ca"` or `"pinned-or-ca"`, or a pin of its key) has no pin
   of its fingerprint to ask about: its session stands until it ends, the person signs out, or a pin of the account is changed

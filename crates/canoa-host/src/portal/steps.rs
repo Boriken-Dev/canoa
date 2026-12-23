@@ -680,7 +680,30 @@ pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>
             Pending::new(&taken.user, taken.uid, Purpose::SignIn, None),
         ),
     };
-    let (factor, marks) = record_step(inner, request, conn, &mut state, &taken);
+    let (factor, mut marks) = record_step(inner, request, conn, &mut state, &taken);
+    // Whether the certificate is pinned by its fingerprint, asked as its step passes and not when the sign-in finishes: a pin
+    // removed while another step is waited for then ends the session at its first use. Only a session so marked is asked again,
+    // since a certificate a certificate authority or a pin of its key accepted is not looked up by its fingerprint.
+    if taken.method == Method::Certificate
+        && let Some(fingerprint) = &state.fingerprint
+    {
+        match inner.accounts.certificate_stands(
+            &taken.user,
+            taken.uid,
+            &taken.provider,
+            fingerprint,
+        ) {
+            Ok(pinned) => marks = marks.certificate_pinned(pinned),
+            Err(error) => {
+                tracing::warn!(
+                    "the pinned certificates could not be read: the certificate step of {} is not taken ({error:?})",
+                    taken.user
+                );
+                taken.guard.not_judged(inner);
+                return Advance::Respond((cx.fail)(503, page::Notice::Unavailable, None));
+            }
+        }
+    }
     let refused_notice = match taken.method {
         Method::Certificate => page::Notice::Certificate,
         Method::Password => page::Notice::Failed,
@@ -772,43 +795,6 @@ pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>
     } else {
         None
     };
-    // Whether the certificate step's certificate was pinned by its fingerprint, asked now: only such a session is asked again at
-    // each use, since a certificate a certificate authority or a pin of its key accepted is not looked up by its fingerprint. Not
-    // completed on a guess when the pins cannot be read.
-    let certificate_pinned = match &state.fingerprint {
-        Some(fingerprint)
-            if state
-                .done
-                .iter()
-                .any(|done| done.method == methods::CERTIFICATE) =>
-        {
-            let mut pinned = true;
-            for step in state
-                .done
-                .iter()
-                .filter(|done| done.method == methods::CERTIFICATE)
-            {
-                match inner.accounts.certificate_stands(
-                    &taken.user,
-                    taken.uid,
-                    step.provider.as_deref().unwrap_or_default(),
-                    fingerprint,
-                ) {
-                    Ok(stands) => pinned &= stands,
-                    Err(error) => {
-                        tracing::warn!(
-                            "the pinned certificates could not be read: {} is not signed in ({error:?})",
-                            taken.user
-                        );
-                        taken.guard.succeeded(inner);
-                        return Advance::Respond((cx.fail)(503, page::Notice::Unavailable, None));
-                    }
-                }
-            }
-            Some(pinned)
-        }
-        _ => None,
-    };
     // The password confirms the session's certificate only when it was typed with that very certificate offered (or with none,
     // when the session has none): a pin made from the session with no second password needs that.
     let password_at = state
@@ -817,7 +803,7 @@ pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>
     let made = Made {
         password_at,
         fingerprint: state.fingerprint.clone(),
-        certificate_pinned,
+        certificate_pinned: who.marks.certificate_pinned,
         done: state.done.clone(),
         code_made,
         passkey: state.passkey.clone(),

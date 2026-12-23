@@ -472,3 +472,38 @@ fn a_certificate_is_pinned_without_a_second_password_only_when_the_password_was_
     assert_eq!(done.status, 200, "{}", done.body);
     assert!(pinned(&rig));
 }
+
+#[test]
+fn a_pin_removed_while_the_password_is_waited_for_ends_the_session_at_its_first_use() {
+    let rig = password_then_certificate_rig();
+    let first = form_holding(
+        &rig,
+        Some("198.51.100.7"),
+        Some("MIIB-test-cert"),
+        None,
+        "method=certificate",
+    );
+    let pending = format!(
+        "{}={}",
+        steps::PENDING,
+        set_to(&first, steps::PENDING).expect("the sign-in waits for the password")
+    );
+    rig.accounts
+        .certificates
+        .lock()
+        .unwrap()
+        .remove("MIIB-test-cert");
+    let second = form_holding(
+        &rig,
+        Some("198.51.100.7"),
+        None,
+        Some(&pending),
+        "method=password&user=canoatesta&password=pw-a",
+    );
+    let token = set_to(&second, COOKIE).expect("both steps passed");
+    assert_eq!(
+        standing(&rig, &format!("{COOKIE}={token}")),
+        401,
+        "the pin its certificate step was accepted by is gone"
+    );
+}
