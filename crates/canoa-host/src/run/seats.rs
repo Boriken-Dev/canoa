@@ -98,6 +98,7 @@ struct Kept {
 pub(crate) struct SeatBook {
     runs: Runs,
     seats: Seats,
+    readings: super::readings::Readings,
     holder: Holder,
     lifetime: Lifetime,
     held: Mutex<BTreeMap<String, Kept>>,
@@ -167,6 +168,7 @@ impl SeatBook {
         Ok(Arc::new(Self {
             runs,
             seats: Seats::new(),
+            readings: super::readings::Readings::new().map_err(records::Error::Db)?,
             holder,
             lifetime,
             held: Mutex::new(BTreeMap::new()),
@@ -263,11 +265,31 @@ impl SeatBook {
     pub(crate) fn keep_session(self: &Arc<Self>, login: String) -> Option<Ticket> {
         let run = format!("session-{}", super::new_id());
         match self.keep(&run, None, &login) {
-            Ok(_) => Some(Ticket::new(Arc::clone(self), run, login)),
+            Ok(_) => Some(Ticket::new(Arc::clone(self), run)),
             Err(why) => {
                 tracing::warn!("a session's run is not counted on its login: {why}");
                 None
             }
+        }
+    }
+
+    /// The last usage reading of `login`, of any age; `None` when it was never read or the database refused (logged).
+    pub(crate) fn reading(&self, login: &str) -> Option<super::readings::Last> {
+        self.readings
+            .last(&self.runs, login)
+            .inspect_err(|error| tracing::warn!("a usage reading could not be looked up: {error}"))
+            .ok()
+            .flatten()
+    }
+
+    /// Keeps what reading `login` gave, for every process of the home.
+    pub(crate) fn record_reading(
+        &self,
+        login: &str,
+        read: Result<&coqui_acp_api::UsageReport, &str>,
+    ) {
+        if let Err(error) = self.readings.record(&self.runs, login, read) {
+            tracing::warn!("a usage reading was not kept: {error}");
         }
     }
 
@@ -383,17 +405,6 @@ pub(crate) fn counts_in(runs: &Runs, seats: &Seats, accounts: &[String]) -> Resu
         .map_err(|error| error.to_string())
 }
 
-/// The live seats of `runs`, by account.
-///
-/// # Errors
-///
-/// The database refused.
-pub(crate) fn live_in(runs: &Runs, seats: &Seats) -> Result<Vec<Seat>, String> {
-    runs.store()
-        .read(|tx| -> Result<Vec<Seat>, SeatError> { seats.live(tx) })
-        .map_err(|error| error.to_string())
-}
-
 /// What a pool's choice is handed of each member from a [`Room`]: its live runs and when it was last taken, by the member's place in
 /// the candidates.
 pub(crate) struct Counted<'a> {
@@ -424,13 +435,11 @@ impl<T> coqui_acp_pool::Occupancy<T> for Counted<'_> {
 pub(crate) struct Ticket {
     book: Arc<SeatBook>,
     run: String,
-    /// The login the seat is on.
-    pub(crate) account: String,
 }
 
 impl Ticket {
-    pub(crate) fn new(book: Arc<SeatBook>, run: String, account: String) -> Self {
-        Self { book, run, account }
+    pub(crate) const fn new(book: Arc<SeatBook>, run: String) -> Self {
+        Self { book, run }
     }
 }
 

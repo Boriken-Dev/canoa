@@ -56,6 +56,13 @@ fn reported(
     // One account has one allowance, whichever harness or pool asks: it is read once and counts everywhere the account is.
     let key = format!("{}\0{}", account.usage_id(), account.kind);
     let stand_in = !endpoints.is_default();
+    // Where the home's readings are at hand (a role's pick, a listing), a reading any process made in the last two minutes
+    // serves, and a new one is kept for the others.
+    if !stand_in && let Some(book) = crate::run::readings::current() {
+        let report = read_through(&book, config, (name, account), store);
+        REPORTED.put(key, report.clone(), unix_now());
+        return report;
+    }
     if !stand_in && let Some(held) = REPORTED.get(&key, unix_now()) {
         return held;
     }
@@ -65,6 +72,29 @@ fn reported(
         REPORTED.put(key, report.clone(), unix_now());
     }
     report
+}
+
+/// What the account `name` reports of its allowances, from the home's readings of `book` when one is under two minutes old, else
+/// read now and kept there for every process of the home, a reading that failed with why.
+pub(crate) fn read_through(
+    book: &crate::run::seats::SeatBook,
+    config: &Config,
+    (name, account): (&str, &AccountConfig),
+    store: &std::sync::Arc<crate::accounts::Accounts>,
+) -> Option<UsageReport> {
+    let login = crate::run::seats::account_login(name, account);
+    if let Some(last) = book
+        .reading(&login)
+        .filter(crate::run::readings::Last::fresh)
+    {
+        return last.report;
+    }
+    let read =
+        options::usage_for(config, (name, account), store, &Endpoints::default()).and_then(|row| {
+            serde_json::from_value::<UsageReport>(row).map_err(|error| error.to_string())
+        });
+    book.record_reading(&login, read.as_ref().map_err(String::as_str));
+    read.ok()
 }
 
 /// Forgets what was read of the allowances, for a test that changes what its provider reports.

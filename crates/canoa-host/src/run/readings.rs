@@ -202,3 +202,26 @@ impl Readings {
         })?)
     }
 }
+
+std::thread_local! {
+    /// The seats whose readings the usage reads of this thread go through, while [`through`] runs.
+    static THROUGH: core::cell::RefCell<Option<std::sync::Arc<super::seats::SeatBook>>> =
+        const { core::cell::RefCell::new(None) };
+}
+
+/// Runs `work` with every usage reading it makes on this thread looked up in, and kept in, the readings of `book`'s home: a
+/// reading fresher than [`FRESH`] serves, an older one is read again.
+pub(crate) fn through<T>(
+    book: &std::sync::Arc<super::seats::SeatBook>,
+    work: impl FnOnce() -> T,
+) -> T {
+    let before = THROUGH.with(|through| through.replace(Some(std::sync::Arc::clone(book))));
+    let done = work();
+    THROUGH.with(|through| through.replace(before));
+    done
+}
+
+/// The seats [`through`] named for this thread, when it runs.
+pub(crate) fn current() -> Option<std::sync::Arc<super::seats::SeatBook>> {
+    THROUGH.with(|through| through.borrow().clone())
+}

@@ -16,6 +16,7 @@ pub(crate) mod readings;
 pub(crate) mod records;
 pub(crate) mod runner;
 pub(crate) mod seats;
+pub(crate) mod standing;
 #[cfg(test)]
 mod tests;
 

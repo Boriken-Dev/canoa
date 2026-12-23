@@ -1,0 +1,533 @@
+//! How the roles and pools of canoa.cfg stand, for `canoa roles` and `canoa pools`: each member or account with its login, the runs
+//! every process of the home has on it, what its last usage reading said and when it was read, and which member a role's next task
+//! would go to and why each other would not. Nothing is started that a usage reading does not need.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "paths and shared pointers are std's"
+)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use coqui_acp_api::{Bucket, Refill, UsageReport};
+use coqui_acp_pool::{Ask, NoneLeft, Reason, Switchboard};
+use serde::Serialize;
+
+use super::readings::Last;
+use super::seats::{Counted, SeatBook};
+use crate::config::{Config, RoleConfig};
+use crate::options::limits::Endpoints;
+use crate::roles::switch::{Idle, Mover};
+use crate::roles::{self, Gather, MEMORY};
+
+/// One window of a login's allowance, as its last reading said.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Window {
+    pub(crate) bucket: String,
+    pub(crate) label: Option<String>,
+    /// Thousandths of it left, when the reading gave figures.
+    pub(crate) left_permille: Option<u16>,
+    /// What the reading said of it otherwise: `ok`, `warning`, `exhausted` or `unknown`.
+    pub(crate) status: String,
+    /// When it refills whole, in Unix seconds, when the reading said.
+    pub(crate) resets_at: Option<i64>,
+}
+
+/// What is known of a login's usage.
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Reading {
+    /// When it was last read, in Unix seconds by the database's clock; `None` when it never was.
+    pub(crate) read_at: Option<i64>,
+    /// How old that reading was when this was made, in seconds.
+    pub(crate) age_seconds: Option<u64>,
+    /// Whether it is young enough to serve a pick.
+    pub(crate) fresh: bool,
+    /// Why the last reading could not be made, or why the login reports none.
+    pub(crate) failed: Option<String>,
+    pub(crate) windows: Vec<Window>,
+}
+
+/// One member of a role.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MemberRow {
+    pub(crate) id: String,
+    pub(crate) agent: String,
+    pub(crate) account: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) priority: i32,
+    pub(crate) max_concurrent: Option<u32>,
+    /// The login its runs count on.
+    pub(crate) login: String,
+    /// The runs on that login now, in every process of the home; `None` when the runs' database could not be read.
+    pub(crate) runs: Option<u32>,
+    /// Whether a task of the role would go to it now.
+    pub(crate) serving: bool,
+    /// Why it would not: the kind (`Unavailable`, `AtCapacity`, `Refused`, `UsedUp`, `Held`) and the words.
+    pub(crate) why_not: Option<WhyNot>,
+    pub(crate) usage: Reading,
+}
+
+/// Why a member would not take a task now.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WhyNot {
+    pub(crate) kind: &'static str,
+    pub(crate) text: String,
+    /// When it lets go, in Unix seconds, when anything says.
+    pub(crate) until: Option<i64>,
+}
+
+/// One role.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RoleRow {
+    pub(crate) name: String,
+    pub(crate) strategy: String,
+    /// The member a task would go to now; `None` when none has room.
+    pub(crate) serving: Option<String>,
+    /// When the soonest allowance refills, in Unix seconds, when none has room and an allowance holds one back.
+    pub(crate) soonest: Option<i64>,
+    pub(crate) members: Vec<MemberRow>,
+}
+
+/// One account of a pool.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AccountRow {
+    pub(crate) name: String,
+    pub(crate) login: String,
+    pub(crate) runs: Option<u32>,
+    pub(crate) usage: Reading,
+}
+
+/// One pool.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PoolRow {
+    pub(crate) name: String,
+    pub(crate) standard: String,
+    pub(crate) strategy: String,
+    pub(crate) accounts: Vec<AccountRow>,
+}
+
+/// The name of the kind of `reason`, as the pool's own `Reason` names it.
+pub(crate) const fn kind_of(reason: &Reason) -> &'static str {
+    match reason {
+        Reason::Unavailable(_) => "Unavailable",
+        Reason::AtCapacity { .. } => "AtCapacity",
+        Reason::Refused { .. } => "Refused",
+        Reason::UsedUp { .. } => "UsedUp",
+        Reason::Held { .. } => "Held",
+        _ => "Other",
+    }
+}
+
+fn window_of(bucket: &Bucket) -> Window {
+    let resets_at = match &bucket.refill {
+        Refill::FixedWindow { resets_at, .. } => *resets_at,
+        _ => None,
+    };
+    Window {
+        bucket: bucket.id.clone(),
+        label: bucket.label.clone(),
+        left_permille: UsageReport::fraction_permille(bucket)
+            .map(|used| 1000_u16.saturating_sub(used)),
+        status: serde_json::to_value(&bucket.status)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "unknown".to_owned()),
+        resets_at,
+    }
+}
+
+fn reading_of(last: Option<Last>) -> Reading {
+    let Some(last) = last else {
+        return Reading::default();
+    };
+    let failed = match &last.report {
+        None => Some(
+            last.why
+                .clone()
+                .unwrap_or_else(|| "the reading could not be made".to_owned()),
+        ),
+        Some(report) if !report.supported => Some(
+            report
+                .unsupported_because
+                .clone()
+                .unwrap_or_else(|| "it reports no usage".to_owned()),
+        ),
+        Some(_) => None,
+    };
+    Reading {
+        read_at: Some(last.read_at.seconds()),
+        age_seconds: Some(last.age().as_secs()),
+        fresh: last.fresh(),
+        failed,
+        windows: last
+            .report
+            .iter()
+            .flat_map(|report| report.buckets.iter().map(window_of))
+            .collect(),
+    }
+}
+
+/// The roles of `config` (or the one named `only`) as they stand, with the seats and readings of `book` when the home's runs'
+/// database opened.
+///
+/// # Errors
+///
+/// No role of that name, or the account store could not be opened.
+pub(crate) fn roles(
+    config: &Config,
+    home: &Path,
+    book: Option<&Arc<SeatBook>>,
+    only: Option<&str>,
+) -> Result<Vec<RoleRow>, String> {
+    if let Some(name) = only
+        && !config.roles.contains_key(name)
+    {
+        return Err(format!("no role called {name}"));
+    }
+    let store = crate::accounts::Accounts::open(config, home).map_err(|error| error.to_string())?;
+    config
+        .roles
+        .iter()
+        .filter(|(name, _)| only.is_none_or(|only| only == name.as_str()))
+        .map(|(name, role)| Ok(role_row(config, &store, book, (name, role))))
+        .collect()
+}
+
+fn role_row(
+    config: &Config,
+    store: &Arc<crate::accounts::Accounts>,
+    book: Option<&Arc<SeatBook>>,
+    (name, role): (&str, &RoleConfig),
+) -> RoleRow {
+    let endpoints = Endpoints::default();
+    let pool = roles::pool_of(config, name, role);
+    let gather = Gather::new(config, store, &endpoints, role);
+    let starter = Mover::new(&Idle, "", &[]);
+    let logins: Vec<String> = role
+        .members
+        .iter()
+        .map(|member| {
+            super::seats::login_of(config, &member.agent, member.account.as_deref())
+                .unwrap_or_else(|| super::seats::agent_login(&member.agent))
+        })
+        .collect();
+    let places: BTreeMap<String, usize> = role
+        .members
+        .iter()
+        .enumerate()
+        .map(|(at, member)| (member.id(), at))
+        .collect();
+    let room = book.and_then(|book| book.counts(&logins).ok());
+    let ask = Ask::new(crate::usage_splice::unix_now()).stick(role.stick);
+    let decide = || {
+        let board = Switchboard::new(&pool, &*MEMORY, &gather, &starter)
+            .usage(&gather)
+            .holds(&gather);
+        match &room {
+            Some(room) => board
+                .occupancy(&Counted {
+                    room,
+                    places: &places,
+                })
+                .resolve(&ask),
+            None => board.resolve(&ask),
+        }
+    };
+    let decided = match book {
+        Some(book) => super::readings::through(book, decide),
+        None => decide(),
+    };
+    let (serving, skipped, soonest) = match &decided {
+        Ok(chosen) => (Some(chosen.member.clone()), chosen.skipped.clone(), None),
+        Err(NoneLeft {
+            reasons, soonest, ..
+        }) => (None, reasons.clone(), *soonest),
+    };
+    let members = role
+        .members
+        .iter()
+        .zip(&logins)
+        .enumerate()
+        .map(|(at, (member, login))| {
+            let id = member.id();
+            let why_not = skipped
+                .iter()
+                .find(|each| each.member == id)
+                .map(|each| WhyNot {
+                    kind: kind_of(&each.reason),
+                    text: each.reason.text(),
+                    until: each.reason.until(),
+                });
+            MemberRow {
+                serving: serving.as_deref() == Some(id.as_str()),
+                id,
+                agent: member.agent.clone(),
+                account: member.account.clone(),
+                model: member.model.clone(),
+                priority: member.priority,
+                max_concurrent: member.max_concurrent,
+                login: login.clone(),
+                runs: room
+                    .as_ref()
+                    .and_then(|room| room.accounts.get(at))
+                    .map(|each| each.active),
+                why_not,
+                usage: reading_of(book.and_then(|book| book.reading(login))),
+            }
+        })
+        .collect();
+    RoleRow {
+        name: name.to_owned(),
+        strategy: role.strategies.to_string(),
+        serving,
+        soonest,
+        members,
+    }
+}
+
+/// The pools of `config` (or the one named `only`) as they stand: each account's login, runs and last reading, read again when
+/// older than two minutes.
+///
+/// # Errors
+///
+/// No pool of that name, or the account store could not be opened.
+pub(crate) fn pools(
+    config: &Config,
+    home: &Path,
+    book: Option<&Arc<SeatBook>>,
+    only: Option<&str>,
+) -> Result<Vec<PoolRow>, String> {
+    if let Some(name) = only
+        && !config.pools.contains_key(name)
+    {
+        return Err(format!("no pool called {name}"));
+    }
+    let store = crate::accounts::Accounts::open(config, home).map_err(|error| error.to_string())?;
+    let mut rows = Vec::new();
+    for (name, pool) in config
+        .pools
+        .iter()
+        .filter(|(name, _)| only.is_none_or(|only| only == name.as_str()))
+    {
+        let accounts: Vec<(&String, Option<&crate::config::AccountConfig>, String)> = pool
+            .accounts
+            .iter()
+            .map(|account| {
+                let config_of = config.accounts.get(account);
+                let login = config_of.map_or_else(
+                    || account.clone(),
+                    |held| super::seats::account_login(account, held),
+                );
+                (account, config_of, login)
+            })
+            .collect();
+        let logins: Vec<String> = accounts.iter().map(|(_, _, login)| login.clone()).collect();
+        let room = book.and_then(|book| book.counts(&logins).ok());
+        let accounts = accounts
+            .into_iter()
+            .enumerate()
+            .map(|(at, (account, held, login))| {
+                let usage = match (book, held) {
+                    (Some(book), Some(held)) => {
+                        let _ = crate::pools::gather::read_through(
+                            book,
+                            config,
+                            (account, held),
+                            &store,
+                        );
+                        reading_of(book.reading(&login))
+                    }
+                    _ => Reading::default(),
+                };
+                AccountRow {
+                    name: account.clone(),
+                    runs: room
+                        .as_ref()
+                        .and_then(|room| room.accounts.get(at))
+                        .map(|each| each.active),
+                    login,
+                    usage,
+                }
+            })
+            .collect();
+        rows.push(PoolRow {
+            name: name.clone(),
+            standard: pool.standard.clone(),
+            strategy: pool.strategies.to_string(),
+            accounts,
+        });
+    }
+    Ok(rows)
+}
+
+/// The width a listing's lines are kept to.
+const WIDTH: usize = 100;
+
+/// `text` cut to [`WIDTH`] characters.
+fn fit(text: &str) -> String {
+    if text.chars().count() <= WIDTH {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(WIDTH - 1).collect();
+    cut.push('…');
+    cut
+}
+
+fn when(seconds: i64) -> String {
+    crate::utc::rfc3339_unix(seconds)
+}
+
+/// The lines of a reading, under a member or an account.
+fn reading_lines(usage: &Reading) -> Vec<String> {
+    let mut lines = Vec::new();
+    let read = match (usage.read_at, usage.age_seconds) {
+        (Some(at), Some(age)) if usage.fresh => format!("read {} ({age} s ago)", when(at)),
+        (Some(at), Some(age)) => format!("read {} ({} min ago, old)", when(at), age / 60),
+        _ => "never read".to_owned(),
+    };
+    if let Some(why) = &usage.failed {
+        lines.push(fit(&format!("      usage: not known, {read}: {why}")));
+        return lines;
+    }
+    if usage.windows.is_empty() {
+        lines.push(fit(&format!("      usage: no window reported, {read}")));
+        return lines;
+    }
+    for window in &usage.windows {
+        let name = window.label.as_deref().unwrap_or(&window.bucket);
+        let left = window.left_permille.map_or_else(
+            || window.status.clone(),
+            |left| format!("{}.{}% left", left / 10, left % 10),
+        );
+        let resets = window
+            .resets_at
+            .map_or_else(String::new, |at| format!(", refills {}", when(at)));
+        lines.push(fit(&format!("      {name}: {left}{resets}; {read}")));
+    }
+    lines
+}
+
+fn runs_text(runs: Option<u32>, max: Option<u32>) -> String {
+    match (runs, max) {
+        (Some(runs), Some(max)) => format!("{runs} of {max} runs"),
+        (Some(runs), None) => format!("{runs} runs"),
+        (None, _) => "runs not counted".to_owned(),
+    }
+}
+
+/// The text `canoa roles` prints.
+pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for role in rows {
+        let serving = role.serving.as_deref().map_or_else(
+            || {
+                let soonest = role.soonest.map_or_else(String::new, |at| {
+                    format!("; the soonest refills {}", when(at))
+                });
+                format!("no member has room{soonest}")
+            },
+            |member| format!("serving {member}"),
+        );
+        lines.push(fit(&format!(
+            "{} ({}): {serving}",
+            role.name, role.strategy
+        )));
+        for member in &role.members {
+            let state = match (&member.why_not, member.serving) {
+                (_, true) => "serving".to_owned(),
+                (Some(why), _) => why.text.clone(),
+                (None, false) => "has room".to_owned(),
+            };
+            lines.push(fit(&format!(
+                "  {}  {}  {}  {state}",
+                member.id,
+                member.login,
+                runs_text(member.runs, member.max_concurrent)
+            )));
+            lines.extend(reading_lines(&member.usage));
+        }
+    }
+    lines
+}
+
+/// The text `canoa pools` prints.
+pub(crate) fn pools_text(rows: &[PoolRow]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for pool in rows {
+        lines.push(fit(&format!(
+            "{} ({}, {})",
+            pool.name, pool.standard, pool.strategy
+        )));
+        for account in &pool.accounts {
+            lines.push(fit(&format!(
+                "  {}  {}  {}",
+                account.name,
+                account.login,
+                runs_text(account.runs, None)
+            )));
+            lines.extend(reading_lines(&account.usage));
+        }
+    }
+    lines
+}
+
+/// What the runs spent, summed by `key` of each.
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Spent {
+    pub(crate) key: String,
+    /// The runs counted.
+    pub(crate) runs: u32,
+    /// Those whose agent said what they spent.
+    pub(crate) priced: u32,
+    /// What those spent, in millionths of a dollar.
+    pub(crate) micro_usd: i64,
+}
+
+/// What `rows` spent, by `key` of each, of those in `project` (when named) created at or after `since` (Unix milliseconds).
+pub(crate) fn spent(
+    rows: &[super::records::Run],
+    key: impl Fn(&super::records::Run) -> Option<String>,
+    (project, since): (Option<&str>, Option<i64>),
+) -> Vec<Spent> {
+    let mut sums: BTreeMap<String, Spent> = BTreeMap::new();
+    for row in rows {
+        if project.is_some_and(|project| row.project.as_deref() != Some(project))
+            || since.is_some_and(|since| row.created < since)
+        {
+            continue;
+        }
+        let name = key(row).unwrap_or_else(|| "(none)".to_owned());
+        let sum = sums.entry(name.clone()).or_insert_with(|| Spent {
+            key: name,
+            ..Spent::default()
+        });
+        sum.runs += 1;
+        if let Some(spend) = row.spend {
+            sum.priced += 1;
+            sum.micro_usd += spend;
+        }
+    }
+    sums.into_values().collect()
+}
+
+/// The text of [`spent`]'s sums.
+pub(crate) fn spent_text(sums: &[Spent]) -> Vec<String> {
+    sums.iter()
+        .map(|sum| {
+            let dollars = format!(
+                "${}.{:06}",
+                sum.micro_usd / 1_000_000,
+                sum.micro_usd.rem_euclid(1_000_000)
+            );
+            let unpriced = sum.runs - sum.priced;
+            let note = if unpriced == 0 {
+                String::new()
+            } else {
+                format!(" ({unpriced} said nothing of what they spent)")
+            };
+            fit(&format!("{}  {} runs  {dollars}{note}", sum.key, sum.runs))
+        })
+        .collect()
+}

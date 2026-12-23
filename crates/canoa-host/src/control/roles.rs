@@ -434,7 +434,7 @@ impl Control {
         };
         // Each member's usage is read now, outside the write (a reading older than two minutes is read again); the write then
         // only counts the seats and decides.
-        let _warm = board.resolve(&ask);
+        let _warm = crate::run::readings::through(&book, || board.resolve(&ask));
         let candidates: Vec<String> = usable
             .members
             .iter()
@@ -466,13 +466,13 @@ impl Control {
             Ok(index)
         });
         match taken {
-            Ok(taken) => {
+            Ok(_) => {
                 let chosen =
                     decided.ok_or_else(|| NoPick::Failed("the pick decided nothing".to_owned()))?;
                 coqui_acp_pool::Keeper::keep(&*MEMORY, &mut |memory| {
                     memory.took(&pool.name, &chosen.member, now)
                 });
-                let ticket = crate::run::seats::Ticket::new(book, run, taken.seat.account);
+                let ticket = crate::run::seats::Ticket::new(book, run);
                 Ok(pick(&chosen, Some(std::sync::Arc::new(ticket))))
             }
             Err(crate::run::seats::Refused::Choice(none)) => Err(NoPick::NoRoom(no_room(&none))),
@@ -483,12 +483,40 @@ impl Control {
 
 /// A role with no member that can take a task, in words: each member and why, and when the soonest has room.
 fn no_room(none: &NoneLeft) -> String {
-    let mut said = none.message("member");
-    if none
+    let reasons: Vec<String> = none
         .reasons
         .iter()
-        .any(|skipped| matches!(skipped.reason, Reason::AtCapacity { .. }))
-    {
+        .map(|skipped| {
+            format!(
+                "{}: {} ({})",
+                skipped.member,
+                crate::run::standing::kind_of(&skipped.reason),
+                skipped.reason.text()
+            )
+        })
+        .collect();
+    let mut said = format!(
+        "no member of role {} has room: {}",
+        none.pool,
+        reasons.join("; ")
+    );
+    let allowance = none
+        .reasons
+        .iter()
+        .any(|skipped| skipped.reason.is_allowance());
+    let full = none
+        .reasons
+        .iter()
+        .any(|skipped| matches!(skipped.reason, Reason::AtCapacity { .. }));
+    match (none.soonest, allowance) {
+        (Some(at), _) => said.push_str(&format!(
+            "; the soonest allowance refills at {}",
+            crate::utc::rfc3339_unix(at)
+        )),
+        (None, true) => said.push_str("; nothing says when an allowance refills"),
+        (None, false) => {}
+    }
+    if full {
         said.push_str("; a member at its cap has room as soon as one of its runs ends");
     }
     said

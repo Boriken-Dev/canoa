@@ -66,7 +66,8 @@ pub(super) struct RunArgs {
     /// What `tasks` shows for the run; the brief's first line when left out.
     #[arg(long)]
     pub(super) title: Option<String>,
-    /// A project the run belongs to, which `tasks` shows.
+    /// A project the run belongs to, which `tasks` shows and `roles --spent` sums by; the name of the folder of the git
+    /// repository the run works in when left out, else of its folder.
     #[arg(long)]
     pub(super) project: Option<String>,
     /// How the role's members are ordered for this run: priority, headroom, round_robin or least_recent, or several with commas,
@@ -139,6 +140,16 @@ fn config_of(config: Option<&str>, front: &dyn Front) -> Result<Config, Failed> 
     };
     let layers = layers_of(&args, front, true)?;
     Config::load_layers(&layers).map_err(Failed::usage)
+}
+
+/// The project of a run in `folder`: the name of the top folder of the git repository it is in, else its own name.
+fn project_of(folder: &Path) -> Option<String> {
+    let top = folder
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(folder);
+    top.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
 }
 
 /// The first profile of an agent entry, which a session of it runs with when it names none.
@@ -241,7 +252,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         effort: args.effort.clone(),
         strategy: args.strategy.clone(),
         folder: folder.display().to_string(),
-        project: args.project.clone(),
+        project: args.project.clone().or_else(|| project_of(&folder)),
         title,
         state: state::STARTING.to_owned(),
         created: runner::now_ms(),

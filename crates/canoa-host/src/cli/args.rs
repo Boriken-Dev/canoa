@@ -378,6 +378,13 @@ pub(super) enum Command {
     /// List the runs `canoa run` started: those running and those that ended in the last day, or every one with --all. A run
     /// whose runner ended without a final state is `lost`.
     Tasks(super::run::TasksArgs),
+    /// How the roles of canoa.cfg stand: each member with the login its runs count on, the runs every process of the home has on
+    /// it, what its last usage reading said and when it was read (read again when older than two minutes), and which member a
+    /// task would go to now and why each other would not. --spent sums what the runs spent, by member.
+    Roles(super::standing::StandingArgs),
+    /// How the pools of canoa.cfg stand: each account with its login, the runs on it and its last usage reading, as `roles` shows
+    /// them. --spent sums what the runs spent, by login.
+    Pools(super::standing::StandingArgs),
     /// Show one run, wait for it to end (--wait), or cancel its task (--stop).
     #[command(after_help = EXIT_CODES)]
     Task(super::run::TaskArgs),

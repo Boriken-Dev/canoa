@@ -1185,3 +1185,447 @@ fn a_run_outlives_its_callers_job_and_a_job_that_forbids_leaving_refuses_it() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
 }
+
+/// A scripted agent `ana` and a role `r` of it whose one member takes `max` runs at once.
+fn capped(max: u32) -> String {
+    format!(
+        "[host.agents.ana]\nprogram = {}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n\n\
+         [host.roles.r]\nmembers = [{{ agent = \"ana\", max_concurrent = {max} }}]\n",
+        quoted(&example("stdio_agent", false).to_string_lossy())
+    )
+}
+
+impl Place {
+    /// `canoa run --role r` of `brief`, waited for, started now; its caller.
+    fn start(&self, brief: &str) -> Child {
+        let file = self.scratch.0.join(format!("brief-{}.txt", nanos()));
+        std::fs::write(&file, brief).expect("written");
+        let work = self.work();
+        self.command(&[
+            "run",
+            "--role",
+            "r",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            file.to_str().expect("text"),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("starts")
+    }
+
+    /// The row of a run whose agent works on its task, within a minute: its member was chosen and its seat taken.
+    fn begun(&self) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some((_, row)) = self
+                .tasks()
+                .into_iter()
+                .find(|(_, row)| row["state"] == "working")
+            {
+                return row;
+            }
+            assert!(Instant::now() < deadline, "no run began");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// `canoa roles r --json`: the role.
+    fn role(&self) -> Value {
+        let output = self.run(&["roles", "r", "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let listed: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+        listed["roles"][0].clone()
+    }
+
+    /// The seats of the home's runs, opened as any process of the home opens them.
+    fn seats(&self) -> (coqui_db::records::Store, coqui_acp_seats::Seats) {
+        let seats = coqui_acp_seats::Seats::new();
+        let store = coqui_db::records::Store::open(
+            coqui_db::Location::file(&self.home().join("runs").join("runs.sqlite3")),
+            seats.schema(),
+            coqui_db::Settings::default(),
+        )
+        .expect("the runs' database opens");
+        (store, seats)
+    }
+
+    /// Moves every live seat of the home back by `by`, as if its holder had not renewed it for that long.
+    fn age_seats(&self, by: Duration) -> u64 {
+        let (store, seats) = self.seats();
+        store
+            .write(|tx| -> Result<u64, coqui_acp_seats::Error> {
+                let runs: Vec<String> = seats.live(tx)?.into_iter().map(|seat| seat.run).collect();
+                seats.hold(tx, &[])?.age(&runs, by)
+            })
+            .expect("aged")
+    }
+}
+
+/// A member with room for one run: of two runners started at once, each a process of its own, one runs and the other ends with 4,
+/// naming the member's count; once the runner that ran is killed, its seat goes with its process and the next run is taken.
+#[test]
+fn of_two_runs_started_at_once_on_a_member_with_room_for_one_one_runs_and_the_other_ends_with_4() {
+    let place = Place::new(&capped(1));
+    let mut first = place.start("Wait");
+    let mut second = place.start("Wait");
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let (refused, mut running) = loop {
+        if first.try_wait().expect("waits").is_some() {
+            break (first, second);
+        }
+        if second.try_wait().expect("waits").is_some() {
+            break (second, first);
+        }
+        assert!(Instant::now() < deadline, "both runs went on");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let output = refused.wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    let why = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        why.contains("AtCapacity") && why.contains("1 of 1 runs are in use") && why.contains("ana"),
+        "{}",
+        said(&output)
+    );
+    // The other runs: killed, its seat is taken away by the next take on this computer, which finds its process gone.
+    let row = place.begun();
+    assert_eq!(place.role()["members"][0]["runs"], 1, "{row}");
+    let pid = row["pid"].as_u64().expect("the runner's pid");
+    // taskkill's status says whether every process of the tree was ended, and one may have ended already: the runner's own end
+    // is what counts.
+    let _ = if cfg!(windows) {
+        Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+    } else {
+        Command::new("kill").args(["-9", &pid.to_string()]).status()
+    };
+    assert!(
+        ends_within(pid, Duration::from_secs(30)),
+        "the runner {pid} still runs"
+    );
+    let mut next = place.start("Say hello");
+    let output = loop {
+        if next.try_wait().expect("waits").is_some() {
+            break next.wait_with_output().expect("ended");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    end(&mut running);
+}
+
+/// A seat whose holder stopped renewing it (here one of another computer, which no process table here can answer for) counts
+/// until it lapses, and then counts for nobody: the seat is aged in the database, not waited for.
+#[test]
+fn a_seat_its_holder_stopped_renewing_counts_until_it_lapses() {
+    let place = Place::new(&capped(1));
+    // Make the home's runs, then hold the member's one place from elsewhere.
+    let output = place.run(&["tasks"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let (store, seats) = place.seats();
+    let elsewhere = coqui_acp_seats::Holder::new("runner:1:elsewhere", "another-computer", 1, 1);
+    let lifetime = coqui_acp_seats::Lifetime::new(Duration::from_secs(60), Duration::from_secs(20))
+        .expect("a lifetime");
+    store
+        .write(|tx| -> Result<(), coqui_acp_seats::Error> {
+            seats
+                .hold(tx, &[])?
+                .keep("task-elsewhere", &elsewhere, None, "agent:ana", lifetime)
+                .map(drop)
+        })
+        .expect("held");
+    let output = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    assert_eq!(place.age_seats(Duration::from_secs(61)), 1);
+    let output = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+}
+
+/// The computer's clock moves forward (or it slept) while a run goes on: its seat lapses by the database's clock, and its runner,
+/// renewing late, keeps it again, so a second run still finds the member full.
+#[test]
+fn a_run_whose_seat_lapsed_while_it_went_on_holds_it_again() {
+    let place = Place::new(&capped(1));
+    let mut first = place.start("Wait");
+    place.begun();
+    assert_eq!(place.age_seats(Duration::from_secs(61)), 1);
+    assert_eq!(place.role()["members"][0]["runs"], 0, "the seat lapsed");
+    // The runner renews every 20 seconds.
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while place.role()["members"][0]["runs"] != 1 {
+        assert!(
+            Instant::now() < deadline,
+            "the runner did not hold its seat again"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let output = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    let row = place.begun();
+    let output = place.run(&["task", row["id"].as_str().expect("an id"), "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    end(&mut first);
+}
+
+/// A member out of usage hands the task to the next, whose brief carries the note.
+#[test]
+fn a_member_that_runs_out_hands_the_task_over_with_the_note() {
+    let agent = quoted(&example("stdio_agent", false).to_string_lossy());
+    let place = Place::new(&format!(
+        "[host.agents.spent]\nprogram = {agent}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\", \"--limit=usage limit reached, try again in 5 hours\"]\n\
+         listen = \"127.0.0.1:0\"\n\n\
+         [host.agents.fresh]\nprogram = {agent}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n\n\
+         [host.roles.r]\nretry_task = true\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n"
+    ));
+    let output = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = String::from_utf8_lossy(&output.stdout);
+    assert!(reply.starts_with("hello"), "{reply}");
+    assert!(
+        reply.contains("Another agent began it, the folder may hold half the work, read `git status` and `git log` first."),
+        "{reply}"
+    );
+}
+
+/// `canoa roles r --json` says which member serves, why each other does not, and each window its last reading gave with when it
+/// was read; `--spent --project` sums the runs of that project.
+#[test]
+fn roles_lists_who_serves_why_not_and_the_windows_and_spent_sums_a_project() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let usage = usage_standin(
+        &[("fixture-ana", 40.0), ("fixture-person", 100.0)],
+        Duration::ZERO,
+    );
+    let logins = place.scratch.0.join("logins");
+    let ana = claude_login(&logins, ".claude-ana", "fixture-ana");
+    let person = claude_login(&logins, ".claude-person", "fixture-person");
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}{}[host.roles.r]\nmembers = [{{ agent = \"claude-person\" }}, {{ agent = \"claude-ana\" }}]\n",
+            claude_entry("claude-ana", &program, &ana, &usage),
+            claude_entry("claude-person", &program, &person, &usage)
+        ),
+    )
+    .expect("written");
+    let role = place.role();
+    assert_eq!(role["serving"], "claude-ana////", "{role}");
+    let members = role["members"].as_array().expect("members");
+    assert_eq!(members[0]["why_not"]["kind"], "UsedUp", "{role}");
+    assert_eq!(members[1]["serving"], true, "{role}");
+    assert_eq!(
+        members[1]["usage"]["windows"][0]["left_permille"], 600,
+        "{role}"
+    );
+    assert_eq!(members[1]["usage"]["fresh"], true, "{role}");
+    assert!(members[1]["usage"]["read_at"].is_i64(), "{role}");
+    assert_eq!(members[1]["runs"], 0, "{role}");
+    let text = place.run(&["roles"]);
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        text.lines().all(|line| line.chars().count() <= 100),
+        "{text}"
+    );
+    assert!(text.contains("60.0% left"), "{text}");
+
+    std::fs::write(place.config(), capped(2)).expect("written");
+    for project in ["p", "q"] {
+        let work = place.work();
+        let brief = place.scratch.0.join("hello.txt");
+        std::fs::write(&brief, "Say hello").expect("written");
+        let output = place.run(&[
+            "run",
+            "--role",
+            "r",
+            "--project",
+            project,
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    }
+    let output = place.run(&["roles", "--spent", "--project", "p", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let spent: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(spent["spent"][0]["runs"], 1, "{spent}");
+    assert_eq!(spent["spent"][0]["key"], "ana////", "{spent}");
+}
+
+/// Four members, three at one priority: with `priority, headroom` a run goes to the least used of the three, and to the fourth
+/// only once all three are out.
+#[test]
+fn priority_then_headroom_takes_the_least_used_of_the_first_and_the_fourth_only_when_they_are_out()
+{
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let run_on = |used: &'static [(&'static str, f64)]| {
+        let usage = usage_standin(used, Duration::ZERO);
+        let logins = place.scratch.0.join(format!("logins-{}", nanos()));
+        let mut config = FULL_ACCESS.to_owned();
+        for name in ["a", "b", "c", "d"] {
+            let folder = claude_login(
+                &logins,
+                &format!(".claude-{name}"),
+                &format!("fixture-{name}"),
+            );
+            config.push_str(&claude_entry(
+                &format!("claude-{name}"),
+                &program,
+                &folder,
+                &usage,
+            ));
+        }
+        config.push_str(
+            "[host.roles.r]\nstrategy = [\"priority\", \"headroom\"]\nmembers = [\
+             { agent = \"claude-a\", priority = 2 }, { agent = \"claude-b\", priority = 2 }, \
+             { agent = \"claude-c\", priority = 2 }, { agent = \"claude-d\", priority = 1 }]\n",
+        );
+        std::fs::write(place.config(), config).expect("written");
+        let id = place.detached("Say hello", &["--role", "r"]);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let row = loop {
+            let row = place.tasks()[&id].clone();
+            if row["agent"].is_string() || row["state"] == "rejected" {
+                break row;
+            }
+            assert!(Instant::now() < deadline, "the run chose no agent: {row}");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let _ = place.run(&["task", &id, "--stop"]);
+        row["agent"].as_str().unwrap_or_default().to_owned()
+    };
+    assert_eq!(
+        run_on(&[
+            ("fixture-a", 50.0),
+            ("fixture-b", 10.0),
+            ("fixture-c", 30.0),
+            ("fixture-d", 0.0)
+        ]),
+        "claude-b"
+    );
+    assert_eq!(
+        run_on(&[
+            ("fixture-a", 100.0),
+            ("fixture-b", 100.0),
+            ("fixture-c", 100.0),
+            ("fixture-d", 90.0)
+        ]),
+        "claude-d"
+    );
+}
+
+/// A session the person starts on a member's login counts as one of its runs, and is never refused for the count: a second
+/// one goes over the cap. The host and a runner count the same runs, so a role's task finds the member full.
+#[test]
+fn a_persons_sessions_count_on_their_login_go_over_its_cap_and_a_runner_counts_them() {
+    use canoa_host::{ServeOptions, Serving};
+    let place = Place::new(&capped(1));
+    let config = canoa_host::Config::from_str_in(
+        &std::fs::read_to_string(place.config()).expect("read"),
+        &place.scratch.0.join("cfg"),
+    )
+    .expect("parses");
+    let home = canoa_host::Home::at(place.home());
+    let identity = home.identity(Some(support::method())).expect("an identity");
+    let options = ServeOptions::new(support::host_binary()).with_state_dir(home.dir());
+    let serving = Serving::bind(&config, identity, home.store().expect("a store"), &options)
+        .expect("it binds");
+    let (local, stopper) = (serving.local(), serving.stopper());
+    let running = std::thread::spawn(move || serving.run());
+    let work = place.work();
+    let session = |id: u64| {
+        let link = local.open("ana").expect("a link");
+        for message in [
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "initialize", "params": {"protocolVersion": 1}}),
+            serde_json::json!({"jsonrpc": "2.0", "id": id + 1, "method": "session/new",
+                "params": {"cwd": work.to_string_lossy(), "mcpServers": []}}),
+        ] {
+            link.send(message.to_string().as_bytes()).expect("sent");
+            let answer: Value = serde_json::from_slice(
+                &link
+                    .receive(Some(Duration::from_secs(30)))
+                    .expect("an answer")
+                    .expect("not closed"),
+            )
+            .expect("JSON");
+            assert!(answer["result"].is_object(), "{answer}");
+        }
+        link
+    };
+    let first = session(1);
+    assert_eq!(place.role()["members"][0]["runs"], 1);
+    let second = session(10);
+    assert_eq!(
+        place.role()["members"][0]["runs"],
+        2,
+        "the person's second session is over the cap"
+    );
+    let output = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("2 of 1 runs are in use"),
+        "{}",
+        said(&output)
+    );
+    first.close();
+    second.close();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while place.role()["members"][0]["runs"] != 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the sessions' seats were not given back"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    stopper.stop();
+    running.join().expect("the host ends");
+}
+
+/// A host whose runs' database cannot be opened serves as before and says so once in its log; `canoa roles` says so too.
+#[test]
+fn a_host_whose_runs_cannot_be_opened_serves_and_says_so_once() {
+    let place = Place::new(&capped(1));
+    std::fs::write(place.home().join("runs"), "not a folder").expect("written");
+    let log = place.scratch.0.join("host.log");
+    let mut host = place
+        .command(&["serve", "--allow-empty", "--until-stdin-closes"])
+        .env("CANOA_LOG", "info")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(std::fs::File::create(&log).expect("made"))
+        .spawn()
+        .expect("the host starts");
+    let ready = BufReader::new(host.stdout.take().expect("its output"))
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.contains("\"ready\":true"));
+    assert!(ready, "the host did not say it was ready");
+    drop(host.stdin.take());
+    end(&mut host);
+    let written = std::fs::read_to_string(&log).expect("read");
+    assert_eq!(
+        written
+            .matches("the runs' database cannot be opened")
+            .count(),
+        1,
+        "{written}"
+    );
+    let output = place.run(&["roles", "r"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("could not be opened"),
+        "{}",
+        said(&output)
+    );
+}
