@@ -1280,6 +1280,78 @@ mod tests {
         );
     }
 
+    /// Waits until a store whose records last one second has seen them all run out.
+    fn past_a_second() {
+        let start = unix_now();
+        while unix_now() < start + 2 {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn a_table_of_handoffs_full_of_ones_run_out_takes_a_new_one() {
+        let handoffs = Handoffs::new(Duration::from_secs(1), 2, 2).unwrap();
+        handoffs.open(handoff("a")).unwrap();
+        handoffs.open(handoff("b")).unwrap();
+        assert!(handoffs.open(handoff("c")).is_none(), "full of live ones");
+        past_a_second();
+        let token = handoffs
+            .open(handoff("c"))
+            .expect("the ones that ran out are no longer counted");
+        assert!(handoffs.take(&token).is_some());
+    }
+
+    #[test]
+    fn a_table_of_waiting_sign_ins_full_of_ones_run_out_takes_a_new_one() {
+        let pendings = Pendings::new(Duration::from_secs(1), 5, 2, 4).unwrap();
+        pendings.open(&pending("a")).unwrap();
+        pendings.open(&pending("b")).unwrap();
+        assert!(pendings.open(&pending("c")).is_none(), "full of live ones");
+        past_a_second();
+        let token = pendings
+            .open(&pending("c"))
+            .expect("the ones that ran out are no longer counted");
+        assert!(pendings.get(&token, Purpose::SignIn, None).is_some());
+        // A first step settled is let in alike once the others have run out.
+        past_a_second();
+        pendings.open(&pending("d")).unwrap();
+        pendings.open(&pending("f")).unwrap();
+        let mut decide = |_: &[Factor]| {
+            Some(super::super::policy::Decision {
+                complete: false,
+                offers: vec![super::super::policy::Offered {
+                    method: Method::Totp,
+                    providers: Vec::new(),
+                }],
+                rule: None,
+            })
+        };
+        assert!(
+            matches!(
+                pendings.settle(
+                    &Pending::new("e", 1, Purpose::SignIn, None),
+                    None,
+                    super::super::policy::factor(Method::Password, "stand-in", 1),
+                    Marks::default(),
+                    &mut decide,
+                ),
+                Settled::Ended
+            ),
+            "full of live ones"
+        );
+        past_a_second();
+        assert!(matches!(
+            pendings.settle(
+                &Pending::new("e", 1, Purpose::SignIn, None),
+                None,
+                super::super::policy::factor(Method::Password, "stand-in", 1),
+                Marks::default(),
+                &mut decide,
+            ),
+            Settled::More(..)
+        ));
+    }
+
     #[test]
     fn two_tokens_are_never_alike() {
         let sessions = sessions(Duration::from_secs(60), 4, 4);

@@ -310,3 +310,165 @@ fn a_database_that_cannot_be_opened_stops_the_portal_at_its_start_and_names_the_
         "{error}"
     );
 }
+
+#[test]
+fn a_certificate_accepted_without_a_pin_of_its_fingerprint_stands_and_after_a_restart() {
+    let first = rig(|_| {}, 0);
+    // Accepted as a certificate authority's (an enrolling entry whose trust is `pinned-or-ca`) or by a pin of its public key:
+    // either way no pin of its fingerprint is there to ask about.
+    let trusted = cert_login(
+        &first,
+        Some(&format!("{TRUSTED}canoatesta")),
+        "198.51.100.7",
+    )
+    .cookie()
+    .expect("a certificate's session");
+    let pinned = cert_login(&first, Some("MIIB-test-cert"), "198.51.100.7")
+        .cookie()
+        .expect("a certificate's session");
+    assert_eq!(
+        standing(&first, &trusted),
+        200,
+        "it stands at its first use"
+    );
+    assert_eq!(standing(&first, &pinned), 200);
+    first.stopper.stop();
+    let second = restarted(&first);
+    assert_eq!(standing(&second, &trusted), 200, "and after a restart");
+    assert_eq!(standing(&second, &pinned), 200);
+    // A pin of its fingerprint, removed while the portal was stopped, still ends what it signed in.
+    second.stopper.stop();
+    second
+        .accounts
+        .certificates
+        .lock()
+        .unwrap()
+        .remove("MIIB-test-cert");
+    let third = restarted(&second);
+    assert_eq!(standing(&third, &pinned), 401);
+    assert_eq!(standing(&third, &trusted), 200);
+}
+
+#[test]
+fn a_certificate_sign_in_whose_pins_cannot_be_read_is_answered_503_and_signs_nobody_in() {
+    let rig = rig(|_| {}, 0);
+    rig.accounts
+        .certificates
+        .lock()
+        .unwrap()
+        .insert(PINS_UNREADABLE.to_owned(), "nobody".to_owned());
+    let answer = cert_login(&rig, Some("MIIB-test-cert"), "198.51.100.7");
+    assert_eq!(answer.status, 503, "{}", answer.body);
+    assert!(answer.cookie().is_none(), "nobody is signed in");
+    rig.accounts
+        .certificates
+        .lock()
+        .unwrap()
+        .remove(PINS_UNREADABLE);
+    let again = cert_login(&rig, Some("MIIB-test-cert"), "198.51.100.7");
+    assert!(again.cookie().is_some(), "signed in once they can be read");
+}
+
+/// A password, then a certificate.
+const PASSWORD_THEN_CERTIFICATE: &str = r#"
+[[sign_in_policy.config.rule]]
+allow = [["password", "certificate"]]
+"#;
+
+/// A session signed in by a password from a request carrying `with` (or none), then a certificate step with `then`.
+fn password_then_certificate(rig: &Rig, with: Option<&str>, then: &str) -> String {
+    let first = form_holding(
+        rig,
+        Some("198.51.100.7"),
+        with,
+        None,
+        "method=password&user=canoatesta&password=pw-a",
+    );
+    let pending = format!(
+        "{}={}",
+        steps::PENDING,
+        set_to(&first, steps::PENDING).expect("the sign-in waits for the certificate")
+    );
+    let second = form_holding(
+        rig,
+        Some("198.51.100.7"),
+        Some(then),
+        Some(&pending),
+        "method=certificate",
+    );
+    format!(
+        "{COOKIE}={}",
+        set_to(&second, COOKIE).expect("both steps passed")
+    )
+}
+
+fn password_then_certificate_rig() -> Rig {
+    rig(
+        |settings| {
+            settings.sign_in_policy = settings_of(PASSWORD_THEN_CERTIFICATE)
+                .unwrap()
+                .sign_in_policy;
+        },
+        0,
+    )
+}
+
+#[test]
+fn a_password_first_and_a_certificate_second_mark_the_session_with_the_certificate_steps_own() {
+    let rig = password_then_certificate_rig();
+    let with_none = password_then_certificate(&rig, None, "MIIB-test-cert");
+    let with_another = password_then_certificate(&rig, Some("MIIB-renewed"), "MIIB-test-cert");
+    assert_eq!(standing(&rig, &with_none), 200);
+    assert_eq!(
+        standing(&rig, &with_another),
+        200,
+        "the certificate the password's request carried is not the one it is checked by"
+    );
+    rig.accounts
+        .certificates
+        .lock()
+        .unwrap()
+        .remove("MIIB-test-cert");
+    assert_eq!(
+        standing(&rig, &with_none),
+        401,
+        "the certificate step's pin is gone"
+    );
+    assert_eq!(standing(&rig, &with_another), 401);
+}
+
+#[test]
+fn a_certificate_is_pinned_without_a_second_password_only_when_the_password_was_typed_with_it_offered()
+ {
+    let rig = password_then_certificate_rig();
+    let trusted = format!("{TRUSTED}canoatesta");
+    let pinned = |rig: &Rig| {
+        rig.accounts
+            .certificates
+            .lock()
+            .unwrap()
+            .contains_key(&trusted)
+    };
+    // Typed with no certificate offered, then a certificate step: the password confirmed no certificate.
+    let typed_without = password_then_certificate(&rig, None, &trusted);
+    assert_eq!(standing(&rig, &typed_without), 200);
+    let refused = cert_page(&rig, "POST", &typed_without, Some(&trusted), "action=enrol");
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert!(!pinned(&rig));
+    // Typed with another certificate offered: the same.
+    let typed_with_another = password_then_certificate(&rig, Some("MIIB-renewed"), &trusted);
+    let refused = cert_page(
+        &rig,
+        "POST",
+        &typed_with_another,
+        Some(&trusted),
+        "action=enrol",
+    );
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert!(!pinned(&rig));
+    // Typed with that very certificate offered: it is pinned with no second password.
+    let typed_with = password_then_certificate(&rig, Some(&trusted), &trusted);
+    let done = cert_page(&rig, "POST", &typed_with, Some(&trusted), "action=enrol");
+    assert_eq!(done.status, 200, "{}", done.body);
+    assert!(pinned(&rig));
+}

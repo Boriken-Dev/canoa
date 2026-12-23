@@ -49,6 +49,12 @@ struct Fixed {
     presented: Mutex<Vec<Vec<(String, String)>>>,
 }
 
+/// A certificate whose header value is this and an account's name is that account's, accepted with no pin of its fingerprint.
+const TRUSTED: &str = "MIIB-trusted-";
+
+/// A pin under this header value makes the pins unreadable to `certificate_stands`.
+const PINS_UNREADABLE: &str = "MIIB-pins-unreadable";
+
 /// The settings a TOML text says, as the `[portal]` table of a canoa.cfg would.
 pub(crate) fn settings_of(text: &str) -> Result<Settings, String> {
     let value = guatiao_serde::text::toml::from_str(
@@ -137,6 +143,9 @@ impl Accounts for Fixed {
         fingerprint: &str,
     ) -> Result<bool, PinError> {
         let pins = self.certificates.lock().unwrap();
+        if pins.contains_key(PINS_UNREADABLE) {
+            return Err(PinError::Failed("the pins cannot be read".to_owned()));
+        }
         Ok(fingerprint
             .strip_prefix("sha256:")
             .and_then(|cert| pins.get(cert))
@@ -172,6 +181,17 @@ impl Accounts for Fixed {
         }
         if value == Some("MIIB-unreadable") {
             return SignIn::Unreadable;
+        }
+        // Accepted with no pin of its fingerprint, as a certificate authority or a pin of its public key accepts one.
+        if let Some(user) = value.and_then(|value| value.strip_prefix(TRUSTED))
+            && let Some((_, uid)) = self.accounts.lock().unwrap().get(user)
+        {
+            return SignIn::Admitted {
+                user: user.to_owned(),
+                uid: *uid,
+                groups: Vec::new(),
+                provider: "stand-in".to_owned(),
+            };
         }
         let user = value.and_then(|value| self.certificates.lock().unwrap().get(value).cloned());
         let known = user.is_some();
