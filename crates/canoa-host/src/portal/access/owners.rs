@@ -55,6 +55,8 @@ fn claimable(kept: Kept, record: &AccountInfo) -> Option<String> {
 enum Claim {
     /// Every record that names its owner carries it: an answer is compared by owner alone.
     Done,
+    /// As [`Claim::Done`], but for records that could not be read: the claim is made again, in case they can be since.
+    Partly { tried: Instant },
     /// The table could not be reached; until a claim goes through, a record with no owner is judged by its `uid:<n>` group.
     Pending { tried: Option<Instant> },
 }
@@ -71,6 +73,8 @@ pub(super) struct Owners {
 pub(super) struct Claimed {
     /// The keys of records that name no owner and cannot be claimed.
     pub(super) unowned: Vec<String>,
+    /// Whether a record could not be read, so that whose it is is not known yet.
+    unread: bool,
 }
 
 impl Owners {
@@ -105,6 +109,9 @@ impl Owners {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let outcome = self.claim_all();
         *state = match outcome {
+            Ok(Claimed { unread: true, .. }) => Claim::Partly {
+                tried: Instant::now(),
+            },
             Ok(_) => Claim::Done,
             Err(_) => Claim::Pending {
                 tried: Some(Instant::now()),
@@ -119,10 +126,11 @@ impl Owners {
             .accounts
             .accounts()
             .map_err(|error| error.to_string())?;
-        for record in all
-            .iter()
-            .filter(|record| record.owner.is_none() && !record.is_unreadable())
-        {
+        for record in all.iter().filter(|record| record.owner.is_none()) {
+            if record.is_unreadable() {
+                left.unread = true;
+                continue;
+            }
             let Some(owner) = claimable(self.kept, record) else {
                 left.unowned.push(record.name.clone());
                 continue;
@@ -134,11 +142,11 @@ impl Owners {
                 ..AccountPut::default()
             }) {
                 Ok(_) => {}
-                // Gone, claimed by another meanwhile, or not readable: the record's own, and another start does not change it.
+                Err(error) if error::is_unreadable(&error) => left.unread = true,
+                // Gone, or claimed by another meanwhile.
                 Err(error)
                     if error.status == Status::GUATIAO_ERR_NOT_FOUND
-                        || error::is_others(&error)
-                        || error::is_unreadable(&error) => {}
+                        || error::is_others(&error) => {}
                 Err(error) if error.status == Status::GUATIAO_ERR_BAD_VALUE => {
                     tracing::warn!(
                         "the {} record kept under {} cannot be claimed: {error}",
@@ -153,7 +161,7 @@ impl Owners {
         Ok(left)
     }
 
-    /// Tries the claim again when it could not reach the table, at most once a minute. Asked before the provider is: with
+    /// Tries the claim again when it could not reach the table or read every record, at most once a minute. Asked before the provider is: with
     /// `owned_only` it refuses a record that names no owner, so an answer of one never comes to be compared.
     pub(super) fn again(&self) {
         let due = match &*self
@@ -162,6 +170,7 @@ impl Owners {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
             Claim::Done => false,
+            Claim::Partly { tried } => tried.elapsed() >= RETRY,
             Claim::Pending { tried } => tried.is_none_or(|at| at.elapsed() >= RETRY),
         };
         if due && let Err(why) = self.claim() {
@@ -191,11 +200,23 @@ impl Owners {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
-            Claim::Done => false,
+            Claim::Done | Claim::Partly { .. } => false,
             Claim::Pending { .. } => match self.kept {
                 Kept::Code => true,
                 _ => marked_uid(groups) == Some(uid),
             },
+        }
+    }
+
+    /// Lets the next use try the claim again without the wait.
+    #[cfg(test)]
+    pub(super) fn due(&self) {
+        let long_ago = Instant::now()
+            .checked_sub(RETRY)
+            .expect("a clock past a minute");
+        let mut state = self.claim.lock().expect("the claim");
+        if let Claim::Partly { tried } = &mut *state {
+            *tried = long_ago;
         }
     }
 

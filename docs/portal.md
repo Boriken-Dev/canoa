@@ -25,8 +25,8 @@ browser ──HTTPS──> proxy ──HTTP over a Unix socket──> {{ program
   `failure_window_seconds`; a certificate or a passkey, which names no account, `max_failures_per_pair` times from one address;
   an IPv6 /48 50 times; every browser whose address is not known shares one budget of `max_failures_per_address`. Past any of
   them the try is refused with 429. An account that has failed `slow_after_user_failures` times from anywhere makes each
-  further try wait `slow_seconds` longer for each failure from that one on, at most thirty times as long, and after 100
-  failures from everywhere in the window it is refused from everywhere too until they leave it. More than 64 tries waiting at
+  further try wait `slow_seconds` longer for each failure from that one on, at most thirty times as long; it is never refused
+  for failures from elsewhere, so nobody shuts another person out. More than 64 tries waiting at
   once are answered 503 at once and not counted. The times count in whole seconds. A failure of the accounts themselves (the
   directory is down) counts too; a success takes its own count back. Every failed
   sign-in is answered no sooner than `failure_floor_seconds` after it began, so its time does not tell an account that exists

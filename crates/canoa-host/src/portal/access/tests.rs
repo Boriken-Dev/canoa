@@ -2325,6 +2325,50 @@ fn a_code_set_up_before_owners_were_kept_is_claimed_from_its_key_and_still_signs
 }
 
 #[test]
+fn a_code_that_could_not_be_read_at_the_start_is_claimed_once_it_can_be() {
+    let (mut access, _, me) = access_with_codes("claim-later");
+    let key = format!("{}:{me}", mine());
+    let store = access.codes.as_mut().unwrap();
+    let begun = store
+        .accounts
+        .put(AccountPut {
+            name: key.clone(),
+            display_name: Some(me.clone()),
+            ..AccountPut::default()
+        })
+        .unwrap();
+    store
+        .accounts
+        .put(AccountPut {
+            name: key.clone(),
+            secret: Some(totp_in(&begun.secret.unwrap())),
+            ..AccountPut::default()
+        })
+        .unwrap();
+    let sealed = Arc::new(Sealed {
+        inner: Arc::clone(&store.accounts),
+        key: std::sync::Mutex::new(Some(key)),
+    });
+    let owners = owners::Owners::new(Kept::Code, sealed.clone());
+    store.owners = Arc::clone(&owners);
+    let codes = begun.codes.unwrap();
+    let opens = |access: &Access| {
+        matches!(
+            access.check_code(&me, mine(), Method::RecoveryCode, &codes[0], &[]),
+            CodeCheck::Valid { .. }
+        )
+    };
+    access.claim_owners();
+    owners.due();
+    assert!(!opens(&access));
+    // Readable again: the next use after the wait claims it, with no start of the portal between.
+    *sealed.key.lock().unwrap() = None;
+    assert!(!opens(&access));
+    owners.due();
+    assert!(opens(&access));
+}
+
+#[test]
 fn a_passkey_account_that_says_nothing_of_whose_it_is_opens_nothing_and_takes_no_passkey_from_its_person()
  {
     let dir = scratch("claim-passkey");

@@ -87,6 +87,9 @@ fn limits(settings: &Settings, per_address: usize) -> ThrottleLimits {
     limits.per_account = count(settings.max_failures_per_pair);
     limits.per_address = count(per_address);
     limits.per_unknown = count(per_address);
+    // An account's failures from everywhere slow its tries and never refuse them: the portal tells no known device apart, so a
+    // limit here would let strangers shut its person out.
+    limits.per_account_all = u32::MAX;
     limits.slow_after = count(settings.slow_after_user_failures);
     limits.slow_s = seconds(settings.slow);
     limits.slow_most_s = limits.slow_s.saturating_mul(30);
@@ -413,15 +416,14 @@ mod tests {
     }
 
     #[test]
-    fn an_account_is_slowed_from_its_slow_after_failure_on_and_refused_from_everywhere_after_a_hundred()
-     {
+    fn an_account_is_slowed_from_its_slow_after_failure_on_and_never_refused_for_others_failures() {
         let throttle = throttle(|settings| {
             settings.slow_after_user_failures = 2;
             settings.slow = Duration::from_secs(1);
             settings.max_failures_per_pair = 1000;
             settings.max_failures_per_address = 1000;
         });
-        for n in 0..100u32 {
+        for n in 0..240u32 {
             let attempt = throttle
                 .begin(
                     Some(IpAddr::from([198, 51, 100, u8::try_from(n % 250).unwrap()])),
@@ -434,21 +436,15 @@ mod tests {
             // Dropped, it stays a failure, and no longer counts as waiting.
             drop(attempt);
         }
-        let refused = throttle
-            .begin(at("203.0.113.1"), Subject::Account("ana"))
-            .unwrap_err();
-        assert_eq!(refused.limit, Limit::AccountAll);
-        assert!(
-            throttle
-                .begin(at("203.0.113.1"), Subject::Account("person"))
-                .is_ok()
-        );
+        let person = throttle
+            .begin(at("203.0.113.1"), Subject::Account("person"))
+            .unwrap();
+        assert!(person.wait.is_zero());
         throttle.pass(60);
-        assert!(
-            throttle
-                .begin(at("203.0.113.1"), Subject::Account("ana"))
-                .is_ok()
-        );
+        let after = throttle
+            .begin(at("203.0.113.1"), Subject::Account("ana"))
+            .unwrap();
+        assert!(after.wait.is_zero());
     }
 
     #[test]
