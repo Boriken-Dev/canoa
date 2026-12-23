@@ -406,6 +406,7 @@ pub(super) fn role_of(
     if let Some(title) = &raw.title {
         check_title(name, title)?;
     }
+    let run = run_limits(&raw).map_err(refused)?;
     let strategies = strategies_of(raw.strategy, coqui_acp_pool::Strategy::Priority)
         .map_err(|why| refused(format!("strategy: {why}")))?;
     let handover = match raw.handover.as_deref() {
@@ -413,7 +414,6 @@ pub(super) fn role_of(
         Some("ask") => Handover::Ask,
         Some(_) => return Err(refused("handover is auto or ask".to_owned())),
     };
-    let run = run_limits(&raw).map_err(refused)?;
     let mut members = Vec::new();
     for (at, member) in raw.members.into_iter().enumerate() {
         let place = format!("members[{at}]");
