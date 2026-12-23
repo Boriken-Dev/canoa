@@ -437,9 +437,9 @@ void main() {
         config: const CanoaConfig().withConnection(_desk),
         probe: (connection) async => _online(connection),
       );
-      expect(find.byTooltip('Hosts'), findsOneWidget);
+      expect(find.byKey(const ValueKey('section hosts')), findsOneWidget);
       expect(find.text('Connect'), findsNothing);
-      await tester.tap(find.byTooltip('Hosts'));
+      await tester.tap(find.byKey(const ValueKey('section hosts')));
       await frames(tester);
       expect(find.byKey(const ValueKey('host-row connection:Desk')), findsOneWidget);
       expect(find.text('Local'), findsWidgets, reason: 'the app\'s own host is Local, listed first');

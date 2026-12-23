@@ -214,7 +214,7 @@ void main() {
     testWidgets('Settings shows it on after the first run, and turning it off is applied and kept', (tester) async {
       final shell = _Shell();
       final written = await run(tester, shell, const CanoaConfig());
-      await tester.tap(find.byTooltip('Canoa settings'));
+      await tester.tap(find.byKey(const ValueKey('section settings')));
       await tester.pumpAndSettle();
       final row = find.byKey(const Key('settings-start-at-login'));
       expect(row, findsOneWidget);
@@ -229,7 +229,7 @@ void main() {
       final shell = _Shell();
       final written = await run(tester, shell, const CanoaConfig());
       expect(written.map((c) => c.startAtLogin), [true]);
-      await tester.tap(find.byTooltip('Canoa settings'));
+      await tester.tap(find.byKey(const ValueKey('section settings')));
       await tester.pumpAndSettle();
       final toggle = find.descendant(of: find.byKey(const Key('settings-start-at-login')), matching: find.byType(Switch));
       shell.accepts = false;

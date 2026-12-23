@@ -213,7 +213,7 @@ void main() {
     final documents = _documents();
     final store = SessionStore();
     final written = await pumpApp(tester, store, documents: documents.path, linked: _Agent().openLink);
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await tester.pumpAndSettle();
     final field = find.byKey(const Key('settings-workspace'));
     final before = written.length;

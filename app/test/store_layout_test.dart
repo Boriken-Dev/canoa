@@ -6,8 +6,8 @@ import 'dart:io';
 
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/shell/canoa_layout.dart';
-import 'package:canoa/shell/section_rail.dart';
-import 'package:canoa/shell/sections.dart';
+import 'package:caney/shell.dart' show SectionRail;
+import 'package:canoa/shell/rail_foot.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/store/store_extension.dart';
 import 'package:canoa/store/store_index_view.dart';
@@ -64,11 +64,11 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
         theme: themeFor(LookId.canoa, Brightness.dark),
-        home: AppShell(
+        home: CanoaFrame(
           layout: layout,
-          narrow: false,
-          sections: const [
-            AppSection(id: 'a', label: 'A', icon: Icons.chat, index: Material(child: Text('a index')), main: Material(child: Text('a main'))),
+          railFoot: const RailFoot(),
+          sections: [
+            canoaSection(id: 'a', label: 'A', icon: Icons.chat, index: Material(child: Text('a index')), main: Material(child: Text('a main'))),
           ],
         ),
       ));
@@ -150,11 +150,11 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: themeFor(LookId.canoa, Brightness.dark),
-        home: AppShell(
+        home: CanoaFrame(
           layout: shell,
-          narrow: size.width < 730,
+          railFoot: const RailFoot(),
           sections: [
-            AppSection(
+            canoaSection(
               id: 'store',
               label: 'Store',
               icon: Icons.storefront_outlined,

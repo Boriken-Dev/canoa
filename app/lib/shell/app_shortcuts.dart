@@ -52,6 +52,7 @@ Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
   void Function(int direction)? onZoom,
   required Future<void> Function() onPalette,
   VoidCallback? onAssistant,
+  required VoidCallback onToggleIndex,
   Map<String, String> overrides = const {},
 }) {
   final actions = <String, VoidCallback>{
@@ -71,9 +72,7 @@ Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
         if (store.selected case final session? when surfaces.offers(session, SurfaceSlot.right)) layout.togglePanel(PanelSlot.right);
       },
     },
-    'toggle_index': () {
-      if (layout.section == CanoaLayout.conversations) layout.toggleSide(layout.section);
-    },
+    'toggle_index': onToggleIndex,
     'settings': onSettings,
     if (onZoom != null) ...{
       'zoom_in': () => onZoom(1),
@@ -92,7 +91,8 @@ Map<ShortcutActivator, VoidCallback> buildAppShortcuts(
   };
 
   return {
-    ...shortcutTable(overrides).bindings(actions),
+    // A menu of a section's view opens in the frame's own navigator, under these bindings: its keys (Escape closes it) are its own.
+    ...shortcutTable(overrides).bindings(actions, leaveTo: (focused) => ModalRoute.of(focused) is PopupRoute),
     for (final (index, key) in const [
       LogicalKeyboardKey.digit1,
       LogicalKeyboardKey.digit2,

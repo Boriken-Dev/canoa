@@ -6,7 +6,7 @@ import 'package:canoa/chat/new_session_view.dart';
 import 'package:canoa/rail/session_rail.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/canoa_layout.dart';
-import 'package:canoa/shell/section_rail.dart';
+import 'package:caney/shell.dart' show SectionRail;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,18 +48,18 @@ void main() {
   testWidgets('the selector offers Conversations, Hosts, Store and Settings, and Settings is no longer a page over the app', (tester) async {
     await pumpApp(tester, SessionStore());
     for (final name in const ['Conversations', 'Hosts', 'Store', 'Canoa settings']) {
-      expect(find.byTooltip(name), findsOneWidget);
+      expect(find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == name), findsOneWidget);
     }
     expect(find.text('Settings'), findsNothing);
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await frames(tester);
     expect(find.byKey(const Key('settings-search')), findsOneWidget);
     expect(find.byType(SectionRail), findsOneWidget, reason: 'the selector stays beside it');
     expect(find.byType(SessionRail), findsNothing, reason: 'Settings has no conversations index');
-    await tester.tap(find.byTooltip('Store'));
+    await tester.tap(find.byKey(const ValueKey('section store')));
     await frames(tester);
     expect(find.byKey(const Key('store-index-overlays')), findsOneWidget);
-    await tester.tap(find.byTooltip('Conversations'));
+    await tester.tap(find.byKey(const ValueKey('section conversations')));
     await frames(tester);
     expect(find.byType(SessionRail), findsOneWidget);
   });
@@ -68,11 +68,11 @@ void main() {
     await pumpApp(tester, SessionStore());
     await newSession(tester);
     await tester.enterText(_composer, 'fix the build');
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await frames(tester);
-    await tester.tap(find.byTooltip('Store'));
+    await tester.tap(find.byKey(const ValueKey('section store')));
     await frames(tester);
-    await tester.tap(find.byTooltip('Conversations'));
+    await tester.tap(find.byKey(const ValueKey('section conversations')));
     await frames(tester);
     expect(tester.widget<TextField>(_composer).controller?.text, 'fix the build');
   });
@@ -100,7 +100,7 @@ void main() {
     await pumpApp(tester, store, layout: first);
     first.setSideWidth(CanoaLayout.conversations, 330, keep: true);
     await tester.pump();
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await frames(tester);
     await first.flush();
 
@@ -125,7 +125,7 @@ void main() {
     await frames(tester);
     expect(find.byType(SectionRail), findsOneWidget);
     expect(find.byType(SessionRail), findsOneWidget);
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await frames(tester);
     expect(find.byKey(const Key('settings-search')), findsOneWidget);
     expect(find.byType(SectionRail), findsNothing, reason: 'the drawer closed');
@@ -227,7 +227,7 @@ void main() {
       final store = _busy();
       addTearDown(store.dispose);
       await pumpApp(tester, store, size: const Size(1280, 800));
-      await tester.tap(find.byTooltip('Canoa settings'));
+      await tester.tap(find.byKey(const ValueKey('section settings')));
       await frames(tester);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/shell_settings_desktop.png'));
     });

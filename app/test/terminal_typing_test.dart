@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/canoa_layout.dart';
-import 'package:canoa/shell/sections.dart';
+import 'package:canoa/shell/rail_foot.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
@@ -336,12 +336,12 @@ void _sectionTests() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       theme: themeFor(LookId.canoa, Brightness.dark),
-      home: AppShell(
+      home: CanoaFrame(
         layout: CanoaLayout(),
-        narrow: false,
+        railFoot: const RailFoot(),
         sections: [
-          AppSection(id: 'chats', label: 'Chats', icon: Icons.chat_bubble_outline, main: Material(child: TextField(key: const ValueKey('composer'), controller: composer, autofocus: true))),
-          AppSection(id: 'terminal', label: 'Terminal', icon: Icons.terminal, main: TerminalPanel(workspace: workspace, focusOnMount: true)),
+          canoaSection(id: 'chats', label: 'Chats', icon: Icons.chat_bubble_outline, main: Material(child: TextField(key: const ValueKey('composer'), controller: composer, autofocus: true))),
+          canoaSection(id: 'terminal', label: 'Terminal', icon: Icons.terminal, main: TerminalPanel(workspace: workspace, focusOnMount: true)),
         ],
       ),
     ));

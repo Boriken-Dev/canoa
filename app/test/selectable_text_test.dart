@@ -88,7 +88,7 @@ void main() {
     expect(titled, findsWidgets);
     expect(await _dragAndCopy(tester, titled.first), isNotEmpty);
     // The button next to selectable text still works.
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await frames(tester);
     expect(find.byKey(const Key('settings-nav-general')), findsOneWidget);
     await finish(tester);
@@ -125,7 +125,7 @@ void main() {
     await tester.tapAt(const Offset(4, 4));
     await frames(tester);
     expect(find.text('Keyboard shortcuts'), findsNothing);
-    expect(find.byTooltip('Canoa settings'), findsOneWidget, reason: 'the screen under it stays');
+    expect(find.byKey(const ValueKey('section settings')), findsOneWidget, reason: 'the screen under it stays');
     await finish(tester);
   });
 

@@ -254,7 +254,7 @@ Future<FakeStoreHost> _app(WidgetTester tester, {required bool hosting}) async {
     size: const Size(1280, 1400),
     linked: (name) => name == '@control' ? host.open() : throw StateError('nothing starts in this test: $name'),
   );
-  await tester.tap(find.byTooltip('Canoa settings'));
+  await tester.tap(find.byKey(const ValueKey('section settings')));
   await tester.pumpAndSettle();
   return host;
 }

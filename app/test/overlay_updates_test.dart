@@ -9,7 +9,7 @@ import 'dart:io';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/profile/overlays.dart' show OverlayAvailability;
 import 'package:canoa/shell/canoa_layout.dart';
-import 'package:canoa/shell/sections.dart';
+import 'package:canoa/shell/rail_foot.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/store/store_index_view.dart';
@@ -59,11 +59,11 @@ void main() {
       debugShowCheckedModeBanner: false,
       theme: themeFor(LookId.canoa, Brightness.dark),
       home: index
-          ? AppShell(
+          ? CanoaFrame(
               layout: layout,
-              narrow: size.width < 730,
+              railFoot: const RailFoot(),
               sections: [
-                AppSection(
+                canoaSection(
                   id: 'store',
                   label: 'Store',
                   icon: Icons.storefront_outlined,

@@ -11,7 +11,7 @@ import 'package:canoa/loadout/loadouts_index.dart';
 import 'package:canoa/loadout/loadouts_section.dart';
 import 'package:canoa/profile/skill_copies.dart';
 import 'package:canoa/shell/canoa_layout.dart';
-import 'package:canoa/shell/sections.dart';
+import 'package:canoa/shell/rail_foot.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
@@ -85,12 +85,12 @@ void main() {
           theme: themeFor(LookId.canoa, Brightness.dark),
           home: StatefulBuilder(
             builder: (context, setState) => shown
-                ? AppShell(
+                ? CanoaFrame(
                     layout: world.layout,
-                    narrow: narrow,
+                    railFoot: const RailFoot(),
                     sections: [
-                      const AppSection(id: 'conversations', label: 'Conversations', icon: Icons.chat_bubble_outline, main: Material(child: Text('chat'))),
-                      AppSection(
+                      canoaSection(id: 'conversations', label: 'Conversations', icon: Icons.chat_bubble_outline, main: Material(child: Text('chat'))),
+                      canoaSection(
                         id: 'loadouts',
                         label: 'Loadouts',
                         icon: Icons.inventory_2_outlined,

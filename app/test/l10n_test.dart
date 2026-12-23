@@ -3,8 +3,7 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/l10n/base_text.dart';
 import 'package:canoa/l10n/text_pack.dart';
-import 'package:canoa/shell/section_rail.dart';
-import 'package:canoa/shell/sections.dart';
+import 'package:caney/shell.dart' show AppSection, SectionRail;
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/theme/vendor_looks.dart';
 import 'package:material_ui/material_ui.dart';
@@ -130,8 +129,8 @@ void main() {
             selected: 'a',
             onSelect: (_) {},
             sections: [
-              AppSection(id: 'a', label: context.t('nav.conversations'), symbol: 'conversations', main: const SizedBox()),
-              AppSection(id: 'b', label: context.t('nav.store'), symbol: 'store', main: const SizedBox()),
+              AppSection(id: 'a', label: context.t('nav.conversations'), symbol: const SymbolIcon('conversations'), main: (_) => const SizedBox()),
+              AppSection(id: 'b', label: context.t('nav.store'), symbol: const SymbolIcon('store'), main: (_) => const SizedBox()),
             ],
           )),
         ),

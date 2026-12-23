@@ -106,7 +106,7 @@ void main() {
 
       bool showing(Finder finder) => finder.evaluate().isNotEmpty;
 
-      await tester.tap(find.byTooltip('Hosts'));
+      await tester.tap(find.byKey(const ValueKey('section hosts')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('hosts-add')));
       await tester.pumpAndSettle();
@@ -156,8 +156,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // The session is in Conversations, which the selector goes back to.
-      await until(() => showing(find.byTooltip('Conversations')), 'the selector');
-      await tester.tap(find.byTooltip('Conversations'));
+      await until(() => showing(find.byKey(const ValueKey('section conversations'))), 'the selector');
+      await tester.tap(find.byKey(const ValueKey('section conversations')));
       await tester.pumpAndSettle();
       await until(() => showing(find.text('Remote work')), 'the session to be listed');
       await tester.tap(find.text('Remote work').first);

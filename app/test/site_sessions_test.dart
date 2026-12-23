@@ -419,8 +419,8 @@ void chatOnlyTests() {
     testWidgets('the whole app is unchanged where nothing asks for the chat alone', (tester) async {
       await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: _Provider());
       await _openDrawer(tester);
-      expect(find.byTooltip('Canoa settings'), findsOneWidget);
-      expect(find.byTooltip('Store'), findsOneWidget);
+      expect(find.byKey(const ValueKey('section settings')), findsOneWidget);
+      expect(find.byKey(const ValueKey('section store')), findsOneWidget);
       expect(find.byType(RelatedRail), findsNothing);
     });
 
@@ -593,7 +593,7 @@ void chatOnlyTests() {
       await _panel(tester, ledger: ledger, provider: _Provider(), mode: mode);
       expect(tester.widget<Text>(find.byKey(const Key('related-name'))).data, 'Plan');
       await _openDrawer(tester);
-      expect(find.byTooltip('Canoa settings'), findsNothing);
+      expect(find.byKey(const ValueKey('section settings')), findsNothing);
     });
 
     testWidgets('a link opens the whole app in a page of its own, with nothing of the chat-only mode in its address', (tester) async {

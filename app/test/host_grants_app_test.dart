@@ -137,7 +137,7 @@ Future<void> _browser(WidgetTester tester, _Control control) {
 
 Future<void> _openSettings(WidgetTester tester) async {
   // Settings is a section of the shell, reached from its selector.
-  await tester.tap(find.byTooltip('Canoa settings'));
+  await tester.tap(find.byKey(const ValueKey('section settings')));
   await frames(tester);
 }
 

@@ -3,15 +3,15 @@ import 'dart:convert' show base64Decode;
 
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/shell/account_corner.dart';
-import 'package:canoa/shell/section_rail.dart';
-import 'package:canoa/shell/sections.dart';
+import 'package:canoa/shell/rail_foot.dart';
+import 'package:caney/shell.dart' show AppSection, SectionRail;
 import 'package:canoa/theme/look.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
-const _sections = [AppSection(id: 'conversations', label: 'Conversations', icon: Icons.chat_bubble_outline, main: SizedBox())];
+final _sections = [AppSection(id: 'conversations', label: 'Conversations', icon: Icons.chat_bubble_outline, main: (_) => const SizedBox())];
 
 Future<void> _show(
   WidgetTester tester, {
@@ -36,12 +36,14 @@ Future<void> _show(
             sections: _sections,
             selected: 'conversations',
             onSelect: (_) {},
-            account: account,
-            accountDetail: detail,
-            avatar: avatar,
-            onSignOut: onSignOut,
-            onSwitchUser: onSwitchUser,
-            accountItems: extra,
+            foot: RailFoot(
+              account: account,
+              accountDetail: detail,
+              avatar: avatar,
+              onSignOut: onSignOut,
+              onSwitchUser: onSwitchUser,
+              accountItems: extra,
+            ),
           ),
           const Expanded(child: SizedBox()),
         ]),

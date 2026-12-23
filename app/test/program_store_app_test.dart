@@ -33,7 +33,7 @@ Future<FakeStoreHost> _app(WidgetTester tester, FakeStoreHost host, {Set<String>
 }
 
 Future<void> _openSources(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Canoa settings'));
+  await tester.tap(find.byKey(const ValueKey('section settings')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('settings-nav-sources')));
   await tester.pumpAndSettle();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show AppSection, ShellForm, ShellFrameController;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show KeyUpEvent;
@@ -23,13 +24,12 @@ import '../rail/session_rail.dart';
 import '../selectable.dart';
 import '../session_store.dart';
 import '../store/store_jobs.dart';
-import '../theme/look.dart';
 import '../usage/spend_model.dart' show SpendRow;
 import 'app_palette.dart';
 import 'app_shortcuts.dart';
 import 'hosts/hosts_controller.dart';
 import 'canoa_layout.dart';
-import 'sections.dart';
+import 'rail_foot.dart';
 import 'shell.dart';
 import 'surface.dart' show WorkSurfaces;
 
@@ -170,8 +170,19 @@ class CanoaHome extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _FrameHolder(builder: _build);
+
+  Widget _build(BuildContext context, ShellFrameController frame) {
     final assistant = chatOnly ? null : this.assistant;
+    // Hides or shows the index of the section shown; on a narrow window it opens the drawer, where the index is.
+    void toggleIndex() {
+      final control = frame.frame;
+      if (control == null) return;
+      if (control.hasNavigation) return control.openNavigation();
+      final id = control.section;
+      if (id != null && _sections(context, narrow: false).any((each) => each.id == id && each.side != null)) layout.toggleSide(id);
+    }
+
     Map<ShortcutActivator, VoidCallback> bindings() => buildAppShortcuts(
       context,
       store: store,
@@ -185,6 +196,7 @@ class CanoaHome extends StatelessWidget {
       onZoom: onZoom,
       onPalette: () => _palette(context),
       onAssistant: assistant != null && assistant.configured ? () => unawaited(assistant.toggle()) : null,
+      onToggleIndex: toggleIndex,
       overrides: shortcutOverrides,
     );
     final body = Focus(
@@ -195,9 +207,9 @@ class CanoaHome extends StatelessWidget {
         return KeyEventResult.ignored;
       },
       child: assistant == null
-          ? _layout(context)
+          ? _layout(context, frame)
           : Stack(fit: StackFit.expand, children: [
-              _layout(context),
+              _layout(context, frame),
               AssistantPanel(controller: assistant, store: store, layout: layout, handle: conversation, kit: kit, renderers: renderers),
             ]),
     );
@@ -210,62 +222,74 @@ class CanoaHome extends StatelessWidget {
     );
   }
 
-  Widget _layout(BuildContext context) {
+  Widget _layout(BuildContext context, ShellFrameController frame) {
+    final panelView = Uri.base.queryParameters['view'] == 'panel';
+    final breakpoints = panelView ? panelViewBreakpoints : canoaBreakpoints;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final narrow = AppShell.isNarrow(constraints.maxWidth) || Uri.base.queryParameters['view'] == 'panel';
+        final narrow = breakpoints.formFor(constraints.maxWidth) == ShellForm.drawer;
         return Selectable(
-          child: AppShell(
+          child: CanoaFrame(
+            controller: frame,
             layout: layout,
-            narrow: narrow,
-            account: account,
-            accountDetail: accountDetail,
-            onSignOut: onSignOut,
-            onSwitchUser: onSwitchUser,
-            indexWidth: context.shellLook.railWidth,
-            banner: localHost == null ? null : LocalHostBanner(bridge: localHost!),
-            selector: !chatOnly,
+            breakpoints: breakpoints,
             tasks: tasks,
-            assistant: chatOnly ? null : assistant,
-            assistantKeys: shortcutTable(shortcutOverrides).keys('assistant'),
-            sections: [
-              AppSection(
-                id: CanoaLayout.conversations,
-                ownsLayoutControls: true,
-                label: context.t('nav.conversations'),
-                symbol: 'conversations',
-                index: chatOnly ? _relatedRail() : _rail(context),
-                main: ConversationView(
-                  key: ValueKey(store.selectedId ?? 'empty'),
-                  store: store,
-                  narrow: narrow,
-                  handle: conversation,
-                  layout: layout,
-                  surfaces: surfaces,
-                  kit: kit,
-                  renderers: renderers,
-                  welcome: welcome,
-                  noAgent: noAgent,
-                  sessionSpend: sessionSpend,
-                  sessionWatches: sessionWatches,
-                  chatOnly: chatOnly,
-                  onOpenFullApp: onOpenFullApp,
-                ),
-              ),
-              if (!chatOnly) ...[
-                AppSection(id: HostsController.section, label: context.t('nav.hosts'), symbol: 'hosts', index: hostsIndex, main: hostsPage),
-                AppSection(id: 'terminal', label: context.t('nav.terminal'), symbol: 'terminal', index: terminalIndex, main: terminalMain),
-                if (usagePage != null) AppSection(id: 'usage', label: context.t('nav.usage'), symbol: 'usage', index: usageIndex, main: usagePage!),
-                if (secretsPage != null) AppSection(id: 'secrets', label: context.t('nav.secrets'), symbol: 'secrets', index: secretsIndex, main: secretsPage!),
-                AppSection(id: 'loadouts', label: context.t('nav.loadouts'), symbol: 'loadouts', index: loadoutsIndex, main: loadouts),
-                AppSection(id: 'store', label: context.t('nav.store'), symbol: 'store', index: storeIndex, main: loadout, ownsLayoutControls: true),
-                AppSection(id: 'settings', label: context.t('nav.settings'), tooltip: context.t('nav.settings_tooltip'), symbol: 'settings', main: settings, atFoot: true),
-              ],
-            ],
+            strips: [if (localHost case final bridge?) LocalHostBanner(bridge: bridge)],
+            railFoot: chatOnly
+                ? null
+                : RailFoot(
+                    account: account,
+                    accountDetail: accountDetail,
+                    onSignOut: onSignOut,
+                    onSwitchUser: onSwitchUser,
+                    tasks: tasks,
+                    assistant: assistant,
+                    assistantKeys: shortcutTable(shortcutOverrides).keys('assistant'),
+                  ),
+            sections: _sections(context, narrow: narrow),
           ),
         );
       },
     );
+  }
+
+  /// The sections, in the rail's order.
+  List<AppSection> _sections(BuildContext context, {required bool narrow}) {
+    AppSection section(String id, String symbol, Widget main, {Widget? index, String? tooltip, bool atFoot = false, bool ownsLayoutControls = false}) =>
+        canoaSection(id: id, label: context.t('nav.$id'), symbol: symbol, main: main, index: index, tooltip: tooltip, atFoot: atFoot, ownsLayoutControls: ownsLayoutControls);
+    return [
+      section(
+        CanoaLayout.conversations,
+        'conversations',
+        index: chatOnly ? _relatedRail() : _rail(context),
+        ownsLayoutControls: true,
+        ConversationView(
+          key: ValueKey(store.selectedId ?? 'empty'),
+          store: store,
+          narrow: narrow,
+          handle: conversation,
+          layout: layout,
+          surfaces: surfaces,
+          kit: kit,
+          renderers: renderers,
+          welcome: welcome,
+          noAgent: noAgent,
+          sessionSpend: sessionSpend,
+          sessionWatches: sessionWatches,
+          chatOnly: chatOnly,
+          onOpenFullApp: onOpenFullApp,
+        ),
+      ),
+      if (!chatOnly) ...[
+        section(HostsController.section, 'hosts', hostsPage, index: hostsIndex),
+        section('terminal', 'terminal', terminalMain, index: terminalIndex),
+        if (usagePage case final page?) section('usage', 'usage', page, index: usageIndex),
+        if (secretsPage case final page?) section('secrets', 'secrets', page, index: secretsIndex),
+        section('loadouts', 'loadouts', loadouts, index: loadoutsIndex),
+        section('store', 'store', loadout, index: storeIndex, ownsLayoutControls: true),
+        section('settings', 'settings', settings, tooltip: context.t('nav.settings_tooltip'), atFoot: true),
+      ],
+    ];
   }
 
   Widget _relatedRail() => RelatedRail(
@@ -282,3 +306,21 @@ class CanoaHome extends StatelessWidget {
     assistant: assistant,
   );
 }
+
+/// Keeps the frame's controller for the shortcuts bound above the frame.
+class _FrameHolder extends StatefulWidget {
+  const _FrameHolder({required this.builder});
+
+  final Widget Function(BuildContext context, ShellFrameController frame) builder;
+
+  @override
+  State<_FrameHolder> createState() => _FrameHolderState();
+}
+
+class _FrameHolderState extends State<_FrameHolder> {
+  final _frame = ShellFrameController();
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _frame);
+}
+

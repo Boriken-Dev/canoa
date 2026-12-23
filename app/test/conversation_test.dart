@@ -106,7 +106,7 @@ void main() {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       try {
         await _shown(tester, const Size(1280, 720), host: HostSupervisor(null));
-        expect(find.byTooltip('Hosts'), findsOneWidget);
+        expect(find.byKey(const ValueKey('section hosts')), findsOneWidget);
         // One line of its 22-point type is shorter than two.
         expect(tester.getSize(find.text('Canoa')).height, lessThan(2 * 22));
       } finally {

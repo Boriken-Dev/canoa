@@ -61,7 +61,7 @@ void main() {
     await tester.pump();
     expect(find.textContaining('canoa.cfg could not be read (line 3: expected a table)'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settings-nav-appearance')));
     await tester.pumpAndSettle();

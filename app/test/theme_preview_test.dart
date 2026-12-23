@@ -16,7 +16,7 @@ ThemeMode _mode(WidgetTester tester) => tester.widget<MaterialApp>(find.byType(M
 Future<List<CanoaConfig>> _open(WidgetTester tester) async {
   final written = await pumpApp(tester, SessionStore(),
       config: const CanoaConfig(look: LookId.canoa, brightness: 'dark'));
-  await tester.tap(find.byTooltip('Canoa settings'));
+  await tester.tap(find.byKey(const ValueKey('section settings')));
   await frames(tester);
   await tester.tap(find.byKey(const Key('settings-nav-appearance')));
   await frames(tester);
@@ -49,9 +49,9 @@ void main() {
   testWidgets('what was chosen is there when Settings is opened again', (tester) async {
     await _open(tester);
     await _choose(tester, 'settings-look', 'Terminal');
-    await tester.tap(find.byTooltip('Conversations'));
+    await tester.tap(find.byKey(const ValueKey('section conversations')));
     await frames(tester);
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await frames(tester);
     await tester.tap(find.byKey(const Key('settings-nav-appearance')));
     await frames(tester);

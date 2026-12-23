@@ -166,17 +166,17 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1200, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(CanoaApp(store: SessionStore(), shell: shell, host: host));
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('settings-nav-general')), findsOneWidget);
     expect(find.text('Quit Canoa'), findsNothing, reason: 'the tray and the menu quit, not Settings');
     expect(find.text('Save'), findsNothing);
-    await tester.tap(find.byTooltip('Conversations'));
+    await tester.tap(find.byKey(const ValueKey('section conversations')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Hosts'));
+    await tester.tap(find.byKey(const ValueKey('section hosts')));
     await tester.pumpAndSettle();
     expect(find.text('Agents this computer hosts').hitTestable(), findsOneWidget, reason: 'Hosting is part of Local\'s overview');
-    await tester.tap(find.byTooltip('Conversations'));
+    await tester.tap(find.byKey(const ValueKey('section conversations')));
     await tester.pumpAndSettle();
 
     await host.apply(configPath: '/c/canoa.cfg');
@@ -195,7 +195,7 @@ void main() {
       host: linkedHost((name) => throw StateError(name)),
     ));
     await tester.pump();
-    await tester.tap(find.byTooltip('Canoa settings'));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settings-nav-profiles')));
     await tester.pumpAndSettle();

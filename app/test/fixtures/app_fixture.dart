@@ -325,7 +325,8 @@ Future<List<String>> menuOf(WidgetTester tester, String key) async {
     );
     labels = firstTexts(items);
   }
-  await tester.tapAt(const Offset(2, 2));
+  // Escape closes the menu: the app's own Escape (stop the turn) leaves the keys of a menu to it.
+  await tester.sendKeyEvent(LogicalKeyboardKey.escape);
   await frames(tester);
   return labels;
 }

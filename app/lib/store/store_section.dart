@@ -606,7 +606,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
   /// The index toggle at the header's right, where the layout controls are; none without an index or in a drawer.
   Widget? _layoutControls(BuildContext context) {
     final scope = ShellScope.maybeOf(context);
-    if (widget.selection == null || scope == null || scope.narrow) return null;
+    if (widget.selection == null || scope == null || ShellScope.narrow(context)) return null;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: LayoutControls(layout: scope.layout, section: 'store', hasIndex: true, hasRight: false, hasBottom: false, menu: false),

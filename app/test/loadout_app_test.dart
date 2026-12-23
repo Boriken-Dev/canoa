@@ -78,7 +78,7 @@ void main() {
     final first = store.selected!;
     expect(first.overlays, {'a', 'b'});
 
-    await tester.tap(find.byTooltip('Store'));
+    await tester.tap(find.byKey(const ValueKey('section store')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('overlays-installed')));
     await tester.pumpAndSettle();
@@ -88,7 +88,7 @@ void main() {
     expect(written.last.loadouts['Default']!.overlays, ['a']);
     expect(written.last.defaultOverlays, ['a']);
     expect(written.last.overlays.keys, ['a', 'b'], reason: 'it stays installed');
-    await tester.tap(find.byTooltip('Conversations'));
+    await tester.tap(find.byKey(const ValueKey('section conversations')));
     await tester.pumpAndSettle();
 
     expect(first.overlays, {'a', 'b'}, reason: 'the session already started is not changed');
