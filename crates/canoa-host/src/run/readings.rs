@@ -209,16 +209,23 @@ std::thread_local! {
         const { core::cell::RefCell::new(None) };
 }
 
+/// Puts back what [`THROUGH`] held, also when the work panics: the thread serves other requests after it.
+struct Restore(Option<std::sync::Arc<super::seats::SeatBook>>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        THROUGH.replace(self.0.take());
+    }
+}
+
 /// Runs `work` with every usage reading it makes on this thread looked up in, and kept in, the readings of `book`'s home: a
 /// reading fresher than [`FRESH`] serves, an older one is read again.
 pub(crate) fn through<T>(
     book: &std::sync::Arc<super::seats::SeatBook>,
     work: impl FnOnce() -> T,
 ) -> T {
-    let before = THROUGH.with(|through| through.replace(Some(std::sync::Arc::clone(book))));
-    let done = work();
-    THROUGH.with(|through| through.replace(before));
-    done
+    let _restore = Restore(THROUGH.replace(Some(std::sync::Arc::clone(book))));
+    work()
 }
 
 /// The seats [`through`] named for this thread, when it runs.

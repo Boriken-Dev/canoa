@@ -113,6 +113,9 @@ const ALLOWED: &[(&str, &str)] = &[
     ("setup.rs", "static MOVED:"),
     // The supervisor the setup's ground looks at, set once the host has made it; one cell for each ground
     ("setup/ground.rs", "daemons: OnceLock::new(),"),
+    // The seats whose readings the usage reads of this thread go through, set only for the length of one decision
+    ("run/readings.rs", "thread_local! {"),
+    ("run/readings.rs", "static THROUGH:"),
     // The secret book every read of a stored secret goes through, installed when the host starts to serve
     ("stored_secrets.rs", "static BOOK:"),
     // Bundled JS script bundles & interpreter/overlay/version caches
