@@ -26,6 +26,8 @@ use crate::run::{self as runs, clock, link, runner, said};
 
 /// How long `task --stop` waits for the run to end after its cancel.
 const STOP_WAIT: Duration = Duration::from_secs(30);
+/// The longest an answered run's row may go on showing the question it answered.
+const ANSWER_SEEN: Duration = Duration::from_secs(30);
 /// The most runs `tasks` lists.
 const LIST: usize = 10_000;
 /// How long `tasks` keeps showing a run that ended, without `--all`.
@@ -834,6 +836,9 @@ fn send(
     });
     let refused = match answered {
         Ok(Ok(_)) => {
+            if let Some(question) = answers {
+                seen_answered(home, rows, &row.id, &question.id);
+            }
             let what = answers.map_or_else(
                 || "queued: it is the agent's next prompt once its turn ends".to_owned(),
                 |question| format!("answered {}", question.id),
@@ -878,6 +883,25 @@ fn send(
         runs::EXIT_USAGE,
         format!("run {} refused it: {}", row.id, said::shown(&refused)),
     ))
+}
+
+/// Waits, up to [`ANSWER_SEEN`], until run `id`'s row no longer shows the question `asked`, so a `wait` or `task` started after
+/// the answer reads what came of it, never the question it answered.
+fn seen_answered(home: &Home, rows: &Runs, id: &str, asked: &str) {
+    let until = std::time::Instant::now() + ANSWER_SEEN;
+    while std::time::Instant::now() < until {
+        let (Ok(Some(row)), Ok(now)) = (rows.get(id), rows.now()) else {
+            return;
+        };
+        let still = shown_of(home, &row, now) == state::INPUT_REQUIRED
+            && task_of(&row)
+                .and_then(|task| question_of(&task))
+                .is_some_and(|question| question.id == asked);
+        if !still {
+            return;
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 /// Words to a run that ended or was lost: a follow-up, a new run that goes on with the same session of the agent, in the same

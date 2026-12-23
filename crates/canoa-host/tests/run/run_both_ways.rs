@@ -125,8 +125,8 @@ fn a_run_waiting_on_a_permission_takes_the_first_of_two_answers_and_tells_the_ot
     let shown = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(shown.contains("asks: marker"), "{shown}");
     assert!(shown.contains("yes") && shown.contains("no"), "{shown}");
-    // A run's holder is offered a single allow and the refusals, never an "always".
-    assert!(!shown.contains("always"), "{shown}");
+    // A run's holder is offered a single allow and the refusals, never an allow for always.
+    assert!(!shown.contains("yes-always"), "{shown}");
     // An option the question does not offer is refused, and the question goes on waiting.
     let output = place.run(&["task", &id, "--answer", "yes-always"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
@@ -211,6 +211,8 @@ fn a_runner_killed_while_a_question_waits_is_lost_and_answers_to_it_are_refused(
     let row = reaches(&place, &id, "input_required");
     let pid = u32::try_from(row["pid"].as_u64().expect("the runner's pid")).expect("a pid");
     super::kill(pid);
+    // Its row reads the question until the runner's claim lapses, then `lost`.
+    reaches(&place, &id, "lost");
     let output = place.run(&["task", &id, "--wait", "--timeout", "40"]);
     assert_eq!(output.status.code(), Some(3), "{}", said(&output));
     let output = place.run(&["task", &id, "--answer", "yes"]);
@@ -366,6 +368,7 @@ fn a_question_no_one_answers_in_ask_minutes_answers_itself() {
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(place.tasks()[&id]["state"], "input_required");
     place.ahead(121);
+    reaches(&place, &id, "completed");
     let reply = completed(&place, &id);
     assert!(
         reply.contains("no answer: use your best judgement or stop"),
@@ -609,7 +612,10 @@ fn two_follow_ups_sent_at_once_to_one_ended_run_start_one_run() {
 #[test]
 fn a_follow_up_on_a_run_whose_runner_was_killed_goes_on_with_its_session() {
     let place = remembering(&[], "");
-    let id = place.detached("Wait", &["--role", "r"]);
+    let first = place.detached("Say first", &["--role", "r"]);
+    assert_eq!(completed(&place, &first).trim(), "first");
+    // A follow-up that waits, whose runner is killed: the run is lost, and the session goes on from it all the same.
+    let id = followed(&place, &first, "Wait");
     let until = Instant::now() + Duration::from_secs(60);
     let row = loop {
         let row = place.tasks().remove(&id).unwrap_or_default();
@@ -628,7 +634,7 @@ fn a_follow_up_on_a_run_whose_runner_was_killed_goes_on_with_its_session() {
     assert_eq!(output.status.code(), Some(3), "{}", said(&output));
     let next = followed(&place, &id, "Earlier");
     let reply = completed(&place, &next);
-    assert!(reply.contains("earlier: Wait"), "{reply}");
+    assert!(reply.contains("earlier: Say first"), "{reply}");
     assert_eq!(place.tasks()[&next]["session_id"], row["session_id"]);
 }
 
@@ -659,7 +665,13 @@ fn a_follow_up_whose_login_has_no_room_ends_with_4_and_is_never_moved_to_another
     reaches(&place, &busy, "working");
     assert_eq!(place.tasks()[&busy]["agent"], "ana");
     let output = place.run(&["task", &id, "--send", "Earlier"]);
-    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(4),
+        "{}\n{:#?}",
+        said(&output),
+        place.tasks()
+    );
     let why = said(&output);
     assert!(why.contains("ana") && why.contains("never moved"), "{why}");
     // bea had room, and took nothing.

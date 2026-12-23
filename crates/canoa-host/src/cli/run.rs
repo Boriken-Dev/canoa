@@ -643,9 +643,22 @@ fn goes_on(home: &Home, earlier: &str) -> Result<serde_json::Value, String> {
     serde_json::to_value(crate::delegate::run::GoesOn {
         session,
         context: row.context_id.clone(),
-        member: row.member.clone().filter(|_| row.role.is_some()),
+        member: member_of(&row).filter(|_| row.role.is_some()),
     })
     .map_err(|error| error.to_string())
+}
+
+/// The id of the role's member that ran `row`, as its task's `served` metadata names it (the row's `member` describes it).
+fn member_of(row: &Run) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Served {
+        member: String,
+    }
+    let task = serde_json::from_str::<coqui_a2a::model::Task>(row.task.as_deref()?).ok()?;
+    let served = task.metadata?.remove("served")?;
+    serde_json::from_value::<Served>(served)
+        .ok()
+        .map(|served| served.member)
 }
 
 #[cfg(test)]
