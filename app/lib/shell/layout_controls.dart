@@ -1,16 +1,17 @@
+import 'package:caney/shell.dart' show PanelFocus, ShellFrame;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 
 import 'canoa_layout.dart';
 import 'outline_icon.dart';
-import 'shell.dart' show shortcutLabel;
+import 'shell.dart' show ShellScope, shortcutLabel;
 
 /// Three window outlines with a region filled, for the left index, the bottom panel and the right panel, and a Layout menu. Each
 /// toggle shows only where its region has something to show, is pressed while the region is, and acts on the same layout state as
-/// its shortcut and its menu command.
-class LayoutControls extends StatelessWidget {
-  const LayoutControls({
+/// its shortcut and its menu command; the part shown alone is the frame's.
+class LayoutToggles extends StatelessWidget {
+  const LayoutToggles({
     super.key,
     required this.layout,
     required this.section,
@@ -59,13 +60,15 @@ class LayoutControls extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: layout,
     builder: (context, _) {
-      final focused = layout.focus != PanelFocus.none;
+      // Outside Canoa's frame nothing is shown alone.
+      final frame = ShellScope.maybeOf(context) == null ? null : ShellFrame.of(context);
+      final focused = (frame?.focus ?? PanelFocus.none) != PanelFocus.none;
       final indexShown = !layout.sideCollapsed(section) && !focused;
       final rightShown = layout.panelOpen(PanelSlot.right) && !focused;
       final bottomShown = layout.panelOpen(PanelSlot.bottom) && !focused;
       return Row(mainAxisSize: MainAxisSize.min, children: [
         if (focused)
-          TextButton(key: const ValueKey('layout-restore'), onPressed: layout.restore, child: Text(context.t('layout.restore'))),
+          TextButton(key: const ValueKey('layout-restore'), onPressed: () => frame?.setFocus(PanelFocus.none), child: Text(context.t('layout.restore'))),
         if (hasIndex)
           _toggle(
             context,
@@ -102,9 +105,9 @@ class LayoutControls extends StatelessWidget {
           onSelected: (value) {
             switch (value) {
               case 'focus':
-                layout.focusOn(PanelFocus.main);
+                frame?.setFocus(PanelFocus.main);
               case 'restore':
-                layout.restore();
+                frame?.setFocus(PanelFocus.none);
               case 'reset':
                 layout.reset();
             }

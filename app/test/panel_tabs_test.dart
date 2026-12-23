@@ -12,7 +12,6 @@ import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/panel_tabs.dart';
 import 'package:canoa/shell/provider_panel_surface.dart';
 import 'package:canoa/shell/surface.dart';
-import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
@@ -22,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/opened_links.dart';
 import 'fixtures/sample_render.dart' show loadTerminalFont;
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/work_panel_fixture.dart';
 
 const _terminal = {'id': 'terminal', 'title': 'Terminal', 'icon': 'terminal', 'shows': 'terminal', 'shell': null, 'origin': 'built-in'};
 const _logs = {'id': 'logs', 'title': 'Logs', 'icon': 'article', 'shows': 'log', 'shell': null, 'origin': 'built-in'};
@@ -166,7 +166,7 @@ void main() {
 
       await tester.pumpWidget(MaterialApp(
         theme: themeFor(LookId.canoa, Brightness.dark),
-        home: Scaffold(body: WorkPanel(slot: slot, session: session, surfaces: open, offered: registry.availableFor(session, slot), layout: layout)),
+        home: Scaffold(body: workPanel(slot: slot, session: session, surfaces: open, offered: registry.availableFor(session, slot), layout: layout)),
       ));
       await tester.tap(_key('launch surface:summary'));
       await tester.pumpAndSettle();
@@ -238,7 +238,7 @@ void main() {
           onOpenChild: () {},
           child: ListenableBuilder(
             listenable: registry,
-            builder: (context, _) => WorkPanel(
+            builder: (context, _) => workPanel(
               slot: SurfaceSlot.bottom,
               session: session,
               surfaces: open,
@@ -326,7 +326,7 @@ void main() {
           onOpenChild: () {},
           child: ListenableBuilder(
             listenable: registry,
-            builder: (context, _) => WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
+            builder: (context, _) => workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
           ),
         ),
       ),
@@ -419,7 +419,7 @@ void main() {
           store: store,
           onComment: (_) {},
           onOpenChild: () {},
-          child: WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
+          child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
         ),
       ),
     ));

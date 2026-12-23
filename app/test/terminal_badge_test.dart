@@ -10,12 +10,12 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
-import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fixtures/work_panel_fixture.dart';
 
 final class _Shell implements RemoteTerminal {
   @override
@@ -116,7 +116,7 @@ void main() {
           store: store,
           onComment: (_) {},
           onOpenChild: () {},
-          child: WorkPanel(
+          child: workPanel(
             slot: SurfaceSlot.bottom,
             session: session,
             surfaces: open,

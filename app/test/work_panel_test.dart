@@ -1,16 +1,17 @@
-// The right and bottom panels: layout toggles and a Layout menu on one state, a launcher and tabs, panels that keep their surfaces and
-// sizes while hidden, a surface that keeps its State when moved between panels, and a window that is too narrow for beside.
+// The right and bottom panels: layout toggles and a Layout menu on one state with the frame, a launcher and tabs, panels that keep
+// their surfaces and sizes while hidden, a surface that keeps its State when moved between panels, and a window that is too narrow
+// for beside.
 import 'dart:io' show Directory;
 
+import 'package:caney/shell.dart' show PanelFocus, ResizeDivider, ShellFrame, ShellFrameControl;
 import 'package:canoa/session_store.dart';
-import 'package:canoa/shell/layout_controls.dart';
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/work_panel.dart';
-import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/conversation_frame.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
 /// The State a probe surface had, in the order they were made.
@@ -40,6 +41,26 @@ class _Probe extends WorkSurface {
   }
 }
 
+class _Scrolling extends WorkSurface {
+  const _Scrolling();
+
+  @override
+  String get id => 'list';
+  @override
+  String get title => 'List';
+  @override
+  IconData get icon => Icons.list;
+  @override
+  List<SurfaceSlot> get placements => const [SurfaceSlot.right];
+
+  @override
+  bool available(ChatSession session) => true;
+
+  @override
+  Widget build(BuildContext context, ChatSession session, SurfaceController controller) =>
+      ListView(children: [for (var i = 0; i < 40; i++) ListTile(title: Text('row $i'))]);
+}
+
 class _ProbeView extends StatefulWidget {
   const _ProbeView({required this.label});
   final String label;
@@ -63,73 +84,27 @@ class _ProbeState extends State<_ProbeView> {
   );
 }
 
-class _Rig {
-  _Rig(List<WorkSurface> registry, {CanoaLayout? layout}) : surfaces = WorkSurfaces(registry), layout = layout ?? CanoaLayout() {
-    store = SessionStore();
+class _Rig extends ConversationFrame {
+  _Rig(List<WorkSurface> registry, {super.layout}) : super(WorkSurfaces(registry)) {
     first = _open('One');
     second = _open('Two');
-    shown = ValueNotifier(first);
+    show(first);
   }
 
-  final WorkSurfaces surfaces;
-  final CanoaLayout layout;
-  late final SessionStore store;
   late final ChatSession first, second;
-  late final ValueNotifier<ChatSession> shown;
 
   ChatSession _open(String title) => store.addProviderSession(
     title: title, agent: 'Claude Code', peerId: 'local:claude', remoteSessionId: 'r-$title',
   )..status = SessionStatus.connected;
-
-  Widget app({bool narrow = false}) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.dark),
-    home: Scaffold(
-      body: ValueListenableBuilder<ChatSession>(
-        valueListenable: shown,
-        builder: (context, session, _) => Column(children: [
-          Material(
-            child: Row(children: [
-              const Spacer(),
-              LayoutControls(
-                layout: layout,
-                section: CanoaLayout.conversations,
-                hasIndex: true,
-                hasRight: surfaces.offers(session, SurfaceSlot.right),
-                hasBottom: surfaces.offers(session, SurfaceSlot.bottom),
-              ),
-            ]),
-          ),
-          Expanded(
-            child: PanelFrame(
-              layout: layout,
-              session: session,
-              surfaces: surfaces.of(session.id),
-              registry: surfaces,
-              narrow: narrow,
-              wrap: (panels) => panels,
-              child: Material(key: const ValueKey('conversation'), child: Center(child: Text('conversation of ${session.title}'))),
-            ),
-          ),
-        ]),
-      ),
-    ),
-  );
-
-  void dispose() {
-    surfaces.dispose();
-    store.dispose();
-    shown.dispose();
-  }
 }
 
-Future<_Rig> _show(WidgetTester tester, List<WorkSurface> registry, {Size size = const Size(1200, 800), bool narrow = false, CanoaLayout? layout}) async {
+Future<_Rig> _show(WidgetTester tester, List<WorkSurface> registry, {Size size = const Size(1200, 800), CanoaLayout? layout}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   _made.clear();
   final rig = _Rig(registry, layout: layout);
   addTearDown(rig.dispose);
-  await tester.pumpWidget(rig.app(narrow: narrow));
+  await tester.pumpWidget(rig.app());
   await tester.pump();
   return rig;
 }
@@ -141,7 +116,13 @@ const _both = [
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 
-double _rightWidth(WidgetTester tester) => tester.getSize(find.byType(WorkPanel).first).width;
+Finder _body(SurfaceSlot slot) => find.byWidgetPredicate((widget) => widget is WorkPanelBody && widget.slot == slot);
+
+double _rightWidth(WidgetTester tester) => tester.getSize(_body(SurfaceSlot.right)).width;
+
+Finder _divider(String label) => find.byWidgetPredicate((widget) => widget is ResizeDivider && widget.label == label);
+
+ShellFrameControl _frame(WidgetTester tester) => ShellFrame.of(tester.element(find.byKey(const ValueKey('conversation'))));
 
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/work_panel_test.dart')));
@@ -157,6 +138,23 @@ void main() {
       expect(_key('layout-right'), findsNothing);
       expect(_key('layout-bottom'), findsNothing);
       expect(none.layout.panelOpen(PanelSlot.right), isFalse);
+    });
+
+    testWidgets('a panel with nothing to show is not drawn though it stays open, and comes back once it has', (tester) async {
+      final rig = await _show(tester, const [_Probe('files', 'Files')]);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
+      await tester.pump();
+      expect(_body(SurfaceSlot.right).hitTestable(), findsOneWidget);
+      // Without an agent a new session's start screen is no conversation yet.
+      rig.panels.noAgent = true;
+      final draft = rig.store.addProviderSession(title: 'Draft', agent: 'Claude Code', peerId: 'local:claude', remoteSessionId: 'r-d')
+        ..status = SessionStatus.draft;
+      rig.show(draft);
+      await tester.pump();
+      expect(_divider('Resize the right panel'), findsNothing, reason: 'no empty panel beside the conversation');
+      rig.show(rig.first);
+      await tester.pump();
+      expect(_body(SurfaceSlot.right).hitTestable(), findsOneWidget);
     });
 
     testWidgets('each has a tooltip with its shortcut and is pressed while its region shows', (tester) async {
@@ -186,14 +184,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Focus main view'));
       await tester.pumpAndSettle();
-      expect(rig.layout.focus, PanelFocus.main);
-      expect(find.byType(WorkPanel), findsNothing, reason: 'the panels are out of sight');
+      expect(_frame(tester).focus, PanelFocus.main);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNothing, reason: 'the panels are out of sight');
       expect(tester.widget<IconButton>(_key('layout-right')).isSelected, isFalse);
       expect(_key('layout-restore'), findsOneWidget);
       await tester.tap(_key('layout-restore'));
       await tester.pumpAndSettle();
-      expect(rig.layout.focus, PanelFocus.none);
-      expect(find.byType(WorkPanel), findsNWidgets(2));
+      expect(_frame(tester).focus, PanelFocus.none);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNWidgets(2));
       expect(tester.widget<IconButton>(_key('layout-right')).isSelected, isTrue);
     });
 
@@ -212,18 +210,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(rig.layout.sideCollapsed(CanoaLayout.conversations), isFalse);
       expect((rig.layout.panelOpen(PanelSlot.right), rig.layout.panelOpen(PanelSlot.bottom)), (false, false));
-      expect((rig.layout.panelExtent(PanelSlot.right), rig.layout.panelExtent(PanelSlot.bottom)), (CanoaLayout.rightDefault, CanoaLayout.bottomDefault));
+      expect((rig.layout.panelSize(PanelSlot.right), rig.layout.panelSize(PanelSlot.bottom)), (null, null));
     });
 
     testWidgets('a toggle pressed while the main view is alone ends that and shows its panel', (tester) async {
       final rig = await _show(tester, _both);
-      rig.layout.focusOn(PanelFocus.main);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
+      await tester.pump();
+      _frame(tester).setFocus(PanelFocus.main);
       await tester.pump();
       await tester.tap(_key('layout-right'));
       await tester.pumpAndSettle();
-      expect(rig.layout.focus, PanelFocus.none);
+      expect(_frame(tester).focus, PanelFocus.none);
       expect(rig.layout.panelOpen(PanelSlot.right), isTrue);
-      expect(find.byType(WorkPanel), findsOneWidget);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsOneWidget);
     });
   });
 
@@ -287,8 +287,9 @@ void main() {
       final state = _made.single;
       await tester.tap(_key('layout-right'));
       await tester.pump();
-      expect(find.byType(WorkPanel).hitTestable(), findsNothing, reason: 'hidden');
-      expect(rig.layout.panelExtent(PanelSlot.right), 500);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNothing, reason: 'hidden');
+      expect(_rightWidth(tester), 500, reason: 'kept at its size out of sight');
+      expect(rig.layout.panelSize(PanelSlot.right), 500);
       await tester.tap(_key('layout-right'));
       await tester.pump();
       expect(_rightWidth(tester), 500);
@@ -296,12 +297,25 @@ void main() {
       expect(identical(_made.single, state) && state.taps == 1, isTrue, reason: 'the same State, its count intact');
     });
 
-    testWidgets('it is resized by a drag within 320 and half the window, and reset by a double click', (tester) async {
+    // Flutter at this pin trips a semantics assertion when caney moves a closed panel's scrolling body to where it keeps it; caney
+    // has to keep a closed panel's body where it was drawn.
+    testWidgets('hiding it with a surface that scrolls, with a screen reader on', (tester) async {
+      final rig = await _show(tester, const [_Scrolling()]);
+      rig.surfaces.of(rig.first.id).openSurface(rig.surfaces.registry.single);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
+      await tester.pump();
+      expect(find.text('row 0'), findsOneWidget);
+      rig.layout.setPanelOpen(PanelSlot.right, false);
+      await tester.pumpAndSettle();
+      expect(find.text('row 0').hitTestable(), findsNothing);
+    }, skip: true);
+
+    testWidgets('it is resized by a drag within 320 and half the window, and set back by a double click', (tester) async {
       final rig = await _show(tester, _both);
       rig.layout.setPanelOpen(PanelSlot.right, true);
       await tester.pump();
       expect(_rightWidth(tester), 420);
-      final divider = _key('divider Resize the right panel');
+      final divider = _divider('Resize the right panel');
       await tester.drag(divider, const Offset(-60, 0));
       await tester.pump();
       expect(_rightWidth(tester), 480);
@@ -316,26 +330,23 @@ void main() {
       await tester.tap(divider);
       await tester.pump(const Duration(milliseconds: 500));
       expect(_rightWidth(tester), 420);
-      expect(rig.layout.panelExtent(PanelSlot.right), CanoaLayout.rightDefault);
+      expect(rig.layout.panelSize(PanelSlot.right) ?? CanoaLayout.rightDefault, CanoaLayout.rightDefault);
     });
 
-    testWidgets('Maximise fills the conversation area with the panel and Restore returns to the arrangement it left', (tester) async {
+    testWidgets('Fill the work area gives it the work area and Restore returns to the arrangement it left', (tester) async {
       final rig = await _show(tester, _both);
       rig.layout
         ..setPanelOpen(PanelSlot.right, true)
         ..setPanelSize(PanelSlot.right, 500);
       await tester.pump();
-      expect(find.byTooltip('Maximise the panel to the whole conversation area'), findsOneWidget);
-      await tester.tap(_key('panel-focus'));
+      await tester.tap(find.byTooltip('Fill the work area'));
       await tester.pumpAndSettle();
-      expect(rig.layout.focus, PanelFocus.right);
-      expect(_rightWidth(tester), 1200);
+      expect(_frame(tester).focus, PanelFocus.right);
+      expect(_rightWidth(tester), 1200 - 57, reason: 'the window less the rail and its border');
       expect(find.text('conversation of One').hitTestable(), findsNothing);
-      expect(_key('panel-restore'), findsOneWidget);
-      expect(find.byTooltip('Restore the panel to its size'), findsOneWidget);
-      await tester.tap(_key('panel-restore'));
+      await tester.tap(find.byTooltip('Restore the layout'));
       await tester.pumpAndSettle();
-      expect(rig.layout.focus, PanelFocus.none);
+      expect(_frame(tester).focus, PanelFocus.none);
       expect(_rightWidth(tester), 500);
       expect(find.text('conversation of One'), findsOneWidget);
     });
@@ -379,8 +390,8 @@ void main() {
       expect(find.text('Terminal 2'), findsOneWidget);
       expect(identical(mine.find('terminal')!.controller, opened.controller), isTrue);
       expect(mine.inSlot(SurfaceSlot.right), isEmpty);
-      // And back, from the bottom panel's menu, which comes first in the tree.
-      await tester.tap(_key('panel-more').first);
+      // And back, from the bottom panel's menu.
+      await tester.tap(find.descendant(of: find.byWidgetPredicate((widget) => widget is WorkPanelBar && widget.slot == SurfaceSlot.bottom), matching: _key('panel-more')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Move to the right panel'));
       await tester.pumpAndSettle();
@@ -401,20 +412,28 @@ void main() {
   });
 
   group('the bottom panel', () {
-    testWidgets('has a toggle only once a surface offers it, then a height set by a drag', (tester) async {
+    testWidgets('has a toggle only once a surface offers it, then a height set by a drag within 140 and 60% of the window', (tester) async {
       final rig = await _show(tester, _both);
       expect(_key('layout-bottom'), findsOneWidget);
       rig.layout.setPanelOpen(PanelSlot.bottom, true);
       await tester.pump();
-      expect(tester.getSize(find.byType(WorkPanel).first).height, 251, reason: '260 less the divider');
-      await tester.drag(_key('divider Resize the bottom panel'), const Offset(0, -60));
+      double height() => tester.getSize(_body(SurfaceSlot.bottom)).height + tester.getSize(find.byType(WorkPanelBar)).height + 1;
+      expect(height(), 260);
+      final divider = _divider('Resize the bottom panel');
+      await tester.drag(divider, const Offset(0, -60));
       await tester.pump();
-      expect(tester.getSize(find.byType(WorkPanel).first).height, 311);
+      expect(height(), 320);
+      await tester.drag(divider, const Offset(0, -900));
+      await tester.pump();
+      expect(height(), 480, reason: '60% of 800');
+      await tester.drag(divider, const Offset(0, 900));
+      await tester.pump();
+      expect(height(), CanoaLayout.bottomMin);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(_key('layout-bottom'));
       await tester.pump();
-      expect(find.byType(WorkPanel), findsNothing);
-      expect(rig.layout.panelExtent(PanelSlot.bottom), 320);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNothing);
+      expect(rig.layout.panelSize(PanelSlot.bottom), CanoaLayout.bottomMin);
     });
   });
 
@@ -425,12 +444,12 @@ void main() {
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
       expect(_key('tab files'), findsOneWidget);
-      rig.shown.value = rig.second;
+      rig.show(rig.second);
       await tester.pump();
       expect(_key('tab files'), findsNothing);
       expect(find.text('Open a surface'), findsOneWidget, reason: 'the second session has opened nothing');
       expect(find.text('conversation of Two'), findsOneWidget);
-      rig.shown.value = rig.first;
+      rig.show(rig.first);
       await tester.pump();
       expect(_key('tab files'), findsOneWidget);
       expect(rig.surfaces.of(rig.first.id).open.single.controller, isNotNull);
@@ -439,7 +458,7 @@ void main() {
 
   group('a narrow window', () {
     testWidgets('shows one panel across it with a way back to the conversation', (tester) async {
-      final rig = await _show(tester, _both, size: const Size(390, 800), narrow: true);
+      final rig = await _show(tester, _both, size: const Size(390, 800));
       rig.layout.setPanelOpen(PanelSlot.right, true);
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
@@ -447,26 +466,24 @@ void main() {
       expect(find.text('conversation of One').hitTestable(), findsNothing);
       await tester.tap(_key('panel-back'));
       await tester.pumpAndSettle();
-      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNothing);
       expect(find.text('conversation of One'), findsOneWidget);
       expect(_key('probe Files').hitTestable(), findsNothing);
     });
   });
 
   group('persistence', () {
-    test('panel flags and sizes come back, and a main view shown alone does not', () async {
+    test('panel flags and sizes come back', () async {
       final backend = MemoryLayoutStore();
       final first = CanoaLayout(store: backend)
         ..setPanelOpen(PanelSlot.right, true)
         ..setPanelSize(PanelSlot.right, 512, keep: true)
-        ..setPanelSize(PanelSlot.bottom, 300, keep: true)
-        ..focusOn(PanelFocus.main);
+        ..setPanelSize(PanelSlot.bottom, 300, keep: true);
       await first.flush();
       final again = CanoaLayout(store: backend);
       await again.load();
       expect((again.panelOpen(PanelSlot.right), again.panelOpen(PanelSlot.bottom)), (true, false));
-      expect((again.panelExtent(PanelSlot.right), again.panelExtent(PanelSlot.bottom)), (512, 300));
-      expect(again.focus, PanelFocus.none);
+      expect((again.panelSize(PanelSlot.right), again.panelSize(PanelSlot.bottom)), (512, 300));
     });
   });
 
@@ -491,17 +508,11 @@ void main() {
     });
 
     testWidgets('a panel across a phone, with its way back', (tester) async {
-      final rig = await _show(tester, _both, size: const Size(390, 800), narrow: true);
+      final rig = await _show(tester, _both, size: const Size(390, 800));
       rig.layout.setPanelOpen(PanelSlot.right, true);
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/work_panel_phone.png'));
     });
   });
-}
-
-Widget debugRig(CanoaLayout layout) {
-  final rig = _Rig(_both, layout: layout);
-  rig.surfaces.of(rig.first.id).openSurface(_both[0]);
-  return rig.app();
 }

@@ -14,7 +14,6 @@ import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/panel_tabs.dart';
 import 'package:canoa/shell/surface.dart';
-import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
@@ -24,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/sample_render.dart' show loadTerminalFont;
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/work_panel_fixture.dart';
 
 /// A shell the test drives: it prints what [print] gives it and records what was typed.
 final class _Shell implements RemoteTerminal {
@@ -118,7 +118,7 @@ Future<({WorkSurfaces registry, SessionSurfaces open, TerminalSurface surface})>
       onComment: (_) {},
       onOpenChild: () {},
       onAttachText: onAttachText,
-      child: WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: layout),
+      child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: layout),
     ),
     size: size,
   );

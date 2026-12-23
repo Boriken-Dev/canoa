@@ -248,9 +248,8 @@ void main() {
       expect(layout.item('tools'), 'type:piper');
       expect(layout.panelOpen(PanelSlot.right), isTrue);
       expect(layout.panelOpen(PanelSlot.bottom), isFalse);
-      expect(layout.panelExtent(PanelSlot.right), 520);
+      expect(layout.panelSize(PanelSlot.right), 520);
       expect(layout.panelSize(PanelSlot.bottom), isNull, reason: 'the default it always wrote is no choice of the person');
-      expect(layout.panelExtent(PanelSlot.bottom), CanoaLayout.bottomDefault);
       expect(backend.kept, earlier, reason: 'reading writes nothing');
 
       layout.select('chats');

@@ -29,6 +29,9 @@ final class ConversationHandle {
   List<ConversationTool> Function()? tools;
   ValueChanged<String>? insert;
 
+  /// Adds text after what the composer of the conversation shown holds; set by it.
+  ValueChanged<String>? addText;
+
   /// Ends a conversation as the app does, asking after its worktree; set by the app.
   Future<void> Function(ChatSession)? close;
 

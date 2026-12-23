@@ -11,7 +11,6 @@ import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/rail_foot.dart';
 import 'package:canoa/shell/shell.dart';
 import 'package:canoa/shell/surface.dart';
-import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
@@ -20,6 +19,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm2/xterm.dart';
+import 'fixtures/conversation_frame.dart';
+import 'fixtures/work_panel_fixture.dart';
 
 final class _Shell implements RemoteTerminal {
   _Shell(this.folder);
@@ -113,7 +114,7 @@ Future<({SessionSurfaces open, TerminalSurface surface, ChatSession session})> _
       store: store,
       onComment: (_) {},
       onOpenChild: () {},
-      child: WorkPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
+      child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
     ),
   );
   await _settle(tester);
@@ -266,34 +267,23 @@ Future<void> _click(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
 }
 
-Widget _frame(SessionStore store, ChatSession session, WorkSurfaces registry, CanoaLayout layout, TextEditingController composer) => MaterialApp(
-  theme: themeFor(LookId.canoa, Brightness.dark),
-  home: Scaffold(
-    body: PanelFrame(
-      layout: layout,
-      session: session,
-      surfaces: registry.of(session.id),
-      registry: registry,
-      wrap: (panels) => SurfaceEnvironment(store: store, onComment: (_) {}, onOpenChild: () {}, child: panels),
-      child: Material(child: TextField(key: const ValueKey('composer'), controller: composer, autofocus: true)),
-    ),
-  ),
-);
+/// The conversation's section in the frame, its main view [composer], with the panels of [registry].
+Widget _frame(ConversationFrame frame, TextEditingController composer) =>
+    frame.app(main: Material(child: TextField(key: const ValueKey('composer'), controller: composer, autofocus: true)));
 
 void _frameTests() {
   testWidgets('the panel hidden and shown again: the composer gets the typing while it is hidden, the shell once it is back', (tester) async {
     final host = _Host();
-    final store = SessionStore();
-    addTearDown(store.dispose);
+    final frame = ConversationFrame(WorkSurfaces([TerminalSurface((_) => TerminalOnHost(host))]));
+    addTearDown(frame.dispose);
+    final (store, registry, layout) = (frame.store, frame.surfaces, frame.layout);
     final session = store.addProviderSession(title: 'T', agent: 'Claude Code', peerId: 'local:claude', remoteSessionId: 'r-t', cwd: '/work/app');
-    final registry = WorkSurfaces([TerminalSurface((_) => TerminalOnHost(host))]);
-    addTearDown(registry.dispose);
-    final layout = CanoaLayout();
+    frame.show(session);
     final composer = TextEditingController();
     addTearDown(composer.dispose);
     await tester.binding.setSurfaceSize(const Size(900, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(_frame(store, session, registry, layout, composer));
+    await tester.pumpWidget(_frame(frame, composer));
     await tester.pump();
 
     // Opened as the key does: the shell takes the keyboard from the composer.

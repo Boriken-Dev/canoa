@@ -1,0 +1,91 @@
+import 'package:canoa/chat/conversation_panels.dart';
+import 'package:canoa/l10n/app_text.dart';
+import 'package:canoa/session_store.dart';
+import 'package:canoa/shell/app_palette.dart' show ConversationHandle;
+import 'package:canoa/shell/canoa_layout.dart';
+import 'package:canoa/shell/layout_controls.dart';
+import 'package:canoa/shell/rail_foot.dart';
+import 'package:canoa/shell/shell.dart';
+import 'package:canoa/shell/surface.dart';
+import 'package:canoa/theme/look.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The conversations section in Canoa's frame with the panels of [surfaces]: a header with the layout toggles over [main] (the
+/// title of the conversation shown, by default), and the conversation's right and bottom panels.
+class ConversationFrame {
+  ConversationFrame(this.surfaces, {CanoaLayout? layout, SessionStore? store})
+    : layout = layout ?? CanoaLayout(),
+      store = store ?? SessionStore() {
+    panels = ConversationPanels(store: this.store, surfaces: surfaces, layout: this.layout, handle: handle);
+  }
+
+  final WorkSurfaces surfaces;
+  final CanoaLayout layout;
+  final SessionStore store;
+  final handle = ConversationHandle();
+  late final ConversationPanels panels;
+
+  /// Shows [session] as the conversation.
+  void show(ChatSession session) => store.select(session.id);
+
+  Widget app({Widget? main, String language = 'en'}) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: themeFor(LookId.canoa, Brightness.dark),
+    builder: (context, child) => AppTextHost(language: language, child: child!),
+    home: Builder(
+      builder: (context) => CanoaFrame(
+        layout: layout,
+        offers: panels.offers,
+        railFoot: const RailFoot(),
+        sections: [
+          canoaSection(
+            id: CanoaLayout.conversations,
+            label: 'Conversations',
+            symbol: 'conversations',
+            ownsLayoutToggles: true,
+            main: main ?? _Conversation(frame: this),
+            right: panels.panel(context, PanelSlot.right),
+            bottom: panels.panel(context, PanelSlot.bottom),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  void dispose() {
+    panels.dispose();
+    surfaces.dispose();
+    store.dispose();
+  }
+}
+
+class _Conversation extends StatelessWidget {
+  const _Conversation({required this.frame});
+
+  final ConversationFrame frame;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([frame.store, frame.surfaces]),
+    builder: (context, _) {
+      final session = frame.store.selected;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Material(
+          child: Row(children: [
+            const Spacer(),
+            LayoutToggles(
+              layout: frame.layout,
+              section: CanoaLayout.conversations,
+              hasIndex: true,
+              hasRight: session != null && frame.surfaces.offers(session, SurfaceSlot.right),
+              hasBottom: session != null && frame.surfaces.offers(session, SurfaceSlot.bottom),
+            ),
+          ]),
+        ),
+        Expanded(
+          child: Material(key: const ValueKey('conversation'), child: Center(child: Text('conversation of ${session?.title}'))),
+        ),
+      ]);
+    },
+  );
+}

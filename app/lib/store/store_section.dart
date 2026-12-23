@@ -609,7 +609,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
     if (widget.selection == null || scope == null || ShellScope.narrow(context)) return null;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: LayoutControls(layout: scope.layout, section: 'store', hasIndex: true, hasRight: false, hasBottom: false, menu: false),
+      child: LayoutToggles(layout: scope.layout, section: 'store', hasIndex: true, hasRight: false, hasBottom: false, menu: false),
     );
   }
 

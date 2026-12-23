@@ -1,18 +1,18 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
-import 'package:caney/shell.dart' show LayoutStore, PanelSlot, ShellLayout;
+import 'package:caney/shell.dart' show LayoutStore, PanelFocus, PanelSlot, ShellFrameController, ShellLayout;
 import 'package:flutter/foundation.dart';
 
 import '../brand.dart';
 
 export 'package:caney/shell.dart' show LayoutStore, MemoryLayoutStore, PanelSlot;
 
-/// What fills the main area when the person asks for one part alone: the conversation, or one of the panels.
-enum PanelFocus { none, main, right, bottom }
+/// Whether each panel has anything to show where it is asked for, and what says when that may change.
+typedef PanelOffers = ({Listenable changes, bool Function(PanelSlot slot) has});
 
-/// caney's [ShellLayout], kept in `layout.json` beside canoa.cfg or in the host's state, with what Canoa's own panels need until
-/// caney's frame places them: the part shown alone, which is not kept, and the panels' sizes.
+/// caney's [ShellLayout], kept in `layout.json` beside canoa.cfg or in the host's state, with Canoa's sizes for its panels and two
+/// links: the frame, whose part shown alone gives way to a panel or an index asked for, and what says whether a panel has anything
+/// to show.
 class CanoaLayout extends ShellLayout {
   CanoaLayout({super.store}) : super(onError: _log);
 
@@ -24,9 +24,9 @@ class CanoaLayout extends ShellLayout {
   /// The narrowest and widest a section's index may be.
   static const minIndex = 200.0, maxIndex = 480.0;
 
-  /// The right and the bottom panels' sizes, and the smallest each may be. The right one is at most half the window, which the
-  /// view enforces since only it knows the window.
+  /// The right and the bottom panels' sizes, the smallest each may be, and the most of the window's width or height each may take.
   static const rightMin = 320.0, rightDefault = 420.0, bottomMin = 140.0, bottomDefault = 260.0;
+  static const rightShare = .5, bottomShare = .6;
 
   @override
   String get section => super.section ?? conversations;
@@ -34,74 +34,70 @@ class CanoaLayout extends ShellLayout {
   /// The width of [id]'s index, [fallback] until the person drags it.
   double indexWidth(String id, double fallback) => (sideWidth(id) ?? fallback).clamp(minIndex, maxIndex);
 
-  /// The size [slot]'s panel is drawn at, before the window bounds it.
-  double panelExtent(PanelSlot slot) => switch (slot) {
-    PanelSlot.right => math.max(panelSize(slot) ?? rightDefault, rightMin),
-    PanelSlot.bottom => math.max(panelSize(slot) ?? bottomDefault, bottomMin),
-  };
+  /// The frame that draws this layout.
+  ShellFrameController? frame;
 
-  /// The part shown alone, if any; the panels and side panes stay as they were, so Restore layout is exact.
-  PanelFocus get focus => _focus;
-  PanelFocus _focus = PanelFocus.none;
+  PanelOffers? _offers;
+  final _had = <PanelSlot, bool>{};
 
-  /// Shows the conversation alone, or one panel alone.
-  void focusOn(PanelFocus part) {
-    if (_focus == part) return;
-    _focus = part;
-    notifyListeners();
+  /// Says whether each panel has anything to show; one with nothing is not drawn, and is open again once it has. Null, when the
+  /// frame goes, tells no one.
+  void offerPanels(PanelOffers? offers) {
+    _offers?.changes.removeListener(_offersChanged);
+    _offers = offers;
+    _had.clear();
+    offers?.changes.addListener(_offersChanged);
+    _offersChanged();
   }
 
-  /// Ends a part shown alone, returning to the arrangement it left.
-  void restore() => focusOn(PanelFocus.none);
+  void _offersChanged() {
+    var changed = false;
+    for (final slot in PanelSlot.values) {
+      final has = _has(slot);
+      if (_had[slot] != has) changed = _had.containsKey(slot) || changed;
+      _had[slot] = has;
+    }
+    if (changed) notifyListeners();
+  }
+
+  bool _has(PanelSlot slot) => _offers?.has(slot) ?? true;
+
+  @override
+  bool panelOpen(PanelSlot slot) => super.panelOpen(slot) && _has(slot);
+
+  /// Ends a part of the frame shown alone; whether one was.
+  bool _endAlone() {
+    final control = frame?.frame;
+    if (control == null || control.focus == PanelFocus.none) return false;
+    control.setFocus(PanelFocus.none);
+    return true;
+  }
 
   /// Hides or shows only [id]'s index; while a part is shown alone it ends that and shows the index.
   @override
-  void toggleSide(String id) {
-    if (_focus == PanelFocus.none) return super.toggleSide(id);
-    _focus = PanelFocus.none;
-    notifyListeners();
-    setSideCollapsed(id, false);
-  }
+  void toggleSide(String id) => _endAlone() ? setSideCollapsed(id, false) : super.toggleSide(id);
 
   /// Shows or hides a panel; while a part is shown alone it ends that and shows the panel.
   @override
-  void togglePanel(PanelSlot slot) {
-    if (_focus == PanelFocus.none) return super.togglePanel(slot);
-    _focus = PanelFocus.none;
-    notifyListeners();
-    setPanelOpen(slot, true);
-  }
+  void togglePanel(PanelSlot slot) => setPanelOpen(slot, _endAlone() || !super.panelOpen(slot));
 
-  /// A panel closed while shown alone gives the area back.
-  @override
-  void setPanelOpen(PanelSlot slot, bool open) {
-    if (!open && _focus == _focusOf(slot)) {
-      _focus = PanelFocus.none;
-      notifyListeners();
-    }
-    super.setPanelOpen(slot, open);
-  }
-
-  /// Shows a panel without hiding it when it is shown; the conversation shown alone gives way to it.
+  /// Shows a panel without hiding it when it is shown; a part shown alone gives way to it.
   void showPanel(PanelSlot slot) {
-    if (panelOpen(slot) && _focus == PanelFocus.none) return;
-    if (_focus == PanelFocus.main) {
-      _focus = PanelFocus.none;
-      notifyListeners();
-    }
+    _endAlone();
     setPanelOpen(slot, true);
   }
 
   @override
   void reset() {
-    _focus = PanelFocus.none;
+    _endAlone();
     super.reset();
   }
 
-  static PanelFocus _focusOf(PanelSlot slot) => switch (slot) {
-    PanelSlot.right => PanelFocus.right,
-    PanelSlot.bottom => PanelFocus.bottom,
-  };
+  @override
+  void dispose() {
+    _offers?.changes.removeListener(_offersChanged);
+    super.dispose();
+  }
 }
 
 /// A [LayoutStore] that reads a layout as Canoa wrote it before caney kept it, and hands it over in caney's form; what it writes is

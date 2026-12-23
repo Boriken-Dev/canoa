@@ -121,7 +121,7 @@ void main() {
               label: 'Store',
               icon: Icons.storefront_outlined,
               index: StoreIndex(selection: selection),
-              ownsLayoutControls: true,
+              ownsLayoutToggles: true,
               main: section,
             ),
           ],

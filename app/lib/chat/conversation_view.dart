@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert' show utf8;
 
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show SessionUsage;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
@@ -21,7 +20,6 @@ import '../shell/app_palette.dart';
 import '../shell/layout_controls.dart';
 import '../shell/canoa_layout.dart';
 import '../shell/surface.dart';
-import '../shell/work_panel.dart';
 import '../surfaces/files_surface.dart';
 import '../surfaces/subagents_surface.dart' show SubagentsSurface;
 import '../surfaces/terminal_surface.dart';
@@ -31,6 +29,7 @@ import '../usage/spend_model.dart' show SpendRow;
 import '../workspace/open_in.dart' show workspaceOpener;
 import '../workspace/open_in_ui.dart';
 import 'child_thread.dart';
+import 'conversation_panels.dart';
 import 'activity_strip.dart';
 import 'attach_drop.dart';
 import 'composer.dart';
@@ -75,6 +74,7 @@ class ConversationView extends StatefulWidget {
     this.onOpenFullApp,
     this.only,
     this.assistant,
+    this.panels,
   });
 
   /// The one conversation this view draws, whichever the store has selected; null draws the selected one.
@@ -99,6 +99,9 @@ class ConversationView extends StatefulWidget {
   final bool narrow;
   final CanoaLayout layout;
   final WorkSurfaces surfaces;
+
+  /// The conversation's right and bottom panels, which the frame draws; none where the view has no panels.
+  final ConversationPanels? panels;
 
   @override
   State<ConversationView> createState() => _ConversationViewState();
@@ -166,6 +169,7 @@ class _ConversationViewState extends State<ConversationView> {
         final session = _shown;
         return session == null || session.isDraft ? const [] : conversationTools(context, session, _find, onSide: () => _openSide(session));
       }
+      ..addText = _addToComposer
       ..insert = (text) {
         _input.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
         _composerFocus.requestFocus();
@@ -198,77 +202,21 @@ class _ConversationViewState extends State<ConversationView> {
     _input.value = TextEditingValue(text: joined, selection: TextSelection.collapsed(offset: joined.length));
   }
 
-  void _toggleSurface(ChatSession session, String id) {
-    final surface = widget.surfaces.registry.where((each) => each.id == id).firstOrNull;
-    if (surface == null) return;
-    final mine = widget.surfaces.of(session.id);
-    final open = mine.find(id);
-    final layout = widget.layout;
-    final slot = open?.slot ?? surface.placements.first;
-    final panelOpen = slot == SurfaceSlot.right ? layout.panelOpen(PanelSlot.right) : layout.panelOpen(PanelSlot.bottom);
-    if (open != null && panelOpen && layout.focus != PanelFocus.main && identical(mine.activeIn(slot), open)) {
-      slot == SurfaceSlot.right ? layout.setPanelOpen(PanelSlot.right, false) : layout.setPanelOpen(PanelSlot.bottom, false);
-      return;
-    }
-    widget.store.refreshGit(session);
-    mine.openSurface(surface);
-    slot == SurfaceSlot.right ? layout.showPanel(PanelSlot.right) : layout.showPanel(PanelSlot.bottom);
-  }
+  void _showInspector(ChatSession session) => widget.panels?.toggleSurface(context, session, DetailsSurface.surfaceId);
 
-  /// Opens [id] and brings its panel into view without closing it if already active.
-  void _openSurface(ChatSession session, String id) {
-    final surface = widget.surfaces.registry.where((each) => each.id == id && each.available(session)).firstOrNull;
-    if (surface == null) return;
-    widget.store.refreshGit(session);
-    final opened = widget.surfaces.of(session.id).openSurface(surface);
-    opened.slot == SurfaceSlot.bottom ? widget.layout.showPanel(PanelSlot.bottom) : widget.layout.showPanel(PanelSlot.right);
-  }
+  void _openSurface(ChatSession session, String id) => widget.panels?.openSurface(session, id);
 
   /// The shells open for [session], if its Terminal surface has made any.
-  TerminalWorkspaceHandle? _openTerminalWorkspace(ChatSession? session) {
-    if (session == null || widget.chatOnly) return null;
-    final open = widget.surfaces.of(session.id).find(TerminalSurface.surfaceId);
-    return open == null ? null : TerminalSurface.openWorkspace(open.controller);
-  }
+  TerminalWorkspaceHandle? _openTerminalWorkspace(ChatSession? session) =>
+      session == null ? null : widget.panels?.terminalWorkspace(session);
 
-  TerminalSurface? _terminalSurface(ChatSession session) {
-    if (widget.chatOnly) return null;
-    final surface = widget.surfaces.registry.whereType<TerminalSurface>().firstOrNull;
-    return surface != null && surface.accessFor(session) is TerminalOnHost ? surface : null;
-  }
+  TerminalSurface? _terminalSurface(ChatSession session) => widget.panels?.terminalSurface(session);
 
-  Future<void> _runInTerminal(ChatSession session, String command) async {
-    final surface = _terminalSurface(session);
-    if (!TerminalSurface.isLoaded) {
-      await TerminalSurface.load();
-      if (!mounted) return;
-    }
-    if (surface == null) return;
-    final opened = widget.surfaces.of(session.id).openSurface(surface);
-    opened.slot == SurfaceSlot.bottom ? widget.layout.showPanel(PanelSlot.bottom) : widget.layout.showPanel(PanelSlot.right);
-    surface.workspaceFor(opened.controller, session)?.type(command);
-  }
+  FilesSurface? _filesSurface(ChatSession session) => widget.panels?.filesSurface(session);
 
-  FilesSurface? _filesSurface(ChatSession session) {
-    if (widget.chatOnly) return null;
-    final surface = widget.surfaces.registry.whereType<FilesSurface>().firstOrNull;
-    return surface != null && surface.available(session) ? surface : null;
-  }
+  void _openInFiles(ChatSession session, String path) => widget.panels?.openInFiles(session, path);
 
-  void _openInFiles(ChatSession session, String path) {
-    final surface = _filesSurface(session);
-    if (surface == null) return;
-    final opened = widget.surfaces.of(session.id).openSurface(surface, null, (controller) => controller.data[FilesSurface.revealKey] = FileReveal(path));
-    opened.slot == SurfaceSlot.bottom ? widget.layout.showPanel(PanelSlot.bottom) : widget.layout.showPanel(PanelSlot.right);
-  }
-
-  void _attachText(ChatSession session, String name, String text) {
-    final messenger = ScaffoldMessenger.of(context);
-    final problem = widget.store.addAttachment(session, name, utf8.encode(text), mimeType: 'text/plain');
-    if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
-  }
-
-  void _showInspector(ChatSession session) => _toggleSurface(session, DetailsSurface.surfaceId);
+  Future<void> _runInTerminal(ChatSession session, String command) async => widget.panels?.runInTerminal(session, command);
 
   @override
   void dispose() {
@@ -279,6 +227,7 @@ class _ConversationViewState extends State<ConversationView> {
         ..showChanges = null
         ..find = null
         ..tools = null
+        ..addText = null
         ..insert = null;
     }
     _find
@@ -483,7 +432,7 @@ class _ConversationViewState extends State<ConversationView> {
               else
                 Chip(key: const Key('session-state-chip'), avatar: const Icon(Icons.hub_outlined, size: 16), label: Text(_state(session)), visualDensity: VisualDensity.compact),
               if (!widget.narrow && !widget.chatOnly)
-                LayoutControls(
+                LayoutToggles(
                   layout: widget.layout,
                   section: CanoaLayout.conversations,
                   hasIndex: true,
@@ -594,38 +543,7 @@ class _ConversationViewState extends State<ConversationView> {
         ),
       ],
     ]);
-    if (session == null || widget.chatOnly) return conversation;
-    return PanelFrame(
-      layout: widget.layout,
-      session: session,
-      surfaces: widget.surfaces.of(session.id),
-      registry: widget.surfaces,
-      narrow: widget.narrow,
-      child: conversation,
-      wrap: (panels) => ListenableBuilder(
-        listenable: widget.surfaces.of(session.id),
-        builder: (context, _) {
-          final workspace = _openTerminalWorkspace(session);
-          Widget env() => SurfaceEnvironment(
-            store: widget.store,
-            sessionSpend: widget.sessionSpend,
-            sessionWatches: widget.sessionWatches,
-            onComment: _addToComposer,
-            onAttachText: widget.store.canAttach(session) ? (name, text) => _attachText(session, name, text) : null,
-            onOpenInFiles: _filesSurface(session) == null ? null : (path) => _openInFiles(session, path),
-            onOpenSurface: (id) => _openSurface(session, id),
-            windows: widget.handle.windows,
-            openShells: workspace?.shells ?? 0,
-            runningShells: workspace?.runningShells ?? 0,
-            onOpenChild: () {
-              if (widget.narrow) widget.layout.setPanelOpen(PanelSlot.right, false);
-            },
-            child: panels,
-          );
-          return workspace == null ? env() : ListenableBuilder(listenable: workspace, builder: (context, _) => env());
-        },
-      ),
-    );
+    return conversation;
   }
 
   Widget _composerFor(ChatSession session, {bool centred = false}) => SessionComposer(

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show AppSection, ShellForm, ShellFrameController;
+import 'package:caney/shell.dart' show AppSection, PanelSlot, ShellForm, ShellFrameController, ShellPanel;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show KeyUpEvent;
@@ -10,6 +10,7 @@ import '../assistant/assistant_panel.dart';
 import '../chat/composer.dart' show ComposerKit;
 import '../chat/palette.dart' show shortcutTable;
 import '../l10n/app_text.dart';
+import '../chat/conversation_panels.dart';
 import '../chat/conversation_view.dart';
 import '../chat/session_watch.dart' show SessionWatches;
 import '../client/related_rail.dart';
@@ -170,9 +171,16 @@ class CanoaHome extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => _FrameHolder(builder: _build);
+  Widget build(BuildContext context) => _FrameHolder(
+    panels: chatOnly ? null : () => ConversationPanels(store: store, surfaces: surfaces, layout: layout, handle: conversation),
+    builder: _build,
+  );
 
-  Widget _build(BuildContext context, ShellFrameController frame) {
+  Widget _build(BuildContext context, ShellFrameController frame, ConversationPanels? panels) {
+    panels
+      ?..noAgent = noAgent
+      ..sessionSpend = sessionSpend
+      ..sessionWatches = sessionWatches;
     final assistant = chatOnly ? null : this.assistant;
     // Hides or shows the index of the section shown; on a narrow window it opens the drawer, where the index is.
     void toggleIndex() {
@@ -180,7 +188,7 @@ class CanoaHome extends StatelessWidget {
       if (control == null) return;
       if (control.hasNavigation) return control.openNavigation();
       final id = control.section;
-      if (id != null && _sections(context, narrow: false).any((each) => each.id == id && each.side != null)) layout.toggleSide(id);
+      if (id != null && _sections(context, narrow: false, panels: null).any((each) => each.id == id && each.side != null)) layout.toggleSide(id);
     }
 
     Map<ShortcutActivator, VoidCallback> bindings() => buildAppShortcuts(
@@ -207,9 +215,9 @@ class CanoaHome extends StatelessWidget {
         return KeyEventResult.ignored;
       },
       child: assistant == null
-          ? _layout(context, frame)
+          ? _layout(context, frame, panels)
           : Stack(fit: StackFit.expand, children: [
-              _layout(context, frame),
+              _layout(context, frame, panels),
               AssistantPanel(controller: assistant, store: store, layout: layout, handle: conversation, kit: kit, renderers: renderers),
             ]),
     );
@@ -222,7 +230,7 @@ class CanoaHome extends StatelessWidget {
     );
   }
 
-  Widget _layout(BuildContext context, ShellFrameController frame) {
+  Widget _layout(BuildContext context, ShellFrameController frame, ConversationPanels? panels) {
     final panelView = Uri.base.queryParameters['view'] == 'panel';
     final breakpoints = panelView ? panelViewBreakpoints : canoaBreakpoints;
     return LayoutBuilder(
@@ -231,6 +239,7 @@ class CanoaHome extends StatelessWidget {
         return Selectable(
           child: CanoaFrame(
             controller: frame,
+            offers: panels?.offers,
             layout: layout,
             breakpoints: breakpoints,
             tasks: tasks,
@@ -246,7 +255,7 @@ class CanoaHome extends StatelessWidget {
                     assistant: assistant,
                     assistantKeys: shortcutTable(shortcutOverrides).keys('assistant'),
                   ),
-            sections: _sections(context, narrow: narrow),
+            sections: _sections(context, narrow: narrow, panels: panels),
           ),
         );
       },
@@ -254,15 +263,17 @@ class CanoaHome extends StatelessWidget {
   }
 
   /// The sections, in the rail's order.
-  List<AppSection> _sections(BuildContext context, {required bool narrow}) {
-    AppSection section(String id, String symbol, Widget main, {Widget? index, String? tooltip, bool atFoot = false, bool ownsLayoutControls = false}) =>
-        canoaSection(id: id, label: context.t('nav.$id'), symbol: symbol, main: main, index: index, tooltip: tooltip, atFoot: atFoot, ownsLayoutControls: ownsLayoutControls);
+  List<AppSection> _sections(BuildContext context, {required bool narrow, required ConversationPanels? panels}) {
+    AppSection section(String id, String symbol, Widget main, {Widget? index, String? tooltip, bool atFoot = false, bool ownsLayoutToggles = false, ShellPanel? right, ShellPanel? bottom}) =>
+        canoaSection(id: id, label: context.t('nav.$id'), symbol: symbol, main: main, index: index, tooltip: tooltip, atFoot: atFoot, ownsLayoutToggles: ownsLayoutToggles, right: right, bottom: bottom);
     return [
       section(
         CanoaLayout.conversations,
         'conversations',
         index: chatOnly ? _relatedRail() : _rail(context),
-        ownsLayoutControls: true,
+        ownsLayoutToggles: true,
+        right: panels?.panel(context, PanelSlot.right),
+        bottom: panels?.panel(context, PanelSlot.bottom),
         ConversationView(
           key: ValueKey(store.selectedId ?? 'empty'),
           store: store,
@@ -278,6 +289,7 @@ class CanoaHome extends StatelessWidget {
           sessionWatches: sessionWatches,
           chatOnly: chatOnly,
           onOpenFullApp: onOpenFullApp,
+          panels: panels,
         ),
       ),
       if (!chatOnly) ...[
@@ -286,7 +298,7 @@ class CanoaHome extends StatelessWidget {
         if (usagePage case final page?) section('usage', 'usage', page, index: usageIndex),
         if (secretsPage case final page?) section('secrets', 'secrets', page, index: secretsIndex),
         section('loadouts', 'loadouts', loadouts, index: loadoutsIndex),
-        section('store', 'store', loadout, index: storeIndex, ownsLayoutControls: true),
+        section('store', 'store', loadout, index: storeIndex, ownsLayoutToggles: true),
         section('settings', 'settings', settings, tooltip: context.t('nav.settings_tooltip'), atFoot: true),
       ],
     ];
@@ -309,18 +321,27 @@ class CanoaHome extends StatelessWidget {
 
 /// Keeps the frame's controller for the shortcuts bound above the frame.
 class _FrameHolder extends StatefulWidget {
-  const _FrameHolder({required this.builder});
+  const _FrameHolder({required this.panels, required this.builder});
 
-  final Widget Function(BuildContext context, ShellFrameController frame) builder;
+  /// Makes the conversations' panels, once; null where there are none.
+  final ConversationPanels Function()? panels;
+  final Widget Function(BuildContext context, ShellFrameController frame, ConversationPanels? panels) builder;
 
   @override
   State<_FrameHolder> createState() => _FrameHolderState();
 }
 
+/// The frame's controller and the conversations' panels, which outlive a build.
 class _FrameHolderState extends State<_FrameHolder> {
   final _frame = ShellFrameController();
+  late final ConversationPanels? _panels = widget.panels?.call();
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _frame);
-}
+  void dispose() {
+    _panels?.dispose();
+    super.dispose();
+  }
 
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _frame, _panels);
+}

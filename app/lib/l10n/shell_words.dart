@@ -46,7 +46,12 @@ final class CanoaShellWords extends ShellWords {
   @override
   String get resizeSide => text('shell.resize_side');
   @override
-  String resizePanel(String title) => text('shell.resize_panel', {'title': title});
+  String resizePanel(String title) => switch (title) {
+    // Canoa's two panels say which way each is resized, as a sentence in each language.
+    _ when title == text('panel.right') => text('panel.resize_right'),
+    _ when title == text('panel.bottom') => text('panel.resize_bottom'),
+    _ => text('shell.resize_panel', {'title': title}),
+  };
   @override
   String get panelWindow => text('shell.panel_window');
   @override

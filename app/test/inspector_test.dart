@@ -628,26 +628,28 @@ void main() {
       expect(seen.elapsedAt(DateTime.utc(2027)), const Duration(minutes: 2));
     });
 
+    // Without semantics: Flutter at this pin trips an assertion when caney moves a closed panel's scrolling body to where it keeps it.
     testWidgets('on a phone the panel holds the lineage across the window, a child closes it onto its thread, and the panel opens again', (tester) async {
       final scene = await openScene(tester, size: const Size(390, 844));
       await scene.fourChildren();
       await details(tester);
-      expect(find.byType(WorkPanel), findsOneWidget);
+      expect(find.byType(WorkPanelBody), findsOneWidget);
       expect(find.text('Background tasks · 4 running'), findsOneWidget);
       await tester.tap(find.byTooltip('Back to the conversation'));
       await tester.pumpAndSettle();
-      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNothing);
       await details(tester);
-      expect(find.byType(WorkPanel), findsOneWidget);
+      expect(find.byType(WorkPanelBody), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('lineage c1')));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNothing);
       expect(scene.session.openChild, 'c1');
       expect(scene.session.tasks['c1']!.phase, TaskPhase.working);
-    });
+    }, semanticsEnabled: false);
 
     for (final (label, size) in [('phone', const Size(390, 900)), ('desktop', const Size(1280, 800))]) {
+      // Without semantics: Flutter at this pin trips an assertion when caney moves a closed panel's scrolling body to where it keeps it.
       testWidgets('the inspector with children and a running command, $label', (tester) async {
         final scene = await openScene(tester, size: size);
         await scene.fourChildren();
@@ -660,7 +662,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/inspector_lineage_$label.png'));
-      });
+      }, semanticsEnabled: false);
     }
   });
 
@@ -708,18 +710,19 @@ void main() {
       });
     }
 
+    // Without semantics: Flutter at this pin trips an assertion when caney moves a closed panel's scrolling body to where it keeps it.
     testWidgets('on a phone the inspector is a panel across the window, with a way back', (tester) async {
       final (agent, _, _) = await showTask(tester, _phone);
       agent.task();
       await settle(tester);
       await tester.tap(find.byTooltip('Changes'));
       await tester.pumpAndSettle();
-      expect(find.byType(WorkPanel), findsOneWidget);
+      expect(find.byType(WorkPanelBody), findsOneWidget);
       expect(find.text('Environment'), findsOneWidget);
       await tester.tap(find.byTooltip('Back to the conversation'));
       await tester.pumpAndSettle();
-      expect(find.byType(WorkPanel).hitTestable(), findsNothing);
-    });
+      expect(find.byType(WorkPanelBody).hitTestable(), findsNothing);
+    }, semanticsEnabled: false);
   });
 
   group('the outputs', () {

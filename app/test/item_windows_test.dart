@@ -16,7 +16,6 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
-import 'package:canoa/shell/work_panel.dart';
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
@@ -28,6 +27,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/popout_windows.dart';
 import 'fixtures/sample_render.dart' show loadTerminalFont;
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/work_panel_fixture.dart';
 
 /// A folder with one file in it, on a host that holds nothing else.
 final class _Files implements WorkspaceFiles {
@@ -392,7 +392,7 @@ void main() {
             onComment: (_) {},
             onOpenChild: () {},
             windows: s.items,
-            child: WorkPanel(
+            child: workPanel(
               slot: SurfaceSlot.bottom,
               session: s.session,
               surfaces: open,
@@ -528,7 +528,7 @@ void main() {
             store: store,
             onComment: (_) {},
             onOpenChild: () {},
-            child: WorkPanel(
+            child: workPanel(
               slot: SurfaceSlot.bottom,
               session: session,
               surfaces: open,

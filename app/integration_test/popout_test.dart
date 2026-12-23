@@ -33,7 +33,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
-import 'package:canoa/shell/work_panel.dart' show PanelFrame;
+import 'package:canoa/chat/conversation_view.dart' show ConversationView;
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_panel.dart';
@@ -441,8 +441,8 @@ final class _Scene {
         back.onPressed!();
         await until(() => windows.windows.length == 1 && store.selectedId == second.id, 'the second session to be back in the main window');
       case 'open_file':
-        final frame = _first((e) => e.widget is PanelFrame)!.widget as PanelFrame;
-        frame.surfaces.openSurface(files, SurfaceSlot.right);
+        final surfaces = _panelSurfaces(store);
+        surfaces.openSurface(files, SurfaceSlot.right);
         layout.showPanel(PanelSlot.right);
         await until(() => _first((e) => e.widget is ListTile && e.widget.key == const ValueKey('files entry notes.txt')) != null, 'the folder to be listed');
         (_first((e) => e.widget is ListTile && e.widget.key == const ValueKey('files entry notes.txt'))!.widget as ListTile).onTap!();
@@ -454,8 +454,8 @@ final class _Scene {
         await until(() => windowPanel() != null && _textBelow(windowPanel()!, 'the text of the notes file'), 'the file\'s text in its window');
         extra['files panels'] = _elements((e) => e.widget is FilesPanel).length;
       case 'open_terminal':
-        final frame = _first((e) => e.widget is PanelFrame)!.widget as PanelFrame;
-        final open = frame.surfaces.openSurface(terminals, SurfaceSlot.bottom);
+        final surfaces = _panelSurfaces(store);
+        final open = surfaces.openSurface(terminals, SurfaceSlot.bottom);
         layout.showPanel(PanelSlot.bottom);
         await until(() => _first((e) => e.widget is TerminalPanel) != null, 'the terminal panel');
         await terminals.openInWindow(_first((e) => e.widget is TerminalPanel)!, second, open.controller);
@@ -469,7 +469,7 @@ final class _Scene {
         await until(() => workspace.focused!.terminal.buffer.getText().contains('42'), 'the shell to print what was run in the window');
         extra['shells opened'] = _shells.opened.length;
       case 'close_terminal_window':
-        final workspace = terminalShellsOf(((_first((e) => e.widget is PanelFrame)!.widget) as PanelFrame).surfaces.find('terminal')!.controller)!;
+        final workspace = terminalShellsOf(_panelSurfaces(store).find('terminal')!.controller)!;
         if (Platform.isWindows) {
           if (!closeWindowTitled('Shell 1: Second - Canoa')) throw StateError('no terminal window to close among ${windowTitles()}');
         } else {
@@ -506,11 +506,11 @@ final class _Scene {
         await until(() => windows.windows.isEmpty && _strips().any((strip) => (strip['tabs'] as List).length == 2), 'the tab to be back in the main window');
         extra['clients after'] = [for (final c in second.chat.clients) c.id];
       case 'finish':
-        final frame = _first((e) => e.widget is PanelFrame)!.widget as PanelFrame;
+        final surfaces = _panelSurfaces(store);
         for (final window in [...windows.windows]) {
           window.close();
         }
-        frame.surfaces.close('terminal');
+        surfaces.close('terminal');
         extra['shell ended with its terminal'] = await Future.any([_shells.opened.single.exited.then((_) => true), Future.delayed(const Duration(seconds: 10), () => false)]);
         folder.deleteSync(recursive: true);
       default:
@@ -525,3 +525,9 @@ String _plain(String title) => title.endsWith(' - ${Brand.name}') ? title.substr
 
 /// The button that opens the conversation shown in a window of its own.
 IconButton _header() => _elements((e) => e.widget is IconButton && (e.widget as IconButton).tooltip == 'Open in new window').single.widget as IconButton;
+
+/// The surfaces of the conversation the main window shows, as its panels draw them.
+SessionSurfaces _panelSurfaces(SessionStore store) {
+  final view = _first((e) => e.widget is ConversationView && (e.widget as ConversationView).panels != null)!.widget as ConversationView;
+  return view.surfaces.of(store.selectedId!);
+}

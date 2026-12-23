@@ -1,4 +1,4 @@
-import 'package:caney/shell.dart' show AppSection, ShellBreakpoints, ShellFrame, ShellFrameController;
+import 'package:caney/shell.dart' show AppSection, ShellBreakpoints, ShellFrame, ShellFrameController, ShellPanel;
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
@@ -29,7 +29,9 @@ AppSection canoaSection({
   bool atFoot = false,
   Widget? index,
   required Widget main,
-  bool ownsLayoutControls = false,
+  bool ownsLayoutToggles = false,
+  ShellPanel? right,
+  ShellPanel? bottom,
 }) => AppSection(
   id: id,
   label: label,
@@ -40,12 +42,14 @@ AppSection canoaSection({
   sideMin: CanoaLayout.minIndex,
   sideMax: CanoaLayout.maxIndex,
   side: index == null ? null : (_) => index,
-  main: index == null || ownsLayoutControls ? (_) => main : (_) => _IndexToggle(section: id, child: main),
+  right: right,
+  bottom: bottom,
+  main: index == null || ownsLayoutToggles ? (_) => main : (_) => _IndexToggle(section: id, child: main),
 );
 
 /// caney's frame as Canoa draws it: icons alone in the rail, the rail beside the index in the drawer, each index at the look's width
-/// until the person drags it, and [ShellScope] for the sections.
-class CanoaFrame extends StatelessWidget {
+/// until the person drags it, and [ShellScope] for the sections. While it is drawn, [layout] reaches the frame and [offers].
+class CanoaFrame extends StatefulWidget {
   const CanoaFrame({
     super.key,
     required this.layout,
@@ -53,6 +57,7 @@ class CanoaFrame extends StatelessWidget {
     this.breakpoints = canoaBreakpoints,
     this.tasks,
     this.controller,
+    this.offers,
     this.strips = const [],
     this.railFoot,
   });
@@ -63,6 +68,9 @@ class CanoaFrame extends StatelessWidget {
   final StoreJobs? tasks;
   final ShellFrameController? controller;
 
+  /// Says whether each panel has anything to show.
+  final PanelOffers? offers;
+
   /// Notices across the top of the window, above the rail, the index and the main view.
   final List<Widget> strips;
 
@@ -70,18 +78,61 @@ class CanoaFrame extends StatelessWidget {
   final Widget? railFoot;
 
   @override
+  State<CanoaFrame> createState() => _CanoaFrameState();
+}
+
+class _CanoaFrameState extends State<CanoaFrame> {
+  ShellFrameController? _own;
+
+  ShellFrameController get _controller => widget.controller ?? (_own ??= ShellFrameController());
+
+  void _link() {
+    widget.layout
+      ..frame = _controller
+      ..offerPanels(widget.offers);
+  }
+
+  void _unlink(CanoaLayout layout) {
+    if (!identical(layout.frame, _controller)) return;
+    layout
+      ..frame = null
+      ..offerPanels(null);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _link();
+  }
+
+  @override
+  void didUpdateWidget(CanoaFrame old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.layout, widget.layout) || !identical(old.controller, widget.controller) || old.offers != widget.offers) {
+      _unlink(old.layout);
+      _link();
+    }
+  }
+
+  @override
+  void dispose() {
+    _unlink(widget.layout);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ShellScope(
-    layout: layout,
-    tasks: tasks,
+    layout: widget.layout,
+    tasks: widget.tasks,
     child: ShellFrame(
-      controller: controller,
-      layout: layout,
-      breakpoints: breakpoints,
+      controller: _controller,
+      layout: widget.layout,
+      breakpoints: widget.breakpoints,
       drawerIcons: true,
       sideWidth: context.shellLook.railWidth,
-      strips: strips,
-      railFoot: railFoot,
-      sections: sections,
+      strips: widget.strips,
+      railFoot: widget.railFoot,
+      sections: widget.sections,
     ),
   );
 }
@@ -146,7 +197,7 @@ class _IndexToggle extends StatelessWidget {
       PositionedDirectional(
         top: 6,
         end: 8,
-        child: LayoutControls(layout: scope.layout, section: section, hasIndex: true, hasRight: false, hasBottom: false, menu: false),
+        child: LayoutToggles(layout: scope.layout, section: section, hasIndex: true, hasRight: false, hasBottom: false, menu: false),
       ),
   ]);
 }
