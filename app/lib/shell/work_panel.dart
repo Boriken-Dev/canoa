@@ -4,6 +4,7 @@ import 'package:caney/shell.dart' show KeptAlive, PanelSlot;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../theme/look.dart';
 import 'canoa_layout.dart';
@@ -52,7 +53,7 @@ class WorkPanelBar extends StatelessWidget {
           if (onBack case final back?)
             IconButton(
               key: const ValueKey('panel-back'),
-              tooltip: 'Back to the conversation',
+              tooltip: context.t('panel.back'),
               icon: const Icon(Icons.arrow_back),
               onPressed: back,
             ),
@@ -101,7 +102,7 @@ class WorkPanelBar extends StatelessWidget {
             Builder(
               builder: (button) => IconButton(
                 key: const ValueKey('panel-add'),
-                tooltip: 'New tab',
+                tooltip: context.t('panel.new_tab'),
                 icon: const Icon(Icons.add, size: 20),
                 padding: EdgeInsets.zero,
                 onPressed: () => unawaited(_chooseNew(button)),
@@ -110,7 +111,7 @@ class WorkPanelBar extends StatelessWidget {
           if (actionsNow().isNotEmpty || canMove)
             PopupMenuButton<String>(
               key: const ValueKey('panel-more'),
-              tooltip: 'Panel actions',
+              tooltip: context.t('panel.actions'),
               icon: const Icon(Icons.more_horiz, size: 20),
               padding: EdgeInsets.zero,
               onSelected: (value) {
@@ -130,7 +131,7 @@ class WorkPanelBar extends StatelessWidget {
                 for (final each in actionsNow())
                   PopupMenuItem(key: ValueKey('action ${active!.surface.id} ${each.id}'), value: 'action:${each.id}', enabled: each.enabled, child: Text(each.label)),
                 if (actionsNow().isNotEmpty && canMove) const PopupMenuDivider(),
-                if (canMove) PopupMenuItem(value: 'move', child: Text(_right ? 'Move to the bottom panel' : 'Move to the right panel')),
+                if (canMove) PopupMenuItem(value: 'move', child: Text(context.t(_right ? 'panel.move_bottom' : 'panel.move_right'))),
               ],
             ),
           ?controls,
@@ -201,12 +202,12 @@ class WorkPanelBody extends StatelessWidget {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Open a surface', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+          Text(context.t('panel.launcher'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
-          Text('It shows beside the conversation and needs no message to the agent.',
+          Text(context.t('panel.launcher_hint'),
               textAlign: TextAlign.center, style: TextStyle(color: look.muted, fontSize: 12)),
           const SizedBox(height: 12),
-          if (offered.isEmpty) Text('Nothing here has anything to show for this session yet.', textAlign: TextAlign.center, style: TextStyle(color: look.muted)),
+          if (offered.isEmpty) Text(context.t('panel.launcher_empty'), textAlign: TextAlign.center, style: TextStyle(color: look.muted)),
           for (final each in offered)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
@@ -239,7 +240,7 @@ class WorkPanelBody extends StatelessWidget {
     try {
       return each.surface.build(context, session, each.controller);
     } on Object catch (error) {
-      return Center(child: Padding(padding: const EdgeInsets.all(16), child: Text('${each.title} could not be shown: $error', textAlign: TextAlign.center)));
+      return Center(child: Padding(padding: const EdgeInsets.all(16), child: Text(context.t('panel.failed', {'title': each.title, 'why': '$error'}), textAlign: TextAlign.center)));
     }
   }
 
@@ -299,7 +300,7 @@ class _Tab extends StatelessWidget {
               if (selected)
                 IconButton(
                   key: closeKey,
-                  tooltip: 'Close $title',
+                  tooltip: context.t('panel.close_tab', {'title': title}),
                   visualDensity: VisualDensity.compact,
                   iconSize: 14,
                   icon: const Icon(Icons.close),

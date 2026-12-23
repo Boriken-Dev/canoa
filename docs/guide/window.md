@@ -73,6 +73,12 @@ The buttons at the right of the conversation's header open panels: **Files** for
 ![The details panel of a session](../assets/screens/window-details-dark.png#only-dark)
 ![The details panel of a session](../assets/screens/window-details-light.png#only-light)
 
+A panel's bar holds its tabs, **+** for another one and the panel's menu, then the panel's own buttons: **Place the panel** (as the width decides, beside, over the page or full screen), **Fill the work area** and **Restore the layout**, **Open in a window** and **Close the panel**. Drag the line between a panel and the conversation to resize it: the right panel takes 320 pixels at least and half the window at most, the bottom panel 140 pixels at least and 60% of the window at most. A panel you close or leave keeps what it showed, and so does each session's own.
+
+**Open in a window** moves the whole panel to a window of its own, in a browser too; **Back to the main window** there brings it back. A file or a terminal in that window opens in it. To give a single file or terminal a window of its own, use its own window button in the main window.
+
+Messages from the app, such as an action that failed, appear at the bottom of the window they concern. An error stays until you dismiss it; anything else goes after a few seconds, or stays while the pointer is on it.
+
 !!! example "Back to the example"
     The agent reads `src/calc.js`, proposes the one-line fix and asks before it writes. You answer the card (see [Permissions](permissions.md)), the agent runs the test again, and the Details panel lists `src/calc.js` among the changed files. Open the diff to review it, then merge the worktree's branch as you would any other.
 
@@ -92,7 +98,7 @@ If the host has no memory service, the list is replaced by the host's own words 
 
 ## On a phone-sized window
 
-Everything above works at phone width. The conversation takes the whole window, the list becomes a drawer, and panels open over the conversation.
+Everything above works at phone width. The conversation takes the whole window, the list becomes a drawer, and a panel opens over the whole window, with an arrow back to the conversation.
 
 ![A new session at phone width](../assets/screens/window-new-session-phone-dark.png#only-dark)
 ![A new session at phone width](../assets/screens/window-new-session-phone-light.png#only-light)

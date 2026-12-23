@@ -458,7 +458,7 @@ void main() {
       expect(find.descendant(of: window, matching: find.text('no window of its own')), findsOneWidget,
           reason: 'it is in a window already: one way out for a person, the whole panel');
       expect(find.descendant(of: window, matching: _key('tab own')), findsOneWidget, reason: 'Canoa\'s tabs in its bar');
-      expect(find.descendant(of: window, matching: _key('panel-add')), findsOneWidget);
+      expect(find.descendant(of: window, matching: find.byTooltip('Pestaña nueva')), findsOneWidget, reason: 'the bar in the app\'s language');
       expect(find.text('a window of its own'), findsNothing, reason: 'not in the main window too');
       await tester.tap(find.descendant(of: window, matching: find.byTooltip('Volver a la ventana principal')));
       await tester.pumpAndSettle();
