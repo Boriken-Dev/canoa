@@ -198,8 +198,16 @@ impl Accounts for Fixed {
         }
     }
 
-    fn still(&self, user: &str, _uid: u32) -> Standing {
-        if self.gone.lock().unwrap().contains(user) {
+    fn still(&self, user: &str, uid: u32) -> Standing {
+        // The account is the name and the user id together, as the system directory answers for them: a name made again with
+        // another id, or an id that is someone else's now, is not the account that signed in.
+        let same = self
+            .accounts
+            .lock()
+            .unwrap()
+            .get(user)
+            .is_some_and(|(_, now)| *now == uid);
+        if !same || self.gone.lock().unwrap().contains(user) {
             Standing::Gone
         } else if self.unsure.lock().unwrap().contains(user) {
             Standing::Unknown
@@ -3126,6 +3134,7 @@ mod office;
 mod passkeys;
 mod prefix;
 mod second_step;
+mod sessions;
 mod sign_in_policy;
 
 #[test]
