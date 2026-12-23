@@ -6,6 +6,7 @@
     reason = "tests name what they use from std"
 )]
 
+#[path = "run/run_both_ways.rs"]
 mod run_both_ways;
 mod support;
 
