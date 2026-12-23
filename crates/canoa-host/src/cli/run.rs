@@ -188,16 +188,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     }
     let rows = runs_of(&home)?;
     let depth = depth_here(&rows)?;
-    let most = role
-        .as_ref()
-        .and_then(|role| config.roles.get(role))
-        .map(|role| role.run.max_depth)
-        .unwrap_or(crate::config::RunLimits::default().max_depth);
-    if depth > most {
-        return Err(Failed::usage(format!(
-            "this run would be {depth} deep in runs, and its role's max_depth is {most}: a run's agent starts no run deeper than that"
-        )));
-    }
+    within_depth(&config, role.as_deref(), depth, "this run")?;
     let id = runs::new_id();
     let dir = runs::run_dir(home.dir(), &id);
     crate::control::owned_dir(&dir).map_err(Failed::run)?;
@@ -233,6 +224,11 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         pid: Some(i64::from(std::process::id())),
         pid_started: runs::own_start(),
         depth: Some(i64::from(depth)),
+        config: args
+            .config
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .map(absolute_config),
         ..Run::default()
     };
     rows.put_new(&row).map_err(Failed::run)?;
@@ -246,8 +242,57 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         (&home, &rows),
         &row,
         &brief,
-        (args.config.as_deref(), shown),
+        (row.config.as_deref(), shown),
     )
+}
+
+/// The character between two files of a `--config` or `CANOA_CONFIG` value.
+const CONFIG_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
+
+/// A `--config` or `CANOA_CONFIG` value with each file by its absolute path, so a follow-up started from another folder reads the
+/// same files. A `+` in front, which puts the files on top of the usual layers, stays.
+fn absolute_config(value: &str) -> String {
+    let (on_top, list) = value
+        .strip_prefix('+')
+        .map_or(("", value), |rest| ("+", rest));
+    let files: Vec<String> = list
+        .split(CONFIG_SEPARATOR)
+        .map(|file| {
+            std::path::absolute(file)
+                .map_or_else(|_| file.to_owned(), |path| path.display().to_string())
+        })
+        .collect();
+    format!("{on_top}{}", files.join(&CONFIG_SEPARATOR.to_string()))
+}
+
+/// The first file a canoa.cfg value a run was started with names that is no longer there.
+pub(super) fn missing_config(value: &str) -> Option<PathBuf> {
+    value
+        .strip_prefix('+')
+        .unwrap_or(value)
+        .split(CONFIG_SEPARATOR)
+        .map(PathBuf::from)
+        .find(|file| !file.is_file())
+}
+
+/// Refuses, with 2, `what` (a run or a follow-up) at `depth` in runs when the `max_depth` of its role in `config` (the default
+/// for a run of an agent) is less.
+pub(super) fn within_depth(
+    config: &Config,
+    role: Option<&str>,
+    depth: u32,
+    what: &str,
+) -> Result<(), Failed> {
+    let most = role
+        .and_then(|role| config.roles.get(role))
+        .map(|role| role.run.max_depth)
+        .unwrap_or(crate::config::RunLimits::default().max_depth);
+    if depth > most {
+        return Err(Failed::usage(format!(
+            "{what} would be {depth} deep in runs, and its role's max_depth is {most}: a run's agent starts no run deeper than that"
+        )));
+    }
+    Ok(())
 }
 
 /// The most runs read to find the one this process was started below.
@@ -256,7 +301,7 @@ const MOST_RUNS_READ: usize = 10_000;
 /// How deep in runs a run this process starts is: one more than the run its agent was started from, which the agent's
 /// environment says ([`canoa::brand::RUN_DEPTH`]) and, should a program have left that out, a run whose runner is among the
 /// processes this one was started from; 1 below none.
-fn depth_here(rows: &Runs) -> Result<u32, Failed> {
+pub(super) fn depth_here(rows: &Runs) -> Result<u32, Failed> {
     let told = std::env::var(canoa::brand::RUN_DEPTH)
         .ok()
         .and_then(|depth| depth.trim().parse::<u32>().ok())
@@ -418,9 +463,11 @@ fn start_runner(
         .stdin(Stdio::piped())
         .stdout(log.try_clone().map_err(Failed::run)?)
         .stderr(log);
-    if let Some(config) = config {
-        command.env(canoa::brand::CONFIG, config);
-    }
+    // The runner reads the canoa.cfg its run was started with, never one this command's own environment names.
+    match config {
+        Some(config) => command.env(canoa::brand::CONFIG, config),
+        None => command.env_remove(canoa::brand::CONFIG),
+    };
     if let Some(home) = front.home() {
         command.env(agentic_peer::home::HOME_ENV, home);
     }
@@ -679,7 +726,30 @@ fn member_of(row: &Run) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::strategies_of;
+    use super::{CONFIG_SEPARATOR, absolute_config, missing_config, strategies_of};
+
+    #[test]
+    fn a_runs_canoa_cfg_is_kept_by_absolute_paths_and_a_file_gone_is_named() {
+        let here = std::env::current_dir().expect("a folder");
+        let both = format!("+a.cfg{CONFIG_SEPARATOR}b.cfg");
+        let kept = absolute_config(&both);
+        let files: Vec<&str> = kept
+            .strip_prefix('+')
+            .expect("still on top")
+            .split(CONFIG_SEPARATOR)
+            .collect();
+        assert_eq!(
+            files,
+            [
+                here.join("a.cfg").display().to_string(),
+                here.join("b.cfg").display().to_string()
+            ]
+        );
+        let missing = missing_config(&kept).expect("neither is there");
+        assert!(missing.ends_with("a.cfg"), "{}", missing.display());
+        let this = std::env::current_exe().expect("this test");
+        assert_eq!(missing_config(&this.display().to_string()), None);
+    }
 
     #[test]
     fn a_run_orders_a_role_by_one_strategy_or_several_and_a_wrong_list_is_refused_in_words() {

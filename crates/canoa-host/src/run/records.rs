@@ -22,7 +22,7 @@ pub(crate) const FILE: &str = "runs.sqlite3";
 const RUNS: &str = "runs";
 /// The schema's name and version.
 const SCHEMA: &str = "canoa_runs";
-/// Version 2 adds `follows`, `followed_by` and `depth`.
+/// Version 2 adds `follows`, `followed_by`, `depth` and `config`.
 const VERSION: i64 = 2;
 /// How long a claim lasts unless renewed, and how often the runner renews it.
 pub(crate) const CLAIM: Duration = Duration::from_secs(20);
@@ -106,6 +106,9 @@ pub(crate) struct Run {
     pub(crate) followed_by: Option<String>,
     /// How deep in runs it is: 1 for a run a person started, one more for each run's agent it was started from.
     pub(crate) depth: Option<i64>,
+    /// The canoa.cfg the run was started with, as `--config` or `CANOA_CONFIG` named it, each file by its absolute path; none for
+    /// the usual layers. A follow-up is started with it too.
+    pub(crate) config: Option<String>,
 }
 
 impl Run {
@@ -204,6 +207,7 @@ impl Runs {
             .step(2, Step::add_column(RUNS, "follows"))
             .step(2, Step::add_column(RUNS, "followed_by"))
             .step(2, Step::add_column(RUNS, "depth"))
+            .step(2, Step::add_column(RUNS, "config"))
             .build()?;
         let mut store = Store::open(Location::file(&file), &schema, Settings::default())?;
         // The seats and the usage readings live beside the runs, each its own schema, so one write can take a seat and change a
@@ -350,7 +354,10 @@ impl Runs {
     }
 
     /// Writes `follow_up`, a new run that follows up the run `earlier`, and marks `earlier` as followed, in one write: a run is
-    /// followed up once, so of two follow-ups started at once one is written and the other is told the first's id.
+    /// followed up once, so of two follow-ups started at once one is written and the other is told the first's id. A follow-up
+    /// that ended, or was lost, before its agent opened the session (its login had no room, its runner never started) went on
+    /// with nothing, and no longer counts: this one takes its place. `gone` says whether a row's runner is no more, as
+    /// [`Run::shown_state`] asks.
     ///
     /// # Errors
     ///
@@ -359,14 +366,25 @@ impl Runs {
         &self,
         earlier: &str,
         follow_up: &Run,
+        gone: impl Fn(&Run) -> bool,
     ) -> Result<Result<(), String>, Error> {
         self.store.write(|tx| {
             let Some(stored) = tx.get(&self.table, &[Value::from(earlier)])? else {
                 return Ok(Err(String::new()));
             };
             let mut row = stored.row;
-            if let Some(already) = row.followed_by {
-                return Ok(Err(already));
+            if let Some(already) = row.followed_by.take() {
+                let now = seconds(tx.now()?);
+                let counts = tx
+                    .get(&self.table, &[Value::from(already.as_str())])?
+                    .is_some_and(|prior| {
+                        let prior = prior.row;
+                        prior.session_id.is_some()
+                            || !state::is_final(prior.shown_state(now, &gone))
+                    });
+                if counts {
+                    return Ok(Err(already));
+                }
             }
             row.followed_by = Some(follow_up.id.clone());
             tx.put(&self.table, &row)?;
@@ -478,6 +496,58 @@ mod tests {
         assert!(!runs.fail_unheld("r1", "ended", 2).expect("written"));
         let (listed, _) = runs.list(10).expect("listed");
         assert_eq!(listed.len(), 2);
+    }
+
+    #[test]
+    fn a_follow_up_that_ended_before_its_session_opened_gives_its_place_to_the_next_and_a_live_one_does_not()
+     {
+        let dir = super::super::tests::scratch("follow");
+        let runs = Runs::open(&dir).expect("opens");
+        let earlier = Run {
+            state: state::COMPLETED.to_owned(),
+            session_id: Some("session-1".to_owned()),
+            ..starting("e")
+        };
+        runs.put_new(&earlier).expect("written");
+        let alive = |_: &Run| false;
+        assert_eq!(
+            runs.follow("e", &starting("f1"), alive).expect("written"),
+            Ok(())
+        );
+        // Its login had no room: it ended with no session of its own.
+        assert!(runs.fail_unheld("f1", "no room", 2).expect("written"));
+        assert_eq!(
+            runs.follow("e", &starting("f2"), alive).expect("written"),
+            Ok(())
+        );
+        assert_eq!(
+            runs.get("e")
+                .expect("read")
+                .expect("there")
+                .followed_by
+                .as_deref(),
+            Some("f2")
+        );
+        // A follow-up still starting counts: of two at once, one starts.
+        assert_eq!(
+            runs.follow("e", &starting("f3"), alive).expect("written"),
+            Err("f2".to_owned())
+        );
+        // One whose starter is gone, before any runner held it, is lost and counts no more.
+        let gone = |_: &Run| true;
+        assert_eq!(
+            runs.follow("e", &starting("f4"), gone).expect("written"),
+            Ok(())
+        );
+        // One that ended after its agent opened the session went on with it: words go to it.
+        let mut opened = runs.get("f4").expect("read").expect("there");
+        opened.session_id = Some("session-1".to_owned());
+        opened.state = state::COMPLETED.to_owned();
+        runs.put_new(&opened).expect("written");
+        assert_eq!(
+            runs.follow("e", &starting("f5"), gone).expect("written"),
+            Err("f4".to_owned())
+        );
     }
 
     #[test]

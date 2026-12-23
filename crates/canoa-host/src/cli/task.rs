@@ -916,8 +916,10 @@ fn seen_answered(home: &Home, rows: &Runs, id: &str, asked: &str) {
 }
 
 /// Words to a run that ended or was lost: a follow-up, a new run that goes on with the same session of the agent, in the same
-/// context and on the same login, through a runner of its own. Its id is printed. A run is followed up once: of two sent at once,
-/// one starts and the other is told its id.
+/// context and on the same login, under the canoa.cfg the run was started with, through a runner of its own. Its id is printed.
+/// A run is followed up once: of two sent at once, one starts and the other is told its id; one that ended before its agent
+/// opened the session counts for nothing. It is as deep in runs as the run, or as this process's place makes it, whichever is
+/// deeper, and `max_depth` refuses it as it refuses `run`.
 fn follow_up(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
@@ -937,6 +939,25 @@ fn follow_up(
     if text.trim().is_empty() {
         return Err(Failed::usage("the message is empty"));
     }
+    // The follow-up is started under the canoa.cfg its run was, never under whatever this command was given.
+    if let Some(gone) = row.config.as_deref().and_then(super::run::missing_config) {
+        return Err(ending(
+            runs::EXIT_USAGE,
+            format!(
+                "run {} was started with {}, which is gone: no follow-up was started",
+                row.id,
+                gone.display()
+            ),
+        ));
+    }
+    let config = super::run::config_of(row.config.as_deref(), front)?;
+    // As deep as the run it follows, or as this process's place in runs makes it, whichever is deeper.
+    let depth = super::run::depth_here(rows)?.max(
+        row.depth
+            .and_then(|depth| u32::try_from(depth).ok())
+            .unwrap_or(1),
+    );
+    super::run::within_depth(&config, row.role.as_deref(), depth, "this follow-up")?;
     let id = runs::new_id();
     crate::control::owned_dir(&runs::run_dir(home.dir(), &id)).map_err(Failed::run)?;
     let follow_up = Run {
@@ -955,10 +976,16 @@ fn follow_up(
         pid: Some(i64::from(std::process::id())),
         pid_started: runs::own_start(),
         follows: Some(row.id.clone()),
-        depth: row.depth,
+        depth: Some(i64::from(depth)),
+        strategy: row.strategy.clone(),
+        config: row.config.clone(),
         ..Run::default()
     };
-    match rows.follow(&row.id, &follow_up).map_err(Failed::run)? {
+    let gone = |row: &Run| runs::runner_gone(home.dir(), row);
+    match rows
+        .follow(&row.id, &follow_up, gone)
+        .map_err(Failed::run)?
+    {
         Ok(()) => {}
         Err(already) if already.is_empty() => {
             return Err(Failed::usage(format!("no run {}", row.id)));
@@ -978,7 +1005,13 @@ fn follow_up(
         json,
         out: None,
     };
-    super::run::launch(front, (home, rows), &follow_up, text, (None, shown))
+    super::run::launch(
+        front,
+        (home, rows),
+        &follow_up,
+        text,
+        (follow_up.config.as_deref(), shown),
+    )
 }
 
 /// One line `watch` prints: an A2A event as A2A writes it, with every character a terminal acts on escaped.
