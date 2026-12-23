@@ -22,10 +22,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
+import 'package:flutter/services.dart' show HardwareKeyboard, TextEditingValue, TextInput, TextInputClient, TextInputConfiguration, TextInputControl, TextSelection;
 
 import 'package:caney/caney.dart' show AppWindows, PickCancelled, WindowsHost;
 import 'package:caney/shell.dart' show ShellFrame;
 import 'package:canoa/brand.dart';
+import 'package:canoa/chat/conversation_panels.dart' show ConversationPanels;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
 import 'package:canoa/main.dart';
@@ -49,6 +52,9 @@ import 'package:material_ui/material_ui.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_driver/driver_extension.dart';
 import 'main_window.dart';
+// The text input's state is how the drive tells whether the platform's keyboard is attached to a terminal.
+// ignore: implementation_imports
+import 'package:xterm2/src/ui/custom_text_edit.dart' show CustomTextEditState;
 import 'package:xterm2/xterm.dart' show TerminalView;
 
 import '../test/fixtures/app_fixture.dart' show CountedWorktrees, FakeClipboard, scripted;
@@ -58,6 +64,7 @@ import '../test/fixtures/scratch_host.dart';
 import '../test/fixtures/scripted_agent.dart';
 import '../test/fixtures/source_choices.dart' show FakeHost;
 import 'windows_close.dart';
+import 'windows_input.dart';
 
 /// Every element of the whole tree, which spans the windows of this engine, that [test] accepts.
 List<Element> _elements(bool Function(Element element) test) {
@@ -82,6 +89,28 @@ bool _inWindow(Element element) {
 
 PopoutChat? get _chat => _elements((e) => e.widget is PopoutChat).map((e) => e.widget as PopoutChat).firstOrNull;
 
+/// How many files the folder has been asked for: a file shown again, not read again, leaves it where it was.
+var _diskReads = 0;
+final _readLog = <String>[];
+
+/// The client the text input of the app is attached to, as the platform would deliver typed text to it.
+class _TextInputCapture with TextInputControl {
+  TextInputClient? client;
+
+  @override
+  void attach(TextInputClient client, TextInputConfiguration configuration) => this.client = client;
+
+  @override
+  void detach(TextInputClient client) {
+    if (identical(this.client, client)) this.client = null;
+  }
+}
+
+final _textInput = _TextInputCapture();
+
+/// The keys the framework heard, newest last.
+final _keyLog = <String>[];
+
 /// A folder of this computer, as a host's files answer for it.
 final class _Disk implements WorkspaceFiles {
   _Disk(this.home);
@@ -101,6 +130,8 @@ final class _Disk implements WorkspaceFiles {
 
   @override
   Future<HostFileRead> readFile(String path, {int? maxBytes}) async {
+    _diskReads++;
+    _readLog.add(StackTrace.current.toString().split('\n').where((line) => line.contains('package:canoa')).take(5).map((line) => line.replaceAll(RegExp(r'^#\d+\s+'), '')).join(' <- '));
     final bytes = File(path).readAsBytesSync();
     return HostFileRead(path: path, name: path.split(RegExp(r'[\\/]')).last, size: bytes.length, kind: 'text', truncated: false, bytes: bytes);
   }
@@ -116,6 +147,9 @@ final class _RealShell implements RemoteTerminal {
   final Process process;
   final _out = StreamController<List<int>>();
 
+  /// Everything the terminal sent the shell, as it was sent.
+  final writes = <String>[];
+
   @override
   final String folder;
 
@@ -130,6 +164,7 @@ final class _RealShell implements RemoteTerminal {
 
   @override
   Future<void> write(String text) async {
+    writes.add(text);
     process.stdin.add(utf8.encode(text.replaceAll('\r', Platform.isWindows ? '\r\n' : '\n')));
     await process.stdin.flush();
   }
@@ -240,6 +275,39 @@ Future<void> _tabMenu(ChatSession session, Key entry) async {
   tap!.onTap!();
 }
 
+/// The element that draws [pane]'s screen, in whichever window it is.
+Element? _terminalElement(TerminalPane pane) => _first((e) => e.widget is TerminalView && (e.widget as TerminalView).terminal == pane.terminal);
+
+ScrollPosition? _scrollOf(Element element) {
+  ScrollPosition? found;
+  void visit(Element each) {
+    if (found != null) return;
+    if (each is StatefulElement && each.state is ScrollableState) {
+      found = (each.state as ScrollableState).position;
+      return;
+    }
+    each.visitChildren(visit);
+  }
+
+  element.visitChildren(visit);
+  return found;
+}
+
+CustomTextEditState? _editOf(Element element) {
+  CustomTextEditState? found;
+  void visit(Element each) {
+    if (found != null) return;
+    if (each is StatefulElement && each.state is CustomTextEditState) {
+      found = each.state as CustomTextEditState;
+      return;
+    }
+    each.visitChildren(visit);
+  }
+
+  element.visitChildren(visit);
+  return found;
+}
+
 bool _isPrompt(Map<String, dynamic> message) => message['method'] == 'session/prompt';
 
 Future<void> main() async {
@@ -290,8 +358,15 @@ final class _Scene {
     File('${dir.path}/notes.txt').writeAsStringSync('the text of the notes file');
     workspaceOpener = await OpenHost().opener();
     final layout = CanoaLayout();
-    final files = FilesSurface((_) => _Disk(dir));
+    // One folder object for every build, as a host has one: a new one each time would tell the panel its files changed and read them again.
+    final disk = _Disk(dir);
+    final files = FilesSurface((_) => disk);
     final terminals = TerminalSurface((_) => TerminalOnHost(_shells));
+    TextInput.setInputControl(_textInput);
+    HardwareKeyboard.instance.addHandler((event) {
+      _keyLog.add('${event.runtimeType}:${event.logicalKey.keyLabel}:${event.character}');
+      return false;
+    });
     runApp(
       WindowsHost.wrap(
         Builder(builder: (context) {
@@ -370,6 +445,163 @@ final class _Scene {
       '2 messages wait for this turn to end.': _said('2 messages wait for this turn to end.'),
     },
   };
+
+  /// The keys the framework heard, for what a step says when the shell was sent nothing.
+  List<String> get _heard => _keyLog;
+
+  /// What the keyboard sent the shell before the round being driven began, so that a round reads only its own.
+  var _writtenBefore = 0;
+
+  String get _written => _shells.opened.single.writes.join().substring(_writtenBefore);
+
+  /// What the panel's terminal is and holds, wherever it is drawn: the shell and its screen, where the window put it, its scroll,
+  /// and whether the platform's keyboard is attached to it.
+  Map<String, Object?> _terminalNow() {
+    final workspace = terminalShellsOf(_panelSurfaces(store).find('terminal')!.controller)!;
+    final pane = workspace.focused!;
+    final element = _terminalElement(pane);
+    final position = element == null ? null : _scrollOf(element);
+    final view = element == null ? null : View.of(element).viewId;
+    return {
+      'shells': _shells.opened.length,
+      'pane': identityHashCode(pane),
+      'screen': pane.terminal.buffer.getText().trimRight(),
+      'written': _written,
+      'drawn': element != null,
+      'view': view,
+      'pixels': position?.pixels,
+      'max': position?.maxScrollExtent,
+      'focused': pane.focusNode.hasPrimaryFocus,
+      'connected': element == null ? false : _editOf(element)?.hasInputConnection ?? false,
+      'files in this view': [
+        for (final each in _elements((e) => e.widget is FilesPanel && View.of(e).viewId == view))
+          if (_textBelow(each, 'the text of the notes file')) View.of(each).viewId,
+      ],
+      'file reads': _diskReads,
+      'read log': _readLog.length > 8 ? _readLog.sublist(_readLog.length - 8) : [..._readLog],
+      'implicit view': PlatformDispatcher.instance.implicitView?.viewId,
+    };
+  }
+
+  /// A click on the terminal in the window titled [title], posted to that window as Windows delivers one (no mouse, no clipboard,
+  /// and the window is not brought forward).
+  Future<void> _click(String title) async {
+    final element = _terminalElement(terminalShellsOf(_panelSurfaces(store).find('terminal')!.controller)!.focused!)!;
+    final box = element.renderObject! as RenderBox;
+    final at = box.localToGlobal(box.size.center(Offset.zero)) * View.of(element).devicePixelRatio;
+    await WindowsInput.ofThisProcess(WindowsInputMode.posted, titled: title).click(at.dx, at.dy);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+  }
+
+  /// [text] typed key by key in the window titled [title], and waited for until the shell has been sent it.
+  Future<void> _type(String title, String text) async {
+    final before = _written;
+    // The windows are not the ones with the keyboard, so Windows turns no key into a character for them: the characters are given to
+    // the client the terminal attached to the text input, as the platform gives it what a person types.
+    final client = _textInput.client;
+    if (client == null) throw StateError('the terminal has no text input attached');
+    for (final rune in text.runes) {
+      final character = String.fromCharCode(rune);
+      final value = client.currentTextEditingValue ?? TextEditingValue.empty;
+      client.updateEditingValue(value.copyWith(text: value.text + character, selection: TextSelection.collapsed(offset: value.text.length + character.length)));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    await until(() => _written.length >= before.length + text.length, 'the shell to be sent "$text", with the keys the framework heard $_heard and the terminal ${_terminalNow()..remove('screen')}');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+
+  /// One step of a panel with a terminal going out to a window and back: [message] is `SLOT STEP`.
+  Future<void> _terminalStep(String message) async {
+    final [slotName, step] = message.split(' ');
+    final right = slotName == 'right';
+    final slot = right ? SurfaceSlot.right : SurfaceSlot.bottom;
+    final title = right ? 'Right panel' : 'Bottom panel';
+    final inMain = Brand.name;
+    final inWindow = title;
+    final words = right ? ['one', 'two', 'three'] : ['four', 'five', 'six'];
+    final surfaces = _panelSurfaces(store);
+    TerminalPane pane() => terminalShellsOf(surfaces.find('terminal')!.controller)!.focused!;
+    String key(String name) => 'pt $slotName $name';
+    switch (step) {
+      case 'prepare':
+        // The file's own window reads that file too; this round counts the panel's reads only.
+        while (windows.windows.any((w) => _plain(w.title) == 'notes.txt')) {
+          if (!closeWindowTitled('notes.txt')) throw StateError('no window of the file to close among ${windowTitles()}');
+          await until(() => !windows.windows.any((w) => _plain(w.title) == 'notes.txt'), 'the file\'s window to close');
+        }
+        if (right) {
+          // The Files tab holds a file, which the terminal's tab must leave where it is.
+          surfaces.openSurface(files, null, (controller) => controller.data[FilesSurface.revealKey] = FileReveal('${folder.path}/notes.txt'));
+          layout.showPanel(PanelSlot.right);
+          await until(() => _elements((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow != null).any((e) => _textBelow(e, 'the text of the notes file')), 'the file shown in the Files tab');
+        }
+        surfaces.move('terminal', slot);
+        surfaces.openSurface(terminals);
+        layout.showPanel(ConversationPanels.panelOf(slot));
+        await until(() => _terminalElement(pane()) != null, 'the terminal drawn in the $slotName panel');
+        // A screenful of output, as a program running in the shell would print it.
+        for (var line = 1; line <= 200; line++) {
+          pane().terminal.write('scroll line $line\r\n');
+        }
+        await until(() => pane().terminal.buffer.getText().contains('scroll line 200'), 'the output on the screen');
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        _writtenBefore = _shells.opened.single.writes.join().length;
+        extra[key('start')] = _terminalNow();
+      case 'before':
+        await _click(inMain);
+        extra[key('clicked in the main window')] = _terminalNow();
+        await _type(inMain, 'echo ${words[0]}');
+        final position = _scrollOf(_terminalElement(pane())!)!;
+        position.jumpTo(position.maxScrollExtent / 2);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        extra[key('before it goes out')] = _terminalNow();
+      case 'out':
+        final view = _first((e) => e.widget is ConversationView && (e.widget as ConversationView).panels != null)!;
+        ShellFrame.of(view).openWindow(ConversationPanels.panelOf(slot));
+        await until(() => windows.windows.any((w) => _plain(w.title) == title), 'the $slotName panel\'s window');
+        await until(() {
+          final element = _terminalElement(pane());
+          return element != null && View.of(element).viewId != PlatformDispatcher.instance.implicitView?.viewId;
+        }, 'the terminal drawn in the window');
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        extra[key('in the window')] = _terminalNow();
+      case 'inwindow':
+        await _click(inWindow);
+        extra[key('clicked in the window')] = _terminalNow();
+        await _type(inWindow, words[1]);
+        // Typing takes the screen to its end; the scroll is put back in the middle for the way back to carry.
+        final position = _scrollOf(_terminalElement(pane())!)!;
+        position.jumpTo(position.maxScrollExtent / 2);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        extra[key('typed in the window')] = _terminalNow();
+      case 'othertab':
+        surfaces.openSurface(files);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        extra[key('the files tab')] = _terminalNow();
+        surfaces.openSurface(terminals);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        extra[key('the terminal tab again')] = _terminalNow();
+      case 'back':
+        (_elements((e) => e.widget is IconButton && (e.widget as IconButton).tooltip == 'Back to the main window').single.widget as IconButton).onPressed!();
+        await until(() => !windows.windows.any((w) => _plain(w.title) == title), 'the $slotName panel\'s window to close');
+        await until(() {
+          final element = _terminalElement(pane());
+          return element != null && View.of(element).viewId == PlatformDispatcher.instance.implicitView?.viewId;
+        }, 'the terminal drawn in the main window again');
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        extra[key('back')] = _terminalNow();
+      case 'after':
+        await _click(inMain);
+        extra[key('clicked back in the main window')] = _terminalNow();
+        await _type(inMain, words[2]);
+        await WindowsInput.ofThisProcess(WindowsInputMode.posted, titled: inMain).key('enter');
+        await until(() => pane().terminal.buffer.getText().contains(words.join()), 'the shell to print what was typed');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        extra[key('end')] = _terminalNow();
+      default:
+        throw ArgumentError('unknown terminal step $message');
+    }
+  }
 
   Future<Map<String, Object?>> handle(String message) async {
     switch (message) {
@@ -504,6 +736,8 @@ final class _Scene {
         await until(() => _first((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow != null) != null, 'the files back in the main window');
         extra['placement'] = layout.panelPlacement(PanelSlot.right)?.name;
         extra['open'] = layout.panelOpen(PanelSlot.right);
+      case final String step when step.startsWith('pt '):
+        await _terminalStep(step.substring(3));
       case 'tabs_start':
         // Closing the windows of the two sessions sent their tabs to the main window.
         await until(() => _strips().any((strip) => strip['inWindow'] == false && (strip['tabs'] as List).length == 2), 'the two sessions to be tabs of the main window');

@@ -138,6 +138,71 @@ Future<void> main() async {
     check(panelTitles.toString() == '[Fix calc, notes.txt]', 'the panel\'s window is closed: $panelTitles');
     check(extra['placement'] != 'window' && extra['open'] == true, 'and the panel is beside the conversation again, its files offering a window');
 
+    // The terminal in a panel goes out to the panel's window and comes back, in the right panel and in the bottom one: the same shell
+    // and screen and scroll, what was typed before, in the window and after (posted to each window as Windows delivers keys, with
+    // nothing written for the shell but what was sent it) arriving once and in order, and the keyboard with the terminal after a click.
+    for (final (slotName, words) in [('right', ['one', 'two', 'three']), ('bottom', ['four', 'five', 'six'])]) {
+      final aside = slotName == 'right';
+      final where = 'in the $slotName panel';
+      Map<String, dynamic> at(String name) => (s['extra'] as Map<String, dynamic>)['pt $slotName $name'] as Map<String, dynamic>;
+
+      s = await ask('pt $slotName prepare');
+      final start = at('start');
+      final main = start['implicit view'];
+      check(start['drawn'] == true && start['shells'] == 1 && start['view'] == main, 'the terminal $where is drawn in the main window, over the one shell: ${start['view']}');
+
+      if (aside) check((start['files in this view'] as List).contains(main), 'the Files tab shows a file in the main window: ${start['files in this view']}');
+
+      s = await ask('pt $slotName before');
+      final clicked = at('clicked in the main window');
+      check(clicked['focused'] == true && clicked['connected'] == true && clicked['view'] == main, 'a click on the terminal $where gives it the keyboard, attached to the main window: focus ${clicked['focused']}, keyboard ${clicked['connected']}, view ${clicked['view']}');
+      final before = at('before it goes out');
+      check(before['written'] == 'echo ${words[0]}', 'what was typed $where before it goes out arrived once: ${before['written']}');
+      check((before['pixels'] as num) > 0 && (before['pixels'] as num) < (before['max'] as num), 'its screen is scrolled to the middle of its output: ${before['pixels']} of ${before['max']}');
+
+      s = await ask('pt $slotName out');
+      final inWindow = at('in the window');
+      check(inWindow['drawn'] == true && inWindow['view'] != main && inWindow['view'] != null, 'the $slotName panel\'s terminal is drawn in the window: ${inWindow['view']}');
+      check(inWindow['shells'] == 1 && inWindow['pane'] == before['pane'], 'it is the same shell and the same screen object, not started again: ${inWindow['shells']}');
+      check(inWindow['screen'] == before['screen'], 'the screen has what it had');
+      check(((inWindow['pixels'] as num) - (before['pixels'] as num)).abs() <= 1, 'the scroll is where it was: ${before['pixels']} before, ${inWindow['pixels']} in the window');
+      check(inWindow['written'] == before['written'], 'moving it sent the shell nothing');
+      if (aside) {
+        check((inWindow['files in this view'] as List).isNotEmpty && inWindow['file reads'] == start['file reads'], 'the file the Files tab held is shown in the window, read once: ${inWindow['files in this view']}, ${inWindow['file reads']} reads, started at ${start['file reads']}, the reads: ${inWindow['read log']}');
+      }
+
+      s = await ask('pt $slotName inwindow');
+      final clickedIn = at('clicked in the window');
+      check(clickedIn['focused'] == true && clickedIn['connected'] == true && clickedIn['view'] == inWindow['view'], 'a click on it in the window gives it the keyboard, attached to the window: ${clickedIn['view']}');
+      final typedIn = at('typed in the window');
+      check(typedIn['written'] == 'echo ${words[0]}${words[1]}', 'what was typed in the window arrived after what came before, once: ${typedIn['written']}');
+      var last = typedIn;
+      if (aside) {
+        s = await ask('pt $slotName othertab');
+        final files = at('the files tab');
+        check((files['files in this view'] as List).contains(inWindow['view']) && files['file reads'] == start['file reads'], 'the Files tab in the window still shows the file, not read again: ${files['files in this view']}, ${files['file reads']} reads');
+        last = at('the terminal tab again');
+        check(last['pane'] == before['pane'] && last['view'] == inWindow['view'] && last['screen'] == before['screen'], 'the terminal tab shows the same screen again');
+      }
+
+      s = await ask('pt $slotName back');
+      final back = at('back');
+      check(back['drawn'] == true && back['view'] == main && back['pane'] == before['pane'] && back['shells'] == 1, 'back beside the conversation it is the same shell and screen, drawn in the main window');
+      check(back['screen'] == before['screen'], 'the screen has what it had');
+      check(((back['pixels'] as num) - (last['pixels'] as num)).abs() <= 1, 'the scroll is where the window left it: ${last['pixels']} there, ${back['pixels']} back');
+      check(back['written'] == typedIn['written'], 'coming back sent the shell nothing');
+      if (aside) {
+        check((back['files in this view'] as List).contains(main) && back['file reads'] == start['file reads'], 'the Files tab back in the main window still shows the file, not read again: ${back['file reads']} reads');
+      }
+
+      s = await ask('pt $slotName after');
+      final clickedBack = at('clicked back in the main window');
+      check(clickedBack['focused'] == true && clickedBack['connected'] == true && clickedBack['view'] == main, 'a click on it back in the main window gives it the keyboard: ${clickedBack['view']}');
+      final end = at('end');
+      check(end['written'] == 'echo ${words.join()}\r', 'everything typed arrived once and in order, with the Enter: ${end['written'].toString().replaceAll('\r', r'\r')}');
+      check(RegExp(words.join()).allMatches(end['screen'] as String).length == 1 && end['shells'] == 1, 'the shell ran the line once, and no other shell was started');
+    }
+
     s = await ask('finish');
     extra = s['extra'] as Map<String, dynamic>;
     check(extra['shell ended with its terminal'] == true, 'closing the terminal ends its shell');

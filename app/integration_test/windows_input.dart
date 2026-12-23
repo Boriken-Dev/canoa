@@ -16,7 +16,8 @@ final _kernel32 = DynamicLibrary.open('kernel32.dll');
 
 final _findWindowEx = _user32.lookupFunction<IntPtr Function(IntPtr, IntPtr, Pointer<Uint16>, Pointer<Uint16>), int Function(int, int, Pointer<Uint16>, Pointer<Uint16>)>('FindWindowExW');
 final _windowThreadProcessId = _user32.lookupFunction<Uint32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>('GetWindowThreadProcessId');
-final _isWindowVisible = _user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsWindowVisible');
+final _getWindowText = _user32.lookupFunction<Int32 Function(IntPtr, Pointer<Uint16>, Int32), int Function(int, Pointer<Uint16>, int)>('GetWindowTextW');
+final _isWindowVisible =_user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsWindowVisible');
 final _postMessage = _user32.lookupFunction<Int32 Function(IntPtr, Uint32, IntPtr, IntPtr), int Function(int, int, int, int)>('PostMessageW');
 final _foregroundWindow = _user32.lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow');
 final _setForegroundWindow = _user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('SetForegroundWindow');
@@ -79,7 +80,7 @@ final class _Input extends Struct {
   external _Either input;
 }
 
-const _wmMouseMove = 0x0200, _wmLeftDown = 0x0201, _wmLeftUp = 0x0202, _wmKeyDown = 0x0100, _wmKeyUp = 0x0101, _mkLeft = 0x0001;
+const _wmChar = 0x0102, _wmMouseMove = 0x0200, _wmLeftDown = 0x0201, _wmLeftUp = 0x0202, _wmKeyDown = 0x0100, _wmKeyUp = 0x0101, _mkLeft = 0x0001;
 const _inputMouse = 0, _inputKeyboard = 1, _keyEventUp = 0x0002;
 const _mouseMove = 0x0001, _mouseLeftDown = 0x0002, _mouseLeftUp = 0x0004, _mouseVirtualDesk = 0x4000, _mouseAbsolute = 0x8000;
 const _vkShift = 0x10, _vkControl = 0x11, _vkMenu = 0x12;
@@ -112,18 +113,25 @@ bool get inputDesktopOpen {
 final class WindowsInput {
   WindowsInput._(this.mode, this.window, this.view);
 
-  /// The view inside this process's visible Flutter window.
-  factory WindowsInput.ofThisProcess(WindowsInputMode mode) {
+  /// The view inside this process's visible Flutter window; with [titled], the one whose title starts so (`Canoa`, or `Right panel -
+  /// Canoa`), for a process that has several.
+  factory WindowsInput.ofThisProcess(WindowsInputMode mode, {String? titled}) {
     final runnerClass = _wide('FLUTTER_RUNNER_WIN32_WINDOW');
     final viewClass = _wide('FLUTTERVIEW');
     final owner = _localAlloc(0x40, 4).cast<Uint32>();
+    final text = _localAlloc(0x40, 1024).cast<Uint16>();
     try {
       var at = 0;
       while (true) {
-        at = _findWindowEx(0, at, runnerClass, nullptr);
-        if (at == 0) throw const WindowsInputRefused('this process has no Flutter window');
+        // Any class when a title names the window: the engine's windows of a second view are not all the runner's.
+        at = _findWindowEx(0, at, titled == null ? runnerClass : nullptr, nullptr);
+        if (at == 0) throw WindowsInputRefused(titled == null ? 'this process has no Flutter window' : 'this process has no Flutter window titled $titled');
         _windowThreadProcessId(at, owner);
         if (owner.value != pid || _isWindowVisible(at) == 0) continue;
+        if (titled != null) {
+          final length = _getWindowText(at, text, 512);
+          if (!String.fromCharCodes([for (var i = 0; i < length; i++) text[i]]).startsWith(titled)) continue;
+        }
         final view = _findWindowEx(at, 0, viewClass, nullptr);
         if (view == 0) throw const WindowsInputRefused('the Flutter window holds no view');
         return WindowsInput._(mode, at, view);
@@ -132,6 +140,7 @@ final class WindowsInput {
       _localFree(runnerClass.cast());
       _localFree(viewClass.cast());
       _localFree(owner.cast());
+      _localFree(text.cast());
     }
   }
 
@@ -218,6 +227,16 @@ final class WindowsInput {
       if (code == -1) throw WindowsInputRefused('no key of this keyboard types ${String.fromCharCode(unit)}');
       final modifiers = code >> 8 & 0xFF;
       await stroke(code & 0xFF, shift: modifiers & 1 != 0, ctrl: modifiers & 2 != 0, alt: modifiers & 4 != 0);
+    }
+  }
+
+  /// Posts [text] to the view as the characters Windows would translate each key into (WM_CHAR), with no key press before them, for a
+  /// window that is not in front: the translation of a posted key press into its character is left to the system, which does it for
+  /// the window that has the keyboard.
+  Future<void> characters(String text) async {
+    for (final unit in text.codeUnits) {
+      _post(_wmChar, unit, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
     }
   }
 
