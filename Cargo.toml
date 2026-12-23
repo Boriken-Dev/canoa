@@ -33,23 +33,23 @@ indexmap = { version = "2", default-features = false, features = ["std", "serde"
 # ACP messages a client sends, read to keep a program launch from reaching the agent.
 serde_json = "1"
 # The portal's sign-in: the operating system's accounts through PAM and NSS (`canoa portal`, feature `portal`).
-coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
-coqui-access-system = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
+coqui-access = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
+coqui-access-system = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
 # A certificate's claims tied to a directory account by rules (the portal's `matcher`).
-coqui-access-kit = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
+coqui-access-kit = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
 # Who a request through the proxy comes from: its client address and the certificate it forwarded.
-coqui-access-claims = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
+coqui-access-claims = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
 # Which methods a sign-in may use, from where, and what it still needs.
-coqui-access-signin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
+coqui-access-signin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
 # The portal's one-time codes are a library it loads from a path too (its tests build it); the QR code of a setup link, as an inline
 # SVG with no image codecs.
-coqui-access-totp-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
+coqui-access-totp-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # The password and certificate providers are libraries the portal loads from a path (its tests build them).
-coqui-access-mtls-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
-coqui-access-password-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
+coqui-access-mtls-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
+coqui-access-password-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
 # Passkeys (WebAuthn) are a library the portal loads from a path too (its tests build it), and the software authenticator and client that stand in for a person's device.
-coqui-access-passkey-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "b53c85f0a0db898a492b8b76f26db23c67da8d29" }
+coqui-access-passkey-plugin = { git = "https://github.com/Boriken-Dev/coqui-access", rev = "4a8aa93414b0f7e14af4cf7cb3b6be401fe43731" }
 # Foundry Local's Rust SDK (`canoa-foundry` feature `sdk`).
 foundry-local-sdk = "2.4"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync"] }
