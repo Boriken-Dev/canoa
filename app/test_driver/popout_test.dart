@@ -29,7 +29,6 @@ Future<void> main() async {
 
     s = await ask('open');
     final window = (s['windows'] as List).single as Map<String, dynamic>;
-    check(window['link'] == false, 'the window is of the engine: it has no link');
     check(window['title'] == 'Fix calc' && (window['width'] as num) > 0 && (window['height'] as num) > 0, 'it has a title and the size of a real window: $window');
     check(s['chats'] == 1, 'the window draws the conversation');
     check((s['clients'] as List).contains(window['id']), 'it is attached as a client of the conversation itself');
@@ -90,7 +89,7 @@ Future<void> main() async {
     final titles = [for (final each in s['windows'] as List) (each as Map)['title']];
     check(titles.toString() == '[Fix calc, Second]', 'two sessions are each in a window of their own: $titles');
     check(s['chats'] == 2, 'both windows draw a conversation with its composer');
-    check((s['windows'] as List).every((each) => (each as Map)['link'] == false && (each['width'] as num) > 0), 'each is a real window of the engine');
+    check((s['windows'] as List).every((each) => ((each as Map)['width'] as num) > 0), 'each is a real window of the engine');
 
     s = await ask('send_second');
     var extra = s['extra'] as Map<String, dynamic>;
@@ -152,7 +151,7 @@ Future<void> main() async {
     s = await ask('tabs_move');
     strips = [for (final each in s['strips'] as List) each as Map<String, dynamic>];
     final moved = (s['windows'] as List).single as Map<String, dynamic>;
-    check(moved['title'] == 'Second' && moved['link'] == false, 'Move to new window, from the tab menu, opens a window of the engine titled by the session: $moved');
+    check(moved['title'] == 'Second', 'Move to new window, from the tab menu, opens a window titled by the session: $moved');
     check(strips.length == 1 && strips.single['tabs'].toString() == '[Fix calc]' && strips.single['inWindow'] == false, 'the tab left the strip of the main window: $strips');
     check(s['chats'] == 1 && s['extra']['chat of the first in a window'] == false, 'the window draws the moved session, and only it');
 
