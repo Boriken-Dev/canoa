@@ -87,6 +87,8 @@ coqui-acp-bridge.workspace = true
 coqui-acp-harness.workspace = true
 coqui-acp-history.workspace = true
 coqui-acp-pool.workspace = true
+# The count of runs on each login across processes, kept beside the runs in runs.sqlite3.
+coqui-acp-seats.workspace = true
 coqui-acp-hub.workspace = true
 coqui-acp-env.workspace = true
 agentic-host.workspace = true
@@ -207,6 +209,8 @@ canoa-python = { workspace = true, features = ["testing"] }
 coqui-acp-litellm = { workspace = true, features = ["standin"] }
 coqui-acp-claude.workspace = true
 coqui-acp-env = { workspace = true, features = ["testing"] }
+# Held::age: a test sees a seat lapse without waiting for it.
+coqui-acp-seats = { workspace = true, features = ["testing"] }
 canoa-microsoft-mail = { path = "../../extensions/canoa-microsoft-mail", features = ["standin"] }
 canoa-containers = { path = "../../extensions/canoa-containers", features = ["standin"] }
 canoa-ntfy = { path = "../../extensions/canoa-ntfy", features = ["standin"] }

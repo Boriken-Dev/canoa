@@ -75,31 +75,33 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 # Reading overlays: the Agent Overlay Specification, one implementation shared with the other consumers. Not published yet.
 coqui-aos = { git = "https://github.com/Boriken-Dev/coqui-aos", rev = "7ebc733608925d8e399c94d254b8b0fc420e97b7" }
 # The stdio relay and the provider facade, on coqui-acp at one revision, and the bridge library, from agentic-peer. Not published yet.
-coqui-acp = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-api = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-anthropic = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-openai = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-litellm = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-openwebui = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-gateway = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
+coqui-acp = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-api = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-anthropic = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-openai = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-litellm = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-openwebui = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-gateway = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
 coqui-acp-bridge = { git = "https://github.com/Boriken-Dev/agentic-peer", rev = "28daf57533485fdd70e8893f335e601896887882" }
-coqui-acp-provider = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
+coqui-acp-provider = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
 # Claude Code, Codex and Pi as ACP agents, run in this process with no Node: their translators and what they share.
-coqui-acp-claude = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075", features = ["history"] }
-coqui-acp-codex = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075", features = ["history"] }
+coqui-acp-claude = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0", features = ["history"] }
+coqui-acp-codex = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0", features = ["history"] }
 # The session-history format: the recorder, the reader and the loss report.
-coqui-acp-history = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
+coqui-acp-history = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
 # The policy that picks which agent or account serves a session and moves it on when its usage runs out: no I/O, no clock.
-coqui-acp-pool = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
+coqui-acp-pool = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+# The count of runs on each login, shared by every process that opens the runs' database: a role's max_concurrent across processes.
+coqui-acp-seats = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0", features = ["sqlite"] }
 # The host side of secret prompts: the tools an agent is served and what the person is asked.
-coqui-acp-secrets = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-pi = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075", features = ["history"] }
+coqui-acp-secrets = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-pi = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0", features = ["history"] }
 # Where an agent's work acts: an environment served as fs/terminal, as tools, or by taking the agent's own tools over; and the kinds it is built on.
-coqui-acp-env = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
+coqui-acp-env = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
 agentic-host = { git = "https://github.com/Boriken-Dev/agentic-host", rev = "515dd85216103c98f74df8df45329b49370229de", features = ["spawner"] }
 agentic-host-bohio = { git = "https://github.com/Boriken-Dev/agentic-host", rev = "515dd85216103c98f74df8df45329b49370229de", features = ["local"] }
-coqui-acp-hub = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075" }
-coqui-acp-harness = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "ad3a48712e26b0428c37ad25d9edab3facbf6075", features = ["antigravity", "kind"] }
+coqui-acp-hub = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0" }
+coqui-acp-harness = { git = "https://github.com/Boriken-Dev/coqui-acp", rev = "b687e204fc613c81d85fd8e8e140fbfeb2254fa0", features = ["antigravity", "kind"] }
 # The revisions the bridge library (coqui-acp-bridge) builds on at that commit, so the graph holds one of each. The link (proof, pairing, streams,
 # peers, `tcp/1`) is cabuya's; agentic-peer keeps the home, discovery, the companion and MCP offers.
 cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "3e8792993f51f89349d2a45014edf9c6a9dc209b", features = ["sealed", "forward"] }
