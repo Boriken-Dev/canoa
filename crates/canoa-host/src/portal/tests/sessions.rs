@@ -109,7 +109,8 @@ allow = [["certificate", "password"]]
 "#;
 
 #[test]
-fn a_session_is_marked_with_the_certificate_it_was_signed_in_with_and_not_one_a_later_step_carried() {
+fn a_session_is_marked_with_the_certificate_it_was_signed_in_with_and_not_one_a_later_step_carried()
+{
     let rig = rig(
         |settings| {
             settings.sign_in_policy = settings_of(CERTIFICATE_THEN_PASSWORD)
@@ -206,13 +207,21 @@ fn a_restart_signs_nobody_out_and_what_each_session_stands_on_is_asked_again() {
         .remove("MIIB-test-cert");
     let third = restarted(&second);
     assert_eq!(standing(&third, &kept), 200);
-    assert_eq!(standing(&third, &remade), 401, "the account is another one now");
+    assert_eq!(
+        standing(&third, &remade),
+        401,
+        "the account is another one now"
+    );
     assert_eq!(
         standing(&third, &pinned),
         401,
         "the certificate it was signed in with is no longer pinned"
     );
-    assert_eq!(standing(&third, &leaving), 401, "signed out before the restart");
+    assert_eq!(
+        standing(&third, &leaving),
+        401,
+        "signed out before the restart"
+    );
     // The account as it was does not bring an ended session back.
     second
         .accounts
@@ -230,10 +239,27 @@ fn a_session_kept_in_the_database_is_a_digest_and_never_the_token() {
     let token = cookie.strip_prefix(&format!("{COOKIE}=")).unwrap();
     let (_, secret) = token.split_once('.').expect("an id and a secret");
     rig.stopper.stop();
-    let bytes = std::fs::read(&rig.inner.settings.database).unwrap();
-    let held = |needle: &str| bytes.windows(needle.len()).any(|window| window == needle.as_bytes());
-    assert!(held("canoatesta"), "the file is the one the sessions are in");
-    assert!(!held(secret), "the secret a browser holds is not in the file");
+    // The file and what SQLite has not yet moved into it from its log beside it.
+    let database = &rig.inner.settings.database;
+    let mut bytes = std::fs::read(database).unwrap();
+    let mut log = database.clone().into_os_string();
+    log.push("-wal");
+    if let Ok(more) = std::fs::read(log) {
+        bytes.extend(more);
+    }
+    let held = |needle: &str| {
+        bytes
+            .windows(needle.len())
+            .any(|window| window == needle.as_bytes())
+    };
+    assert!(
+        held("canoatesta"),
+        "the file is the one the sessions are in"
+    );
+    assert!(
+        !held(secret),
+        "the secret a browser holds is not in the file"
+    );
     assert!(!held(token));
 }
 
@@ -275,13 +301,12 @@ fn a_database_that_cannot_be_opened_stops_the_portal_at_its_start_and_names_the_
     std::fs::create_dir_all(&folder).unwrap();
     settings.database = folder.clone();
     settings.listen = Some("127.0.0.1:0".parse().unwrap());
-    let error = Portal::bind(
-        settings,
-        rig.accounts.clone(),
-        rig.hosts.clone(),
-    )
-    .err()
-    .expect("the portal does not start");
+    let Err(error) = Portal::bind(settings, rig.accounts.clone(), rig.hosts.clone()) else {
+        panic!("the portal does not start");
+    };
     assert!(matches!(error, PortalError::Database(_)), "{error}");
-    assert!(error.to_string().contains(&folder.display().to_string()), "{error}");
+    assert!(
+        error.to_string().contains(&folder.display().to_string()),
+        "{error}"
+    );
 }

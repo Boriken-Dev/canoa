@@ -727,7 +727,11 @@ fn restarted<A: Accounts + 'static>(rig: &Rig<A>) -> Rig<A> {
     rig_with(
         Arc::clone(&rig.accounts),
         move |settings| {
-            let (socket, listen, site) = (settings.socket.clone(), settings.listen, settings.site.clone());
+            let (socket, listen, site) = (
+                settings.socket.clone(),
+                settings.listen,
+                settings.site.clone(),
+            );
             *settings = before;
             settings.socket = socket;
             settings.listen = listen;
@@ -1268,9 +1272,12 @@ fn signing_out_ends_the_session_and_clears_the_cookie() {
 #[test]
 fn an_account_keeps_only_so_many_sessions() {
     let rig = rig(|settings| settings.max_sessions_per_user = 2, 0);
+    // The shared sessions count their use in whole seconds: each sign-in comes in a later second than the one before.
     let first = signed_in(&rig, "canoatesta");
+    thread::sleep(Duration::from_millis(1100));
     let second = signed_in(&rig, "canoatesta");
     let other = signed_in(&rig, "canoatestb");
+    thread::sleep(Duration::from_millis(1100));
     let third = signed_in(&rig, "canoatesta");
     let alive = |cookie: &str| {
         call(
@@ -2233,6 +2240,7 @@ fn a_portal_that_starts_again_adopts_the_hosts_already_running_and_stops_them_wh
         socket: Some(base.join("front").join("second.sock")),
         listen: None,
         site: Some(first.root.clone()),
+        database: first.inner.settings.database.clone(),
         idle: Duration::from_millis(400),
         failure_floor: Duration::ZERO,
         ..Settings::default()
@@ -2375,13 +2383,16 @@ fn the_methods_list_what_this_connection_may_use_and_needs_no_cookie() {
     let list: serde_json::Value = serde_json::from_str(&proxied.body).unwrap();
     assert_eq!(
         list,
-        serde_json::json!({"methods": ["password", "certificate"]})
+        serde_json::json!({"methods": ["password", "certificate"], "next": false, "certificate": false})
     );
     assert_eq!(proxied.header("cache-control"), Some("no-store"));
     // A header on the loopback address is anyone's: a certificate is not offered there.
     let local = call(rig.addr, "GET", METHODS, &[], "");
     let list: serde_json::Value = serde_json::from_str(&local.body).unwrap();
-    assert_eq!(list, serde_json::json!({"methods": ["password"]}));
+    assert_eq!(
+        list,
+        serde_json::json!({"methods": ["password"], "next": false})
+    );
 }
 
 #[test]

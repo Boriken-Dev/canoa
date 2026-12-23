@@ -353,7 +353,7 @@ pub struct Settings {
     pub max_sessions: usize,
     /// `max_passkey_ceremonies`: passkey challenges waiting for their answers at once, from every browser.
     pub max_passkey_ceremonies: usize,
-    /// `max_sessions_per_user`: sign-ins one account keeps; the oldest goes when another comes.
+    /// `max_sessions_per_user`: sign-ins one account keeps; the one unused longest goes when another comes.
     pub max_sessions_per_user: usize,
     /// `max_hosts`: hosts running at once.
     pub max_hosts: usize,

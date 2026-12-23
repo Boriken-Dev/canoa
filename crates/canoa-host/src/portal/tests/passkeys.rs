@@ -250,7 +250,11 @@ fn a_passkey_signs_in_from_outside_10_8_and_a_password_from_there_is_refused_una
     // The session says how it was made and by which passkey.
     let token = session.strip_prefix(&format!("{COOKIE}=")).unwrap();
     let made = keys.rig.inner.sessions.get(token).unwrap().unwrap();
-    assert!(made.done.iter().any(|step| step.method == Method::Passkey.id()));
+    assert!(
+        made.done
+            .iter()
+            .any(|step| step.method == Method::Passkey.id())
+    );
     assert_eq!(made.passkey.as_deref(), Some(id.as_str()));
     assert_eq!(keys.rig.inner.throttle.failures_from(outside), 0);
     // A passkey of an account the system does not admit is a failed try that counts.

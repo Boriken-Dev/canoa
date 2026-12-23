@@ -165,7 +165,10 @@ fn claim(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         );
     };
     let user = handoff.user.clone();
-    let (token, session) = match inner.sessions.open(&handoff.user, handoff.uid, handoff.made) {
+    let (token, session) = match inner
+        .sessions
+        .open(&handoff.user, handoff.uid, handoff.made)
+    {
         Ok(Some(opened)) => opened,
         Ok(None) => return Response::refusal(503),
         Err(error) => return unavailable(&error),

@@ -109,8 +109,10 @@ impl Breakable {
 impl Table<SessionRecord> for Breakable {
     fn load(
         &self,
-    ) -> Result<coqui_access_kit::table::Snapshot<SessionRecord>, coqui_access_kit::table::SourceError>
-    {
+    ) -> Result<
+        coqui_access_kit::table::Snapshot<SessionRecord>,
+        coqui_access_kit::table::SourceError,
+    > {
         self.check()?;
         self.inner.load()
     }
@@ -141,7 +143,10 @@ impl Table<SessionRecord> for Breakable {
         self.inner.mutate(make)
     }
 
-    fn get(&self, key: &str) -> Result<Option<SessionRecord>, coqui_access_kit::table::SourceError> {
+    fn get(
+        &self,
+        key: &str,
+    ) -> Result<Option<SessionRecord>, coqui_access_kit::table::SourceError> {
         self.check()?;
         self.inner.get(key)
     }
@@ -587,12 +592,7 @@ pub fn shared_decision(decision: &policy::Decision) -> SignInDecision {
 
 /// Whether a new waiting sign-in of `person` would pass `limit` in `table`: the others', and as many of theirs as stay beside the
 /// new one when the account's oldest goes at `per_user`. A table that cannot be read is full.
-fn crowded(
-    table: &dyn Table<WaitingRecord>,
-    person: &str,
-    per_user: usize,
-    limit: usize,
-) -> bool {
+fn crowded(table: &dyn Table<WaitingRecord>, person: &str, per_user: usize, limit: usize) -> bool {
     table.load().map_or(true, |held| {
         let theirs = held
             .records
@@ -800,7 +800,11 @@ impl Pendings {
     pub fn copy(&self, pending: &Pending, purpose: Purpose, lifetime: Duration) -> Option<String> {
         let waiting = pending.waiting.as_ref()?;
         self.flow
-            .copy(waiting, &what(purpose, None), Some(whole_seconds(lifetime).max(1)))
+            .copy(
+                waiting,
+                &what(purpose, None),
+                Some(whole_seconds(lifetime).max(1)),
+            )
             .map_err(|error| tracing::warn!("a pending sign-in could not be copied: {error}"))
             .ok()
             .flatten()
@@ -1053,8 +1057,8 @@ impl Ceremonies {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::signin::Method;
+    use super::*;
 
     fn sessions(lifetime: Duration, limit: usize, per_user: usize) -> Sessions {
         Sessions::new(Arc::new(MemoryTable::default()), lifetime, limit, per_user).unwrap()
@@ -1084,14 +1088,35 @@ mod tests {
     #[test]
     fn closing_certificate_sessions_leaves_the_others_and_the_pin_that_stays() {
         let sessions = sessions(Duration::from_secs(60), 10, 10);
-        let by_password = open(&sessions, "a", made(Method::Password, Some("sha256:new"), None));
-        let old = open(&sessions, "a", made(Method::Certificate, Some("sha256:old"), None));
-        let new = open(&sessions, "a", made(Method::Certificate, Some("sha256:new"), None));
-        let other = open(&sessions, "b", made(Method::Certificate, Some("sha256:old"), None));
-        sessions.close_certificates("a", 1, Some("sha256:new")).unwrap();
+        let by_password = open(
+            &sessions,
+            "a",
+            made(Method::Password, Some("sha256:new"), None),
+        );
+        let old = open(
+            &sessions,
+            "a",
+            made(Method::Certificate, Some("sha256:old"), None),
+        );
+        let new = open(
+            &sessions,
+            "a",
+            made(Method::Certificate, Some("sha256:new"), None),
+        );
+        let other = open(
+            &sessions,
+            "b",
+            made(Method::Certificate, Some("sha256:old"), None),
+        );
+        sessions
+            .close_certificates("a", 1, Some("sha256:new"))
+            .unwrap();
         assert!(!stands(&sessions, &old));
         assert!(stands(&sessions, &new) && stands(&sessions, &by_password));
-        assert!(stands(&sessions, &other), "another account's is not touched");
+        assert!(
+            stands(&sessions, &other),
+            "another account's is not touched"
+        );
         sessions.close_certificates("a", 1, None).unwrap();
         assert!(!stands(&sessions, &new) && stands(&sessions, &by_password));
     }
@@ -1106,7 +1131,10 @@ mod tests {
         sessions.close_passkey("a", 1, Some("one")).unwrap();
         assert!(!stands(&sessions, &one));
         assert!(stands(&sessions, &two) && stands(&sessions, &by_password));
-        assert!(stands(&sessions, &other), "another account's is not touched");
+        assert!(
+            stands(&sessions, &other),
+            "another account's is not touched"
+        );
         sessions.close_passkey("a", 1, None).unwrap();
         assert!(!stands(&sessions, &two) && stands(&sessions, &by_password));
     }
@@ -1114,11 +1142,20 @@ mod tests {
     #[test]
     fn a_session_is_one_account_s_by_name_and_user_id_together() {
         let sessions = sessions(Duration::from_secs(60), 10, 10);
-        let (token, session) = sessions.open("ana", 1000, Made::default()).unwrap().unwrap();
-        let (other, _) = sessions.open("ana", 1001, Made::default()).unwrap().unwrap();
+        let (token, session) = sessions
+            .open("ana", 1000, Made::default())
+            .unwrap()
+            .unwrap();
+        let (other, _) = sessions
+            .open("ana", 1001, Made::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(sessions.get(&token).unwrap(), Some(session.clone()));
         sessions.close_user("ana", 1001).unwrap();
-        assert!(stands(&sessions, &token), "the name under another user id is another person");
+        assert!(
+            stands(&sessions, &token),
+            "the name under another user id is another person"
+        );
         assert!(!stands(&sessions, &other));
         sessions.close_id(&session).unwrap();
         assert!(!stands(&sessions, &token));
@@ -1155,12 +1192,19 @@ mod tests {
     #[test]
     fn a_session_is_found_by_its_token_and_not_after_it_closes() {
         let sessions = sessions(Duration::from_secs(60), 4, 2);
-        let (token, session) = sessions.open("canoatesta", 1001, Made::default()).unwrap().unwrap();
+        let (token, session) = sessions
+            .open("canoatesta", 1001, Made::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(sessions.get(&token).unwrap(), Some(session.clone()));
         assert!(sessions.alive(&session.id).unwrap());
         assert_eq!(sessions.get("not-the-token").unwrap(), None);
         let (id, _) = token.split_once('.').unwrap();
-        assert_eq!(sessions.get(&format!("{id}.another-secret")).unwrap(), None, "the id alone opens nothing");
+        assert_eq!(
+            sessions.get(&format!("{id}.another-secret")).unwrap(),
+            None,
+            "the id alone opens nothing"
+        );
         sessions.close(&token).unwrap();
         assert_eq!(sessions.get(&token).unwrap(), None);
         assert!(!sessions.alive(&session.id).unwrap());
@@ -1188,7 +1232,11 @@ mod tests {
             user: user.to_owned(),
             uid: 1001,
             made: Made {
-                done: vec![super::super::policy::factor(Method::Password, "stand-in", 1001)],
+                done: vec![super::super::policy::factor(
+                    Method::Password,
+                    "stand-in",
+                    1001,
+                )],
                 ..Made::default()
             },
         }
@@ -1254,13 +1302,20 @@ mod tests {
             .count();
         assert_eq!(kept, 2, "one of the account's went");
         assert!(stands(&sessions, &third), "never the new one");
-        assert!(stands(&sessions, &other), "another account's is not touched");
+        assert!(
+            stands(&sessions, &other),
+            "another account's is not touched"
+        );
     }
 
     /// A sign-in of `user` (user id 1) that has passed its password.
     fn pending(user: &str) -> Pending {
         let mut pending = Pending::new(user, 1, Purpose::SignIn, None);
-        pending.done.push(super::super::policy::factor(Method::Password, "stand-in", 1));
+        pending.done.push(super::super::policy::factor(
+            Method::Password,
+            "stand-in",
+            1,
+        ));
         pending.password_at = Some(unix_now());
         pending
     }
@@ -1280,7 +1335,13 @@ mod tests {
         // A step kept from the first try, read before the second began, does not undo the second.
         let code = super::super::policy::factor(Method::Totp, "stand-in", 1);
         assert_eq!(
-            pendings.keep(&stale, Some(first), code, Marks::default(), Duration::from_secs(60)),
+            pendings.keep(
+                &stale,
+                Some(first),
+                code,
+                Marks::default(),
+                Duration::from_secs(60)
+            ),
             Some(token.clone())
         );
         let now = pendings.get(&token, Purpose::SignIn, None).unwrap();
@@ -1313,7 +1374,12 @@ mod tests {
             .hand_over(&copy, Purpose::Handoff, Purpose::SignIn)
             .unwrap();
         assert!(pendings.get(&own, Purpose::SignIn, None).is_some());
-        assert!(pendings.hand_over(&copy, Purpose::Handoff, Purpose::SignIn).is_none(), "once");
+        assert!(
+            pendings
+                .hand_over(&copy, Purpose::Handoff, Purpose::SignIn)
+                .is_none(),
+            "once"
+        );
         assert!(pendings.get(&sign_in, Purpose::SignIn, None).is_some());
     }
 

@@ -61,7 +61,10 @@ pub const REASON: &str = "Portal-Reason";
 #[must_use]
 pub fn shared(word: &str) -> Option<Refusal> {
     Some(match word {
-        "credentials" | "certificate-refused" | "certificate-unreadable" | "code-wrong"
+        "credentials"
+        | "certificate-refused"
+        | "certificate-unreadable"
+        | "code-wrong"
         | "passkey-refused" => Refusal::Failed,
         "certificate-absent" => Refusal::NoCertificate,
         "certificate-expired" => Refusal::CertificateExpired,

@@ -66,7 +66,8 @@ mod tests {
 
     /// A new empty folder of this test's own.
     fn folder(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("canoa-portal-db-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("canoa-portal-db-{tag}-{}", std::process::id()));
         drop(fs::remove_dir_all(&dir));
         fs::create_dir_all(&dir).unwrap();
         dir

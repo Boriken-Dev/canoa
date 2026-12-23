@@ -437,12 +437,7 @@ fn step(
         Some((_, state)) => (true, state),
         None => (
             false,
-            Pending::new(
-                &who.user,
-                who.uid,
-                Purpose::Enrol,
-                Some(session.id.clone()),
-            ),
+            Pending::new(&who.user, who.uid, Purpose::Enrol, Some(session.id.clone())),
         ),
     };
     let (factor, marks) = steps::record_step(inner, request, conn, &mut state, &taken);

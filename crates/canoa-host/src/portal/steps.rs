@@ -365,8 +365,8 @@ fn retry_after(inner: &Inner, refused: Option<throttle::Refused>) -> u64 {
                 Limit::Network | Limit::Unknown | Limit::AccountAll
             ) =>
         {
-            let whole = refused.clears_in.as_secs()
-                + u64::from(refused.clears_in.subsec_nanos() > 0);
+            let whole =
+                refused.clears_in.as_secs() + u64::from(refused.clears_in.subsec_nanos() > 0);
             whole.clamp(1, window)
         }
         _ => window,
@@ -680,32 +680,30 @@ pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>
     let undecided = Cell::new(false);
     // The steps are not enough and nothing more is asked, or the policy could not say: the sign-in ends, answered, counted and
     // slowed as a wrong password is, so nothing tells the two apart.
-    let mut decide = |done: &[Factor]| {
-        match inner.policy.decide(policy::context(
-            purposes::SIGN_IN,
-            seen,
-            Some(person.clone()),
-            done.to_vec(),
-        )) {
-            Ok(mut decision) => {
-                if !decision.complete {
-                    usable(inner, conn, &mut decision);
-                    if decision.offers.is_empty() {
-                        tracing::info!(
-                            "a {} sign-in from {} is not enough (rule {})",
-                            taken.method.id(),
-                            shown(seen),
-                            decision.rule_name()
-                        );
-                    }
+    let mut decide = |done: &[Factor]| match inner.policy.decide(policy::context(
+        purposes::SIGN_IN,
+        seen,
+        Some(person.clone()),
+        done.to_vec(),
+    )) {
+        Ok(mut decision) => {
+            if !decision.complete {
+                usable(inner, conn, &mut decision);
+                if decision.offers.is_empty() {
+                    tracing::info!(
+                        "a {} sign-in from {} is not enough (rule {})",
+                        taken.method.id(),
+                        shown(seen),
+                        decision.rule_name()
+                    );
                 }
-                Some(decision)
             }
-            Err(why) => {
-                tracing::warn!("the sign-in policy could not decide: {why}");
-                undecided.set(true);
-                None
-            }
+            Some(decision)
+        }
+        Err(why) => {
+            tracing::warn!("the sign-in policy could not decide: {why}");
+            undecided.set(true);
+            None
         }
     };
     let trying = taken.guard.take_try();

@@ -47,10 +47,10 @@ use std::time::{Instant, SystemTime};
 
 use canoa::instance_controller::InstanceController;
 use coqui_access::{methods, purposes};
-use coqui_access_kit::cookie::SessionCookie;
-use coqui_access_signin::{Offered, Setup};
-use coqui_access_kit::session::{SessionError, SessionRecord};
 use coqui_access_claims::forwarded::PeerTrust;
+use coqui_access_kit::cookie::SessionCookie;
+use coqui_access_kit::session::{SessionError, SessionRecord};
+use coqui_access_signin::{Offered, Setup};
 use coqui_transport_pipe::{PipeName, SocketGroup};
 
 pub use access::{Access, FactorEntry, PinEntry};
@@ -84,7 +84,11 @@ pub const PANE_COOKIE: &str = "__Host-canoa-pane";
 fn session_cookie(name: &str, partitioned: bool, token: &str, lasts: Duration) -> String {
     match SessionCookie::new(name) {
         Ok(cookie) => {
-            let cookie = if partitioned { cookie.partitioned() } else { cookie };
+            let cookie = if partitioned {
+                cookie.partitioned()
+            } else {
+                cookie
+            };
             cookie.set(token, lasts)
         }
         // The names are this module's constants, which the shared cookie takes.
@@ -964,9 +968,11 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
         match steps::decide_pending(inner, request, conn, &pending, purposes::SIGN_IN) {
             Ok((decision, _)) if !decision.complete && !decision.offers.is_empty() => {
                 let shared = session::shared_decision(&decision);
-                let offered = Offered::next(&shared.methods, pending.ends, session::unix_now(), |_| true)
-                    .certificate(carried);
-                let offered = steps::setup_offer(inner, request, conn, &pending, &decision, offered);
+                let offered =
+                    Offered::next(&shared.methods, pending.ends, session::unix_now(), |_| true)
+                        .certificate(carried);
+                let offered =
+                    steps::setup_offer(inner, request, conn, &pending, &decision, offered);
                 let word = offered.setup.map(|setup| match setup {
                     Setup::Allowed => "link",
                     Setup::Administrator => "administrator",
@@ -986,7 +992,8 @@ fn methods_response(inner: &Inner, request: &Request, conn: &Conn) -> Response {
     let Some(decision) = offer_for(inner, request, conn) else {
         return Response::refused(503, page::Notice::Unavailable.reason());
     };
-    let offered = Offered::first(&session::shared_decision(&decision), |_| true).certificate(carried);
+    let offered =
+        Offered::first(&session::shared_decision(&decision), |_| true).certificate(carried);
     Response::json(200, &MethodsAnswer::of(offered))
 }
 
@@ -1176,12 +1183,18 @@ fn resume(
     // A session a certificate signed in does not outlive its pin: one removed or replaced, here, by an administrator or while
     // the portal was stopped, ends it at its next use.
     if let Some(fingerprint) = &session.fingerprint {
-        for step in session.done.iter().filter(|step| step.method == methods::CERTIFICATE) {
+        for step in session
+            .done
+            .iter()
+            .filter(|step| step.method == methods::CERTIFICATE)
+        {
             let provider = step.provider.as_deref().unwrap_or_default();
-            match inner
-                .accounts
-                .certificate_stands(&session.user, session.uid, provider, fingerprint)
-            {
+            match inner.accounts.certificate_stands(
+                &session.user,
+                session.uid,
+                provider,
+                fingerprint,
+            ) {
                 Ok(true) => {}
                 Ok(false) => {
                     not_ended(inner.sessions.close_id(session));

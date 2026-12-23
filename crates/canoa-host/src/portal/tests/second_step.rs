@@ -1973,13 +1973,20 @@ fn the_methods_answer_the_first_step_again_once_a_sign_in_has_used_its_tries() {
     assert!(first.get("step").is_none() && first.get("ends_in_s").is_none());
     let pending = first_step(&rig, "10.1.2.3");
     let next = offered(&rig, "10.1.2.3", Some(&pending));
-    assert_eq!((&next["step"], &next["next"]), (&serde_json::json!("next"), &serde_json::json!(true)));
+    assert_eq!(
+        (&next["step"], &next["next"]),
+        (&serde_json::json!("next"), &serde_json::json!(true))
+    );
     let left = next["ends_in_s"].as_u64().expect("the seconds left");
     assert!(left > 0 && left <= 300, "{left}");
     for _ in 0..2 {
         let wrong = code_at(&rig, "10.1.2.3", &pending, "000000");
         assert_eq!(wrong.header("portal-refusal"), Some("code-wrong"));
-        assert_eq!(wrong.header("portal-reason"), Some("failed"), "the shared word beside");
+        assert_eq!(
+            wrong.header("portal-reason"),
+            Some("failed"),
+            "the shared word beside"
+        );
     }
     // No try has ended it yet, but none is left: the page is back at the first step.
     let again = offered(&rig, "10.1.2.3", Some(&pending));
