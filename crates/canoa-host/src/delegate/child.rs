@@ -250,6 +250,18 @@ impl Child {
         }
     }
 
+    /// Ends the wait for the question `id` on `waiting`, which came to `waited`: what the agent is given.
+    pub(crate) fn settle(
+        &self,
+        id: &str,
+        _waiting: &Waiting,
+        waited: Option<Value>,
+        _store: &coqui_a2a::tasks::TaskStore,
+    ) -> Option<Value> {
+        self.withdraw(id);
+        waited
+    }
+
     /// Answers the question `id` a run's holder names: the first answer that fits wins and the question is gone, so a second, or
     /// one to a question that has ended, is refused in words. An answer that does not fit (an option the question does not offer,
     /// words for a permission) is refused and leaves the question waiting.
@@ -1296,12 +1308,12 @@ impl Work<'_> {
             let store = &self.session.store;
             let _ = store.update_status(&self.child.task, TaskState::InputRequired, Some(asked));
             let (child, engine) = (self.child, self.engine);
-            waiting.wait(&|| child.cancelled() || engine.stopped(), QUESTION_WAIT)
+            let waited = waiting.wait(&|| child.cancelled() || engine.stopped(), QUESTION_WAIT);
+            self.child.settle(&question, &waiting, waited, store)
         } else {
             None
         };
         if posed {
-            self.child.withdraw(&question);
             let _ = self
                 .session
                 .store
@@ -1434,6 +1446,47 @@ mod tests {
         // The model is chosen once its session is open, and a workspace is for another machine: neither is in `initialize`.
         assert_eq!(meta.len(), 3, "{chosen}");
         assert_eq!(chosen["method"], json!(null));
+    }
+
+    #[test]
+    fn an_answer_taken_as_the_wait_gave_up_reaches_the_agent_and_one_after_it_is_refused() {
+        use super::{Answer, Asked, AskedKind, Child, Waiting};
+        use serde_json::Value;
+        let store = coqui_a2a::tasks::TaskStore::builder().build();
+        let child = Child::new("task-1".to_owned(), "a task".to_owned(), "ana".to_owned());
+        let ask = |waiting: &std::sync::Arc<Waiting>| {
+            let id = child.next_question();
+            assert!(child.pose(Asked {
+                id: id.clone(),
+                kind: AskedKind::Ask {
+                    options: Vec::new()
+                },
+                waiting: std::sync::Arc::clone(waiting),
+            }));
+            id
+        };
+        // The wait gives up (its time passed), and an answer takes the question before the wait took it out of its place: the
+        // holder was told it answered, so the agent is given that answer.
+        let waiting = Waiting::new();
+        let id = ask(&waiting);
+        let waited = waiting.wait(&|| true, core::time::Duration::ZERO);
+        assert_eq!(waited, None);
+        child
+            .answer_to(&id, Answer::Text("blue".to_owned()))
+            .expect("taken");
+        assert_eq!(
+            child.settle(&id, &waiting, waited, &store),
+            Some(Value::String("blue".to_owned()))
+        );
+        // The wait that took the question out first decides: an answer after it is refused, and the agent has none.
+        let waiting = Waiting::new();
+        let id = ask(&waiting);
+        let waited = waiting.wait(&|| true, core::time::Duration::ZERO);
+        assert_eq!(child.settle(&id, &waiting, waited, &store), None);
+        let late = child
+            .answer_to(&id, Answer::Text("red".to_owned()))
+            .expect_err("refused");
+        assert!(late.contains("already answered, or has ended"), "{late}");
     }
 
     #[test]

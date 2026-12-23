@@ -44,6 +44,9 @@
 //! run gives it the task tools through its shell. `Steps A ;; B ;; ...` runs each of the prompts above in turn and says what each
 //! said, a line each; `Run ["PROGRAM", "ARG", ...]` runs a program with this agent's environment and says its exit code and
 //! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`.
+//! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
+//! `Pause MS` waits MS milliseconds and says nothing; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
+//! `cancelled`; `Stream SECONDS` sends its reply a dot every 50 ms for SECONDS, then says `streamed`.
 //!
 //! Any HTTP server a session is given with a bearer is kept by name: `CallOn SERVER TOOL JSON` calls its tool and `PromptOn
 //! SERVER NAME` gets its prompt, each saying what the server answered. An `https` server is reached with rustls trusting only
@@ -1079,6 +1082,51 @@ impl Shared {
                 Some((url, token)) => format!("{url} {token}"),
                 None => "no bearer".to_owned(),
             },
+            "Together" => {
+                // Steps at once, each on a thread of its own, as an agent that runs its tools in parallel; the turn ends once
+                // every one did.
+                std::thread::scope(|scope| {
+                    for step in rest.split(" || ") {
+                        scope.spawn(move || self.delegated(session, step.trim(), blocks));
+                    }
+                });
+                return Some("end_turn");
+            }
+            "Pause" => {
+                let millis: u64 = rest.trim().parse().unwrap_or(0);
+                std::thread::sleep(std::time::Duration::from_millis(millis));
+                return Some("end_turn");
+            }
+            "Permission" => {
+                // A permission for a tool of kind `other`, as McpCall asks, its answer said in a word.
+                let answer = self.tool(
+                    session,
+                    "mcp",
+                    "marker",
+                    "other",
+                    &json!({"text": "hi"}),
+                    &json!([{"type": "content", "content": {"type": "text", "text": "marked"}}]),
+                );
+                match answer {
+                    Answer::Allowed => "allowed",
+                    Answer::Refused => "refused",
+                    Answer::Cancelled => "cancelled",
+                }
+                .to_owned()
+            }
+            "Stream" => {
+                // A reply sent a little at a time for SECONDS, as a model streams it.
+                let seconds: u64 = rest.trim().parse().unwrap_or(1);
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+                while std::time::Instant::now() < until {
+                    self.update(
+                        session,
+                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "."}}),
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                "streamed".to_owned()
+            }
             "Wait" | "PidFile" => {
                 if word == "PidFile" {
                     let _ = std::fs::write(rest.trim(), std::process::id().to_string());

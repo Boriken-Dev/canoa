@@ -523,9 +523,25 @@ fn what_an_answer_said_reaches_the_agent_and_is_left_out_of_the_runs_record() {
     let id = place.detached(&ask, &["--role", "r"]);
     let output = place.run(&["task", "wait", &id]);
     assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let watch = started(&place, &["task", "watch", &id]);
     let output = place.run(&["task", &id, "--send", "the zebra-coloured one"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     assert_eq!(completed(&place, &id).trim(), "called");
+    // The answer goes to the runner as a message it hands the agent, never into the task: `watch` streams the task's events
+    // and `--json` its row, and neither holds it.
+    let watched = watch.wait_with_output().expect("ends");
+    assert_eq!(watched.status.code(), Some(0), "{}", said(&watched));
+    assert!(
+        !said(&watched).contains("zebra-coloured"),
+        "{}",
+        said(&watched)
+    );
+    let output = place.run(&["task", &id, "--json"]);
+    assert!(
+        !said(&output).contains("zebra-coloured"),
+        "{}",
+        said(&output)
+    );
     let record = every_file(&place.home());
     assert!(
         record.contains("called"),
@@ -648,7 +664,7 @@ fn a_follow_up_on_a_run_whose_runner_was_killed_goes_on_with_its_session() {
 }
 
 #[test]
-fn a_follow_up_whose_login_has_no_room_ends_with_4_and_is_never_moved_to_another_seats() {
+fn a_follow_up_whose_login_has_no_room_ends_with_4_is_never_moved_and_does_not_count_seats() {
     let place = Place::new("");
     let state = format!("--state={}", place.scratch.0.join("agent.json").display());
     let program =
@@ -690,6 +706,245 @@ fn a_follow_up_whose_login_has_no_room_ends_with_4_and_is_never_moved_to_another
         place.tasks()
     );
     let output = place.run(&["task", &busy, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // The follow-up that found no room never opened the session, so it does not count: once ana has room, the same words go
+    // on with the conversation. The stopped run's seat is given back as its runner ends, which may come just after its row
+    // said it was canceled: until then the login is still full, and each follow-up that found no room is replaced by the next.
+    let until = Instant::now() + Duration::from_secs(60);
+    let next = loop {
+        let output = place.run(&["task", &id, "--send", "Earlier"]);
+        if output.status.code() == Some(4) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(500));
+            continue;
+        }
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        break String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    };
+    let reply = completed(&place, &next);
+    assert!(reply.contains("earlier: Say first"), "{reply}");
+    let rows = place.tasks();
+    assert_eq!(rows[&next]["agent"], "ana");
+    assert_eq!(rows[&id]["followed_by"], next.as_str());
+}
+
+#[test]
+fn a_follow_up_sent_from_a_run_at_max_depth_ends_with_2_naming_it() {
+    let place = remembering(&[], "");
+    let first = place.detached("Say first", &["--role", "r"]);
+    assert_eq!(completed(&place, &first).trim(), "first");
+    let program = super::support::host_binary();
+    let work = place.work();
+    let deepest = work.join("deepest.txt");
+    let send = [program, "task", first.as_str(), "--send", "Say deeper"];
+    std::fs::write(
+        &deepest,
+        format!("Run {}", serde_json::to_string(&send).expect("JSON")),
+    )
+    .expect("written");
+    let start = [
+        program,
+        "run",
+        "--role",
+        "r",
+        "--cwd",
+        work.to_str().expect("text"),
+        "--brief",
+        deepest.to_str().expect("text"),
+    ];
+    // A person's run (1 deep) starts one from its agent (2 deep, the default max_depth), whose agent sends to a run that ended:
+    // the follow-up would be 3 deep, whatever depth the run it follows was.
+    let id = place.detached(
+        &format!("Run {}", serde_json::to_string(&start).expect("JSON")),
+        &["--role", "r"],
+    );
+    let reply = completed(&place, &id);
+    assert!(reply.contains("exit 0: exit 2:"), "{reply}");
+    assert!(reply.contains("max_depth is 2"), "{reply}");
+    let rows = place.tasks();
+    assert!(rows[&first]["followed_by"].is_null(), "{rows:?}");
+    assert!(
+        rows.values().all(|row| row["follows"].is_null()),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn a_follow_up_goes_on_under_the_canoa_cfg_its_run_was_started_with_and_starts_nothing_once_it_is_gone()
+ {
+    let place = remembering(&[], "");
+    // Another file, whose only role the place's own canoa.cfg, which every command here is given, does not have.
+    let other = place.scratch.0.join("other.cfg");
+    let text = std::fs::read_to_string(place.config()).expect("read");
+    std::fs::write(
+        &other,
+        text.replace("[host.roles.r]", "[host.roles.elsewhere]"),
+    )
+    .expect("written");
+    let other_name = other.to_str().expect("text");
+    let id = place.detached(
+        "Say first",
+        &["--config", other_name, "--role", "elsewhere"],
+    );
+    assert_eq!(completed(&place, &id).trim(), "first");
+    let next = followed(&place, &id, "Earlier");
+    let reply = completed(&place, &next);
+    assert!(reply.contains("earlier: Say first"), "{reply}");
+    assert_eq!(place.tasks()[&next]["role"], "elsewhere");
+    // Once the file is gone, a follow-up says so and starts nothing.
+    std::fs::remove_file(&other).expect("removed");
+    let output = place.run(&["task", &next, "--send", "Earlier"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    let why = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(why.contains("other.cfg") && why.contains("gone"), "{why}");
+    assert!(place.tasks()[&next]["followed_by"].is_null());
+}
+
+#[test]
+fn a_report_beside_a_waiting_question_leaves_the_question_waiting_and_reaches_watch() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+    // The agent asks, and reports from another call of its own while the question waits.
+    let brief = format!(
+        "Together {} || Steps Pause 1500 ;; {}",
+        tool(
+            "ask",
+            &serde_json::json!({"question": "Go on?", "options": ["yes", "no"]})
+        ),
+        tool("report", &serde_json::json!({"text": "still looking"})),
+    );
+    let id = place.detached(&brief, &["--role", "r"]);
+    let watch = started(&place, &["task", "watch", &id]);
+    let until = Instant::now() + Duration::from_secs(60);
+    let row = loop {
+        let row = place.tasks().remove(&id).unwrap_or_default();
+        if row["task"].as_str().unwrap_or("").contains("still looking") {
+            break row;
+        }
+        assert!(Instant::now() < until, "run {id} never reported: {row}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(row["state"], "input_required", "{row}");
+    assert_eq!(row["from_agent"]["question"]["text"], "Go on?", "{row}");
+    let output = place.run(&["task", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    assert!(said(&output).contains("asks: Go on?"), "{}", said(&output));
+    let output = place.run(&["task", &id, "--answer", "yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(said(&output).contains("answered"), "{}", said(&output));
+    let reply = completed(&place, &id);
+    assert!(
+        reply.contains("reported") && reply.contains("yes"),
+        "{reply}"
+    );
+    let watched = watch.wait_with_output().expect("ends");
+    assert!(
+        said(&watched).contains("still looking"),
+        "{}",
+        said(&watched)
+    );
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "test-clock"),
+    ignore = "needs the test-clock feature (--all-features)"
+)]
+fn a_permission_asked_while_a_question_waits_takes_its_turn_and_its_15_minutes_start_then() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+    let brief = format!(
+        "Together {} || Steps Pause 1000 ;; Permission",
+        tool("ask", &serde_json::json!({"question": "Which one?"}))
+    );
+    let id = place.detached(&brief, &["--role", "r"]);
+    let output = place.run(&["task", "wait", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    assert!(
+        said(&output).contains("asks: Which one?"),
+        "{}",
+        said(&output)
+    );
+    // The permission's tool call came while the question waited.
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let row = place.tasks().remove(&id).unwrap_or_default();
+        if row["last_kind"] == "tool_call" {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "run {id} never asked its permission: {row}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Twenty minutes pass while it waits its turn, which count for nothing of its own 15.
+    place.ahead(20 * 60);
+    std::thread::sleep(Duration::from_secs(1));
+    let output = place.run(&["task", &id, "--send", "the left one"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let output = place.run(&["task", "wait", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    assert!(said(&output).contains("asks: marker"), "{}", said(&output));
+    place.ahead((20 + 14) * 60);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(place.tasks()[&id]["state"], "input_required");
+    let output = place.run(&["task", &id, "--answer", "yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = completed(&place, &id);
+    assert!(
+        reply.contains("the left one") && reply.contains("allowed"),
+        "{reply}"
+    );
+}
+
+/// Bytes the process `pid` has written so far, as Linux counts them (`wchar` of `/proc/PID/io`).
+#[cfg(target_os = "linux")]
+fn written_by(pid: u64) -> u64 {
+    let io = std::fs::read_to_string(format!("/proc/{pid}/io")).expect("its counts");
+    io.lines()
+        .find_map(|line| line.strip_prefix("wchar:"))
+        .and_then(|count| count.trim().parse().ok())
+        .expect("wchar")
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_agent_streaming_beside_a_large_artifact_has_the_row_written_whole_only_when_the_task_changed()
+{
+    let most = 4 * 1024 * 1024;
+    let place = Place::new(&scripted_with(
+        &["--mcp-http"],
+        &format!("attach_bytes = {most}\n"),
+    ));
+    std::fs::write(place.work().join("big.txt"), "x".repeat(most - 1024)).expect("written");
+    let brief = steps(&[
+        tool("attach", &serde_json::json!({"path": "big.txt"})),
+        "Stream 5".to_owned(),
+        "Wait".to_owned(),
+    ]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    let until = Instant::now() + Duration::from_secs(60);
+    let row = loop {
+        let row = place.tasks().remove(&id).unwrap_or_default();
+        if row["from_agent"]["artifacts"]
+            .to_string()
+            .contains("big.txt")
+        {
+            break row;
+        }
+        assert!(Instant::now() < until, "run {id} never attached: {row}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let pid = row["pid"].as_u64().expect("the runner's pid");
+    let before = written_by(pid);
+    // The agent streams, then sends nothing: the wait ends as idle once it stopped.
+    let output = place.run(&["task", "wait", &id, "--idle", "2", "--timeout", "60"]);
+    assert_eq!(output.status.code(), Some(8), "{}", said(&output));
+    let written = written_by(pid) - before;
+    println!("the runner wrote {written} bytes while its agent streamed");
+    assert!(
+        written < 8 * 1024 * 1024,
+        "the runner wrote {written} bytes while its agent streamed"
+    );
+    let output = place.run(&["task", &id, "--stop"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 

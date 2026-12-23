@@ -486,8 +486,8 @@ fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
     let store = &grant.session.store;
     let _ = store.update_status(&grant.child.task, TaskState::InputRequired, Some(message));
     let wait = Duration::from_secs(u64::from(grant.limits.ask_minutes).saturating_mul(60));
-    let answer = waiting.wait(&|| grant.ended(), wait);
-    grant.child.withdraw(&id);
+    let waited = waiting.wait(&|| grant.ended(), wait);
+    let answer = grant.child.settle(&id, &waiting, waited, store);
     if grant.ended() {
         return Err("the task has ended".to_owned());
     }

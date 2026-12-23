@@ -77,6 +77,34 @@ fn a_link_inside_the_folder_that_leads_out_of_it_and_a_device_are_refused() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_named_pipe_inside_the_folder_is_refused_at_once_and_never_waited_on() {
+    let dir = folder("fifo");
+    let work = dir.join("work");
+    let pipe = work.join("pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "mkfifo: {made}");
+    let (sender, answered) = std::sync::mpsc::channel();
+    let looked_in = work.clone();
+    std::thread::spawn(move || {
+        let _ = sender.send(read_inside(&looked_in, "pipe", 1024));
+    });
+    let answer = answered.recv_timeout(std::time::Duration::from_secs(10));
+    if answer.is_err() {
+        // The read waits for a writer: opening the other end lets it go, so the test leaves nothing waiting behind it.
+        let _ = std::fs::OpenOptions::new().write(true).open(&pipe);
+    }
+    let refused = answer
+        .expect("answered without waiting for a writer")
+        .expect_err("a pipe is no file");
+    assert!(refused.contains("not a file"), "{refused}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn what_an_agent_says_of_mcp_decides_how_a_run_gives_it_the_task_tools() {
     let v1 = |agent: serde_json::Value| {
