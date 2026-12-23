@@ -165,6 +165,7 @@ fn a_run_waiting_on_a_permission_takes_the_first_of_two_answers_and_tells_the_ot
         .find(|output| output.status.code() == Some(2))
         .expect("the other");
     let why = String::from_utf8_lossy(&told.stderr);
+    // Told it was answered, or, when it came after the run went on to end, that the question ended with it.
     assert!(
         why.contains("answered") || why.contains("asks nothing"),
         "{why}"

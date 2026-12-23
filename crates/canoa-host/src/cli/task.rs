@@ -841,7 +841,7 @@ fn send(
             }
             let what = answers.map_or_else(
                 || "queued: it is the agent's next prompt once its turn ends".to_owned(),
-                |question| format!("answered {}", question.id),
+                |question| format!("answered {}", said::shown(&question.id)),
             );
             return if json {
                 let mut taken = serde_json::Map::new();
@@ -852,7 +852,7 @@ fn send(
                     }
                     None => taken.insert("queued".to_owned(), Value::Bool(true)),
                 };
-                print(front, &Value::Object(taken).to_string())
+                print(front, &said::json_line(&Value::Object(taken).to_string()))
             } else {
                 print(front, &format!("run {}: {what}", row.id))
             };
@@ -878,6 +878,17 @@ fn send(
         ) {
             return follow_up(front, (home, rows), &ended, text, json);
         }
+    }
+    // An answer that came after the run ended: its question was answered, or ended with it.
+    if let (Some(question), true) = (answers, ended) {
+        return Err(ending(
+            runs::EXIT_USAGE,
+            format!(
+                "run {} has ended: its question {} was answered or ended with it",
+                row.id,
+                said::shown(&question.id)
+            ),
+        ));
     }
     Err(ending(
         runs::EXIT_USAGE,
