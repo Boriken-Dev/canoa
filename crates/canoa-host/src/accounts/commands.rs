@@ -398,16 +398,24 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
 /// `canoa accounts list`.
 pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
     let accounts = accounts_of(env.cfg())?;
-    // What each login had left is the home's last reading of it, kept by whichever process read it; none is read here.
-    let book =
-        crate::run::seats::SeatBook::open(&crate::run::dir(env.cfg().home.dir()), "list", None)
-            .inspect_err(|error| tracing::warn!("no usage reading can be looked up: {error}"))
-            .ok();
+    // What each login had left is the home's last reading of it, kept by whichever process read it; none is read here, and a
+    // home with no runs' database has kept none, so none is made for the listing.
+    let runs = crate::run::dir(env.cfg().home.dir());
+    let kept = runs.join(crate::run::records::FILE).exists();
+    let book = kept
+        .then(|| {
+            crate::run::seats::SeatBook::open(&runs, "list", None)
+                .inspect_err(|error| tracing::warn!("no usage reading can be looked up: {error}"))
+                .ok()
+        })
+        .flatten();
     for row in rows_of(env.cfg(), &accounts) {
         let login = crate::run::seats::login_named(&row.name, || row.id.clone());
-        let usage = book
-            .as_ref()
-            .map(|book| crate::run::standing::kept_reading(book, &login));
+        let usage = match &book {
+            Some(book) => Some(crate::run::standing::kept_reading(book, &login)),
+            None if !kept => Some(crate::run::standing::Reading::default()),
+            None => None,
+        };
         let line = match format {
             Format::Json => serde_json::to_string(&ListedRow {
                 row: &row,

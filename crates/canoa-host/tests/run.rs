@@ -1629,3 +1629,15 @@ fn a_host_whose_runs_cannot_be_opened_serves_and_says_so_once() {
         said(&output)
     );
 }
+
+/// `accounts list` shows what the home last read of each login and makes nothing in a home that has no runs.
+#[test]
+fn accounts_list_makes_no_runs_database_in_a_home_that_has_none() {
+    let place = Place::new(&capped(1));
+    let output = place.run(&["accounts", "list", "--format", "json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        !place.home().join("runs").exists(),
+        "the listing made the runs' folder"
+    );
+}
