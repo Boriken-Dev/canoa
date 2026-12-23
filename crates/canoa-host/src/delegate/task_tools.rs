@@ -544,9 +544,10 @@ fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
     Ok(format!("attached as {id}"))
 }
 
-/// The bytes of the file `path` names inside `folder`, at most `most`, and its name. The file is opened, then the path is followed
-/// through its links to where it leads, which must be inside the folder (itself followed), and the opened handle must be that
-/// file: a link that leads out, a folder, a device, or a path swapped while it was read is refused.
+/// The bytes of the file `path` names inside `folder`, at most `most`, and its name. The path is followed through its links to
+/// where it leads, which must be inside the folder (itself followed) and a regular file, before it is opened (without waiting, on
+/// Unix); then the opened handle must be a regular file and the one the path leads to: a link that leads out, a folder, a named
+/// pipe, a socket, a device, or a path swapped while it was read is refused.
 pub(crate) fn read_inside(
     folder: &Path,
     path: &str,
@@ -561,25 +562,49 @@ pub(crate) fn read_inside(
         root.join(asked)
     };
     let shown = asked.display();
-    let file = std::fs::File::open(&joined).map_err(|error| {
-        if joined.is_dir() {
-            format!("{shown} is a folder, not a file")
-        } else {
-            format!("{shown} cannot be opened: {error}")
-        }
-    })?;
+    let outside = || format!("{shown} leads outside the task's folder once its links are followed");
+    // Where the path leads, and what it is, are looked at before it is opened: opening a named pipe waits for a writer that may
+    // never come. Both are looked at again on what was opened.
+    let leads = std::fs::canonicalize(&joined)
+        .map_err(|error| format!("{shown} cannot be opened: {error}"))?;
+    if !leads.starts_with(&root) {
+        return Err(outside());
+    }
+    let looked =
+        std::fs::metadata(&leads).map_err(|error| format!("{shown} cannot be opened: {error}"))?;
+    if looked.is_dir() {
+        return Err(format!("{shown} is a folder, not a file"));
+    }
+    if !looked.is_file() {
+        return Err(format!(
+            "{shown} is a pipe, a socket or a device, not a file"
+        ));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // Without waiting, should the name have become a pipe since it was looked at.
+        let flags = i32::try_from(rustix::fs::OFlags::NONBLOCK.bits())
+            .map_err(|_| format!("{shown} cannot be opened"))?;
+        options.custom_flags(flags);
+    }
+    let file = options
+        .open(&joined)
+        .map_err(|error| format!("{shown} cannot be opened: {error}"))?;
     let metadata = file
         .metadata()
         .map_err(|error| format!("{shown} cannot be read: {error}"))?;
     if !metadata.is_file() {
-        return Err(format!("{shown} is a folder or a device, not a file"));
+        return Err(format!(
+            "{shown} is a folder, a pipe, a socket or a device, not a file"
+        ));
     }
     let real = std::fs::canonicalize(&joined)
         .map_err(|error| format!("{shown} cannot be followed: {error}"))?;
     if !real.starts_with(&root) {
-        return Err(format!(
-            "{shown} leads outside the task's folder once its links are followed"
-        ));
+        return Err(outside());
     }
     let opened = same_file::Handle::from_file(file)
         .map_err(|error| format!("{shown} cannot be read: {error}"))?;
