@@ -399,10 +399,17 @@ fn attach_takes_a_file_inside_the_folder_and_refuses_a_folder_one_past_the_limit
             &serde_json::json!({"text": "short", "name": "result"}),
         ),
     ];
+    // A link inside the folder that leads out of it; Windows makes one only with Developer Mode or elevated, and says so here.
     #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&outside, work.join("leak.txt")).expect("linked");
+    let linked = std::os::unix::fs::symlink(&outside, work.join("leak.txt")).is_ok();
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&outside, work.join("leak.txt")).is_ok();
+    if linked {
         each.push(tool("attach", &serde_json::json!({"path": "leak.txt"})));
+    } else {
+        eprintln!(
+            "no link was made (Windows: Developer Mode or elevated): the link that leads out is not tried"
+        );
     }
     let id = place.detached(&steps(&each), &["--role", "r"]);
     let reply = completed(&place, &id);
@@ -422,8 +429,9 @@ fn attach_takes_a_file_inside_the_folder_and_refuses_a_folder_one_past_the_limit
         lines[5].contains("the name result is the task's reply"),
         "{reply}"
     );
-    #[cfg(unix)]
-    assert!(lines[6].contains("outside the task's folder"), "{reply}");
+    if linked {
+        assert!(lines[6].contains("outside the task's folder"), "{reply}");
+    }
     let output = place.run(&["task", &id, "--json"]);
     let row: Value = serde_json::from_slice(&output.stdout).expect("JSON");
     let names = row["from_agent"]["artifacts"].to_string();
