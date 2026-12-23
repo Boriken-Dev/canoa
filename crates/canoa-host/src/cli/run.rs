@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use clap::Args;
 
 use super::args::{ConfigArgs, Format};
-use super::commands::{layers_of, print};
+use super::commands::layers_of;
 use super::{Failed, Front, home_of, task};
 use crate::config::{Config, EntryKind};
 use crate::home::Home;
