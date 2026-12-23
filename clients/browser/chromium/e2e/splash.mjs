@@ -142,7 +142,8 @@ try {
   await check("the loading screen shows while the code arrives, then the app replaces it, nothing refused (dark)", async () => {
     dark = await load("dark", { slow: true, shot: "splash_dark", label: "dark, first load" });
     if (!dark.splash) throw new Error("no loading screen was seen before the app");
-    if (!dark.text.includes("Loading Canoa")) throw new Error(dark.text);
+    // The first line names the app; caney then says each stage of the start in the page's own words.
+    if (!["Loading Canoa…", "Starting…", "Almost there…"].includes(dark.text.trim())) throw new Error(dark.text);
     if (dark.refused.length) throw new Error(`refused: ${dark.refused.join("; ")}`);
     if (dark.errors.length) throw new Error(dark.errors.join("; "));
   });
