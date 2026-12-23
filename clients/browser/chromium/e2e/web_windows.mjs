@@ -12,6 +12,9 @@
 //  - a link clicked in a window opens its page in a new tab, by that window's own click;
 //  - the conversation's right panel goes out to a window of its own with its tabs, a file clicked there opens in it and in no third
 //    window, and its button brings it back beside the conversation;
+//  - a panel with a terminal in it, the right one and the bottom one, goes out and comes back with the shell it had (the same one, not
+//    started again), its screen and scroll, and the file the other tab held; what is typed before, in the window and after arrives once
+//    and in order, the keyboard goes to the terminal after a click in each place, and a control shows keys meant for another field do not;
 //  - the setting: with "this window" a click on a session shows it where it is, with "new windows" the same click opens a window and
 //    shows nothing here, and a click on a file does the same;
 //  - with `views`, the window's keyboard, against the real composer: ASCII, non-ASCII, a composition, Backspace, the caret, Enter, Tab,
@@ -56,7 +59,9 @@ const work = mkdtempSync(path.join(tmpdir(), "canoa-web-windows-"));
 const profile = path.join(work, "profile");
 if (shots) mkdirSync(shots, { recursive: true });
 const results = [];
+// CANOA_E2E_ONLY=text runs only the checks whose name has that text, for a run on a part while it is written.
 async function check(name, run) {
+  if (process.env.CANOA_E2E_ONLY && !name.includes(process.env.CANOA_E2E_ONLY)) return;
   try {
     await run();
     results.push(`ok   ${name}`);
@@ -587,7 +592,7 @@ try {
     if (!failed) throw new Error("typing between two windows worked without the shim: the check proves nothing");
   });
 
-  await closeTarget(other.id);
+  if (other) await closeTarget(other.id);
 
   // Attaching: a composer in a window of its own, over the real composer and the drop target the app draws (`_AttachPane`).
   const attachments = async (title) => (await state(app)).attachments[title];
@@ -905,6 +910,173 @@ try {
     await waitFor("the panel beside the conversation", async () => (await state(app)).panel === "beside", 10_000);
     await waitFor("the panel's tab in the page", async () => (await labels(app)).includes("New tab"), 10_000);
     await shot(app, "panel_back.png");
+  });
+
+  // A panel with a terminal in it goes out to a window and comes back, the right one and the bottom one. The shell is the page's
+  // stand-in (`ran: LINE`), the panel's own, apart from the one the terminal windows above use.
+  const panelOf = async () => JSON.parse(await app.run("window.canoaWindowsPanelState()"));
+  /** Where the panel's terminal is drawn and where its scroll stands, in the coordinates of the view it is in. */
+  const terminalBox = async () => JSON.parse(await app.run("window.canoaWindowsPanelTerminal()"));
+  /** A click on the terminal where it is drawn in [page]: the keyboard must go to it from there. */
+  async function clickTerminal(page) {
+    await page.call("Page.bringToFront");
+    const box = await waitFor("the panel's terminal on screen", () => terminalBox().catch(() => null), 20_000);
+    await click(page, box.x, box.y);
+    return box;
+  }
+  /** The scroll made by the wheel over the terminal in [page]: to the top, then [down] pixels back. */
+  async function scrollTerminal(page, down) {
+    const box = await clickTerminal(page);
+    await page.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+    for (let i = 0; i < 12; i++) {
+      await page.call("Input.dispatchMouseEvent", { type: "mouseWheel", x: box.x, y: box.y, deltaX: 0, deltaY: -2000 });
+      await sleep(100);
+    }
+    await sleep(400);
+    for (let moved = 0; moved < down; moved += 100) {
+      await page.call("Input.dispatchMouseEvent", { type: "mouseWheel", x: box.x, y: box.y, deltaX: 0, deltaY: 100 });
+      await sleep(150);
+    }
+    await sleep(500);
+    const now = await terminalBox();
+    if (!(now.pixels > 0 && now.pixels < now.max)) throw new Error(`the terminal did not scroll to the middle: ${JSON.stringify(now)}`);
+    return now;
+  }
+  let typedInPanel = "";
+  /** [token] typed after a click on the terminal in [page]; the shell must have been sent all that was typed so far, once and in order. */
+  async function typeInPanel(page, token, where) {
+    await clickTerminal(page);
+    await typeKeys(page, token);
+    typedInPanel += token;
+    await waitFor(`'${token}' in the shell`, async () => ((await panelOf()).writes[0] ?? "").length >= typedInPanel.length, 8_000).catch(() => null);
+    const held = await panelOf();
+    same(held.writes, [typedInPanel], `what the shell was sent after typing '${token}' ${where}`);
+  }
+  const trimmed = (text) => text.replace(/\s+$/, "");
+  const tab = async (page, name) => {
+    await clickOn(page, name).catch(async (error) => {
+      throw new Error(`${error.message}; the page says ${JSON.stringify((await labels(page)).slice(0, 600))}`);
+    });
+  };
+
+  /** Whether [page] shows the file the Files tab opened (its name and size in the viewer's bar and the way back to the folder). */
+  const fileShown = async (page) => {
+    const seen = await labels(page);
+    return seen.includes("todo.txt") && seen.includes("16 bytes") && seen.includes("Back to the folder");
+  };
+
+  for (const slot of ["right", "bottom"]) {
+    let target;
+    await check(`the ${slot} panel with a terminal goes out to a window and back, with its shell, its screen, its scroll and what the other tab held`, async () => {
+      const aside = slot === "right";
+      typedInPanel = "";
+      try {
+      await app.call("Page.bringToFront");
+      await app.run("window.canoaWindowsPanelReset()");
+      await waitFor("the panels closed", async () => (await panelOf()).shells === 0, 10_000);
+      if (aside) {
+        await app.run("window.canoaWindowsPanelShow('right', 'files')");
+        await app.run("window.canoaWindowsPanelFile('/ws/todo.txt')");
+        await waitFor("the file read", async () => (await panelOf()).filesRead.includes("/ws/todo.txt"), 15_000);
+      }
+      await app.run(`window.canoaWindowsPanelShow('${slot}', 'terminal')`);
+      await waitFor("the shell started", async () => (await panelOf()).shells === 1 && (await terminalBox()) !== null, 30_000).catch(async (error) => {
+        await shot(app, `panel_${slot}_terminal_missing.png`);
+        const { screen, ...rest } = await panelOf();
+        throw new Error(`${error.message}: the panels say ${JSON.stringify(rest)} and the terminal ${JSON.stringify(await terminalBox())}`);
+      });
+      await sleep(800);
+      same((await panelOf())[slot], "beside", `the ${slot} panel is beside the conversation`);
+      const start = await panelOf();
+      let reads = start.filesRead.length;
+      if (aside) {
+        // The control: the tabs of the panel, in the page, with nothing moved. The window's reads are compared with what this leaves.
+        await tab(app, "Files");
+        await waitFor("the file the tab held, in the page", async () => (await fileShown(app)), 10_000);
+        await tab(app, "Shell 1");
+        await sleep(500);
+        reads = (await panelOf()).filesRead.length;
+      }
+
+      // In the page: typed, then a screenful of output, and scrolled up.
+      await typeInPanel(app, "one", "in the page");
+      await app.run("window.canoaWindowsPanelPrint(200)");
+      await waitFor("the output on the screen", async () => (await panelOf()).screen.includes("scroll line 200"), 10_000);
+      const before = await scrollTerminal(app, 400);
+      const screenBefore = trimmed((await panelOf()).screen);
+      await shot(app, `panel_${slot}_terminal_before.png`);
+
+      // Out to a window.
+      const known$ = (await targets()).map((each) => each.id);
+      await app.run(`window.canoaWindowsPanelWindow('${slot}')`, { gesture: true });
+      target = await waitFor("the panel's window", async () => (await targets()).find((each) => !known$.includes(each.id) && isWindow(each)), 20_000);
+      known.push(target.id);
+      const window = await intoWindow(target);
+      await waitFor("the way back in the window", async () => (await labels(window)).includes("Back to the main window"), 20_000);
+      same((await panelOf())[slot], "window", "the page knows the panel is out");
+      await waitFor("the terminal drawn in the window", async () => ((await terminalBox().catch(() => null))?.view ?? 1) > 1, 20_000);
+      await sleep(800);
+      await shot(window, `panel_${slot}_terminal_window.png`);
+      let held = await panelOf();
+      same([held.shells, held.shellSerial, held.pane], [1, start.shellSerial, start.pane], "the same shell, not started again");
+      same(trimmed(held.screen), screenBefore, "the screen in the window");
+      const inWindow = await terminalBox();
+      if (Math.abs(inWindow.pixels - before.pixels) > 1) throw new Error(`the scroll was ${before.pixels} in the page and is ${inWindow.pixels} in the window`);
+
+      await typeInPanel(window, "two", "in the window");
+      if (aside) {
+        await tab(window, "Files");
+        await shot(window, `panel_${slot}_files_window.png`);
+        await waitFor("the file the tab held", async () => (await fileShown(window)), 10_000).catch(async () => {
+          throw new Error(`the Files tab in the window does not show the file; labels: ${JSON.stringify((await labels(window)).slice(0, 500))}`);
+        });
+        same((await panelOf()).filesRead.length, reads, "the file was not read again in the window");
+        await tab(window, "Shell 1");
+        await waitFor("the terminal tab again", async () => (await terminalBox().catch(() => null)) !== null, 10_000);
+      }
+      await typeInPanel(window, "four", "in the window, after the other tab");
+      const afterTyping = trimmed((await panelOf()).screen);
+      const scrolled = await scrollTerminal(window, 400);
+
+      // Back to the page.
+      await clickOn(window, "Back to the main window");
+      await waitFor("the window gone", async () => !(await targets()).some((each) => each.id === target.id), 20_000);
+      await waitFor("the panel beside the conversation", async () => (await panelOf())[slot] === "beside", 10_000);
+      await waitFor("the terminal drawn in the page", async () => (await terminalBox().catch(() => null))?.view === 1, 20_000);
+      await sleep(800);
+      await shot(app, `panel_${slot}_terminal_back.png`);
+      held = await panelOf();
+      same([held.shells, held.shellSerial, held.pane], [1, start.shellSerial, start.pane], "the same shell after it came back");
+      const returned = await terminalBox();
+      if (Math.abs(returned.pixels - scrolled.pixels) > 1) throw new Error(`the scroll was ${scrolled.pixels} in the window and is ${returned.pixels} back in the page`);
+      same(trimmed(held.screen), trimmed(afterTyping), "the screen back in the page");
+      await typeInPanel(app, "three", "in the page, back");
+      if (aside) {
+        await tab(app, "Files");
+        await waitFor("the file the tab held, back in the page", async () => (await fileShown(app)), 10_000);
+        same((await panelOf()).filesRead.length, reads, "the file was not read again in the page");
+        await tab(app, "Shell 1");
+      }
+      // The shell takes a line, and what it ran is what was typed, in order.
+      await clickTerminal(app);
+      await enter(app);
+      await waitFor("the line run", async () => (await panelOf()).screen.includes("ran: "), 10_000);
+      same((await panelOf()).screen.includes("ran: onetwofourthree"), true, "the shell ran what was typed, in order");
+      same((await panelOf()).shells, 1, "no other shell was started");
+      } finally {
+        // A failed check must not leave its window open for the next one.
+        if (target) await closeTarget(target.id);
+        await sleep(500);
+      }
+    });
+  }
+
+  await check("control: typing into the page's own field after the terminal's round trip does not reach the panel's shell", async () => {
+    const writes = (await panelOf()).writes;
+    if (writes.length !== 1 || !writes[0].includes("onetwofourthree")) throw new Error(`the panel's shell holds ${JSON.stringify(writes)}: the checks above did not run`);
+    await typedIntoOpener("zzz");
+    await sleep(500);
+    same((await panelOf()).writes, writes, "the shell was sent keys meant for another field");
   });
   exitCode = results.some((line) => line.startsWith("FAIL")) ? 1 : 0;
 } catch (error) {

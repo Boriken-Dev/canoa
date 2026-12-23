@@ -33,9 +33,11 @@ import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
+import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:xterm2/xterm.dart' show TerminalView;
 
 /// An agent in the page: it answers a prompt with `echo: TEXT` and ends the turn.
 final class _Echo {
@@ -105,9 +107,18 @@ final class _Files implements WorkspaceFiles {
 
 /// A shell that echoes what is typed and runs a line when Enter comes: `ran: LINE`.
 final class _Shell implements RemoteTerminal {
+  _Shell() : serial = ++_made;
+
+  static var _made = 0;
+
+  /// Which shell this is, in the order they were started.
+  final int serial;
   final _out = StreamController<List<int>>();
   final writes = <String>[];
   var _line = '';
+
+  /// Output the shell prints on its own, as a program running in it would.
+  void print(String text) => _out.add(utf8.encode(text));
 
   @override
   String get folder => '/ws';
@@ -321,15 +332,109 @@ Future<void> main(List<String> args) async {
 
   final filesSurface = FilesSurface((session) => files);
   final filesController = SurfaceController(FilesSurface.surfaceId);
-  // The conversation's right panel, with the files of the first conversation in it, in the app's frame.
+  // The conversation's panels, with the files and a terminal of its own (a shell of the panel, apart from the page's) in the app's frame.
   final frame = ShellFrameController();
-  final panels = ConversationPanels(store: store, surfaces: WorkSurfaces([filesSurface]), layout: layout, handle: ConversationHandle());
+  final panelShells = <_Shell>[];
+  final panelTerminal = TerminalSurface((session) => TerminalOnHost(_Host(panelShells)));
+  final panels = ConversationPanels(store: store, surfaces: WorkSurfaces([filesSurface, panelTerminal]), layout: layout, handle: ConversationHandle());
   globalContext['canoaWindowsPanelOut'] = (() {
     store.select(first.id);
     panels.surfaces.of(first.id).openSurface(filesSurface);
     layout.setPanelOpen(PanelSlot.right, true);
     frame.frame!.openWindow(PanelSlot.right);
   }).toJS;
+  PanelSlot slotNamed(String name) => name == 'bottom' ? PanelSlot.bottom : PanelSlot.right;
+  // A surface in a panel, as a click on its tab would: the terminal's library first, then the surface in [slot].
+  globalContext['canoaWindowsPanelShow'] = ((JSString slot, JSString surface) {
+    store.select(first.id);
+    final panel = slotNamed(slot.toDart);
+    if (surface.toDart == 'terminal') {
+      unawaited(TerminalSurface.load().then((_) {
+        panels.surfaces.of(first.id).openSurface(panelTerminal, ConversationPanels.slotOf(panel));
+        layout.showPanel(panel);
+      }));
+    } else {
+      panels.surfaces.of(first.id).openSurface(filesSurface, ConversationPanels.slotOf(panel));
+      layout.showPanel(panel);
+    }
+  }).toJS;
+  globalContext['canoaWindowsPanelFile'] = ((JSString path) => panels.openInFiles(first, path.toDart)).toJS;
+  globalContext['canoaWindowsPanelWindow'] = ((JSString slot) => frame.frame!.openWindow(slotNamed(slot.toDart))).toJS;
+  // The panels as they were before: nothing open, no shell (closing the terminal's surface ends its shell).
+  globalContext['canoaWindowsPanelReset'] = (() {
+    final mine = panels.surfaces.of(first.id);
+    for (final id in [for (final each in mine.open) each.surface.id]) {
+      mine.close(id);
+    }
+    layout.setPanelOpen(PanelSlot.right, false);
+    layout.setPanelOpen(PanelSlot.bottom, false);
+    panelShells.clear();
+  }).toJS;
+  TerminalPane? panelPane() {
+    final open = panels.surfaces.of(first.id).find(TerminalSurface.surfaceId);
+    return open == null ? null : terminalShellsOf(open.controller)?.focused;
+  }
+
+  // The panel's shell prints [count] lines, as a program would.
+  globalContext['canoaWindowsPanelPrint'] = ((JSNumber count) {
+    for (var line = 1; line <= count.toDartInt; line++) {
+      panelShells.last.print('scroll line $line\r\n');
+    }
+  }).toJS;
+  // The panel's terminal where it is drawn, in the coordinates of the view it is in: its middle, and where its scroll stands.
+  globalContext['canoaWindowsPanelTerminal'] = (() {
+    final pane = panelPane();
+    if (pane == null) return 'null'.toJS;
+    Element? view;
+    void find(Element element) {
+      if (view != null) return;
+      if (element.widget is TerminalView && (element.widget as TerminalView).terminal == pane.terminal) {
+        view = element;
+        return;
+      }
+      element.visitChildren(find);
+    }
+
+    WidgetsBinding.instance.rootElement!.visitChildren(find);
+    final found = view;
+    if (found == null) return 'null'.toJS;
+    final box = found.renderObject as RenderBox;
+    final middle = box.localToGlobal(box.size.center(Offset.zero));
+    ScrollPosition? position;
+    void scrollable(Element element) {
+      if (position != null) return;
+      if (element is StatefulElement && element.state is ScrollableState) {
+        position = (element.state as ScrollableState).position;
+        return;
+      }
+      element.visitChildren(scrollable);
+    }
+
+    found.visitChildren(scrollable);
+    return jsonEncode({
+      'x': middle.dx,
+      'y': middle.dy,
+      'view': View.of(found).viewId,
+      'pixels': position?.pixels,
+      'max': position?.maxScrollExtent,
+      'focused': pane.focusNode.hasPrimaryFocus,
+    }).toJS;
+  }).toJS;
+  String panelState() {
+    final pane = panelPane();
+    return jsonEncode({
+      'right': layout.panelOpen(PanelSlot.right) ? (layout.panelPlacement(PanelSlot.right)?.name ?? 'beside') : 'closed',
+      'bottom': layout.panelOpen(PanelSlot.bottom) ? (layout.panelPlacement(PanelSlot.bottom)?.name ?? 'beside') : 'closed',
+      'shells': panelShells.length,
+      'writes': [for (final shell in panelShells) shell.writes.join()],
+      'screen': pane?.terminal.buffer.getText() ?? '',
+      'pane': pane == null ? null : identityHashCode(pane),
+      'shellSerial': panelShells.isEmpty ? null : panelShells.last.serial,
+      'filesRead': [...files.reads],
+    });
+  }
+
+  globalContext['canoaWindowsPanelState'] = (() => panelState().toJS).toJS;
   platform.startApp(Builder(builder: (root) {
     if (!bound) {
       windows = root.getInheritedWidgetOfExactType<AppWindowsScope>()!.windows;
@@ -351,6 +456,7 @@ Future<void> main(List<String> args) async {
           label: 'Conversations',
           symbol: 'conversations',
           right: panels.panel(context, PanelSlot.right),
+          bottom: panels.panel(context, PanelSlot.bottom),
           main: ListenableBuilder(
       listenable: Listenable.merge([store, hub, items, setting, pageTerminalShown, pageAttachShown]),
       builder: (context, _) => Scaffold(
