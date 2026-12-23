@@ -181,13 +181,13 @@ crates/canoa-host/src/control/tunnel.rs json_macro 3
 crates/canoa-host/src/control/tunnel.rs value_sig 1
 crates/canoa-host/src/control/typed_wire.rs value_sig 2
 crates/canoa-host/src/control/usage_read.rs value_sig 2
-crates/canoa-host/src/delegate.rs json_macro 18
+crates/canoa-host/src/delegate.rs json_macro 17
 crates/canoa-host/src/delegate.rs json_parse 4
 crates/canoa-host/src/delegate.rs key_read 11
 crates/canoa-host/src/delegate/agent.rs json_macro 5
 crates/canoa-host/src/delegate/bridge.rs json_macro 1
 crates/canoa-host/src/delegate/bridge.rs json_parse 3
-crates/canoa-host/src/delegate/child.rs json_macro 28
+crates/canoa-host/src/delegate/child.rs json_macro 27
 crates/canoa-host/src/delegate/child.rs json_parse 2
 crates/canoa-host/src/delegate/child.rs key_read 2
 crates/canoa-host/src/delegate/choice.rs key_read 1

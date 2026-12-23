@@ -133,7 +133,10 @@ fn a_claim_that_lapsed_while_its_runner_lives_is_no_lost_run() {
 
 #[test]
 fn the_exit_table_is_one_and_the_docs_say_it_line_for_line() {
-    let docs = include_str!("../../../../docs/host.md");
+    // Read from the repository at test time: the crate carries no file from outside its folder.
+    let docs =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/host.md"))
+            .expect("docs/host.md beside the crate");
     let codes = [
         super::EXIT_COMPLETED,
         super::EXIT_FAILED,

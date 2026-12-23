@@ -126,7 +126,7 @@ pub(super) fn call<A: Serialize>(
             "the run's task tools answered {status}: the run may have ended"
         )));
     }
-    let answered: Answered = serde_json::from_slice(&answer)
+    let answered = serde_json::from_slice::<Answered>(&answer)
         .map_err(|_| Failed::run("the run's task tools answered something else than JSON-RPC"))?;
     if let Some(error) = answered.error {
         return Err(Failed::usage(error.message));
