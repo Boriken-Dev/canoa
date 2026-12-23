@@ -10,9 +10,9 @@
 )]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cabuya::auth::{self, Identity, Proof, Sealed, Trust};
 use cabuya::link::{self, Host as LinkHost, Options, Services};
@@ -28,6 +28,8 @@ use crate::pipe::{self, PipeChannel, PipeName};
 
 /// How long a peer has to prove its key.
 const PROOF_LIMIT: Duration = Duration::from_secs(15);
+/// How long a stopping runner waits for the answers under way on its pipe.
+const LINGER: Duration = Duration::from_secs(10);
 /// How often the accept loop looks whether the runner is stopping.
 const STOP_POLL: Duration = Duration::from_millis(100);
 /// The longest message either way, as a delegated task's are.
@@ -73,7 +75,8 @@ pub(crate) fn runner_key(home: &Identity) -> Result<Identity, cabuya::Error> {
 }
 
 /// Serves `seat` on `listener` until `stopped`, each connection on a thread of its own: `identity` is the runner's key, and `home`
-/// the one key it takes.
+/// the one key it takes. Once stopped, it waits up to [`LINGER`] for the connections it took to end, so an answer under way (the
+/// task a stop answers with, the last events of a watch) reaches its caller before the runner ends.
 pub(crate) fn serve(
     listener: &pipe::Listener,
     (identity, home): (&Identity, PeerId),
@@ -81,6 +84,7 @@ pub(crate) fn serve(
     stopped: &Arc<AtomicBool>,
 ) {
     let own = home;
+    let live = Arc::new(AtomicUsize::new(0));
     while !stopped.load(Ordering::SeqCst) {
         let stream = match listener.accept_timeout(Some(STOP_POLL)) {
             Ok(stream) => stream,
@@ -94,15 +98,23 @@ pub(crate) fn serve(
         let channel = PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE);
         let identity = identity.clone();
         let seat = Arc::clone(seat);
+        live.fetch_add(1, Ordering::SeqCst);
+        let ending = Arc::clone(&live);
         let spawned = thread::Builder::new()
             .name("canoa-run-link".to_owned())
             .spawn(move || {
                 answer(&channel, identity, own, &seat);
                 channel.close();
+                ending.fetch_sub(1, Ordering::SeqCst);
             });
         if let Err(error) = spawned {
+            live.fetch_sub(1, Ordering::SeqCst);
             tracing::warn!("a connection to the run was dropped: {error}");
         }
+    }
+    let until = Instant::now() + LINGER;
+    while live.load(Ordering::SeqCst) > 0 && Instant::now() < until {
+        thread::sleep(STOP_POLL);
     }
 }
 
