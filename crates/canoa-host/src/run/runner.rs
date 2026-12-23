@@ -82,6 +82,19 @@ pub(crate) fn runner_config(config: &Config, ask: &Ask) -> Config {
     served
 }
 
+/// What the run `ask` names may do through its task tools, and how deep runs go: its role's settings, or the defaults for a run
+/// that names an agent.
+pub(crate) fn limits_of(served: &Config, ask: &Ask) -> crate::config::RunLimits {
+    let role = match (&ask.role, &ask.agent) {
+        (Some(role), _) => Some(role.as_str()),
+        (None, None) => Some(DEFAULT_ROLE),
+        (None, Some(_)) => None,
+    };
+    role.and_then(|role| served.roles.get(role))
+        .map(|role| role.run)
+        .unwrap_or_default()
+}
+
 /// A role of every agent entry that can run a session, each account a harness entry offers a member of its own (the login the
 /// program has where it runs when it offers none), taken by headroom: the one with the most left first.
 fn every_account(config: &Config) -> RoleConfig {
@@ -114,6 +127,7 @@ fn every_account(config: &Config) -> RoleConfig {
         handover: crate::config::Handover::default(),
         resume_prompt: None,
         retry_task: true,
+        run: crate::config::RunLimits::default(),
         members,
     }
 }
@@ -163,7 +177,7 @@ pub(crate) fn bind(
     config: &Config,
     identity: Identity,
     (program, args): (PathBuf, Vec<std::ffi::OsString>),
-    (id, folder): (&str, PathBuf),
+    (id, folder, (limits, depth)): (&str, PathBuf, (crate::config::RunLimits, u32)),
     seats: Option<Arc<super::seats::SeatBook>>,
 ) -> Result<Bound, String> {
     crate::scripts::use_home(runs);
@@ -175,7 +189,9 @@ pub(crate) fn bind(
         .with_accounts_home(home)
         .with_seats(seats)
         .without_daemons();
-    let rule = RunRule::new(approvals(config));
+    let rule = RunRule::new(approvals(config))
+        .with_limits(limits)
+        .with_depth(depth);
     let serving =
         Serving::bind(config, identity, trust, &options).map_err(|error| error.to_string())?;
     let seat = serving
@@ -543,6 +559,13 @@ pub(crate) fn drive(
                 },
             );
             stopped.store(false, Ordering::SeqCst);
+        }
+        // The agent's session, which a follow-up goes on with.
+        if row.session_id.is_none()
+            && let Some(session) = bound.seat.agent_session(&task_id)
+        {
+            row.session_id = Some(session);
+            unwritten = true;
         }
         if let Some(mut task) = bound.seat.snapshot(&task_id) {
             // The history begins with the brief, of which no file keeps more than the run's title.

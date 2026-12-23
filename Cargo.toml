@@ -173,6 +173,8 @@ oxc_codegen = { version = "0.160.0", default-features = false, features = ["sour
 oxc_sourcemap = { version = "10.0.1", default-features = false }
 # What reads an OpenPGP signature of a publisher's release (canoa::store::openpgp): the generation of RustCrypto the graph holds.
 sha1 = { version = "0.11", default-features = false }
+# Whether two handles are one file, by the identity the operating system gives it; already in the graph through walkdir.
+same-file = "1.0.6"
 # MD5, for a download a publisher gives only that digest for (`canoa-host`'s fetch).
 md-5 = { version = "0.11", default-features = false }
 rsa = { version = "0.10.0-rc.18", default-features = false }

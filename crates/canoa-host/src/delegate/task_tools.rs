@@ -1,0 +1,617 @@
+//! The tools a run's agent reports, asks and attaches through: the MCP server `canoa-task`, on a loopback server of the runner's
+//! own, one bearer for each task. `report` is a working status of the task, `ask` puts it in `INPUT_REQUIRED` until its holder
+//! answers (the answer is the tool's result), and `attach` adds an artifact: a file inside the task's folder, or text. What the
+//! agent says through them is data: it reaches the holder's terminal escaped, and `ask`'s answer is never recorded.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "files, locks and the clock are std's"
+)]
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
+use coqui_acp_api::guatiao::{FromValue, Schema};
+use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
+use serde_json::{Map, Value};
+
+use super::child::{Asked, AskedKind, Child};
+use super::{Engine, Session, Waiting};
+use crate::config::RunLimits;
+use crate::loopback::{self, Answer, Caller, Listener, MAX_HEAD, Service, Tokens};
+
+/// The server's name, in a session's `mcpServers` and the tools' answers.
+pub(crate) const SERVER_NAME: &str = canoa::brand::TASK_SERVER;
+/// What a question that waited `ask_minutes` unanswered is answered with.
+pub(crate) const NO_ANSWER: &str = "no answer: use your best judgement or stop";
+/// The most options a question offers, and the longest one, in characters.
+const MAX_OPTIONS: usize = 8;
+const MAX_OPTION_CHARS: usize = 200;
+/// The longest name of an artifact, in characters.
+const MAX_NAME_CHARS: usize = 128;
+
+/// What `report` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(crate) struct Report {
+    /// What you are doing now, in a sentence or two, for whoever holds the run.
+    pub(crate) text: String,
+    /// How far the work is, 0 to 100.
+    pub(crate) percent: Option<u32>,
+}
+
+/// What `ask` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(crate) struct Ask {
+    /// The question, complete in itself.
+    pub(crate) question: String,
+    /// The answers to choose from, up to 8; none for an answer in words.
+    pub(crate) options: Option<Vec<String>>,
+}
+
+/// What `attach` takes.
+#[derive(FromValue, Schema, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(crate) struct Attach {
+    /// A file inside the task's folder, relative to it or absolute. Give a path or text, not both.
+    pub(crate) path: Option<String>,
+    /// Text to attach in place of a file.
+    pub(crate) text: Option<String>,
+    /// The artifact's name; the file's name, or `note` for text, by default.
+    pub(crate) name: Option<String>,
+}
+
+/// What an agent's `initialize` says of the MCP servers it takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Takes {
+    /// The ACP version it speaks: 1 when it says none.
+    pub(crate) version: u64,
+    /// It takes a server over HTTP: `mcpCapabilities.http` (`capabilities.session.mcp.http` in version 2).
+    pub(crate) http: bool,
+    /// It takes a server it starts: version 1 has stdio in its baseline, unless the agent says `mcpCapabilities.stdio: false`;
+    /// version 2 says `capabilities.session.mcp.stdio`.
+    pub(crate) stdio: bool,
+    /// It goes on with an earlier session, replaying it: `loadSession` (`capabilities.session.load` in version 2).
+    pub(crate) load: bool,
+    /// It goes on with an earlier session without replaying it: `sessionCapabilities.resume` (`capabilities.session.resume`).
+    pub(crate) resume: bool,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Initialized {
+    #[serde(rename = "protocolVersion")]
+    version: Option<Value>,
+    #[serde(rename = "agentCapabilities")]
+    agent: Option<AgentCapabilities>,
+    capabilities: Option<Capabilities>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct AgentCapabilities {
+    #[serde(rename = "mcpCapabilities")]
+    mcp: Option<McpTaken>,
+    #[serde(rename = "loadSession")]
+    load: Option<Value>,
+    #[serde(rename = "sessionCapabilities")]
+    session: Option<SessionCapabilities>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Capabilities {
+    session: Option<SessionCapabilities>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct SessionCapabilities {
+    mcp: Option<McpTaken>,
+    load: Option<Value>,
+    resume: Option<Value>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct McpTaken {
+    http: Option<Value>,
+    stdio: Option<Value>,
+}
+
+impl Takes {
+    /// What the answer `result` to `initialize` says.
+    pub(crate) fn of(result: &Value) -> Self {
+        let said = serde_json::from_value::<Initialized>(result.clone()).unwrap_or_default();
+        let yes = |capability: Option<&Value>| {
+            capability.is_some_and(|said| said == &Value::Bool(true) || said.is_object())
+        };
+        let version = said.version.as_ref().and_then(Value::as_u64).unwrap_or(1);
+        let agent = said.agent.unwrap_or_default();
+        let v1_session = agent.session.unwrap_or_default();
+        let v1 = agent.mcp.unwrap_or_default();
+        let v2_session = said
+            .capabilities
+            .and_then(|capabilities| capabilities.session)
+            .unwrap_or_default();
+        let load = yes(agent.load.as_ref()) || yes(v2_session.load.as_ref());
+        let resume = yes(v1_session.resume.as_ref()) || yes(v2_session.resume.as_ref());
+        let v2 = v2_session.mcp.unwrap_or_default();
+        Self {
+            load,
+            resume,
+            version,
+            http: yes(v1.http.as_ref()) || yes(v2.http.as_ref()),
+            stdio: if version < 2 {
+                v1.stdio != Some(Value::Bool(false))
+            } else {
+                yes(v2.stdio.as_ref())
+            },
+        }
+    }
+
+    /// Whether the task tools reach the agent as an MCP server: over HTTP, or through the stdio bridge when there is one.
+    pub(crate) const fn mcp(self, bridge: bool) -> bool {
+        self.http || (self.stdio && bridge)
+    }
+}
+
+/// How a run's agent was given its task tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Given {
+    /// Not at all: the task is no run's, or the tools could not listen.
+    Nothing,
+    /// As the MCP server `canoa-task`.
+    Server,
+    /// Through `canoa task` in its shell, the address and bearer in its environment.
+    Shell,
+}
+
+/// What starts the block of a run's first prompt that says how its agent reaches the task tools.
+pub(crate) const GUIDE_START: &str = "Task tools of this run";
+
+/// The block of a run's first prompt that says how its agent reports, asks and attaches; `None` when it cannot.
+pub(crate) fn guide(given: Given) -> Option<String> {
+    let program = canoa::brand::PROGRAM;
+    match given {
+        Given::Nothing => None,
+        Given::Server => Some(format!(
+            "{GUIDE_START}: the MCP server {SERVER_NAME} gives you report {{text, percent?}} to say what you are doing, \
+             ask {{question, options?}} to ask whoever holds this run something you cannot settle (its answer is the tool's \
+             result), and attach {{path | text, name?}} to hand over a file inside this folder, or text, as an artifact."
+        )),
+        Given::Shell => Some(format!(
+            "{GUIDE_START}: from your shell, `{program} task report TEXT [--percent N]` says what you are doing, \
+             `{program} task ask QUESTION [--option ANSWER]...` asks whoever holds this run something you cannot settle and \
+             prints the answer, and `{program} task attach PATH [--name NAME]` or `{program} task attach --text TEXT [--name \
+             NAME]` hands over a file inside this folder, or text, as an artifact."
+        )),
+    }
+}
+
+/// A question as the status message that asks it carries it, beside its text.
+#[derive(serde::Serialize)]
+struct Question<'a> {
+    question: &'a str,
+    options: &'a [String],
+}
+
+/// A report's progress, in the status message's metadata.
+#[derive(serde::Serialize)]
+struct Progress {
+    percent: u32,
+}
+
+/// What one task's bearer opens: the task, its folder and what is left of its limits.
+pub(crate) struct Grant {
+    engine: Weak<Engine>,
+    session: Arc<Session>,
+    child: Arc<Child>,
+    folder: PathBuf,
+    limits: RunLimits,
+    asked: AtomicU32,
+    attached: AtomicU32,
+    reports: AtomicU64,
+    calls: AtomicUsize,
+}
+
+impl Caller for Grant {
+    fn calls(&self) -> &AtomicUsize {
+        &self.calls
+    }
+}
+
+/// The runner's `canoa-task` server: the bearers in force, each a task's.
+#[derive(Default)]
+pub(crate) struct TaskTools {
+    tokens: Tokens<Grant>,
+}
+
+impl Service for TaskTools {
+    type Caller = Grant;
+    const NAME: &'static str = SERVER_NAME;
+    const MAX_PER_CALLER: usize = 4;
+
+    fn caller(&self, token: &str) -> Option<Arc<Grant>> {
+        self.tokens.find(&loopback::digest(token))
+    }
+
+    fn body_limit(&self) -> usize {
+        // Text to attach, every byte of it escaped as JSON escapes a control character.
+        usize::try_from(RunLimits::MOST_ATTACH_BYTES)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(6)
+            .saturating_add(MAX_HEAD)
+    }
+
+    fn answer(self: &Arc<Self>, grant: &Arc<Grant>, message: &Value) -> Answer {
+        let answer = loopback::rpc(SERVER_NAME, message, list, |call| {
+            Ok(call_tool(grant, call))
+        });
+        answer.map_or(Answer::Accepted, Answer::Json)
+    }
+}
+
+/// The server, started on the first task that needs it, and its address.
+pub(crate) struct Running {
+    tools: Arc<TaskTools>,
+    url: String,
+    _listener: Listener,
+}
+
+impl Running {
+    /// Starts the server on a loopback port.
+    pub(crate) fn start() -> Option<Self> {
+        let tools = Arc::new(TaskTools::default());
+        match Listener::start(&tools) {
+            Ok(listener) => Some(Self {
+                url: format!("http://{}/mcp", listener.addr()),
+                tools,
+                _listener: listener,
+            }),
+            Err(error) => {
+                tracing::warn!("the task tools could not listen: {error}");
+                None
+            }
+        }
+    }
+}
+
+/// A task's bearer, in force until dropped. It is never written anywhere but a session's `mcpServers` entry, or the environment
+/// of an agent that takes no MCP server.
+pub(crate) struct Pass {
+    tools: Arc<TaskTools>,
+    digest: [u8; 32],
+    pub(crate) token: String,
+    pub(crate) url: String,
+}
+
+impl core::fmt::Debug for Pass {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Pass")
+            .field("url", &self.url)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for Pass {
+    fn drop(&mut self) {
+        self.tools.tokens.remove(&self.digest);
+    }
+}
+
+impl Engine {
+    /// A bearer of the task tools for the run task `child` of `session`, working in `folder`; `None` when the server cannot listen.
+    pub(crate) fn task_pass(
+        self: &Arc<Self>,
+        session: &Arc<Session>,
+        child: &Arc<Child>,
+        folder: &Path,
+    ) -> Option<Pass> {
+        let limits = session.run()?.limits;
+        let running = self.task_tools.get_or_init(Running::start).as_ref()?;
+        let (token, digest) = loopback::mint_bearer()?;
+        running.tools.tokens.add(
+            digest,
+            Arc::new(Grant {
+                engine: Arc::downgrade(self),
+                session: Arc::clone(session),
+                child: Arc::clone(child),
+                folder: folder.to_path_buf(),
+                limits,
+                asked: AtomicU32::new(0),
+                attached: AtomicU32::new(0),
+                reports: AtomicU64::new(0),
+                calls: AtomicUsize::new(0),
+            }),
+        );
+        Some(Pass {
+            tools: Arc::clone(&running.tools),
+            digest,
+            token,
+            url: running.url.clone(),
+        })
+    }
+}
+
+/// The three tools and their input, as `tools/list` answers.
+fn list() -> ToolList {
+    let tools = [
+        ToolInfo::taking::<Report>(
+            "report",
+            "Tell whoever holds this run what you are doing now, and how far along you are. Use it at each step that takes a \
+             while; it does not wait for anyone.",
+        ),
+        ToolInfo::taking::<Ask>(
+            "ask",
+            "Ask whoever holds this run a question you cannot settle yourself, and wait for the answer, which is this tool's \
+             result. Ask only what matters: a run takes a few questions, and one no one answers in time is answered for you, \
+             telling you to use your judgement.",
+        ),
+        ToolInfo::taking::<Attach>(
+            "attach",
+            "Hand over a file of your work, inside this task's folder, or a piece of text, as an artifact of the task that \
+             whoever holds the run reads beside your reply.",
+        ),
+    ];
+    ToolList::new(tools.into_iter().filter_map(Result::ok).collect())
+}
+
+/// Runs the tool `call` names for `grant`'s task, answering as `tools/call` does.
+pub(crate) fn call_tool(grant: &Grant, call: &ToolCall) -> ToolResult {
+    let answer = match call.name.as_str() {
+        "report" => call
+            .arguments::<Report>()
+            .and_then(|args| report(grant, &args)),
+        "ask" => call.arguments::<Ask>().and_then(|args| ask(grant, args)),
+        "attach" => call
+            .arguments::<Attach>()
+            .and_then(|args| attach(grant, args)),
+        other => Err(format!("no tool is named {other}")),
+    };
+    match answer {
+        Ok(text) => ToolResult::text(text),
+        Err(why) => ToolResult::refused(why),
+    }
+}
+
+impl Grant {
+    fn text_bytes(&self) -> usize {
+        self.engine.upgrade().map_or(
+            crate::config::DelegateConfig::DEFAULT_TASK_BYTES,
+            |engine| engine.config.task_bytes,
+        )
+    }
+
+    fn ended(&self) -> bool {
+        self.child.cancelled() || self.engine.upgrade().is_none_or(|engine| engine.stopped())
+    }
+
+    fn live(&self) -> Result<(), String> {
+        let running = self
+            .session
+            .store
+            .snapshot(&self.child.task)
+            .is_some_and(|task| !task.status.state.is_terminal());
+        if running && !self.ended() {
+            Ok(())
+        } else {
+            Err("the task has ended".to_owned())
+        }
+    }
+}
+
+fn report(grant: &Grant, args: &Report) -> Result<String, String> {
+    grant.live()?;
+    let most = grant.text_bytes();
+    if args.text.trim().is_empty() || args.text.len() > most {
+        return Err(format!("text is 1 to {most} bytes"));
+    }
+    if args.percent.is_some_and(|percent| percent > 100) {
+        return Err("percent is 0 to 100".to_owned());
+    }
+    let number = grant.reports.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut message = Message::text(Role::Agent, format!("report-{number}"), args.text.as_str());
+    if let Some(percent) = args.percent {
+        message.metadata = serde_json::to_value(Progress { percent })
+            .ok()
+            .and_then(|value| match value {
+                Value::Object(map) => Some(map),
+                _ => None,
+            });
+    }
+    grant
+        .session
+        .store
+        .update_status(&grant.child.task, TaskState::Working, Some(message))
+        .map_err(|error| error.message)?;
+    Ok("reported".to_owned())
+}
+
+fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
+    grant.live()?;
+    let most = grant.text_bytes();
+    if args.question.trim().is_empty() || args.question.len() > most {
+        return Err(format!("question is 1 to {most} bytes"));
+    }
+    let options = args.options.unwrap_or_default();
+    if options.len() > MAX_OPTIONS {
+        return Err(format!("a question offers at most {MAX_OPTIONS} options"));
+    }
+    for (at, option) in options.iter().enumerate() {
+        if option.trim().is_empty() || option.chars().count() > MAX_OPTION_CHARS {
+            return Err(format!("an option is 1 to {MAX_OPTION_CHARS} characters"));
+        }
+        if options[..at].contains(option) {
+            return Err(format!("{option:?} is offered twice"));
+        }
+    }
+    let limit = grant.limits.max_asks;
+    let asked = grant.asked.fetch_add(1, Ordering::SeqCst);
+    if asked >= limit {
+        grant.asked.fetch_sub(1, Ordering::SeqCst);
+        return Err(format!(
+            "this task may ask {limit} questions and has asked them: decide for yourself, or stop and say why"
+        ));
+    }
+    let waiting = Waiting::new();
+    let id = grant.child.next_question();
+    let posed = grant.child.pose(Asked {
+        id: id.clone(),
+        kind: AskedKind::Ask {
+            options: options.clone(),
+        },
+        waiting: Arc::clone(&waiting),
+    });
+    if !posed {
+        grant.asked.fetch_sub(1, Ordering::SeqCst);
+        return Err("another question of this task waits for its answer".to_owned());
+    }
+    let mut message = Message::text(
+        Role::Agent,
+        id.clone(),
+        format!("waiting for the caller: {}", grant.child.title),
+    );
+    let data = serde_json::to_value(Question {
+        question: &args.question,
+        options: &options,
+    })
+    .unwrap_or_default();
+    message.parts.push(Part::data(data));
+    let store = &grant.session.store;
+    let _ = store.update_status(&grant.child.task, TaskState::InputRequired, Some(message));
+    let wait = Duration::from_secs(u64::from(grant.limits.ask_minutes).saturating_mul(60));
+    let answer = waiting.wait(&|| grant.ended(), wait);
+    grant.child.withdraw(&id);
+    if grant.ended() {
+        return Err("the task has ended".to_owned());
+    }
+    let _ = store.update_status(&grant.child.task, TaskState::Working, None);
+    Ok(match answer {
+        Some(Value::String(text)) => text,
+        Some(_) | None => NO_ANSWER.to_owned(),
+    })
+}
+
+fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
+    grant.live()?;
+    let most = grant.limits.attach_bytes;
+    let (content, named) = match (args.path, args.text) {
+        (Some(path), None) => {
+            let (bytes, named) = read_inside(&grant.folder, &path, most)?;
+            (bytes, named)
+        }
+        (None, Some(text)) => {
+            if u64::try_from(text.len()).unwrap_or(u64::MAX) > most {
+                return Err(format!("text is at most {most} bytes (attach_bytes)"));
+            }
+            (text.into_bytes(), "note".to_owned())
+        }
+        _ => return Err("give a path or text, not both".to_owned()),
+    };
+    let name = args.name.unwrap_or(named);
+    if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        return Err(format!("a name is 1 to {MAX_NAME_CHARS} characters"));
+    }
+    if name == "result" {
+        return Err("the name result is the task's reply: choose another".to_owned());
+    }
+    let part = match String::from_utf8(content) {
+        Ok(text) => Part::text(text),
+        Err(not_text) => Part {
+            raw: Some(data_encoding::BASE64.encode(&not_text.into_bytes())),
+            filename: Some(name.clone()),
+            ..Part::default()
+        },
+    };
+    let number = grant.attached.fetch_add(1, Ordering::SeqCst) + 1;
+    let id = format!("attached-{number}");
+    let artifact = Artifact {
+        artifact_id: id.clone(),
+        name: Some(name),
+        parts: vec![part],
+        metadata: Some(Map::new()),
+        ..Artifact::default()
+    };
+    grant
+        .session
+        .store
+        .add_artifact(&grant.child.task, artifact, false, true)
+        .map_err(|error| format!("the task holds no more: {}", error.message))?;
+    Ok(format!("attached as {id}"))
+}
+
+/// The bytes of the file `path` names inside `folder`, at most `most`, and its name. The file is opened, then the path is followed
+/// through its links to where it leads, which must be inside the folder (itself followed), and the opened handle must be that
+/// file: a link that leads out, a folder, a device, or a path swapped while it was read is refused.
+pub(crate) fn read_inside(
+    folder: &Path,
+    path: &str,
+    most: u64,
+) -> Result<(Vec<u8>, String), String> {
+    let root = std::fs::canonicalize(folder)
+        .map_err(|error| format!("the task's folder cannot be read: {error}"))?;
+    let asked = Path::new(path);
+    let joined = if asked.is_absolute() {
+        asked.to_path_buf()
+    } else {
+        root.join(asked)
+    };
+    let shown = asked.display();
+    let file = std::fs::File::open(&joined).map_err(|error| {
+        if joined.is_dir() {
+            format!("{shown} is a folder, not a file")
+        } else {
+            format!("{shown} cannot be opened: {error}")
+        }
+    })?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("{shown} cannot be read: {error}"))?;
+    if !metadata.is_file() {
+        return Err(format!("{shown} is a folder or a device, not a file"));
+    }
+    let real = std::fs::canonicalize(&joined)
+        .map_err(|error| format!("{shown} cannot be followed: {error}"))?;
+    if !real.starts_with(&root) {
+        return Err(format!(
+            "{shown} leads outside the task's folder once its links are followed"
+        ));
+    }
+    let opened = same_file::Handle::from_file(file)
+        .map_err(|error| format!("{shown} cannot be read: {error}"))?;
+    let named = same_file::Handle::from_path(&real)
+        .map_err(|error| format!("{shown} cannot be read: {error}"))?;
+    if opened != named {
+        return Err(format!("{shown} changed while it was read"));
+    }
+    if metadata.len() > most {
+        return Err(format!(
+            "{shown} is {} bytes, more than {most} (attach_bytes)",
+            metadata.len()
+        ));
+    }
+    let mut bytes = Vec::new();
+    opened
+        .as_file()
+        .take(most.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("{shown} cannot be read: {error}"))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > most {
+        return Err(format!("{shown} is more than {most} bytes (attach_bytes)"));
+    }
+    let name = real.file_name().map_or_else(
+        || "file".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    Ok((bytes, name))
+}
+
+#[cfg(test)]
+#[path = "task_tools_tests.rs"]
+mod tests;

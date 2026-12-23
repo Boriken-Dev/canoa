@@ -1500,6 +1500,7 @@ dependencies = [
  "rpassword",
  "rustix",
  "rustls",
+ "same-file",
  "secret-service",
  "serde",
  "serde_json",

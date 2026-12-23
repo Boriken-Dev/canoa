@@ -99,6 +99,8 @@ impl Hands for HostHands {
             roots: vec![std::path::PathBuf::from(cwd)],
             depth: 1,
             parent_session: None,
+            env: crate::delegate::TaskEnv::default(),
+            task: None,
         };
         let link = self
             .opener

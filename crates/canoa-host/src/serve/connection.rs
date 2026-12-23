@@ -794,6 +794,9 @@ pub(super) fn give_agent_flow<C: Channel>(
                 },
             })
         });
+    if let (Some(conn), Some(server)) = (&conn, context.and_then(|context| context.task.clone())) {
+        conn.serve_task(server);
+    }
     let link = shared
         .layers
         .for_connection(peer, reach.in_process(), context.is_some());
@@ -959,6 +962,12 @@ pub(super) fn give_agent_flow<C: Channel>(
                 }
             }
         }
+    }
+    // A run's task adds its depth and, for an agent that takes no MCP server, the task tools' address and bearer, ahead of anything
+    // of the same name.
+    for (name, value) in context.map(|context| &context.env.0).into_iter().flatten() {
+        identity.retain(|(each, _)| !each.eq_ignore_ascii_case(name));
+        identity.push((name.clone(), value.clone()));
     }
     let connection = attach_connection_tools(
         shared,

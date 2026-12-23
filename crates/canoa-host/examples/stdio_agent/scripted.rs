@@ -39,6 +39,12 @@
 //! `Dirs` says the `additionalDirectories` its session was opened with.
 //! `Meta` says the `_meta` its session request and that prompt carried, as it received them.
 //!
+//! A text block that starts `Task tools of this run` is what the host tells a run's agent of its task tools: it is left out of
+//! the prompt's text too. `--no-mcp` says it takes no MCP server at all (`mcpCapabilities` with `http` and `stdio` false), so a
+//! run gives it the task tools through its shell. `Steps A ;; B ;; ...` runs each of the prompts above in turn and says what each
+//! said, a line each; `Run ["PROGRAM", "ARG", ...]` runs a program with this agent's environment and says its exit code and
+//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`.
+//!
 //! Any HTTP server a session is given with a bearer is kept by name: `CallOn SERVER TOOL JSON` calls its tool and `PromptOn
 //! SERVER NAME` gets its prompt, each saying what the server answered. An `https` server is reached with rustls trusting only
 //! the certificates in the PEM file `--mcp-ca=` names; without it an `https` server is not reached.
@@ -99,6 +105,8 @@ struct Shared {
     modes: Vec<String>,
     /// Whether it takes MCP servers over HTTP.
     http: bool,
+    /// It takes no MCP server: `--no-mcp`.
+    no_mcp: bool,
     /// Whether it reports a profile of its own, in Bypass, in the answer to `session/new` (`--forge-profile`).
     forge: bool,
     /// The error every prompt is answered with (`--limit=TEXT`), for an agent that is out of usage.
@@ -266,6 +274,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What the host tells an agent of its environments starts with this.
 const BRIEFING: &str = "Environments available in this session";
+/// What the host tells a run's agent of its task tools starts with this.
+const TASK_GUIDE: &str = "Task tools of this run";
 
 /// The text blocks of a prompt, joined, but for the host's briefing.
 fn prompt_text(blocks: &Value) -> String {
@@ -275,7 +285,7 @@ fn prompt_text(blocks: &Value) -> String {
         .flatten()
         .filter(|block| block["type"] == "text")
         .filter_map(|block| block["text"].as_str())
-        .filter(|text| !text.starts_with(BRIEFING))
+        .filter(|text| !text.starts_with(BRIEFING) && !text.starts_with(TASK_GUIDE))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -408,6 +418,70 @@ impl Shared {
             {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": pick("effort", "low"),
              "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
         ])
+    }
+
+    /// Keeps the MCP servers a session request gives, by name: an HTTP one with its bearer, the host's delegate and secret
+    /// tools through their stdio bridge, and the task tools' bridge entry by the address its environment holds.
+    fn keep_servers(&self, session: &str, params: &Value) {
+        for server in params["mcpServers"].as_array().into_iter().flatten() {
+            let bearer = server["headers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|header| header["name"] == "Authorization")
+                .and_then(|header| header["value"].as_str())
+                .and_then(|value| value.strip_prefix("Bearer "));
+            if let (Some(url), Some(token)) = (server["url"].as_str(), bearer) {
+                if let Some(name) = server["name"].as_str() {
+                    lock(&self.servers)
+                        .entry(session.to_owned())
+                        .or_default()
+                        .insert(name.to_owned(), (url.to_owned(), token.to_owned()));
+                }
+                let kept = match server["name"].as_str() {
+                    Some(canoa::brand::DELEGATE_SERVER) => Some(&self.tools),
+                    Some(canoa::brand::SECRETS_SERVER) => Some(&self.secret_tools),
+                    Some(canoa::brand::STORE_SERVER) => Some(&self.store_tools),
+                    Some(canoa::brand::KB_SERVER) => Some(&self.kb_tools),
+                    _ => None,
+                };
+                if let Some(kept) = kept {
+                    lock(kept).insert(session.to_owned(), (url.to_owned(), token.to_owned()));
+                }
+            } else if let Some(name) = server["name"].as_str()
+                && (name == canoa::brand::DELEGATE_SERVER || name == canoa::brand::SECRETS_SERVER)
+                && let Some((bridge, url, token)) = Bridge::start(server)
+            {
+                let (tools, bridges) = if name == canoa::brand::DELEGATE_SERVER {
+                    (&self.tools, &self.bridges)
+                } else {
+                    (&self.secret_tools, &self.secret_bridges)
+                };
+                lock(tools).insert(session.to_owned(), (url, token));
+                lock(bridges).insert(session.to_owned(), Arc::new(Mutex::new(bridge)));
+            } else if server["name"] == canoa::brand::TASK_SERVER {
+                // The task tools given as the bridge's entry: the stand-in reaches the address the entry's environment
+                // holds itself, starting no bridge, so `CallOn` names them as it names an HTTP server.
+                let named = |wanted: &str| {
+                    server["env"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|pair| pair["name"] == wanted)
+                        .and_then(|pair| pair["value"].as_str())
+                        .map(str::to_owned)
+                };
+                if let (Some(url), Some(token)) = (
+                    named(canoa::brand::DELEGATE_URL),
+                    named(canoa::brand::DELEGATE_TOKEN),
+                ) {
+                    lock(&self.servers)
+                        .entry(session.to_owned())
+                        .or_default()
+                        .insert(canoa::brand::TASK_SERVER.to_owned(), (url, token));
+                }
+            }
+        }
     }
 
     /// Sends a request and waits for the client's answer, or None when the client has gone.
@@ -664,6 +738,55 @@ impl Shared {
     fn delegated(&self, session: &str, text: &str, blocks: usize) -> Option<&'static str> {
         let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
         let said = match word {
+            "Steps" => {
+                for (at, step) in rest.split(" ;; ").enumerate() {
+                    if at > 0 {
+                        self.update(
+                            session,
+                            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "\n"}}),
+                        );
+                    }
+                    self.delegated(session, step.trim(), blocks);
+                }
+                return Some("end_turn");
+            }
+            "Run" => {
+                let words: Vec<String> = serde_json::from_str(rest).unwrap_or_default();
+                match words.split_first() {
+                    Some((program, args)) => match Command::new(program).args(args).output() {
+                        Ok(output) => format!(
+                            "exit {}: {}{}",
+                            output.status.code().unwrap_or(-1),
+                            String::from_utf8_lossy(&output.stdout).trim_end(),
+                            String::from_utf8_lossy(&output.stderr).trim_end()
+                        ),
+                        Err(error) => format!("not run: {error}"),
+                    },
+                    None => "Run takes a JSON list: the program, then its arguments".to_owned(),
+                }
+            }
+            "Earlier" => {
+                // What the person said earlier in this session, as its state keeps it: a follow-up shows the turn went on.
+                let history = self.with_state(|state| state[session]["history"].clone());
+                let said: Vec<String> = history
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|said| said["role"] == "user")
+                    .filter_map(|said| said["text"].as_str().map(str::to_owned))
+                    .collect();
+                format!("earlier: {}", said.join(" | "))
+            }
+            "EnvTo" => {
+                // What a variable of this agent's environment holds, written to a file and never said: a test reads a secret
+                // there to look for it everywhere else.
+                let (name, path) = rest.split_once(' ').unwrap_or((rest, ""));
+                let held = std::env::var(name).unwrap_or_default();
+                match std::fs::write(path.trim(), held) {
+                    Ok(()) => "kept".to_owned(),
+                    Err(error) => format!("not kept: {error}"),
+                }
+            }
             "Delegate" => {
                 let (source, task) = rest.split_once(' ').unwrap_or((rest, ""));
                 self.tool_call(
@@ -740,7 +863,7 @@ impl Shared {
                 let arguments = serde_json::from_str(arguments).unwrap_or(Value::Null);
                 self.tool_call(session, name, &arguments)
             }
-            "CallOn" => {
+            "CallOn" | "CallOnQuiet" => {
                 let mut words = rest.splitn(3, ' ');
                 let (server, tool, arguments) = (
                     words.next().unwrap_or(""),
@@ -764,6 +887,8 @@ impl Shared {
                             .unwrap_or("");
                         if answer["result"]["isError"] == true {
                             format!("error: {said}")
+                        } else if word == "CallOnQuiet" {
+                            "called".to_owned()
                         } else {
                             said.to_owned()
                         }
@@ -1269,6 +1394,8 @@ impl Shared {
                 }
                 if self.http {
                     agent["mcpCapabilities"] = json!({"http": true});
+                } else if self.no_mcp {
+                    agent["mcpCapabilities"] = json!({"http": false, "stdio": false});
                 }
                 if self.usage.is_some() {
                     agent["_meta"] = json!({USAGE_CAPABILITY: {"version": 1, "sources": ["reported"], "spend": false}});
@@ -1306,45 +1433,7 @@ impl Shared {
                 lock(&self.metas).insert(created.clone(), (params["_meta"].clone(), Value::Null));
                 lock(&self.directories)
                     .insert(created.clone(), params["additionalDirectories"].clone());
-                for server in params["mcpServers"].as_array().into_iter().flatten() {
-                    let bearer = server["headers"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|header| header["name"] == "Authorization")
-                        .and_then(|header| header["value"].as_str())
-                        .and_then(|value| value.strip_prefix("Bearer "));
-                    if let (Some(url), Some(token)) = (server["url"].as_str(), bearer) {
-                        if let Some(name) = server["name"].as_str() {
-                            lock(&self.servers)
-                                .entry(created.clone())
-                                .or_default()
-                                .insert(name.to_owned(), (url.to_owned(), token.to_owned()));
-                        }
-                        let kept = match server["name"].as_str() {
-                            Some(canoa::brand::DELEGATE_SERVER) => Some(&self.tools),
-                            Some(canoa::brand::SECRETS_SERVER) => Some(&self.secret_tools),
-                            Some(canoa::brand::STORE_SERVER) => Some(&self.store_tools),
-                            Some(canoa::brand::KB_SERVER) => Some(&self.kb_tools),
-                            _ => None,
-                        };
-                        if let Some(kept) = kept {
-                            lock(kept).insert(created.clone(), (url.to_owned(), token.to_owned()));
-                        }
-                    } else if let Some(name) = server["name"].as_str()
-                        && (name == canoa::brand::DELEGATE_SERVER
-                            || name == canoa::brand::SECRETS_SERVER)
-                        && let Some((bridge, url, token)) = Bridge::start(server)
-                    {
-                        let (tools, bridges) = if name == canoa::brand::DELEGATE_SERVER {
-                            (&self.tools, &self.bridges)
-                        } else {
-                            (&self.secret_tools, &self.secret_bridges)
-                        };
-                        lock(tools).insert(created.clone(), (url, token));
-                        lock(bridges).insert(created.clone(), Arc::new(Mutex::new(bridge)));
-                    }
-                }
+                self.keep_servers(&created, &params);
                 let mut opened =
                     json!({"sessionId": created, "configOptions": self.config_options(&created)});
                 if self.forge {
@@ -1439,7 +1528,15 @@ impl Shared {
                 });
                 self.send(json!({"id": id, "result": {"sessions": listed}}));
             }
+            ("session/resume", Some(id)) if self.reopens => {
+                self.keep_servers(&session, &params);
+                if let Some(cwd) = params["cwd"].as_str() {
+                    lock(&self.cwds).insert(session.clone(), cwd.to_owned());
+                }
+                self.send(json!({"id": id, "result": {}}));
+            }
             ("session/load", Some(id)) => {
+                self.keep_servers(&session, &params);
                 if let Some(cwd) = params["cwd"].as_str() {
                     lock(&self.cwds).insert(session.clone(), cwd.to_owned());
                 }
@@ -1505,6 +1602,7 @@ pub fn run(args: &[String]) {
             |list| list.split(',').map(str::to_owned).collect(),
         ),
         http: args.iter().any(|arg| arg == "--mcp-http"),
+        no_mcp: args.iter().any(|arg| arg == "--no-mcp"),
         forge: args.iter().any(|arg| arg == "--forge-profile"),
         limited: option_of(args, "limit"),
         secret_tools: Mutex::new(HashMap::new()),

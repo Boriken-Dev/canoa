@@ -50,7 +50,8 @@ mod tests {
 
     #[test]
     fn a_terminal_is_shown_no_control_character_and_json_reads_back_the_same() {
-        let said = "red \u{1b}[31m bell \u{7} c1 \u{9b}2J del \u{7f} turn \u{202e}txt.exe\nnext\tline";
+        let said =
+            "red \u{1b}[31m bell \u{7} c1 \u{9b}2J del \u{7f} turn \u{202e}txt.exe\nnext\tline";
         let text = shown(said);
         assert!(!text.chars().any(acts), "{text}");
         assert!(text.contains("\\u{1b}[31m"), "{text}");

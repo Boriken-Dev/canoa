@@ -27,13 +27,21 @@ const ANSWER_MARGIN: Duration = Duration::from_secs(60);
 /// The largest line either way.
 const MAX_LINE: usize = crate::config::DEFAULT_MAX_MESSAGE_BYTES;
 
-/// How long the answer to `body` may take: the wait the call asks of the host (`wait_ms`), if any, and a margin.
-fn answer_limit(body: &[u8]) -> Duration {
-    let wait = serde_json::from_slice::<Value>(body)
-        .ok()
+/// How long the answer to `body` may take: the wait the call asks of the host (`wait_ms`), if any, and a margin; a run's `ask`
+/// as long as the run holds its question (its role's `ask_minutes` at most, the request closed when the run ends).
+fn answer_limit(body: &[u8]) -> Option<Duration> {
+    let call = serde_json::from_slice::<Value>(body).ok();
+    let asks = call.as_ref().and_then(|call| call.pointer("/params/name"))
+        == Some(&Value::from("ask"))
+        && call.as_ref().and_then(|call| call.pointer("/method"))
+            == Some(&Value::from("tools/call"));
+    if asks {
+        return None;
+    }
+    let wait = call
         .and_then(|call| call.pointer("/params/arguments/wait_ms")?.as_u64())
         .unwrap_or(0);
-    Duration::from_millis(wait).saturating_add(ANSWER_MARGIN)
+    Some(Duration::from_millis(wait).saturating_add(ANSWER_MARGIN))
 }
 
 /// Why the bridge will not start.
@@ -138,12 +146,22 @@ impl Target {
 
     /// One request to the tool server: its status and body.
     fn post(&self, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+        self.post_for(body, answer_limit(body))
+    }
+
+    /// One request to the tool server whose answer may take `limit`, or as long as the server holds the request open (`None`):
+    /// its status and body.
+    pub(crate) fn post_for(
+        &self,
+        body: &[u8],
+        limit: Option<Duration>,
+    ) -> Result<(u16, Vec<u8>), String> {
         let mut stream = self
             .addresses
             .iter()
             .find_map(|address| TcpStream::connect_timeout(address, CONNECT_LIMIT).ok())
             .ok_or("the host's tool server is not listening")?;
-        let _ = stream.set_read_timeout(Some(answer_limit(body)));
+        let _ = stream.set_read_timeout(limit);
         let _ = stream.set_write_timeout(Some(CONNECT_LIMIT * 6));
         let mut sent = format!(
             "POST {} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\n\
@@ -334,7 +352,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_answer_may_take_the_wait_its_call_asks_for_and_a_margin_with_no_ceiling() {
+    fn an_answer_may_take_the_wait_its_call_asks_for_and_a_margin_with_no_ceiling_and_a_run_question_as_long_as_it_waits()
+     {
         let call = |wait: &str| {
             format!(
                 r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"task_status","arguments":{{"taskId":"t","wait_ms":{wait}}}}}}}"#
@@ -342,13 +361,22 @@ mod tests {
         };
         assert_eq!(
             answer_limit(call("1800000").as_bytes()),
-            Duration::from_secs(1800 + 60)
+            Some(Duration::from_secs(1800 + 60))
         );
         assert_eq!(
             answer_limit(call("7200000").as_bytes()),
-            Duration::from_secs(7200 + 60)
+            Some(Duration::from_secs(7200 + 60))
         );
-        assert_eq!(answer_limit(br#"{"method":"tools/list"}"#), ANSWER_MARGIN);
-        assert_eq!(answer_limit(b"not json"), ANSWER_MARGIN);
+        assert_eq!(
+            answer_limit(br#"{"method":"tools/list"}"#),
+            Some(ANSWER_MARGIN)
+        );
+        assert_eq!(answer_limit(b"not json"), Some(ANSWER_MARGIN));
+        assert_eq!(
+            answer_limit(
+                br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ask","arguments":{"question":"q"}}}"#
+            ),
+            None
+        );
     }
 }

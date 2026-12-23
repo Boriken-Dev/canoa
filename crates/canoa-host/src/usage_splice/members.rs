@@ -199,22 +199,7 @@ fn ps_time_ms(time: &str) -> Option<u64> {
 /// are; an unrelated process that took the id of a dead parent is older than the parent that now holds it, or younger only
 /// by being unrelated, and a table without creation times takes parents at their word.
 fn tree(listing: &str, root: u32) -> Vec<u32> {
-    let rows: Vec<Row> = listing
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let pid = fields.next()?.parse().ok()?;
-            let parent = fields.next()?.parse().ok()?;
-            let group = fields.next().and_then(|field| field.parse().ok());
-            let created = fields.next().and_then(|field| field.parse().ok());
-            Some(Row {
-                pid,
-                parent,
-                group,
-                created,
-            })
-        })
-        .collect();
+    let rows = rows(listing);
     let mut found: BTreeMap<u32, Option<u64>> = BTreeMap::new();
     found.insert(
         root,
@@ -245,6 +230,59 @@ fn tree(listing: &str, root: u32) -> Vec<u32> {
         }
     }
     found.into_keys().collect()
+}
+
+/// The rows of `listing`, each `PID PPID PGID CREATED` with `-` (or nothing) for a column the system does not give; a row that
+/// is anything else is skipped.
+fn rows(listing: &str) -> Vec<Row> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid = fields.next()?.parse().ok()?;
+            let parent = fields.next()?.parse().ok()?;
+            let group = fields.next().and_then(|field| field.parse().ok());
+            let created = fields.next().and_then(|field| field.parse().ok());
+            Some(Row {
+                pid,
+                parent,
+                group,
+                created,
+            })
+        })
+        .collect()
+}
+
+/// The processes `pid` was started from, its parent first, from the same snapshot as [`members`]; empty when the table cannot
+/// be read. A parent id that names a process created after its child names one that took a dead parent's id, and ends the
+/// line there, as does a loop.
+pub(crate) fn ancestors(pid: u32) -> Vec<u32> {
+    snapshot().map_or_else(Vec::new, |listing| line_of(&listing, pid))
+}
+
+/// [`ancestors`] of `pid` among the rows of `listing`.
+fn line_of(listing: &str, pid: u32) -> Vec<u32> {
+    let rows: BTreeMap<u32, Row> = rows(listing)
+        .into_iter()
+        .map(|row| (row.pid, row))
+        .collect();
+    let mut line = Vec::new();
+    let mut at = pid;
+    while let Some(row) = rows.get(&at) {
+        let Some(parent) = rows.get(&row.parent) else {
+            break;
+        };
+        let older = match (parent.created, row.created) {
+            (Some(parent), Some(own)) => parent <= own,
+            _ => true,
+        };
+        if !older || parent.pid == pid || line.contains(&parent.pid) {
+            break;
+        }
+        line.push(parent.pid);
+        at = parent.pid;
+    }
+    line
 }
 
 /// One row of the process table.
@@ -346,6 +384,20 @@ mod tests {
         assert_eq!(tree(listing, 10), [10, 20, 30]);
         assert_eq!(tree(listing, 40), [40, 50]);
         assert_eq!(tree(listing, 99), [99]);
+    }
+
+    #[test]
+    fn the_line_a_run_reads_its_depth_by_is_the_parents_up_to_a_reused_id_or_a_loop() {
+        let listing = "1 0 - 1\n10 1 - 5\n20 10 - 6\n30 20 - 7\n";
+        assert_eq!(line_of(listing, 30), [20, 10, 1]);
+        assert_eq!(line_of(listing, 99), Vec::<u32>::new());
+        // 10's id was taken, after 20 started, by a process that is not 20's parent.
+        let reused = "1 0 - 1\n10 1 - 9\n20 10 - 6\n30 20 - 7\n";
+        assert_eq!(line_of(reused, 30), [20]);
+        let looped = "10 20 - -\n20 10 - -\n30 20 - -\n";
+        assert_eq!(line_of(looped, 30), [20, 10]);
+        #[cfg(any(windows, target_os = "linux"))]
+        assert!(!ancestors(std::process::id()).is_empty());
     }
 
     #[test]

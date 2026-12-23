@@ -50,14 +50,19 @@ fn a_run_whose_agent_sends_nothing_ends_a_wait_with_8_once_idle_passed_on_the_ru
         assert_eq!(output.status.code(), Some(8), "{args:?}: {}", said(&output));
         let why = String::from_utf8_lossy(&output.stderr);
         assert!(why.contains(&id) && why.contains("seconds ago"), "{why}");
-        assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
     }
     let output = place.run(&["task", &id, "--stop"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
 #[test]
-fn watch_follows_two_runs_until_each_ended_and_a_terminal_is_shown_no_control_character_of_theirs() {
+fn watch_follows_two_runs_until_each_ended_and_a_terminal_is_shown_no_control_character_of_theirs()
+{
     let place = Place::new(&scripted());
     let one = place.detached("Say one \u{1b}[31mred", &["--role", "r"]);
     let two = place.detached("Say two \u{9b}2J", &["--role", "r"]);
@@ -91,4 +96,614 @@ fn watch_follows_two_runs_until_each_ended_and_a_terminal_is_shown_no_control_ch
     assert!(!raw_control(&json), "{json:?}");
     let row: Value = serde_json::from_str(&json).expect("JSON");
     assert_eq!(row["from_agent"]["artifacts"][0], "result", "{row}");
+}
+
+/// `canoa ARGS` started now and left running, for a test that runs two at once.
+fn started(place: &Place, args: &[&str]) -> std::process::Child {
+    place
+        .command(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("started")
+}
+
+#[test]
+fn a_run_waiting_on_a_permission_takes_the_first_of_two_answers_and_tells_the_other() {
+    let place = Place::new(&scripted());
+    let id = place.detached("McpCall", &["--role", "r"]);
+    reaches(&place, &id, "input_required");
+    // The header says the run holds its seat while it waits.
+    let output = place.run(&["task", &id]);
+    assert!(
+        said(&output).contains("keeps its seat"),
+        "{}",
+        said(&output)
+    );
+    let output = place.run(&["task", "wait", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(shown.contains("asks: marker"), "{shown}");
+    assert!(shown.contains("yes") && shown.contains("no"), "{shown}");
+    // A run's holder is offered a single allow and the refusals, never an "always".
+    assert!(!shown.contains("always"), "{shown}");
+    // An option the question does not offer is refused, and the question goes on waiting.
+    let output = place.run(&["task", &id, "--answer", "yes-always"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("not an option"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(place.tasks()[&id]["state"], "input_required");
+    // Words while a permission waits are the agent's next prompt, behind its turn.
+    let output = place.run(&["task", &id, "--send", "Say after"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("queued"),
+        "{}",
+        said(&output)
+    );
+    // Two answers at once: one wins, and the other is told.
+    let first = started(&place, &["task", &id, "--answer", "yes"]);
+    let second = started(&place, &["task", &id, "--answer", "yes"]);
+    let outputs = [
+        first.wait_with_output().expect("ends"),
+        second.wait_with_output().expect("ends"),
+    ];
+    let mut codes: Vec<Option<i32>> = outputs.iter().map(|output| output.status.code()).collect();
+    codes.sort_unstable();
+    assert_eq!(
+        codes,
+        [Some(0), Some(2)],
+        "{}\n{}",
+        said(&outputs[0]),
+        said(&outputs[1])
+    );
+    let told = outputs
+        .iter()
+        .find(|output| output.status.code() == Some(2))
+        .expect("the other");
+    let why = String::from_utf8_lossy(&told.stderr);
+    assert!(
+        why.contains("answered") || why.contains("asks nothing"),
+        "{why}"
+    );
+    // The queued prompt ran after the turn the answer let end, and its reply is the run's.
+    let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "after");
+    // An answer to a question of a run that has ended is refused in words.
+    let output = place.run(&["task", &id, "--answer", "yes"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("has ended"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "test-clock"),
+    ignore = "needs the test-clock feature (--all-features)"
+)]
+fn a_run_permission_no_one_answers_in_15_minutes_is_a_cancel() {
+    let place = Place::new(&scripted());
+    let id = place.detached("McpCall", &["--role", "r"]);
+    reaches(&place, &id, "input_required");
+    place.ahead(14 * 60);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(place.tasks()[&id]["state"], "input_required");
+    place.ahead(15 * 60 + 1);
+    // The agent is told its question was cancelled, and its turn ends so.
+    let row = reaches(&place, &id, "failed");
+    assert!(
+        row["task"].as_str().unwrap_or("").contains("cancelled"),
+        "{row}"
+    );
+}
+
+#[test]
+fn a_runner_killed_while_a_question_waits_is_lost_and_answers_to_it_are_refused() {
+    let place = Place::new(&scripted());
+    let id = place.detached("McpCall", &["--role", "r"]);
+    let row = reaches(&place, &id, "input_required");
+    let pid = u32::try_from(row["pid"].as_u64().expect("the runner's pid")).expect("a pid");
+    super::kill(pid);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "40"]);
+    assert_eq!(output.status.code(), Some(3), "{}", said(&output));
+    let output = place.run(&["task", &id, "--answer", "yes"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("has ended (lost)"),
+        "{}",
+        said(&output)
+    );
+}
+
+/// The scripted agent `ana` started with `args` beside `--scripted`, and the role `r` of it with `role` (`key = value` lines).
+fn scripted_with(args: &[&str], role: &str) -> String {
+    let given: String = args
+        .iter()
+        .map(|arg| format!("{}, ", serde_json::to_string(arg).expect("JSON")))
+        .collect();
+    let config = scripted().replace("\"--scripted\", ", &format!("\"--scripted\", {given}"));
+    assert!(config.contains(&given), "{config}");
+    format!("{config}{role}")
+}
+
+/// A brief of steps, each one of the scripted agent's prompts.
+fn steps(each: &[String]) -> String {
+    format!("Steps {}", each.join(" ;; "))
+}
+
+/// A call of the task tool `tool` with `arguments`, through the MCP server the run gave the agent.
+fn tool(tool: &str, arguments: &Value) -> String {
+    format!("CallOn {} {tool} {arguments}", canoa::brand::TASK_SERVER)
+}
+
+/// `canoa task ID --wait`'s reply, once the run completed.
+fn completed(place: &Place, id: &str) -> String {
+    let output = place.run(&["task", id, "--wait", "--timeout", "90"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// Every byte under `dir`, as text, for a secret to be looked for.
+fn every_file(dir: &std::path::Path) -> String {
+    let mut all = String::new();
+    let mut waiting = vec![dir.to_owned()];
+    while let Some(dir) = waiting.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                waiting.push(path);
+            } else if let Ok(bytes) = std::fs::read(&path) {
+                all.push_str(&String::from_utf8_lossy(&bytes));
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn a_run_agent_reports_attaches_and_asks_the_wait_shows_the_question_and_the_answer_lets_it_finish()
+{
+    let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+    std::fs::write(place.work().join("out.txt"), "the work").expect("written");
+    let token_file = place.work().join("token.txt");
+    let brief = steps(&[
+        format!(
+            "EnvTo {} {}",
+            canoa::brand::TASK_TOKEN,
+            token_file.display()
+        ),
+        tool(
+            "report",
+            &serde_json::json!({"text": "halfway \u{1b}[2J there", "percent": 50}),
+        ),
+        tool("attach", &serde_json::json!({"path": "out.txt"})),
+        tool(
+            "ask",
+            &serde_json::json!({"question": "Go on? \u{1b}]0;owned\u{7}", "options": ["yes", "no \u{9b}1m"]}),
+        ),
+    ]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    let watch = started(&place, &["task", "watch", &id]);
+    let output = place.run(&["task", "wait", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(!raw_control(&shown), "{shown:?}");
+    assert!(
+        shown.contains("asks: Go on? \\u{1b}]0;owned\\u{7}"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("yes") && shown.contains("no \\u{9b}1m"),
+        "{shown}"
+    );
+    // --json marks the question as the agent's, and holds no raw control character either.
+    let output = place.run(&["task", &id, "--json"]);
+    let json = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(!raw_control(&json), "{json:?}");
+    let row: Value = serde_json::from_str(&json).expect("JSON");
+    assert_eq!(row["from_agent"]["question"]["kind"], "ask", "{row}");
+    assert_eq!(
+        row["from_agent"]["question"]["text"], "Go on? \u{1b}]0;owned\u{7}",
+        "{row}"
+    );
+    let output = place.run(&["task", &id, "--send", "yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = completed(&place, &id);
+    assert!(reply.contains("reported"), "{reply}");
+    assert!(reply.contains("attached as"), "{reply}");
+    assert!(reply.trim_end().ends_with("yes"), "{reply}");
+    let watched = watch.wait_with_output().expect("ends");
+    assert_eq!(watched.status.code(), Some(0), "{}", said(&watched));
+    let printed = String::from_utf8_lossy(&watched.stdout).into_owned();
+    assert!(!raw_control(&printed), "{printed:?}");
+    assert!(printed.contains("halfway \\u001b[2J there"), "{printed}");
+    assert!(printed.contains("\"percent\":50"), "{printed}");
+    assert!(
+        printed.contains("out.txt") && printed.contains("the work"),
+        "{printed}"
+    );
+    // An agent that takes an MCP server never has the bearer in its environment.
+    assert_eq!(std::fs::read_to_string(&token_file).expect("kept"), "");
+}
+
+#[test]
+fn a_run_agent_may_ask_max_asks_questions_and_one_more_is_refused() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], "max_asks = 1\n"));
+    let ask = |question: &str| tool("ask", &serde_json::json!({"question": question}));
+    let id = place.detached(&steps(&[ask("first?"), ask("second?")]), &["--role", "r"]);
+    let output = place.run(&["task", "wait", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let output = place.run(&["task", &id, "--send", "go ahead"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = completed(&place, &id);
+    assert!(reply.contains("go ahead"), "{reply}");
+    assert!(
+        reply.contains("may ask 1 questions and has asked them"),
+        "{reply}"
+    );
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "test-clock"),
+    ignore = "needs the test-clock feature (--all-features)"
+)]
+fn a_question_no_one_answers_in_ask_minutes_answers_itself() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], "ask_minutes = 2\n"));
+    let id = place.detached(
+        &tool("ask", &serde_json::json!({"question": "anyone?"})),
+        &["--role", "r"],
+    );
+    reaches(&place, &id, "input_required");
+    place.ahead(60);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(place.tasks()[&id]["state"], "input_required");
+    place.ahead(121);
+    let reply = completed(&place, &id);
+    assert!(
+        reply.contains("no answer: use your best judgement or stop"),
+        "{reply}"
+    );
+}
+
+#[test]
+fn attach_takes_a_file_inside_the_folder_and_refuses_a_folder_one_past_the_limit_and_one_outside() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], "attach_bytes = 16\n"));
+    let work = place.work();
+    std::fs::create_dir_all(work.join("sub")).expect("made");
+    std::fs::write(work.join("small.txt"), "fits").expect("written");
+    std::fs::write(work.join("big.txt"), "seventeen bytes!!").expect("written");
+    let outside = place.home().join("secret.txt");
+    std::fs::write(&outside, "not the agent's").expect("written");
+    let mut each = vec![
+        tool("attach", &serde_json::json!({"path": "small.txt"})),
+        tool("attach", &serde_json::json!({"path": "sub"})),
+        tool("attach", &serde_json::json!({"path": "big.txt"})),
+        tool("attach", &serde_json::json!({"text": "seventeen bytes!!"})),
+        tool(
+            "attach",
+            &serde_json::json!({"path": outside.to_string_lossy()}),
+        ),
+        tool(
+            "attach",
+            &serde_json::json!({"text": "short", "name": "result"}),
+        ),
+    ];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, work.join("leak.txt")).expect("linked");
+        each.push(tool("attach", &serde_json::json!({"path": "leak.txt"})));
+    }
+    let id = place.detached(&steps(&each), &["--role", "r"]);
+    let reply = completed(&place, &id);
+    let lines: Vec<&str> = reply.lines().collect();
+    assert!(lines[0].contains("attached as"), "{reply}");
+    assert!(
+        lines[1].starts_with("error:") && lines[1].contains("folder"),
+        "{reply}"
+    );
+    assert!(lines[2].contains("more than 16 (attach_bytes)"), "{reply}");
+    assert!(
+        lines[3].contains("at most 16 bytes (attach_bytes)"),
+        "{reply}"
+    );
+    assert!(lines[4].contains("outside the task's folder"), "{reply}");
+    assert!(
+        lines[5].contains("the name result is the task's reply"),
+        "{reply}"
+    );
+    #[cfg(unix)]
+    assert!(lines[6].contains("outside the task's folder"), "{reply}");
+    let output = place.run(&["task", &id, "--json"]);
+    let row: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    let names = row["from_agent"]["artifacts"].to_string();
+    assert!(
+        names.contains("small.txt") && !names.contains("secret"),
+        "{row}"
+    );
+    assert!(!every_file(&place.home().join("runs")).contains("not the agent's"));
+}
+
+#[test]
+fn an_agent_that_takes_no_mcp_server_reports_asks_and_attaches_from_its_shell_and_only_it_has_the_bearer()
+ {
+    let place = Place::new(&scripted_with(&["--no-mcp"], ""));
+    std::fs::write(place.work().join("out.txt"), "the work").expect("written");
+    let token_file = place.work().join("token.txt");
+    let program = super::support::host_binary();
+    let run = |args: &[&str]| {
+        let mut words = vec![program];
+        words.extend_from_slice(args);
+        format!("Run {}", serde_json::to_string(&words).expect("JSON"))
+    };
+    let out = place.work().join("out.txt");
+    let brief = steps(&[
+        format!(
+            "EnvTo {} {}",
+            canoa::brand::TASK_TOKEN,
+            token_file.display()
+        ),
+        run(&["task", "report", "halfway", "--percent", "50"]),
+        run(&["task", "attach", &out.to_string_lossy()]),
+        run(&["task", "ask", "Go on?", "--option", "yes", "--option", "no"]),
+    ]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    let watch = started(&place, &["task", "watch", &id]);
+    let output = place.run(&["task", "wait", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("asks: Go on?"),
+        "{}",
+        said(&output)
+    );
+    let output = place.run(&["task", &id, "--send", "yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = completed(&place, &id);
+    assert!(reply.contains("exit 0: reported"), "{reply}");
+    assert!(reply.contains("exit 0: attached as"), "{reply}");
+    assert!(reply.trim_end().ends_with("exit 0: yes"), "{reply}");
+    let watched = watch.wait_with_output().expect("ends");
+    let printed = String::from_utf8_lossy(&watched.stdout).into_owned();
+    assert!(
+        printed.contains("halfway") && printed.contains("the work"),
+        "{printed}"
+    );
+    // The bearer was in this agent's environment, and nowhere a person or a log can read it.
+    let token = std::fs::read_to_string(&token_file).expect("kept");
+    assert!(token.len() >= 32, "{token:?}");
+    for args in [
+        vec!["tasks", "--json", "--all"],
+        vec!["task", id.as_str(), "--json"],
+    ] {
+        let output = place.run(&args);
+        assert!(!said(&output).contains(&token), "{args:?}");
+    }
+    assert!(
+        !every_file(&place.home()).contains(&token),
+        "the home holds the bearer"
+    );
+    assert!(!said(&watched).contains(&token), "watch printed the bearer");
+    // Outside a run's agent, the shell form says what it is for.
+    let output = place.run(&["task", "report", "nobody hears"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains(canoa::brand::TASK_URL),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn what_an_answer_said_reaches_the_agent_and_is_left_out_of_the_runs_record() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+    let ask = format!(
+        "CallOnQuiet {} ask {}",
+        canoa::brand::TASK_SERVER,
+        serde_json::json!({"question": "Which one?"})
+    );
+    let id = place.detached(&ask, &["--role", "r"]);
+    let output = place.run(&["task", "wait", &id]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let output = place.run(&["task", &id, "--send", "the zebra-coloured one"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(completed(&place, &id).trim(), "called");
+    let record = every_file(&place.home());
+    assert!(
+        record.contains("called"),
+        "the reply is in the run's record"
+    );
+    assert!(
+        !record.contains("zebra-coloured"),
+        "the answer is in the run's record"
+    );
+}
+
+/// The scripted agent of [`scripted_with`] with `args`, whose conversations are kept in a file of the place's own, so the agent
+/// a follow-up's runner starts loads the session the earlier one had.
+fn remembering(args: &[&str], role: &str) -> Place {
+    let place = Place::new("");
+    let state = format!("--state={}", place.scratch.0.join("agent.json").display());
+    let mut given = vec![state.as_str()];
+    given.extend_from_slice(args);
+    std::fs::write(place.config(), scripted_with(&given, role)).expect("written");
+    place
+}
+
+/// `canoa task ID --send TEXT` to a run that ended: the follow-up's id.
+fn followed(place: &Place, id: &str, text: &str) -> String {
+    let output = place.run(&["task", id, "--send", text]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let next = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    assert!(
+        !next.is_empty() && next != id && !next.contains(char::is_whitespace),
+        "{}",
+        said(&output)
+    );
+    next
+}
+
+#[test]
+fn a_follow_up_on_a_finished_run_goes_on_with_its_session_and_a_second_is_sent_to_the_first() {
+    let place = remembering(&[], "");
+    let id = place.detached("Say first", &["--role", "r"]);
+    assert_eq!(completed(&place, &id).trim(), "first");
+    let next = followed(&place, &id, "Earlier");
+    let reply = completed(&place, &next);
+    assert!(reply.contains("earlier: Say first"), "{reply}");
+    let rows = place.tasks();
+    let (earlier, later) = (&rows[&id], &rows[&next]);
+    assert!(earlier["context_id"].is_string(), "{earlier}");
+    assert_eq!(later["context_id"], earlier["context_id"]);
+    assert_eq!(later["session_id"], earlier["session_id"]);
+    assert_eq!(later["follows"], id.as_str());
+    assert_eq!(earlier["followed_by"], next.as_str());
+    // A run is followed up once: words to it again are sent to its follow-up.
+    let output = place.run(&["task", &id, "--send", "Earlier"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains(&format!("already followed up by run {next}")),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn two_follow_ups_sent_at_once_to_one_ended_run_start_one_run() {
+    let place = remembering(&[], "");
+    let id = place.detached("Say first", &["--role", "r"]);
+    assert_eq!(completed(&place, &id).trim(), "first");
+    let one = started(&place, &["task", &id, "--send", "Say one"]);
+    let two = started(&place, &["task", &id, "--send", "Say two"]);
+    let outputs = [
+        one.wait_with_output().expect("ends"),
+        two.wait_with_output().expect("ends"),
+    ];
+    let mut codes: Vec<Option<i32>> = outputs.iter().map(|output| output.status.code()).collect();
+    codes.sort_unstable();
+    assert_eq!(
+        codes,
+        [Some(0), Some(2)],
+        "{}\n{}",
+        said(&outputs[0]),
+        said(&outputs[1])
+    );
+    let rows = place.tasks();
+    let follow_ups: Vec<&String> = rows
+        .iter()
+        .filter(|(_, row)| row["follows"] == id.as_str())
+        .map(|(next, _)| next)
+        .collect();
+    assert_eq!(follow_ups.len(), 1, "{rows:?}");
+    let reply = completed(&place, follow_ups[0]);
+    assert!(reply.trim() == "one" || reply.trim() == "two", "{reply}");
+}
+
+#[test]
+fn a_follow_up_on_a_run_whose_runner_was_killed_goes_on_with_its_session() {
+    let place = remembering(&[], "");
+    let id = place.detached("Wait", &["--role", "r"]);
+    let until = Instant::now() + Duration::from_secs(60);
+    let row = loop {
+        let row = place.tasks().remove(&id).unwrap_or_default();
+        if row["state"] == "working" && row["session_id"].is_string() {
+            break row;
+        }
+        assert!(
+            Instant::now() < until,
+            "run {id} never worked in a session: {row}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let pid = u32::try_from(row["pid"].as_u64().expect("the runner's pid")).expect("a pid");
+    super::kill(pid);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "40"]);
+    assert_eq!(output.status.code(), Some(3), "{}", said(&output));
+    let next = followed(&place, &id, "Earlier");
+    let reply = completed(&place, &next);
+    assert!(reply.contains("earlier: Wait"), "{reply}");
+    assert_eq!(place.tasks()[&next]["session_id"], row["session_id"]);
+}
+
+#[test]
+fn a_follow_up_whose_login_has_no_room_ends_with_4_and_is_never_moved_to_another_seats() {
+    let place = Place::new("");
+    let state = format!("--state={}", place.scratch.0.join("agent.json").display());
+    let program =
+        super::support::quoted(&super::support::example("stdio_agent", false).to_string_lossy());
+    let mut config = String::new();
+    for name in ["ana", "bea"] {
+        config.push_str(&format!(
+            "[host.agents.{name}]\nprogram = {program}\nargs = [\"--scripted\", {}, \"--modes=default,bypassPermissions\"]\n\
+             listen = \"127.0.0.1:0\"\n\n",
+            super::support::quoted(&state)
+        ));
+    }
+    config.push_str(
+        "[host.roles.r]\nstrategy = [\"priority\"]\nmembers = [{ agent = \"ana\", priority = 2, max_concurrent = 1 }, \
+         { agent = \"bea\", priority = 1, max_concurrent = 1 }]\n",
+    );
+    std::fs::write(place.config(), config).expect("written");
+    let id = place.detached("Say first", &["--role", "r"]);
+    assert_eq!(completed(&place, &id).trim(), "first");
+    assert_eq!(place.tasks()[&id]["agent"], "ana");
+    // Another run of the role takes ana's one seat.
+    let busy = place.detached("Wait", &["--role", "r"]);
+    reaches(&place, &busy, "working");
+    assert_eq!(place.tasks()[&busy]["agent"], "ana");
+    let output = place.run(&["task", &id, "--send", "Earlier"]);
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    let why = said(&output);
+    assert!(why.contains("ana") && why.contains("never moved"), "{why}");
+    // bea had room, and took nothing.
+    assert!(
+        place.tasks().values().all(|row| row["agent"] != "bea"),
+        "{:?}",
+        place.tasks()
+    );
+    let output = place.run(&["task", &busy, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+#[test]
+fn a_run_started_from_a_run_at_max_depth_ends_with_2_naming_it() {
+    let place = Place::new(&scripted());
+    let program = super::support::host_binary();
+    let work = place.work();
+    let started_from = |brief: &std::path::Path| {
+        let words = [
+            program,
+            "run",
+            "--role",
+            "r",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ];
+        format!("Run {}", serde_json::to_string(&words).expect("JSON"))
+    };
+    let (middle, last) = (work.join("middle.txt"), work.join("last.txt"));
+    std::fs::write(&last, "Say deepest").expect("written");
+    std::fs::write(&middle, started_from(&last)).expect("written");
+    // A person's run (1 deep) starts one from its agent (2 deep, the default max_depth), whose agent's run would be 3 deep.
+    let id = place.detached(&started_from(&middle), &["--role", "r"]);
+    let reply = completed(&place, &id);
+    assert!(reply.contains("exit 0: exit 2:"), "{reply}");
+    assert!(reply.contains("max_depth is 2"), "{reply}");
+    assert!(!reply.contains("deepest"), "{reply}");
+    let mut depths: Vec<i64> = place
+        .tasks()
+        .values()
+        .filter_map(|row| row["depth"].as_i64())
+        .collect();
+    depths.sort_unstable();
+    assert_eq!(depths, [1, 2]);
 }

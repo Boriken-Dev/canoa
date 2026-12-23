@@ -65,6 +65,13 @@ pub(super) struct TaskArgs {
     /// Cancel the run's task.
     #[arg(long, conflicts_with = "wait")]
     pub(super) stop: bool,
+    /// Send TEXT to the run: the answer to the question its agent asks, else the agent's next prompt, queued behind its turn.
+    /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed.
+    #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
+    pub(super) send: Option<String>,
+    /// Answer the question or permission the run waits on with one of the options it offers.
+    #[arg(long, value_name = "OPTION", conflicts_with_all = ["wait", "stop", "send"])]
+    pub(super) answer: Option<String>,
     /// Print the run as JSON.
     #[arg(long)]
     pub(super) json: bool,
@@ -95,6 +102,36 @@ pub(super) enum TaskCommand {
         /// Print the run as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// From the shell of a run's agent that takes no MCP server: tell whoever holds the run what you are doing now.
+    Report {
+        /// What you are doing, in a sentence or two.
+        text: String,
+        /// How far the work is, 0 to 100.
+        #[arg(long)]
+        percent: Option<u32>,
+    },
+    /// From the shell of a run's agent that takes no MCP server: ask whoever holds the run a question, wait for the answer and
+    /// print it.
+    Ask {
+        /// The question, complete in itself.
+        question: String,
+        /// An answer to choose from (up to 8); none for an answer in words.
+        #[arg(long = "option", value_name = "ANSWER")]
+        options: Vec<String>,
+    },
+    /// From the shell of a run's agent that takes no MCP server: hand over a file inside the task's folder, or text, as an
+    /// artifact of the task.
+    Attach {
+        /// The file, inside the task's folder.
+        #[arg(required_unless_present = "text", conflicts_with = "text")]
+        path: Option<std::path::PathBuf>,
+        /// Text to attach in place of a file.
+        #[arg(long)]
+        text: Option<String>,
+        /// The artifact's name: the file's name, or `note` for text, by default.
+        #[arg(long)]
+        name: Option<String>,
     },
 }
 
@@ -128,7 +165,10 @@ fn last_heard(row: &Run, now: i64) -> String {
     let at = row.last_at.unwrap_or(row.created);
     let ago = now.saturating_sub(at).max(0) / 1000;
     let kind = row.last_kind.as_deref().unwrap_or(state::STARTING);
-    format!("its last update, {}, came {ago} seconds ago", said::shown(kind))
+    format!(
+        "its last update, {}, came {ago} seconds ago",
+        said::shown(kind)
+    )
 }
 
 /// Reads the rows of `ids` until one ends or, when `until` says so, asks a question: that row. A run that has not, when a limit
@@ -180,7 +220,9 @@ pub(super) fn wait_for(
         {
             let each: Vec<String> = going
                 .iter()
-                .map(|(row, shown)| format!("run {} is still {shown}: {}", row.id, last_heard(row, now)))
+                .map(|(row, shown)| {
+                    format!("run {} is still {shown}: {}", row.id, last_heard(row, now))
+                })
                 .collect();
             return Err(ending(
                 runs::EXIT_TIMEOUT,
@@ -344,13 +386,17 @@ fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
             let question = task.and_then(question_of);
             let how = match question.as_ref().map(|question| question.kind.as_str()) {
                 Some("permission") => "--answer OPTION",
-                Some(_) if question.as_ref().is_some_and(|question| !question.options.is_empty()) => {
+                Some(_)
+                    if question
+                        .as_ref()
+                        .is_some_and(|question| !question.options.is_empty()) =>
+                {
                     "--answer OPTION or --send TEXT"
                 }
                 _ => "--send TEXT",
             };
             format!(
-                "run {} waits for an answer ({} task {} {how})",
+                "run {} waits for an answer and keeps its seat meanwhile ({} task {} {how})",
                 row.id,
                 canoa::brand::PROGRAM,
                 row.id
@@ -402,8 +448,14 @@ fn line_of(row: &Run, shown: &str) -> String {
         .chain(row.login.clone())
         .collect::<Vec<_>>()
         .join(" ");
+    // A run that waits on its question holds its seat on the login meanwhile, which a reader counting a role's room needs to see.
+    let waits = if shown == state::INPUT_REQUIRED {
+        "  (keeps its seat while it waits)"
+    } else {
+        ""
+    };
     said::shown(&format!(
-        "{}  {shown:<14}  {who}  {}",
+        "{}  {shown:<14}  {who}  {}{waits}",
         row.id,
         row.title.as_deref().unwrap_or("")
     ))
@@ -465,6 +517,36 @@ fn seconds(value: Option<u64>) -> Option<Duration> {
 pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
     match &args.command {
         Some(TaskCommand::Watch { ids }) => return watch(&ids_of(ids)?, front),
+        Some(TaskCommand::Report { text, percent }) => {
+            let report = super::task_agent::Report {
+                text,
+                percent: *percent,
+            };
+            return super::task_agent::call(front, "report", report);
+        }
+        Some(TaskCommand::Ask { question, options }) => {
+            let ask = super::task_agent::Ask { question, options };
+            return super::task_agent::call(front, "ask", ask);
+        }
+        Some(TaskCommand::Attach { path, text, name }) => {
+            // A path is the file this shell names, wherever in the folder it stands; the run checks it is inside.
+            let path = match path {
+                Some(path) => Some(
+                    std::env::current_dir()
+                        .map_err(|error| Failed::run(format!("this shell's folder: {error}")))?
+                        .join(path)
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                None => None,
+            };
+            let attach = super::task_agent::Attach {
+                path,
+                text: text.as_deref(),
+                name: name.as_deref(),
+            };
+            return super::task_agent::call(front, "attach", attach);
+        }
         Some(TaskCommand::Wait {
             ids,
             timeout,
@@ -496,18 +578,30 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
     if args.stop {
         return stop(&home, &rows, row, args.json, front);
     }
+    if let Some(text) = &args.send {
+        return send(
+            front,
+            (&home, &rows),
+            row,
+            Sent::Text(text.clone()),
+            args.json,
+        );
+    }
+    if let Some(option) = &args.answer {
+        return send(
+            front,
+            (&home, &rows),
+            row,
+            Sent::Option(option.clone()),
+            args.json,
+        );
+    }
     if args.wait {
         let limits = Limits {
             timeout: seconds(args.timeout),
             idle: seconds(args.idle),
         };
-        let ended = wait_for(
-            &home,
-            &rows,
-            &[id.to_owned()],
-            limits,
-            Until::EndOrQuestion,
-        )?;
+        let ended = wait_for(&home, &rows, &[id.to_owned()], limits, Until::EndOrQuestion)?;
         return finish(front, &home, &ended, &rows, (args.json, None));
     }
     show(front, &home, &row, &rows, (args.json, false))?;
@@ -557,26 +651,8 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
             format!("run {} had already ended: {shown}", row.id),
         ));
     }
-    // A run just started may not have its task yet: its runner records it once the agent took the brief.
-    let deadline = clock::after(Duration::from_secs(30));
-    let mut row = row;
-    let task_id = loop {
-        if let Some(task) = task_of(&row) {
-            break task.id;
-        }
-        let now = rows.now().map_err(Failed::run)?;
-        if state::is_final(shown_of(home, &row, now)) || clock::passed(deadline) {
-            return Err(Failed::run(format!(
-                "run {} has not started its task",
-                row.id
-            )));
-        }
-        std::thread::sleep(Duration::from_millis(200));
-        row = rows
-            .get(&row.id)
-            .map_err(Failed::run)?
-            .ok_or_else(|| Failed::run(format!("run {} is gone", row.id)))?;
-    };
+    let (row, task) = started_task(home, rows, row)?;
+    let task_id = task.id;
     let reach = reach_of(home, &row)?;
     let answered = link::dial(&reach.name, (reach.identity, reach.runner), |client| {
         client.cancel_task(&CancelTaskRequest {
@@ -597,7 +673,13 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
         timeout: Some(STOP_WAIT),
         idle: None,
     };
-    let ended = match wait_for(home, rows, core::slice::from_ref(&row.id), limits, Until::End) {
+    let ended = match wait_for(
+        home,
+        rows,
+        core::slice::from_ref(&row.id),
+        limits,
+        Until::End,
+    ) {
         Err(failed) if i32::from(failed.status) == runs::EXIT_TIMEOUT => {
             return Err(ending(
                 runs::EXIT_STOPPING,
@@ -627,6 +709,241 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
             why_of(&ended, &shown, task_of(&ended).as_ref()),
         ))
     }
+}
+
+/// The run's row once its task has begun, and the task: a run just started may not have it yet, since its runner records it
+/// once the agent took the brief.
+fn started_task(home: &Home, rows: &Runs, row: Run) -> Result<(Run, Task), Failed> {
+    let deadline = clock::after(Duration::from_secs(30));
+    let mut row = row;
+    loop {
+        if let Some(task) = task_of(&row) {
+            return Ok((row, task));
+        }
+        let now = rows.now().map_err(Failed::run)?;
+        if state::is_final(shown_of(home, &row, now)) || clock::passed(deadline) {
+            return Err(Failed::run(format!(
+                "run {} has not started its task",
+                row.id
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        row = rows
+            .get(&row.id)
+            .map_err(Failed::run)?
+            .ok_or_else(|| Failed::run(format!("run {} is gone", row.id)))?;
+    }
+}
+
+/// An option chosen, as the data part of an answer writes it (ACP's permission outcome).
+#[derive(Serialize)]
+struct Chosen<'a> {
+    outcome: ChosenOutcome<'a>,
+}
+
+#[derive(Serialize)]
+struct ChosenOutcome<'a> {
+    outcome: &'static str,
+    #[serde(rename = "optionId")]
+    option_id: &'a str,
+}
+
+/// What `--send` and `--answer` give a run.
+enum Sent {
+    Text(String),
+    Option(String),
+}
+
+/// The message that gives `sent` to `task`: it names the question it answers when it answers one.
+fn message_of(task: &Task, question: Option<&Question>, sent: &Sent) -> coqui_a2a::model::Message {
+    use coqui_a2a::model::{Message, Part, Role};
+    let mut message = match sent {
+        Sent::Text(text) => {
+            Message::text(Role::User, format!("send-{}", runs::new_id()), text.clone())
+        }
+        Sent::Option(option) => Message {
+            message_id: format!("answer-{}", runs::new_id()),
+            role: Role::User,
+            parts: vec![Part::data(
+                serde_json::to_value(Chosen {
+                    outcome: ChosenOutcome {
+                        outcome: "selected",
+                        option_id: option,
+                    },
+                })
+                .unwrap_or_default(),
+            )],
+            ..Message::default()
+        },
+    };
+    message.task_id = Some(task.id.clone());
+    message.context_id.clone_from(&task.context_id);
+    if let Some(question) = question {
+        let mut metadata = serde_json::Map::new();
+        metadata.insert(
+            crate::delegate::run::ANSWERS.to_owned(),
+            Value::String(question.id.clone()),
+        );
+        message.metadata = Some(metadata);
+    }
+    message
+}
+
+/// `task ID --send TEXT` and `task ID --answer OPTION`: through the runner's pipe while the run's work goes on. Words answer the
+/// question the agent asked through `ask`, else they are its next prompt, queued behind its turn; an option answers the question
+/// or permission it waits on. Each answer names the question it answers, so the first of two wins and the other is told. Words
+/// to a run that ended are a follow-up.
+fn send(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: Run,
+    sent: Sent,
+    json: bool,
+) -> Result<(), Failed> {
+    let now = rows.now().map_err(Failed::run)?;
+    let shown = shown_of(home, &row, now).to_owned();
+    if state::is_final(&shown) {
+        return match sent {
+            Sent::Text(text) => follow_up(front, (home, rows), &row, &text, json),
+            Sent::Option(_) => Err(ending(
+                runs::EXIT_USAGE,
+                format!("run {} has ended ({shown}): it asks nothing", row.id),
+            )),
+        };
+    }
+    let (row, task) = started_task(home, rows, row)?;
+    let question = question_of(&task);
+    let answers = match (&sent, &question) {
+        (Sent::Option(_), None) => {
+            return Err(ending(
+                runs::EXIT_USAGE,
+                format!(
+                    "run {} asks nothing now: --send TEXT gives its agent a prompt",
+                    row.id
+                ),
+            ));
+        }
+        (Sent::Option(_), Some(question)) => Some(question),
+        (Sent::Text(_), Some(question)) if question.kind == "ask" => Some(question),
+        (Sent::Text(_), _) => None,
+    };
+    let message = message_of(&task, answers, &sent);
+    let reach = reach_of(home, &row)?;
+    let answered = link::dial(&reach.name, (reach.identity, reach.runner), |client| {
+        client.send_message(&coqui_a2a::model::SendMessageRequest::new(message))
+    });
+    let refused = match answered {
+        Ok(Ok(_)) => {
+            let what = answers.map_or_else(
+                || "queued: it is the agent's next prompt once its turn ends".to_owned(),
+                |question| format!("answered {}", question.id),
+            );
+            return if json {
+                let mut taken = serde_json::Map::new();
+                taken.insert("id".to_owned(), Value::String(row.id.clone()));
+                match answers {
+                    Some(question) => {
+                        taken.insert("answered".to_owned(), Value::String(question.id.clone()))
+                    }
+                    None => taken.insert("queued".to_owned(), Value::Bool(true)),
+                };
+                print(front, &Value::Object(taken).to_string())
+            } else {
+                print(front, &format!("run {}: {what}", row.id))
+            };
+        }
+        Ok(Err(coqui_a2a::ClientError::Remote(error))) => error.message,
+        Ok(Err(error)) => return Err(Failed::run(format!("run {}: {error}", row.id))),
+        Err(link::DialError::NotListening) => "its runner has ended".to_owned(),
+        Err(link::DialError::Failed(why)) => return Err(Failed::run(why)),
+    };
+    // Words that came as the run's work ended start a follow-up once its row says it ended.
+    let ended = refused.starts_with("the task has ended") || refused == "its runner has ended";
+    if let (Sent::Text(text), None, true) = (&sent, answers, ended) {
+        let limits = Limits {
+            timeout: Some(STOP_WAIT),
+            idle: None,
+        };
+        if let Ok(ended) = wait_for(
+            home,
+            rows,
+            core::slice::from_ref(&row.id),
+            limits,
+            Until::End,
+        ) {
+            return follow_up(front, (home, rows), &ended, text, json);
+        }
+    }
+    Err(ending(
+        runs::EXIT_USAGE,
+        format!("run {} refused it: {}", row.id, said::shown(&refused)),
+    ))
+}
+
+/// Words to a run that ended or was lost: a follow-up, a new run that goes on with the same session of the agent, in the same
+/// context and on the same login, through a runner of its own. Its id is printed. A run is followed up once: of two sent at once,
+/// one starts and the other is told its id.
+fn follow_up(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: &Run,
+    text: &str,
+    json: bool,
+) -> Result<(), Failed> {
+    if row.session_id.is_none() {
+        return Err(ending(
+            runs::EXIT_USAGE,
+            format!(
+                "run {} ended before its agent opened a session: there is nothing to follow up; start a new run",
+                row.id
+            ),
+        ));
+    }
+    if text.trim().is_empty() {
+        return Err(Failed::usage("the message is empty"));
+    }
+    let id = runs::new_id();
+    crate::control::owned_dir(&runs::run_dir(home.dir(), &id)).map_err(Failed::run)?;
+    let follow_up = Run {
+        id: id.clone(),
+        context_id: row.context_id.clone(),
+        role: row.role.clone(),
+        // A role's run names the agent its member ran; the follow-up asks the role again, for that member alone.
+        agent: row.agent.clone().filter(|_| row.role.is_none()),
+        model: row.model.clone().filter(|_| row.role.is_none()),
+        effort: row.effort.clone().filter(|_| row.role.is_none()),
+        folder: row.folder.clone(),
+        project: row.project.clone(),
+        title: row.title.clone(),
+        state: state::STARTING.to_owned(),
+        created: runner::now_ms(),
+        pid: Some(i64::from(std::process::id())),
+        pid_started: runs::own_start(),
+        follows: Some(row.id.clone()),
+        depth: row.depth,
+        ..Run::default()
+    };
+    match rows.follow(&row.id, &follow_up).map_err(Failed::run)? {
+        Ok(()) => {}
+        Err(already) if already.is_empty() => {
+            return Err(Failed::usage(format!("no run {}", row.id)));
+        }
+        Err(already) => {
+            return Err(ending(
+                runs::EXIT_USAGE,
+                format!(
+                    "run {} is already followed up by run {already}: send to that one",
+                    row.id
+                ),
+            ));
+        }
+    }
+    let shown = super::run::Shown {
+        detach: true,
+        json,
+        out: None,
+    };
+    super::run::launch(front, (home, rows), &follow_up, text, (None, shown))
 }
 
 /// One line `watch` prints: an A2A event as A2A writes it, with every character a terminal acts on escaped.
@@ -668,7 +985,11 @@ fn watch(ids: &[String], front: &dyn Front) -> Result<(), Failed> {
 }
 
 /// Follows one run until its task ends: over its runner's pipe while it runs, else the task its row last saw.
-fn watch_one(home: &Home, id: &str, lines: &mpsc::Sender<Result<String, Failed>>) -> Result<(), Failed> {
+fn watch_one(
+    home: &Home,
+    id: &str,
+    lines: &mpsc::Sender<Result<String, Failed>>,
+) -> Result<(), Failed> {
     let rows = runs_of(home)?;
     loop {
         let row = rows

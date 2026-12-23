@@ -166,6 +166,37 @@ impl RoleMember {
     }
 }
 
+/// What a run of a role may do through its task tools, and how deep runs go: `max_asks`, `ask_minutes`, `attach_bytes` and
+/// `max_depth` of `[host.roles.NAME]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RunLimits {
+    /// The questions a run's agent may ask through `ask`; past it one is refused.
+    pub max_asks: u32,
+    /// How long a question waits for an answer before the agent is told to use its judgement, in minutes.
+    pub ask_minutes: u32,
+    /// The largest file or text one `attach` takes, in bytes.
+    pub attach_bytes: u64,
+    /// How deep runs go: a run started from a run's agent at this depth is refused.
+    pub max_depth: u32,
+}
+
+impl RunLimits {
+    /// The most `attach_bytes` may be: what the record of a run and the link it is read over carry with room to spare.
+    pub const MOST_ATTACH_BYTES: u64 = 4 * 1024 * 1024;
+}
+
+impl Default for RunLimits {
+    fn default() -> Self {
+        Self {
+            max_asks: 3,
+            ask_minutes: 30,
+            attach_bytes: 1024 * 1024,
+            max_depth: 2,
+        }
+    }
+}
+
 /// One `[host.roles.NAME]`: a pool named by what the work is, whose members are the agents, accounts and models able to do it, in
 /// order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,6 +216,8 @@ pub struct RoleConfig {
     pub resume_prompt: Option<String>,
     /// Whether a delegated task that hit a limit starts again on the next member.
     pub retry_task: bool,
+    /// What a run of the role may do through its task tools, and how deep runs go.
+    pub run: RunLimits,
     /// The members, in order.
     pub members: Vec<RoleMember>,
 }

@@ -102,7 +102,11 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
         &served,
         identity,
         (host_binary(), Vec::new()),
-        (&id, folder.to_owned()),
+        (
+            &id,
+            folder.to_owned(),
+            (crate::config::RunLimits::default(), 1),
+        ),
         None,
     )
     .expect("the runner's serving binds");
@@ -190,7 +194,11 @@ fn a_runners_pipe_answers_the_homes_key_and_refuses_any_other() {
         &served,
         identity.clone(),
         (host_binary(), Vec::new()),
-        (&id, folder.clone()),
+        (
+            &id,
+            folder.clone(),
+            (crate::config::RunLimits::default(), 1),
+        ),
         None,
     )
     .expect("the runner's serving binds");

@@ -19,7 +19,7 @@ use super::raw::{
 use super::{
     AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HistoryStoreEntry,
     HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
-    RoleMember, WebConfig, WebMode, WebTls,
+    RoleMember, RunLimits, WebConfig, WebMode, WebTls,
 };
 use crate::closest::dotted;
 use guatiao::{FromValue, MapError, Tag, Value};
@@ -357,6 +357,31 @@ pub(super) type Held<'a> = (
     &'a IndexMap<String, HostProfile>,
 );
 
+/// `max_asks`, `ask_minutes`, `attach_bytes` and `max_depth` of a role, each its default when unset.
+fn run_limits(raw: &RawRole) -> Result<RunLimits, String> {
+    let defaults = RunLimits::default();
+    let limits = RunLimits {
+        max_asks: raw.max_asks.unwrap_or(defaults.max_asks),
+        ask_minutes: raw.ask_minutes.unwrap_or(defaults.ask_minutes),
+        attach_bytes: raw.attach_bytes.unwrap_or(defaults.attach_bytes),
+        max_depth: raw.max_depth.unwrap_or(defaults.max_depth),
+    };
+    // A limit has no ceiling of the host's own; `attach_bytes` has the run record's, which keeps what is attached.
+    if limits.ask_minutes == 0 {
+        return Err("ask_minutes is at least 1".to_owned());
+    }
+    if !(1..=RunLimits::MOST_ATTACH_BYTES).contains(&limits.attach_bytes) {
+        return Err(format!(
+            "attach_bytes is 1 to {}, what a run's record keeps of one file",
+            RunLimits::MOST_ATTACH_BYTES
+        ));
+    }
+    if limits.max_depth == 0 {
+        return Err("max_depth is at least 1".to_owned());
+    }
+    Ok(limits)
+}
+
 /// One `[host.roles.NAME]`: its name, strategy, handover and members, with each member's account and profile checked against what the
 /// file holds (`accounts`, `pools` and `profiles`).
 pub(super) fn role_of(
@@ -388,6 +413,7 @@ pub(super) fn role_of(
         Some("ask") => Handover::Ask,
         Some(_) => return Err(refused("handover is auto or ask".to_owned())),
     };
+    let run = run_limits(&raw).map_err(refused)?;
     let mut members = Vec::new();
     for (at, member) in raw.members.into_iter().enumerate() {
         let place = format!("members[{at}]");
@@ -431,6 +457,7 @@ pub(super) fn role_of(
         handover,
         resume_prompt: raw.resume_prompt.filter(|text| !text.trim().is_empty()),
         retry_task: raw.retry_task.unwrap_or(false),
+        run,
         members,
     };
     let ids: Vec<String> = role.members.iter().map(RoleMember::id).collect();

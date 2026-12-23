@@ -186,8 +186,19 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     if !home.dir().exists() {
         crate::control::owned_dir(home.dir()).map_err(Failed::run)?;
     }
-    let id = runs::new_id();
     let rows = runs_of(&home)?;
+    let depth = depth_here(&rows)?;
+    let most = role
+        .as_ref()
+        .and_then(|role| config.roles.get(role))
+        .map(|role| role.run.max_depth)
+        .unwrap_or(crate::config::RunLimits::default().max_depth);
+    if depth > most {
+        return Err(Failed::usage(format!(
+            "this run would be {depth} deep in runs, and its role's max_depth is {most}: a run's agent starts no run deeper than that"
+        )));
+    }
+    let id = runs::new_id();
     let dir = runs::run_dir(home.dir(), &id);
     crate::control::owned_dir(&dir).map_err(Failed::run)?;
     // The home's key, which the runner proves the caller by, is made here when the home has none, one command at a time, so
@@ -221,10 +232,76 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         // This command answers for the run until its runner holds it, so a reader does not take it for lost meanwhile.
         pid: Some(i64::from(std::process::id())),
         pid_started: runs::own_start(),
+        depth: Some(i64::from(depth)),
         ..Run::default()
     };
     rows.put_new(&row).map_err(Failed::run)?;
-    let mut child = start_runner(&id, (&dir, args.detach), args.config.as_deref(), front)?;
+    let shown = Shown {
+        detach: args.detach,
+        json: args.json,
+        out: args.out.as_deref(),
+    };
+    launch(
+        front,
+        (&home, &rows),
+        &row,
+        &brief,
+        (args.config.as_deref(), shown),
+    )
+}
+
+/// The most runs read to find the one this process was started below.
+const MOST_RUNS_READ: usize = 10_000;
+
+/// How deep in runs a run this process starts is: one more than the run its agent was started from, which the agent's
+/// environment says ([`canoa::brand::RUN_DEPTH`]) and, should a program have left that out, a run whose runner is among the
+/// processes this one was started from; 1 below none.
+fn depth_here(rows: &Runs) -> Result<u32, Failed> {
+    let told = std::env::var(canoa::brand::RUN_DEPTH)
+        .ok()
+        .and_then(|depth| depth.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    let line = crate::usage_splice::ancestors(std::process::id());
+    let mut below = 0_u32;
+    if !line.is_empty() {
+        let (every, _) = rows.list(MOST_RUNS_READ).map_err(Failed::run)?;
+        for run in every.iter().filter(|run| !state::is_final(&run.state)) {
+            let Some(pid) = run.pid.and_then(|pid| u32::try_from(pid).ok()) else {
+                continue;
+            };
+            if line.contains(&pid) && runs::seats::alive(pid, run.pid_started.unwrap_or(0)) {
+                let depth = run
+                    .depth
+                    .and_then(|depth| u32::try_from(depth).ok())
+                    .unwrap_or(1);
+                below = below.max(depth);
+            }
+        }
+    }
+    Ok(told.max(below).saturating_add(1))
+}
+
+/// How the command that starts a run ends: at once with the run's id (`detach`), or with its end or question, as JSON or text,
+/// its reply to `out`.
+#[derive(Clone, Copy)]
+pub(super) struct Shown<'a> {
+    pub(super) detach: bool,
+    pub(super) json: bool,
+    pub(super) out: Option<&'a Path>,
+}
+
+/// Starts the runner of `row`, whose row is written, with `brief` on its standard input and `config` as canoa.cfg, and ends as
+/// `shown` says.
+pub(super) fn launch(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: &Run,
+    brief: &str,
+    (config, shown): (Option<&str>, Shown<'_>),
+) -> Result<(), Failed> {
+    let id = row.id.clone();
+    let dir = runs::run_dir(home.dir(), &id);
+    let mut child = start_runner(&id, (&dir, shown.detach), config, front)?;
     // The brief goes to the runner over its standard input, never through a file another process could change meanwhile; a
     // runner that refused before reading it ends, which the loop below reports.
     if let Some(mut input) = child.stdin.take() {
@@ -262,25 +339,19 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     };
     // A run that ended before its runner answered (refused, or failed as it started) ends this command as it ended.
     if state::is_final(&row.state) {
-        return task::finish(front, &home, &row, &rows, (args.json, args.out.as_deref()));
+        return task::finish(front, home, &row, rows, (shown.json, shown.out));
     }
-    if args.detach {
-        return task::show(front, &home, &row, &rows, (args.json, true));
+    if shown.detach {
+        return task::show(front, home, &row, rows, (shown.json, true));
     }
     let ended = task::wait_for(
-        &home,
-        &rows,
+        home,
+        rows,
         core::slice::from_ref(&id),
         task::Limits::default(),
         task::Until::EndOrQuestion,
     )?;
-    task::finish(
-        front,
-        &home,
-        &ended,
-        &rows,
-        (args.json, args.out.as_deref()),
-    )
+    task::finish(front, home, &ended, rows, (shown.json, shown.out))
 }
 
 /// The runner's standard output and error, under the run's folder.
@@ -325,6 +396,9 @@ fn start_runner(
     command
         .args(&program.args)
         .args(["run", "--runner", id])
+        // A run started from a run's agent's shell hands its task's bearer to nothing it starts.
+        .env_remove(canoa::brand::TASK_URL)
+        .env_remove(canoa::brand::TASK_TOKEN)
         .stdin(Stdio::piped())
         .stdout(log.try_clone().map_err(Failed::run)?)
         .stderr(log);
@@ -477,7 +551,16 @@ fn serve_run(
         &served,
         identity.clone(),
         (program.path, program.args),
-        (id, PathBuf::from(&row.folder)),
+        (
+            id,
+            PathBuf::from(&row.folder),
+            (
+                runner::limits_of(&served, &ask),
+                row.depth
+                    .and_then(|depth| u32::try_from(depth).ok())
+                    .unwrap_or(1),
+            ),
+        ),
         seats,
     )?;
     let fail = |bound: runner::Bound, why: String| {
@@ -519,7 +602,18 @@ fn serve_run(
     while !keeper.write(row) && !keeper.lost() && Instant::now() < until {
         std::thread::sleep(Duration::from_secs(1));
     }
-    let request = runner::request((id, row.title.as_deref()), &ask, &brief, profile.as_deref());
+    let mut request = runner::request((id, row.title.as_deref()), &ask, &brief, profile.as_deref());
+    if let Some(earlier) = row.follows.clone() {
+        match goes_on(home, &earlier) {
+            Ok(goes_on) => {
+                request
+                    .metadata
+                    .get_or_insert_with(serde_json::Map::new)
+                    .insert(crate::delegate::run::FOLLOW.to_owned(), goes_on);
+            }
+            Err(why) => return Err(fail(bound, why)),
+        }
+    }
     let canceled = AtomicBool::new(false);
     let ended = if keeper.lost() {
         (row.clone(), runner::Ended::Lost)
@@ -531,6 +625,27 @@ fn serve_run(
     // The agent's processes end with the serving, and this process with the run.
     bound.stop();
     Ok(ended)
+}
+
+/// What a follow-up of the run `earlier` goes on with, as its request's metadata carries it: the agent's session, its context,
+/// and the member of its role that ran it.
+fn goes_on(home: &Home, earlier: &str) -> Result<serde_json::Value, String> {
+    let rows = runs_of(home).map_err(|failed| failed.why)?;
+    let row = rows
+        .get(earlier)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| {
+            format!("run {earlier}, which this one follows up, is not in the records")
+        })?;
+    let session = row.session_id.clone().ok_or_else(|| {
+        format!("run {earlier} has no session of its agent to go on with: it ended before its agent opened one")
+    })?;
+    serde_json::to_value(crate::delegate::run::GoesOn {
+        session,
+        context: row.context_id.clone(),
+        member: row.member.clone().filter(|_| row.role.is_some()),
+    })
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

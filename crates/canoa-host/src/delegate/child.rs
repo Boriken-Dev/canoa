@@ -20,7 +20,8 @@ use serde_json::{Value, json};
 
 use super::choice::Choice;
 use super::privilege::{self, Modes};
-use super::{ChildContext, Engine, META, Reservation, Session, Waiting, lock};
+use super::task_tools::{self, Given, Takes};
+use super::{ChildContext, Engine, META, Reservation, Session, TaskEnv, TaskServer, Waiting, lock};
 use crate::local::{Link, LinkError};
 
 /// How long a task's agent has to end its turn after it was told to cancel, before its process is ended.
@@ -68,6 +69,70 @@ impl History {
     }
 }
 
+/// The most prompts a run's holder may queue behind a turn.
+const MAX_QUEUED: usize = 16;
+
+/// What the task's agent waits on: a permission its tool asked, or a question it asked through `canoa-task`'s `ask`.
+pub(crate) struct Asked {
+    /// The id of the status message that asked it, which an answer names.
+    pub(crate) id: String,
+    pub(crate) kind: AskedKind,
+    pub(crate) waiting: Arc<Waiting>,
+}
+
+/// What kind of question, and the options an answer may name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AskedKind {
+    /// A permission: its option ids (allow once and the refusals).
+    Permission { options: Vec<String> },
+    /// A question of the agent's: the options it gave, none for one answered in words.
+    Ask { options: Vec<String> },
+}
+
+/// An answer a run's holder gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    /// Words (`task --send`).
+    Text(String),
+    /// One of the options (`task --answer`).
+    Option(String),
+}
+
+/// An option of a permission as the agent offered it: its id is all a question keeps.
+#[derive(serde::Deserialize)]
+struct Offered {
+    #[serde(rename = "optionId")]
+    option_id: String,
+}
+
+/// An answer that chose an option, as ACP's permission answer and A2A's data part write it.
+#[derive(serde::Serialize)]
+struct Selected<'a> {
+    outcome: SelectedOutcome<'a>,
+}
+
+#[derive(serde::Serialize)]
+struct SelectedOutcome<'a> {
+    outcome: &'static str,
+    #[serde(rename = "optionId")]
+    option_id: &'a str,
+}
+
+fn not_offered(option: &str, options: &[String]) -> String {
+    format!(
+        "{option:?} is not an option of the question (it offers: {})",
+        options.join(", ")
+    )
+}
+
+/// A run's prompts sent while a turn ran.
+#[derive(Default)]
+struct Inbox {
+    prompts: VecDeque<String>,
+    /// The task's work ended: nothing more is taken.
+    closed: bool,
+}
+
 /// One running task, as the delegating session and its cancel see it.
 pub(crate) struct Child {
     pub(crate) task: String,
@@ -80,8 +145,12 @@ pub(crate) struct Child {
     link: Mutex<Option<Arc<Link>>>,
     /// Ends the task's work when it runs on another machine, where there is no process of ours to end.
     closer: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
-    /// What the task's agent has asked a key from another machine, until the key answers.
-    question: Mutex<Option<Arc<Waiting>>>,
+    /// What the task's agent has asked a key from another machine, or a run's holder, until it is answered or ends.
+    question: Mutex<Option<Asked>>,
+    /// How many questions the task has asked, which numbers the next.
+    asked: core::sync::atomic::AtomicU64,
+    /// A run's prompts sent while a turn ran, each the agent's next prompt once the turn ends.
+    inbox: Mutex<Inbox>,
     session: Mutex<Option<String>>,
     done: Mutex<bool>,
     ended: Condvar,
@@ -101,6 +170,8 @@ impl Child {
             link: Mutex::new(None),
             closer: Mutex::new(None),
             question: Mutex::new(None),
+            asked: core::sync::atomic::AtomicU64::new(0),
+            inbox: Mutex::new(Inbox::default()),
             session: Mutex::new(None),
             done: Mutex::new(false),
             ended: Condvar::new(),
@@ -113,6 +184,11 @@ impl Child {
     /// by the run's clock; `None` before the first.
     pub(crate) fn activity(&self) -> Option<(String, i64)> {
         lock(&self.activity).clone()
+    }
+
+    /// The id of the agent's session the task runs in, once the agent opened it.
+    pub(crate) fn agent_session(&self) -> Option<String> {
+        lock(&self.session).clone()
     }
 
     /// The entry that runs the task now.
@@ -134,13 +210,124 @@ impl Child {
         self.cancelling.load(Ordering::SeqCst)
     }
 
-    /// Gives the question the task's agent is waiting on its answer. Whether it was waiting on one.
+    /// Gives the permission the task's agent is waiting on a key's answer. Whether it was waiting on one.
     pub(super) fn answer(&self, answer: Value) -> bool {
-        let Some(waiting) = lock(&self.question).take() else {
+        let mut question = lock(&self.question);
+        if !matches!(
+            question.as_ref().map(|asked| &asked.kind),
+            Some(AskedKind::Permission { .. })
+        ) {
+            return false;
+        }
+        let Some(asked) = question.take() else {
             return false;
         };
-        waiting.give(answer);
+        asked.waiting.give(answer);
         true
+    }
+
+    /// The id the next question of the task's agent goes by: `question-N`, numbered from 1 for the task.
+    pub(crate) fn next_question(&self) -> String {
+        let number = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        format!("question-{number}")
+    }
+
+    /// Puts `asked` in the task's one place for a question; false (and nothing changed) when another waits there.
+    pub(crate) fn pose(&self, asked: Asked) -> bool {
+        let mut question = lock(&self.question);
+        if question.is_some() {
+            return false;
+        }
+        *question = Some(asked);
+        true
+    }
+
+    /// Takes the question `id` out of its place when it is still there: it ended unanswered.
+    pub(crate) fn withdraw(&self, id: &str) {
+        let mut question = lock(&self.question);
+        if question.as_ref().is_some_and(|asked| asked.id == id) {
+            *question = None;
+        }
+    }
+
+    /// Answers the question `id` a run's holder names: the first answer that fits wins and the question is gone, so a second, or
+    /// one to a question that has ended, is refused in words. An answer that does not fit (an option the question does not offer,
+    /// words for a permission) is refused and leaves the question waiting.
+    ///
+    /// # Errors
+    ///
+    /// Why the answer was not taken.
+    pub(crate) fn answer_to(&self, id: &str, answer: Answer) -> Result<(), String> {
+        let mut question = lock(&self.question);
+        let Some(asked) = question.as_ref().filter(|asked| asked.id == id) else {
+            return Err(format!(
+                "{id} was already answered, or has ended: the task asks nothing by that id now"
+            ));
+        };
+        let given = match (&asked.kind, answer) {
+            (AskedKind::Permission { options }, Answer::Option(option)) => {
+                if !options.contains(&option) {
+                    return Err(not_offered(&option, options));
+                }
+                serde_json::to_value(Selected {
+                    outcome: SelectedOutcome {
+                        outcome: "selected",
+                        option_id: &option,
+                    },
+                })
+                .unwrap_or_default()
+            }
+            (AskedKind::Permission { options }, Answer::Text(_)) => {
+                return Err(format!(
+                    "a permission is answered with one of its options ({}), not with words",
+                    options.join(", ")
+                ));
+            }
+            (AskedKind::Ask { options }, Answer::Option(option)) => {
+                if !options.contains(&option) {
+                    return Err(if options.is_empty() {
+                        "the question offers no options: answer it in words".to_owned()
+                    } else {
+                        not_offered(&option, options)
+                    });
+                }
+                Value::String(option)
+            }
+            (AskedKind::Ask { .. }, Answer::Text(text)) => Value::String(text),
+        };
+        if let Some(asked) = question.take() {
+            asked.waiting.give(given);
+        }
+        Ok(())
+    }
+
+    /// Queues `text` as the agent's next prompt, behind the turn that runs; its place in the queue, from 1.
+    ///
+    /// # Errors
+    ///
+    /// The task's work has ended (a follow-up is a new run), or the queue is full.
+    pub(crate) fn queue(&self, text: String) -> Result<usize, String> {
+        let mut inbox = lock(&self.inbox);
+        if inbox.closed {
+            return Err("the task has ended: a message to it now starts a follow-up".to_owned());
+        }
+        if inbox.prompts.len() >= MAX_QUEUED {
+            return Err(format!(
+                "{MAX_QUEUED} messages already wait for the agent's turn to end"
+            ));
+        }
+        inbox.prompts.push_back(text);
+        Ok(inbox.prompts.len())
+    }
+
+    /// The prompt that waits longest, or `None`, after which nothing more is queued: the task's work ends.
+    fn next_prompt(&self) -> Option<String> {
+        let mut inbox = lock(&self.inbox);
+        let next = inbox.prompts.pop_front();
+        if next.is_none() {
+            inbox.closed = true;
+        }
+        next
     }
 
     /// What ends the task's work when it is stopped at once.
@@ -240,6 +427,8 @@ pub(crate) struct Job {
     pub(crate) choice: Choice,
     /// The role that gave the task its agent, when one did.
     pub(crate) role: Option<super::role::Run>,
+    /// A follow-up's: the agent session it goes on with.
+    pub(crate) goes_on: Option<String>,
 }
 
 /// Starts the task's thread.
@@ -271,11 +460,18 @@ fn run(job: Job) {
         reservation,
         mut choice,
         role,
+        goes_on,
     } = job;
     if let Some(run) = &role {
         child.serve(run.served());
     }
-    let mut outcome = drive(&engine, &session, &child, (&folder, &text), &choice);
+    let mut outcome = drive(
+        &engine,
+        &session,
+        &child,
+        (&folder, &text, goes_on.as_deref()),
+        &choice,
+    );
     if let Some(mut run) = role {
         outcome = again(
             (&engine, &session, &child),
@@ -285,6 +481,8 @@ fn run(job: Job) {
             outcome,
         );
     }
+    // Nothing more is taken for the agent, however its work ended.
+    lock(&child.inbox).closed = true;
     // The agent ends before the task is called done, so a task that reads as ended has no process.
     if let Some(link) = lock(&child.link).as_ref() {
         link.close();
@@ -432,7 +630,7 @@ fn again(
             engine,
             session,
             child,
-            (folder, &started_over(text, &from, &said)),
+            (folder, &started_over(text, &from, &said), None),
             choice,
         );
     }
@@ -579,7 +777,7 @@ fn drive(
     engine: &Arc<Engine>,
     session: &Arc<Session>,
     child: &Arc<Child>,
-    (folder, text): (&Path, &str),
+    (folder, text, goes_on): (&Path, &str, Option<&str>),
     choice: &Choice,
 ) -> Outcome {
     // A cancel that came before the thread did has already ended the task.
@@ -602,36 +800,77 @@ fn drive(
     {
         return super::remote::drive(engine, session, child, text, choice.workspace.as_deref());
     }
-    let context = ChildContext {
+    // A run's task has a bearer of the task tools for as long as it is driven, and its agent is told how deep in runs it is.
+    let pass = engine.task_pass(session, child, folder);
+    let mut env = TaskEnv::default();
+    if let Some(rule) = session.run() {
+        env.0
+            .push((canoa::brand::RUN_DEPTH.to_owned(), rule.depth.to_string()));
+    }
+    let context = |env: TaskEnv, task: Option<TaskServer>| ChildContext {
         principal: conn.principal().clone(),
         roots: conn.roots().to_vec(),
         depth: conn.depth() + 1,
         parent_session: session.session_id(),
+        env,
+        task,
     };
-    let link = match host.open(&child.source(), context) {
-        Ok(link) => Arc::new(link),
-        Err(error) => {
-            return Outcome::Failed(format!("{} could not be opened: {error}", child.source()));
+    let server = pass.as_ref().map(|pass| TaskServer {
+        url: pass.url.clone(),
+        token: pass.token.clone(),
+    });
+    let open = |context: ChildContext| {
+        let link = host.open(&child.source(), context).map_err(|error| {
+            Outcome::Failed(format!("{} could not be opened: {error}", child.source()))
+        })?;
+        let link = Arc::new(link);
+        *lock(&child.link) = Some(Arc::clone(&link));
+        if child.cancelled() {
+            return Err(Outcome::Cancelled);
+        }
+        let mut work = Work {
+            engine,
+            session,
+            child,
+            link,
+            choice,
+            next: 0,
+            reply: String::new(),
+            cut: false,
+            cancelled_at: None,
+            takes: None,
+        };
+        let takes = work.initialize()?;
+        Ok((work, takes))
+    };
+    let (mut work, takes) = match open(context(env.clone(), server)) {
+        Ok(opened) => opened,
+        Err(outcome) => return outcome,
+    };
+    let given = match &pass {
+        None => Given::Nothing,
+        Some(_) if takes.mcp(engine.bridge.get().is_some()) => Given::Server,
+        Some(pass) => {
+            // An agent that takes no MCP server is started again with the address and the bearer in its environment, which its
+            // shell's `canoa task` reads: only such an agent is ever given the bearer there.
+            work.link.close();
+            env.0
+                .push((canoa::brand::TASK_URL.to_owned(), pass.url.clone()));
+            env.0
+                .push((canoa::brand::TASK_TOKEN.to_owned(), pass.token.clone()));
+            work = match open(context(env, None)) {
+                Ok((work, _)) => work,
+                Err(outcome) => return outcome,
+            };
+            Given::Shell
         }
     };
-    *lock(&child.link) = Some(Arc::clone(&link));
-    if child.cancelled() {
-        return Outcome::Cancelled;
-    }
-    let mut work = Work {
-        engine,
-        session,
-        child,
-        link,
-        choice,
-        next: 0,
-        reply: String::new(),
-        cut: false,
-        cancelled_at: None,
-    };
-    match work.exchange(folder, text) {
+    let guide = task_tools::guide(given);
+    let outcome = match work.exchange(folder, (text, guide.as_deref()), goes_on) {
         Ok(outcome) | Err(outcome) => outcome,
-    }
+    };
+    drop(pass);
+    outcome
 }
 
 /// What a task's agent is sent in `initialize`: the account, profile and loadout the task chose, under the keys its entry's host
@@ -658,6 +897,22 @@ fn initialize_params(choice: &Choice) -> Value {
     initialize
 }
 
+/// A text block of a prompt.
+#[derive(serde::Serialize)]
+struct TextBlock<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    text: &'a str,
+}
+
+/// What `session/prompt` is sent.
+#[derive(serde::Serialize)]
+struct PromptParams<'a> {
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+    prompt: Vec<TextBlock<'a>>,
+}
+
 /// The host as the ACP client of a task's agent.
 struct Work<'a> {
     engine: &'a Arc<Engine>,
@@ -669,23 +924,79 @@ struct Work<'a> {
     reply: String,
     cut: bool,
     cancelled_at: Option<Instant>,
+    /// What the agent's `initialize` said of what it takes.
+    takes: Option<Takes>,
+}
+
+/// What `session/load` and `session/resume` are sent.
+#[derive(serde::Serialize)]
+struct Reopen<'a> {
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+    cwd: &'a str,
+    #[serde(rename = "mcpServers")]
+    mcp_servers: Vec<String>,
 }
 
 impl Work<'_> {
-    fn exchange(&mut self, folder: &Path, text: &str) -> Result<Outcome, Outcome> {
+    /// Starts the agent's side: what its `initialize` says of the MCP servers it takes.
+    fn initialize(&mut self) -> Result<Takes, Outcome> {
         // The account, profile and loadout are the entry's to accept: its host refuses one it does not offer, and the task then
         // ends saying so.
-        self.call("initialize", initialize_params(self.choice))?;
-        let opened = self.call(
-            "session/new",
-            json!({"cwd": folder.to_string_lossy(), "mcpServers": []}),
-        )?;
-        let Some(id) = opened
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-        else {
-            return Err(Outcome::Failed("the agent opened no session".to_owned()));
+        let result = self.call("initialize", initialize_params(self.choice))?;
+        let takes = Takes::of(&result);
+        self.takes = Some(takes);
+        Ok(takes)
+    }
+
+    /// Goes on with the agent's earlier session `session`: resumed when the agent can, else loaded (what it replays is no part of
+    /// the reply), else refused in words. Its answer.
+    fn reopen(&mut self, folder: &Path, session: &str) -> Result<Value, Outcome> {
+        let takes = self.takes.unwrap_or(Takes::of(&Value::Null));
+        let cwd = folder.to_string_lossy();
+        let params = serde_json::to_value(Reopen {
+            session_id: session,
+            cwd: &cwd,
+            mcp_servers: Vec::new(),
+        })
+        .map_err(|error| Outcome::Failed(format!("the session request: {error}")))?;
+        if takes.resume {
+            self.call("session/resume", params)
+        } else if takes.load {
+            let opened = self.call("session/load", params)?;
+            self.reply.clear();
+            self.cut = false;
+            Ok(opened)
+        } else {
+            Err(Outcome::Rejected(
+                "its agent can neither resume nor load a session, so a follow-up cannot go on with the earlier conversation: start a new run".to_owned(),
+            ))
+        }
+    }
+
+    /// The task's session on the agent, once `initialize` was answered: the text, then what a run's holder queued, each a turn;
+    /// `guide` goes beside the first, as a block of its own.
+    fn exchange(
+        &mut self,
+        folder: &Path,
+        (text, guide): (&str, Option<&str>),
+        goes_on: Option<&str>,
+    ) -> Result<Outcome, Outcome> {
+        let (opened, id) = if let Some(session) = goes_on {
+            (self.reopen(folder, session)?, session.to_owned())
+        } else {
+            let opened = self.call(
+                "session/new",
+                json!({"cwd": folder.to_string_lossy(), "mcpServers": []}),
+            )?;
+            let Some(id) = opened
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+            else {
+                return Err(Outcome::Failed("the agent opened no session".to_owned()));
+            };
+            (opened, id)
         };
         *lock(&self.child.session) = Some(id.clone());
         let modes = privilege::modes_of(&opened);
@@ -721,21 +1032,27 @@ impl Work<'_> {
                 self.choose(&opened, &id, (category, what), wanted)?;
             }
         }
-        let turn = self.call(
-            "session/prompt",
-            json!({"sessionId": id, "prompt": [{"type": "text", "text": text}]}),
-        )?;
-        let stop = turn
-            .get("stopReason")
-            .and_then(Value::as_str)
-            .unwrap_or("end_turn")
-            .to_owned();
-        if self.child.cancelled() {
-            return Ok(Outcome::Cancelled);
-        }
-        if stop == "cancelled" {
-            return Ok(Outcome::Failed("the agent cancelled its turn".to_owned()));
-        }
+        let mut turn = self.prompt(&id, text, guide)?;
+        let stop = loop {
+            let stop = turn
+                .get("stopReason")
+                .and_then(Value::as_str)
+                .unwrap_or("end_turn")
+                .to_owned();
+            if self.child.cancelled() {
+                return Ok(Outcome::Cancelled);
+            }
+            if stop == "cancelled" {
+                return Ok(Outcome::Failed("the agent cancelled its turn".to_owned()));
+            }
+            // What a run's holder sent while the turn ran is the agent's next prompt; the last turn's reply is the task's.
+            let Some(next) = self.child.next_prompt() else {
+                break stop;
+            };
+            self.reply.clear();
+            self.cut = false;
+            turn = self.prompt(&id, &next, None)?;
+        };
         Ok(Outcome::Reply {
             text: core::mem::take(&mut self.reply),
             stop,
@@ -746,6 +1063,20 @@ impl Work<'_> {
                 .and_then(|hit| serde_json::from_value(hit.clone()).ok())
                 .map(Box::new),
         })
+    }
+
+    /// One turn of the agent's session `session` on `text`, and `guide` as a block of its own: its answer.
+    fn prompt(&mut self, session: &str, text: &str, guide: Option<&str>) -> Result<Value, Outcome> {
+        let block = |text| TextBlock { kind: "text", text };
+        let params = PromptParams {
+            session_id: session,
+            prompt: core::iter::once(block(text))
+                .chain(guide.map(block))
+                .collect(),
+        };
+        let params = serde_json::to_value(params)
+            .map_err(|error| Outcome::Failed(format!("the prompt: {error}")))?;
+        self.call("session/prompt", params)
     }
 
     /// Sets the model or effort the task was asked for, when the agent's session lists it; the task is refused, naming it, when the
@@ -939,23 +1270,43 @@ impl Work<'_> {
     /// offered, or a cancel, reaches the agent.
     fn key_permission(&mut self, id: &Value, params: &Value) {
         let waiting = Waiting::new();
-        *lock(&self.child.question) = Some(Arc::clone(&waiting));
-        let mut asked = Message::text(
-            Role::Agent,
-            format!("question-{}", self.next),
-            format!("waiting for the caller: {}", self.child.title),
-        );
+        let question = self.child.next_question();
         // The key is offered a single allow and the refusals, never an "always": that is written into the person's settings by
         // some agents, and no key may widen what this host's person has set.
         let offered = once_options(&params["options"]);
+        let options: Vec<String> = serde_json::from_value::<Vec<Offered>>(offered.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|option| option.option_id)
+            .collect();
         let params = &json!({"toolCall": params["toolCall"], "options": offered});
-        asked.parts.push(Part::data(params.clone()));
-        let store = &self.session.store;
-        let _ = store.update_status(&self.child.task, TaskState::InputRequired, Some(asked));
-        let (child, engine) = (self.child, self.engine);
-        let answer = waiting.wait(&|| child.cancelled() || engine.stopped(), QUESTION_WAIT);
-        *lock(&self.child.question) = None;
-        let _ = store.update_status(&self.child.task, TaskState::Working, None);
+        let posed = self.child.pose(Asked {
+            id: question.clone(),
+            kind: AskedKind::Permission { options },
+            waiting: Arc::clone(&waiting),
+        });
+        // One question at a time: a permission asked while another question waits is refused, as an unanswered one is.
+        let answer = if posed {
+            let mut asked = Message::text(
+                Role::Agent,
+                question.clone(),
+                format!("waiting for the caller: {}", self.child.title),
+            );
+            asked.parts.push(Part::data(params.clone()));
+            let store = &self.session.store;
+            let _ = store.update_status(&self.child.task, TaskState::InputRequired, Some(asked));
+            let (child, engine) = (self.child, self.engine);
+            waiting.wait(&|| child.cancelled() || engine.stopped(), QUESTION_WAIT)
+        } else {
+            None
+        };
+        if posed {
+            self.child.withdraw(&question);
+            let _ = self
+                .session
+                .store
+                .update_status(&self.child.task, TaskState::Working, None);
+        }
         send(
             &self.link,
             &json!({"jsonrpc": "2.0", "id": id, "result": chosen(params, answer)}),

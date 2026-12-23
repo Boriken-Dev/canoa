@@ -94,6 +94,11 @@ server!(
     TOOLS_SERVER,
     "tools"
 );
+server!(
+    /// The tool server a delegated run's agent reports, asks and attaches through.
+    TASK_SERVER,
+    "task"
+);
 /// The start of the name of a tool server a program on this computer offers: the program's name and a hyphen.
 pub const SERVER_PREFIX: &str = concat!(env!("CANOA_BRAND_PROGRAM"), "-");
 
@@ -165,6 +170,21 @@ variable!(
     DELEGATE_TOKEN,
     "DELEGATE_TOKEN"
 );
+variable!(
+    /// The address of a run's task tools, for an agent that takes no tool server.
+    TASK_URL,
+    "TASK_URL"
+);
+variable!(
+    /// The bearer of a run's task, beside its address, for an agent that takes no tool server.
+    TASK_TOKEN,
+    "TASK_TOKEN"
+);
+variable!(
+    /// How deep in runs a process is: a run's agent and what it starts are one deeper than the run.
+    RUN_DEPTH,
+    "RUN_DEPTH"
+);
 
 #[cfg(test)]
 mod tests {
@@ -180,6 +200,9 @@ mod tests {
             (CREDENTIAL_STORE, "CREDENTIAL_STORE"),
             (DELEGATE_URL, "DELEGATE_URL"),
             (DELEGATE_TOKEN, "DELEGATE_TOKEN"),
+            (TASK_URL, "TASK_URL"),
+            (TASK_TOKEN, "TASK_TOKEN"),
+            (RUN_DEPTH, "RUN_DEPTH"),
             (SAY_VOICE, "SAY_VOICE"),
             (SAY_MODEL, "SAY_MODEL"),
             (SAY_STYLE, "SAY_STYLE"),
@@ -210,6 +233,7 @@ mod tests {
             (TOOLS_SERVER, "tools"),
             (MAIL_SERVER, "mail"),
             (MEMORY_SERVER, "memory"),
+            (TASK_SERVER, "task"),
         ] {
             assert_eq!(name, format!("{PROGRAM}-{suffix}"));
         }

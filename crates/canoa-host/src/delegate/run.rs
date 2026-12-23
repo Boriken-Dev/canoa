@@ -25,6 +25,50 @@ use super::agent::DelegationAgent;
 use super::privilege;
 use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 
+/// The key of a message's metadata that names the question it answers (the id of the status message that asked it).
+pub(crate) const ANSWERS: &str = "answers";
+
+/// The key of a run's request metadata that makes it a follow-up of an earlier run ([`GoesOn`]).
+pub(crate) const FOLLOW: &str = "follow";
+
+/// What a follow-up goes on with: the earlier run's agent session, its context, and the member of its role that ran it, whose
+/// login the follow-up runs on or not at all.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GoesOn {
+    /// The agent's session id.
+    pub(crate) session: String,
+    /// The A2A context the earlier task was in, which the follow-up's is.
+    #[serde(rename = "contextId", skip_serializing_if = "Option::is_none")]
+    pub(crate) context: Option<String>,
+    /// The role's member that ran it, by its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) member: Option<String>,
+}
+
+impl GoesOn {
+    /// What the request's metadata says a follow-up goes on with; `None` for a run that is none.
+    ///
+    /// # Errors
+    ///
+    /// The metadata names a follow-up in another shape.
+    pub(crate) fn of(
+        metadata: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) -> Result<Option<Self>, A2aError> {
+        metadata
+            .and_then(|metadata| metadata.get(FOLLOW))
+            .map(|named| {
+                serde_json::from_value::<Self>(named.clone()).map_err(|error| {
+                    A2aError::new(
+                        coqui_a2a::error::ErrorKind::InvalidParams,
+                        format!("{FOLLOW}: {error}"),
+                    )
+                })
+            })
+            .transpose()
+    }
+}
+
 /// The mode ids that ask before edits only, as agents name them.
 const EDITS: [&str; 3] = ["acceptEdits", "accept_edits", "accept-edits"];
 
@@ -33,12 +77,34 @@ const EDITS: [&str; 3] = ["acceptEdits", "accept_edits", "accept-edits"];
 pub(crate) struct RunRule {
     /// What each `[host.profiles]` profile asks first, by name; a profile not here, or none, asks everything.
     approvals: BTreeMap<String, Approvals>,
+    /// What the run's agent may do through its task tools.
+    pub(crate) limits: crate::config::RunLimits,
+    /// How deep in runs the run is: 1 for one a person started, one more for each run's agent it was started from.
+    pub(crate) depth: u32,
 }
 
 impl RunRule {
     /// The rule for profiles whose access asks what `approvals` says, by profile name.
-    pub(crate) const fn new(approvals: BTreeMap<String, Approvals>) -> Self {
-        Self { approvals }
+    pub(crate) fn new(approvals: BTreeMap<String, Approvals>) -> Self {
+        Self {
+            approvals,
+            limits: crate::config::RunLimits::default(),
+            depth: 1,
+        }
+    }
+
+    /// The rule with the task tools' limits of the run's role.
+    #[must_use]
+    pub(crate) fn with_limits(mut self, limits: crate::config::RunLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// The rule of a run `depth` deep in runs.
+    #[must_use]
+    pub(crate) fn with_depth(mut self, depth: u32) -> Self {
+        self.depth = depth;
+        self
     }
 
     /// The mode a task run with `profile` is set to among the modes its agent lists: one that asks for nothing when the profile's
@@ -147,6 +213,11 @@ impl RunSeat {
     /// soon after it ended.
     pub(crate) fn activity(&self, id: &str) -> Option<(String, i64)> {
         self.session.child_of(id)?.activity()
+    }
+
+    /// The agent's own session of task `id`, once its agent opened it: what a follow-up goes on with.
+    pub(crate) fn agent_session(&self, id: &str) -> Option<String> {
+        self.session.child_of(id)?.agent_session()
     }
 
     /// Ends every task of the run now, with no grace.

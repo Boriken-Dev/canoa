@@ -40,7 +40,7 @@ mod members;
 mod reader;
 pub(crate) mod tap;
 
-pub(crate) use members::{Started, TreeUse, started, tree_use};
+pub(crate) use members::{Started, TreeUse, ancestors, started, tree_use};
 pub(crate) use reader::{Launch, Quota, Reader, Starter};
 use reader::{Link, Reading};
 use tap::Tap;

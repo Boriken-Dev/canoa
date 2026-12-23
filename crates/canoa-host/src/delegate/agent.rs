@@ -28,6 +28,65 @@ use super::{Engine, Session, Who, lock, privilege};
 /// The longest title a task is shown by, in characters.
 const TITLE_CHARS: usize = 80;
 
+/// A message to a run's task, from the run's holder (the link it came over proved the home's key): with `metadata.answers`
+/// naming the question it answers (a data part `{"outcome": {"outcome": "selected", "optionId"}}` or `{"optionId"}` names an
+/// option, text answers in words), else its text is the agent's next prompt, queued behind the turn that runs.
+fn run_message(
+    most: usize,
+    session: &Session,
+    request: &SendMessageRequest,
+    task: Task,
+) -> Result<Task, A2aError> {
+    let refused = |why: String| A2aError::new(ErrorKind::InvalidRequest, why);
+    let child = lock(&session.children)
+        .get(&task.id)
+        .cloned()
+        .ok_or_else(|| {
+            refused("the task has ended: a message to it now starts a follow-up".to_owned())
+        })?;
+    let answers = request
+        .message
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get(super::run::ANSWERS))
+        .and_then(Value::as_str);
+    let option = request.message.parts.iter().find_map(|part| {
+        let data = part.data.as_ref()?;
+        data.pointer("/outcome/optionId")
+            .or_else(|| data.get("optionId"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    let text = request.message.joined_text();
+    if text.len() > most {
+        return Err(refused(format!(
+            "the message is {} bytes, over task_bytes ({most})",
+            text.len()
+        )));
+    }
+    match (answers, option) {
+        (Some(question), Some(option)) => child
+            .answer_to(question, child::Answer::Option(option))
+            .map_err(refused)?,
+        (Some(question), None) if !text.trim().is_empty() => child
+            .answer_to(question, child::Answer::Text(text))
+            .map_err(refused)?,
+        (Some(_), None) => return Err(refused("an answer says something".to_owned())),
+        (None, Some(_)) => {
+            return Err(refused(
+                "an option answers a question: name it in metadata.answers".to_owned(),
+            ));
+        }
+        (None, None) if text.trim().is_empty() => {
+            return Err(refused("the message is empty".to_owned()));
+        }
+        (None, None) => {
+            child.queue(text).map_err(refused)?;
+        }
+    }
+    Ok(task)
+}
+
 /// The agent behind the host's card.
 pub(crate) struct DelegationAgent {
     engine: Weak<Engine>,
@@ -107,7 +166,7 @@ impl DelegationAgent {
     /// agent as the person's answer. Only a key from another machine has such a task: a session of this host's own is asked
     /// on its own connection.
     fn answer(&self, caller: &Caller<'_>, request: SendMessageRequest) -> Result<Task, A2aError> {
-        let (_, session) = self.of(caller)?;
+        let (engine, session) = self.of(caller)?;
         if !session.is_remote() && session.run().is_none() {
             return Err(A2aError::new(
                 ErrorKind::UnsupportedOperation,
@@ -124,6 +183,9 @@ impl DelegationAgent {
                 ..GetTaskRequest::default()
             },
         )?;
+        if session.run().is_some() {
+            return run_message(engine.config.task_bytes, &session, &request, task);
+        }
         let answer = request
             .message
             .parts
@@ -175,6 +237,14 @@ impl DelegationAgent {
             .with_metadata("limit", "task_bytes"));
         }
         let mut choice = Choice::read(request.metadata.as_ref())?;
+        // A follow-up goes on with an earlier run's agent session, on the login it ran on: only a run makes one.
+        let goes_on = super::run::GoesOn::of(request.metadata.as_ref())?;
+        if goes_on.is_some() && session.run().is_none() {
+            return Err(A2aError::new(
+                ErrorKind::InvalidParams,
+                "only a run follows up an earlier run",
+            ));
+        }
         // A role stands where a source does: its card skill is `role:NAME`, or the request's metadata names it.
         let role = role::asked(request.tenant.as_deref(), choice.role.as_deref())?;
         let (source, run) = if let Some(role) = role {
@@ -185,13 +255,32 @@ impl DelegationAgent {
                 ));
             }
             role::refuse_what_the_role_chooses(&choice)?;
-            let pick = role::pick(&engine, &session, &role, &[])?;
+            // A follow-up's member is the one that ran the session: every other is left out, and it is never moved on.
+            let pinned = goes_on
+                .as_ref()
+                .and_then(|goes_on| goes_on.member.as_deref());
+            let others = pinned.map_or_else(Vec::new, |member| {
+                role::others(&engine, &session, &role, member)
+            });
+            let pick = role::pick(&engine, &session, &role, &others).map_err(|mut error| {
+                if let Some(member) = pinned {
+                    error.message = format!(
+                        "a follow-up goes on with its session on the login it ran on, {member}, and is never moved to another: {}",
+                        error.message
+                    );
+                }
+                error
+            })?;
             choice.role = Some(role);
             choice.model.clone_from(&pick.seat.model);
             choice.effort.clone_from(&pick.seat.effort);
             choice.account.clone_from(&pick.seat.account);
             choice.profile.clone_from(&pick.seat.profile);
-            (pick.seat.agent.clone(), Some(role::Run::new(pick)))
+            let mut run = role::Run::new(pick);
+            if goes_on.is_some() {
+                run.retry = false;
+            }
+            (run.seat.agent.clone(), Some(run))
         } else {
             let source = self
                 .agent_card(caller)
@@ -293,8 +382,10 @@ impl DelegationAgent {
             &text,
         );
         let reservation = engine.reserve(&session)?;
-        let context = session
-            .session_id()
+        let context = goes_on
+            .as_ref()
+            .and_then(|goes_on| goes_on.context.clone())
+            .or_else(|| session.session_id())
             .or_else(|| session.peer())
             .ok_or_else(|| {
                 A2aError::new(ErrorKind::Unauthenticated, "the session is not open yet")
@@ -348,6 +439,7 @@ impl DelegationAgent {
             text,
             reservation,
             choice,
+            goes_on: goes_on.map(|goes_on| goes_on.session),
         };
         if let Err(error) = child::start(job) {
             let _ = session.store.update_status(

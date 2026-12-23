@@ -27,6 +27,7 @@ mod run;
 mod setup;
 mod standing;
 mod task;
+mod task_agent;
 
 #[cfg(test)]
 mod tests;

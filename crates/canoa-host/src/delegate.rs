@@ -25,6 +25,7 @@ mod remote;
 pub(crate) mod role;
 pub(crate) mod run;
 mod server;
+pub(crate) mod task_tools;
 mod tools;
 
 use canoa::brand::CONFIG_FILE;
@@ -128,6 +129,39 @@ pub(crate) struct ChildContext {
     pub(crate) depth: usize,
     /// The session of the agent that started the task, which what the task spends is recorded under.
     pub(crate) parent_session: Option<String>,
+    /// What a run's task adds to its agent's environment.
+    pub(crate) env: TaskEnv,
+    /// The task tools a run's task gives each session of its agent, as an MCP server, when the agent takes one.
+    pub(crate) task: Option<TaskServer>,
+}
+
+/// The task tools' address and a task's bearer, which each session request of the task's agent is given as the MCP server
+/// `canoa-task`. Its `Debug` leaves the bearer out.
+#[derive(Clone)]
+pub(crate) struct TaskServer {
+    pub(crate) url: String,
+    pub(crate) token: String,
+}
+
+impl core::fmt::Debug for TaskServer {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("TaskServer")
+            .field("url", &self.url)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a run's task adds to its agent's environment: how deep in runs it is and, for an agent that takes no MCP server, the task
+/// tools' address and bearer. Its `Debug` names the variables, never their values.
+#[derive(Clone, Default)]
+pub(crate) struct TaskEnv(pub(crate) Vec<(String, String)>);
+
+impl core::fmt::Debug for TaskEnv {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_list()
+            .entries(self.0.iter().map(|(name, _)| name))
+            .finish()
+    }
 }
 
 /// What the delegation needs of the host it runs in.
@@ -292,6 +326,8 @@ pub(crate) struct Engine {
     next: AtomicU64,
     stopped: AtomicBool,
     state: Mutex<State>,
+    /// The task tools of a run's agent, started on the first run task; `None` when they could not listen.
+    task_tools: OnceLock<Option<task_tools::Running>>,
 }
 
 impl Engine {
@@ -305,6 +341,7 @@ impl Engine {
             next: AtomicU64::new(1),
             stopped: AtomicBool::new(false),
             state: Mutex::new(State::default()),
+            task_tools: OnceLock::new(),
         })
     }
 
@@ -678,13 +715,13 @@ impl Session {
 }
 
 /// A person's answer to a request the host asked for a task.
-struct Waiting {
+pub(crate) struct Waiting {
     answer: Mutex<Option<Value>>,
     ready: Condvar,
 }
 
 impl Waiting {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             answer: Mutex::new(None),
             ready: Condvar::new(),
@@ -692,20 +729,20 @@ impl Waiting {
     }
 
     /// Hands over the answer and wakes whoever waits for it.
-    fn give(&self, answer: Value) {
+    pub(crate) fn give(&self, answer: Value) {
         *lock(&self.answer) = Some(answer);
         self.ready.notify_all();
     }
 
-    /// The answer, or `None` when `stop` says to give up or `limit` passes first.
-    fn wait(&self, stop: &dyn Fn() -> bool, limit: Duration) -> Option<Value> {
-        let until = std::time::Instant::now() + limit;
+    /// The answer, or `None` when `stop` says to give up or `limit` passes first, on the run's clock (which a test build moves).
+    pub(crate) fn wait(&self, stop: &dyn Fn() -> bool, limit: Duration) -> Option<Value> {
+        let until = crate::run::clock::after(limit);
         let mut held = lock(&self.answer);
         loop {
             if let Some(answer) = held.take() {
                 return Some(answer);
             }
-            if stop() || std::time::Instant::now() >= until {
+            if stop() || crate::run::clock::passed(until) {
                 return None;
             }
             held = self
@@ -764,12 +801,54 @@ pub(crate) struct Conn {
     asked: AtomicU64,
     /// What the connection's profile suggests about delegation for the harness its agent reports.
     hints: Mutex<Option<Hints>>,
+    /// The task tools a run's task gives its agent's sessions.
+    task: Mutex<Option<TaskServer>>,
 }
 
 /// A profile's delegation suggestions, by the name an agent reports.
 pub(crate) type Hints = Box<dyn Fn(Option<&str>) -> EffectiveDelegate + Send + Sync>;
 
 impl Conn {
+    /// Gives each session the connection's agent opens the task tools of a run's task.
+    pub(crate) fn serve_task(&self, server: TaskServer) {
+        *lock(&self.task) = Some(server);
+    }
+
+    /// Adds the task tools, when the connection is a run task's and its agent takes an MCP server, to a session request: over HTTP
+    /// when the agent takes it, else through the stdio bridge. Whether the request was changed.
+    fn give_task_tools(&self, value: &mut Value) -> bool {
+        let Some(server) = lock(&self.task).clone() else {
+            return false;
+        };
+        let state = lock(&self.state);
+        let bridge = if state.http {
+            None
+        } else if state.stdio
+            && let Some(bridge) = self.engine.bridge.get()
+        {
+            Some(bridge)
+        } else {
+            return false;
+        };
+        let name = task_tools::SERVER_NAME;
+        let entry =
+            crate::loopback::server_entry(name, &server.url, &server.token, bridge, state.version);
+        drop(state);
+        let Some(params) = value.get_mut("params").and_then(Value::as_object_mut) else {
+            return false;
+        };
+        let servers = params
+            .entry("mcpServers")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let Some(servers) = servers.as_array_mut() else {
+            return false;
+        };
+        let named = Value::from(name);
+        servers.retain(|each| each.get("name") != Some(&named));
+        servers.push(entry);
+        true
+    }
+
     /// Gives the connection what its profile suggests about delegation: each session it opens starts with it.
     pub(crate) fn suggest_with(&self, hints: Hints) {
         *lock(&self.hints) = Some(hints);
@@ -798,6 +877,7 @@ impl Engine {
             closed: AtomicBool::new(false),
             asked: AtomicU64::new(0),
             hints: Mutex::new(None),
+            task: Mutex::new(None),
         })
     }
 }
@@ -994,7 +1074,8 @@ impl Conn {
         match (method.as_str(), id) {
             ("initialize", Some(id)) => self.remember(id, Pending::Initialize),
             ("session/new" | "session/load" | "session/resume", Some(id)) => {
-                if self.open(&mut value, &method, id) {
+                let given = self.give_task_tools(&mut value);
+                if self.open(&mut value, &method, id) || given {
                     return serde_json::to_vec(&value).ok().or(Some(message));
                 }
             }
@@ -1179,28 +1260,16 @@ impl Conn {
         let ok = value.get("result").filter(|_| value.get("error").is_none());
         match (pending, ok) {
             (Some(Pending::Initialize), Some(result)) => {
-                let takes = |capability: Option<&Value>| {
-                    capability.is_some_and(|said| said == &json!(true) || said.is_object())
-                };
-                let version = result
-                    .get("protocolVersion")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1);
+                let takes = task_tools::Takes::of(result);
                 let mut state = lock(&self.state);
-                state.version = version;
+                state.version = takes.version;
                 state.reported = result
                     .pointer("/agentInfo/name")
                     .or_else(|| result.pointer("/info/name"))
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                state.http = takes(
-                    result
-                        .pointer("/agentCapabilities/mcpCapabilities/http")
-                        .or_else(|| result.pointer("/capabilities/session/mcp/http")),
-                );
-                // Version 1 has stdio in its baseline; version 2 says it.
-                state.stdio =
-                    version < 2 || takes(result.pointer("/capabilities/session/mcp/stdio"));
+                state.http = takes.http;
+                state.stdio = takes.stdio;
             }
             (
                 Some(Pending::Open {

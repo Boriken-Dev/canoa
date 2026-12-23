@@ -337,6 +337,17 @@ pub(super) fn pick(
         .map_err(|none| none.error())
 }
 
+/// The members of `role` but `member`, by id: what a follow-up leaves out, so only the member that ran its session takes it.
+pub(super) fn others(engine: &Engine, session: &Session, role: &str, member: &str) -> Vec<String> {
+    allowed(engine, session)
+        .into_iter()
+        .filter(|offer| offer.name == role)
+        .flat_map(|offer| offer.members)
+        .map(|(seat, _)| seat.id)
+        .filter(|id| id != member)
+        .collect()
+}
+
 /// The same for a task that goes on: the next member after those that had it.
 ///
 /// # Errors

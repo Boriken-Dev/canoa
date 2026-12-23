@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
-use coqui_db::records::{Filter, Order, RecordSchema, Store, Table};
+use coqui_db::records::{Filter, Order, RecordSchema, Step, Store, Table};
 use coqui_db::{Claims, Location, Settings, Value};
 
 /// The file the rows are kept in, under `HOME/runs`.
@@ -22,7 +22,8 @@ pub(crate) const FILE: &str = "runs.sqlite3";
 const RUNS: &str = "runs";
 /// The schema's name and version.
 const SCHEMA: &str = "canoa_runs";
-const VERSION: i64 = 1;
+/// Version 2 adds `follows`, `followed_by` and `depth`.
+const VERSION: i64 = 2;
 /// How long a claim lasts unless renewed, and how often the runner renews it.
 pub(crate) const CLAIM: Duration = Duration::from_secs(20);
 pub(crate) const RENEW: Duration = Duration::from_secs(5);
@@ -99,6 +100,12 @@ pub(crate) struct Run {
     pub(crate) strategy: Option<String>,
     /// The A2A task as A2A writes it (its JSON form), the last the runner saw, without its history, which holds the brief.
     pub(crate) task: Option<String>,
+    /// The run this one follows up: its agent's session goes on here, in its context.
+    pub(crate) follows: Option<String>,
+    /// The run that follows this one up, once one was started: a run is followed up once.
+    pub(crate) followed_by: Option<String>,
+    /// How deep in runs it is: 1 for a run a person started, one more for each run's agent it was started from.
+    pub(crate) depth: Option<i64>,
 }
 
 impl Run {
@@ -194,6 +201,9 @@ impl Runs {
         let table = table();
         let schema = RecordSchema::builder(SCHEMA, VERSION)
             .table(&table)
+            .step(2, Step::add_column(RUNS, "follows"))
+            .step(2, Step::add_column(RUNS, "followed_by"))
+            .step(2, Step::add_column(RUNS, "depth"))
             .build()?;
         let mut store = Store::open(Location::file(&file), &schema, Settings::default())?;
         // The seats and the usage readings live beside the runs, each its own schema, so one write can take a seat and change a
@@ -336,6 +346,35 @@ impl Runs {
             // The first statement of the write takes the lock.
             let _ = tx.now()?;
             Ok(work())
+        })
+    }
+
+    /// Writes `follow_up`, a new run that follows up the run `earlier`, and marks `earlier` as followed, in one write: a run is
+    /// followed up once, so of two follow-ups started at once one is written and the other is told the first's id.
+    ///
+    /// # Errors
+    ///
+    /// The write failed; `Ok(Err(id))` when `earlier` already has the follow-up `id`, or `Ok(Err(""))` when there is no such run.
+    pub(crate) fn follow(
+        &self,
+        earlier: &str,
+        follow_up: &Run,
+    ) -> Result<Result<(), String>, Error> {
+        self.store.write(|tx| {
+            let Some(stored) = tx.get(&self.table, &[Value::from(earlier)])? else {
+                return Ok(Err(String::new()));
+            };
+            let mut row = stored.row;
+            if let Some(already) = row.followed_by {
+                return Ok(Err(already));
+            }
+            row.followed_by = Some(follow_up.id.clone());
+            tx.put(&self.table, &row)?;
+            let mut new = follow_up.clone();
+            new.claimed_by = None;
+            new.claimed_until = None;
+            tx.put(&self.table, &new)?;
+            Ok(Ok(()))
         })
     }
 

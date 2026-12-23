@@ -192,6 +192,8 @@ impl Conn {
             roots: Vec::new(),
             depth: 1,
             parent_session: None,
+            env: crate::delegate::TaskEnv::default(),
+            task: None,
         };
         let link = match host.open(&start.source, context) {
             Ok(link) => link,

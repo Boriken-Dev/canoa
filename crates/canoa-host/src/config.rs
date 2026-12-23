@@ -44,7 +44,7 @@ pub use entries::{
     Settings, TransportListen, WebConfig, WebMode, WebTls, cache_lifetime_label,
     cache_lifetime_name, cache_lifetime_named,
 };
-pub use entries::{Handover, RoleConfig, RoleMember};
+pub use entries::{Handover, RoleConfig, RoleMember, RunLimits};
 pub(crate) use entries::{PoolIssue, usage_id};
 use entries_parse::{
     OriginKeys, TransportKeys, built_in_settings, check_unique, entry, extension_check,

@@ -127,7 +127,7 @@ pub(crate) enum Refused<R> {
 
 /// Whether the process `pid`, recorded as started at `started`, still runs: a process the table cannot place counts as running, and
 /// one that started at another time took a dead one's id.
-fn alive(pid: u32, started: i64) -> bool {
+pub(crate) fn alive(pid: u32, started: i64) -> bool {
     use crate::usage_splice::{Started, started as started_at};
     match started_at(pid) {
         Started::Gone => false,

@@ -1150,6 +1150,10 @@ pub(super) struct RawRole {
     pub(super) handover: Option<String>,
     pub(super) resume_prompt: Option<String>,
     pub(super) retry_task: Option<bool>,
+    pub(super) max_asks: Option<u32>,
+    pub(super) ask_minutes: Option<u32>,
+    pub(super) attach_bytes: Option<u64>,
+    pub(super) max_depth: Option<u32>,
     #[serde(default)]
     pub(super) members: Vec<RawRoleMember>,
 }

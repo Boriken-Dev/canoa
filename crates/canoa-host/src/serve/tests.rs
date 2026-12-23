@@ -103,6 +103,8 @@ fn a_tasks_connection_cannot_open_the_control_channel_and_this_process_can() {
         roots: Vec::new(),
         depth: 1,
         parent_session: None,
+        env: delegate::TaskEnv::default(),
+        task: None,
     };
     assert!(reaches_control(control::NAME, None));
     assert!(!reaches_control(control::NAME, Some(&task)));

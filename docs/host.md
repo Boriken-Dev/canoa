@@ -1291,3 +1291,38 @@ A run's project is `--project`, else the name of the folder holding `.git` above
 A run uses the login its row names (`login`: the account, or `local:AGENT` for the agent's own login, or `local:AGENT:FOLDER` for the entry's `login_dir`). For an entry with no `login_dir`, the agent's home variable and its credential variables that come from the shell that started the run (`CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`, `CODEX_HOME`, ...) are taken out, as for an entry with one, unless {{ config_file }} sets them; when the host cannot read which variables those are, the run is refused rather than started with them.
 
 Two logins of one agent are two entries, each with its own folder: `login_dir` names the folder the agent keeps its login in (Claude Code's `CLAUDE_CONFIG_DIR`, Codex's `CODEX_HOME`), and the entry's programs, login check and usage reading are given that folder and none of the shell's keys. `{{ program }} accounts list` shows such folders after the accounts, including those beside the agent's own folder that {{ config_file }} does not name yet, each with what it has left; `{{ program }} accounts add NAME --login-dir DIR` adds one without signing in.
+
+### A run both ways
+
+A run can be followed, told more and asked, while it runs and after it ended:
+
+```sh
+{{ program }} task watch ID...               # one line per A2A event of each run (StreamResponse JSON), until each has ended
+{{ program }} task wait ID... --idle 300     # ends at the first question (5), end (its status), --timeout (7) or --idle (8)
+{{ program }} task ID --send "Also fix the docs"   # the agent's next prompt, queued behind its turn; or the answer to its question
+{{ program }} task ID --answer allow         # one of the options of the permission the agent waits on
+```
+
+`task wait` prints the question with its options, and `task ID` shows it under the run's header, which also says that a run waiting in `input_required` keeps its seat on the login. `--answer` takes one of the options the agent offered, the single allow or a refusal (never an "always"); a permission nobody answers in 15 minutes is cancelled, and the agent is told. Of two answers sent at once one is taken and the other is told the question was already answered; an answer to a question that has ended, or to a run that has, is refused (status 2). `--send` to a run that waits on its own question answers it; to a run that works, it is the agent's next prompt, up to 16 queued.
+
+What a child says is shown as data: `watch`, `wait`, `task` and `tasks` escape every character a terminal acts on in a report, a question, an option and an artifact's name, and `--json` marks each piece of text with who said it.
+
+**The agent's task tools.** The agent of a run is given an MCP server, `{{ program }}-task`, on loopback behind a bearer made for its task and dropped when the task ends, with three tools:
+
+- `report {text, percent?}`: how far along it is, a status update `watch` prints;
+- `ask {question, options?}`: a question to whoever runs it; the run reads `input_required` (`wait` ends with 5) until `--send` answers, and the tool returns the answer. A role's `max_asks` (3) bounds the questions of a task, and one past it is refused; one question waits at a time; one unanswered in `ask_minutes` (30) returns `no answer: use your best judgement or stop`;
+- `attach {path | text, name?}`: a file inside the task's folder (checked after links are followed, on the file opened; a folder or a device is refused), or a text, as an artifact of the task, up to the role's `attach_bytes` (1 MiB).
+
+An agent that takes HTTP MCP servers reaches it directly, one that takes only stdio ones through `{{ program }} mcp-bridge`. An agent that takes none is started again with the address and bearer in its environment (`{{ env_prefix }}_TASK_URL`, `{{ env_prefix }}_TASK_TOKEN`), the only case where the bearer is in an environment, and does the same from its shell:
+
+```sh
+{{ program }} task report "tests pass" --percent 60
+{{ program }} task ask "Drop the old API?" --option yes --option no   # prints the answer
+{{ program }} task attach notes/summary.md                            # or --text "..." --name summary
+```
+
+The bearer is never on a command line, in a log, in `runs/` or in `--json`, and what an answer said is left out of the run's record, as the brief is.
+
+**A follow-up.** `--send` to a run that ended, or to one that is `lost`, starts a new run that goes on with the same session of the agent, in the same context, in a runner of its own, and prints its id: the agent resumes the session (`session/resume`), else loads it (`session/load`); an agent that can do neither is refused in words. A run is followed up once: words sent to it again, or two sent at once, are told the id of the run that follows it (status 2). A follow-up takes a seat on the login whose session it goes on with, and only there: when that login has no room it ends with 4 and says so, and is never moved to another member of the role.
+
+**How deep runs go.** A run's agent may start a run of its own (`{{ program }} run` from its shell); that run is one deeper, as the agent's environment says (`{{ env_prefix }}_RUN_DEPTH`) and as the runners among the processes it was started from say, should a program leave the variable out. One deeper than its role's `max_depth` (2) is refused with status 2, naming it.
