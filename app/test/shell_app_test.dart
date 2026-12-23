@@ -183,7 +183,6 @@ void main() {
       expect(find.text('Open a surface'), findsOneWidget);
     });
 
-    // Without semantics: Flutter at this pin trips an assertion when caney moves a closed panel's scrolling body to where it keeps it.
     testWidgets('Session details opens Details in the panel, the toggle hides and shows it again, and each conversation has surfaces of its own', (tester) async {
       final store = _busy();
       addTearDown(store.dispose);
@@ -205,7 +204,7 @@ void main() {
       store.select(store.sessions.last.id);
       await frames(tester);
       expect(find.byKey(const ValueKey('tab details')), findsOneWidget);
-    }, semanticsEnabled: false);
+    });
   });
 
   group('goldens', () {

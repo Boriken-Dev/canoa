@@ -84,10 +84,7 @@ void main() {
       expect(tester.getSize(find.byType(SectionRail)).width, 56);
     });
 
-    // caney bd1e8a5 draws the sections' main views in a navigator of its own whose first route has a modal barrier, and a barrier
-    // hides from a screen reader whatever was painted before it up to the nearest semantics container: the rail, the index and
-    // the strips. Needs a semantics container around the frame's navigator.
-    testWidgets('a screen reader hears the rail and the index', skip: true, (tester) async {
+    testWidgets('a screen reader hears the rail and the index', (tester) async {
       final semantics = tester.ensureSemantics();
       await _show(tester, CanoaLayout());
       expect(find.bySemanticsLabel('Chats'), findsOneWidget);

@@ -328,8 +328,6 @@ void main() {
       expect(identical(_made.single, state) && state.taps == 1, isTrue, reason: 'the same State, its count intact');
     });
 
-    // Flutter at this pin trips a semantics assertion when caney moves a closed panel's scrolling body to where it keeps it; caney
-    // has to keep a closed panel's body where it was drawn.
     testWidgets('hiding it with a surface that scrolls, with a screen reader on', (tester) async {
       final rig = await _show(tester, const [_Scrolling()]);
       rig.surfaces.of(rig.first.id).openSurface(rig.surfaces.registry.single);
@@ -339,7 +337,7 @@ void main() {
       rig.layout.setPanelOpen(PanelSlot.right, false);
       await tester.pumpAndSettle();
       expect(find.text('row 0').hitTestable(), findsNothing);
-    }, skip: true);
+    });
 
     testWidgets('it is resized by a drag within 320 and half the window, and set back by a double click', (tester) async {
       final rig = await _show(tester, _both);
