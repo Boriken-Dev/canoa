@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
+import '../selectable.dart';
+import '../theme/interface_zoom.dart';
 import '../store/store_jobs.dart';
 import '../theme/look.dart';
 import 'canoa_layout.dart';
@@ -133,8 +135,35 @@ class _CanoaFrameState extends State<CanoaFrame> {
       strips: widget.strips,
       railFoot: widget.railFoot,
       sections: widget.sections,
+      wrapWindow: _wrapWindow,
     ),
   );
+}
+
+/// A panel in a window of its own as the app draws it: its words, zoom and selection, a messenger for what the panel reports, and
+/// [PanelInWindow] for its surfaces.
+Widget _wrapWindow(BuildContext app, Widget child) => AppTextScope(
+  text: AppText.of(app),
+  child: PanelInWindow(
+    child: InterfaceZoom(
+      factor: app.findAncestorWidgetOfExactType<InterfaceZoom>()?.factor ?? 1,
+      // caney puts its overlay inside what this wraps; selecting text needs one above.
+      child: ScaffoldMessenger(
+        child: Scaffold(backgroundColor: Colors.transparent, body: Overlay.wrap(child: Selectable(child: child))),
+      ),
+    ),
+  ),
+);
+
+/// Marks a panel drawn in a window of its own: a terminal or a file in it is already in a window, so it offers none of its own,
+/// and nothing in it reaches the frame.
+class PanelInWindow extends InheritedWidget {
+  const PanelInWindow({super.key, required super.child});
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PanelInWindow>() != null;
+
+  @override
+  bool updateShouldNotify(PanelInWindow oldWidget) => false;
 }
 
 /// A section's mark in the rail, in the accent while the section shows; the look's `onSelected` stays the text colour that the

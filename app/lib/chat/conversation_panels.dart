@@ -8,6 +8,7 @@ import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../shell/app_palette.dart' show ConversationHandle;
 import '../shell/canoa_layout.dart';
+import '../shell/shell.dart' show PanelInWindow;
 import '../shell/surface.dart';
 import '../shell/work_panel.dart';
 import '../surfaces/files_surface.dart';
@@ -126,8 +127,8 @@ final class ConversationPanels {
         panels: this,
         slot: slot,
         builder: (context, session, offered) {
-          final frame = ShellFrame.of(context);
-          final whole = frame.placement(slot) == PanelPlacement.fullScreen;
+          final frame = PanelInWindow.of(context) ? null : ShellFrame.of(context);
+          final whole = frame?.placement(slot) == PanelPlacement.fullScreen;
           return WorkPanelBar(
             slot: slotOf(slot),
             session: session,
@@ -135,7 +136,7 @@ final class ConversationPanels {
             offered: offered,
             layout: layout,
             controls: whole ? null : controls,
-            onBack: whole ? () => frame.closePanel(slot) : null,
+            onBack: whole ? () => frame?.closePanel(slot) : null,
           );
         },
       ),
@@ -223,12 +224,13 @@ class _Environment extends StatelessWidget {
         onAttachText: panels.store.canAttach(session) ? (name, text) => panels.attachText(context, session, name, text) : null,
         onOpenInFiles: panels.filesSurface(session) == null ? null : (path) => panels.openInFiles(session, path),
         onOpenSurface: (id) => panels.openSurface(session, id),
-        windows: panels.handle.windows,
+        // In a panel's own window a surface is in a window already: a terminal or a file goes to one of its own from the main window.
+        windows: PanelInWindow.of(context) ? null : panels.handle.windows,
         openShells: workspace?.shells ?? 0,
         runningShells: workspace?.runningShells ?? 0,
         onOpenChild: () {
           // A child conversation opens in the main view, which a panel over the whole window would hide.
-          if (context.mounted && ShellFrame.of(context).placement(PanelSlot.right) == PanelPlacement.fullScreen) {
+          if (context.mounted && !PanelInWindow.of(context) && ShellFrame.of(context).placement(PanelSlot.right) == PanelPlacement.fullScreen) {
             panels.layout.setPanelOpen(PanelSlot.right, false);
           }
         },

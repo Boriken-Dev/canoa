@@ -125,6 +125,20 @@ Future<void> main() async {
     check(extra['screen keeps the first answer'] == true, 'the same shell answered again, with its screen as it was');
     check((s['windows'] as List).length == 2, 'the first session and the file stay open');
 
+    s = await ask('panel_window');
+    extra = s['extra'] as Map<String, dynamic>;
+    var panelTitles = [for (final each in s['windows'] as List) (each as Map)['title']];
+    check(panelTitles.toString() == '[Fix calc, notes.txt, Right panel]', 'the right panel is in a window of its own, titled by it: $panelTitles');
+    check(extra['placement'] == 'window' && extra['back button'] == 1, 'the frame says so, and the window has the way back');
+    check(extra['files panels in windows'] == 2 && extra['files panels offering a window'] == 0,
+        'the files in the panel\'s window offer no window of their own: ${extra['files panels in windows']}, ${extra['files panels offering a window']}');
+
+    s = await ask('panel_back');
+    extra = s['extra'] as Map<String, dynamic>;
+    panelTitles = [for (final each in s['windows'] as List) (each as Map)['title']];
+    check(panelTitles.toString() == '[Fix calc, notes.txt]', 'the panel\'s window is closed: $panelTitles');
+    check(extra['placement'] != 'window' && extra['open'] == true, 'and the panel is beside the conversation again, its files offering a window');
+
     s = await ask('finish');
     extra = s['extra'] as Map<String, dynamic>;
     check(extra['shell ended with its terminal'] == true, 'closing the terminal ends its shell');

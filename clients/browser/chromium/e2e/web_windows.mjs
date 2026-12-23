@@ -10,6 +10,8 @@
 //    it and `none` where none does, and the browser never opens it;
 //  - a file opens in a window that draws the file the page serves it;
 //  - a link clicked in a window opens its page in a new tab, by that window's own click;
+//  - the conversation's right panel goes out to a window of its own with its tabs, a file clicked there opens in it and in no third
+//    window, and its button brings it back beside the conversation;
 //  - the setting: with "this window" a click on a session shows it where it is, with "new windows" the same click opens a window and
 //    shows nothing here, and a click on a file does the same;
 //  - with `views`, the window's keyboard, against the real composer: ASCII, non-ASCII, a composition, Backspace, the caret, Enter, Tab,
@@ -875,6 +877,34 @@ try {
     await waitFor("the window listed", async () => (await state(app)).items.length === 1, 10_000);
     await shot(window, "file_window.png");
     await closeTarget(target.id);
+  });
+
+  await check("the right panel goes out to a window with its tabs, a file opens in it and in no window of its own, and it comes back", async () => {
+    await waitFor("the file's window gone", async () => (await state(app)).items.length === 0, 20_000);
+    same((await state(app)).panel, "closed", "the panel starts closed");
+    const before = (await targets()).map((each) => each.id);
+    await app.run("window.canoaWindowsPanelOut()", { gesture: true });
+    const target = await waitFor("the panel's window", async () => (await targets()).find((each) => !before.includes(each.id) && isWindow(each)), 20_000);
+    known.push(target.id);
+    const window = await intoWindow(target);
+    same(await window.run("window.opener !== null"), true, "the window is opened by the page");
+    same((await state(app)).panel, "window", "the page knows the panel is out");
+    await waitFor("the files and the way back in the window", async () => {
+      const seen = await labels(window);
+      return seen.includes("todo.txt") && seen.includes("Back to the main window") && seen.includes("New tab");
+    }, 20_000);
+    await shot(window, "panel_window.png");
+    // With 'new windows' set, a file in the panel's own window opens there: it is in a window already.
+    const opened = (await targets()).map((each) => each.id);
+    await clickOn(window, "todo.txt");
+    await sleep(1500);
+    same((await state(app)).items, [], "no window for the file");
+    same((await targets()).map((each) => each.id).sort(), opened.sort(), "no third window opens");
+    await clickOn(window, "Back to the main window");
+    await waitFor("the window gone", async () => !(await targets()).some((each) => each.id === target.id), 20_000);
+    await waitFor("the panel beside the conversation", async () => (await state(app)).panel === "beside", 10_000);
+    await waitFor("the panel's tab in the page", async () => (await labels(app)).includes("New tab"), 10_000);
+    await shot(app, "panel_back.png");
   });
   exitCode = results.some((line) => line.startsWith("FAIL")) ? 1 : 0;
 } catch (error) {

@@ -1,7 +1,7 @@
 // The windows of the web app as a bare Flutter page for a browser test: the session list, the Files panel and a terminal's shells of
 // the real app, over two conversations answered by an agent in the page ("echo: TEXT") and a shell that runs what is typed ("ran:
-// LINE"). A conversation, a file and a terminal each open in a browser window of their own, a view of this one page. Built beside the app
-// with
+// LINE"). A conversation, a file and a terminal each open in a browser window of their own, a view of this one page, and so does the
+// conversation's right panel with the files in it, through the app's frame. Built beside the app with
 //   flutter build web --release --no-web-resources-cdn -t tool/windows_page.dart -o <dir>
 // and driven by `clients/browser/chromium/e2e/web_windows.mjs`, which reads what the page holds through `canoaWindows*`.
 import 'dart:async';
@@ -10,6 +10,8 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, pickFiles;
+import 'package:caney/shell.dart' show PanelSlot, ShellFrameController;
+import 'package:canoa/chat/conversation_panels.dart';
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/chat/attach_drop.dart';
 import 'package:canoa/chat/clipboard.dart' show SystemClipboard;
@@ -19,13 +21,18 @@ import 'package:canoa/popout/platform.dart' as platform;
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/rail/session_rail.dart';
 import 'package:canoa/served/host_files.dart';
+import 'package:canoa/l10n/app_text.dart' show AppTextHost;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
+import 'package:canoa/shell/app_palette.dart' show ConversationHandle;
+import 'package:canoa/shell/canoa_layout.dart';
+import 'package:canoa/shell/shell.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/store/links.dart' show LinkField;
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
+import 'package:canoa/theme/look.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -245,6 +252,7 @@ Future<void> main(List<String> args) async {
   final controller = SurfaceController(TerminalSurface.surfaceId);
   final terminal = TerminalSurface((session) => TerminalOnHost(_Host(shells)));
   final home = GlobalKey();
+  final layout = CanoaLayout();
   final setting = ValueNotifier('this_window');
   // A terminal of the page's own view, for the second conversation: a shell of its own beside the one the windows draw.
   final pageTerminalShown = ValueNotifier(false);
@@ -275,6 +283,7 @@ Future<void> main(List<String> args) async {
     'shellsOpened': shells.length,
     'shellWrites': [for (final shell in shells) shell.writes.join()],
     'shellWriteLists': [for (final shell in shells) shell.writes],
+    'panel': layout.panelOpen(PanelSlot.right) ? (layout.panelPlacement(PanelSlot.right)?.name ?? 'beside') : 'closed',
     'shellScreen': terminal.shellsFor(controller, store.sessions.first)?.focused?.terminal.buffer.getText() ?? '',
   });
 
@@ -312,6 +321,15 @@ Future<void> main(List<String> args) async {
 
   final filesSurface = FilesSurface((session) => files);
   final filesController = SurfaceController(FilesSurface.surfaceId);
+  // The conversation's right panel, with the files of the first conversation in it, in the app's frame.
+  final frame = ShellFrameController();
+  final panels = ConversationPanels(store: store, surfaces: WorkSurfaces([filesSurface]), layout: layout, handle: ConversationHandle());
+  globalContext['canoaWindowsPanelOut'] = (() {
+    store.select(first.id);
+    panels.surfaces.of(first.id).openSurface(filesSurface);
+    layout.setPanelOpen(PanelSlot.right, true);
+    frame.frame!.openWindow(PanelSlot.right);
+  }).toJS;
   platform.startApp(Builder(builder: (root) {
     if (!bound) {
       windows = root.getInheritedWidgetOfExactType<AppWindowsScope>()!.windows;
@@ -321,8 +339,19 @@ Future<void> main(List<String> args) async {
     }
     return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: ThemeData.dark(),
-    home: ListenableBuilder(
+    theme: themeFor(LookId.canoa, Brightness.dark),
+    builder: (context, child) => AppTextHost(language: 'en', child: child!),
+    home: Builder(builder: (context) => CanoaFrame(
+      layout: layout,
+      controller: frame,
+      offers: panels.offers,
+      sections: [
+        canoaSection(
+          id: CanoaLayout.conversations,
+          label: 'Conversations',
+          symbol: 'conversations',
+          right: panels.panel(context, PanelSlot.right),
+          main: ListenableBuilder(
       listenable: Listenable.merge([store, hub, items, setting, pageTerminalShown, pageAttachShown]),
       builder: (context, _) => Scaffold(
         body: SurfaceEnvironment(
@@ -359,6 +388,9 @@ Future<void> main(List<String> args) async {
         ),
       ),
     ),
+        ),
+      ],
+    )),
     );
   }));
 }

@@ -86,7 +86,7 @@ final class FakeWindows extends AppWindowList {
         children: [
           Expanded(flex: 2, child: app),
           for (final window in opened)
-            if (!window.isClosed) Expanded(child: Builder(builder: window.builder)),
+            if (!window.isClosed) Expanded(child: KeyedSubtree(key: ValueKey(window.id), child: Builder(builder: window.builder))),
         ],
       ),
     );

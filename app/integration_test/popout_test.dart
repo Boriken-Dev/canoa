@@ -14,6 +14,9 @@
 // message sent in a session's window reaches that session's agent, the file's text is drawn in its window, and a command typed in
 // the terminal window runs in a real shell that goes on running when the window is closed.
 //
+// Then the right panel, with the file in it, goes out to a window of the engine through the frame's button and comes back: in that
+// window the files offer no window of their own.
+//
 // Last, tabs: the two sessions as tabs of the main window (closing their windows sent them there), one moved to a window of its own
 // through its tab's menu, a message sent in each, and the tab moved back, each step read from the strips and the chats on screen.
 import 'dart:async';
@@ -21,6 +24,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caney/caney.dart' show AppWindows, PickCancelled, WindowsHost;
+import 'package:caney/shell.dart' show ShellFrame;
 import 'package:canoa/brand.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
@@ -482,6 +486,24 @@ final class _Scene {
         workspace.focused!.terminal.textInput(_multiply(7, 8));
         await until(() => workspace.focused!.terminal.buffer.getText().contains('56'), 'the same shell to answer once more');
         extra['screen keeps the first answer'] = workspace.focused!.terminal.buffer.getText().contains('42');
+      case 'panel_window':
+        final view = _first((e) => e.widget is ConversationView && (e.widget as ConversationView).panels != null)!;
+        layout.showPanel(PanelSlot.right);
+        await until(() => _first((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow != null) != null, 'the files in the panel');
+        ShellFrame.of(view).openWindow(PanelSlot.right);
+        await until(() => windows.windows.any((w) => _plain(w.title) == 'Right panel'), 'the panel\'s window');
+        await until(() => _first((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow != null) == null, 'the panel to leave the main window');
+        extra['placement'] = layout.panelPlacement(PanelSlot.right)?.name;
+        // The file's own window and the panel's window each draw a viewer, neither with a button for another window.
+        extra['files panels in windows'] = _elements((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow == null).length;
+        extra['files panels offering a window'] = _elements((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow != null).length;
+        extra['back button'] = _elements((e) => e.widget is IconButton && (e.widget as IconButton).tooltip == 'Back to the main window').length;
+      case 'panel_back':
+        (_elements((e) => e.widget is IconButton && (e.widget as IconButton).tooltip == 'Back to the main window').single.widget as IconButton).onPressed!();
+        await until(() => !windows.windows.any((w) => _plain(w.title) == 'Right panel'), 'the panel\'s window to close');
+        await until(() => _first((e) => e.widget is FilesPanel && (e.widget as FilesPanel).onOpenWindow != null) != null, 'the files back in the main window');
+        extra['placement'] = layout.panelPlacement(PanelSlot.right)?.name;
+        extra['open'] = layout.panelOpen(PanelSlot.right);
       case 'tabs_start':
         // Closing the windows of the two sessions sent their tabs to the main window.
         await until(() => _strips().any((strip) => strip['inWindow'] == false && (strip['tabs'] as List).length == 2), 'the two sessions to be tabs of the main window');

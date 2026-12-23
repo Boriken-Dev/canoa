@@ -1,3 +1,4 @@
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope;
 import 'package:canoa/chat/conversation_panels.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/session_store.dart';
@@ -28,7 +29,13 @@ class ConversationFrame {
   /// Shows [session] as the conversation.
   void show(ChatSession session) => store.select(session.id);
 
-  Widget app({Widget? main, String language = 'en'}) => MaterialApp(
+  /// The app, with [windows] above it when given: the platform's windows a panel can go out to.
+  Widget app({Widget? main, String language = 'en', AppWindows? windows}) {
+    final app = _app(main: main, language: language);
+    return windows == null ? app : AppWindowsScope(windows: windows, child: windows.host(app));
+  }
+
+  Widget _app({Widget? main, required String language}) => MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: themeFor(LookId.canoa, Brightness.dark),
     builder: (context, child) => AppTextHost(language: language, child: child!),

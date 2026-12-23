@@ -3,7 +3,8 @@
 // for beside.
 import 'dart:io' show Directory;
 
-import 'package:caney/shell.dart' show PanelFocus, ResizeDivider, ShellFrame, ShellFrameControl;
+import 'package:caney/shell.dart' show PanelFocus, PanelPlacement, ResizeDivider, ShellFrame, ShellFrameControl;
+import 'package:canoa/popout/item_windows.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
@@ -12,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/conversation_frame.dart';
+import 'fixtures/popout_windows.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
 /// The State a probe surface had, in the order they were made.
@@ -61,6 +63,27 @@ class _Scrolling extends WorkSurface {
       ListView(children: [for (var i = 0; i < 40; i++) ListTile(title: Text('row $i'))]);
 }
 
+/// Says whether it would offer a window of its own: what a file or a terminal reads to offer one.
+class _OwnWindow extends WorkSurface {
+  const _OwnWindow();
+
+  @override
+  String get id => 'own';
+  @override
+  String get title => 'Own';
+  @override
+  IconData get icon => Icons.open_in_new;
+  @override
+  List<SurfaceSlot> get placements => const [SurfaceSlot.right];
+
+  @override
+  bool available(ChatSession session) => true;
+
+  @override
+  Widget build(BuildContext context, ChatSession session, SurfaceController controller) =>
+      Text(SurfaceEnvironment.of(context).windows == null ? 'no window of its own' : 'a window of its own');
+}
+
 class _ProbeView extends StatefulWidget {
   const _ProbeView({required this.label});
   final String label;
@@ -98,13 +121,21 @@ class _Rig extends ConversationFrame {
   )..status = SessionStatus.connected;
 }
 
-Future<_Rig> _show(WidgetTester tester, List<WorkSurface> registry, {Size size = const Size(1200, 800), CanoaLayout? layout}) async {
+Future<_Rig> _show(
+  WidgetTester tester,
+  List<WorkSurface> registry, {
+  Size size = const Size(1200, 800),
+  CanoaLayout? layout,
+  String language = 'en',
+  FakeWindows? windows,
+}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   _made.clear();
   final rig = _Rig(registry, layout: layout);
   addTearDown(rig.dispose);
-  await tester.pumpWidget(rig.app());
+  if (windows != null) rig.handle.windows = ItemWindows(windows, store: rig.store);
+  await tester.pumpWidget(rig.app(language: language, windows: windows));
   await tester.pump();
   return rig;
 }
@@ -408,6 +439,33 @@ void main() {
       mine.openSurface(_both[1]);
       expect(mine.find('terminal')!.slot, SurfaceSlot.bottom, reason: 'it opens where its first placement is');
       expect(mine.move('terminal', SurfaceSlot.right), isTrue);
+    });
+  });
+
+  group('a panel in a window of its own', () {
+    testWidgets('goes out in Canoa\'s words, its surfaces offering no window of their own, and comes back', (tester) async {
+      final windows = FakeWindows(draw: true);
+      final rig = await _show(tester, const [_OwnWindow()], size: const Size(1800, 800), language: 'es', windows: windows);
+      rig.surfaces.of(rig.first.id).openSurface(rig.surfaces.registry.single);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
+      await tester.pump();
+      expect(find.text('a window of its own'), findsOneWidget, reason: 'in the main window a file or a terminal can go to one');
+      await tester.tap(find.byTooltip('Abrir en una ventana'));
+      await tester.pumpAndSettle();
+      expect(windows.opened.single.title, 'Panel derecho');
+      expect(rig.layout.panelPlacement(PanelSlot.right), PanelPlacement.window);
+      final window = _key('window-0');
+      expect(find.descendant(of: window, matching: find.text('no window of its own')), findsOneWidget,
+          reason: 'it is in a window already: one way out for a person, the whole panel');
+      expect(find.descendant(of: window, matching: _key('tab own')), findsOneWidget, reason: 'Canoa\'s tabs in its bar');
+      expect(find.descendant(of: window, matching: _key('panel-add')), findsOneWidget);
+      expect(find.text('a window of its own'), findsNothing, reason: 'not in the main window too');
+      await tester.tap(find.descendant(of: window, matching: find.byTooltip('Volver a la ventana principal')));
+      await tester.pumpAndSettle();
+      expect(windows.opened.single.isClosed, isTrue);
+      expect(_key('window-0'), findsNothing);
+      expect(rig.layout.panelPlacement(PanelSlot.right), isNull, reason: 'placed as before, by the width');
+      expect(find.text('a window of its own'), findsOneWidget, reason: 'back beside the conversation');
     });
   });
 
