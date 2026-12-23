@@ -1,0 +1,16 @@
+name: caney_desktop_test
+description: "A desktop app of two windows that draws caney's files and links in each: tool/desktop_test builds it for Windows."
+publish_to: none
+
+environment:
+  sdk: ">=3.15.0-173.0.dev <4.0.0"
+  flutter: ">=3.51.0-1.0.pre-291"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  caney:
+    path: ../../..
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
