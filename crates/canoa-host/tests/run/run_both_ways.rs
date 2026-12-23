@@ -895,57 +895,83 @@ fn a_permission_asked_while_a_question_waits_takes_its_turn_and_its_15_minutes_s
     );
 }
 
-/// Bytes the process `pid` has written so far, as Linux counts them (`wchar` of `/proc/PID/io`).
+/// Bytes the process `pid` has written so far, as Linux counts them (`wchar` of `/proc/PID/io`), and the clock ticks of processor
+/// time it has used (`utime` and `stime` of `/proc/PID/stat`).
 #[cfg(target_os = "linux")]
-fn written_by(pid: u64) -> u64 {
+fn spent_by(pid: u64) -> (u64, u64) {
     let io = std::fs::read_to_string(format!("/proc/{pid}/io")).expect("its counts");
-    io.lines()
+    let written = io
+        .lines()
         .find_map(|line| line.strip_prefix("wchar:"))
         .and_then(|count| count.trim().parse().ok())
-        .expect("wchar")
+        .expect("wchar");
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("its times");
+    let after_name = stat.rsplit_once(')').expect("a name").1;
+    let fields: Vec<u64> = after_name
+        .split_whitespace()
+        .skip(1)
+        .map(|field| field.parse().unwrap_or(0))
+        .collect();
+    (written, fields[10] + fields[11])
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn an_agent_streaming_beside_a_large_artifact_has_the_row_written_whole_only_when_the_task_changed()
-{
-    let most = 4 * 1024 * 1024;
+/// A run whose agent attached a file of `size` bytes, then does what `then` says.
+fn attached_large(size: usize, then: &[&str]) -> (Place, String) {
     let place = Place::new(&scripted_with(
         &["--mcp-http"],
-        &format!("attach_bytes = {most}\n"),
+        &format!("attach_bytes = {}\n", 4 * 1024 * 1024),
     ));
-    std::fs::write(place.work().join("big.txt"), "x".repeat(most - 1024)).expect("written");
-    let brief = steps(&[
-        tool("attach", &serde_json::json!({"path": "big.txt"})),
-        "Stream 5".to_owned(),
-        "Wait".to_owned(),
-    ]);
-    let id = place.detached(&brief, &["--role", "r"]);
+    std::fs::write(place.work().join("big.txt"), "x".repeat(size)).expect("written");
+    let mut each = vec![tool("attach", &serde_json::json!({"path": "big.txt"}))];
+    each.extend(then.iter().map(|step| (*step).to_owned()));
+    let id = place.detached(&steps(&each), &["--role", "r"]);
     let until = Instant::now() + Duration::from_secs(60);
-    let row = loop {
+    loop {
         let row = place.tasks().remove(&id).unwrap_or_default();
         if row["from_agent"]["artifacts"]
             .to_string()
             .contains("big.txt")
         {
-            break row;
+            break;
         }
         assert!(Instant::now() < until, "run {id} never attached: {row}");
         std::thread::sleep(Duration::from_millis(100));
-    };
-    let pid = row["pid"].as_u64().expect("the runner's pid");
-    let before = written_by(pid);
+    }
+    (place, id)
+}
+
+#[test]
+fn a_run_holding_a_large_artifact_is_stopped_and_the_stop_is_told_so() {
+    let (place, id) = attached_large(4 * 1024 * 1024 - 1024, &["Wait"]);
+    // The answer to the stop is the whole task: the runner lets it reach the caller before it ends.
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(place.tasks()[&id]["state"], "canceled");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_agent_streaming_beside_a_large_artifact_has_its_runner_write_little() {
+    let (place, id) = attached_large(4 * 1024 * 1024 - 1024, &["Stream 5", "Pause 4000"]);
+    let pid = place.tasks()[&id]["pid"]
+        .as_u64()
+        .expect("the runner's pid");
+    let (written, ticks) = spent_by(pid);
     // The agent streams, then sends nothing: the wait ends as idle once it stopped.
     let output = place.run(&["task", "wait", &id, "--idle", "2", "--timeout", "60"]);
     assert_eq!(output.status.code(), Some(8), "{}", said(&output));
-    let written = written_by(pid) - before;
-    println!("the runner wrote {written} bytes while its agent streamed");
+    let (written_after, ticks_after) = spent_by(pid);
+    let (written, ticks) = (written_after - written, ticks_after - ticks);
+    // The row is put whole at each update the runner sees, but the database writes only the pages that changed: the task's
+    // JSON, which did not, is not written again.
+    println!(
+        "while its agent streamed, the runner wrote {written} bytes and used {ticks} clock ticks of processor time"
+    );
     assert!(
         written < 8 * 1024 * 1024,
         "the runner wrote {written} bytes while its agent streamed"
     );
-    let output = place.run(&["task", &id, "--stop"]);
-    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    completed(&place, &id);
 }
 
 #[test]
