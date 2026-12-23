@@ -599,8 +599,9 @@ fn certificate_failure(cx: &Cx<'_>, address: IpAddr, why: &str, notice: page::No
     after_floor(cx.inner, cx.started, (cx.fail)(401, notice, None))
 }
 
-/// `pending` with the step `taken` added: the steps passed, when a password was typed, and the certificate the request carried,
-/// which is what a pin made from the session this opens may be. Answers the step and its marks, as the store keeps them.
+/// `pending` with the step `taken` added: the steps passed, when a password was typed and the certificate its request carried, and
+/// the certificate the session this opens is marked with, which is what a pin made from it may be: a certificate step's own, else
+/// the one the password's request carried. Answers the step and its marks, as the store keeps them.
 pub fn record_step(
     inner: &Inner,
     request: &Request,
@@ -628,7 +629,17 @@ pub fn record_step(
             let at = unix_now();
             pending.password_at = Some(at);
             marks = marks.password_at(at);
-            pending.fingerprint = carried();
+            pending.password_certificate = carried();
+            // A certificate step's own certificate stays the session's.
+            if !pending
+                .done
+                .iter()
+                .any(|done| done.method == Method::Certificate.id())
+            {
+                pending
+                    .fingerprint
+                    .clone_from(&pending.password_certificate);
+            }
         }
         Method::Passkey => {
             pending.passkey.clone_from(&taken.credential);
@@ -636,7 +647,7 @@ pub fn record_step(
                 marks = marks.passkey(id.as_str());
             }
         }
-        Method::Certificate if pending.password_at.is_none() => pending.fingerprint = carried(),
+        Method::Certificate => pending.fingerprint = carried(),
         _ => {}
     }
     if let Some(fingerprint) = &pending.fingerprint
@@ -707,37 +718,38 @@ pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>
         }
     };
     let trying = taken.guard.take_try();
-    let who = match inner
-        .pendings
-        .settle(&state, trying, factor, marks, &mut decide)
-    {
-        Settled::Complete(who) => who,
-        Settled::More(token, pending, decision) => {
-            taken.guard.succeeded(inner);
-            return Advance::Next(Box::new(Next {
-                token,
-                pending,
-                decision,
-                groups: taken.groups,
-            }));
-        }
-        Settled::Refused => {
-            if undecided.get()
-                && let Some(token) = &token
-            {
-                inner.pendings.close(token);
+    let (who, password_certificate) =
+        match inner
+            .pendings
+            .settle(&state, trying, factor, marks, &mut decide)
+        {
+            Settled::Complete(who, password_certificate) => (who, password_certificate),
+            Settled::More(token, pending, decision) => {
+                taken.guard.succeeded(inner);
+                return Advance::Next(Box::new(Next {
+                    token,
+                    pending,
+                    decision,
+                    groups: taken.groups,
+                }));
             }
-            return Advance::Respond(refused(cx, refused_notice));
-        }
-        Settled::Ended => {
-            taken.guard.succeeded(inner);
-            return Advance::Respond(if token.is_some() {
-                (cx.ended)()
-            } else {
-                (cx.fail)(503, page::Notice::Busy, None)
-            });
-        }
-    };
+            Settled::Refused => {
+                if undecided.get()
+                    && let Some(token) = &token
+                {
+                    inner.pendings.close(token);
+                }
+                return Advance::Respond(refused(cx, refused_notice));
+            }
+            Settled::Ended => {
+                taken.guard.succeeded(inner);
+                return Advance::Respond(if token.is_some() {
+                    (cx.ended)()
+                } else {
+                    (cx.fail)(503, page::Notice::Busy, None)
+                });
+            }
+        };
     // Enough: the session opens with the steps it was made of, and the marks they left.
     state.done.clone_from(&who.steps);
     state.password_at = who.marks.password_at;
@@ -760,9 +772,52 @@ pub fn advance(cx: &Cx<'_>, mut taken: Taken, pending: Option<(String, Pending)>
     } else {
         None
     };
+    // Whether the certificate step's certificate was pinned by its fingerprint, asked now: only such a session is asked again at
+    // each use, since a certificate a certificate authority or a pin of its key accepted is not looked up by its fingerprint. Not
+    // completed on a guess when the pins cannot be read.
+    let certificate_pinned = match &state.fingerprint {
+        Some(fingerprint)
+            if state
+                .done
+                .iter()
+                .any(|done| done.method == methods::CERTIFICATE) =>
+        {
+            let mut pinned = true;
+            for step in state
+                .done
+                .iter()
+                .filter(|done| done.method == methods::CERTIFICATE)
+            {
+                match inner.accounts.certificate_stands(
+                    &taken.user,
+                    taken.uid,
+                    step.provider.as_deref().unwrap_or_default(),
+                    fingerprint,
+                ) {
+                    Ok(stands) => pinned &= stands,
+                    Err(error) => {
+                        tracing::warn!(
+                            "the pinned certificates could not be read: {} is not signed in ({error:?})",
+                            taken.user
+                        );
+                        taken.guard.succeeded(inner);
+                        return Advance::Respond((cx.fail)(503, page::Notice::Unavailable, None));
+                    }
+                }
+            }
+            Some(pinned)
+        }
+        _ => None,
+    };
+    // The password confirms the session's certificate only when it was typed with that very certificate offered (or with none,
+    // when the session has none): a pin made from the session with no second password needs that.
+    let password_at = state
+        .password_at
+        .filter(|_| password_certificate == state.fingerprint);
     let made = Made {
-        password_at: state.password_at,
+        password_at,
         fingerprint: state.fingerprint.clone(),
+        certificate_pinned,
         done: state.done.clone(),
         code_made,
         passkey: state.passkey.clone(),

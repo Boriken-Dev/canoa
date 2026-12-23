@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
+use coqui_access::guatiao::{FromValue, ToValue, Value};
 use coqui_access::{Factor, Offer, SignInDecision};
 use coqui_access_kit::flow::{self, Flow, FlowLimits, Found, Next, Trying, WaitingRecord};
 use coqui_access_kit::session::{
@@ -29,10 +30,16 @@ pub struct Session {
     pub uid: u32,
     /// What names this session to its relays, so that ending it ends them; it opens nothing on its own.
     pub id: String,
-    /// When a password signed this session in, in seconds since the epoch; `None` when no password step did.
+    /// When a password signed this session in, in seconds since the epoch, typed with the certificate `fingerprint` names
+    /// offered (with none, when it names none); `None` when no password step did or it was typed with another certificate.
     pub password_at: Option<i64>,
-    /// The fingerprint of the certificate the sign-in carried: what a pin from this session may be.
+    /// The fingerprint of the certificate the sign-in carried: the certificate step's own when one passed, else the one the
+    /// password's request carried; what a pin from this session may be.
     pub fingerprint: Option<String>,
+    /// Whether the certificate step's certificate was pinned by its fingerprint when the session opened: `Some(true)` is checked
+    /// again at each use and ends with its pin, `Some(false)` was accepted otherwise (a pinned key, a certificate authority) and
+    /// is not, `None` says nothing (no certificate step, or a session opened before the mark was kept) and is checked.
+    pub certificate_pinned: Option<bool>,
     /// The steps that signed it in, which the sign-in policy is asked about again each time it is used.
     pub done: Vec<Factor>,
     /// When the one-time code that signed it in was set up, if one did: the session ends when the account's code is not that one.
@@ -48,6 +55,8 @@ pub struct Made {
     pub password_at: Option<i64>,
     /// The fingerprint of the certificate the sign-in carried.
     pub fingerprint: Option<String>,
+    /// Whether that certificate's step was accepted by a pin of its fingerprint, as asked when the sign-in finished.
+    pub certificate_pinned: Option<bool>,
     /// The steps that passed.
     pub done: Vec<Factor>,
     /// When the one-time code that passed was set up.
@@ -264,6 +273,9 @@ impl Sessions {
         if let Some(fingerprint) = &made.fingerprint {
             marks = marks.certificate(fingerprint.as_str());
         }
+        if let Some(pinned) = made.certificate_pinned {
+            marks = marks.certificate_pinned(pinned);
+        }
         if let Some(passkey) = &made.passkey {
             marks = marks.passkey(passkey.as_str());
         }
@@ -282,6 +294,7 @@ impl Sessions {
                 id: kept.id,
                 password_at: made.password_at,
                 fingerprint: made.fingerprint,
+                certificate_pinned: made.certificate_pinned,
                 done: made.done,
                 code_made: made.code_made,
                 passkey: made.passkey,
@@ -363,6 +376,7 @@ impl Sessions {
             id: standing.id().to_owned(),
             password_at: marks.password_at,
             fingerprint: marks.certificate.clone(),
+            certificate_pinned: marks.certificate_pinned,
             done: standing.steps().to_vec(),
             code_made: marks.code_made,
             passkey: marks.passkey.clone(),
@@ -484,6 +498,9 @@ pub struct Pending {
     pub password_at: Option<i64>,
     /// The fingerprint of the certificate a step carried: what a pin made from the session it opens may be.
     pub fingerprint: Option<String>,
+    /// The fingerprint of the certificate the password step's request carried, if a password step passed: whether the password
+    /// was typed with the session's certificate offered.
+    pub password_certificate: Option<String>,
     /// The id of the passkey a step was made with, which the session it opens records.
     pub passkey: Option<String>,
     /// The waiting sign-in as the store holds it; `None` for one no step has been kept for yet.
@@ -504,6 +521,7 @@ impl Pending {
             ends: 0,
             password_at: None,
             fingerprint: None,
+            password_certificate: None,
             passkey: None,
             waiting: None,
         }
@@ -523,6 +541,7 @@ impl Pending {
             ends: waiting.ends(),
             password_at: who.marks.password_at,
             fingerprint: who.marks.certificate.clone(),
+            password_certificate: Note::of(waiting.note()).password_certificate,
             passkey: who.marks.passkey.clone(),
             waiting: Some(waiting),
         })
@@ -533,6 +552,14 @@ impl Pending {
         SignedIn::new(owner_of(&self.user, self.uid), self.done.clone())
             .name(&self.user)
             .marks(self.marks())
+    }
+
+    /// What the store keeps of this beside the steps and their marks.
+    fn note(&self) -> Value {
+        Note {
+            password_certificate: self.password_certificate.clone(),
+        }
+        .value()
     }
 
     /// The marks the steps passed left.
@@ -551,6 +578,26 @@ impl Pending {
     }
 }
 
+/// What the portal keeps with a waiting sign-in beside its steps and marks, as the flow's note.
+#[derive(Clone, Debug, Default, PartialEq, Eq, ToValue, FromValue)]
+#[map(crate = ::coqui_access::guatiao)]
+struct Note {
+    /// The fingerprint of the certificate the password step's request carried.
+    password_certificate: Option<String>,
+}
+
+impl Note {
+    /// The note `value` is; nothing when it is none (a sign-in kept with no note) or another shape.
+    fn of(value: &Value) -> Self {
+        Self::from_value(value).unwrap_or_default()
+    }
+
+    /// This note as the flow keeps it.
+    fn value(&self) -> Value {
+        self.to_value().unwrap_or_else(|_| Value::null())
+    }
+}
+
 /// Whether a try at a pending step may begin.
 #[derive(Debug)]
 pub enum Tried {
@@ -563,8 +610,8 @@ pub enum Tried {
 /// What a step added to a sign-in came to.
 #[derive(Debug)]
 pub enum Settled {
-    /// The steps are enough: who signed in, with every step and mark.
-    Complete(SignedIn),
+    /// The steps are enough: who signed in, with every step and mark, and the certificate the password step's request carried.
+    Complete(SignedIn, Option<String>),
     /// More steps are wanted: the token the browser keeps, and the sign-in as it waits.
     More(String, Pending, policy::Decision),
     /// The policy offers nothing more, or could not decide: the sign-in has ended.
@@ -591,16 +638,33 @@ pub fn shared_decision(decision: &policy::Decision) -> SignInDecision {
 }
 
 /// Whether a new waiting sign-in of `person` would pass `limit` in `table`: the others', and as many of theirs as stay beside the
-/// new one when the account's oldest goes at `per_user`. A table that cannot be read is full.
-fn crowded(table: &dyn Table<WaitingRecord>, person: &str, per_user: usize, limit: usize) -> bool {
-    table.load().map_or(true, |held| {
-        let theirs = held
-            .records
-            .iter()
-            .filter(|record| record.account().as_deref() == Some(person))
-            .count();
-        held.records.len() - theirs + theirs.min(per_user.saturating_sub(1)) >= limit
-    })
+/// new one when the account's oldest goes at `per_user`. What has run out is swept from `flow` first when it would, so that a
+/// table full of sign-ins nobody finished takes new ones once they end. A table that cannot be read or swept is full.
+fn crowded(
+    flow: &Flow,
+    table: &dyn Table<WaitingRecord>,
+    person: &str,
+    per_user: usize,
+    limit: usize,
+) -> bool {
+    let over = || {
+        table.load().map_or(true, |held| {
+            let theirs = held
+                .records
+                .iter()
+                .filter(|record| record.account().as_deref() == Some(person))
+                .count();
+            held.records.len() - theirs + theirs.min(per_user.saturating_sub(1)) >= limit
+        })
+    };
+    if !over() {
+        return false;
+    }
+    if let Err(error) = flow.sweep() {
+        tracing::warn!("the waiting sign-ins that ran out could not be removed: {error}");
+        return true;
+    }
+    over()
 }
 
 /// `span` in whole seconds, a part of one counting as one: the flow counts in seconds.
@@ -657,7 +721,13 @@ impl Pendings {
 
     /// Whether a new waiting sign-in of `person` would pass the limit.
     fn full(&self, person: &str) -> bool {
-        crowded(self.table.as_ref(), person, self.per_user, self.limit)
+        crowded(
+            &self.flow,
+            self.table.as_ref(),
+            person,
+            self.per_user,
+            self.limit,
+        )
     }
 
     /// [`Pendings::open_for`] the usual lifetime.
@@ -678,7 +748,8 @@ impl Pendings {
             .first(&what, pending.signed_in())
             .map_err(|error| tracing::warn!("a pending sign-in could not be kept: {error}"))
             .ok()?
-            .lasts_s(whole_seconds(lifetime).max(1));
+            .lasts_s(whole_seconds(lifetime).max(1))
+            .note(pending.note());
         self.flow
             .keep(step)
             .map_err(|error| tracing::warn!("a pending sign-in could not be kept: {error}"))
@@ -734,7 +805,7 @@ impl Pendings {
         let Some(trying) = trying else {
             return self.open_for(pending, lifetime);
         };
-        let step = trying.pass(factor, marks).ok()?;
+        let step = trying.pass(factor, marks).ok()?.note(pending.note());
         self.flow
             .keep(step)
             .map_err(|error| tracing::info!("a pending step was not kept: {error}"))
@@ -771,13 +842,15 @@ impl Pendings {
                 }
             }
         };
-        let mut stepped = stepped;
+        let mut stepped = stepped.note(pending.note());
         loop {
             let Some(decision) = decide(&stepped.who().steps) else {
                 return Settled::Refused;
             };
             match self.flow.settle(stepped, &shared_decision(&decision)) {
-                Ok(Next::Complete { who, note: _ }) => return Settled::Complete(who),
+                Ok(Next::Complete { who, note }) => {
+                    return Settled::Complete(who, Note::of(&note).password_certificate);
+                }
                 Ok(Next::More { token, .. }) => {
                     return match self.get(&token, Purpose::SignIn, None) {
                         Some(state) => Settled::More(token, state, decision),
@@ -900,6 +973,7 @@ impl Handoffs {
     /// `None` when the table is full.
     pub fn open(&self, handoff: Handoff) -> Option<String> {
         if crowded(
+            &self.flow,
             self.table.as_ref(),
             &owner_of(&handoff.user, handoff.uid),
             self.per_user,
@@ -910,6 +984,7 @@ impl Handoffs {
         let Made {
             password_at,
             fingerprint,
+            certificate_pinned,
             done,
             code_made,
             passkey,
@@ -920,6 +995,9 @@ impl Handoffs {
         }
         if let Some(fingerprint) = fingerprint {
             marks = marks.certificate(fingerprint);
+        }
+        if let Some(pinned) = certificate_pinned {
+            marks = marks.certificate_pinned(pinned);
         }
         if let Some(passkey) = passkey {
             marks = marks.passkey(passkey);
@@ -958,6 +1036,7 @@ impl Handoffs {
             made: Made {
                 password_at: who.marks.password_at,
                 fingerprint: who.marks.certificate.clone(),
+                certificate_pinned: who.marks.certificate_pinned,
                 done: who.steps.clone(),
                 code_made: who.marks.code_made,
                 passkey: who.marks.passkey.clone(),

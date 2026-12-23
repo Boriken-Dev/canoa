@@ -429,7 +429,9 @@ pub trait Accounts: Send + Sync {
     }
 
     /// Whether the certificate with `fingerprint`, which a sign-in of the account `user` with `uid` passed through `provider`, is
-    /// still the one pinned to that account: `false` once the pin is removed or replaced, by the person or an administrator. A
+    /// still the one pinned to that account: `false` once the pin is removed or replaced, by the person or an administrator, and
+    /// for a certificate the provider accepted with no pin of its fingerprint (a certificate authority, a pin of its key). Asked
+    /// when a certificate sign-in finishes, which marks the session with the answer, and at each use of a session marked pinned. A
     /// certificate another provider trusts without a pin is not asked about. The default says yes.
     ///
     /// # Errors

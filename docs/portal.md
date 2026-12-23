@@ -226,7 +226,8 @@ certificate alone signs them in. The same page shows whether a certificate is pi
 - Pinning needs the password. The session that pinned it must have been signed in by password at most `enrol_seconds` ago
   (default 600) **with this same certificate on that request**; for any other certificate, or any other session (one a
   certificate opened, or a stolen cookie presenting its own certificate), the form asks for the password again, which goes
-  through the sign-in throttle. A session a certificate opened can remove a pin.
+  through the sign-in throttle. A sign-in of a password and a certificate step counts the password only when its request
+  carried the certificate step's own certificate. A session a certificate opened can remove a pin.
 - A certificate pinned to another account cannot be enrolled, an expired one is never pinned, and a pin an administrator
   disabled cannot be replaced or removed from the page. Enrolling is one write to the provider: the account's pins become this
   one alone.
@@ -235,7 +236,14 @@ certificate alone signs them in. The same page shows whether a certificate is pi
   and signs no one in; the person may pin again, which replaces it. A pin that says nothing of whose it is signs no one in, and
   neither the person nor the page can replace or remove it: `{{ program }} portal certificates remove NAME` does.
 - Sessions a certificate opened end when the pin they used is removed or replaced. Every pin and removal is logged at `warn` with
-  the certificate's fingerprint and the browser's address.
+  the certificate's fingerprint and the browser's address. A session is marked with the certificate of its certificate step,
+  also when a password came first from a request that carried another certificate or none.
+- When a certificate sign-in finishes, the portal asks whether that certificate is pinned by its fingerprint and keeps the answer
+  with the session; when the pins cannot be read then, the step is answered `503` and nobody is signed in. A session so pinned is
+  asked again at each use, after a restart too, and ends when its pin is removed, disabled or replaced, also while the portal was
+  stopped. A certificate the provider accepted otherwise (a CA under `"ca"` or `"pinned-or-ca"`, or a pin of its key) has no pin
+  of its fingerprint to ask about: its session stands until it ends, the person signs out, or a pin of the account is changed
+  from the page, which ends the account's certificate sessions.
 - An account has one pinned certificate: enrolling another replaces it, which is how a renewed card is re-enrolled. A key is
   pinned only through the certificate's fingerprint (`coqui_access_mtls` offers no public-key pin), so a renewed certificate
   with the same key has to be enrolled again.

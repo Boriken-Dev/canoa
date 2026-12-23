@@ -1180,9 +1180,12 @@ fn resume(
             }
         }
     }
-    // A session a certificate signed in does not outlive its pin: one removed or replaced, here, by an administrator or while
-    // the portal was stopped, ends it at its next use.
-    if let Some(fingerprint) = &session.fingerprint {
+    // A session a certificate pinned by its fingerprint signed in does not outlive its pin: one removed, disabled or replaced,
+    // here, by an administrator or while the portal was stopped, ends it at its next use. One a certificate authority or a pin of
+    // the certificate's key let in is not looked up by its fingerprint, which no pin names; one opened before that was told is.
+    if let Some(fingerprint) = &session.fingerprint
+        && session.certificate_pinned != Some(false)
+    {
         for step in session
             .done
             .iter()
@@ -1397,7 +1400,9 @@ fn presented(request: &Request) -> Vec<(String, String)> {
 }
 
 /// Whether the password typed to sign this session in, within `enrol`, was typed with the certificate `fingerprint` offered: then
-/// the person has confirmed that very certificate, and needs no second password to pin it.
+/// the person has confirmed that very certificate, and needs no second password to pin it. The session keeps `password_at` only
+/// for a password typed with the certificate it is marked with offered, and a certificate step's own certificate is that mark,
+/// so a password typed with another certificate, or with none, confirms nothing here.
 fn confirmed(inner: &Inner, session: &Session, fingerprint: &str) -> bool {
     session.password_at.is_some_and(|at| {
         let age = session::unix_now().saturating_sub(at);
