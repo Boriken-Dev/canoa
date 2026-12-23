@@ -87,7 +87,7 @@ fn config(dir: &Path) -> Config {
     Config::from_str_in(&text, dir).expect("parses")
 }
 
-/// One run of `Say hello` on `home`, to its end, through the runner's own serving.
+/// One run of `Say hello`, titled `Greeting`, on `home`, to its end, through the runner's own serving.
 fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
     let ask = Ask {
         agent: Some("ana".to_owned()),
@@ -109,6 +109,7 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
     let row = Run {
         id: id.clone(),
         agent: Some("ana".to_owned()),
+        title: Some("Greeting".to_owned()),
         folder: folder.display().to_string(),
         state: state::STARTING.to_owned(),
         created: runner::now_ms(),
@@ -120,7 +121,7 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
     };
     let keeper = runner::Keeper::start(runs, &runs_dir, &id, "runner-test");
     let stopped = AtomicBool::new(false);
-    let request = runner::request(&id, &ask, "Say hello", None);
+    let request = runner::request((&id, row.title.as_deref()), &ask, "Say hello", None);
     let (ended, how) = runner::drive(&bound, &keeper, (&served, *row), request, &stopped);
     assert_eq!(how, runner::Ended::Final);
     bound.stop();

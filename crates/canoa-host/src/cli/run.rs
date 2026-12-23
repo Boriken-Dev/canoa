@@ -521,7 +521,7 @@ fn serve_run(
     while !keeper.write(row) && !keeper.lost() && Instant::now() < until {
         std::thread::sleep(Duration::from_secs(1));
     }
-    let request = runner::request(id, &ask, &brief, profile.as_deref());
+    let request = runner::request((id, row.title.as_deref()), &ask, &brief, profile.as_deref());
     let canceled = AtomicBool::new(false);
     let ended = if keeper.lost() {
         (row.clone(), runner::Ended::Lost)

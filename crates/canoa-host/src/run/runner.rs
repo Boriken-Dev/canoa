@@ -190,9 +190,10 @@ pub(crate) fn bind(
     })
 }
 
-/// The task a run's brief starts: `brief` for the agent or role `ask` names, the agent's choices in A2A's metadata.
+/// The task a run's brief starts: `brief`, shown by the run's `title`, for the agent or role `ask` names, the agent's choices in
+/// A2A's metadata.
 pub(crate) fn request(
-    id: &str,
+    (id, title): (&str, Option<&str>),
     ask: &Ask,
     brief: &str,
     profile: Option<&str>,
@@ -203,6 +204,7 @@ pub(crate) fn request(
             metadata.insert(key.to_owned(), Value::String(value.to_owned()));
         }
     };
+    set("title", title);
     let role = match (&ask.role, &ask.agent) {
         (Some(role), _) => Some(role.as_str()),
         (None, None) => Some(DEFAULT_ROLE),
@@ -551,7 +553,7 @@ pub(crate) fn drive(
             stopped.store(false, Ordering::SeqCst);
         }
         if let Some(mut task) = bound.seat.snapshot(&task_id) {
-            // The history begins with the brief, which is kept in no file.
+            // The history begins with the brief, of which no file keeps more than the run's title.
             task.history = None;
             let text = serde_json::to_string(&task).unwrap_or_default();
             if text != seen {
