@@ -1109,7 +1109,6 @@ fn make_files(config: &Config, options: &ServeOptions) -> Arc<control::Files> {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 /// The seats a serving counts its runs and its person's sessions in: the ones the caller opened (a runner's), else those of the
 /// home's runs when the serving has a home. A database that cannot be opened leaves the serving counting nothing across
 /// processes, as before the seats were shared, which the log says once.
@@ -1132,6 +1131,7 @@ fn seats_of(options: &ServeOptions) -> Option<Arc<crate::run::seats::SeatBook>> 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_control_hub(
     config: &Config,
     options: &ServeOptions,
