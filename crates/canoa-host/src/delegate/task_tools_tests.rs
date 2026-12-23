@@ -66,7 +66,10 @@ fn a_link_inside_the_folder_that_leads_out_of_it_and_a_device_are_refused() {
             "{leaking}: {out}"
         );
     }
-    let device = read_inside(&work, "null", 1024).expect_err("a device");
+    // A device outside the folder is refused as outside, before what it is is looked at; one inside it, as a device.
+    let null = read_inside(&work, "null", 1024).expect_err("outside");
+    assert!(null.contains("outside the task's folder"), "{null}");
+    let device = read_inside(std::path::Path::new("/dev"), "null", 1024).expect_err("a device");
     assert!(device.contains("device"), "{device}");
     // A link that stays inside is followed, and named by where it leads.
     let (bytes, name) = read_inside(&work, "alias.txt", 1024).expect("inside");
