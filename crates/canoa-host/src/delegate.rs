@@ -734,6 +734,11 @@ impl Waiting {
         self.ready.notify_all();
     }
 
+    /// The answer given and not yet taken, without waiting.
+    pub(crate) fn take(&self) -> Option<Value> {
+        lock(&self.answer).take()
+    }
+
     /// The answer, or `None` when `stop` says to give up or `limit` passes first, on the run's clock (which a test build moves).
     pub(crate) fn wait(&self, stop: &dyn Fn() -> bool, limit: Duration) -> Option<Value> {
         let until = crate::run::clock::after(limit);

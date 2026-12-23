@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
+use coqui_a2a::tasks::TaskStore;
 use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, infer_limit};
 use serde_json::{Value, json};
 
@@ -71,6 +72,8 @@ impl History {
 
 /// The most prompts a run's holder may queue behind a turn.
 const MAX_QUEUED: usize = 16;
+/// The key of a question's status message, said again while it waits, that carries the report the agent made meanwhile.
+pub(crate) const REPORT: &str = "report";
 
 /// What the task's agent waits on: a permission its tool asked, or a question it asked through `canoa-task`'s `ask`.
 pub(crate) struct Asked {
@@ -78,6 +81,8 @@ pub(crate) struct Asked {
     pub(crate) id: String,
     pub(crate) kind: AskedKind,
     pub(crate) waiting: Arc<Waiting>,
+    /// The status message that asks it, which the task carries while it waits.
+    pub(crate) message: Message,
 }
 
 /// What kind of question, and the options an answer may name.
@@ -147,6 +152,8 @@ pub(crate) struct Child {
     closer: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// What the task's agent has asked a key from another machine, or a run's holder, until it is answered or ends.
     question: Mutex<Option<Asked>>,
+    /// Tells a question that waits its turn that the place is free.
+    freed: Condvar,
     /// How many questions the task has asked, which numbers the next.
     asked: core::sync::atomic::AtomicU64,
     /// A run's prompts sent while a turn ran, each the agent's next prompt once the turn ends.
@@ -170,6 +177,7 @@ impl Child {
             link: Mutex::new(None),
             closer: Mutex::new(None),
             question: Mutex::new(None),
+            freed: Condvar::new(),
             asked: core::sync::atomic::AtomicU64::new(0),
             inbox: Mutex::new(Inbox::default()),
             session: Mutex::new(None),
@@ -223,6 +231,7 @@ impl Child {
             return false;
         };
         asked.waiting.give(answer);
+        self.freed.notify_all();
         true
     }
 
@@ -232,34 +241,95 @@ impl Child {
         format!("question-{number}")
     }
 
-    /// Puts `asked` in the task's one place for a question; false (and nothing changed) when another waits there.
-    pub(crate) fn pose(&self, asked: Asked) -> bool {
+    /// Puts `asked` in the task's one place for a question and the task in `INPUT_REQUIRED` with its message, in one step; false
+    /// (and nothing changed) when another waits there.
+    pub(crate) fn pose(&self, asked: Asked, store: &TaskStore) -> bool {
         let mut question = lock(&self.question);
         if question.is_some() {
             return false;
         }
+        let _ = store.update_status(
+            &self.task,
+            TaskState::InputRequired,
+            Some(asked.message.clone()),
+        );
         *question = Some(asked);
         true
     }
 
-    /// Takes the question `id` out of its place when it is still there: it ended unanswered.
-    pub(crate) fn withdraw(&self, id: &str) {
+    /// As [`Child::pose`], once the place is free: a question put while another waits takes its turn behind it. False when
+    /// `stop` says to give up first.
+    pub(crate) fn pose_in_turn(
+        &self,
+        asked: Asked,
+        store: &TaskStore,
+        stop: &dyn Fn() -> bool,
+    ) -> bool {
+        let mut question = lock(&self.question);
+        while question.is_some() {
+            if stop() {
+                return false;
+            }
+            question = self
+                .freed
+                .wait_timeout(question, POLL)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+        let _ = store.update_status(
+            &self.task,
+            TaskState::InputRequired,
+            Some(asked.message.clone()),
+        );
+        *question = Some(asked);
+        true
+    }
+
+    /// Ends the wait for the question `id` on `waiting`, which came to `waited`, and what the agent is given. Whoever takes the
+    /// question out of its place decides: when it is still there, the wait gave up first and nobody answered; when an answer took
+    /// it, that answer was accepted and is the agent's, however late the wait saw it. The task works again in the same step,
+    /// unless another question was put meanwhile.
+    pub(crate) fn settle(
+        &self,
+        id: &str,
+        waiting: &Waiting,
+        waited: Option<Value>,
+        store: &TaskStore,
+    ) -> Option<Value> {
         let mut question = lock(&self.question);
         if question.as_ref().is_some_and(|asked| asked.id == id) {
             *question = None;
         }
+        let answer = waited.or_else(|| waiting.take());
+        if question.is_none() {
+            let _ = store.update_status(&self.task, TaskState::Working, None);
+        }
+        drop(question);
+        self.freed.notify_all();
+        answer
     }
 
-    /// Ends the wait for the question `id` on `waiting`, which came to `waited`: what the agent is given.
-    pub(crate) fn settle(
-        &self,
-        id: &str,
-        _waiting: &Waiting,
-        waited: Option<Value>,
-        _store: &coqui_a2a::tasks::TaskStore,
-    ) -> Option<Value> {
-        self.withdraw(id);
-        waited
+    /// Says what the agent reports, `message`, as the task's status: a working one, or, while a question waits, the question's
+    /// own again with the report beside it in its metadata, so the state and the question stay and a reader of the events sees
+    /// the report.
+    pub(crate) fn report(&self, store: &TaskStore, message: Message) -> Result<(), String> {
+        let question = lock(&self.question);
+        let (state, said) = match question.as_ref() {
+            Some(asked) => {
+                let mut again = asked.message.clone();
+                let report = serde_json::to_value(&message).unwrap_or_default();
+                again
+                    .metadata
+                    .get_or_insert_with(serde_json::Map::new)
+                    .insert(REPORT.to_owned(), report);
+                (TaskState::InputRequired, again)
+            }
+            None => (TaskState::Working, message),
+        };
+        store
+            .update_status(&self.task, state, Some(said))
+            .map(drop)
+            .map_err(|error| error.message)
     }
 
     /// Answers the question `id` a run's holder names: the first answer that fits wins and the question is gone, so a second, or
@@ -310,6 +380,7 @@ impl Child {
         if let Some(asked) = question.take() {
             asked.waiting.give(given);
         }
+        self.freed.notify_all();
         Ok(())
     }
 
@@ -1292,33 +1363,33 @@ impl Work<'_> {
             .map(|option| option.option_id)
             .collect();
         let params = &json!({"toolCall": params["toolCall"], "options": offered});
-        let posed = self.child.pose(Asked {
-            id: question.clone(),
-            kind: AskedKind::Permission { options },
-            waiting: Arc::clone(&waiting),
-        });
-        // One question at a time: a permission asked while another question waits is refused, as an unanswered one is.
+        let mut message = Message::text(
+            Role::Agent,
+            question.clone(),
+            format!("waiting for the caller: {}", self.child.title),
+        );
+        message.parts.push(Part::data(params.clone()));
+        let store = &self.session.store;
+        let (child, engine) = (self.child, self.engine);
+        let stop = || child.cancelled() || engine.stopped();
+        // One question at a time: a permission asked while another waits takes its turn behind it, and its 15 minutes start when
+        // it is put. Its answer is the one that took it out of its place, whenever the wait saw it.
+        let posed = self.child.pose_in_turn(
+            Asked {
+                id: question.clone(),
+                kind: AskedKind::Permission { options },
+                waiting: Arc::clone(&waiting),
+                message,
+            },
+            store,
+            &stop,
+        );
         let answer = if posed {
-            let mut asked = Message::text(
-                Role::Agent,
-                question.clone(),
-                format!("waiting for the caller: {}", self.child.title),
-            );
-            asked.parts.push(Part::data(params.clone()));
-            let store = &self.session.store;
-            let _ = store.update_status(&self.child.task, TaskState::InputRequired, Some(asked));
-            let (child, engine) = (self.child, self.engine);
-            let waited = waiting.wait(&|| child.cancelled() || engine.stopped(), QUESTION_WAIT);
+            let waited = waiting.wait(&stop, QUESTION_WAIT);
             self.child.settle(&question, &waiting, waited, store)
         } else {
             None
         };
-        if posed {
-            let _ = self
-                .session
-                .store
-                .update_status(&self.child.task, TaskState::Working, None);
-        }
         send(
             &self.link,
             &json!({"jsonrpc": "2.0", "id": id, "result": chosen(params, answer)}),
@@ -1449,6 +1520,37 @@ mod tests {
     }
 
     #[test]
+    fn a_question_put_while_another_waits_takes_its_turn_or_gives_up_when_told() {
+        use super::{Asked, AskedKind, Child, Waiting};
+        let store = coqui_a2a::tasks::TaskStore::builder().build();
+        let child = Child::new("task-1".to_owned(), "a task".to_owned(), "ana".to_owned());
+        let asked = |id: &str, waiting: &std::sync::Arc<Waiting>| Asked {
+            id: id.to_owned(),
+            kind: AskedKind::Permission {
+                options: vec!["yes".to_owned()],
+            },
+            waiting: std::sync::Arc::clone(waiting),
+            message: coqui_a2a::model::Message::default(),
+        };
+        let first = Waiting::new();
+        assert!(child.pose(asked("question-1", &first), &store));
+        assert!(!child.pose(asked("question-2", &Waiting::new()), &store));
+        assert!(!child.pose_in_turn(asked("question-2", &Waiting::new()), &store, &|| true));
+        let next = Waiting::new();
+        std::thread::scope(|scope| {
+            let behind =
+                scope.spawn(|| child.pose_in_turn(asked("question-3", &next), &store, &|| false));
+            std::thread::sleep(core::time::Duration::from_millis(300));
+            assert!(!behind.is_finished(), "it waits its turn");
+            assert_eq!(child.settle("question-1", &first, None, &store), None);
+            assert!(behind.join().expect("ends"));
+        });
+        child
+            .answer_to("question-3", super::Answer::Option("yes".to_owned()))
+            .expect("the one in its place now");
+    }
+
+    #[test]
     fn an_answer_taken_as_the_wait_gave_up_reaches_the_agent_and_one_after_it_is_refused() {
         use super::{Answer, Asked, AskedKind, Child, Waiting};
         use serde_json::Value;
@@ -1456,13 +1558,15 @@ mod tests {
         let child = Child::new("task-1".to_owned(), "a task".to_owned(), "ana".to_owned());
         let ask = |waiting: &std::sync::Arc<Waiting>| {
             let id = child.next_question();
-            assert!(child.pose(Asked {
+            let asked = Asked {
                 id: id.clone(),
                 kind: AskedKind::Ask {
-                    options: Vec::new()
+                    options: Vec::new(),
                 },
                 waiting: std::sync::Arc::clone(waiting),
-            }));
+                message: coqui_a2a::model::Message::default(),
+            };
+            assert!(child.pose(asked, &store));
             id
         };
         // The wait gives up (its time passed), and an answer takes the question before the wait took it out of its place: the

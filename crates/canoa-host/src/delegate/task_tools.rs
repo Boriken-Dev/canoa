@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
+use coqui_a2a::model::{Artifact, Message, Part, Role};
 use coqui_acp_api::guatiao::{FromValue, Schema};
 use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
 use serde_json::{Map, Value};
@@ -425,11 +425,8 @@ fn report(grant: &Grant, args: &Report) -> Result<String, String> {
                 _ => None,
             });
     }
-    grant
-        .session
-        .store
-        .update_status(&grant.child.task, TaskState::Working, Some(message))
-        .map_err(|error| error.message)?;
+    // While a question waits, the task goes on waiting on it, the report beside it.
+    grant.child.report(&grant.session.store, message)?;
     Ok("reported".to_owned())
 }
 
@@ -461,17 +458,6 @@ fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
     }
     let waiting = Waiting::new();
     let id = grant.child.next_question();
-    let posed = grant.child.pose(Asked {
-        id: id.clone(),
-        kind: AskedKind::Ask {
-            options: options.clone(),
-        },
-        waiting: Arc::clone(&waiting),
-    });
-    if !posed {
-        grant.asked.fetch_sub(1, Ordering::SeqCst);
-        return Err("another question of this task waits for its answer".to_owned());
-    }
     let mut message = Message::text(
         Role::Agent,
         id.clone(),
@@ -484,18 +470,30 @@ fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
     .unwrap_or_default();
     message.parts.push(Part::data(data));
     let store = &grant.session.store;
-    let _ = store.update_status(&grant.child.task, TaskState::InputRequired, Some(message));
+    let asked = Asked {
+        id: id.clone(),
+        kind: AskedKind::Ask {
+            options: options.clone(),
+        },
+        waiting: Arc::clone(&waiting),
+        message,
+    };
+    // The agent can ask again, so a question while another waits is refused in words rather than kept waiting.
+    if !grant.child.pose(asked, store) {
+        grant.asked.fetch_sub(1, Ordering::SeqCst);
+        return Err(
+            "another question of this task waits for its answer: ask again once it is answered"
+                .to_owned(),
+        );
+    }
     let wait = Duration::from_secs(u64::from(grant.limits.ask_minutes).saturating_mul(60));
     let waited = waiting.wait(&|| grant.ended(), wait);
-    let answer = grant.child.settle(&id, &waiting, waited, store);
-    if grant.ended() {
-        return Err("the task has ended".to_owned());
+    // An answer that was taken reaches the agent, even one that came as the wait gave up.
+    match grant.child.settle(&id, &waiting, waited, store) {
+        Some(Value::String(text)) => Ok(text),
+        _ if grant.ended() => Err("the task has ended".to_owned()),
+        Some(_) | None => Ok(NO_ANSWER.to_owned()),
     }
-    let _ = store.update_status(&grant.child.task, TaskState::Working, None);
-    Ok(match answer {
-        Some(Value::String(text)) => text,
-        Some(_) | None => NO_ANSWER.to_owned(),
-    })
 }
 
 fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
