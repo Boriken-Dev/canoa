@@ -20,7 +20,7 @@
   "lib/chat/inspector.dart": 23,
   "lib/chat/new_session_view.dart": 8,
   "lib/chat/outputs_view.dart": 3,
-  "lib/chat/palette.dart": 4,
+  "lib/chat/palette.dart": 2,
   "lib/chat/remember_dialog.dart": 12,
   "lib/chat/run_in_terminal.dart": 1,
   "lib/chat/session_picker.dart": 16,

@@ -10,8 +10,8 @@ import '../chat/conversation_tools.dart';
 import '../chat/delegate_dialog.dart';
 import '../chat/delegation_setup_dialog.dart';
 import '../chat/inspector.dart' show changeTotals;
-import '../brand.dart';
 import '../chat/palette.dart';
+import '../l10n/app_text.dart';
 import '../ledger/session_ledger.dart';
 import '../popout/item_windows.dart';
 import '../popout/popout_hub.dart';
@@ -59,6 +59,7 @@ List<CommandItem> _closedLedgerItems(
   SessionStore store,
   SessionLedger? ledger,
   Future<void> Function(LedgerEntry)? onReopen,
+  AppText t,
 ) {
   if (ledger == null || onReopen == null) return const [];
   final open = {
@@ -69,9 +70,9 @@ List<CommandItem> _closedLedgerItems(
     for (final entry in ledger.entries)
       if (!open.contains((entry.peerId, entry.sessionId)))
         CommandItem(
-          label: entry.title ?? 'Earlier conversation',
+          label: entry.title ?? t('palette.earlier'),
           run: () => unawaited(onReopen(entry)),
-          detail: '${entry.harness.isEmpty ? entry.entry : entry.harness} · Earlier conversation',
+          detail: t('palette.earlier_detail', {'agent': entry.harness.isEmpty ? entry.entry : entry.harness}),
           icon: Icons.history,
         ),
   ];
@@ -95,35 +96,36 @@ Future<void> showAppPalette(
   bool sessionsOnly = false,
 }) {
   final session = store.selected;
-  final earlier = _closedLedgerItems(store, store.ledger, onReopen);
+  final t = AppText.of(context);
+  final earlier = _closedLedgerItems(store, store.ledger, onReopen, t);
   return showCommandPalette(
     context,
       items: sessionsOnly
           ? [
               for (final other in listOrder(store.listed, grouping.value))
-                CommandItem(label: 'Go to ${other.title}', run: () => store.select(other.id), detail: other.agent, icon: Icons.chat_bubble_outline),
+                CommandItem(label: t('palette.go_to', {'title': other.title}), run: () => store.select(other.id), detail: other.agent, icon: Icons.chat_bubble_outline),
               ...earlier,
             ]
           : [
-              CommandItem(label: 'New session', run: onNewSession, icon: Icons.add_comment_outlined),
+              CommandItem(label: t('palette.new_session'), run: onNewSession, icon: Icons.add_comment_outlined),
               for (final (label, icon, run) in conversation.tools?.call() ?? const <ConversationTool>[]) CommandItem(label: label, run: run, icon: icon),
               if (session != null && !session.isDraft && compactPrompt(session) != null)
-                CommandItem(label: 'Compact context', run: () => unawaited(store.sendText(compactPrompt(session)!)), icon: Icons.compress),
+                CommandItem(label: t('palette.compact'), run: () => unawaited(store.sendText(compactPrompt(session)!)), icon: Icons.compress),
               if (!chatOnly && session != null && conversation.showChanges != null && (changeTotals(session) != null))
-                CommandItem(label: 'Show the changes', run: conversation.showChanges!, icon: Icons.difference_outlined),
-              if (session?.status == SessionStatus.working) CommandItem(label: 'Stop the turn', run: onStop, icon: Icons.stop_circle_outlined),
+                CommandItem(label: t('palette.changes'), run: conversation.showChanges!, icon: Icons.difference_outlined),
+              if (session?.status == SessionStatus.working) CommandItem(label: t('palette.stop'), run: onStop, icon: Icons.stop_circle_outlined),
               if (session != null && store.canDelegate(session))
                 CommandItem(
-                  label: 'Delegate task',
+                  label: t('palette.delegate'),
                   run: () => unawaited(showDelegateDialog(context, store, session)),
-                  detail: 'Hand a task to another agent, model or host',
+                  detail: t('palette.delegate_detail'),
                   icon: Icons.account_tree_outlined,
                 ),
               if (session != null && store.canDelegate(session))
                 CommandItem(
-                  label: 'Delegation setup',
+                  label: t('palette.delegation_setup'),
                   run: () => unawaited(openDelegationSetup(context, store, session)),
-                  detail: 'Which agents this conversation may delegate to, and what it may attach',
+                  detail: t('palette.delegation_setup_detail'),
                   icon: Icons.tune,
                 ),
               if (!chatOnly && session != null)
@@ -136,29 +138,29 @@ Future<void> showAppPalette(
                       icon: action.icon,
                     ),
               if (chatOnly)
-                CommandItem(label: 'Open in ${Brand.name}', run: onSettings, detail: 'Workspaces, terminal, files and Settings', icon: Icons.open_in_new)
+                CommandItem(label: t('start.open_in_app'), run: onSettings, detail: t('palette.open_in_app_detail'), icon: Icons.open_in_new)
               else ...[
-                CommandItem(label: 'Settings', run: onSettings, icon: Icons.settings_outlined),
-                if (onLoadouts != null) CommandItem(label: 'Loadouts', run: onLoadouts, icon: Icons.inventory_2_outlined),
-                if (onLoadout != null) CommandItem(label: 'Store', run: onLoadout, icon: Icons.storefront_outlined),
-                if (onHosts != null) CommandItem(label: 'Hosts', run: onHosts, detail: 'Local, saved connections and Hosting', icon: Icons.lan_outlined),
+                CommandItem(label: t('nav.settings'), run: onSettings, icon: Icons.settings_outlined),
+                if (onLoadouts != null) CommandItem(label: t('nav.loadouts'), run: onLoadouts, icon: Icons.inventory_2_outlined),
+                if (onLoadout != null) CommandItem(label: t('nav.store'), run: onLoadout, icon: Icons.storefront_outlined),
+                if (onHosts != null) CommandItem(label: t('nav.hosts'), run: onHosts, detail: t('palette.hosts_detail'), icon: Icons.lan_outlined),
               ],
-              CommandItem(label: 'Keyboard shortcuts', run: () => unawaited(showShortcutHelp(context, overrides: shortcutOverrides)), icon: Icons.keyboard_outlined),
+              CommandItem(label: t('palette.shortcuts'), run: () => unawaited(showShortcutHelp(context, overrides: shortcutOverrides)), icon: Icons.keyboard_outlined),
               for (final other in store.listed)
                 if (other.id != store.selectedId)
-                  CommandItem(label: 'Go to ${other.title}', run: () => store.select(other.id), detail: other.agent, icon: Icons.chat_bubble_outline),
+                  CommandItem(label: t('palette.go_to', {'title': other.title}), run: () => store.select(other.id), detail: other.agent, icon: Icons.chat_bubble_outline),
               ...earlier,
               for (final command in session?.commands ?? const <AgentCommandInfo>[])
                 CommandItem(
                   label: '/${command.name}',
                   run: () => conversation.insert?.call('/${command.name} '),
-                  detail: command.description.isEmpty ? 'A command of the agent\'s' : command.description,
+                  detail: command.description.isEmpty ? t('palette.command_detail') : command.description,
                   icon: Icons.terminal,
                 ),
               CommandItem(
-                label: 'Open in browser',
+                label: t('palette.open_in_browser'),
                 run: () => unawaited(askToOpenInBrowser(context, workspaceOpener)),
-                detail: 'A web address, in the system browser',
+                detail: t('palette.open_in_browser_detail'),
                 icon: Icons.open_in_browser,
               ),
             ],

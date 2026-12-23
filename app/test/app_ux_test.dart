@@ -453,4 +453,35 @@ void _wordsTests() {
       expect(find.text(nothing), findsWidgets);
     });
   }
+
+  for (final (language, actions) in [
+    ('en', ['New session', 'Settings', 'Keyboard shortcuts', 'Open in browser']),
+    ('es', ['Nueva sesión', 'Ajustes', 'Atajos de teclado', 'Abrir en el navegador']),
+  ]) {
+    testWidgets('the app\'s actions in the palette are named in the person\'s language ($language)', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: themeFor(LookId.canoa, Brightness.dark),
+        builder: (context, child) => AppTextHost(language: language, child: child!),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => unawaited(showAppPalette(
+              context,
+              store: SessionStore(),
+              grouping: ValueNotifier(SessionGrouping.status),
+              conversation: ConversationHandle(),
+              onNewSession: () {},
+              onSettings: () {},
+              onStop: () {},
+            )),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      for (final action in actions) {
+        expect(find.text(action), findsOneWidget, reason: action);
+      }
+    });
+  }
 }
