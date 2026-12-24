@@ -25,6 +25,19 @@ The panel opens on the conversations of the page in front of it, each with **Res
 
 Anything more (a workspace, a terminal, files, Settings, effort or the permission mode) is **Open in {{ name }}**, which opens the whole app on the conversation you are in.
 
+## Move a conversation to a full page
+
+**Open in a full page** in the panel's menu opens the whole app in a tab and hands it the conversation in front, once: what you had written and not sent (with the files you chose and the conversations or files you mentioned in it) and how far you had scrolled. The page loads, connects to your host by itself, opens the conversation, and only then takes them; the panel then empties its box and says where the conversation went, with **Show it** to bring that tab forward. Nothing is kept in step afterwards: from then on the draft is the page's.
+
+If anything goes wrong the panel keeps everything as it was and says why in plain words:
+
+- the page was closed before it took the conversation, or did not answer in time;
+- the host shows a conversation to one client only, so the page could not open it;
+- the page found the conversation outside the hosts this browser is paired with, or a file over the limits a message has;
+- the link between the two pages ended before the page answered: the panel keeps your draft, and the page may have a copy.
+
+A conversation not started yet has nothing to open on, so its page opens as it always did, and so does one whose draft is too long to carry. A full page opened any other way, or loaded again, is an ordinary full page. No key, token or pairing goes between the two pages: the page connects to the host as it always did, and only a page of the extension itself can take part.
+
 ## Let an agent use a tab
 
 Nothing is shared until you choose it. When an agent wants to read a page it asks for access with a reason, and the extension opens its own window (a web page cannot draw over it) to ask you: you see the agent's words and where it runs, pick the tab, and pick for how long. Only `http` and `https` tabs can be offered.
