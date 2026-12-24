@@ -20,6 +20,7 @@
 // its page to a browser with no cookies, which goes on with it.
 import 'dart:io';
 
+import 'package:caney/sign_in.dart' show SignInSetup;
 import 'package:canoa/acp/connect.dart' show chatEndpoints, connectVerifiedAcp;
 import 'package:canoa/auth/browser_peer.dart' show verifyBrowserPeer;
 import 'package:canoa/auth/browser_peer_io.dart' show browserPeerBridge, localBrowserPeerId;
@@ -170,7 +171,7 @@ void main() {
       final link = PortalLink.at(Uri.parse(setup!));
       addTearDown(link.close);
       final outcome = await link.signIn.submit({'method': 'password', 'user': setupUser!, 'password': password!});
-      expect(outcome, isA<PortalNeedsStep>().having((step) => step.setup, 'setup', 'link'));
+      expect(outcome, isA<PortalNeedsStep>().having((step) => step.offer.setup, 'setup', SignInSetup.allowed));
 
       final handed = await link.signIn.handoff();
       expect(handed, isNotNull);

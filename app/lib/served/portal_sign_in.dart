@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/sign_in.dart' show SignInOffer, SignInSetup;
 import 'package:http/http.dart' as http;
 
 /// The words the portal's `Portal-Refusal` header takes (`docs/portal.md`, "What the app reads of an answer"). An id the app does not
@@ -35,13 +36,12 @@ final class PortalHasSession extends PortalState {
   const PortalHasSession();
 }
 
-/// Nobody is signed in. [methods] are the ways in offered now, in the portal's order; [next] says a first step has passed and these are
-/// the ones that can finish the sign-in; [setup] is `Portal-Setup` (`link` or `administrator`) of such a step.
+/// Nobody is signed in. [offer] is what the portal offers now: the ways in in its order, whether a first step has passed and these
+/// are the ones that can finish the sign-in, how long that step lasts, whether a code may be set up, and whether the request carried a
+/// certificate.
 final class PortalNoSession extends PortalState {
-  const PortalNoSession(this.methods, {this.next = false, this.setup});
-  final List<String> methods;
-  final bool next;
-  final String? setup;
+  const PortalNoSession(this.offer);
+  final SignInOffer offer;
 }
 
 /// The portal cannot say, or said it is not available.
@@ -62,11 +62,10 @@ final class PortalIn extends PortalOutcome {
   final bool offerCertificate;
 }
 
-/// A step passed and another is wanted, from [methods].
+/// A step passed and another is wanted, as [offer] says.
 final class PortalNeedsStep extends PortalOutcome {
-  const PortalNeedsStep(this.methods, {this.setup});
-  final List<String> methods;
-  final String? setup;
+  const PortalNeedsStep(this.offer);
+  final SignInOffer offer;
 }
 
 /// Refused; [reason] is one of [portalReasons] or [unknownReason], [status] the answer's.
@@ -120,9 +119,9 @@ final class PortalSignInClient {
     if (session.statusCode != 401) return PortalUnavailable(_reason(session));
     final methods = await _client.get(_at('portal/methods'));
     if (methods.statusCode != 200) return PortalUnavailable(_reason(methods));
-    final answer = _methods(methods.body);
-    if (answer == null) return const PortalUnavailable(unknownReason);
-    return PortalNoSession(answer.methods, next: answer.next, setup: methods.headers['portal-setup']);
+    final offer = _offer(methods.body, methods.headers['portal-setup']);
+    if (offer == null) return const PortalUnavailable(unknownReason);
+    return PortalNoSession(offer);
   }
 
   /// Where a browser of this computer may go on with the sign-in that waits for a code (to set one up): the page's address with a
@@ -149,7 +148,7 @@ final class PortalSignInClient {
     final now = await state();
     return switch (now) {
       PortalHasSession() => const PortalIn(),
-      PortalNoSession(:final methods, :final next, :final setup) when next => PortalNeedsStep(methods, setup: setup),
+      PortalNoSession(:final offer) when offer.next => PortalNeedsStep(offer),
       PortalNoSession() => const PortalRefused('sign-in-ended', 401),
       PortalUnavailable(:final reason) => PortalRefused(reason, 503),
     };
@@ -182,14 +181,28 @@ final class PortalSignInClient {
     return said != null && portalReasons.contains(said) ? said : unknownReason;
   }
 
-  // `{"methods": [...], "step": "next"}`, the portal's own answer.
-  static ({List<String> methods, bool next})? _methods(String body) {
+  // `{"methods": [...], "next": bool, "step": "next", "ends_in_s": 300, "setup": "allowed", "certificate": true}`, the portal's own
+  // answer; `Portal-Setup` (`link` or `administrator`) says what `setup` does where the body has none.
+  static SignInOffer? _offer(String body, String? setupHeader) {
     try {
       final decoded = jsonDecode(body);
       if (decoded is! Map<String, Object?>) return null;
       final methods = decoded['methods'];
       if (methods is! List<Object?>) return null;
-      return (methods: [for (final each in methods) if (each is String) each], next: decoded['step'] == 'next');
+      final next = decoded['next'] == true || decoded['step'] == 'next';
+      final ends = decoded['ends_in_s'];
+      final certificate = decoded['certificate'];
+      return SignInOffer(
+        methods: [for (final each in methods) if (each is String) each],
+        next: next,
+        endsIn: next && ends is int && ends > 0 ? Duration(seconds: ends) : null,
+        setup: switch (decoded['setup'] ?? setupHeader) {
+          'allowed' || 'link' => SignInSetup.allowed,
+          'administrator' => SignInSetup.administrator,
+          _ => null,
+        },
+        certificate: certificate is bool ? certificate : null,
+      );
     } on FormatException {
       return null;
     }

@@ -12,7 +12,7 @@ import 'dart:async';
 import 'served/folder_dialog.dart';
 import 'served/served_control.dart' show servedControl;
 import 'workspace/remote_host.dart';
-import 'served/app_base.dart' show appBase;
+import 'served/app_base.dart' show appBase, handoffAddress, landingAfterSignIn;
 import 'served/navigate.dart' show navigateTo;
 import 'served/portal_sign_in.dart' show PortalSignInClient;
 import 'served/portal_sign_in_page.dart' show PortalSignInApp;
@@ -266,8 +266,9 @@ void runPortalSignIn() {
   popout_platform.startApp(
     PortalSignInApp(
       client: PortalSignInClient(base: base),
-      onSignedIn: () => navigateTo(base),
-      onHandoff: (to) => navigateTo(base.resolve(to)),
+      // The page is still at the address the person asked for: it is opened once they are in, if it is one of this site's own.
+      onSignedIn: () => navigateTo(landingAfterSignIn(base, Uri.base)),
+      onHandoff: (to) => navigateTo(handoffAddress(base, to)),
     ),
   );
 }

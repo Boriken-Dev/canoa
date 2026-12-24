@@ -9,8 +9,10 @@ import '../theme/canoa_mark.dart';
 import '../theme/look.dart';
 import 'navigate.dart';
 import 'portal_sign_in.dart';
+import 'portal_sign_in_backend.dart';
 
-/// The app's own words for caney's sign-in screen, in the person's language.
+/// The app's own words for caney's sign-in flow, in the person's language: caney's wording where it says the same, translated, and the
+/// app's own for what the portal says beyond it (a certificate the browser did not send, one it could not read, a busy portal).
 SignInStrings portalSignInStrings(BuildContext context) => SignInStrings(
   heading: context.t('portal_signin.heading'),
   account: context.t('portal_signin.account'),
@@ -20,9 +22,9 @@ SignInStrings portalSignInStrings(BuildContext context) => SignInStrings(
   submit: context.t('portal_signin.submit'),
   working: context.t('portal_signin.working'),
   signedIn: context.t('portal_signin.signed_in'),
-  signingInAs: (account) => account.isEmpty ? context.t('portal_signin.continuing') : context.t('portal_signin.as', {'account': account}),
+  signingInAs: (account) => context.t('portal_signin.as', {'account': account}),
   chooseMethod: context.t('portal_signin.choose'),
-  waitMessage: context.t('portal_signin.reason.too-many-attempts'),
+  waitMessage: context.t('portal_signin.reason.too_many_attempts'),
   waitCountdown: (seconds) => context.t(seconds == 1 ? 'portal_signin.wait_one' : 'portal_signin.wait', {'seconds': seconds}),
   failed: context.t('portal_signin.failed'),
   certificateNote: context.t('portal_signin.certificate_note'),
@@ -33,15 +35,48 @@ SignInStrings portalSignInStrings(BuildContext context) => SignInStrings(
   showPassword: context.t('portal_signin.show_password'),
   hidePassword: context.t('portal_signin.hide_password'),
   startAgain: context.t('portal_signin.start_again'),
+  proxyNote: context.t('portal_signin.proxy_note'),
+  proxyButton: context.t('portal_signin.proxy_button'),
+  certificateMethod: context.t('portal_signin.certificate_method'),
+  proxyMethod: context.t('portal_signin.proxy_method'),
+  passkeyMethod: context.t('portal_signin.passkey_method'),
+  loading: context.t('portal_signin.loading'),
+  unreachable: context.t('portal_signin.unreachable'),
+  retry: context.t('portal_signin.retry'),
+  nothingSetUp: context.t('portal_signin.nothing_set_up'),
+  notUsable: context.t('portal_signin.not_usable'),
+  timeUp: context.t('portal_signin.time_up'),
+  setupAllowed: context.t('portal_signin.setup_allowed'),
+  setupAction: context.t('portal_signin.setup_action'),
+  setupAdministrator: context.t('portal_signin.setup_administrator'),
+  unknownReason: context.t('portal_signin.unknown_reason'),
+  continuing: context.t('portal_signin.continuing'),
+  certificateMissing: context.t('portal_signin.certificate_missing'),
+  refusal: (reason, method) => portalRefusalText(context, reason, method),
 );
 
-/// What the app says for a reason of the portal's `Portal-Refusal` header.
-String portalReasonText(BuildContext context, String reason) =>
-    context.t(portalReasons.contains(reason) ? 'portal_signin.reason.$reason' : 'portal_signin.reason.$unknownReason');
+/// The words for a reason of [PortalSignInBackend] (caney's, and the app's own `certificate_absent`, `certificate_unreadable`, `busy`,
+/// `origin` and `unreachable`); null for a word the app has none for.
+String? portalRefusalText(BuildContext context, String reason, SignInMethodKind? method) => switch (reason) {
+  'failed' => context.t(method == null ? 'portal_signin.failed' : 'portal_signin.refused.${method.id}'),
+  'unreachable' => context.t('portal_signin.unreachable'),
+  'ended' ||
+  'not_offered' ||
+  'too_many_attempts' ||
+  'unavailable' ||
+  'no_certificate' ||
+  'certificate_expired' ||
+  'certificate_not_enrolled' ||
+  'disabled' ||
+  'certificate_absent' ||
+  'certificate_unreadable' ||
+  'busy' ||
+  'origin' => context.t('portal_signin.reason.$reason'),
+  _ => null,
+};
 
-/// The sign-in a portal asks for before it gives the app: caney's screen over the portal's own form and status codes. It asks
-/// `GET /portal/session` (a session means nothing to ask) and `GET /portal/methods`, posts `POST /portal/login`, and says
-/// [onSignedIn] once a session holds, or [onHandoff] with the address an Office dialog goes to.
+/// The sign-in a portal asks for before it gives the app: caney's `SignInFlow` over [PortalSignInBackend], the portal's own form and
+/// status codes. It says [onSignedIn] once a session holds, or [onHandoff] with the address an Office dialog goes to.
 class PortalSignInPage extends StatefulWidget {
   const PortalSignInPage({super.key, required this.client, required this.onSignedIn, required this.onHandoff, this.passkeys, this.openPage});
 
@@ -61,141 +96,36 @@ class PortalSignInPage extends StatefulWidget {
 }
 
 class _PortalSignInPageState extends State<PortalSignInPage> {
-  PortalState? _state;
-  SignInNotice? _notice;
-  String? _handoff;
-  Object? _failure;
+  late PortalSignInBackend _backend = PortalSignInBackend(widget.client);
 
   /// The portal offered to pin the certificate the browser presented: [_offering] once the sign-in is done and the person is asked.
-  bool _offer = false;
   bool _offering = false;
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
+  void didUpdateWidget(PortalSignInPage old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.client, widget.client)) _backend = PortalSignInBackend(widget.client);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _failure = null;
-      _state = null;
-    });
-    try {
-      final state = await widget.client.state();
-      if (!mounted) return;
-      if (state is PortalHasSession) {
-        widget.onSignedIn();
-        return;
-      }
-      setState(() => _state = state);
-    } on Object catch (error) {
-      if (mounted) setState(() => _failure = error);
-    }
-  }
-
-  List<SignInMethod> _methods(List<String> ids) => [
-    for (final id in ids)
-      if (SignInMethodKind.fromId(id) case final kind?) SignInMethod(kind, context.t('portal_signin.method.${kind.id}')),
-  ];
-
-  /// `link` offers the page that sets a code up; `administrator` only says whose it is to do.
-  SignInNotice? _setupNotice(String? setup) => switch (setup) {
-    'link' => SignInNotice(
-      message: context.t('portal_signin.setup_link'),
-      error: false,
-      action: SignInNoticeAction(
-        label: context.t('portal_signin.setup_action'),
-        onPressed: () => unawaited(Future<void>.sync(() => (widget.openPage ?? navigateTo)(widget.client.base.resolve('portal/factor')))),
-      ),
-    ),
-    'administrator' => SignInNotice(message: context.t('portal_signin.setup_administrator'), error: false),
-    _ => null,
-  };
-
-  SignInResult _result(PortalOutcome outcome, String? account) {
-    switch (outcome) {
-      case PortalIn(:final offerCertificate):
-        _offer = offerCertificate;
-        return const SignedIn();
-      case PortalHandoff(:final to):
-        _handoff = to;
-        return const SignedIn();
-      case PortalNeedsStep(:final methods, :final setup):
-        final shown = _methods(methods);
-        if (shown.isEmpty) return SignInRefused(portalReasonText(context, 'unavailable'));
-        setState(() {
-          _notice = _setupNotice(setup);
-        });
-        return SignInNextStep(shown, account: account);
-      case PortalRefused(:final reason):
-        return SignInRefused(portalReasonText(context, reason));
-      case PortalMustWait(:final seconds, :final reason):
-        return SignInWait(seconds, message: portalReasonText(context, reason));
-    }
-  }
-
-  Future<SignInResult> _form(String account, Map<String, String> form) async =>
-      _result(await widget.client.submit({...form, if (account.isNotEmpty) 'user': account}), account);
-
-  Future<SignInResult> _password(String account, String password) => _form(account, {'method': 'password', 'password': password});
-
-  Future<SignInResult> _code(String method, String account, String code) async {
-    // A step after the first names no account in its form: the portal knows whose it is.
-    return _result(await widget.client.submit({'method': method, 'code': code}), account);
-  }
-
-  Future<SignInResult> _certificate(String? account) async =>
-      _result(await widget.client.submit({'method': 'certificate', if (account != null && account.isNotEmpty) 'user': account}), account);
-
-  Future<SignInResult> _passkey(String? account, PasskeyAuthenticator authenticator) async {
-    final asked = await widget.client.passkeyChallenge();
-    final refused = asked.refused;
-    if (refused != null) return _result(refused, account);
-    final options = asked.options!;
-    final assertion = await authenticator.get(
-      PasskeyRequest(
-        challenge: options.challenge,
-        // A desktop app has no page to take its site from: the relying party is what the portal named, else the portal's own host,
-        // and the origin is the portal's own, the one its provider is set to accept.
-        rpId: options.rpId ?? widget.client.base.host,
-        origin: widget.client.base.origin,
-        allowCredentials: options.allow,
-        userVerification: options.verification,
-        timeout: options.timeout,
-      ),
-    );
-    final answer = passkeyAnswer(
-      id: assertion.id,
-      rawId: assertion.rawId,
-      authenticatorData: assertion.authenticatorData,
-      clientDataJson: assertion.clientDataJson,
-      signature: assertion.signature,
-      userHandle: assertion.userHandle,
-    );
-    return _result(await widget.client.submit({'method': 'passkey', 'answer': answer}), account);
-  }
+  void _open(String path) =>
+      unawaited(Future<void>.sync(() => (widget.openPage ?? navigateTo)(widget.client.base.resolve(path))));
 
   void _signedIn() {
-    if (_offer && !_offering) {
+    if (_backend.offersCertificate && !_offering) {
       setState(() => _offering = true);
       return;
     }
     _goOn();
   }
 
-  void _enrol() => unawaited(Future<void>.sync(() => (widget.openPage ?? navigateTo)(widget.client.base.resolve('portal/certificate'))));
-
   void _goOn() {
-    final to = _handoff;
+    final to = _backend.handoff;
     if (to != null) {
       widget.onHandoff(to);
     } else {
       widget.onSignedIn();
     }
   }
-
-  void _startAgain() => unawaited(widget.client.cancel());
 
   @override
   Widget build(BuildContext context) {
@@ -204,27 +134,12 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
         text: context.t('portal_signin.certificate_offer'),
         enrol: context.t('portal_signin.certificate_enrol'),
         skip: context.t('portal_signin.certificate_skip'),
-        onEnrol: _enrol,
+        onEnrol: () => _open('portal/certificate'),
         onSkip: _goOn,
       );
     }
-    final state = _state;
-    if (_failure != null || state is PortalUnavailable) {
-      return _Message(
-        text: portalReasonText(context, state is PortalUnavailable ? state.reason : 'unavailable'),
-        retry: context.t('portal_signin.retry'),
-        onRetry: () => unawaited(_load()),
-      );
-    }
-    if (state is! PortalNoSession) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final methods = _methods(state.methods);
-    if (methods.isEmpty) {
-      return _Message(text: context.t('portal_signin.none'), retry: context.t('portal_signin.retry'), onRetry: () => unawaited(_load()));
-    }
-    return SignInScreen(
-      methods: methods,
-      step: state.next ? const SignInStep.next(account: '') : const SignInStep.first(),
-      notice: _notice ?? (state.next ? _setupNotice(state.setup) : null),
+    return SignInFlow(
+      backend: _backend,
       brand: SignInBrand(
         name: Brand.name,
         wordmark: Builder(
@@ -243,15 +158,7 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
       ),
       strings: portalSignInStrings(context),
       passkeys: widget.passkeys,
-      // Every method has its callback: the screen offers the ones `methods` names, and a next step may name others.
-      callbacks: SignInCallbacks(
-        password: _password,
-        totp: (account, code) => _code('totp', account, code),
-        recoveryCode: (account, code) => _code('recovery_code', account, code),
-        certificate: _certificate,
-        passkey: _passkey,
-        startAgain: _startAgain,
-      ),
+      onSetUp: () => _open('portal/factor'),
       onSignedIn: _signedIn,
     );
   }
@@ -285,28 +192,6 @@ class _Offer extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    ),
-  );
-}
-
-class _Message extends StatelessWidget {
-  const _Message({required this.text, required this.retry, required this.onRetry});
-
-  final String text;
-  final String retry;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(liveRegion: true, child: Text(text)),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: onRetry, child: Text(retry)),
-        ],
       ),
     ),
   );

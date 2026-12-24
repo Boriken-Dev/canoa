@@ -1,13 +1,15 @@
-// The sign-in a portal's page shows before the app: caney's screen over the portal's own form, reading status codes, `Retry-After` and
-// `Portal-Refusal`. The portal is a stand-in HTTP client that answers the way `docs/portal.md` says.
+// The sign-in a portal's page shows before the app: caney's `SignInFlow` over the portal's own form, reading status codes,
+// `Retry-After` and `Portal-Refusal`. The portal is a stand-in HTTP client that answers the way `docs/portal.md` says.
 @TestOn('vm')
 library;
 
 import 'dart:convert';
 
-import 'package:caney/sign_in.dart' show PasskeyAssertion, PasskeyAuthenticator, PasskeyRequest;
+import 'package:caney/sign_in.dart' show PasskeyAssertion, PasskeyAuthenticator, PasskeyRequest, SignInMethodKind, SignInStrings;
 import 'package:canoa/l10n/app_text.dart';
+import 'package:canoa/served/app_base.dart';
 import 'package:canoa/served/portal_sign_in.dart';
+import 'package:canoa/served/portal_sign_in_backend.dart';
 import 'package:canoa/served/portal_sign_in_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +32,14 @@ final class _Portal {
   String? methodsRefusal;
   String? setup;
 
+  /// What the offer of a waiting sign-in adds (`ends_in_s`, `setup`, `certificate`) in the body, beside `Portal-Setup` of the header.
+  int? endsIn;
+  bool? certificate;
+  String? bodySetup;
+
+  /// Requests that fail the way a connection that does not answer does, by `METHOD /path`.
+  final unreachable = <String>{};
+
   /// What the next posts to `/portal/login` answer, one each; the last repeats.
   final answers = <http.Response Function(Map<String, String> form)>[];
   final posted = <Map<String, String>>[];
@@ -37,6 +47,7 @@ final class _Portal {
 
   MockClient get client => MockClient((request) async {
     asked.add('${request.method} ${request.url.path}');
+    if (unreachable.contains('${request.method} ${request.url.path}')) throw http.ClientException('connection refused');
     switch ((request.method, request.url.path)) {
       case ('GET', '/portal/session'):
         return http.Response('{}', session ? 200 : 401);
@@ -45,7 +56,14 @@ final class _Portal {
           return http.Response('', methodsStatus, headers: {'portal-refusal': ?methodsRefusal});
         }
         return http.Response(
-          jsonEncode({'methods': methods, if (next) 'step': 'next'}),
+          jsonEncode({
+            'methods': methods,
+            'next': next,
+            if (next) 'step': 'next',
+            if (next) 'ends_in_s': ?endsIn,
+            if (next) 'setup': ?bodySetup,
+            'certificate': ?certificate,
+          }),
           200,
           headers: {'portal-setup': ?setup},
         );
@@ -136,8 +154,8 @@ void main() {
       return http.Response('', 200);
     });
     final result = await _pump(tester, portal);
-    expect(find.text(_text('portal_signin.method.password')), findsWidgets);
-    expect(find.text(_text('portal_signin.method.certificate')), findsWidgets);
+    expect(find.text(_text('portal_signin.password')), findsWidgets);
+    expect(find.text(_text('portal_signin.certificate_method')), findsWidgets);
     await _signInWithPassword(tester);
     expect(portal.posted, [
       {'method': 'password', 'user': 'canoatesta', 'password': 'pw'},
@@ -222,13 +240,20 @@ void main() {
     final portal = _Portal(methods: ['totp'], next: true)..setup = 'link';
     final opened = <Uri>[];
     await _pump(tester, portal, openPage: opened.add);
-    expect(find.text(_text('portal_signin.setup_link')), findsOneWidget);
+    expect(find.text(_text('portal_signin.setup_allowed')), findsOneWidget);
     final action = find.widgetWithText(TextButton, _text('portal_signin.setup_action'));
     expect(action, findsOneWidget);
     expect(opened, isEmpty);
     await tester.tap(action);
     await tester.pump();
     expect(opened, [Uri.parse('http://localhost:7890/portal/factor')]);
+  });
+
+  testWidgets('the offer of a waiting sign-in says in its body that a code may be set up, with no header', (tester) async {
+    final portal = _Portal(methods: ['totp'], next: true)..bodySetup = 'allowed';
+    await _pump(tester, portal);
+    expect(find.text(_text('portal_signin.setup_allowed')), findsOneWidget);
+    expect(find.widgetWithText(TextButton, _text('portal_signin.setup_action')), findsOneWidget);
   });
 
   testWidgets('an administrator sets the code up: the message has no action', (tester) async {
@@ -259,21 +284,47 @@ void main() {
     final result = await _pump(tester, portal);
     await _signInWithPassword(tester);
     expect(result.signedIn, isEmpty);
-    expect(find.textContaining(_text('portal_signin.reason.too-many-attempts')), findsWidgets);
+    expect(find.textContaining(_text('portal_signin.reason.too_many_attempts')), findsWidgets);
     expect(find.textContaining(_text('portal_signin.wait', {'seconds': 7})), findsWidgets);
     // The countdown ends: nothing is left running.
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpAndSettle();
   });
 
-  for (final reason in portalReasons) {
-    testWidgets('a refusal of $reason shows the app\'s own words for it', (tester) async {
+  // What each word of the portal's `Portal-Refusal` says to a person who typed a password: caney's words where they say the same, the
+  // app's own where the portal tells more.
+  const refusalWords = {
+    'credentials': 'portal_signin.refused.password',
+    'certificate-refused': 'portal_signin.refused.password',
+    'certificate-absent': 'portal_signin.reason.certificate_absent',
+    'certificate-unreadable': 'portal_signin.reason.certificate_unreadable',
+    'certificate-expired': 'portal_signin.reason.certificate_expired',
+    'certificate-unpinned': 'portal_signin.reason.certificate_not_enrolled',
+    'code-wrong': 'portal_signin.refused.password',
+    'passkey-refused': 'portal_signin.refused.password',
+    'sign-in-ended': 'portal_signin.reason.ended',
+    'too-many-attempts': 'portal_signin.reason.too_many_attempts',
+    'busy': 'portal_signin.reason.busy',
+    'unavailable': 'portal_signin.reason.unavailable',
+    'method-not-offered': 'portal_signin.reason.not_offered',
+    'origin': 'portal_signin.reason.origin',
+  };
+
+  test('every word the portal refuses with has words here', () {
+    expect(refusalWords.keys.toSet(), portalReasons);
+    for (final reason in portalReasons) {
+      expect(PortalSignInBackend.reasonOf(reason), isNot('unknown'), reason: reason);
+    }
+  });
+
+  for (final MapEntry(key: reason, value: words) in refusalWords.entries) {
+    testWidgets('a refusal of $reason shows the words for it', (tester) async {
       final portal = _Portal();
       portal.answers.add((form) => _refused(reason == 'busy' || reason == 'unavailable' ? 503 : 401, reason));
       final result = await _pump(tester, portal);
       await _signInWithPassword(tester);
       expect(result.signedIn, isEmpty);
-      expect(find.text(_text('portal_signin.reason.$reason')), findsWidgets);
+      expect(find.text(_text(words)), findsWidgets);
     });
   }
 
@@ -282,7 +333,7 @@ void main() {
     portal.answers.add((form) => _refused(401, 'something-new'));
     await _pump(tester, portal);
     await _signInWithPassword(tester);
-    expect(find.text(_text('portal_signin.reason.unknown')), findsWidgets);
+    expect(find.text(_text('portal_signin.unknown_reason')), findsWidgets);
   });
 
   testWidgets('busy is a refusal that can be tried again', (tester) async {
@@ -307,13 +358,300 @@ void main() {
       ..methodsStatus = 503
       ..methodsRefusal = 'unavailable';
     await _pump(tester, portal);
-    expect(find.text(_text('portal_signin.reason.unavailable')), findsOneWidget);
+    expect(find.text(_text('portal_signin.unreachable')), findsOneWidget);
     portal
       ..methodsStatus = 200
       ..session = true;
     await tester.tap(find.text(_text('portal_signin.retry')));
     await tester.pump(const Duration(milliseconds: 50));
     expect(portal.asked.where((each) => each == 'GET /portal/session').length, 2);
+  });
+
+  group('a sign-in that ended between its steps starts again at the first', () {
+    // A password passed and the portal waits for a code.
+    _Portal waiting() {
+      final portal = _Portal();
+      portal.answers.add((form) {
+        portal.methods = ['totp'];
+        portal.next = true;
+        return http.Response('', 303, headers: {'location': '/portal/login'});
+      });
+      return portal;
+    }
+
+    Future<void> toTheCode(WidgetTester tester, _Portal portal) async {
+      await _pump(tester, portal);
+      await _signInWithPassword(tester);
+      expect(_secret('totp'), findsOneWidget);
+    }
+
+    testWidgets('its tries are used up: the refusal of the last code says the sign-in ended', (tester) async {
+      final portal = waiting();
+      portal.answers.add((form) {
+        // The portal ended the sign-in with this try, and answers the first step again.
+        portal.methods = ['password'];
+        portal.next = false;
+        return _refused(401, 'code-wrong');
+      });
+      await toTheCode(tester, portal);
+      await _enter(tester, _secret('totp'), '000000');
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(_account, findsOneWidget);
+      expect(_secret('password'), findsOneWidget);
+      expect(_secret('totp'), findsNothing);
+      expect(find.text(_text('portal_signin.reason.ended')), findsWidgets);
+    });
+
+    testWidgets('a code that is only wrong keeps the step and says so', (tester) async {
+      final portal = waiting();
+      portal.answers.add((form) => _refused(401, 'code-wrong'));
+      await toTheCode(tester, portal);
+      await _enter(tester, _secret('totp'), '000000');
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(_secret('totp'), findsOneWidget);
+      expect(find.text(_text('portal_signin.refused.totp')), findsWidgets);
+    });
+
+    testWidgets('the portal restarted: it knows no such sign-in, and the first step comes back with the reason', (tester) async {
+      final portal = waiting();
+      portal.answers.add((form) {
+        portal.methods = ['password'];
+        portal.next = false;
+        return _refused(401, 'sign-in-ended');
+      });
+      await toTheCode(tester, portal);
+      await _enter(tester, _secret('totp'), '123456');
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(_secret('password'), findsOneWidget);
+      expect(find.text(_text('portal_signin.reason.ended')), findsWidgets);
+    });
+
+    testWidgets('the time is over: the first step comes back, saying so, with no call to end the sign-in', (tester) async {
+      final portal = _Portal(methods: ['totp'], next: true)..endsIn = 30;
+      await _pump(tester, portal);
+      expect(_secret('totp'), findsOneWidget);
+      portal
+        ..methods = ['password']
+        ..next = false;
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      expect(_secret('password'), findsOneWidget);
+      expect(_account, findsOneWidget);
+      expect(find.text(_text('portal_signin.time_up')), findsWidgets);
+      expect(portal.posted, isEmpty);
+    });
+
+    testWidgets('start again ends the pending sign-in and asks for the first step', (tester) async {
+      final portal = _Portal(methods: ['totp'], next: true);
+      await _pump(tester, portal);
+      portal
+        ..methods = ['password']
+        ..next = false;
+      portal.answers.add((form) => http.Response('', 200));
+      await tester.tap(find.byKey(const ValueKey('sign-in-start-again')));
+      await tester.pumpAndSettle();
+      expect(portal.posted, [
+        {'method': 'cancel'},
+      ]);
+      expect(_secret('password'), findsOneWidget);
+    });
+  });
+
+  group('a portal that does not answer is not a refusal', () {
+    testWidgets('no way in can be asked for: the page says it cannot reach the portal and tries again on a tap', (tester) async {
+      final portal = _Portal()..unreachable.add('GET /portal/session');
+      await _pump(tester, portal);
+      expect(find.text(_text('portal_signin.unreachable')), findsOneWidget);
+      expect(_account, findsNothing);
+      portal.unreachable.clear();
+      await tester.tap(find.text(_text('portal_signin.retry')));
+      await tester.pumpAndSettle();
+      expect(_account, findsOneWidget);
+    });
+
+    testWidgets('a step that gets no answer keeps what was typed and the step, and says the portal is out of reach', (tester) async {
+      final portal = _Portal(methods: ['totp'], next: true)..unreachable.add('POST /portal/login');
+      await _pump(tester, portal);
+      await _enter(tester, _secret('totp'), '123456');
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(_secret('totp'), findsOneWidget);
+      expect(find.text(_text('portal_signin.unreachable')), findsWidgets);
+      expect(find.text(_text('portal_signin.refused.totp')), findsNothing);
+      expect(portal.asked.where((each) => each == 'POST /portal/login').length, 1);
+    });
+  });
+
+  testWidgets('a certificate on a later step is asked for the account the password named', (tester) async {
+    final portal = _Portal()..certificate = true;
+    portal.answers
+      ..add((form) {
+        portal.methods = ['certificate'];
+        portal.next = true;
+        return http.Response('', 303, headers: {'location': '/portal/login'});
+      })
+      ..add((form) {
+        portal.session = true;
+        return http.Response('', 200);
+      });
+    final result = await _pump(tester, portal);
+    await _enter(tester, _account, 'ana');
+    await _enter(tester, _secret('password'), 'pw');
+    await tester.tap(_submit);
+    await tester.pumpAndSettle();
+    expect(_account, findsNothing);
+    await tester.tap(_submit);
+    await tester.pumpAndSettle();
+    expect(portal.posted.last, {'method': 'certificate', 'user': 'ana'});
+    expect(result.signedIn, [1]);
+  });
+
+  testWidgets('a certificate the request did not carry is left out of the ways in', (tester) async {
+    final portal = _Portal(methods: ['password', 'certificate'])..certificate = false;
+    await _pump(tester, portal);
+    expect(find.byKey(const ValueKey('sign-in-tab-certificate')), findsNothing);
+    expect(_secret('password'), findsOneWidget);
+  });
+
+  testWidgets('an identity the proxy names signs in with its own method', (tester) async {
+    final portal = _Portal(methods: ['proxy']);
+    portal.answers.add((form) {
+      portal.session = true;
+      return http.Response('', 200);
+    });
+    final result = await _pump(tester, portal);
+    await tester.tap(_submit);
+    await tester.pumpAndSettle();
+    expect(portal.posted, [
+      {'method': 'proxy'},
+    ]);
+    expect(result.signedIn, [1]);
+  });
+
+  testWidgets('the fields keep the names a password manager reads, and the account stays at a step with a code', (tester) async {
+    final portal = _Portal();
+    portal.answers.add((form) {
+      portal.methods = ['totp'];
+      portal.next = true;
+      return http.Response('', 303, headers: {'location': '/portal/login'});
+    });
+    await _pump(tester, portal);
+    expect(tester.widget<TextField>(_account).autofillHints, contains(AutofillHints.username));
+    expect(tester.widget<TextField>(_secret('password')).autofillHints, contains(AutofillHints.password));
+    expect(find.bySemanticsLabel(_text('portal_signin.account')), findsWidgets);
+    await _signInWithPassword(tester);
+    // The account is not asked again, and the step says whose sign-in it goes on with.
+    expect(_account, findsNothing);
+    expect(find.text(_text('portal_signin.as', {'account': 'canoatesta'})), findsWidgets);
+    expect(tester.widget<TextField>(_secret('totp')).autofillHints, contains(AutofillHints.oneTimeCode));
+  });
+
+  testWidgets('the words are in the person\'s language', (tester) async {
+    final portal = _Portal(methods: ['password', 'certificate']);
+    portal.answers.add((form) => _refused(401, 'credentials'));
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => AppTextHost(language: 'es', child: child!),
+        home: PortalSignInPage(client: PortalSignInClient(base: _base, client: portal.client), onSignedIn: () {}, onHandoff: (_) {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Contraseña'), findsWidgets);
+    expect(find.text('Certificado'), findsWidgets);
+    await _signInWithPassword(tester);
+    expect(find.text('No se aceptó la cuenta o la contraseña.'), findsWidgets);
+  });
+
+  testWidgets('where caney says the same, the words are caney\'s', (tester) async {
+    late SignInStrings ours;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            ours = portalSignInStrings(context);
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    const theirs = SignInStrings();
+    // What only the app says, because the portal tells more than caney's words do (`certificate_absent` and the rest) or the app's own
+    // screen words it so (the heading of a continued sign-in, shown without the account).
+    expect(ours.heading, theirs.heading);
+    expect(ours.account, theirs.account);
+    expect(ours.password, theirs.password);
+    expect(ours.code, theirs.code);
+    expect(ours.recoveryCode, theirs.recoveryCode);
+    expect(ours.submit, theirs.submit);
+    expect(ours.working, theirs.working);
+    expect(ours.signedIn, theirs.signedIn);
+    expect(ours.signingInAs('ana'), theirs.signingInAs('ana'));
+    expect(ours.chooseMethod, theirs.chooseMethod);
+    expect(ours.waitMessage, theirs.waitMessage);
+    expect(ours.waitCountdown(1), theirs.waitCountdown(1));
+    expect(ours.waitCountdown(7), theirs.waitCountdown(7));
+    expect(ours.failed, theirs.failed);
+    expect(ours.certificateNote, theirs.certificateNote);
+    expect(ours.certificateRetry, theirs.certificateRetry);
+    expect(ours.passkeyButton, theirs.passkeyButton);
+    expect(ours.passkeyUnavailable, theirs.passkeyUnavailable);
+    expect(ours.passkeyCancelled, theirs.passkeyCancelled);
+    expect(ours.showPassword, theirs.showPassword);
+    expect(ours.hidePassword, theirs.hidePassword);
+    expect(ours.startAgain, theirs.startAgain);
+    expect(ours.proxyNote, theirs.proxyNote);
+    expect(ours.proxyButton, theirs.proxyButton);
+    expect(ours.certificateMethod, theirs.certificateMethod);
+    expect(ours.proxyMethod, theirs.proxyMethod);
+    expect(ours.passkeyMethod, theirs.passkeyMethod);
+    expect(ours.loading, theirs.loading);
+    expect(ours.unreachable, theirs.unreachable);
+    expect(ours.retry, theirs.retry);
+    expect(ours.nothingSetUp, theirs.nothingSetUp);
+    expect(ours.notUsable, theirs.notUsable);
+    expect(ours.timeUp, theirs.timeUp);
+    expect(ours.setupAllowed, theirs.setupAllowed);
+    expect(ours.setupAction, theirs.setupAction);
+    expect(ours.setupAdministrator, theirs.setupAdministrator);
+    expect(ours.unknownReason, theirs.unknownReason);
+    expect(ours.continuing, theirs.continuing);
+    expect(ours.certificateMissing, theirs.certificateMissing);
+    for (final reason in ['ended', 'not_offered', 'too_many_attempts', 'unavailable', 'no_certificate', 'certificate_expired', 'certificate_not_enrolled', 'disabled']) {
+      expect(ours.refusal(reason, null), theirs.refusal(reason, null), reason: reason);
+    }
+    for (final kind in SignInMethodKind.values) {
+      expect(ours.refusal('failed', kind), theirs.refusal('failed', kind), reason: kind.id);
+    }
+    expect(ours.refusal('something-new', null), isNull);
+  });
+
+  group('after the sign-in, the page goes where the person asked, on this site only', () {
+    final base = Uri.parse('https://work.example/canoa/');
+    test('an address of the site is opened', () {
+      final asked = Uri.parse('https://work.example/canoa/?mode=chat#top');
+      expect(landingAfterSignIn(base, asked), asked);
+    });
+    test('the portal\'s own pages and the base itself go to the base', () {
+      expect(landingAfterSignIn(base, Uri.parse('https://work.example/canoa/portal/login')), base);
+      expect(landingAfterSignIn(base, base), base);
+    });
+    test('another origin, another port, another scheme and another path are not opened', () {
+      expect(landingAfterSignIn(base, Uri.parse('https://elsewhere.example/canoa/')), base);
+      expect(landingAfterSignIn(base, Uri.parse('https://work.example:8443/canoa/')), base);
+      expect(landingAfterSignIn(base, Uri.parse('http://work.example/canoa/')), base);
+      expect(landingAfterSignIn(base, Uri.parse('https://work.example/other/')), base);
+    });
+    test('an Office dialog\'s address is the site\'s, and one of another origin is not opened', () {
+      expect(handoffAddress(base, '/office/dialog.html#done=x'), Uri.parse('https://work.example/office/dialog.html#done=x'));
+      expect(handoffAddress(base, 'https://elsewhere.example/x'), base);
+      expect(handoffAddress(base, '//elsewhere.example/x'), base);
+    });
   });
 
   testWidgets('an Office dialog\'s answer names where the page goes next', (tester) async {
