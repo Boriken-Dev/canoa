@@ -258,12 +258,12 @@ def prepare_packages(offline: Offline | None) -> None:
 
 
 def build_wasm(offline: Offline | None) -> None:
-    """The web build's WebAssembly (the Noise method and Whisper), from the deps branch's crates-web_noise/ and crates-web_whisper/.
+    """The web build's WebAssembly (the Noise method, Whisper and guatiao's forms), from the deps branch's crates-web_noise/, crates-web_whisper/ and crates-web_guatiao/.
 
     `--online` reads crates.io and GitHub instead, to refresh the mirror.
     """
     where = ["--deps", str(offline.deps)] if offline else ["--online"]
-    for script in ("build_noise.py", "build_whisper.py"):
+    for script in ("build_noise.py", "build_whisper.py", "build_guatiao.py"):
         subprocess.run([sys.executable, str(APP / "tool" / script), *where], check=True)
 
 
@@ -604,8 +604,8 @@ def main() -> None:
         except (RuntimeError, subprocess.CalledProcessError) as error:
             sys.exit(f"build.py: {error}")
         return
-    # The web build carries the Noise method and Whisper as WebAssembly, built from coqui-peer-noise's binding (app/tool/noise_wasm.lock) into app/web/noise and from
-    # app/web_whisper into app/web/whisper.
+    # The web build carries the Noise method, Whisper and guatiao's forms as WebAssembly, built from coqui-peer-noise's binding (app/tool/noise_wasm.lock) into app/web/noise, from
+    # app/web_whisper into app/web/whisper and from guatiao (app/tool/guatiao_wasm.lock) into app/web/guatiao.
     try:
         with build_environment(opts.online, "web") as offline:
             build_wasm(offline)

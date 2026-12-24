@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import build
+import build_guatiao
 import build_noise
 import build_whisper
 import shared_build
@@ -118,7 +119,7 @@ class OfflineInvariantTests(unittest.TestCase):
                 self.assertEqual(env.get("CARGO_NET_OFFLINE"), "true", joined)
                 self.assertEqual(env.get("FLUTTER_SUPPRESS_ANALYTICS"), "true", joined)
                 self.assertNotIn("googleapis", env.get("FLUTTER_STORAGE_BASE_URL", "googleapis-unset"), joined)
-            if "build_noise.py" in joined or "build_whisper.py" in joined:
+            if "build_noise.py" in joined or "build_whisper.py" in joined or "build_guatiao.py" in joined:
                 self.assertIn("--deps", command, joined)
                 self.assertNotIn("--online", command, joined)
 
@@ -190,7 +191,8 @@ class NoiseTests(unittest.TestCase):
             build.build_wasm(None)
         commands = [[Path(part).name for part in call.args[0][1:]] for call in run.call_args_list]
         self.assertEqual(commands, [["build_noise.py", "--deps", "deps"], ["build_whisper.py", "--deps", "deps"],
-                                    ["build_noise.py", "--online"], ["build_whisper.py", "--online"]])
+                                    ["build_guatiao.py", "--deps", "deps"], ["build_noise.py", "--online"],
+                                    ["build_whisper.py", "--online"], ["build_guatiao.py", "--online"]])
 
     def test_each_wasm_build_runs_cargo_under_its_vendors_offline_plan(self):
         for module, folder, build_it in ((build_noise, "crates-web_noise", lambda: build_noise.build(Path("/out"), False, Path("/deps"))),

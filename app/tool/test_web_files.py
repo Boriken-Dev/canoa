@@ -344,3 +344,53 @@ class CaneyFilesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuatiaoModuleTests(unittest.TestCase):
+    """The WebAssembly module of the forms is named for its contents, the page says the name, and it is compressed."""
+
+    def with_module(self, root: Path, body: bytes = b"\0asm" + b"\x02" * 4000) -> Path:
+        dist = site(root)
+        page = (dist / "index.html").read_text(encoding="utf-8")
+        (dist / "index.html").write_text(page.replace("<body>", f"<head2>{web_files.GUATIAO_META}</head2><body>"), encoding="utf-8")
+        (dist / "guatiao").mkdir()
+        (dist / "guatiao" / "guatiao_intake.wasm").write_bytes(body)
+        return dist
+
+    def test_the_module_carries_its_digest_and_the_page_names_it_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = self.with_module(Path(tmp))
+            renamed = web_files.version_files(dist)
+            named = renamed[web_files.GUATIAO_MODULE]
+            self.assertRegex(named, r"^guatiao/guatiao_intake\.[0-9a-f]{16}\.wasm$")
+            self.assertTrue((dist / named).is_file())
+            self.assertFalse((dist / web_files.GUATIAO_MODULE).exists())
+            page = (dist / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'<meta name="guatiao-module" content="{named}">', page)
+            self.assertNotIn(web_files.GUATIAO_META, page)
+
+    def test_another_module_has_another_name_and_an_earlier_one_does_not_stay(self):
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            first = web_files.version_files(self.with_module(Path(one)))[web_files.GUATIAO_MODULE]
+            other = self.with_module(Path(two), b"\0asm" + b"\x03" * 4000)
+            (other / first).write_bytes(b"left by an earlier build")
+            (other / (first + ".gz")).write_bytes(b"its gzip form")
+            second = web_files.version_files(other)[web_files.GUATIAO_MODULE]
+            self.assertNotEqual(first, second)
+            self.assertFalse((other / first).exists())
+            self.assertFalse((other / (first + ".gz")).exists())
+
+    def test_a_page_that_does_not_name_the_module_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = site(Path(tmp))
+            (dist / "guatiao").mkdir()
+            (dist / "guatiao" / "guatiao_intake.wasm").write_bytes(b"\0asm" + b"\x02" * 4000)
+            with self.assertRaisesRegex(RuntimeError, "guatiao module"):
+                web_files.version_files(dist)
+
+    def test_the_named_module_is_compressed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = self.with_module(Path(tmp))
+            named = web_files.version_files(dist)[web_files.GUATIAO_MODULE]
+            web_files.precompress(dist)
+            self.assertTrue((dist / (named + ".gz")).is_file())

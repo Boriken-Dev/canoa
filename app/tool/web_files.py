@@ -34,6 +34,10 @@ FALLBACK_SETTING = 'fontFallbackBaseUrl: "assets/fonts/fallback/"'
 # The other files `index.html` names for the start, each renamed for its contents when the build has it.
 PAGE_FILES = ("flutter_bootstrap.js", "caney_bootstrap.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json")
 
+# The WebAssembly module of guatiao's forms (app/tool/build_guatiao.py) and the meta tag of `index.html` that tells the app where it is.
+GUATIAO_MODULE = "guatiao/guatiao_intake.wasm"
+GUATIAO_META = f'<meta name="guatiao-module" content="{GUATIAO_MODULE}">'
+
 # The files worth sending in a smaller form, by extension, and the smallest worth it.
 COMPRESSIBLE = {".js", ".wasm", ".json", ".css", ".svg", ".ttf", ".otf", ".html"}
 MIN_BYTES = 1024
@@ -159,6 +163,13 @@ def version_files(dist: Path) -> dict[str, str]:
         file.rename(dist / named)
         page = replace_once(page, f'"{name}"', f'"{named}"', name)
         renamed[name] = named
+    module = dist / GUATIAO_MODULE
+    if module.is_file():
+        folder_name, _, file_name = GUATIAO_MODULE.rpartition("/")
+        named = f"{file_name.removesuffix('.wasm')}.{digest(module)}.wasm"
+        module.rename(module.with_name(named))
+        page = replace_once(page, GUATIAO_META, GUATIAO_META.replace(file_name, named), "the guatiao module")
+        renamed[GUATIAO_MODULE] = f"{folder_name}/{named}"
     page = page.replace('href="assets/', f'href="{base}/assets/')
     index.write_text(page, encoding="utf-8", newline="")
     return renamed
@@ -210,6 +221,9 @@ def tree_digest(folder: Path) -> str:
 
 def forget_earlier(dist: Path) -> None:
     """Flutter leaves what an earlier build wrote in its output folder: the names this module gave then must not stay."""
+    for path in (dist / "guatiao").glob("guatiao_intake.*.wasm*"):
+        if re.fullmatch(r"guatiao_intake\.[0-9a-f]{16}\.wasm(\.gz|\.br)?", path.name):
+            path.unlink()
     for path in dist.iterdir():
         if re.fullmatch(r"(main\.dart|flutter_bootstrap|caney_bootstrap|caney_splash|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?|main\.dart\.js_\d+\.[0-9a-f]{16}\.part\.js(\.gz|\.br)?", path.name):
             path.unlink()
