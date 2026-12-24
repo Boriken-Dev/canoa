@@ -699,6 +699,7 @@ final class _Scene {
         final workspace = terminalShellsOf(open.controller)!;
         await until(() => workspace.focused?.state == PaneState.running, 'the shell to start');
         await until(() => _elements((e) => e.widget is TerminalView).length == 1, 'one screen, the window\'s');
+        await until(() => _first((e) => e.widget.key == const ValueKey('terminal in window')) != null, 'the panel to say where it went');
         extra['screens'] = _elements((e) => e.widget is TerminalView).length;
         extra['panel says it is in a window'] = _first((e) => e.widget.key == const ValueKey('terminal in window')) != null;
         workspace.focused!.terminal.textInput(_multiply(6, 7));
