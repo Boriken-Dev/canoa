@@ -119,7 +119,7 @@ final class PortalSignInClient {
     if (session.statusCode != 401) return PortalUnavailable(_reason(session));
     final methods = await _client.get(_at('portal/methods'));
     if (methods.statusCode != 200) return PortalUnavailable(_reason(methods));
-    final offer = _offer(methods.body, methods.headers['portal-setup']);
+    final offer = _offer(methods.body);
     if (offer == null) return const PortalUnavailable(unknownReason);
     return PortalNoSession(offer);
   }
@@ -181,23 +181,22 @@ final class PortalSignInClient {
     return said != null && portalReasons.contains(said) ? said : unknownReason;
   }
 
-  // `{"methods": [...], "next": bool, "step": "next", "ends_in_s": 300, "setup": "allowed", "certificate": true}`, the portal's own
-  // answer; `Portal-Setup` (`link` or `administrator`) says what `setup` does where the body has none.
-  static SignInOffer? _offer(String body, String? setupHeader) {
+  // `{"methods": [...], "next": bool, "ends_in_s": 300, "setup": "allowed", "certificate": true}`, the portal's own answer.
+  static SignInOffer? _offer(String body) {
     try {
       final decoded = jsonDecode(body);
       if (decoded is! Map<String, Object?>) return null;
       final methods = decoded['methods'];
       if (methods is! List<Object?>) return null;
-      final next = decoded['next'] == true || decoded['step'] == 'next';
+      final next = decoded['next'] == true;
       final ends = decoded['ends_in_s'];
       final certificate = decoded['certificate'];
       return SignInOffer(
         methods: [for (final each in methods) if (each is String) each],
         next: next,
         endsIn: next && ends is int && ends > 0 ? Duration(seconds: ends) : null,
-        setup: switch (decoded['setup'] ?? setupHeader) {
-          'allowed' || 'link' => SignInSetup.allowed,
+        setup: switch (decoded['setup']) {
+          'allowed' => SignInSetup.allowed,
           'administrator' => SignInSetup.administrator,
           _ => null,
         },

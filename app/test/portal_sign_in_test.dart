@@ -32,10 +32,9 @@ final class _Portal {
   String? methodsRefusal;
   String? setup;
 
-  /// What the offer of a waiting sign-in adds (`ends_in_s`, `setup`, `certificate`) in the body, beside `Portal-Setup` of the header.
+  /// What the offer of a waiting sign-in adds (`ends_in_s`, `setup`, `certificate`) in the body.
   int? endsIn;
   bool? certificate;
-  String? bodySetup;
 
   /// Requests that fail the way a connection that does not answer does, by `METHOD /path`.
   final unreachable = <String>{};
@@ -59,13 +58,11 @@ final class _Portal {
           jsonEncode({
             'methods': methods,
             'next': next,
-            if (next) 'step': 'next',
             if (next) 'ends_in_s': ?endsIn,
-            if (next) 'setup': ?bodySetup,
+            if (next) 'setup': ?setup,
             'certificate': ?certificate,
           }),
           200,
-          headers: {'portal-setup': ?setup},
         );
       case ('POST', '/portal/passkey'):
         return http.Response(
@@ -237,7 +234,7 @@ void main() {
   });
 
   testWidgets('a code step with a link to set one up offers the action, which opens the factor page', (tester) async {
-    final portal = _Portal(methods: ['totp'], next: true)..setup = 'link';
+    final portal = _Portal(methods: ['totp'], next: true)..setup = 'allowed';
     final opened = <Uri>[];
     await _pump(tester, portal, openPage: opened.add);
     expect(find.text(_text('portal_signin.setup_allowed')), findsOneWidget);
@@ -247,13 +244,6 @@ void main() {
     await tester.tap(action);
     await tester.pump();
     expect(opened, [Uri.parse('http://localhost:7890/portal/factor')]);
-  });
-
-  testWidgets('the offer of a waiting sign-in says in its body that a code may be set up, with no header', (tester) async {
-    final portal = _Portal(methods: ['totp'], next: true)..bodySetup = 'allowed';
-    await _pump(tester, portal);
-    expect(find.text(_text('portal_signin.setup_allowed')), findsOneWidget);
-    expect(find.widgetWithText(TextButton, _text('portal_signin.setup_action')), findsOneWidget);
   });
 
   testWidgets('an administrator sets the code up: the message has no action', (tester) async {
@@ -269,7 +259,7 @@ void main() {
     await _pump(tester, portal, openPage: opened.add);
     portal.methods = ['totp'];
     portal.next = true;
-    portal.setup = 'link';
+    portal.setup = 'allowed';
     await _signInWithPassword(tester);
     final action = find.widgetWithText(TextButton, _text('portal_signin.setup_action'));
     expect(action, findsOneWidget);
@@ -516,21 +506,6 @@ void main() {
     expect(_secret('password'), findsOneWidget);
   });
 
-  testWidgets('an identity the proxy names signs in with its own method', (tester) async {
-    final portal = _Portal(methods: ['proxy']);
-    portal.answers.add((form) {
-      portal.session = true;
-      return http.Response('', 200);
-    });
-    final result = await _pump(tester, portal);
-    await tester.tap(_submit);
-    await tester.pumpAndSettle();
-    expect(portal.posted, [
-      {'method': 'proxy'},
-    ]);
-    expect(result.signedIn, [1]);
-  });
-
   testWidgets('the fields keep the names a password manager reads, and the account stays at a step with a code', (tester) async {
     final portal = _Portal();
     portal.answers.add((form) {
@@ -633,9 +608,9 @@ void main() {
 
   group('after the sign-in, the page goes where the person asked, on this site only', () {
     final base = Uri.parse('https://work.example/canoa/');
-    test('an address of the site is opened', () {
-      final asked = Uri.parse('https://work.example/canoa/?mode=chat#top');
-      expect(landingAfterSignIn(base, asked), asked);
+    test('an address of the site is opened, without the fragment that would keep the browser on this page', () {
+      expect(landingAfterSignIn(base, Uri.parse('https://work.example/canoa/?mode=chat#/')), Uri.parse('https://work.example/canoa/?mode=chat'));
+      expect(landingAfterSignIn(base, Uri.parse('https://work.example/canoa/#/')).toString(), base.toString());
     });
     test('the portal\'s own pages and the base itself go to the base', () {
       expect(landingAfterSignIn(base, Uri.parse('https://work.example/canoa/portal/login')), base);

@@ -7,12 +7,13 @@ Uri appBase() => platform.appBase();
 
 /// Where a page of [base] goes once its sign-in is done: [asked], the address the person came for, when it is of [base]'s own origin
 /// and under its path but not one of the portal's own pages (the sign-in's own address would only ask again); else [base]. An address
-/// of another origin is never opened from here.
+/// of another origin is never opened from here. Without its fragment: Flutter writes `#/` behind every address, and a browser asked for the
+/// address it is at with a fragment stays on the page it has.
 Uri landingAfterSignIn(Uri base, Uri asked) {
   if (!_sameOrigin(base, asked)) return base;
   final own = '${base.path.endsWith('/') ? base.path : '${base.path}/'}portal/';
   if (!asked.path.startsWith(base.path) || asked.path.startsWith(own)) return base;
-  return asked;
+  return asked.removeFragment();
 }
 
 /// [to], which the portal named relative to [base] (an Office dialog's address), when it stays on [base]'s origin; else [base].

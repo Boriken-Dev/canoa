@@ -86,9 +86,6 @@ final class PortalSignInBackend extends SignInBackend {
   Future<SignInAnswer> certificate() => _post({'method': 'certificate', if (_waiting && _account != null) 'user': _account!});
 
   @override
-  Future<SignInAnswer> proxy() => _post({'method': 'proxy'});
-
-  @override
   Future<SignInAnswer> passkey(PasskeyAuthenticator authenticator) async {
     final ({PortalPasskeyOptions? options, PortalOutcome? refused}) asked;
     try {
