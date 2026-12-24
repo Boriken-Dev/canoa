@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/fake_mail.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 FakeMailService _service() => FakeMailService(
   accounts: [
@@ -44,14 +45,14 @@ void main() {
         await golden(tester, 'settings');
       });
 
-      testWidgets('Add a mailbox: the server, the user and the password', (tester) async {
+      testForm('Add a mailbox: the server, the user and the password', (tester) async {
         await open(tester);
         await tester.tap(find.byKey(const Key('section-mail-add')));
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('section-mail-name')), 'home');
-        await tester.enterText(find.byKey(const Key('section-mail-field-server')), 'https://mail.example.test/EWS/Exchange.asmx');
-        await tester.enterText(find.byKey(const Key('section-mail-field-user')), 'EXAMPLE\\ana');
-        await tester.enterText(find.byKey(const Key('section-mail-field-password')), 'not shown');
+        await tester.enterText(find.byKey(const Key('form-field-server')), 'https://mail.example.test/EWS/Exchange.asmx');
+        await tester.enterText(find.byKey(const Key('form-field-user')), 'EXAMPLE\\ana');
+        await tester.enterText(find.byKey(const Key('form-field-password')), 'not shown');
         FocusManager.instance.primaryFocus?.unfocus();
         await tester.pumpAndSettle();
         await golden(tester, 'add');

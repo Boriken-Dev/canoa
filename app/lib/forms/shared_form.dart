@@ -56,6 +56,10 @@ class SharedFormController extends ChangeNotifier {
     return model == null ? const {} : keptValues(_schema, model.shownValue());
   }
 
+  /// What the form holds as it stands, the members nobody declared and the empty ones included, for a caller that keeps the whole of what
+  /// it was given. Empty until the form is made.
+  Map<String, Object?> everything() => _model?.shownValue() ?? const {};
+
   void _attach(FormModel model, Map<String, Object?> schema, Set<String> byTheApp, Map<String, SecretSource?> sources) {
     _model = model;
     _schema = schema;

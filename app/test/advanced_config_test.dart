@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 /// A host that keeps the tables the person's own file holds and one entry a lower layer gives, and answers the two methods.
 final class ScriptedAdvanced {
@@ -101,7 +102,7 @@ void main() {
     return host;
   }
 
-  testWidgets('lists each table by its schema, and what a lower layer gives with where it comes from', (tester) async {
+  testForm('lists each table by its schema, and what a lower layer gives with where it comes from', (tester) async {
     await open(tester);
     expect(find.byKey(const Key('advanced-table-host.web')), findsOneWidget);
     expect(find.byKey(const Key('advanced-table-host.tools')), findsOneWidget);
@@ -113,11 +114,11 @@ void main() {
     expect(find.textContaining('Defined in the system file'), findsOneWidget);
   });
 
-  testWidgets('a table of settings is changed with its form as one call, and taken out after asking', (tester) async {
+  testForm('a table of settings is changed with its form as one call, and taken out after asking', (tester) async {
     final host = await open(tester);
     await tester.tap(find.byKey(const Key('advanced-host.web-table-edit')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('advanced-host.web-field-listen')), '127.0.0.1:7800');
+    await tester.enterText(find.byKey(const Key('form-field-listen')), '127.0.0.1:7800');
     await tester.tap(find.byKey(const Key('advanced-host.web-save')));
     await tester.pumpAndSettle();
     expect(host.sets().single, {'path': ['host', 'web'], 'value': {'listen': '127.0.0.1:7800'}, 'revision': 'r1'});
@@ -137,13 +138,13 @@ void main() {
     expect(host.own.containsKey('host.web'), isFalse);
   });
 
-  testWidgets('an entry is added by name, changed and removed; free-form members are JSON', (tester) async {
+  testForm('an entry is added by name, changed and removed; free-form members are JSON', (tester) async {
     final host = await open(tester);
     await tester.tap(find.byKey(const Key('advanced-host.tools-add')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('advanced-host.tools-name')), 'pi');
-    await tester.enterText(find.byKey(const Key('advanced-host.tools-field-program')), 'pi');
-    await tester.enterText(find.byKey(const Key('advanced-host.tools-field-prompt')), '{"type": "prompt"}');
+    await tester.enterText(find.byKey(const Key('form-field-program')), 'pi');
+    await tester.enterText(find.byKey(const Key('form-field-prompt')), '{"type": "prompt"}');
     await tester.tap(find.byKey(const Key('advanced-host.tools-save')));
     await tester.pumpAndSettle();
     expect(host.sets().single['path'], ['host', 'tools', 'pi']);
@@ -153,7 +154,7 @@ void main() {
     await tester.tap(find.byKey(const Key('advanced-host.tools-pi-edit')));
     await tester.pumpAndSettle();
     expect(find.text('{"type":"prompt"}'), findsOneWidget, reason: 'the free-form member is shown as JSON text');
-    await tester.enterText(find.byKey(const Key('advanced-host.tools-field-program')), 'pi2');
+    await tester.enterText(find.byKey(const Key('form-field-program')), 'pi2');
     await tester.tap(find.byKey(const Key('advanced-host.tools-save')));
     await tester.pumpAndSettle();
     expect((host.sets().last['value']! as Map)['program'], 'pi2');
@@ -166,7 +167,7 @@ void main() {
     expect(find.byKey(const Key('advanced-host.tools-pi')), findsNothing);
   });
 
-  testWidgets('text that is not JSON, a name taken and the host\'s refusal are said and write nothing wrong', (tester) async {
+  testForm('text that is not JSON, a name taken and the host\'s refusal are said and write nothing wrong', (tester) async {
     final host = await open(tester);
     await tester.tap(find.byKey(const Key('advanced-host.tools-add')));
     await tester.pumpAndSettle();
@@ -175,12 +176,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('There is an entry called shared already.'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('advanced-host.tools-name')), 'x');
-    await tester.enterText(find.byKey(const Key('advanced-host.tools-field-prompt')), '{not json');
+    await tester.enterText(find.byKey(const Key('form-field-prompt')), '{not json');
     await tester.tap(find.byKey(const Key('advanced-host.tools-save')));
     await tester.pumpAndSettle();
     expect(find.text('prompt is not valid JSON.'), findsOneWidget);
     expect(host.sets(), isEmpty);
-    await tester.enterText(find.byKey(const Key('advanced-host.tools-field-prompt')), '{}');
+    await tester.enterText(find.byKey(const Key('form-field-prompt')), '{}');
     host.refuse = 'host.tools.x: unasked is needed';
     await tester.tap(find.byKey(const Key('advanced-host.tools-save')));
     await tester.pumpAndSettle();

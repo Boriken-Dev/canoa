@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
@@ -210,7 +210,8 @@ class _TableEditorState extends State<_TableEditor> {
   /// What is being edited: an entry's name, '' for a flat table, an index for a row, or null while nothing is.
   String? _editing;
   bool _adding = false;
-  Map<String, Object?> _values = {};
+  Map<String, Object?> _start = {};
+  var _fields = SharedFormController();
   final _name = TextEditingController();
   String? _problem;
   int _generation = 0;
@@ -220,13 +221,16 @@ class _TableEditorState extends State<_TableEditor> {
   @override
   void dispose() {
     _name.dispose();
+    _fields.dispose();
     super.dispose();
   }
 
   void _open(String key, Map<String, Object?> held, {bool adding = false}) => setState(() {
     _editing = key;
     _adding = adding;
-    _values = toForm(held, table.jsonMembers);
+    _start = toForm(held, table.jsonMembers);
+    _fields.dispose();
+    _fields = SharedFormController();
     _problem = null;
     _generation++;
   });
@@ -239,7 +243,11 @@ class _TableEditorState extends State<_TableEditor> {
 
   Future<void> _save() async {
     final text = AppText.of(context);
-    final read = fromForm(_values, table.jsonMembers);
+    if (!_fields.check()) {
+      setState(() => _problem = text('form.fix'));
+      return;
+    }
+    final read = fromForm(_fields.everything(), table.jsonMembers);
     if (read.bad != null) {
       setState(() => _problem = text('cfg.advanced_not_json', {'key': read.bad}));
       return;
@@ -319,13 +327,11 @@ class _TableEditorState extends State<_TableEditor> {
           padding: const EdgeInsets.only(bottom: 8),
           child: TextField(key: Key('$idPrefix-name'), controller: _name, decoration: InputDecoration(labelText: AppText.of(context)('cfg.advanced_name'))),
         ),
-      SchemaFields(
+      SharedForm(
         key: ValueKey('$idPrefix-$_generation'),
+        controller: _fields,
         schema: table.schema,
-        form: const {},
-        values: _values,
-        idPrefix: idPrefix,
-        onValues: (held) => _values = held,
+        values: _start,
       ),
       if (_problem != null)
         Padding(

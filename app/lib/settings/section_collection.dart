@@ -4,7 +4,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import 'host_sections.dart';
@@ -438,6 +438,9 @@ class AddCollectionRowDialog extends StatefulWidget {
 class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
   final _name = TextEditingController();
   final _values = <String, Map<String, Object?>>{};
+
+  /// The controller of each kind's form, by the kind's id, so that going back to a kind finds what was typed in it.
+  final _forms = <String, SharedFormController>{};
   String? _kindId;
   int _generation = 0;
   String? _problem;
@@ -473,6 +476,9 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
     for (final field in _secrets.values) {
       field.dispose();
     }
+    for (final controller in _forms.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -504,12 +510,11 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
     }
 
     final schema = kind.schema ?? const {};
-    final form = kind.form ?? const {};
     final typed = _values[kind.id] ?? const {};
-    final localProblem = schema.isEmpty ? null : schemaProblem(schema, form, typed);
-    if (localProblem != null) return setState(() => _problem = localProblem);
+    final controller = _forms.putIfAbsent(kind.id, SharedFormController.new);
+    if (schema.isNotEmpty && !controller.check()) return setState(() => _problem = t('form.fix'));
 
-    final values = schema.isEmpty ? typed : collectSchemaValues(schema, form, typed);
+    final values = schema.isEmpty ? typed : controller.values();
     setState(() {
       _problem = null;
       _saving = true;
@@ -632,15 +637,15 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
               Padding(padding: const EdgeInsets.only(top: 12), child: Text(t('collection.no_kinds'))),
             if (kind != null && schema.isNotEmpty) ...[
               const SizedBox(height: 8),
-              SchemaFields(
+              SharedForm(
                 key: ValueKey('$_id-${kind.id}-$_generation'),
+                controller: _forms.putIfAbsent(kind.id, SharedFormController.new),
                 schema: schema,
                 form: form,
                 values: _values[kind.id] ?? const {},
-                idPrefix: 'section-$_id',
-                unsetEntry: true,
-                onValues: (values) => _values[kind.id] = values,
-                onSubmitted: () => unawaited(_submit()),
+                unsetChoice: true,
+                onChanged: (values) => _values[kind.id] = values,
+                onSubmitted: (_) => unawaited(_submit()),
               ),
               if (widget.editing != null)
                 Padding(padding: const EdgeInsets.only(top: 6), child: Text(t('collection.edit_hint'), style: Theme.of(context).textTheme.bodySmall)),

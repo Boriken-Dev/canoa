@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/settings_fixture.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 const _events = ['permission', 'question', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated', 'setup_changed'];
 
@@ -171,7 +172,7 @@ void main() {
     expect(find.text('Not sent: the server said no'), findsWidgets);
   });
 
-  testWidgets('a notifier is added from the kind the host offers; its secret goes apart from the settings', (tester) async {
+  testForm('a notifier is added from the kind the host offers; its secret goes apart from the settings', (tester) async {
     final (host, _) = await _open(tester);
     await tester.tap(find.byKey(const Key('add-notifier')));
     await tester.pumpAndSettle();
@@ -183,8 +184,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('A name is 1 to 32 lower-case letters, digits, - and _'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('notifier-name')), 'phone');
-    await tester.enterText(find.byKey(const Key('notifier-field-topic')), 'mine');
-    await tester.enterText(find.byKey(const Key('notifier-field-token')), 's3cret');
+    await tester.enterText(find.byKey(const Key('form-field-topic')), 'mine');
+    await tester.enterText(find.byKey(const Key('form-field-token')), 's3cret');
     await tester.tap(find.byKey(const Key('add-notifier-submit')));
     await tester.pumpAndSettle();
     final saved = host.saved.single;
@@ -196,7 +197,7 @@ void main() {
     expect(find.byKey(const Key('add-notifier-dialog')), findsNothing);
   });
 
-  testWidgets('a notifier the app has words for is offered by them, its form too, and the mail one saves its account and addresses', (tester) async {
+  testForm('a notifier the app has words for is offered by them, its form too, and the mail one saves its account and addresses', (tester) async {
     final (host, _) = await _open(tester);
     await tester.tap(find.byKey(const Key('add-notifier')));
     await tester.pumpAndSettle();
@@ -210,8 +211,8 @@ void main() {
     expect(find.text('Send to'), findsOneWidget);
     expect(find.text('Mail account as the schema names it'), findsNothing);
     await tester.enterText(find.byKey(const Key('notifier-name')), 'inbox');
-    await tester.enterText(find.byKey(const Key('notifier-field-account')), 'work');
-    await tester.enterText(find.byKey(const Key('notifier-field-to')), 'me@example.test\nphone@carrier.example');
+    await tester.enterText(find.byKey(const Key('form-field-account')), 'work');
+    await tester.enterText(find.byKey(const Key('form-field-to')), 'me@example.test\nphone@carrier.example');
     await tester.tap(find.byKey(const Key('add-notifier-submit')));
     await tester.pumpAndSettle();
     final saved = host.saved.single;

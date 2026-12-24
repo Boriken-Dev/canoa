@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed, hostWords;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
@@ -254,6 +254,8 @@ class PortalSection extends StatefulWidget {
 
 class _PortalSectionState extends State<PortalSection> {
   Map<String, Object?> _portal = const {}, _instances = const {}, _settings = const {};
+  final _portalForm = SharedFormController(), _instancesForm = SharedFormController();
+  var _settingsForm = SharedFormController();
   String _controller = 'system';
   int _generation = 0, _seen = -1;
   String? _note;
@@ -269,6 +271,9 @@ class _PortalSectionState extends State<PortalSection> {
   @override
   void dispose() {
     widget.portal.removeListener(_reseed);
+    _portalForm.dispose();
+    _instancesForm.dispose();
+    _settingsForm.dispose();
     super.dispose();
   }
 
@@ -328,15 +333,15 @@ class _PortalSectionState extends State<PortalSection> {
   Future<void> _save() async {
     final host = widget.portal;
     final text = _text;
-    final instancesSchema = _withoutController(host.instancesSchema);
     final controllerSchema = host.kind(_controller)?.schema ?? const <String, Object?>{};
-    final problem = schemaProblem(host.portalSchema, const {}, _portal) ?? schemaProblem(instancesSchema, const {}, _instances) ?? (controllerSchema.isEmpty ? null : schemaProblem(controllerSchema, const {}, _settings));
-    if (problem != null) return _say(problem);
+    // Every form says what is wrong with it, not only the first.
+    final fine = [_portalForm.check(), _instancesForm.check(), controllerSchema.isEmpty || _settingsForm.check()];
+    if (fine.contains(false)) return _say(text('form.fix'));
     setState(() => _note = null);
     final why = await host.save(
-      portal: collectSchemaValues(host.portalSchema, const {}, _portal),
-      instances: {...collectSchemaValues(instancesSchema, const {}, _instances), 'controller': _controller},
-      settings: controllerSchema.isEmpty ? const {} : collectSchemaValues(controllerSchema, const {}, _settings),
+      portal: _portalForm.values(),
+      instances: {..._instancesForm.values(), 'controller': _controller},
+      settings: controllerSchema.isEmpty ? const {} : _settingsForm.values(),
     );
     if (mounted) setState(() => _note = why ?? text('portal.saved'));
   }
@@ -444,6 +449,8 @@ class _PortalSectionState extends State<PortalSection> {
                 : (id) => setState(() {
                       _controller = id ?? _controller;
                       _settings = id == host.controllerId ? host.controllerSettings : const {};
+                      _settingsForm.dispose();
+                      _settingsForm = SharedFormController();
                       _generation++;
                     }),
           ),
@@ -457,14 +464,13 @@ class _PortalSectionState extends State<PortalSection> {
         if (controllerSchema.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: SchemaFields(
+            child: SharedForm(
               key: ValueKey('portal-controller-$_controller-$_generation'),
+              controller: _settingsForm,
               schema: controllerSchema,
-              form: const {},
               values: _settings,
-              idPrefix: 'portal-controller',
-              unsetEntry: true,
-              onValues: (values) => _settings = values,
+              unsetChoice: true,
+              onChanged: (values) => _settings = values,
             ),
           )
         else
@@ -496,15 +502,14 @@ class _PortalSectionState extends State<PortalSection> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: SchemaFields(
+                child: SharedForm(
                   key: ValueKey('portal-instances-$_generation'),
+                  controller: _instancesForm,
                   schema: _withoutController(host.instancesSchema),
-                  form: const {},
                   values: _instances,
-                  idPrefix: 'portal-instances',
                   textPrefix: 'portal.instances',
-                  unsetEntry: true,
-                  onValues: (values) => _instances = values,
+                  unsetChoice: true,
+                  onChanged: (values) => _instances = values,
                 ),
               ),
             ],
@@ -515,15 +520,14 @@ class _PortalSectionState extends State<PortalSection> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: SchemaFields(
+                child: SharedForm(
                   key: ValueKey('portal-form-$_generation'),
+                  controller: _portalForm,
                   schema: host.portalSchema,
-                  form: const {},
                   values: _portal,
-                  idPrefix: 'portal-form',
                   textPrefix: 'portal.form',
-                  unsetEntry: true,
-                  onValues: (values) => _portal = values,
+                  unsetChoice: true,
+                  onChanged: (values) => _portal = values,
                 ),
               ),
             ],

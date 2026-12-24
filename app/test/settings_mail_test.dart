@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/fake_mail.dart';
 import 'fixtures/settings_fixture.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 Future<void> _show(WidgetTester tester, FakeMailService service) async {
   await openSettings(tester, section: 'mail', hostSections: service.sections());
@@ -74,7 +75,7 @@ void main() {
     expect(find.text('Server'), findsNothing);
   });
 
-  testWidgets('a mailbox is edited in place: its name stays, its values start as they were and a password left empty is not sent', (tester) async {
+  testForm('a mailbox is edited in place: its name stays, its values start as they were and a password left empty is not sent', (tester) async {
     final host = FakeMailService(accounts: [
       mailAccount('work', settings: {'server': 'https://mail.example.test/EWS/Exchange.asmx', 'user': r'EXAMPLEna'}),
       mailAccount('late', state: 'needs a password'),
@@ -88,7 +89,7 @@ void main() {
     expect(name.readOnly, isTrue);
     expect(find.byKey(const Key('section-mail-kind-picker')), findsOneWidget);
     expect(find.text('https://mail.example.test/EWS/Exchange.asmx'), findsWidgets, reason: 'the form starts from what the row holds');
-    await _fill(tester, 'section-mail-field-server', 'https://other.example.test/EWS/Exchange.asmx');
+    await _fill(tester, 'form-field-server', 'https://other.example.test/EWS/Exchange.asmx');
     await tester.tap(find.byKey(const Key('section-mail-add-submit')));
     await tester.pumpAndSettle();
     expect(host.added, isEmpty, reason: 'nothing is added');
@@ -120,18 +121,18 @@ void main() {
     expect(find.byKey(const Key('section-mail-add')), findsOneWidget);
   });
 
-  testWidgets('adding a mailbox sends the password to the host once and shows it nowhere', (tester) async {
+  testForm('adding a mailbox sends the password to the host once and shows it nowhere', (tester) async {
     const canary = 'Mail-canary-9a7c';
     final host = FakeMailService();
     await _show(tester, host);
     await tester.tap(find.byKey(const Key('section-mail-add')));
     await tester.pumpAndSettle();
     await _fill(tester, 'section-mail-name', 'work');
-    await _fill(tester, 'section-mail-field-server', 'https://mail.example.test/EWS/Exchange.asmx');
-    await _fill(tester, 'section-mail-field-user', 'EXAMPLE\\ana');
-    await _fill(tester, 'section-mail-field-password', canary);
+    await _fill(tester, 'form-field-server', 'https://mail.example.test/EWS/Exchange.asmx');
+    await _fill(tester, 'form-field-user', 'EXAMPLE\\ana');
+    await _fill(tester, 'form-field-password', canary);
     // The field hides what is typed.
-    expect(tester.widget<TextField>(find.byKey(const Key('section-mail-field-password'))).obscureText, isTrue);
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-password'))).obscureText, isTrue);
     await tester.tap(find.byKey(const Key('section-mail-add-submit')));
     await tester.pumpAndSettle();
 
@@ -144,20 +145,20 @@ void main() {
     expect(find.text('Exchange Server · https://mail.example.test/EWS/Exchange.asmx · EXAMPLE\\ana · password stored'), findsOneWidget);
   });
 
-  testWidgets('a mailbox with no user name signs in with the Windows logon and sends no password', (tester) async {
+  testForm('a mailbox with no user name signs in with the Windows logon and sends no password', (tester) async {
     final host = FakeMailService();
     await _show(tester, host);
     await tester.tap(find.byKey(const Key('section-mail-add')));
     await tester.pumpAndSettle();
     await _fill(tester, 'section-mail-name', 'logon');
-    await _fill(tester, 'section-mail-field-email', 'ana@example.test');
+    await _fill(tester, 'form-field-email', 'ana@example.test');
     await tester.tap(find.byKey(const Key('section-mail-add-submit')));
     await tester.pumpAndSettle();
     expect(host.added.single['password'], isNull);
     expect(host.added.single['user'], isNull);
   });
 
-  testWidgets('what is missing is said before the host is asked, and the host\'s own refusal is shown as it words it', (tester) async {
+  testForm('what is missing is said before the host is asked, and the host\'s own refusal is shown as it words it', (tester) async {
     final host = FakeMailService(accounts: [mailAccount('work')]);
     await _show(tester, host);
     await tester.tap(find.byKey(const Key('section-mail-add')));
@@ -183,14 +184,14 @@ void main() {
     expect(host.added, isEmpty);
 
     host.refuseAdd = 'the edited canoa.cfg would not be read: server is an http or https address';
-    await _fill(tester, 'section-mail-field-client_id', 'app-1');
+    await _fill(tester, 'form-field-client_id', 'app-1');
     await tester.tap(find.byKey(const Key('section-mail-add-submit')));
     await tester.pumpAndSettle();
     expect(find.textContaining('server is an http or https address'), findsOneWidget);
     expect(find.byKey(const Key('section-mail-add-dialog')), findsOneWidget, reason: 'the dialog stays so the address can be fixed');
   });
 
-  testWidgets('an extension mail backend renders and submits directly from its schema', (tester) async {
+  testForm('an extension mail backend renders and submits directly from its schema', (tester) async {
     final host = FakeMailService(backends: [
       {
         'id': 'imap',
@@ -215,8 +216,8 @@ void main() {
     await tester.tap(find.byKey(const Key('section-mail-add')));
     await tester.pumpAndSettle();
     await _fill(tester, 'section-mail-name', 'fastmail');
-    await _fill(tester, 'section-mail-field-host', 'imap.fastmail.com');
-    await _fill(tester, 'section-mail-field-password', 'app-secret');
+    await _fill(tester, 'form-field-host', 'imap.fastmail.com');
+    await _fill(tester, 'form-field-password', 'app-secret');
     await tester.tap(find.byKey(const Key('section-mail-add-submit')));
     await tester.pumpAndSettle();
     expect(host.added.single, {'name': 'fastmail', 'backend': 'imap', 'host': 'imap.fastmail.com', 'password': 'app-secret'});

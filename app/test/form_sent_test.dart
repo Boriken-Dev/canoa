@@ -158,6 +158,18 @@ final _cases = <String, _Case>{
 };
 
 void main() {
+  testForm('a caller that keeps all it was given reads everything, members nobody declared included', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(
+      controller: controller,
+      schema: _object({'a': {'type': 'string'}}),
+      values: const {'a': 'x', 'other': 1},
+    )));
+    await tester.pumpAndSettle();
+    expect(controller.everything(), {'a': 'x', 'other': 1});
+    expect(controller.values(), {'a': 'x'});
+  });
+
   for (final MapEntry(:key, :value) in _cases.entries) {
     testForm('sent: $key', (tester) async {
       // The older form, given the same typing.

@@ -117,8 +117,8 @@ void main() {
 
     await goTo(tester, 'region');
     expect(find.text('Where the extension runs.'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('section-region-field-name')), 'eu-west');
-    await tester.enterText(find.byKey(const Key('section-region-field-token')), 's3cret');
+    await tester.enterText(find.byKey(const Key('form-field-name')), 'eu-west');
+    await tester.enterText(find.byKey(const Key('form-field-token')), 's3cret');
     await tester.tap(find.byKey(const Key('section-region-save')));
     await tester.pumpAndSettle();
     expect(host.held['region'], {'name': 'eu-west'});
@@ -128,7 +128,7 @@ void main() {
     // Opened again, the values come back and the secret is said to be set without being shown.
     await goTo(tester, 'general');
     await goTo(tester, 'region');
-    expect(tester.widget<TextField>(find.byKey(const Key('section-region-field-name'))).controller?.text, 'eu-west');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-name'))).controller?.text, 'eu-west');
     expect(find.text('s3cret'), findsNothing);
     expect(find.text('Set. Type to replace'), findsOneWidget);
 
@@ -146,7 +146,7 @@ void main() {
     final sections = HostSections(host.call);
     await sections.load();
     await openSettings(tester, hostSections: sections, section: 'region');
-    final token = find.byKey(const Key('section-region-field-token'));
+    final token = find.byKey(const Key('form-field-token'));
     expect(tester.widget<TextField>(token).controller?.text, '', reason: 'the placeholder is never shown');
     expect(find.text(secretPlaceholder), findsNothing);
 
@@ -185,8 +185,8 @@ void main() {
     expect(find.byKey(const Key('settings-nav-cache')), findsNothing, reason: 'a group is not a section of the list');
     expect(find.byKey(const Key('settings-group-cache')), findsOneWidget);
     expect(find.text('Cache'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('section-cache-field-entries')));
-    await tester.enterText(find.byKey(const Key('section-cache-field-entries')), '40');
+    await tester.ensureVisible(find.byKey(const Key('form-field-entries')));
+    await tester.enterText(find.byKey(const Key('form-field-entries')), '40');
     await tester.tap(find.byKey(const Key('section-cache-save')));
     await tester.pumpAndSettle();
     expect(host.held['cache'], {'entries': 40});
@@ -283,7 +283,7 @@ void main() {
     await openSettings(tester, hostSections: sections, section: 'region');
     expect(find.byKey(const Key('section-region-secrets-problem')), findsOneWidget);
     expect(find.textContaining('work_vault cannot be reached'), findsOneWidget);
-    expect(tester.widget<TextField>(find.byKey(const Key('section-region-field-name'))).controller?.text, 'eu-west');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-name'))).controller?.text, 'eu-west');
   });
 
   testWidgets('an extension that lists an id the app draws itself does not replace the page, whichever is listed first', (tester) async {
@@ -330,7 +330,7 @@ void main() {
     });
     await sections.load();
     await openSettings(tester, hostSections: sections, section: 'region');
-    await tester.enterText(find.byKey(const Key('section-region-field-name')), 'eu');
+    await tester.enterText(find.byKey(const Key('form-field-name')), 'eu');
     await tester.tap(find.byKey(const Key('section-region-save')));
     await tester.pumpAndSettle();
     expect(find.text('region: tier is fast or standard'), findsOneWidget);

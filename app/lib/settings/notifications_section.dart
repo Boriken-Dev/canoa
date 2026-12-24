@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../attention/notifications_host.dart';
 import '../brand.dart';
 import '../desktop/control_client.dart' show ControlFailed, hostWords;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
@@ -268,6 +268,9 @@ class AddNotifierDialog extends StatefulWidget {
 class _AddNotifierDialogState extends State<AddNotifierDialog> {
   final _name = TextEditingController();
   final _values = <String, Map<String, Object?>>{};
+
+  /// The controller of each provider's form, by the provider's id.
+  final _forms = <String, SharedFormController>{};
   String? _providerId;
   int _generation = 0;
   String? _problem;
@@ -276,6 +279,9 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
   @override
   void dispose() {
     _name.dispose();
+    for (final controller in _forms.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -292,11 +298,10 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
     final provider = _provider;
     if (provider == null) return setState(() => _problem = context.t('notifications.no_kind'));
     final schema = provider.schema ?? const <String, Object?>{};
-    final form = provider.form ?? const <String, Object?>{};
     final typed = _values[provider.id] ?? const <String, Object?>{};
-    final problem = schema.isEmpty ? null : schemaProblem(schema, form, typed);
-    if (problem != null) return setState(() => _problem = problem);
-    final all = schema.isEmpty ? typed : collectSchemaValues(schema, form, typed);
+    final controller = _forms.putIfAbsent(provider.id, SharedFormController.new);
+    if (schema.isNotEmpty && !controller.check()) return setState(() => _problem = context.t('form.fix'));
+    final all = schema.isEmpty ? typed : controller.values();
     final secrets = _secretKeys(schema);
     setState(() {
       _problem = null;
@@ -357,16 +362,16 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
               Padding(padding: const EdgeInsets.only(top: 6), child: Text(help, style: Theme.of(context).textTheme.bodySmall)),
             if (provider != null && schema.isNotEmpty) ...[
               const SizedBox(height: 8),
-              SchemaFields(
+              SharedForm(
                 key: ValueKey('notifier-${provider.id}-$_generation'),
+                controller: _forms.putIfAbsent(provider.id, SharedFormController.new),
                 schema: schema,
                 form: form,
                 values: _values[provider.id] ?? const {},
-                idPrefix: 'notifier',
                 textPrefix: 'notifications.provider.${provider.id}',
-                unsetEntry: true,
-                onValues: (values) => _values[provider.id] = values,
-                onSubmitted: () => unawaited(_submit()),
+                unsetChoice: true,
+                onChanged: (values) => _values[provider.id] = values,
+                onSubmitted: (_) => unawaited(_submit()),
               ),
             ],
             if (_problem != null) ...[

@@ -106,7 +106,7 @@ void main() {
     await tester.tap(find.byKey(const Key('section-vault-add')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('section-vault-name')), 'office');
-    await tester.enterText(find.byKey(const Key('section-vault-field-host')), 'tunnel.example.test');
+    await tester.enterText(find.byKey(const Key('form-field-host')), 'tunnel.example.test');
   }
 
   testWidgets('the kind\'s inputs are drawn in the row\'s form: the file picks, the passphrase hides what is typed', (tester) async {

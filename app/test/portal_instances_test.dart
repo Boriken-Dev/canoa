@@ -197,7 +197,7 @@ void main() {
       return (scripted, portal);
     }
 
-    testWidgets('lists each person with their state, what holds the host and their files', (tester) async {
+    testForm('lists each person with their state, what holds the host and their files', (tester) async {
       await open(tester);
       expect(find.byKey(const Key('portal-instance-ana')), findsOneWidget);
       expect(find.textContaining('Running · Busy: turns ×1, terminals ×2 · Files kept: 700 MiB'), findsOneWidget);
@@ -210,12 +210,12 @@ void main() {
       expect(find.textContaining('2 processors, 2.0 GiB of memory, 512 processes'), findsOneWidget);
     });
 
-    testWidgets('an idle host says for how long', (tester) async {
+    testForm('an idle host says for how long', (tester) async {
       await open(tester, host: ScriptedPortal(busy: false));
       expect(find.textContaining('Running · Idle for 21 min'), findsOneWidget);
     });
 
-    testWidgets('stop asks first, says a busy host is busy, and ends nothing on cancel', (tester) async {
+    testForm('stop asks first, says a busy host is busy, and ends nothing on cancel', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('portal-stop-ana')));
       await tester.pumpAndSettle();
@@ -232,7 +232,7 @@ void main() {
       expect(find.textContaining('Not running · Files kept: 700 MiB · Slot 7'), findsOneWidget, reason: 'the list is read again');
     });
 
-    testWidgets('remove says their files go, and deletes them only once confirmed', (tester) async {
+    testForm('remove says their files go, and deletes them only once confirmed', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('portal-remove-bob')));
       await tester.pumpAndSettle();
@@ -249,7 +249,7 @@ void main() {
       expect(find.byKey(const Key('portal-instance-bob')), findsNothing);
     });
 
-    testWidgets('a refusal of stop is shown in the host words', (tester) async {
+    testForm('a refusal of stop is shown in the host words', (tester) async {
       final host = ScriptedPortal();
       final portal = PortalInstances((method, params) async {
         if (method == 'portal/stop') throw const ControlFailed(-32002, 'the engine cannot be reached');
@@ -266,11 +266,11 @@ void main() {
 
     testForm('the settings are drawn from the controller the file names and written back whole', (tester) async {
       final (host, portal) = await open(tester);
-      expect(find.byKey(const Key('portal-controller-field-image')), findsOneWidget);
-      expect(find.byKey(const Key('portal-controller-field-socket_dir')), findsNothing, reason: 'the system controller has other settings');
-      expect(find.byKey(const Key('portal-form-field-idle_seconds')), findsOneWidget);
-      expect(tester.widget<TextField>(find.byKey(const Key('portal-form-field-idle_seconds'))).controller!.text, '3600');
-      await tester.enterText(find.byKey(const Key('portal-form-field-idle_seconds')), '900');
+      expect(find.byKey(const Key('form-field-image')), findsOneWidget);
+      expect(find.byKey(const Key('form-field-socket_dir')), findsNothing, reason: 'the system controller has other settings');
+      expect(find.byKey(const Key('form-field-idle_seconds')), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('form-field-idle_seconds'))).controller!.text, '3600');
+      await tester.enterText(find.byKey(const Key('form-field-idle_seconds')), '900');
       await tester.pump();
       await tester.ensureVisible(find.byKey(const Key('portal-save')));
       await tester.tap(find.byKey(const Key('portal-save')));
@@ -285,14 +285,14 @@ void main() {
       expect(find.byKey(const Key('portal-note')), findsOneWidget);
     });
 
-    testWidgets('another controller shows its own form and takes the old one\'s settings away', (tester) async {
+    testForm('another controller shows its own form and takes the old one\'s settings away', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('portal-controller-pick')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('system').last);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('portal-controller-field-image')), findsNothing);
-      expect(find.byKey(const Key('portal-controller-field-socket_dir')), findsOneWidget);
+      expect(find.byKey(const Key('form-field-image')), findsNothing);
+      expect(find.byKey(const Key('form-field-socket_dir')), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('portal-save')));
       await tester.tap(find.byKey(const Key('portal-save')));
       await tester.pumpAndSettle();
@@ -301,7 +301,7 @@ void main() {
       expect(sent['settings'], isEmpty);
     });
 
-    testWidgets('a form the host refuses is not said saved, and its words are shown', (tester) async {
+    testForm('a form the host refuses is not said saved, and its words are shown', (tester) async {
       await open(tester, host: ScriptedPortal(refuseSave: 'not taken: instances.settings: pull: not one of never, missing, always'));
       await tester.ensureVisible(find.byKey(const Key('portal-save')));
       await tester.tap(find.byKey(const Key('portal-save')));
@@ -310,23 +310,24 @@ void main() {
       expect(find.byKey(const Key('portal-restart-note')), findsNothing);
     });
 
-    testWidgets('a required setting left empty is asked for before the host is', (tester) async {
+    testForm('a required setting left empty is asked for before the host is', (tester) async {
       final (host, _) = await open(tester, host: ScriptedPortal()..settings = {});
       await tester.ensureVisible(find.byKey(const Key('portal-save')));
       await tester.tap(find.byKey(const Key('portal-save')));
       await tester.pumpAndSettle();
       expect(host.callsTo('portal/settings_set'), isEmpty);
-      expect(find.textContaining('Image is needed'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('form-problem-image'))).data, 'This is needed.', reason: 'said at the setting');
+      expect(find.byKey(const Key('portal-note')), findsOneWidget, reason: 'and above the save button');
     });
 
-    testWidgets('a host with no portal says so and still offers the settings', (tester) async {
+    testForm('a host with no portal says so and still offers the settings', (tester) async {
       await open(tester, host: ScriptedPortal(configured: false));
       expect(find.text('No portal is set up here'), findsOneWidget);
       expect(find.textContaining('Saving the settings below makes one in /etc/canoa/canoa.cfg.'), findsOneWidget);
       expect(find.byKey(const Key('portal-save')), findsOneWidget);
     });
 
-    testWidgets('a key that does not hold the portal has no Portal page', (tester) async {
+    testForm('a key that does not hold the portal has no Portal page', (tester) async {
       await openSettings(tester, size: const Size(1100, 1800));
       expect(find.byKey(const Key('settings-nav-portal')), findsNothing);
       expect(find.byKey(const Key('settings-nav-advanced')), findsNothing, reason: 'only with its own host to write the tables');
@@ -336,7 +337,7 @@ void main() {
       expect(find.text('Advanced'), findsWidgets, reason: 'the group the page is in');
     });
 
-    testWidgets('speaks Spanish', (tester) async {
+    testForm('speaks Spanish', (tester) async {
       await open(tester, language: 'es');
       expect(find.textContaining('En ejecución · Ocupado: turnos ×1, terminales ×2'), findsOneWidget);
       expect(find.text('Detener'), findsWidgets);
@@ -347,7 +348,7 @@ void main() {
   });
 
   for (final (label, size) in [('desktop', const Size(1280, 2100)), ('phone', const Size(390, 3700))]) {
-    testWidgets('golden at $label width', (tester) async {
+    testForm('golden at $label width', (tester) async {
       final portal = PortalInstances(ScriptedPortal().call);
       await openSettings(tester, section: 'portal', size: size, portalAdmin: portal);
       await tester.pumpAndSettle();
@@ -356,7 +357,7 @@ void main() {
     });
   }
 
-  testWidgets('golden in Spanish at desktop width', (tester) async {
+  testForm('golden in Spanish at desktop width', (tester) async {
     final portal = PortalInstances(ScriptedPortal().call);
     await openSettings(tester, section: 'portal', size: const Size(1280, 2100), portalAdmin: portal, language: 'es');
     await tester.pumpAndSettle();
