@@ -12,7 +12,7 @@
 //  - with the module's address blocked a form says in words that it cannot be drawn, and draws once the address answers and the page is
 //    opened again.
 //
-//   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_HOST=path/to/canoa CANOA_E2E_WEB=app/build/web [CANOA_E2E_SHOT=<dir>] node e2e/settings_forms.mjs
+//   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_HOST=path/to/canoa CANOA_E2E_WEB=app/build/web [CANOA_E2E_SHOT=<dir>] [CANOA_E2E_BRIGHTNESS=light] node e2e/settings_forms.mjs
 //
 // The page is the app's English one at 1280 x 800. The host keeps secrets in memory (`CANOA_CREDENTIAL_STORE=memory`), so nothing is
 // written to the person's own credential store. The page's key is admitted by the host on this computer (`office_local`) and then
@@ -54,7 +54,7 @@ const expect = (condition, why) => {
 
 // ---- the host ------------------------------------------------------------------------------------------------------------------
 
-writeFileSync(configFile, ['[host.control]', 'listen = "127.0.0.1:0"', "[host.web]", 'dir = "site"', 'listen = "127.0.0.1:0"', "office = true", "office_local = true", ""].join("\n"));
+writeFileSync(configFile, ['[host.control]', 'listen = "127.0.0.1:0"', "[host.web]", 'dir = "site"', 'listen = "127.0.0.1:0"', "office = true", "office_local = true", "", ...(process.env.CANOA_E2E_BRIGHTNESS ? ["[appearance]", `brightness = "${process.env.CANOA_E2E_BRIGHTNESS}"`, ""] : [])].join("\n"));
 const host = spawn(hostProgram, ["serve", "--config", configFile, "--method", "noise", "--until-stdin-closes"], { env, stdio: ["pipe", "pipe", "pipe"] });
 const admitted = [];
 const hostLines = [];

@@ -179,6 +179,10 @@ cargo build -p canoa-ffi --lib
 # the web app's windows in a real browser: a session, a file and a terminal each in a browser window that is a child of the page, a message sent and a command run from them, a terminal window closed with its shell still running, and `[appearance] open_in` changing what a click on a session or a file does
 (cd app && flutter build web --release --no-web-resources-cdn -t tool/windows_page.dart -o <dir>)
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PAGE=<dir> [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs)
+# the settings forms in a real browser (the guatiao module fetched after the first frame, a form filled in through the accessibility tree, what the host wrote read back from canoa.cfg, the module blocked and then answering); CANOA_E2E_BRIGHTNESS=light draws the pictures in the light theme
+(cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> CANOA_E2E_WEB=../../../app/build/web [CANOA_E2E_SHOT=<dir>] node e2e/settings_forms.mjs)
+# one settings form in the built desktop app (the library is canoa_ffi alone: no guatiao library is shipped or looked for); needs a runner and the examples built
+(cd app && flutter test integration_test/settings_form_test.dart -d windows)   # or -d linux
 # providers written with the SDKs, loaded through the host (Python needs its shared library; JavaScript needs a C compiler for QuickJS)
 CANOA_TEST_PYTHON=python3 CANOA_TEST_JS=1 cargo test -p canoa-host --test script_providers   # needs `cargo build -p canoa-host --example stdio_agent`
 (cd bindings/python/canoa-sdk && GUATIAO_LIBRARY=<guatiao_source_py built by the test> PYTHONPATH=<guatiao>/bindings/python/guatiao/src pytest)
