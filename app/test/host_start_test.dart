@@ -79,6 +79,29 @@ void main() {
       await served.close();
     });
 
+    testWidgets('says the host is starting while the first request is held, and says nothing when it is answered at once', (tester) async {
+      Future<List<Widget>> load(Duration answersAfter) async {
+        final client = MockClient((_) async {
+          await Future<void>.delayed(answersAfter);
+          return http.Response(_list, 200);
+        });
+        final shown = <Widget>[];
+        final served = await tester.runAsync(() => discoverServedStarting(
+          show: shown.add, base: _base, client: client, wait: _quick, quiet: const Duration(milliseconds: 40),
+        ));
+        expect(served?.host.entries.single.name, 'claude');
+        await served!.close();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+        return shown;
+      }
+
+      final held = await load(const Duration(milliseconds: 200));
+      expect(held, hasLength(1));
+      await tester.pumpWidget(held.single);
+      expect(find.text('Starting your host'), findsOneWidget);
+      expect(await load(Duration.zero), isEmpty, reason: 'nor later, once the app is up');
+    });
+
     testWidgets('a host that never comes up ends in the failure with Try again, which asks again', (tester) async {
       var up = false;
       final client = MockClient((_) async => up ? http.Response(_list, 200) : http.Response('', 503));
