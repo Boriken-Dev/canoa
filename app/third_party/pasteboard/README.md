@@ -2,7 +2,7 @@
 
 A copy of the `pasteboard` Flutter plugin, version 0.5.0, from
 https://github.com/MixinNetwork/flutter-plugins/tree/main/packages/pasteboard
-(MIT, see `LICENSE`). It reads images, files and HTML from the clipboard and
+(MIT, see `LICENSE`). The composer's Paste button uses it: it reads images, files and HTML from the clipboard and
 writes files and images to it.
 
 Only what builds on the platforms the app targets is kept: `lib/`, the

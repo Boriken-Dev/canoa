@@ -1768,13 +1768,21 @@ In the side list, a conversation waiting for an answer is marked **Needs you**, 
 and one whose turn ended since it was last chosen has a dot. The tray says how many conversations wait for an answer: its
 tooltip on Windows, the first item of its menu everywhere.
 
-- **Windows**: a toast, through leanflutter's `local_notifier`. The first one creates a Start menu shortcut named {{ name }} to
-  the running program (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\{{ name }}.lnk`), which Windows requires to show a toast
-  for a program not installed from a package; nothing is created until a notification is shown.
-- **Linux**: a freedesktop notification through libnotify, which needs a notification service on the session bus.
+- **Windows**: a toast, through caney's `AppNotifier`, under the application id {{ name }}, the name the app's toasts had
+  before, so a choice made in Windows' settings for {{ name }} stays. It writes no Start menu shortcut; a program not installed
+  from a package has its toasts shown under that id with the running program's name and icon.
+- **macOS**: a notification through the system's notification center. macOS shows them only once the person allows it: the app
+  asks when the person turns on **Desktop** for an event or presses **Allow notifications** in Settings → Notifications, never at
+  start, and says in words when macOS does not show them, with where to allow them.
+- **Linux**: a freedesktop notification over D-Bus (`org.freedesktop.Notifications`), which needs a notification service on the
+  session bus; no system library is needed for it.
 - **Web, a PWA and the extension**: the browser's Notification API, once the person allows it from Settings → Notifications →
   **Allow notifications**; nothing registers a service worker. A page shows them while it is open. The person is at the app while the
   page or any window of it has the focus, so working in a conversation of a window of its own is being at the app.
+
+Choosing a notification opens its conversation in the window that holds it, a window of its own or the main one, and brings that
+window forward. A notification stays until the person has its conversation in front of them, then it is taken back. Exit disposes
+of the app's notifications before the app ends.
 
 `app/integration_test/notification_test.dart` has a conversation behind the chosen one finish its turn in the app's own window,
 and holds the window open for `CANOA_TEST_HOLD` seconds. What has been run:
@@ -1802,10 +1810,9 @@ with the executable `{{ executable }}` (not yet run on a Mac). People see {{ nam
 
 On Linux the tray and window packages (leanflutter's `tray_manager` and `window_manager`) link system libraries that no Dart package carries, so a build needs them installed, offline too:
 
-    sudo apt-get install libayatana-appindicator3-dev libgtk-3-dev libx11-dev libxi-dev libnotify-dev
+    sudo apt-get install libayatana-appindicator3-dev libgtk-3-dev libx11-dev libxi-dev
 
-`libnotify-dev` is for notifications (`local_notifier`). On Fedora the packages are `libayatana-appindicator-gtk3-devel` and
-`libnotify-devel`. Its version 0.6 marks a function tray_manager calls as
+On Fedora the package for the tray is `libayatana-appindicator-gtk3-devel`. Its version 0.6 marks a function tray_manager calls as
 deprecated, and the generated runner builds with `-Werror`, so build with
 `CXXFLAGS=-Wno-error=deprecated-declarations` there (Fedora 44).
 
