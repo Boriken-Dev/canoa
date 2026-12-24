@@ -11,7 +11,7 @@ import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fixtures/desktop_files.dart';
+import 'fixtures/test_files.dart';
 import 'fixtures/window_file.dart';
 
 Future<ChatSession> _draft(WidgetTester tester, SessionStore store) async {

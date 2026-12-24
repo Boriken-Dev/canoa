@@ -37,7 +37,7 @@ import 'package:canoa/workspace/host_folders.dart' show HostFolders;
 import 'package:canoa/workspace/remote_host.dart' show RemoteHost;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'desktop_files.dart' show standInClipboard;
+import 'test_files.dart' show testFiles;
 import 'open_host.dart';
 import 'scratch_host.dart';
 import 'fake_host.dart' show defaultLocalSources, linkedHost;
@@ -74,22 +74,41 @@ final class Starts {
   }
 }
 
-/// What a test puts on the clipboard: what the Paste button reads, and what caney reads for a paste key off the web.
+/// What a test puts on the clipboard: the text the composer reads for itself, and on caney's stand-in the files and the picture it
+/// reads for a paste key and for the Paste button.
 final class FakeClipboard implements ClipboardReader {
-  FakeClipboard() {
-    standInClipboard.copied = () => (text: copiedText, files: copiedFiles, image: copiedImage);
+  FakeClipboard();
+
+  Uint8List? _image;
+  List<String> _files = const [];
+  String? _text;
+
+  Uint8List? get copiedImage => _image;
+  set copiedImage(Uint8List? value) {
+    _image = value;
+    _put();
   }
 
-  Uint8List? copiedImage;
-  List<String> copiedFiles = const [];
-  String? copiedText;
+  List<String> get copiedFiles => _files;
+  set copiedFiles(List<String> value) {
+    _files = value;
+    _put();
+  }
+
+  String? get copiedText => _text;
+  set copiedText(String? value) {
+    _text = value;
+    _put();
+  }
+
+  void _put() => testFiles.copy(paths: _files, picture: _image, text: _text);
 
   @override
-  Future<Uint8List?> image() async => copiedImage;
+  Future<Uint8List?> image() async => null;
   @override
-  Future<List<String>> files() async => copiedFiles;
+  Future<List<String>> files() async => const [];
   @override
-  Future<String?> text() async => copiedText;
+  Future<String?> text() async => _text;
 }
 
 const scripted = AgentCommand(label: 'Scripted', program: 'scripted-agent', args: ['--acp']);

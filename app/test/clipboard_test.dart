@@ -39,19 +39,17 @@ void main() {
   testWidgets('a screenshot bitmap larger than an image can be here arrives as a PNG that fits', (tester) async {
     final bitmap = _bitmap(1920, 1080);
     expect(bitmap.length, greaterThan(maxAttachedImage), reason: 'as the clipboard hands it over');
-    final got = await tester.runAsync(() => SystemClipboard(readImage: () async => bitmap).image());
+    final got = await tester.runAsync(() => pngFromClipboard(bitmap));
     expect(got!.sublist(0, 8), _signature);
     expect(got.length, lessThanOrEqualTo(maxAttachedImage));
     final image = await tester.runAsync(() async => (await (await ui.instantiateImageCodec(got)).getNextFrame()).image);
     expect((image!.width, image.height), (1920, 1080));
   });
 
-  testWidgets('a PNG is passed as it is, and what is not an image of any kind is nothing', (tester) async {
+  testWidgets('a PNG is passed as it is, and a bitmap that cannot be read is nothing', (tester) async {
     final png = Uint8List.fromList([..._signature, 1, 2, 3]);
-    expect(await tester.runAsync(() => SystemClipboard(readImage: () async => png).image()), png);
-    expect(await tester.runAsync(() => SystemClipboard(readImage: () async => null).image()), isNull);
-    expect(await tester.runAsync(() => SystemClipboard(readImage: () async => throw StateError('no')).image()), isNull);
+    expect(await tester.runAsync(() => pngFromClipboard(png)), png);
     final broken = Uint8List.fromList([0x42, 0x4d, 0, 0, 0, 0]);
-    expect(await tester.runAsync(() => SystemClipboard(readImage: () async => broken).image()), isNull, reason: 'a bitmap that cannot be read gives nothing');
+    expect(await tester.runAsync(() => pngFromClipboard(broken)), isNull, reason: 'a bitmap that cannot be read gives nothing');
   });
 }

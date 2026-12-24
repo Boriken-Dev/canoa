@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/app_fixture.dart' show FakeClipboard, settle, until;
-import 'fixtures/desktop_files.dart';
+import 'fixtures/test_files.dart';
 import 'fixtures/popout_windows.dart';
 import 'fixtures/scripted_agent.dart';
 import 'fixtures/window_file.dart';
@@ -126,13 +126,13 @@ void main() {
   testWidgets('an image pasted in a window is attached to the conversation and goes with the message', (tester) async {
     final scene = await _window(tester);
     scene.clipboard.copiedImage = _png;
-    final reads = standInClipboard.reads;
+    final reads = testFiles.clipboardReads;
     await tester.tap(find.byType(TextField));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await _attached(tester, scene.session);
-    expect(standInClipboard.reads, reads + 1, reason: 'the paste key is caney\'s, in the window\'s own composer');
+    expect(testFiles.clipboardReads, reads + 1, reason: 'the paste key is caney\'s, in the window\'s own composer');
     expect(find.byKey(const ValueKey('attachment Pasted image 1.png')), findsOneWidget);
 
     await _sendWith(tester, scene.agent, 'What is this?');

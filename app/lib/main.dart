@@ -96,8 +96,7 @@ import 'surfaces/terminal_surface.dart';
 import 'served/host_files.dart' show HostFiles, WorkspaceFiles;
 import 'served/host_config.dart' show HostConfigChanged, HostConfigStore;
 import 'served/host_state.dart';
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat show ChatRenderers, ClipboardReader;
-import 'chat/clipboard.dart';
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat show ChatRenderers, ClipboardReader, TextClipboard;
 import 'chat/composer.dart';
 import 'chat/context_pill.dart' show compactPrompt;
 import 'chat/dictation.dart';
@@ -3920,7 +3919,7 @@ class _CanoaAppState extends State<CanoaApp> {
     hostFiles: widget.served == null ? null : _onServedHost,
     listFolder: widget.listFolder ?? (_viaHost ? _mentionsOf : null),
     resolveInside: widget.resolveInside ?? (_viaHost ? _resolveIn : null),
-    clipboard: widget.clipboard ?? const SystemClipboard(),
+    clipboard: widget.clipboard ?? const chat.TextClipboard(),
     overlays: config.overlays.keys.toList(),
     defaultOverlays: config.defaultOverlays,
     loadouts: {for (final name in config.loadouts.keys) name: config.resolveLoadout(name)!},

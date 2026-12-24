@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
-import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile;
+import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile, clipboardFiles;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -212,8 +212,9 @@ final class ComposerKit {
   /// agent could not read a folder or file of this page's host. Null means they do for every session.
   final bool Function(ChatSession session)? hostFiles;
 
-  /// What the composer's Paste button reads, and its text the paste key's. On a desktop a paste key's files and pictures are the
-  /// [FilePasteArea]'s, read by caney in whichever window the composer is drawn.
+  /// The clipboard's text, for the Paste button and for a paste key that reaches the field. The files and pictures on it are
+  /// caney's: its [FilePasteArea] takes a paste key's and `clipboardFiles` reads the button's, in whichever window the composer
+  /// is drawn.
   final ClipboardReader clipboard;
 
   /// The files and folders under a folder on this computer, as paths relative to it, and the file or folder one names when it is
@@ -429,6 +430,43 @@ final class SessionAttachments implements ComposerAttachments {
 
 final _addPaths = addPaths;
 
+/// What the [Composer] reads for its Paste button and for a paste key that reaches the field.
+///
+/// The button's click asks caney for the files and the picture on the clipboard ([clipboardFiles], called before any await: a
+/// browser gives the clipboard only to the call the click made) and hands them to [give], beside text as the button always took
+/// them. What was given is not pasted again as text. A paste key never gets here with files: the [FilePasteArea] around the box
+/// heard it first and took them, or left them with the text, so a key reads only the text.
+final class _BoxClipboard implements ClipboardReader {
+  _BoxClipboard({required this.context, required this.words, required this.give});
+
+  final BuildContext context;
+
+  /// The clipboard's text, as the kit has it.
+  final ClipboardReader words;
+
+  /// Takes the files and pictures the click found.
+  final Future<void> Function(List<WindowFile> files) give;
+
+  bool _gave = false;
+
+  @override
+  Future<Uint8List?> image() async {
+    _gave = false;
+    if (HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.keyV)) return null;
+    final files = await clipboardFiles(context, alsoWithText: true);
+    if (files.isEmpty) return null;
+    _gave = true;
+    await give(files);
+    return null;
+  }
+
+  @override
+  Future<List<String>> files() async => const [];
+
+  @override
+  Future<String?> text() async => _gave ? null : words.text();
+}
+
 /// [file], dropped, pasted or picked, as the composer takes it: a browser's has no path, and is read when sent.
 PickedFile pickedFile(WindowFile file) =>
     (name: file.name, path: file.path ?? '', mimeType: file.mimeType, read: file.readAsBytes);
@@ -458,8 +496,7 @@ class SessionComposer extends StatelessWidget {
     @visibleForTesting this.desktop = !kIsWeb,
   });
 
-  /// Whether a paste key's files come through caney's desktop clipboard: a test says so for a browser. The [focusNode]'s key
-  /// handler is the composer's there, which asks the [FilePasteArea] first.
+  /// Whether it is a desktop's, where a file comes with its path and is added by it. A test says otherwise for a browser.
   final bool desktop;
 
   /// What reads replies aloud for this composer's conversation, in place of the kit's reader: a window of its own has voice mode of
@@ -499,16 +536,14 @@ class SessionComposer extends StatelessWidget {
       child: ListenableBuilder(
         listenable: kit.dictation ?? _nothing,
         // A file or picture pasted comes to the area: in a browser as the paste itself, on a desktop through the paste key, which
-        // caney reads in the window the composer is drawn in. A desktop's picture copied with text comes with the text, as it did
-        // before the text went in as well.
+        // caney hears before the field in the window the composer is drawn in. What was copied with text (cells with a picture of
+        // themselves, a file with its name) comes with the text, which the field takes as its own paste: the Paste button has
+        // always taken the picture beside text, and a paste key does not give it up.
         builder: (context, _) => FilePasteArea(
           enabled: store.canAttach(session),
-          alsoWithText: desktop,
+          alsoWithText: true,
           onFiles: (files) => unawaited(_pasted(context, files)),
-          child: Builder(builder: (inside) {
-            if (desktop) focusNode?.onKeyEvent = (_, event) => _pasteKey(inside, event);
-            return _composer(context, narrow: box.maxWidth < Composer.wideFrom);
-          }),
+          child: _composer(context, narrow: box.maxWidth < Composer.wideFrom),
         ),
       ),
     ),
@@ -520,44 +555,6 @@ class SessionComposer extends StatelessWidget {
     final notices = ShellNotices.maybeOf(context);
     final problems = await SessionAttachments(store, session, kit).addGiven(files, desktop: desktop);
     if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
-  }
-
-  /// A paste key in the field, on a desktop. The [Composer] would read the clipboard for it before the [FilePasteArea] around it
-  /// sees the key, so the field's own handler asks the area first ([inside] is below it): what it takes is files or a picture, and
-  /// the field gets nothing. Otherwise the text is pasted as the Composer pastes it: into the field, or as an attachment of its own
-  /// past [ComposerKit.pasteAsFile] characters. Shift+Insert with text alone is the field's own paste.
-  KeyEventResult _pasteKey(BuildContext inside, KeyEvent event) {
-    if (!inside.mounted) return KeyEventResult.ignored;
-    final area = Focus.maybeOf(inside);
-    if (area?.onKeyEvent?.call(area, event) == KeyEventResult.handled) return KeyEventResult.handled;
-    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.keyV || !enabled) return KeyEventResult.ignored;
-    final keys = HardwareKeyboard.instance;
-    final mac = defaultTargetPlatform == TargetPlatform.macOS;
-    if (!(mac ? keys.isMetaPressed : keys.isControlPressed) || keys.isAltPressed || keys.isShiftPressed) return KeyEventResult.ignored;
-    unawaited(_pasteText(inside));
-    return KeyEventResult.handled;
-  }
-
-  Future<void> _pasteText(BuildContext context) async {
-    final notices = ShellNotices.maybeOf(context);
-    final String? text;
-    try {
-      text = await kit.clipboard.text();
-    } on Object {
-      return;
-    }
-    if (text == null || text.isEmpty) return;
-    if (text.length > kit.pasteAsFile) {
-      final problem = SessionAttachments(store, session, kit).addText(text);
-      if (problem != null) notices?.show(problem, kind: NoticeKind.error);
-      return;
-    }
-    final value = controller.value;
-    final selection = value.selection.isValid ? value.selection : TextSelection.collapsed(offset: value.text.length);
-    controller.value = TextEditingValue(
-      text: value.text.replaceRange(selection.start, selection.end, text),
-      selection: TextSelection.collapsed(offset: selection.start + text.length),
-    );
   }
 
   /// Up and Down, and Page Up and Page Down, in the field are the field's: the selection area around the screen has actions for
@@ -622,7 +619,11 @@ class SessionComposer extends StatelessWidget {
               _ => const <PickedFile>[],
             },
       pickFolder: simple || kit.hostFiles?.call(session) == false ? null : kit.pickFolder,
-      clipboard: kit.clipboard,
+      clipboard: _BoxClipboard(
+        context: context,
+        words: kit.clipboard,
+        give: (files) => _pasted(context, files),
+      ),
       pasteAsFile: kit.pasteAsFile,
       plusItems: [
         ...?kit.extension?.menuItems(context, session),

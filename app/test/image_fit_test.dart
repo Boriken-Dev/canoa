@@ -104,7 +104,7 @@ void main() {
   testWidgets('a pasted screenshot over the cap arrives as a PNG that fits', (tester) async {
     await tester.runAsync(() async {
       final big = await _png(3840, 2160);
-      final got = await SystemClipboard(readImage: () async => big).image();
+      final got = await pngFromClipboard(big);
       expect(got!.sublist(0, 8), _signature);
       expect(got.length, lessThanOrEqualTo(maxAttachedImage));
       expect((await _size(got)).$1, 2048);

@@ -1,6 +1,6 @@
 // What goes with a message, from the composer: `+`, the clipboard (Ctrl+V), and files dropped on the conversation. What
 // the agent receives is checked in the content blocks it is sent, and what it does not take is said before Send. A paste key's
-// files and pictures and a drop come through caney, over the stand-ins of `fixtures/desktop_files.dart`.
+// files and pictures and a drop come through caney, over caney's `TestDesktopFiles`.
 import 'dart:io';
 
 import 'package:caney/window_files.dart' show PickedFiles;
@@ -11,7 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart';
-import 'fixtures/desktop_files.dart';
+import 'fixtures/test_files.dart';
 import 'fixtures/options_agent.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/window_file.dart';
@@ -58,6 +58,14 @@ Future<void> _paste(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// The Paste button of the `+` menu, clicked.
+Future<void> _pasteButton(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('composer-plus')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('paste')));
+  await settle(tester);
+}
+
 Future<(SessionStore, OptionsAgent, FakeClipboard, _Disk)> _started(WidgetTester tester,
     {bool images = true, bool files = true, Size size = const Size(1280, 800)}) async {
   final disk = _Disk();
@@ -97,9 +105,9 @@ void main() {
   testWidgets('a pasted image becomes an image attachment and goes as ACP image content', (tester) async {
     final (store, agent, clipboard, _) = await _started(tester);
     clipboard.copiedImage = _png;
-    final reads = standInClipboard.reads;
+    final reads = testFiles.clipboardReads;
     await _paste(tester);
-    expect(standInClipboard.reads, reads + 1, reason: 'the paste key is caney\'s');
+    expect(testFiles.clipboardReads, reads + 1, reason: 'the paste key is caney\'s');
     expect(find.byKey(const ValueKey('attachment Pasted image 1.png')), findsOneWidget);
     expect(find.widgetWithText(TextField, ''), findsWidgets, reason: 'no text was pasted for it');
     await _sendWaiting(tester, agent, 'What is this?');
@@ -145,16 +153,75 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('a picture copied with text: the text goes into the field, and the picture is attached beside it', (tester) async {
-    final (_, agent, clipboard, _) = await _started(tester);
+  testWidgets('a picture copied with text: the text goes into the field once, and the picture is attached once beside it', (tester) async {
+    final (store, agent, clipboard, _) = await _started(tester);
     clipboard
       ..copiedImage = _png
       ..copiedText = 'the chart';
     await _paste(tester);
     await _attached(tester, 'Pasted image 1.png');
     expect(find.widgetWithText(TextField, 'the chart'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'the chart', reason: 'once, not twice');
+    expect(store.selected!.attachments, hasLength(1), reason: 'the key is not read again for the picture once the area took it');
     await _sendWaiting(tester, agent, 'the chart, and');
     expect(_lastPrompt(agent).map((block) => block['type']), ['text', 'image']);
+    await finish(tester);
+  });
+
+  testWidgets('a file copied with its name as text: the file is attached and the name goes into the field once', (tester) async {
+    final (store, _, clipboard, disk) = await _started(tester);
+    clipboard
+      ..copiedFiles = [disk.sizes.keys.first]
+      ..copiedText = 'notes.txt';
+    await _paste(tester);
+    await _attached(tester, 'notes.txt');
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'notes.txt');
+    expect(store.selected!.attachments, hasLength(1));
+    await finish(tester);
+  });
+
+  testWidgets('the Paste button attaches the picture on the clipboard, read in the click, beside text and not as text', (tester) async {
+    final (store, agent, clipboard, _) = await _started(tester);
+    clipboard
+      ..copiedImage = _png
+      ..copiedText = 'the chart';
+    final reads = testFiles.clipboardReads;
+    await _pasteButton(tester);
+    await _attached(tester, 'Pasted image 1.png');
+    expect(testFiles.clipboardReads, reads + 1, reason: 'caney reads it, once');
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, isEmpty, reason: 'the picture was pasted, not the text');
+    expect(store.selected!.attachments, hasLength(1));
+    await _sendWaiting(tester, agent, 'What is this?');
+    expect(_lastPrompt(agent).map((block) => block['type']), ['text', 'image']);
+    await finish(tester);
+  });
+
+  testWidgets('the Paste button attaches copied files by their paths, with the checks of the attach button', (tester) async {
+    final (_, agent, clipboard, disk) = await _started(tester);
+    clipboard.copiedFiles = [for (final path in disk.sizes.keys) path];
+    await _pasteButton(tester);
+    await _attached(tester, 'shot.png');
+    expect(find.byKey(const ValueKey('attachment notes.txt')), findsOneWidget);
+    expect(find.text('Larger than 1.0 MB: it goes as a link'), findsOneWidget);
+    await _sendWaiting(tester, agent, 'Read these');
+    expect(_lastPrompt(agent).map((block) => block['type']), ['text', 'resource', 'resource_link', 'image']);
+    await finish(tester);
+  });
+
+  testWidgets('the Paste button pastes the text when the clipboard has no file or is held by another program, and says nothing', (tester) async {
+    final (store, _, clipboard, _) = await _started(tester);
+    clipboard.copiedText = 'just words';
+    await _pasteButton(tester);
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'just words');
+    expect(store.selected!.attachments, isEmpty);
+    clipboard
+      ..copiedImage = _png
+      ..copiedText = ' and more';
+    testFiles.clipboardHeld = true;
+    await _pasteButton(tester);
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'just words and more', reason: 'a refusal reads as nothing to attach');
+    expect(store.selected!.attachments, isEmpty);
+    expect(tester.takeException(), isNull);
     await finish(tester);
   });
 

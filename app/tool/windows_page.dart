@@ -14,7 +14,6 @@ import 'package:caney/shell.dart' show PanelSlot, ShellFrameController;
 import 'package:canoa/chat/conversation_panels.dart';
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/chat/attach_drop.dart';
-import 'package:canoa/chat/clipboard.dart' show SystemClipboard;
 import 'package:canoa/chat/composer.dart' show ComposerKit, SessionComposer;
 import 'package:canoa/popout/item_windows.dart' show ItemWindows;
 import 'package:canoa/popout/platform.dart' as platform;
@@ -177,7 +176,7 @@ class _AttachPane extends StatefulWidget {
 
 class _AttachPaneState extends State<_AttachPane> {
   final _input = TextEditingController();
-  final _kit = ComposerKit(pickFiles: pickFiles, clipboard: const SystemClipboard());
+  final _kit = ComposerKit(pickFiles: pickFiles);
 
   @override
   void dispose() {
@@ -437,7 +436,7 @@ Future<void> main(List<String> args) async {
   platform.startApp(Builder(builder: (root) {
     if (!bound) {
       windows = root.getInheritedWidgetOfExactType<AppWindowsScope>()!.windows;
-      hub = PopoutHub(store, windows, kit: () => ComposerKit(pickFiles: pickFiles, clipboard: const SystemClipboard()));
+      hub = PopoutHub(store, windows, kit: () => ComposerKit(pickFiles: pickFiles));
       items = ItemWindows(windows, store: store);
       bound = true;
     }

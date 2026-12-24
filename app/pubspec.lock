@@ -29,8 +29,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: 6ed754f3f6fbd49c58de38c053954eaa8d16cec2
-      resolved-ref: 6ed754f3f6fbd49c58de38c053954eaa8d16cec2
+      ref: d0b2f3595ad074d3fd44c22f0ba1b94a007bca4a
+      resolved-ref: d0b2f3595ad074d3fd44c22f0ba1b94a007bca4a
       url: "https://github.com/Boriken-Dev/caney.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -128,8 +128,8 @@ packages:
     dependency: "direct main"
     description:
       path: dart
-      ref: 14bebfb0bf9bac8805656db14dbe5aa549c13fd7
-      resolved-ref: 14bebfb0bf9bac8805656db14dbe5aa549c13fd7
+      ref: "14bebfb0bf9bac8805656db14dbe5aa549c13fd7"
+      resolved-ref: "14bebfb0bf9bac8805656db14dbe5aa549c13fd7"
       url: "https://github.com/Boriken-Dev/coqui-aos.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -137,8 +137,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_transport_web"
-      ref: 229434c420a9a55282c6b2e413cff905eb8721d8
-      resolved-ref: 229434c420a9a55282c6b2e413cff905eb8721d8
+      ref: "229434c420a9a55282c6b2e413cff905eb8721d8"
+      resolved-ref: "229434c420a9a55282c6b2e413cff905eb8721d8"
       url: "https://github.com/Boriken-Dev/coqui-transport-web.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -278,14 +278,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.9.3+6"
-  fixnum:
-    dependency: transitive
-    description:
-      name: fixnum
-      sha256: b6dc7065e46c974bc7c5f143080a6764ec7a4be6da1285ececdc37be96de53be
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.1"
   flutter:
     dependency: "direct main"
     description: flutter
@@ -513,13 +505,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.3"
-  pasteboard:
-    dependency: "direct main"
-    description:
-      path: "third_party/pasteboard"
-      relative: true
-    source: path
-    version: "0.5.0"
   path:
     dependency: transitive
     description:
@@ -828,14 +813,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.6"
-  uuid:
-    dependency: transitive
-    description:
-      name: uuid
-      sha256: "9b129329f58692f6e6578329498a8fe9fbe98f090beb764ffbb8ee2eadd01dcd"
-      url: "https://pub.dev"
-    source: hosted
-    version: "4.6.0"
   vector_graphics:
     dependency: transitive
     description:
@@ -880,7 +857,7 @@ packages:
     dependency: "direct main"
     description:
       name: web
-      sha256: "e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b"
+      sha256: e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b
       url: "https://pub.dev"
     source: hosted
     version: "1.1.2"
