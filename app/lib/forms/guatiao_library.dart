@@ -25,8 +25,12 @@ Future<void> Function()? loaderForTest;
 /// Whether guatiao's functions have been found: a form can then be made at once.
 bool get guatiaoIsReady => _ready;
 
-/// Finds guatiao's functions, once; completes when they are there, or fails with a [GuatiaoUnavailable] that says why.
-Future<void> loadGuatiao() => _loading ??= (loaderForTest ?? platform.load)().then((_) => _ready = true);
+/// Finds guatiao's functions, once; completes when they are there, or fails with a [GuatiaoUnavailable] that says why. The next form
+/// looks again after a failure: a page's connection may be back.
+Future<void> loadGuatiao() => _loading ??= (loaderForTest ?? platform.load)().then((_) => _ready = true).onError<Object>((error, stack) {
+  _loading = null;
+  return Future<bool>.error(error, stack);
+});
 
 /// Starts [loadGuatiao] at the app's start without waiting for it, so that a form drawn later finds it done.
 void startGuatiao() => loadGuatiao().ignore();

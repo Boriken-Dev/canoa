@@ -172,7 +172,6 @@ void main() {
     expect(controller.ready, isFalse);
     expect(controller.check(), isFalse);
 
-    forgetGuatiaoLoading();
     // The library the fixture gave stays; only the first look failed.
     loaderForTest = () async {};
     final again = SharedFormController();
