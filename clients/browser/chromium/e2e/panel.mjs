@@ -27,7 +27,7 @@ if (!browser) throw new Error("set CANOA_E2E_BROWSER");
 const work = mkdtempSync(path.join(tmpdir(), "canoa-e2e-panel-"));
 const profile = path.join(work, "profile");
 const unpacked = path.join(work, "extension");
-cpSync(extension, unpacked, { recursive: true, filter: (from) => !/(node_modules|[/\\]e2e|[/\\]ui|\.test\.mjs)/.test(path.relative(extension, from) || "x") });
+cpSync(extension, unpacked, { recursive: true, filter: (from) => !/(node_modules|(^|[/\\])e2e|(^|[/\\])ui|\.test\.mjs)/.test(path.relative(extension, from) || "x") });
 const manifest = JSON.parse(readFileSync(path.join(unpacked, "manifest.json"), "utf8"));
 manifest.host_permissions = ["http://127.0.0.1/*"];
 delete manifest.side_panel;
