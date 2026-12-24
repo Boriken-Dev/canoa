@@ -63,6 +63,7 @@ import 'acp/client.dart';
 import 'acp/local_agent.dart';
 import 'acp/secret_identity.dart';
 import 'desktop/child_flag.dart';
+import 'forms/guatiao_library.dart' show startGuatiao;
 import 'package:coqui_acp/page.dart';
 import 'connect_dialog.dart';
 import 'package:file_selector/file_selector.dart';
@@ -281,6 +282,9 @@ Future<void> main(List<String> args) async {
   // not answer a host's own command by opening another window.
   if (args.firstOrNull == canoaChildFlag) throw StateError('this build has no entry for $canoaChildFlag');
   WidgetsFlutterBinding.ensureInitialized();
+  // Guatiao's functions, which the settings forms are drawn with: opened now on a desktop, fetched meanwhile on the web, where a form waits
+  // for them instead of the first frame.
+  startGuatiao();
   // A page a `canoa` served uses that host for what a desktop does on its own computer; the probe says at once whether this
   // browser's key is accepted there, and a page that cannot reach its host's control channel keeps its sessions in the browser.
   // A portal with nobody signed in answers the host's list with `401`: the page then shows the app's own sign-in, and starts again

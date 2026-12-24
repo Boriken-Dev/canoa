@@ -12,6 +12,7 @@ import 'package:canoa/settings/telemetry_settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/guatiao_fixture.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
 
@@ -244,7 +245,7 @@ void main() {
       expect(host.writes.single, {'path': ['host', 'telemetry', 'record'], 'value': ['spans', 'logs']});
     });
 
-    testWidgets('an exporter is added with the form its provider describes and removed after asking', (tester) async {
+    testForm('an exporter is added with the form its provider describes and removed after asking', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('telemetry-add')));
       await tester.pumpAndSettle();
@@ -252,7 +253,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('telemetry-new-problem')), findsOneWidget, reason: 'a name is needed');
       await tester.enterText(find.byKey(const Key('telemetry-new-name')), 'local');
-      await tester.enterText(find.byKey(const Key('telemetry-new-field-folder')), 'C:/telemetry');
+      await tester.enterText(find.byKey(const Key('form-field-folder')), 'C:/telemetry');
       await tester.tap(find.byKey(const Key('telemetry-new-add')));
       await tester.pumpAndSettle();
       expect(host.writes.single, {
@@ -300,6 +301,22 @@ void main() {
       expect(find.byKey(const Key('telemetry-recorded')), findsNothing);
     });
   });
+
+  // The dialog that adds an exporter, with the form its provider describes: the settings row of the page, guatiao's controls in it.
+  for (final (label, size) in [('desktop', const Size(1280, 900)), ('phone', const Size(390, 900))]) {
+    testForm('golden of the add dialog at $label width', (tester) async {
+      final host = ScriptedTelemetry(acknowledged: _digest, enabled: true, exporters: ['local']);
+      await openSettings(tester, section: 'telemetry', size: size, telemetry: TelemetrySettings(host.call));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('telemetry-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('telemetry-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('form-field-folder')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/telemetry_add_$label.png'));
+    });
+  }
 
   for (final (label, size) in [('desktop', const Size(1280, 3000)), ('phone', const Size(390, 3600))]) {
     testWidgets('golden at $label width', (tester) async {

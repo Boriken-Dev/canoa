@@ -1,0 +1,352 @@
+/// A form drawn by guatiao's own widgets (`IntakeFormView`), in the app's look and words: the settings row each member is drawn in, the
+/// app's text in English and Spanish, the choices the host offers by a member's `widget`, the notes and refusals the host puts under a
+/// member, the entry that gives a secret to a setting (`x-from-secret`), and a secret the host holds (`[redacted]`).
+///
+/// It is a layer over the widgets and no second renderer: what a member holds, how it is read and what it is checked against are
+/// guatiao's. A caller makes a [SharedFormController], draws a [SharedForm] with it, and asks the controller whether the form can be
+/// kept ([SharedFormController.check]) and what it holds ([SharedFormController.values]).
+///
+/// Guatiao's functions have to be there before a form is made ([loadGuatiao]): the form says so in words where it would be, and
+/// draws once they are.
+library;
+
+import 'package:guatiao_flutter/guatiao_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/app_text.dart';
+import '../settings/settings_row.dart';
+import 'form_words.dart';
+import 'guatiao_library.dart';
+import 'schema_fields.dart' show SchemaChoice, SchemaNote, SecretSource, SecretSourceChoice, secretPlaceholder;
+
+/// What a caller keeps of one [SharedForm]: whether it is drawn yet, what is wrong with it and what it holds.
+class SharedFormController extends ChangeNotifier {
+  FormModel? _model;
+  Set<String> _byTheApp = const {};
+  Map<String, String> _problems = const {};
+  Map<String, SecretSource?> _sources = const {};
+
+  /// Whether the form has been made: guatiao's functions were found and the schema and the form fit.
+  bool get ready => _model != null;
+
+  /// What is wrong with each member, by its path, as the last [check] found it.
+  Map<String, String> get problems => _problems;
+
+  /// Where each member marked `x-from-secret` comes from now, by its name.
+  Map<String, SecretSource?> get sources => _sources;
+
+  /// Checks what the form holds, and shows what is wrong at the members that are wrong: a shown member that is needed and holds
+  /// nothing (one with a default does not need one), a number or text its schema refuses. A secret the host holds is held, not
+  /// checked; a member that comes from another secret is the app's own and is left out. Answers whether nothing is wrong.
+  bool check() {
+    final model = _model;
+    if (model == null) return false;
+    _problems = model.check(placeholder: secretPlaceholder, except: _byTheApp);
+    notifyListeners();
+    return _problems.isEmpty;
+  }
+
+  /// What the form holds, to keep: the members shown now that have a value, a secret as it was typed, and a secret the host holds as
+  /// [secretPlaceholder] whether it is shown or not, so that saving does not forget it. Empty until the form is made.
+  Map<String, Object?> values() => _model?.shownValue() ?? const {};
+
+  void _attach(FormModel model, Set<String> byTheApp, Map<String, SecretSource?> sources) {
+    _model = model;
+    _byTheApp = byTheApp;
+    _sources = sources;
+    _problems = const {};
+  }
+
+  void _detach() => _model = null;
+
+  void _source(String key, SecretSource? source) {
+    _sources = {..._sources, key: source};
+    notifyListeners();
+  }
+}
+
+/// One form: [schema] a guatiao schema, [form] the guatiao-intake form it is shown with (sections, a member's widget, placeholder,
+/// unit and `visibleWhen`; empty to take the one the schema implies) and [values] what it starts with.
+///
+/// The key of each member's control is `form-field-<member>` (guatiao's), and `form-from-<member>` and `form-from-name-<member>` for
+/// the choice of where a member marked `x-from-secret` comes from.
+class SharedForm extends StatefulWidget {
+  const SharedForm({
+    super.key,
+    required this.controller,
+    required this.schema,
+    this.form = const {},
+    this.values = const {},
+    this.onChanged,
+    this.choices = const {},
+    this.notes = const {},
+    this.unsetChoice = false,
+    this.onSubmitted,
+    this.textPrefix,
+    this.enabled = true,
+    this.sources = const {},
+    this.sourceChoices = const [],
+    this.onSource,
+    this.sourceNamePrefix = '',
+  });
+
+  final SharedFormController controller;
+  final Map<String, Object?> schema, form;
+
+  /// What the form starts with: a secret the host holds is the [secretPlaceholder].
+  final Map<String, Object?> values;
+
+  /// Told what the form holds ([SharedFormController.values]) at each change.
+  final ValueChanged<Map<String, Object?>>? onChanged;
+
+  /// The values a member may be given, by the widget hint that asks for them: a member whose form says `widget: "<name>"` is drawn as
+  /// a pick from `choices["<name>"]` when that is given.
+  final Map<String, List<SchemaChoice>> choices;
+
+  /// What is said under a member, by its name: a rule of the person's policy that reports its value, or refuses it.
+  final Map<String, SchemaNote> notes;
+
+  /// Draws an optional boolean as a choice of not set, yes and no, for when a value not given means something of its own.
+  final bool unsetChoice;
+
+  /// Hears Enter in a one-line box, with the member's path.
+  final ValueChanged<String>? onSubmitted;
+
+  /// Where the app's own words for the members are looked up: `<textPrefix>.<member>` for a title and `<textPrefix>.<member>.help` for
+  /// a description, each used in place of the schema's where the app has one.
+  final String? textPrefix;
+
+  /// False draws every control disabled.
+  final bool enabled;
+
+  /// Where each member marked `x-from-secret` comes from now, the entries that may give one, who is told of a change, and what the
+  /// name of a secret starts with when an entry is first chosen (`<prefix>_<member>`).
+  final Map<String, SecretSource> sources;
+  final List<SecretSourceChoice> sourceChoices;
+  final void Function(String key, SecretSource? source)? onSource;
+  final String sourceNamePrefix;
+
+  @override
+  State<SharedForm> createState() => _SharedFormState();
+}
+
+class _SharedFormState extends State<SharedForm> {
+  FormModel? _model;
+  GuatiaoUnavailable? _unavailable;
+  String? _unfit;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The words are the language the person reads when the form is made; the language does not change under an open form.
+    if (_started) return;
+    _started = true;
+    if (guatiaoIsReady) {
+      _make();
+    } else {
+      loadGuatiao().then((_) {
+        if (mounted) setState(_make);
+      }, onError: (Object error) {
+        if (mounted) setState(() => _unavailable = error is GuatiaoUnavailable ? error : GuatiaoUnavailable('form.unavailable.native', '$error'));
+      });
+    }
+  }
+
+  void _make() {
+    try {
+      final words = CanoaFormWords(AppText.of(context), textPrefix: widget.textPrefix);
+      final model = FormModel(
+        schema: widget.schema,
+        form: widget.form.isEmpty ? null : widget.form,
+        value: {for (final MapEntry(:key, :value) in widget.values.entries) if (!_fromSecretField(key)) key: value},
+        words: words,
+      );
+      final byTheApp = {for (final key in _properties.keys) if (_fromSecretField(key)) key};
+      model.addListener(_changed);
+      widget.controller._attach(model, byTheApp, {...widget.sources});
+      _model = model;
+    } on StateError catch (error) {
+      _unfit = error.message;
+    } on ArgumentError catch (error) {
+      _unfit = '${error.message}';
+    }
+  }
+
+  Map<String, Object?> get _properties {
+    final found = widget.schema['properties'];
+    return found is Map ? found.cast<String, Object?>() : const {};
+  }
+
+  bool _fromSecretField(String key) {
+    final field = _properties[key];
+    return field is Map && field['x-from-secret'] == true;
+  }
+
+  void _changed() {
+    final model = _model;
+    if (model != null && widget.onChanged != null) widget.onChanged!(model.shownValue());
+  }
+
+  @override
+  void dispose() {
+    widget.controller._detach();
+    _model?.removeListener(_changed);
+    _model?.dispose();
+    super.dispose();
+  }
+
+  FieldChoices? _choicesFor(FormFieldSlot slot) {
+    final name = slot.widget;
+    final picks = name == null ? null : widget.choices[name];
+    if (picks == null) return null;
+    return FieldChoices(
+      [for (final pick in picks) pick.value],
+      labels: {for (final pick in picks) pick.value: pick.label},
+      details: {for (final pick in picks) if (pick.detail != null) pick.value: pick.detail!},
+    );
+  }
+
+  /// The row a member is drawn in: its title and description on the left and its control at the right edge, a control with members
+  /// of its own (a group, a list, a map) under them; what the host says of the member, and what is wrong with it, under that.
+  Widget _row(BuildContext context, FormFieldSlot slot, Widget control) {
+    final theme = Theme.of(context);
+    final schema = slot.schema;
+    final wide = schema.hasMembers || schema.isList || schema.isOpenMap || schema.memberArm != null || schema.oneOrManyArm != null || schema.variantTag != null;
+    final note = widget.notes[slot.path];
+    final problem = slot.problem;
+    final said = note != null && !note.refused ? note.text : null;
+    return SettingsRow(
+      title: slot.title,
+      description: slot.help.isEmpty ? null : slot.help,
+      titleHeard: false,
+      control: wide ? null : SizedBox(width: slot.widget != null && widget.choices.containsKey(slot.widget) ? 320 : 280, child: control),
+      below: wide || problem != null || said != null
+          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (wide) control,
+              if (problem != null)
+                ExcludeSemantics(
+                  child: Text(problem, key: Key('form-problem-${slot.path}'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+                ),
+              if (said != null)
+                ExcludeSemantics(
+                  child: Text(said, key: Key('form-said-${slot.path}'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                ),
+            ])
+          : null,
+    );
+  }
+
+  Widget _field(BuildContext context, FormFieldSlot slot, Widget standard) {
+    if (slot.schema.node['x-from-secret'] != true) return standard;
+    final key = slot.path;
+    return _row(
+      context,
+      slot,
+      _SecretSourceField(
+        key: Key('form-from-source-$key'),
+        member: key,
+        source: widget.controller.sources[key],
+        choices: widget.sourceChoices,
+        fallbackName: widget.sourceNamePrefix.isEmpty ? key : '${widget.sourceNamePrefix}_$key',
+        onSource: (source) {
+          widget.controller._source(key, source);
+          widget.onSource?.call(key, source);
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = AppText.of(context);
+    final model = _model;
+    if (model == null) {
+      final words = _unavailable != null
+          ? text(_unavailable!.key, {'why': _unavailable!.why})
+          : _unfit != null
+              ? text('form.unfit', {'why': _unfit})
+              : text('form.loading');
+      final failed = _unavailable != null || _unfit != null;
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          words,
+          key: Key(failed ? 'form-unavailable' : 'form-loading'),
+          style: failed ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+        ),
+      );
+    }
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final refused = {
+          for (final MapEntry(:key, :value) in widget.notes.entries)
+            if (value.refused) key: value.text,
+        };
+        return IntakeFormView(
+          model: model,
+          enabled: widget.enabled,
+          choicesFor: widget.choices.isEmpty ? null : _choicesFor,
+          problems: {...widget.controller.problems, ...refused},
+          notes: const {},
+          unsetChoice: widget.unsetChoice,
+          onSubmitted: widget.onSubmitted,
+          fieldBuilder: _field,
+          frame: _row,
+        );
+      },
+    );
+  }
+}
+
+/// The choice of where a setting that is another secret comes from: not set, or an entry and the name of the secret there.
+class _SecretSourceField extends StatefulWidget {
+  const _SecretSourceField({super.key, required this.member, required this.source, required this.choices, required this.fallbackName, required this.onSource});
+
+  final String member, fallbackName;
+  final SecretSource? source;
+  final List<SecretSourceChoice> choices;
+  final ValueChanged<SecretSource?> onSource;
+
+  @override
+  State<_SecretSourceField> createState() => _SecretSourceFieldState();
+}
+
+class _SecretSourceFieldState extends State<_SecretSourceField> {
+  late final _name = TextEditingController(text: widget.source?.name ?? widget.fallbackName);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = AppText.of(context);
+    final entries = [for (final choice in widget.choices) choice.entry];
+    final source = widget.source;
+    final chosen = source != null && entries.contains(source.entry) ? source.entry : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      DropdownButton<String?>(
+        key: Key('form-from-${widget.member}'),
+        isExpanded: true,
+        value: chosen,
+        hint: Text(text('form.from_not_set')),
+        items: [
+          DropdownMenuItem<String?>(value: null, child: Text(text('form.from_not_set'))),
+          for (final choice in widget.choices) DropdownMenuItem<String?>(value: choice.entry, child: Text(choice.label)),
+        ],
+        onChanged: (entry) => widget.onSource(entry == null ? null : SecretSource(entry, _name.text.trim())),
+      ),
+      if (chosen != null)
+        TextField(
+          key: Key('form-from-name-${widget.member}'),
+          controller: _name,
+          decoration: InputDecoration(isDense: true, labelText: text('form.from_name'), helperText: text('form.from_name_help')),
+          onChanged: (name) => widget.onSource(SecretSource(chosen, name.trim())),
+        ),
+    ]);
+  }
+}

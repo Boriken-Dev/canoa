@@ -21,6 +21,7 @@ class SettingsRow extends StatelessWidget {
     this.configKey,
     this.onLayerReset,
     this.layerConfig,
+    this.titleHeard = true,
   });
 
   final String title;
@@ -55,6 +56,10 @@ class SettingsRow extends StatelessWidget {
   /// (its [onLayerReset] then writes the way that page does).
   final CanoaConfig? layerConfig;
 
+  /// Whether a screen reader hears the title and description. False when the control says them itself, as a form's does for the
+  /// row it is drawn in, which would otherwise be heard twice.
+  final bool titleHeard;
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -72,12 +77,13 @@ class SettingsRow extends StatelessWidget {
       ]),
       if (description != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(description!, style: text.bodySmall?.copyWith(color: muted))),
     ]);
+    final heard = titleHeard ? titles : ExcludeSemantics(child: titles);
     final label = leading == null
-        ? titles
+        ? heard
         : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             leading!,
             const SizedBox(width: 12),
-            Expanded(child: titles),
+            Expanded(child: heard),
           ]);
     final body = Padding(
       padding: EdgeInsets.fromLTRB(child ? 40 : 16, 12, 16, 12),

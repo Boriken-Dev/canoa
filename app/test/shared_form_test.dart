@@ -1,0 +1,184 @@
+// The form the app draws with guatiao's widgets: the settings row each member is in, the app's words in two languages, what the host
+// offers and says of a member, the entry that gives a secret to a setting, a secret the host holds, and the words said when guatiao's
+// functions are not there. A test that draws a form needs the host library (see fixtures/guatiao_fixture.dart) and is skipped without it.
+@Timeout(Duration(minutes: 2))
+library;
+
+import 'package:canoa/forms/guatiao_library.dart';
+import 'package:canoa/forms/schema_fields.dart' show SchemaChoice, SchemaNote, SecretSource, SecretSourceChoice;
+import 'package:canoa/forms/shared_form.dart';
+import 'package:canoa/l10n/app_text.dart';
+import 'package:canoa/settings/settings_row.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fixtures/guatiao_fixture.dart';
+
+const _schema = {
+  'type': 'object',
+  'required': ['folder', 'key'],
+  'properties': {
+    'folder': {'type': 'string', 'title': 'Folder', 'description': 'Where the files go.'},
+    'keep_days': {'type': ['integer', 'null'], 'title': 'Keep days', 'minimum': 1},
+    'token': {'type': 'string', 'title': 'Token', 'writeOnly': true},
+    'verbose': {'type': ['boolean', 'null'], 'title': 'Verbose'},
+    'reader': {'type': 'string', 'title': 'Reader'},
+    'key': {'type': 'string', 'title': 'Key', 'x-from-secret': true},
+  },
+};
+
+const _form = {
+  'fields': {
+    'reader': {'widget': 'usage-reader'},
+  },
+};
+
+Widget _page(Widget form, {String language = 'en'}) => MaterialApp(
+  home: AppTextScope(
+    text: AppText(language: language),
+    child: Scaffold(body: SingleChildScrollView(child: form)),
+  ),
+);
+
+void main() {
+  tearDown(() {
+    loaderForTest = null;
+  });
+
+  testForm('each member is a settings row with its title, its help and its control', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: _schema)));
+    await tester.pumpAndSettle();
+    expect(controller.ready, isTrue);
+    expect(find.byType(SettingsRow), findsWidgets);
+    final row = tester.widget<SettingsRow>(find.ancestor(of: find.byKey(const Key('form-field-folder')), matching: find.byType(SettingsRow)).first);
+    expect(row.title, 'Folder');
+    expect(row.description, 'Where the files go.');
+    await tester.enterText(find.byKey(const Key('form-field-folder')), 'C:/ana');
+    expect(controller.values()['folder'], 'C:/ana');
+  });
+
+  testForm('a needed member with nothing in it is shown at the member and stops the check', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: _schema)));
+    await tester.pumpAndSettle();
+    expect(controller.check(), isFalse);
+    await tester.pumpAndSettle();
+    expect(controller.problems.keys, contains('folder'));
+    expect(find.byKey(const Key('form-problem-folder')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('form-field-folder')), 'C:/ana');
+    await tester.enterText(find.byKey(const Key('form-field-keep_days')), '0');
+    expect(controller.check(), isFalse, reason: 'below the minimum');
+    await tester.enterText(find.byKey(const Key('form-field-keep_days')), '7');
+    expect(controller.check(), isTrue);
+    expect(controller.values(), {'folder': 'C:/ana', 'keep_days': 7});
+  });
+
+  testForm('the words are the app\'s, in English and in Spanish', (tester) async {
+    for (final (language, held, notSet) in [('en', 'Set. Type to replace', 'Not set'), ('es', 'Definido. Escriba para reemplazarlo', 'Sin definir')]) {
+      final controller = SharedFormController();
+      await tester.pumpWidget(_page(
+        SharedForm(key: ValueKey(language), controller: controller, schema: _schema, values: const {'folder': 'x', 'token': '[redacted]'}, unsetChoice: true),
+        language: language,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text(held), findsOneWidget, reason: language);
+      expect(find.text(notSet), findsWidgets, reason: language);
+    }
+  });
+
+  testForm('a secret the host holds is kept as it is, and a clear button takes it out', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: _schema, values: const {'folder': 'x', 'token': '[redacted]'})));
+    await tester.pumpAndSettle();
+    expect(controller.check(), isTrue, reason: 'held, not checked');
+    expect(controller.values()['token'], '[redacted]');
+    await tester.tap(find.byKey(const Key('form-clear-token')));
+    await tester.pumpAndSettle();
+    expect(controller.values().containsKey('token'), isFalse);
+  });
+
+  testForm('what the host offers by a member\'s widget is a pick, with its detail', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(
+      controller: controller,
+      schema: _schema,
+      form: _form,
+      values: const {'folder': 'x'},
+      choices: const {
+        'usage-reader': [SchemaChoice(value: 'a', label: 'Reader A', detail: 'the first'), SchemaChoice(value: 'b', label: 'Reader B')],
+      },
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('form-field-reader')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reader A'), findsWidgets);
+    expect(find.text('the first'), findsOneWidget);
+    await tester.tap(find.text('Reader B').last);
+    await tester.pumpAndSettle();
+    expect(controller.values()['reader'], 'b');
+  });
+
+  testForm('a note is said under its member and a refusal is shown as a problem', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(
+      controller: controller,
+      schema: _schema,
+      values: const {'folder': 'x'},
+      notes: const {'folder': SchemaNote('reported by policy'), 'keep_days': SchemaNote('refused by policy', refused: true)},
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('form-said-folder')), findsOneWidget);
+    expect(find.text('reported by policy'), findsOneWidget);
+    expect(find.byKey(const Key('form-problem-keep_days')), findsOneWidget);
+    expect(find.text('refused by policy'), findsOneWidget);
+  });
+
+  testForm('a member that comes from another secret is chosen, named, and never typed or checked', (tester) async {
+    final controller = SharedFormController();
+    final told = <(String, SecretSource?)>[];
+    await tester.pumpWidget(_page(SharedForm(
+      controller: controller,
+      schema: _schema,
+      values: const {'folder': 'x'},
+      sourceChoices: const [SecretSourceChoice('vault', 'The vault')],
+      sourceNamePrefix: 'ana',
+      onSource: (key, source) => told.add((key, source)),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('form-field-key')), findsNothing);
+    expect(controller.check(), isTrue);
+    await tester.tap(find.byKey(const Key('form-from-key')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('The vault').last);
+    await tester.pumpAndSettle();
+    expect(told.single, ('key', const SecretSource('vault', 'ana_key')));
+    expect(controller.sources['key'], const SecretSource('vault', 'ana_key'));
+    await tester.enterText(find.byKey(const Key('form-from-name-key')), 'other');
+    expect(told.last.$2, const SecretSource('vault', 'other'));
+    expect(controller.values().containsKey('key'), isFalse);
+  });
+
+  testWidgets('without guatiao\'s functions the form says so in plain words, and draws once they are found', (tester) async {
+    forgetGuatiaoLoading();
+    loaderForTest = () async => throw const GuatiaoUnavailable('form.unavailable.web', 'guatiao/guatiao_intake.wasm: not found');
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: _schema)));
+    expect(find.byKey(const Key('form-loading')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('form-unavailable')), findsOneWidget);
+    expect(find.textContaining('could not load the part that draws these settings'), findsOneWidget);
+    expect(find.textContaining('not found'), findsOneWidget);
+    expect(controller.ready, isFalse);
+    expect(controller.check(), isFalse);
+
+    forgetGuatiaoLoading();
+    // The library the fixture gave stays; only the first look failed.
+    loaderForTest = () async {};
+    final again = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(key: const ValueKey('again'), controller: again, schema: _schema)));
+    await tester.pumpAndSettle();
+    if (guatiaoSkip == null) expect(again.ready, isTrue);
+    forgetGuatiaoLoading();
+  });
+}

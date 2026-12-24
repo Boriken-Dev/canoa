@@ -1,0 +1,121 @@
+import 'package:guatiao_flutter/guatiao_flutter.dart';
+
+import '../l10n/app_text.dart';
+
+/// Every text guatiao's form draws or answers, in the app's own language: each is the app's text `form.<name>`, and a field's own
+/// title and help are the app's when it has them under [textPrefix] (`<prefix>.<member>` and `<prefix>.<member>.help`), the schema's
+/// otherwise.
+///
+/// What the library refuses a value for ([invalid]) is worded here, and the library's own sentence rides along when it names an
+/// entry or a member, which is in English.
+final class CanoaFormWords extends FormWords {
+  const CanoaFormWords(this.text, {this.textPrefix});
+
+  final AppText text;
+
+  /// Where the app's own words for the members are looked up, or null for the schema's.
+  final String? textPrefix;
+
+  @override
+  FieldText? textOf(String path, FieldSchema field) {
+    final prefix = textPrefix;
+    if (prefix == null) return null;
+    final title = text.maybe('$prefix.$path');
+    final help = text.maybe('$prefix.$path.help');
+    return title == null && help == null ? null : FieldText(title: title, help: help);
+  }
+
+  @override
+  String requiredTitle(String title) => text('form.required', {'title': title});
+  @override
+  String defaultIs(String shown) => text('form.default_is', {'shown': shown});
+  @override
+  String get switchedOn => text('form.on');
+  @override
+  String get switchedOff => text('form.off');
+  @override
+  String several(List<String> values) => values.join(', ');
+  @override
+  String get notSet => text('form.not_set');
+  @override
+  String get trueChoice => text('form.yes');
+  @override
+  String get falseChoice => text('form.no');
+  @override
+  String notOffered(String label) => text('form.not_offered', {'label': label});
+  @override
+  String get none => text('form.none');
+  @override
+  String get byDefault => text('form.by_default');
+  @override
+  String get custom => text('form.custom');
+  @override
+  String get moreSettings => text('form.more_settings');
+  @override
+  String get secretHeld => text('form.secret_held');
+  @override
+  String get reveal => text('form.reveal');
+  @override
+  String get conceal => text('form.conceal');
+  @override
+  String get copy => text('form.copy');
+  @override
+  String get clearSecret => text('form.clear_secret');
+  @override
+  String get keepSecret => text('form.keep_secret');
+  @override
+  String get empty => text('form.empty');
+  @override
+  String get held => text('form.held');
+  @override
+  String bytes(int count) => text('form.bytes', {'count': number(count)});
+  @override
+  String get choose => text('form.choose');
+  @override
+  String get save => text('form.save');
+  @override
+  String get clear => text('form.clear');
+  @override
+  String get edit => text('form.edit');
+  @override
+  String get view => text('form.view');
+  @override
+  String get close => text('form.close');
+  @override
+  String entry(String title, int position) => text('form.entry', {'title': title, 'position': position});
+  @override
+  String addTo(String title) => text('form.add_to', {'title': title});
+  @override
+  String get add => text('form.add');
+  @override
+  String remove(String what) => text('form.remove', {'what': what});
+  @override
+  String removeEntry(int position) => text('form.remove_entry', {'position': position});
+  @override
+  String moveUp(String what) => text('form.move_up', {'what': what});
+  @override
+  String moveDown(String what) => text('form.move_down', {'what': what});
+  @override
+  String newKey(String title) => text('form.new_key', {'title': title});
+  @override
+  String valueOf(String key) => text('form.value_of', {'key': key});
+  @override
+  String get notBoolean => text('form.not_boolean');
+  @override
+  String get notWhole => text('form.not_whole');
+  @override
+  String get notNumber => text('form.not_number');
+  @override
+  String get notBase64 => text('form.not_base64');
+  @override
+  String atLeast(Object bound) => text('form.at_least', {'bound': bound});
+  @override
+  String atMost(Object bound) => text('form.at_most', {'bound': bound});
+  @override
+  String needed(FieldSchema field) => text('form.needed');
+  @override
+  String keyTaken(String key) => text('form.key_taken', {'key': key});
+  @override
+  String invalid(FieldSchema field, String? expected, String message) =>
+      expected != null && expected.isNotEmpty ? text('form.expects', {'expected': expected}) : message;
+}

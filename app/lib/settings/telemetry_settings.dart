@@ -4,7 +4,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -532,12 +532,13 @@ class _AddExporterDialog extends StatefulWidget {
 class _AddExporterDialogState extends State<_AddExporterDialog> {
   final _name = TextEditingController();
   late TelemetryProvider _provider = widget.providers.first;
-  Map<String, Object?> _values = const {};
+  var _form = SharedFormController();
   String? _problem;
 
   @override
   void dispose() {
     _name.dispose();
+    _form.dispose();
     super.dispose();
   }
 
@@ -548,12 +549,11 @@ class _AddExporterDialogState extends State<_AddExporterDialog> {
       setState(() => _problem = text('telemetry.name_rule'));
       return;
     }
-    final problem = schemaProblem(_provider.schema, const {}, _values);
-    if (problem != null) {
-      setState(() => _problem = problem);
+    if (!_form.check()) {
+      setState(() => _problem = text('form.fix'));
       return;
     }
-    Navigator.pop(context, _NewExporter(name, _provider.id, collectSchemaValues(_provider.schema, const {}, _values)));
+    Navigator.pop(context, _NewExporter(name, _provider.id, _form.values()));
   }
 
   @override
@@ -574,11 +574,12 @@ class _AddExporterDialogState extends State<_AddExporterDialog> {
               items: [for (final provider in widget.providers) DropdownMenuItem(value: provider, child: Text(provider.title))],
               onChanged: (provider) => setState(() {
                 _provider = provider ?? _provider;
-                _values = const {};
+                _form.dispose();
+                _form = SharedFormController();
               }),
             ),
             const SizedBox(height: 8),
-            SchemaFields(key: ValueKey(_provider.id), schema: _provider.schema, form: const {}, values: _values, idPrefix: 'telemetry-new', onValues: (held) => _values = held),
+            SharedForm(key: ValueKey(_provider.id), controller: _form, schema: _provider.schema),
             if (_problem case final problem?)
               Padding(padding: const EdgeInsets.only(top: 8), child: Text(problem, key: const Key('telemetry-new-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error))),
           ]),
