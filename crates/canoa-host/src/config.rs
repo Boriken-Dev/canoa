@@ -67,9 +67,9 @@ use profiles::{
     overlay_options_of, presets_of, profile_of, skill_pins_of,
 };
 use raw::{
-    Named, RawAccount, RawAgent, RawAsks, RawCommon, RawDelegate, RawEnvironment, RawExtension,
-    RawFile, RawHost, RawKb, RawLines, RawPool, RawProvider, RawRole, RawTelemetry, assist_of,
-    network_of, schedules_of,
+    RawAccount, RawAgent, RawAsks, RawCommon, RawDelegate, RawEnvironment, RawExtension, RawFile,
+    RawHost, RawKb, RawLines, RawPool, RawProvider, RawRole, RawTelemetry, assist_of, network_of,
+    schedules_of,
 };
 use sections::{
     account_of, check_title, config_error, control_of, directory_of, history_of, invalid,

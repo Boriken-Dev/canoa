@@ -21,7 +21,10 @@ use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::jsonrpc::Carried;
 use coqui_acp_api::mcp::{ToolCall as McpCall, ToolInfo, ToolList, ToolResult};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map as Table, Value};
+use serde_json::Value;
+
+/// A table of canoa.cfg held in memory as JSON.
+type Table = serde_json::Map<String, Value>;
 
 use crate::accounts::commands::set_table;
 use crate::accounts::{Accounts, Record};
