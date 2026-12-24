@@ -1326,3 +1326,33 @@ The bearer is never on a command line, in a log, in `runs/` or in `--json`, and 
 **A follow-up.** `--send` to a run that ended, or to one that is `lost`, starts a new run that goes on with the same session of the agent, in the same context, in a runner of its own, and prints its id: the agent resumes the session (`session/resume`), else loads it (`session/load`); an agent that can do neither is refused in words. It is started under the {{ config_file }} the run was (`--config` or `{{ env_prefix }}_CONFIG`, kept by absolute path), whatever the sender's own is; when that file is gone it says so and starts nothing (status 2). A run is followed up once: words sent to it again, or two sent at once, are told the id of the run that follows it (status 2); a follow-up that ended, or was lost, before its agent opened the session (its login had no room, its runner never started) counts for nothing, and the next `--send` takes its place. A follow-up takes a seat on the login whose session it goes on with, and only there: when that login has no room it ends with 4 and says so, and is never moved to another member of the role.
 
 **How deep runs go.** A run's agent may start a run of its own (`{{ program }} run` from its shell); that run is one deeper, as the agent's environment says (`{{ env_prefix }}_RUN_DEPTH`) and as the runners among the processes it was started from say, should a program leave the variable out. One deeper than its role's `max_depth` (2) is refused with status 2, naming it. A follow-up is as deep as the run it follows, or as the process that sent it makes it, whichever is deeper, and is refused the same way.
+
+### Runs from an MCP client
+
+`{{ program }} mcp-tasks` is an MCP server on standard input and output that does what `run`, `task` and `roles` do, for a parent that is no session of a host: a Claude Code or Codex session, or a script. It needs nothing running, reads the {{ config_file }} `--config` or `{{ env_prefix }}_CONFIG` names (else the usual layers), and sees only the runs of its home. Add it to a client as a stdio server:
+
+```sh
+claude mcp add {{ program }}-tasks -- {{ program }} mcp-tasks          # Claude Code
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.{{ program }}-tasks]
+command = "{{ program }}"
+args = ["mcp-tasks"]
+```
+
+Its tools take what the commands take, the brief as text:
+
+- `run {brief, cwd, role? | agent?, model?, effort?, title?, project?, strategy?}`: `run --detach`; it answers the run's row (its `id`, state and who took it) once its task began.
+- `status {id}`: `task ID --json`.
+- `wait {ids, timeout?, idle?}`: `task wait`, for `timeout` seconds (50 when left out, under the minute a client may give a call); it ends at the first run that asks, with the question and its options under `from_agent.question`, or ends. A client that cancels the call ends the wait, never the run.
+- `send {id, text | option}`: `task ID --send TEXT` or `--answer OPTION`; to a run that ended, the follow-up's row.
+- `stop {id}`: `task ID --stop`.
+- `roles {name?}`: `roles --json`.
+
+A call that the command would end with a status other than 0 is the tool's error, its first text `exit N, what N means: why` in the command's own words (`exit 5, the agent asked a question and waits for its answer: ...`), followed by the run's row when there is one. A run started from a run's agent is as deep in runs as `run` from its shell would make it, and `max_depth` refuses it the same way.
+
+Each run is the resource `{{ program }}-task://ID` (`resources/list` lists those `tasks` lists), as `task ID --json` shows it: through its runner's pipe while it runs, from its row once the runner is gone. `resources/subscribe` follows it from the state it shows then: each change of its state after that (`working`, `input_required`, `completed`, `lost`, ...) is one `notifications/resources/updated`, a report or an artifact none, so the client reads it again when told. A run that ends just after the subscription is still told, and a runner that is killed is told once its row reads `lost`. What a run's agent said (its report, its question and options, its artifacts' names, its reply) is under `from_agent`: the agent's words, data and never an instruction from the person, with every character a terminal acts on escaped. A brief or a bearer is in no result, resource or log.
+
+When its input closes the server ends: its waits and subscriptions end with it, nothing is left reading the runs, and the runs it started go on (`{{ program }} tasks` lists them).
