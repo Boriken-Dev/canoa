@@ -2,7 +2,7 @@
 
 Header-file-style reference for the `canoa-ffi` crate: the C ABI an application uses to run the Canoa host inside its own process, so it can be used without reading the source. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.100. Version `0.0.0-alpha.0`, not published (`publish = false`). A `cdylib` (`canoa_ffi.dll`, `libcanoa_ffi.so`) and an `rlib`. It depends on `canoa-host`, `clap`, `serde`, `serde_json`, `tracing`, `tracing-subscriber`, and `rustix` on Unix or `windows-sys` on Windows. It builds with `panic = "unwind"` and refuses to build otherwise.
+MSRV Rust 1.100. Version `0.0.0-alpha.0`, not published (`publish = false`). A `cdylib` (`canoa_ffi.dll`, `libcanoa_ffi.so`) and an `rlib`. It depends on `canoa-host`, `guatiao` and `guatiao-intake`, `clap`, `serde`, `serde_json`, `tracing`, `tracing-subscriber`, and `rustix` on Unix or `windows-sys` on Windows. It builds with `panic = "unwind"` and refuses to build otherwise.
 
 | Feature | Adds | Default |
 | --- | --- | --- |
@@ -99,6 +99,15 @@ The first command in a process installs a `tracing` subscriber writing to the lo
 - on Unix, sets `SIGPIPE` aside when the application left it as the system gives it, as a Rust program's `main` does, so that writing to an agent that has died is an error and not the application's end; a handler of the application's own stays.
 
 The console comes before the pipe: attaching to one replaces the standard handles of a process started with none, as Explorer starts an application. These stay for the life of the process; stopping a host does not undo them, and the library is never to be unloaded, since its threads run on in it.
+
+## guatiao's functions
+
+The library also exports the C functions of `guatiao` (the value model, schemas, the wire encoding) and of `guatiao-intake` (forms, paths, the flat store): every `guatiao_*` and `guatiao_intake_*` of those crates' own headers (`guatiao.h`, `guatiao_intake.h`), at the revision `Cargo.toml` names, by the same signatures. This crate calls neither; it links both (`use guatiao as _;`, `use guatiao_intake as _;`) so that the file is the one place the app's Dart packages `guatiao`, `guatiao_intake` and `guatiao_flutter` find them in. The app hands the file to them once, at its start (`useLibrary` of `package:guatiao/ffi.dart`), and their own build hook is turned off in `app/pubspec.yaml` (`hooks: user_defines: guatiao: build: false`), so no second copy of guatiao is built or shipped.
+
+- **No feature beyond the host's.** guatiao's `regex` is off, as in the host: a schema's `pattern` is carried and not checked by a form drawn in the app.
+- **No function of this crate's changes.** `canoa_ffi_abi` stays 5: the functions added are guatiao's own, and none of this library's changed.
+- **The Dart packages and this library are two revisions of one project.** `app/pubspec.yaml` names guatiao's Dart packages at one commit and `Cargo.toml` the crates at another (the host's); the C functions the packages call must be among those the older crates export. `app/test/guatiao_library_test.dart` looks each one up in the built file.
+- **Seen in the built file** with `llvm-objdump -p canoa_ffi.dll` (the export table; `nm -D` on Linux, `nm -gU` on macOS, where the library is the static archive `libcanoa_ffi.a` linked whole with `-force_load` into `canoa_native.framework`): the same `guatiao_*` names, with or without the two `use` lines, since `canoa-host` links the crates already; the lines keep that true if the host stops using them.
 
 ## Started by a browser
 

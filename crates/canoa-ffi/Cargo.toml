@@ -27,6 +27,9 @@ canoa-host.workspace = true
 guatiao-source-js.workspace = true
 guatiao-bridge.workspace = true
 guatiao-libffi.workspace = true
+# The C functions of guatiao's value model and of its forms, exported from this library for the app's Dart packages (see `AGENTS.md`).
+guatiao.workspace = true
+guatiao-intake.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

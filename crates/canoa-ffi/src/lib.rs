@@ -5,6 +5,11 @@
 
 extern crate alloc;
 
+// Linked for what each exports and this crate calls of neither: a `cdylib` carries the `extern "C"` functions of the crates it links,
+// which the app's guatiao packages find in this file (see `AGENTS.md`, "guatiao's functions").
+use guatiao as _;
+use guatiao_intake as _;
+
 #[allow(
     unsafe_code,
     reason = "the C ABI: every pointer a foreign caller hands in"
