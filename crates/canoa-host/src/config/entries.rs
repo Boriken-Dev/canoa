@@ -214,6 +214,56 @@ impl RunLimits {
     }
 }
 
+/// What one of a role's run limits is when the file sets none, and the least and most the file may set it to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct Bound {
+    pub default: u64,
+    pub least: u64,
+    /// Null when the file's rules give no ceiling.
+    pub most: Option<u64>,
+}
+
+impl RunLimits {
+    /// The default, least and most of each limit, by its key of `[host.roles.NAME]`, as the file's rules read them.
+    pub(crate) fn bounds() -> [(&'static str, Bound); 4] {
+        let usual = Self::default();
+        [
+            (
+                "max_asks",
+                Bound {
+                    default: u64::from(usual.max_asks),
+                    least: 0,
+                    most: Some(u64::from(u32::MAX)),
+                },
+            ),
+            (
+                "ask_minutes",
+                Bound {
+                    default: u64::from(usual.ask_minutes),
+                    least: 1,
+                    most: Some(u64::from(u32::MAX)),
+                },
+            ),
+            (
+                "attach_bytes",
+                Bound {
+                    default: usual.attach_bytes,
+                    least: 1,
+                    most: Some(Self::MOST_ATTACH_BYTES),
+                },
+            ),
+            (
+                "max_depth",
+                Bound {
+                    default: u64::from(usual.max_depth),
+                    least: 1,
+                    most: Some(u64::from(u32::MAX)),
+                },
+            ),
+        ]
+    }
+}
+
 impl Default for RunLimits {
     fn default() -> Self {
         Self {

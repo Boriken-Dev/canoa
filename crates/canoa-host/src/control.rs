@@ -1478,6 +1478,7 @@ pub(crate) mod providers;
 #[cfg(test)]
 mod providers_tests;
 mod roles;
+mod roles_rows;
 mod route_unlock;
 #[cfg(test)]
 mod route_unlock_tests;

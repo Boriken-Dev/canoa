@@ -642,6 +642,10 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
             "handover",
             "resume_prompt",
             "retry_task",
+            "max_asks",
+            "ask_minutes",
+            "attach_bytes",
+            "max_depth",
             "members",
         ],
     ),
@@ -722,26 +726,6 @@ pub(crate) const OWNED: &[(&str, &str, &str)] = &[
         "host.accounts.NAME",
         "id",
         "the host makes the id of an account and its stored credential is kept under it",
-    ),
-    (
-        "host.roles.NAME",
-        "max_asks",
-        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
-    ),
-    (
-        "host.roles.NAME",
-        "ask_minutes",
-        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
-    ),
-    (
-        "host.roles.NAME",
-        "attach_bytes",
-        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
-    ),
-    (
-        "host.roles.NAME",
-        "max_depth",
-        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
     ),
 ];
 

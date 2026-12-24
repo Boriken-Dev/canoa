@@ -3211,6 +3211,43 @@ fn a_role_is_a_name_for_agents_with_an_account_a_model_an_effort_and_a_profile_i
 }
 
 #[test]
+fn the_bounds_a_page_is_given_are_the_ones_the_file_is_read_by() {
+    let role = |key: &str, value: u64| {
+        parse(&format!(
+            "[host.roles.r]\n{key} = {value}\nmembers = [{{ agent = \"Pi\" }}]\n"
+        ))
+    };
+    let defaults = crate::config::RunLimits::default();
+    for (key, bound) in crate::config::RunLimits::bounds() {
+        role(key, bound.least).unwrap_or_else(|why| panic!("{key} at its least: {why}"));
+        if let Some(most) = bound.most {
+            role(key, most).unwrap_or_else(|why| panic!("{key} at its most: {why}"));
+            assert!(role(key, most + 1).is_err(), "{key} above its most");
+        }
+        if bound.least > 0 {
+            assert!(role(key, bound.least - 1).is_err(), "{key} below its least");
+        }
+        let table = role(key, bound.default).expect("the default is read");
+        assert_eq!(table.roles["r"].run, defaults, "{key} at its default");
+    }
+    let by_key: std::collections::BTreeMap<_, _> = crate::config::RunLimits::bounds()
+        .into_iter()
+        .map(|(key, bound)| (key, bound.default))
+        .collect();
+    assert_eq!(
+        by_key,
+        [
+            ("max_asks", u64::from(defaults.max_asks)),
+            ("ask_minutes", u64::from(defaults.ask_minutes)),
+            ("attach_bytes", defaults.attach_bytes),
+            ("max_depth", u64::from(defaults.max_depth)),
+        ]
+        .into_iter()
+        .collect()
+    );
+}
+
+#[test]
 fn a_role_that_names_what_does_not_exist_or_what_it_does_not_take_is_refused_by_key() {
     let refused = |extra: &str| {
         parse(&format!("{ROLE_FILE}{extra}"))

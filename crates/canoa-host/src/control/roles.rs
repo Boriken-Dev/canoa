@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use coqui_acp_pool::{Ask, Carry, NoneLeft, Reason, Skipped, Started, Starter, Switchboard};
 use serde_json::{Value, json};
 
-use super::params::text;
+use super::params::{reply, text};
+use super::roles_rows::{MemberRow, RoleList, RoleRow};
 use super::{BAD_PARAMS, Control, NOT_FOUND, REFUSED, bad, text_param};
 use crate::config::{Config, RoleConfig, RoleMember};
 use crate::options::limits::Endpoints;
@@ -106,38 +107,48 @@ impl Control {
                 Ok((chosen, _)) => (Some(chosen.member.clone()), chosen.skipped.clone()),
                 Err(none) => (None, none.reasons.clone()),
             };
-            let members: Vec<Value> = role
+            let members = role
                 .members
                 .iter()
                 .map(|member| {
                     let id = member.id();
-                    let mut row = member_json(member);
-                    row["serving"] = json!(serving.as_deref() == Some(id.as_str()));
-                    if let Some(skip) = skipped.iter().find(|each| each.member == id) {
-                        row["why_not"] = skipped_json(skip);
+                    MemberRow {
+                        member: member_json(member),
+                        serving: serving.as_deref() == Some(id.as_str()),
+                        why_not: skipped
+                            .iter()
+                            .find(|each| each.member == id)
+                            .map(skipped_json),
                     }
-                    row
                 })
                 .collect();
-            rows.push(json!({
-                "name": name,
-                "title": role.title,
-                "strategy": role.strategies.to_string(),
-                "needs": role.needs,
-                "stick": role.stick,
-                "handover": match role.handover {
+            rows.push(RoleRow {
+                name: name.clone(),
+                title: role.title.clone(),
+                strategy: role
+                    .strategies
+                    .as_slice()
+                    .iter()
+                    .map(|each| each.name())
+                    .collect(),
+                needs: role.needs.clone(),
+                stick: role.stick,
+                handover: match role.handover {
                     crate::config::Handover::Auto => "auto",
                     crate::config::Handover::Ask => "ask",
                 },
-                "resume_prompt": role.resume_prompt,
-                "retry_task": role.retry_task,
-                "run_limits": role.run.changed(),
-                "serving": serving,
-                "members": members,
-                "nothing_left": answer.as_ref().err().map(none_json),
-            }));
+                resume_prompt: role.resume_prompt.clone(),
+                retry_task: role.retry_task,
+                run_limits: role.run.changed(),
+                serving,
+                members,
+                nothing_left: answer.as_ref().err().map(none_json),
+            });
         }
-        Ok(json!({"roles": rows}))
+        Ok(reply(&RoleList {
+            roles: rows,
+            limits: crate::config::RunLimits::bounds().into_iter().collect(),
+        }))
     }
 
     /// `roles/resolve` `{"role", "model"?, "current"?}`: the member a new session of the role would run on (`current` is the member a

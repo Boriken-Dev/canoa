@@ -1343,6 +1343,38 @@ const ROLES: &str = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"p
     ]\n";
 
 #[test]
+fn a_roles_strategies_are_listed_in_order_whether_the_file_wrote_a_name_or_a_list() {
+    let file = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"plain\", \"moved\"]\n\
+        [host.roles.one]\nstrategy = \"headroom\"\nmembers = [{ agent = \"Claude\" }]\n\
+        [host.roles.many]\nstrategy = [\"priority\", \"headroom\", \"round_robin\"]\nmembers = [{ agent = \"Claude\" }]\n\
+        [host.roles.text]\nstrategy = \"least_recent,headroom\"\nmembers = [{ agent = \"Claude\" }]\n\
+        [host.roles.none]\nmembers = [{ agent = \"Claude\" }]\n";
+    let home = home("roles-strategies", &STAND_IN_ACCOUNTS, None, file);
+    let control = say_control(&home).with_roles(crate::roles::Hub::new());
+    let listed = ask_control(&control, "roles/list", json!({}));
+    let strategy = |name: &str| {
+        listed["result"]["roles"]
+            .as_array()
+            .and_then(|roles| roles.iter().find(|role| role["name"] == name))
+            .map(|role| role["strategy"].clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(strategy("one"), json!(["headroom"]), "{listed}");
+    assert_eq!(
+        strategy("many"),
+        json!(["priority", "headroom", "round_robin"]),
+        "{listed}"
+    );
+    assert_eq!(
+        strategy("text"),
+        json!(["least_recent", "headroom"]),
+        "{listed}"
+    );
+    assert_eq!(strategy("none"), json!(["priority"]), "{listed}");
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
 fn roles_are_listed_resolved_and_bound_through_the_control_channel() {
     let home = home("roles-control", &STAND_IN_ACCOUNTS, None, ROLES);
     let hub = crate::roles::Hub::new();
@@ -1352,10 +1384,23 @@ fn roles_are_listed_resolved_and_bound_through_the_control_channel() {
     assert_eq!(role["name"], "planner", "{listed}");
     // The member with the higher priority serves, and the one the host has no agent for says so by name.
     assert_eq!(role["serving"], "Claude/moved///", "{listed}");
+    // One name is a list of one.
+    assert_eq!(role["strategy"], json!(["priority"]), "{listed}");
     // The limits of its runs that are not the default, so a page that writes the table keeps them.
     assert_eq!(
         role["run_limits"],
         json!({"max_asks": 0, "attach_bytes": 4096}),
+        "{listed}"
+    );
+    // The default and the bounds of each, once, beside the roles.
+    assert_eq!(
+        listed["result"]["limits"],
+        json!({
+            "max_asks": {"default": 3, "least": 0, "most": 4_294_967_295_u64},
+            "ask_minutes": {"default": 30, "least": 1, "most": 4_294_967_295_u64},
+            "attach_bytes": {"default": 1_048_576, "least": 1, "most": 4_194_304},
+            "max_depth": {"default": 2, "least": 1, "most": 4_294_967_295_u64},
+        }),
         "{listed}"
     );
     let members = role["members"].as_array().expect("members");
