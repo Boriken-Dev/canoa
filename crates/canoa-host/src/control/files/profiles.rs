@@ -61,7 +61,9 @@ impl Files {
         let Ok(table) = self.own_tables() else {
             return Vec::new();
         };
-        let Some(overlays) = table.get("overlays").and_then(Value::as_object) else {
+        let name = "overlays";
+        let held = table.get(name);
+        let Some(overlays) = held.and_then(Value::as_object) else {
             return Vec::new();
         };
         overlays

@@ -43,7 +43,6 @@ crates/canoa-host/src/client_tools.rs json_macro 18
 crates/canoa-host/src/client_tools.rs json_parse 5
 crates/canoa-host/src/client_tools.rs key_read 5
 crates/canoa-host/src/client_tools/http.rs json_parse 1
-crates/canoa-host/src/config.rs json_parse 1
 crates/canoa-host/src/config_store.rs value_sig 3
 crates/canoa-host/src/content/cache.rs json_macro 1
 crates/canoa-host/src/content/cache.rs json_parse 1
@@ -93,7 +92,7 @@ crates/canoa-host/src/control/files/advanced.rs json_macro 3
 crates/canoa-host/src/control/files/advanced.rs value_sig 6
 crates/canoa-host/src/control/files/config.rs json_macro 5
 crates/canoa-host/src/control/files/config.rs key_read 1
-crates/canoa-host/src/control/files/config.rs value_sig 25
+crates/canoa-host/src/control/files/config.rs value_sig 24
 crates/canoa-host/src/control/files/folders.rs json_macro 8
 crates/canoa-host/src/control/files/folders.rs key_read 1
 crates/canoa-host/src/control/files/folders.rs value_sig 5
