@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/fake_host.dart';
 import 'fixtures/providers_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/guatiao_fixture.dart';
 
 const _waiting = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
 const _paired = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
@@ -81,7 +82,7 @@ final class _Harness {
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/hosting_panel_test.dart')));
 
-  testWidgets('every agent the host providers describe is listed, hosted or not, with its program found or not, and hosted in one action', (tester) async {
+  testForm('every agent the host providers describe is listed, hosted or not, with its program found or not, and hosted in one action', (tester) async {
     listBundledProviders();
     final host = _Harness();
     var opened = 0;
@@ -172,7 +173,7 @@ void main() {
     await tester.tap(find.text('Add an agent'));
     await tester.pumpAndSettle();
     for (final MapEntry(:key, :value) in values.entries) {
-      final box = find.byKey(Key('agent-field-$key'));
+      final box = find.byKey(Key('form-field-$key'));
       await tester.ensureVisible(box);
       await tester.enterText(box, value);
     }
@@ -184,7 +185,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('an agent added by hand goes to canoa.cfg on a loopback port of its own, with the keys the host says an entry takes', (tester) async {
+  testForm('an agent added by hand goes to canoa.cfg on a loopback port of its own, with the keys the host says an entry takes', (tester) async {
     final host = _Harness();
     await host.show(tester);
     await addDialog(tester, {'name': 'bad name', 'program': 'node', 'args': 'my agent.mjs\n--flag'});
@@ -198,7 +199,7 @@ void main() {
     await addDialog(tester, {'name': 'mine', 'program': 'node', 'args': 'my agent.mjs\n--flag', 'working_roots': 'relative/dir'});
     await addIt(tester);
     expect(find.text('The workspace must be a whole path.'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('agent-field-working_roots')), '/home/me/src');
+    await tester.enterText(find.byKey(const Key('form-field-working_roots')), '/home/me/src');
     await addIt(tester);
 
     final entry = (host.saved.single.host!['agents'] as Map)['mine'] as Map;
@@ -211,30 +212,31 @@ void main() {
     expect(find.text('mine'), findsOneWidget);
   });
 
-  testWidgets('what the host describes of an entry is what the dialog offers: a name is needed, and a program or a harness', (tester) async {
+  testForm('what the host describes of an entry is what the dialog offers: a name is needed, and a program or a harness', (tester) async {
     final host = _Harness();
     await host.show(tester);
     await addDialog(tester, {});
     expect(find.text('What it runs'), findsOneWidget, reason: "the host's sections are drawn");
     expect(find.text('Where it works'), findsOneWidget);
     for (final member in ['name', 'program', 'args', 'working_roots', 'accounts', 'profiles']) {
-      expect(find.byKey(Key('agent-field-$member')), findsOneWidget, reason: member);
+      expect(find.byKey(Key('form-field-$member')), findsOneWidget, reason: member);
     }
-    expect(find.byKey(const Key('agent-field-harness')), findsOneWidget, reason: 'a choice of the harnesses the host lists');
-    expect(find.byKey(const Key('agent-advanced')), findsOneWidget, reason: 'the rarer keys are folded');
+    expect(find.byKey(const Key('form-field-harness')), findsOneWidget, reason: 'a choice of the harnesses the host lists');
+    expect(find.byType(ExpansionTile), findsWidgets, reason: 'the rarer keys are folded');
     await addIt(tester);
-    expect(find.text('Name is needed'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('agent-field-name')), 'mine');
+    expect(tester.widget<Text>(find.byKey(const Key('form-problem-name'))).data, 'This is needed.', reason: 'said at the member');
+    expect(find.byKey(const Key('agent-problem')), findsOneWidget, reason: 'and above the form');
+    await tester.enterText(find.byKey(const Key('form-field-name')), 'mine');
     await addIt(tester);
     expect(find.text('Name a program or a harness.'), findsOneWidget);
     expect(host.saved, isEmpty);
 
     // A harness the host lists is chosen and written under its own key, with what an entry that runs one takes.
-    await tester.tap(find.byKey(const Key('agent-field-harness')));
+    await tester.tap(find.byKey(const Key('form-field-harness')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Codex').last);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('agent-field-accounts')), 'work\nhome');
+    await tester.enterText(find.byKey(const Key('form-field-accounts')), 'work\nhome');
     await addIt(tester);
     final entry = (host.saved.single.host!['agents'] as Map)['mine'] as Map;
     expect(entry, {'harness': 'codex', 'accounts': ['work', 'home'], 'listen': '127.0.0.1:7811'});
@@ -251,10 +253,8 @@ void main() {
   /// Opens Add an agent with a program, then names [source], which sits among the advanced keys.
   Future<void> nameSource(WidgetTester tester, String source) async {
     await addDialog(tester, {'name': 'mine', 'program': 'node'});
-    await tester.ensureVisible(find.byKey(const Key('agent-advanced')));
-    await tester.tap(find.byKey(const Key('agent-advanced')));
-    await tester.pumpAndSettle();
-    final box = find.byKey(const Key('agent-field-source'));
+    await _openFolded(tester);
+    final box = find.byKey(const Key('form-field-source'));
     await tester.ensureVisible(box);
     await tester.enterText(box, source);
     // The host is asked once the person stops typing.
@@ -262,7 +262,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('a source file named in Add an agent has its settings form drawn from what the host reads of the file, and the rule that refuses a value is said under it', (tester) async {
+  testForm('a source file named in Add an agent has its settings form drawn from what the host reads of the file, and the rule that refuses a value is said under it', (tester) async {
     final host = _Harness();
     final asked = <(String, Map<String, Object?>)>[];
     host.readSource = (file, settings) async {
@@ -279,29 +279,30 @@ void main() {
     expect(asked.single.$2, isEmpty, reason: 'with nothing entered yet');
     expect(find.text('Settings of the source file'), findsOneWidget);
     for (final member in ['isolation', 'workers']) {
-      expect(find.byKey(Key('source-settings-field-$member')), findsOneWidget, reason: member);
+      expect(find.byKey(Key('form-field-$member')), findsOneWidget, reason: member);
     }
-    expect(find.byKey(const Key('source-settings-note-isolation')), findsNothing, reason: 'a rule that says nothing leaves the field alone');
+    expect(find.byKey(const Key('form-said-isolation')), findsNothing, reason: 'a rule that says nothing leaves the field alone');
+    expect(find.byKey(const Key('form-problem-isolation')), findsNothing);
 
     // A value a rule reports is said under its field, and the entry can still be added.
-    await tester.enterText(find.byKey(const Key('source-settings-field-workers')), '9');
+    await tester.enterText(find.byKey(const Key('form-field-workers')), '9');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(asked.last.$1, 's.dll');
     expect(asked.last.$2, {'workers': 9});
-    expect(tester.widget<Text>(find.byKey(const Key('source-settings-note-workers'))).data, contains('expects at most 4'));
+    expect(tester.widget<Text>(find.byKey(const Key('form-said-workers'))).data, contains('expects at most 4'));
 
     // A value a rule refuses is said, and the entry is not added with it.
-    await tester.enterText(find.byKey(const Key('source-settings-field-isolation')), 'inherit');
+    await tester.enterText(find.byKey(const Key('form-field-isolation')), 'inherit');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('source-settings-note-isolation')), findsOneWidget);
+    expect(find.byKey(const Key('form-problem-isolation')), findsOneWidget, reason: 'a refusal is said at the field, in the colour of a problem');
     await addIt(tester);
     expect(find.byKey(const Key('agent-problem')), findsOneWidget);
     expect(find.textContaining('policy mine refuses it'), findsWidgets);
     expect(host.saved, isEmpty);
 
-    await tester.enterText(find.byKey(const Key('source-settings-field-isolation')), 'isolated');
+    await tester.enterText(find.byKey(const Key('form-field-isolation')), 'isolated');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     await addIt(tester);
@@ -310,7 +311,7 @@ void main() {
     expect(entry['source_settings'], {'isolation': 'isolated', 'workers': 9});
   });
 
-  testWidgets('a source file the host cannot read as a source says why and the entry is left to the host to refuse', (tester) async {
+  testForm('a source file the host cannot read as a source says why and the entry is left to the host to refuse', (tester) async {
     final host = _Harness();
     host.readSource = (file, settings) async => throw const SourceSettingsFailed('s.dll is not a source file');
     await host.show(tester);
@@ -331,7 +332,7 @@ void main() {
     expect(find.byKey(const Key('source-settings-unreadable')), findsNothing);
   });
 
-  testWidgets('a host that has not described an entry cannot have one added, and says so', (tester) async {
+  testForm('a host that has not described an entry cannot have one added, and says so', (tester) async {
     addTearDown(providerCatalog.clear);
     providerCatalog.clear();
     final host = _Harness();
@@ -342,7 +343,7 @@ void main() {
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Add').last).onPressed, isNull);
   });
 
-  testWidgets('an agent is given the reader of its quota from the ones the host offers', (tester) async {
+  testForm('an agent is given the reader of its quota from the ones the host offers', (tester) async {
     addTearDown(listBundledProviders);
     final answer = bundledProvidersJson();
     providerCatalog.adopt({
@@ -355,8 +356,9 @@ void main() {
     final host = _Harness();
     await host.show(tester);
     await addDialog(tester, {'name': 'mine', 'program': 'node', 'args': 'agent.mjs'});
-    await tester.ensureVisible(find.byKey(const Key('usage-reader')));
-    await tester.tap(find.byKey(const Key('usage-reader')));
+    await _openFolded(tester);
+    await tester.ensureVisible(find.byKey(const Key('form-field-usage')));
+    await tester.tap(find.byKey(const Key('form-field-usage')));
     await tester.pumpAndSettle();
     expect(find.text('As its command says'), findsWidgets);
     expect(find.text('antigravity'), findsOneWidget);
@@ -367,19 +369,19 @@ void main() {
     expect(entry['usage'], 'team_meter');
   });
 
-  testWidgets('an agent may be kept to a folder on a share, but not to a device or a bare server', (tester) async {
+  testForm('an agent may be kept to a folder on a share, but not to a device or a bare server', (tester) async {
     final host = _Harness();
     await host.show(tester);
     await addDialog(tester, {'name': 'mine', 'program': 'node', 'args': 'agent.mjs'});
     for (final refused in [r'\\.\pipe\x', r'\\fileserver']) {
-      final box = find.byKey(const Key('agent-field-working_roots'));
+      final box = find.byKey(const Key('form-field-working_roots'));
       await tester.ensureVisible(box);
       await tester.enterText(box, refused);
       await addIt(tester);
       expect(find.text('The workspace must be a whole path.'), findsOneWidget, reason: refused);
       expect(host.saved, isEmpty);
     }
-    await tester.enterText(find.byKey(const Key('agent-field-working_roots')), r'\\fileserver\projects\app');
+    await tester.enterText(find.byKey(const Key('form-field-working_roots')), r'\\fileserver\projects\app');
     await addIt(tester);
     final entry = (host.saved.single.host!['agents'] as Map)['mine'] as Map;
     expect(entry['working_roots'], [r'\\fileserver\projects\app']);
@@ -457,7 +459,7 @@ void main() {
     expect(host.tool.children.single.killed, isTrue);
   });
 
-  testWidgets('the host id a browser pins is shown once the host says it', (tester) async {
+  testForm('the host id a browser pins is shown once the host says it', (tester) async {
     final host = _Harness();
     unawaited(host.supervisor.apply(configPath: '/c/canoa.cfg'));
     await host.show(tester);
@@ -468,7 +470,7 @@ void main() {
     expect(find.textContaining(_methodShown), findsNothing, reason: 'a host that does not say its method shows none');
   });
 
-  testWidgets('with nothing to host the host is still up, and its id is shown', (tester) async {
+  testForm('with nothing to host the host is still up, and its id is shown', (tester) async {
     final host = _Harness();
     unawaited(host.supervisor.apply(configPath: '/c/canoa.cfg'));
     await host.show(tester);
@@ -492,7 +494,7 @@ void main() {
     expect(host.tool.started, hasLength(2));
   });
 
-  testWidgets('the method the host proves by is shown beside its id', (tester) async {
+  testForm('the method the host proves by is shown beside its id', (tester) async {
     final host = _Harness();
     unawaited(host.supervisor.apply(configPath: '/c/canoa.cfg'));
     await host.show(tester);
@@ -551,4 +553,14 @@ void main() {
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/hosting_pair_own_phone.png'));
     });
   });
+}
+
+/// Opens each fold of the open dialog: the form folds the rarer members of each of its sections.
+Future<void> _openFolded(WidgetTester tester) async {
+  final folds = find.byType(ExpansionTile);
+  for (var at = 0; at < folds.evaluate().length; at++) {
+    await tester.ensureVisible(folds.at(at));
+    await tester.tap(folds.at(at));
+    await tester.pumpAndSettle();
+  }
 }

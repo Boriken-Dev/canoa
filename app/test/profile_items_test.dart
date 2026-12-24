@@ -4,6 +4,7 @@ import 'package:canoa/profile/profile_editor.dart';
 import 'package:canoa/profile/profile_items.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 /// A guatiao schema of an object, as the host answers it.
 Map<String, Object?> _object(Map<String, Object?> properties, {List<String> required = const []}) => {
@@ -133,16 +134,16 @@ void main() {
     expect(catalog.byId('access')!.isSetting, isTrue);
   });
 
-  testWidgets('an item an extension adds has its form in the editor, and what is entered is kept under the item', (tester) async {
+  testForm('an item an extension adds has its form in the editor, and what is entered is kept under the item', (tester) async {
     final saved = await _pump(tester, ProfileItemCatalog()..adopt(_listed()), const Preset(model: 'opus'));
     expect(find.byKey(const Key('item-section-region')), findsOneWidget);
     expect(find.text('Where the session runs.'), findsOneWidget);
     expect(find.text('For claude-code only'), findsOneWidget);
     expect(find.byKey(const Key('item-section-model')), findsNothing, reason: 'the model has a row of its own');
-    expect(tester.widget<TextField>(find.byKey(const Key('item-region-field-name'))).decoration!.hintText, 'eu-west', reason: 'the form says its placeholder');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-name'))).decoration!.hintText, 'eu-west', reason: 'the form says its placeholder');
 
-    await tester.enterText(find.byKey(const Key('item-region-field-name')), 'north');
-    await tester.enterText(find.byKey(const Key('item-region-field-hosts')), 'a.example\n\n b.example ');
+    await tester.enterText(find.byKey(const Key('form-field-name')), 'north');
+    await tester.enterText(find.byKey(const Key('form-field-hosts')), 'a.example\n\n b.example ');
     await _save(tester);
     final made = saved.single.$2;
     expect(made.items, {
@@ -154,12 +155,12 @@ void main() {
     });
   });
 
-  testWidgets('a field the schema marks sensitive is masked and still reaches the profile as typed', (tester) async {
+  testForm('a field the schema marks sensitive is masked and still reaches the profile as typed', (tester) async {
     final saved = await _pump(tester, ProfileItemCatalog()..adopt(_listed()), const Preset());
-    final token = find.byKey(const Key('item-region-field-token'));
+    final token = find.byKey(const Key('form-field-token'));
     expect(tester.widget<TextField>(token).obscureText, isTrue);
-    expect(tester.widget<TextField>(find.byKey(const Key('item-region-field-name'))).obscureText, isFalse);
-    await tester.enterText(find.byKey(const Key('item-region-field-name')), 'north');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-name'))).obscureText, isFalse);
+    await tester.enterText(find.byKey(const Key('form-field-name')), 'north');
     await tester.enterText(token, 's3cret');
     await _save(tester);
     expect(saved.single.$2.items, {
@@ -169,25 +170,25 @@ void main() {
     expect(CanoaConfig.parse(written).presets['Deep']!.items['region'], {'name': 'north', 'token': 's3cret'}, reason: 'it round-trips through canoa.cfg');
   });
 
-  testWidgets('an item emptied is no longer set', (tester) async {
+  testForm('an item emptied is no longer set', (tester) async {
     final saved = await _pump(
       tester,
       ProfileItemCatalog()..adopt(_listed()),
       const Preset(items: {'region': {'name': 'north'}}),
     );
-    await tester.enterText(find.byKey(const Key('item-region-field-name')), '');
+    await tester.enterText(find.byKey(const Key('form-field-name')), '');
     await _save(tester);
     expect(saved.single.$2.items, isEmpty);
   });
 
-  testWidgets('the access is a form the host describes, and it is the profile\'s own access setting', (tester) async {
+  testForm('the access is a form the host describes, and it is the profile\'s own access setting', (tester) async {
     final saved = await _pump(tester, ProfileItemCatalog()..adopt(_listed()), const Preset());
     expect(find.byKey(const Key('item-section-access')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('item-access-field-sandbox')));
+    await tester.tap(find.byKey(const Key('form-field-sandbox')));
     await tester.pump();
     await tester.tap(find.text('read-only').last);
     await tester.pump();
-    await tester.tap(find.byKey(const Key('item-access-field-network')));
+    await tester.tap(find.byKey(const Key('form-field-network')));
     await tester.pump();
     await tester.tap(find.text('No').last);
     await tester.pump();
@@ -199,7 +200,7 @@ void main() {
     expect(made.items, isEmpty, reason: 'the access is kept as the profile\'s own setting, not as an item');
   });
 
-  testWidgets('an extension taken away takes its item from the editor, and the profile keeps the values and says they are not applied', (tester) async {
+  testForm('an extension taken away takes its item from the editor, and the profile keeps the values and says they are not applied', (tester) async {
     final catalog = ProfileItemCatalog()..adopt(_listed());
     final saved = await _pump(tester, catalog, const Preset(items: {'region': {'name': 'north'}}));
     expect(find.byKey(const Key('item-section-region')), findsOneWidget);

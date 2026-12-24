@@ -140,13 +140,13 @@ final _cases = <String, _Case>{
       'rows': [
         {'n': 'b', 'k': 'd'},
         {'n': '', 'k': 'd'},
-        {'n': 'a'},
+        {'n': 'a', 'k': 'd'},
       ],
     },
     const {
       'rows': [
         {'n': 'b', 'k': 'd'},
-        {'n': 'a'},
+        {'n': 'a', 'k': 'd'},
       ],
     },
   ),
@@ -168,6 +168,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.everything(), {'a': 'x', 'other': 1});
     expect(controller.values(), {'a': 'x'});
+  });
+
+  testForm('a row that leaves out a member with a default is sent with it', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(
+      controller: controller,
+      schema: _object({
+        'rows': {
+          'type': 'array',
+          'items': _object({'n': {'type': 'string'}, 'k': {'type': 'string', 'default': 'd'}}),
+        },
+      }),
+      values: const {
+        'rows': [
+          {'n': 'a'},
+        ],
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(controller.values(), {
+      'rows': [
+        {'n': 'a', 'k': 'd'},
+      ],
+    });
   });
 
   for (final MapEntry(:key, :value) in _cases.entries) {

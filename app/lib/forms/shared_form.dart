@@ -280,7 +280,18 @@ class _SharedFormState extends State<SharedForm> {
         _choicesFor(slot) == null;
   }
 
+  /// Whether the member is a pick that has an entry for leaving it empty, with words of its own: guatiao's pick says only "None" for that
+  /// entry, which is not what "as its command says" means, so the entry is drawn here with the host's words.
+  bool _picksWithEmpty(FormFieldSlot slot) {
+    final name = slot.widget;
+    final picks = name == null ? null : widget.choices[name];
+    return picks != null && picks.any((pick) => pick.value.isEmpty) && !slot.schema.isList && !slot.sensitive;
+  }
+
   Widget _field(BuildContext context, FormFieldSlot slot, Widget standard) {
+    if (_picksWithEmpty(slot)) {
+      return _row(context, slot, _EmptyEntryPick(key: Key('form-field-${slot.path}'), slot: slot, picks: widget.choices[slot.widget]!, enabled: widget.enabled), sideBySide: true);
+    }
     if (_linesOf(slot)) return _row(context, slot, _LinesField(key: Key('form-field-${slot.path}'), slot: slot, enabled: widget.enabled), sideBySide: true);
     if (slot.schema.node['x-from-secret'] != true) return standard;
     final key = slot.path;
@@ -341,6 +352,48 @@ class _SharedFormState extends State<SharedForm> {
           frame: _row,
         );
       },
+    );
+  }
+}
+
+/// A pick from what the host offers, one entry of which is empty (the member left unset) and has words of its own.
+class _EmptyEntryPick extends StatelessWidget {
+  const _EmptyEntryPick({super.key, required this.slot, required this.picks, required this.enabled});
+
+  final FormFieldSlot slot;
+  final List<SchemaChoice> picks;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final text = AppText.of(context);
+    final held = slot.text ?? '';
+    final all = [
+      ...picks,
+      if (held.isNotEmpty && !picks.any((pick) => pick.value == held)) SchemaChoice(value: held, label: text('form.not_offered', {'label': held})),
+    ];
+    return DropdownButton<String>(
+      isExpanded: true,
+      itemHeight: null,
+      value: held,
+      selectedItemBuilder: (context) => [
+        for (final each in all) Align(alignment: Alignment.centerLeft, child: Text(each.label, overflow: TextOverflow.ellipsis)),
+      ],
+      items: [
+        for (final each in all)
+          DropdownMenuItem<String>(
+            value: each.value,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(each.label, overflow: TextOverflow.ellipsis),
+                if (each.detail != null) Text(each.detail!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant), overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+          ),
+      ],
+      onChanged: enabled && slot.enabled ? (value) => slot.setText(value) : null,
     );
   }
 }

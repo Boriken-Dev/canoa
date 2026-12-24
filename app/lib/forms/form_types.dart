@@ -83,6 +83,13 @@ bool _blankRow(Map<String, Object?> entry, Map<String, Object?> row) {
   return true;
 }
 
+/// [row], a row of a list that holds something, with each member it leaves out set to its default: a row added is what is shown chosen.
+Map<String, Object?> _withDefaults(Map<String, Object?> entry, Map<String, Object?> row) => {
+  for (final MapEntry(:key, value: spec) in schemaProperties(entry).entries)
+    if (_map(spec)['default'] != null) key: _map(spec)['default'],
+  ...row,
+};
+
 /// What a form sends of [values] when it is kept: the members the schema declares that hold something (an empty text is nothing, a
 /// secret excepted), and of a list of objects the rows that hold something the person gave, each the same way. A member nobody declared
 /// is left out.
@@ -97,7 +104,7 @@ Map<String, Object?> keptValues(Map<String, Object?> schema, Map<String, Object?
     if (isRows && held is List) {
       final rows = [
         for (final row in held)
-          if (row is Map && !_blankRow(items, row.cast<String, Object?>())) keptValues(items, row.cast<String, Object?>()),
+          if (row is Map && !_blankRow(items, row.cast<String, Object?>())) _withDefaults(items, keptValues(items, row.cast<String, Object?>())),
       ];
       if (rows.isNotEmpty) out[key] = rows;
       continue;

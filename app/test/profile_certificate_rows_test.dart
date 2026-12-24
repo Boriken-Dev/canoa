@@ -7,6 +7,7 @@ import 'package:canoa/profile/profile_editor.dart';
 import 'package:canoa/profile/profile_items.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 /// The network item as the host lists it (`profile_items/list`), written by canoa-host's own test from what the build answers.
 Object? _networkAnswer() => jsonDecode(File('test/fixtures/profile_items_network.json').readAsStringSync());
@@ -34,7 +35,10 @@ Map<String, Object?> _certificatesAnswer() => {
 const _good = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const _old = '0f9e8d7c6b5a49382716a5b4c3d2e1f00f9e8d7c6b5a49382716a5b4c3d2e1f0';
 
-String _field(String suffix) => 'item-network-field-client_certificate_hosts-$suffix';
+const hostsPath = 'client_certificate_hosts';
+
+/// The control of [member] in the row at [row] of the list of hosts.
+String _cell(int row, String member) => 'form-field-$hostsPath[$row].$member';
 
 Preset _held(List<Map<String, Object?>> hosts) => Preset(items: {'network': {'client_certificate_hosts': hosts}});
 
@@ -99,7 +103,7 @@ void main() {
     expect(ProfileItemCatalog().asksForNetworkRoute, isFalse);
   });
 
-  testWidgets('a route of the profile is picked from the host\'s routes and kept as its name, with the destinations it is for', (tester) async {
+  testForm('a route of the profile is picked from the host\'s routes and kept as its name, with the destinations it is for', (tester) async {
     await tester.binding.setSurfaceSize(const Size(900, 2600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final catalog = ProfileItemCatalog()..adopt(_networkAnswer());
@@ -141,7 +145,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await _choose(tester, 'item-network-field-routes-0-field-route', 'system');
+    await _choose(tester, 'form-field-routes[0].route', 'system');
     await _save(tester);
     expect(saved.single.$2.items['network']!['routes'], [
       {'route': 'system', 'hosts': ['*.internal.example']},
@@ -197,7 +201,7 @@ void main() {
     expect(schemaProblem(proxy.schema, proxy.form, values), 'Hosts that get a client certificate: Hosts is needed');
   });
 
-  testWidgets('the network item draws a row for each entry, and a pattern edited and a certificate picked read back as pattern and identity', (tester) async {
+  testForm('the network item draws a row for each entry, and a pattern edited and a certificate picked read back as pattern and identity', (tester) async {
     final saved = await _pump(
       tester,
       _held([
@@ -205,14 +209,14 @@ void main() {
         {'pattern': '.*', 'identity': 'system'},
       ]),
     );
-    expect(find.byKey(Key(_field('row-0'))), findsOneWidget);
-    expect(find.byKey(Key(_field('row-1'))), findsOneWidget);
-    expect(find.byKey(Key(_field('row-2'))), findsNothing);
-    expect(tester.widget<TextField>(find.byKey(Key(_field('0-field-pattern')))).controller!.text, 'api[.]example[.]com');
+    expect(find.byKey(Key(_cell(0, 'pattern'))), findsOneWidget);
+    expect(find.byKey(Key(_cell(1, 'pattern'))), findsOneWidget);
+    expect(find.byKey(Key(_cell(2, 'pattern'))), findsNothing);
+    expect(tester.widget<TextField>(find.byKey(Key(_cell(0, 'pattern')))).controller!.text, 'api[.]example[.]com');
     expect(find.text('System (default)'), findsNWidgets(2), reason: 'each row shows its identity as the pick');
 
-    await tester.enterText(find.byKey(Key(_field('0-field-pattern'))), '(api|auth)[.]example[.]com');
-    await _choose(tester, _field('1-field-identity'), 'CN=Jose Alacan, O=Boriken Dev');
+    await tester.enterText(find.byKey(Key(_cell(0, 'pattern'))), '(api|auth)[.]example[.]com');
+    await _choose(tester, _cell(1, 'identity'), 'CN=Jose Alacan, O=Boriken Dev');
     await _save(tester);
     expect(_hosts(saved.single.$2), [
       {'pattern': '(api|auth)[.]example[.]com', 'identity': 'system'},
@@ -223,23 +227,23 @@ void main() {
     expect(_hosts(read), _hosts(saved.single.$2), reason: 'the rows round-trip through canoa.cfg');
   });
 
-  testWidgets('a row is added with the keystores\' own choice, moved, and removed, and the order is the one saved', (tester) async {
+  testForm('a row is added with the keystores\' own choice, moved, and removed, and the order is the one saved', (tester) async {
     final saved = await _pump(tester, _held([
       {'pattern': 'first', 'identity': 'system'},
       {'pattern': 'second', 'identity': _good},
     ]));
-    await tester.ensureVisible(find.byKey(Key(_field('add'))));
-    await tester.tap(find.byKey(Key(_field('add'))));
+    await tester.ensureVisible(find.byKey(Key('form-add-$hostsPath')));
+    await tester.tap(find.byKey(Key('form-add-$hostsPath')));
     await tester.pump();
-    expect(find.byKey(Key(_field('row-2'))), findsOneWidget);
-    await tester.enterText(find.byKey(Key(_field('2-field-pattern'))), 'third');
+    expect(find.byKey(Key(_cell(2, 'pattern'))), findsOneWidget);
+    await tester.enterText(find.byKey(Key(_cell(2, 'pattern'))), 'third');
 
-    await tester.ensureVisible(find.byKey(Key(_field('up-1'))));
-    await tester.tap(find.byKey(Key(_field('up-1'))));
+    await tester.ensureVisible(find.byKey(Key('form-up-$hostsPath-1')));
+    await tester.tap(find.byKey(Key('form-up-$hostsPath-1')));
     await tester.pump();
-    expect(tester.widget<TextField>(find.byKey(Key(_field('0-field-pattern')))).controller!.text, 'second', reason: 'the row moved with what it held');
-    expect(tester.widget<IconButton>(find.byKey(Key(_field('up-0')))).onPressed, isNull, reason: 'nothing above the first');
-    expect(tester.widget<IconButton>(find.byKey(Key(_field('down-2')))).onPressed, isNull, reason: 'nothing below the last');
+    expect(tester.widget<TextField>(find.byKey(Key(_cell(0, 'pattern')))).controller!.text, 'second', reason: 'the row moved with what it held');
+    expect(tester.widget<IconButton>(find.byKey(Key('form-up-$hostsPath-0'))).onPressed, isNull, reason: 'nothing above the first');
+    expect(tester.widget<IconButton>(find.byKey(Key('form-down-$hostsPath-2'))).onPressed, isNull, reason: 'nothing below the last');
     await _save(tester);
     expect(_hosts(saved.single.$2), [
       {'pattern': 'second', 'identity': _good},
@@ -247,23 +251,23 @@ void main() {
       {'pattern': 'third', 'identity': 'system'},
     ]);
 
-    await tester.ensureVisible(find.byKey(Key(_field('remove-0'))));
-    await tester.tap(find.byKey(Key(_field('remove-0'))));
+    await tester.ensureVisible(_removeButton);
+    await tester.tap(_removeButton);
     await tester.pump();
-    expect(find.byKey(Key(_field('row-2'))), findsNothing);
+    expect(find.byKey(Key(_cell(2, 'pattern'))), findsNothing);
     await _save(tester);
     expect(_hosts(saved.last.$2), [
       {'pattern': 'first', 'identity': 'system'},
       {'pattern': 'third', 'identity': 'system'},
     ]);
-    await tester.tap(find.byKey(Key(_field('remove-0'))));
-    await tester.tap(find.byKey(Key(_field('remove-0'))));
+    await tester.tap(_removeButton);
+    await tester.tap(_removeButton);
     await tester.pump();
     await _save(tester);
     expect(saved.last.$2.items, isEmpty, reason: 'a list with no entries leaves the item unset');
   });
 
-  testWidgets('a thumbprint the host no longer lists stays chosen and says it is not available; a refusal leaves only System', (tester) async {
+  testForm('a thumbprint the host no longer lists stays chosen and says it is not available; a refusal leaves only System', (tester) async {
     const gone = 'ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100';
     final saved = await _pump(tester, _held([
       {'pattern': 'corp', 'identity': gone},
@@ -277,14 +281,14 @@ void main() {
     await _pump(tester, _held([
       {'pattern': 'corp', 'identity': 'system'},
     ]), certificates: 'refused');
-    await tester.ensureVisible(find.byKey(Key(_field('0-field-identity'))));
-    await tester.tap(find.byKey(Key(_field('0-field-identity'))));
+    await tester.ensureVisible(find.byKey(Key(_cell(0, 'identity'))));
+    await tester.tap(find.byKey(Key(_cell(0, 'identity'))));
     await tester.pumpAndSettle();
     expect(find.text('CN=Jose Alacan, O=Boriken Dev'), findsNothing);
     expect(find.text('System (default)'), findsWidgets, reason: 'the only choice there is');
   });
 
-  testWidgets('the network item\'s rows, drawn from the host\'s own answer', (tester) async {
+  testForm('the network item\'s rows, drawn from the host\'s own answer', (tester) async {
     await _pump(
       tester,
       _held([
@@ -297,3 +301,6 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/profile_certificate_rows_desktop.png'));
   });
 }
+
+/// The button that takes the first row out: the form words it by the row's name.
+final _removeButton = find.byWidgetPredicate((widget) => widget is IconButton && (widget.tooltip ?? '').startsWith('Remove ')).first;

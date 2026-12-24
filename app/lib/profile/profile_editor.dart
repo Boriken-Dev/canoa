@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../chat/cache_lifetime.dart';
 import '../config/canoa_config.dart';
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../sources/source_choices.dart' show ModelChoice, ModelsFor, modelsFor;
 import 'profile.dart' show ProfileAccess;
@@ -415,7 +415,7 @@ class _ChoiceField extends StatelessWidget {
 }
 
 /// The form one item's provider describes, drawn from its schema and form: it holds the values the person gave and nothing else.
-class _ItemSection extends StatelessWidget {
+class _ItemSection extends StatefulWidget {
   const _ItemSection({super.key, required this.item, required this.values, required this.choices, required this.onChanged});
 
   final ProfileItemInfo item;
@@ -424,7 +424,21 @@ class _ItemSection extends StatelessWidget {
   final ValueChanged<Map<String, Object?>> onChanged;
 
   @override
+  State<_ItemSection> createState() => _ItemSectionState();
+}
+
+class _ItemSectionState extends State<_ItemSection> {
+  final _form = SharedFormController();
+
+  @override
+  void dispose() {
+    _form.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(
@@ -434,14 +448,14 @@ class _ItemSection extends StatelessWidget {
           Text(item.title, style: Theme.of(context).textTheme.titleSmall),
           if (item.help != null) Text(item.help!, style: Theme.of(context).textTheme.bodySmall),
           if (item.harnesses.isNotEmpty) Text('For ${item.harnesses.join(', ')} only', style: Theme.of(context).textTheme.bodySmall),
-          SchemaFields(
+          SharedForm(
+            controller: _form,
             schema: item.schema,
             form: item.form,
-            values: values,
-            idPrefix: 'item-${item.id}',
-            unsetEntry: true,
-            choices: choices,
-            onValues: (held) => onChanged(collectSchemaValues(item.schema, item.form, held)),
+            values: widget.values,
+            unsetChoice: true,
+            choices: widget.choices,
+            onChanged: (_) => widget.onChanged(_form.values()),
           ),
         ],
       ),

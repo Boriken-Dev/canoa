@@ -7,7 +7,7 @@ import '../acp/agent_commands.dart';
 import '../acp/share_path.dart';
 import '../brand.dart';
 import '../config/canoa_config.dart';
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../loadout/loadout_controller.dart' show FindProgram;
 import '../providers/provider_catalog.dart' show AgentProvider, EntryForm, providerCatalog;
@@ -635,6 +635,8 @@ class _AddAgentDialog extends StatefulWidget {
 /// nothing of the application's own; what it gives back is the keys the person set, by the names canoa.cfg gives them.
 class _AddAgentDialogState extends State<_AddAgentDialog> {
   Map<String, Object?> values = {};
+  final _entry = SharedFormController();
+  var _sourceForm = SharedFormController();
   String? error;
 
   /// The settings of the source file the entry names, as the host read them from the file, what was entered for them, and why the
@@ -649,6 +651,8 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
   @override
   void dispose() {
     _later?.cancel();
+    _entry.dispose();
+    _sourceForm.dispose();
     super.dispose();
   }
 
@@ -677,9 +681,13 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
     final file = _source;
     if (reader == null || file.isEmpty) return;
     final asked = ++_asked;
-    if (file != _readFile) sourceValues = {};
+    if (file != _readFile) {
+      sourceValues = {};
+      _sourceForm.dispose();
+      _sourceForm = SharedFormController();
+    }
     try {
-      final answer = await reader(file, read == null || file != _readFile ? const {} : collectSchemaValues(read!.schema, const {}, sourceValues));
+      final answer = await reader(file, read == null || file != _readFile ? const {} : _sourceForm.values());
       if (!mounted || asked != _asked) return;
       setState(() {
         _readFile = file;
@@ -706,12 +714,13 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
       await _readSource();
       if (!mounted) return;
     }
-    final kept = collectSchemaValues(form.schema, form.form, values);
-    final settings = read == null ? const <String, Object?>{} : collectSchemaValues(read!.schema, const {}, sourceValues);
+    final fine = _entry.check();
+    final kept = _entry.values();
+    final settings = read == null ? const <String, Object?>{} : _sourceForm.values();
     if (settings.isNotEmpty && kept['source'] != null) kept['source_settings'] = settings;
     final roots = kept['working_roots'];
     final problem =
-        schemaProblem(form.schema, form.form, values) ??
+        (fine ? null : context.t('form.fix')) ??
         read?.refusal ??
         (kept['program'] == null && kept['harness'] == null
             ? 'Name a program or a harness.'
@@ -745,12 +754,11 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
                   child: Text('This computer has not yet said what an agent takes.'),
                 )
               else
-                SchemaFields(
+                SharedForm(
+                  controller: _entry,
                   schema: form.schema,
                   form: form.form,
                   values: values,
-                  idPrefix: 'agent',
-                  keys: const {'usage': 'usage-reader'},
                   choices: {
                     // What the host offers is what can be chosen: its bundled agents' readers and the ones its libraries and sources add.
                     'usage_reader': _choices('As its command says', [
@@ -765,21 +773,20 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
                         if (each.harness) SchemaChoice(value: each.id, label: each.title, detail: each.id),
                     ]),
                   },
-                  onValues: _valuesChanged,
+                  onChanged: _valuesChanged,
                 ),
               if (read case final read?) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(context.t('hosting.source_settings_title'), style: Theme.of(context).textTheme.titleSmall),
                 ),
-                SchemaFields(
+                SharedForm(
                   key: ValueKey('source-settings-$_readFile'),
+                  controller: _sourceForm,
                   schema: read.schema,
-                  form: const {},
                   values: sourceValues,
-                  idPrefix: 'source-settings',
                   notes: read.notes,
-                  onValues: (held) {
+                  onChanged: (held) {
                     sourceValues = held;
                     _later?.cancel();
                     _later = Timer(const Duration(milliseconds: 400), () => unawaited(_readSource()));
