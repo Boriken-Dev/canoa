@@ -1485,7 +1485,7 @@ class _CanoaAppState extends State<CanoaApp> {
             action: NoticeAction(label: AppText.current('handover.show'), onPressed: () => unawaited(_showFullPage())),
           );
         case HandOverEnd.notOpened:
-          _shellNotices.show('This page cannot open the whole app in a page of its own.', kind: NoticeKind.error);
+          _shellNotices.show(AppText.current('handover.not_opened'), kind: NoticeKind.error);
         case HandOverEnd.tooLong:
           // The page opens as it always did; the draft stays here, and the person is told it did not go.
           open(address);

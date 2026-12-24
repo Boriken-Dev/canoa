@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:caney/instance_link.dart';
-import 'package:canoa/chat/attachments.dart';
 import 'package:canoa/chat/conversation_view.dart';
 import 'package:canoa/client/client_mode.dart';
 import 'package:canoa/client/hand_over.dart';

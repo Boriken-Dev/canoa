@@ -12,11 +12,11 @@ import '../chat/attachments.dart';
 import '../l10n/app_text.dart';
 
 /// What a hand-over of a conversation is called, and the version of its record.
-const String handOverKind = 'canoa.conversation';
+const String handOverKind = 'conversation.hand-over';
 const int handOverVersion = 1;
 
 /// The protocol of each stream that carries a file beside the record; its metadata is the name the record gives it.
-const String handOverFileProtocol = 'canoa/hand-over-file';
+const String handOverFileProtocol = 'hand-over/file';
 
 /// The address fragment that names the link, which the page takes out of its address at once.
 const String handOverFragment = 'link=';
