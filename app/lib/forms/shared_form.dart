@@ -47,7 +47,11 @@ class SharedFormController extends ChangeNotifier {
     final model = _model;
     if (_nothingToAsk) return true;
     if (model == null) return false;
-    _problems = model.check(placeholder: secretPlaceholder, except: _byTheApp);
+    final held = model.shownValue();
+    _problems = {
+      for (final MapEntry(:key, :value) in model.check(placeholder: secretPlaceholder, except: _byTheApp).entries)
+        if (!inBlankRow(_schema, held, key)) key: value,
+    };
     notifyListeners();
     return _problems.isEmpty;
   }

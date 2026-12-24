@@ -35,7 +35,6 @@
   "lib/extension/local_host_banner.dart": 3,
   "lib/extension/tab_bridge.dart": 1,
   "lib/extension/tab_header.dart": 2,
-  "lib/forms/schema_fields.dart": 14,
   "lib/history/session_move.dart": 1,
   "lib/ledger/ledger_list.dart": 13,
   "lib/loadout/loadout_editor.dart": 15,

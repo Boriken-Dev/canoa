@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa/config/canoa_config.dart';
-import 'package:canoa/forms/schema_fields.dart';
+import 'package:canoa/forms/shared_form.dart';
+import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/profile/profile_editor.dart';
 import 'package:canoa/profile/profile_items.dart';
 import 'package:material_ui/material_ui.dart';
@@ -179,26 +180,42 @@ void main() {
     expect([for (final each in listed.choices) each.value], ['system']);
   });
 
-  test('rows are kept in their order, a row nobody filled is dropped and a row without its required member is a problem', () {
+  testForm('rows are kept in their order, a row nobody filled is dropped and a row without its required member is a problem', (tester) async {
     final proxy = (ProfileItemCatalog()..adopt(_networkAnswer())).byId('network')!;
-    final values = {
-      'client_certificate_hosts': [
-        {'pattern': 'a[.]example', 'identity': _good},
-        {'identity': 'system'},
-        {'pattern': '.*', 'identity': 'system'},
-      ],
-    };
-    expect(collectSchemaValues(proxy.schema, proxy.form, values), {
+    Future<SharedFormController> draw(List<Object?> rows) async {
+      final controller = SharedFormController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppTextScope(
+            text: AppText(language: 'en'),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: SharedForm(key: UniqueKey(), controller: controller, schema: proxy.schema, form: proxy.form, values: {'client_certificate_hosts': rows}),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    final controller = await draw([
+      {'pattern': 'a[.]example', 'identity': _good},
+      {'identity': 'system'},
+      {'pattern': '.*', 'identity': 'system'},
+    ]);
+    expect(controller.values(), {
       'client_certificate_hosts': [
         {'pattern': 'a[.]example', 'identity': _good},
         {'pattern': '.*', 'identity': 'system'},
       ],
     });
-    expect(schemaProblem(proxy.schema, proxy.form, values), isNull, reason: 'a row with nothing but its default is not an entry');
-    values['client_certificate_hosts'] = [
+    expect(controller.check(), isTrue, reason: 'a row with nothing but its default is not an entry');
+    final missing = await draw([
       {'identity': _good},
-    ];
-    expect(schemaProblem(proxy.schema, proxy.form, values), 'Hosts that get a client certificate: Hosts is needed');
+    ]);
+    expect(missing.check(), isFalse, reason: 'a row with an identity and no hosts');
   });
 
   testForm('the network item draws a row for each entry, and a pattern edited and a certificate picked read back as pattern and identity', (tester) async {

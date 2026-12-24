@@ -20,7 +20,7 @@ import 'package:canoa/desktop/host_tool_io.dart';
 import 'package:canoa/secrets/secrets_controller.dart';
 import 'package:canoa/secrets/secrets_host.dart';
 import 'package:canoa/session_store.dart';
-import 'package:canoa/forms/schema_fields.dart' show SecretSource;
+import 'package:canoa/forms/form_types.dart' show SecretSource;
 import 'package:canoa_native/canoa_native.dart';
 import 'package:coqui_acp/secret.dart';
 import 'package:flutter_test/flutter_test.dart';

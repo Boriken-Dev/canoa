@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:canoa/attention/notifications_host.dart';
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
-import 'package:canoa/forms/schema_fields.dart';
+import 'package:canoa/forms/form_types.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/settings/notifications_section.dart';
 import 'package:caney/shell.dart' show NoticeView, ShellNotices, ShellNoticesScope;

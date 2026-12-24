@@ -83,6 +83,22 @@ bool _blankRow(Map<String, Object?> entry, Map<String, Object?> row) {
   return true;
 }
 
+/// Whether the member at [path] (`rows[1].name`) lies in a row of a list of objects that holds nothing the person gave: such a row is not an
+/// entry, so what it lacks is not a problem.
+bool inBlankRow(Map<String, Object?> schema, Map<String, Object?> values, String path) {
+  final at = RegExp(r'^([^\[.]+)\[(\d+)\]').firstMatch(path);
+  if (at == null) return false;
+  final key = at.group(1)!;
+  final entry = _map(_map(schemaProperties(schema)[key])['items']);
+  final rows = values[key];
+  final index = int.parse(at.group(2)!);
+  if (rows is! List || index >= rows.length || rows[index] is! Map) return false;
+  final row = (rows[index] as Map).cast<String, Object?>();
+  if (_blankRow(entry, row)) return true;
+  final rest = path.substring(at.end);
+  return rest.startsWith('.') && inBlankRow(entry, row, rest.substring(1));
+}
+
 /// [row], a row of a list that holds something, with each member it leaves out set to its default: a row added is what is shown chosen.
 Map<String, Object?> _withDefaults(Map<String, Object?> entry, Map<String, Object?> row) => {
   for (final MapEntry(:key, value: spec) in schemaProperties(entry).entries)

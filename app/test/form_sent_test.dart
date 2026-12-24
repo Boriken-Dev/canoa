@@ -1,9 +1,8 @@
 // What a form sends to the host for what a person typed, as a table of shapes the app's forms are made of, each with the value that is
-// sent. While the older form is still in the app, both are drawn, given the same typing, and must send that value.
+// sent. The older renderer was held to the same values while it existed.
 @Timeout(Duration(minutes: 2))
 library;
 
-import 'package:canoa/forms/schema_fields.dart';
 import 'package:canoa/forms/shared_form.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -196,20 +195,12 @@ void main() {
 
   for (final MapEntry(:key, :value) in _cases.entries) {
     testForm('sent: $key', (tester) async {
-      // The older form, given the same typing.
-      Map<String, Object?> older = {...value.values};
-      await tester.pumpWidget(_page(SchemaFields(key: const ValueKey('older'), schema: value.schema, form: value.form, values: older, onValues: (held) => older = held)));
-      await tester.pumpAndSettle();
-      await value.typing?.call(tester);
-      await tester.pumpAndSettle();
-      expect(collectSchemaValues(value.schema, value.form, older), value.sent, reason: 'the older form');
-
       final controller = SharedFormController();
       await tester.pumpWidget(_page(SharedForm(key: const ValueKey('newer'), controller: controller, schema: value.schema, form: value.form, values: value.values)));
       await tester.pumpAndSettle();
       await value.typing?.call(tester);
       await tester.pumpAndSettle();
-      expect(controller.values(), value.sent, reason: 'the form now');
+      expect(controller.values(), value.sent, reason: 'what the form sends');
     });
   }
 }

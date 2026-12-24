@@ -11,7 +11,7 @@ import 'programs.dart' show ProgramAsk;
 
 /// The question a job waits at, as a form. A question the host sealed (it carries the key made for it) is drawn by the card that
 /// seals what is typed to that key, so a secret goes to the host and nowhere else and [onAnswer] gets `{sealed: reply}`; a question
-/// with no key is drawn from its schema by [SchemaFields] and answers `{values}`.
+/// with no key is drawn from its schema by [SharedForm] and answers `{values}`.
 class JobQuestion extends StatefulWidget {
   const JobQuestion({super.key, required this.question, required this.onAnswer, required this.secrets, required this.agent});
 

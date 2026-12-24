@@ -4,7 +4,7 @@
 import 'dart:io';
 
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
-import 'package:canoa/forms/schema_fields.dart' show secretPlaceholder;
+import 'package:canoa/forms/form_types.dart' show secretPlaceholder;
 import 'package:canoa/settings/host_sections.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';

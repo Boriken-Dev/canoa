@@ -1,5 +1,5 @@
 import 'package:canoa/config/canoa_config.dart';
-import 'package:canoa/forms/schema_fields.dart';
+import 'package:canoa/forms/form_types.dart';
 import 'package:canoa/profile/profile_editor.dart';
 import 'package:canoa/profile/profile_items.dart';
 import 'package:material_ui/material_ui.dart';
