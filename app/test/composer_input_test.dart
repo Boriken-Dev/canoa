@@ -3,7 +3,7 @@
 // files and pictures and a drop come through caney, over caney's `TestDesktopFiles`.
 import 'dart:io';
 
-import 'package:caney/window_files.dart' show FilePasteArea, PickedFiles, clipboardFiles;
+import 'package:caney/window_files.dart' show PickedFiles;
 import 'package:canoa/chat/attach_drop.dart';
 import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -168,27 +168,35 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('a paste key held until the clipboard answered attaches the picture once, though V was let go meanwhile', (tester) async {
-    final (store, _, clipboard, _) = await _started(tester);
-    clipboard
-      ..copiedImage = _png
-      ..copiedText = 'the chart';
-    await tester.tap(find.byType(TextField).last);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    final copied = await clipboardFiles(tester.element(find.byType(TextField).last), alsoWithText: true);
-    // As caney does where the clipboard answers late: the files to the area, then the key up the focus tree, in one turn.
-    tester.widget<FilePasteArea>(find.byType(FilePasteArea).last).onFiles(copied);
-    const key = KeyDownEvent(physicalKey: PhysicalKeyboardKey.keyV, logicalKey: LogicalKeyboardKey.keyV, timeStamp: Duration.zero);
-    final node = FocusManager.instance.primaryFocus!;
-    for (final each in [node, ...node.ancestors]) {
-      if ((each.onKeyEvent?.call(each, key) ?? KeyEventResult.ignored) != KeyEventResult.ignored) break;
-    }
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await _attached(tester, 'Pasted image 1.png');
-    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'the chart');
-    expect(store.selected!.attachments, hasLength(1));
-    await finish(tester);
-  });
+  for (final (name, control) in [('V', true), ('V and Ctrl', false)]) {
+    testWidgets('a paste key held until the clipboard answered pastes the text and attaches the picture once, with $name let go meanwhile', (tester) async {
+      lateTestFiles();
+      final (store, _, clipboard, _) = await _started(tester);
+      clipboard
+        ..copiedImage = _png
+        ..copiedText = 'the chart';
+      // With Ctrl up the field is told to paste, and reads the platform's text itself.
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => switch (call.method) {
+        'Clipboard.getData' => {'text': 'the chart'},
+        'Clipboard.hasStrings' => {'value': true},
+        _ => null,
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.tap(find.byType(TextField).last);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      if (!control) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      testFiles.answer();
+      if (control) {
+        await tester.pump();
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await _attached(tester, 'Pasted image 1.png');
+      expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'the chart');
+      expect(store.selected!.attachments, hasLength(1));
+      await finish(tester);
+    });
+  }
 
   testWidgets('a file copied with its name as text: the file is attached and the name goes into the field once', (tester) async {
     final (store, _, clipboard, disk) = await _started(tester);

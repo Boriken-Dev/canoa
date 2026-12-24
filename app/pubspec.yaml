@@ -43,7 +43,7 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: d0b2f3595ad074d3fd44c22f0ba1b94a007bca4a
+      ref: 0bc81b5fd24abcc5511607e75c637ac227c2d063
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native

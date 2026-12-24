@@ -17,6 +17,13 @@ void useTestFiles() {
   });
 }
 
+/// Has the clipboard of the test that runs answer late, as Linux's does: call before the app is pumped, and `testFiles.answer()`
+/// to let it answer.
+void lateTestFiles() {
+  _current?.dispose();
+  _current = TestDesktopFiles(answersLate: true);
+}
+
 /// Drops [paths] at [where], a point of the view [viewId] (the test's own by default). Answers whether an area took them.
 Future<bool> dropFiles(WidgetTester tester, List<String> paths, Offset where, {int? viewId}) async {
   final took = testFiles.drop(paths, where, viewId: viewId);
