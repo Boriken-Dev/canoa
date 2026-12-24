@@ -333,11 +333,11 @@ try {
     expect((await sayingText(first)).includes("Where it sends"), "the dialog closed on 0 days");
     await picture(first, "exporter-refused-limit");
     await typing(first, "Keep days", "7", [640, 450]);
-    await typing(first, "Folder", "C:/Users/ana/telemetry", [640, 450]);
+    await typing(first, "Folder", "D:/ana/telemetry", [640, 450]);
     await pressing(first, "Add exporter", [640, 450]);
     await waitFor("the exporter in canoa.cfg", () => /\[host\.telemetry\.exporters\.ana-files\]/.test(configText()), 15_000);
     numbers.exporter = `${tableOf(configText(), "host.telemetry.exporters.ana-files")}${tableOf(configText(), "host.telemetry.exporters.ana-files.settings")}`;
-    for (const wanted of ["7", "C:/Users/ana/telemetry"]) expect(numbers.exporter.includes(wanted), `canoa.cfg lacks ${wanted}: ${numbers.exporter}`);
+    for (const wanted of ["7", "D:/ana/telemetry"]) expect(numbers.exporter.includes(wanted), `canoa.cfg lacks ${wanted}: ${numbers.exporter}`);
     expect(!configText().includes("[redacted]"), "[redacted] was written");
   });
 

@@ -95,14 +95,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('form-field-keep_days')), '7');
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.enterText(find.byKey(const Key('form-field-folder')), 'C:/Users/ana/telemetry');
+    await tester.enterText(find.byKey(const Key('form-field-folder')), 'D:/ana/telemetry');
     await tester.tap(find.byKey(const Key('telemetry-new-add')));
     await tester.pump(const Duration(seconds: 3));
     await until(() => file.readAsStringSync().contains('ana-files'), 'the exporter to be written');
     final written = file.readAsStringSync();
     debugPrint('canoa.cfg:\n$written');
     expect(written, contains('keep_days = 7'));
-    expect(written, contains('C:/Users/ana/telemetry'));
+    expect(written, contains('D:/ana/telemetry'));
     expect(written, isNot(contains('[redacted]')));
     if (environment['CANOA_TEST_FORM_CONTROL'] == '1') expect(written, contains('keep_days = 70'), reason: 'the control: what was not typed');
 
