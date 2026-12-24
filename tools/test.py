@@ -500,6 +500,15 @@ def examples_step(ctx, jobs, absent):
     return Step("examples", ["cargo", "build", "--workspace", "--bin", "canoa", "--examples", *jobs], ctx.root, "rust", skip=absent)
 
 
+def needs_library(app, tests):
+    """Whether a selected test draws a form: it says so with `testForm(` or by naming the fixture that gives it the host's library."""
+    for test in tests:
+        text = (app / test).read_text(encoding="utf-8", errors="replace")
+        if "testForm(" in text or "guatiao_fixture" in text:
+            return True
+    return False
+
+
 def plan_flutter(ctx, opts, why, rust_has_examples):
     app = ctx.root / "app"
     if ctx.files is not None:
@@ -536,6 +545,13 @@ def plan_flutter(ctx, opts, why, rust_has_examples):
         env["CANOA_TEST_HOST"] = str(exe)
         if not rust_has_examples:
             steps.append(examples_step(ctx, ["--jobs", str(opts.jobs)] if opts.jobs else [], missing(ctx, "cargo", "install Rust")))
+    if needs_library(app, tests):
+        # A form is drawn by guatiao's widgets over its C functions, which the host's library (canoa-ffi) carries; a test finds it by this.
+        lib = "canoa_ffi.dll" if ctx.windows else ("libcanoa_ffi.dylib" if sys.platform == "darwin" else "libcanoa_ffi.so")
+        env["CANOA_TEST_LIBRARY"] = str(target_dir(ctx) / "debug" / lib)
+        steps.append(Step("canoa_ffi", ["cargo", "build", "-p", "canoa-ffi", "--lib", *(["--jobs", str(opts.jobs)] if opts.jobs else [])],
+                          ctx.root, "rust", skip=missing(ctx, "cargo", "install Rust")))
+        why.append("flutter: a selected test draws a form, so canoa-ffi is built and CANOA_TEST_LIBRARY names it")
     conc = ["--concurrency", str(opts.jobs)] if opts.jobs else []
     name_re = []
     if not opts.slow and ctx.slow.flutter_names:

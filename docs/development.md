@@ -113,6 +113,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 mkdocs build --strict
 ```
 
+A Flutter test that draws a form (`testForm(...)` of `app/test/fixtures/guatiao_fixture.dart`) needs the host's library, since guatiao's widgets call C functions that `canoa-ffi` carries: `cargo build -p canoa-ffi --lib` first. The test finds `target/debug/canoa_ffi.dll` (`libcanoa_ffi.so`, `libcanoa_ffi.dylib`) by itself, then `target/release/`, or the file `CANOA_TEST_LIBRARY` names; `tools/test.py` builds it and sets the variable for a run that selects such a test, which is the one step the gate has to take (a gate that runs `flutter test` by hand builds the library first). Without the file those tests are reported as skipped, with that reason, never as passed. It costs a run one build of `canoa-ffi` (the host's own, minutes cold and nothing when the host is built already; the dev library is about 160 MB) and a library opened once per test file, which takes milliseconds.
+
 Flutter tests that talk to a real host need `CANOA_TEST_HOST=<path to target/debug/canoa>` and the examples built (`cargo build -p canoa-host --bin canoa --examples`); `tools/test.py` sets the variable and builds the examples for the test files that need them.
 
 ### Ignored tests

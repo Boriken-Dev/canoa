@@ -200,6 +200,20 @@ class Flutter(unittest.TestCase):
         self.assertTrue(test.env["CANOA_TEST_HOST"].endswith("canoa"))
         self.assertIn("examples", names(steps))
 
+    def test_a_test_that_draws_a_form_builds_the_host_library_and_names_it(self):
+        (self.root / "app/test/form_test.dart").write_text("import '../lib/a.dart';\nvoid f() => testForm('x', (t) async {});\n", encoding="utf-8")
+        steps, why = plan(self.root, ["app/lib/a.dart"], only=["flutter"])
+        self.assertIn("canoa_ffi", names(steps))
+        self.assertLess(names(steps).index("canoa_ffi"), names(steps).index("flutter_test_1"))
+        test = next(s for s in steps if s.name == "flutter_test_1")
+        self.assertRegex(test.env["CANOA_TEST_LIBRARY"], r"canoa_ffi\.dll$|libcanoa_ffi\.(so|dylib)$")
+        self.assertTrue(any("draws a form" in w for w in why))
+
+    def test_tests_that_draw_no_form_do_not_build_the_library(self):
+        steps, _ = plan(self.root, ["app/lib/a.dart"], only=["flutter"])
+        self.assertNotIn("canoa_ffi", names(steps))
+        self.assertNotIn("CANOA_TEST_LIBRARY", next(s for s in steps if s.name == "flutter_test_1").env)
+
     def test_nothing_under_app_means_no_flutter_step(self):
         steps, _ = plan(self.root, ["crates/lone/src/lib.rs"], only=["flutter"])
         self.assertEqual(steps, [])
