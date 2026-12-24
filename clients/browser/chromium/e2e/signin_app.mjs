@@ -57,6 +57,12 @@ export async function startBrowser(executable, { width = 1280, height = 800 } = 
       const made = await (await fetch(`http://127.0.0.1:${debug}/json/new?about:blank`, { method: "PUT" })).json();
       const page = new Session(made.webSocketDebuggerUrl);
       sessions.push(page);
+      // Closing the session leaves the tab open, and a tab holds the portal's connections until it goes: the browser then stops loading new ones.
+      const closeSocket = page.close.bind(page);
+      page.close = () => {
+        closeSocket();
+        fetch(`http://127.0.0.1:${debug}/json/close/${made.id}`).catch(() => {});
+      };
       page.requests = [];
       page.statuses = [];
       page.socket.addEventListener("message", (event) => {

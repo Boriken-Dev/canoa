@@ -11,8 +11,11 @@
 //   CANOA_E2E_BROWSER=<msedge or chrome> CANOA_E2E_URL=http://localhost:PORT CANOA_E2E_USER=<account> \
 //   CANOA_E2E_PASSWORD=<its password> [CANOA_E2E_SHOTS=<directory>] node e2e/portal_totp.mjs
 //
+// With CANOA_E2E_RESTART=<a command that restarts the portal> the run also restarts it between the password and the code.
+//
 // The page's own text is read from Flutter's accessibility tree and typed through its inputs (e2e/signin_app.mjs). The codes are
 // computed here from the secret the setup page shows, as an authenticator app does (RFC 6238).
+import { execSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -34,6 +37,13 @@ const shots = process.env.CANOA_E2E_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
 const browser = await startBrowser(executable);
+const opened = [];
+const openTab = browser.open.bind(browser);
+browser.open = async (...args) => {
+  const tab = await openTab(...args);
+  opened.push(tab);
+  return tab;
+};
 const results = [];
 async function check(name, run) {
   try {
@@ -47,6 +57,8 @@ async function check(name, run) {
     results.push(`FAIL ${name}: ${String(error.message).slice(0, 700)}`);
   }
   console.log(results.at(-1));
+  // A tab left open holds the portal's connections, and the browser then stops loading the next one: each check ends with its tabs closed.
+  for (const each of opened.splice(0)) each.close();
 }
 
 const base32 = (text) => {
@@ -65,9 +77,12 @@ const base32 = (text) => {
   return Buffer.from(out);
 };
 // The code for the thirty-second step `ahead` steps from now. A code is accepted once, and only later than the last one used.
+let usedStep = -1;
 const code = (secret, ahead) => {
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + ahead));
+  const step = Math.floor(Date.now() / 30000) + ahead;
+  usedStep = Math.max(usedStep, step);
+  counter.writeBigUInt64BE(BigInt(step));
   const digest = createHmac("sha1", base32(secret)).update(counter).digest();
   const offset = digest[19] & 15;
   const number = ((digest[offset] & 127) << 24) | (digest[offset + 1] << 16) | (digest[offset + 2] << 8) | digest[offset + 3];
@@ -169,12 +184,13 @@ try {
   await check("a code's field carries autocomplete=one-time-code for a password manager", async () => {
     const first = await screen();
     await passwordStep(first);
+    first.close();
     const twin = await screen();
     await waitFor("the code field", async () => (await fields(twin)).includes("Code"), 20_000);
     const plain = await browser.open(`${base}/portal/login`);
     const words = await autofillWords(twin, plain, ["Code"]);
     if (!words.Code.some((word) => word.startsWith("one-time-code"))) throw new Error(JSON.stringify(words));
-    await signOut(first);
+    await signOut(twin);
   });
 
   await check("Set up a code opens the setup page, which shows the link, a QR code and recovery codes, and the first code signs in", async () => {
@@ -233,6 +249,36 @@ try {
       console.log(`  round ${round}: ${expected}`);
     }
   });
+
+  // The portal keeps a sign-in that waits for its code in memory (docs/portal.md, "Second step"): a restart ends it, and the person
+  // starts over from the password. CANOA_E2E_RESTART is the command that restarts the portal.
+  if (process.env.CANOA_E2E_RESTART) {
+    const methods = (page) => page.run(`fetch('/portal/methods').then(async (r) => r.status + ' ' + (await r.text()))`);
+    await check("a restart of the portal ends a sign-in waiting for its code: the screen starts over, a code sent for it is refused, and a new sign-in goes through", async () => {
+      const waiting = await screen();
+      await passwordStep(waiting);
+      const before = await methods(waiting);
+      if (!before.includes('"step":"next"')) throw new Error(`before the restart: ${before}`);
+      execSync(process.env.CANOA_E2E_RESTART, { stdio: "ignore" });
+      const after = await waitFor("the portal's answer", () => methods(waiting).catch(() => null), 30_000);
+      if (after.includes('"step"') || !after.startsWith("200 ") || !after.includes("password")) throw new Error(`after the restart: ${after}`);
+      // The screen that was waiting for a code posts one: nothing waits for it, so the first step is what the portal offers, and a code is not a method it offers (403, before anything is asked or counted).
+      const sent = await waiting.run(`fetch('/portal/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'method=totp&code=${code(secret, 0)}' }).then((r) => r.status + ' ' + r.headers.get('portal-refusal') + ' ' + document.cookie.length)`);
+      console.log(`  a code posted after the restart answered: ${sent}`);
+      if (!sent.startsWith("403 method-not-offered")) throw new Error(`a code posted after the restart: ${sent}`);
+      // A page loaded now starts at the first step, and signing in again, with the next code, goes through.
+      const again = await screen();
+      await seeingField(again, "Account");
+      if ((await fields(again)).join() !== "Account,Password") throw new Error(`fields ${await fields(again)}`);
+      await passwordStep(again);
+      while (Math.floor(Date.now() / 30000) <= usedStep) await sleep(1000);
+      await submitCode(again, "Code", code(secret, 0));
+      await waitFor("the site", async () => (await where(again)) === "/", 20_000);
+      const answer = await signedInAs(again);
+      if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
+      await signOut(again);
+    });
+  }
 
   await check("Start again goes back to the first step and the code field is gone", async () => {
     const page = await screen();
