@@ -520,22 +520,27 @@ fn what_an_answer_said_reaches_the_agent_and_is_left_out_of_the_runs_record() {
         canoa::brand::TASK_SERVER,
         serde_json::json!({"question": "Which one?"})
     );
-    let id = place.detached(&ask, &["--role", "r"]);
+    // The agent goes on for a while once answered, so a watch started then follows a live task.
+    let id = place.detached(&steps(&[ask, "Pause 3000".to_owned()]), &["--role", "r"]);
     let output = place.run(&["task", "wait", &id]);
     assert_eq!(output.status.code(), Some(5), "{}", said(&output));
     let watch = started(&place, &["task", "watch", &id]);
     let output = place.run(&["task", &id, "--send", "the zebra-coloured one"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    assert_eq!(completed(&place, &id).trim(), "called");
-    // The answer goes to the runner as a message it hands the agent, never into the task: `watch` streams the task's events
-    // and `--json` its row, and neither holds it.
-    let watched = watch.wait_with_output().expect("ends");
-    assert_eq!(watched.status.code(), Some(0), "{}", said(&watched));
-    assert!(
-        !said(&watched).contains("zebra-coloured"),
-        "{}",
-        said(&watched)
-    );
+    let late = started(&place, &["task", "watch", &id]);
+    assert!(completed(&place, &id).contains("called"));
+    // The answer goes to the runner as a message it hands the agent, never into the task (neither its history nor a status):
+    // `watch` prints the task's A2A events as JSON lines (its only form), the first being the whole task with its history, and
+    // `--json` its row, and none holds it, a watch started after the answer included.
+    for watch in [watch, late] {
+        let watched = watch.wait_with_output().expect("ends");
+        assert_eq!(watched.status.code(), Some(0), "{}", said(&watched));
+        assert!(
+            !said(&watched).contains("zebra-coloured"),
+            "{}",
+            said(&watched)
+        );
+    }
     let output = place.run(&["task", &id, "--json"]);
     assert!(
         !said(&output).contains("zebra-coloured"),
