@@ -1,4 +1,4 @@
-# coqui-access/providers/access/passkey/plugin at 2a8b14edd1f834071e739dc6473029204097fded, with what it inherits written out.
+# coqui-access/providers/access/passkey/plugin at 4a8aa93414b0f7e14af4cf7cb3b6be401fe43731, with what it inherits written out.
 [package]
 name = "coqui-access-passkey-plugin"
 description = "coqui-access-passkey as a library a host loads"

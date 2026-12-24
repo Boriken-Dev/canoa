@@ -8,7 +8,8 @@ source at <https://github.com/Boriken-Dev/coqui-access>.
 | Feature | Adds | Default |
 | --- | --- | --- |
 | `file` | module `file`: `FileTable`, `Codec`, `Source`, private writes; `serde` and `guatiao-serde` with no format feature | no |
-| `db` | module `db`: `AccessTables`, `DbTable`, `TableNames`, `Removed`; `coqui-db` with `records` and `databases` (SQLite, bundled, and PostgreSQL) | no |
+| `db` | module `db`: `AccessTables`, `DbTable`, `TableNames`, `Removed`; `coqui-db` with `records`, `sqlite` (bundled) and `postgres` | no |
+| `db-sqlite` | the same module over SQLite alone: `coqui-db` with `records` and `sqlite`, no PostgreSQL client and none of its TLS crates; `db` includes it | no |
 | `cache` | module `cache`: `Cached`, `CacheOptions`, `CacheSetting`; `moka` (`sync` only) | no |
 
 MSRV Rust 1.89. A default build depends on `coqui-access` (for guatiao), `coqui-builder`, `aes-gcm`, `argon2`, `data-encoding`,
@@ -413,7 +414,7 @@ pub fn unix_now() -> i64;                                    // whole seconds si
   means "could not find out", never "no") and with `writing` where it puts, removes or opens
   a table from configuration.
 
-## Records in a database (`coqui_access_kit::db`, feature `db`)
+## Records in a database (`coqui_access_kit::db`, feature `db` or `db-sqlite`)
 
 ```rust
 pub struct TableNames { pub records: String, pub revisions: String }   // non_exhaustive; Default "access_records", "access_revisions"; new(records, revisions)
@@ -479,7 +480,7 @@ pub struct ThrottleLimits {             // Describe; Copy; non_exhaustive; DEFAU
 pub enum Subject<'a> { Account(&'a str), Certificate, Passkey }       // non_exhaustive; the method counted
 pub struct Origin<'a> { pub address: Option<IpAddr>, pub device: Option<&'a Device> }   // non_exhaustive; new(address), .device(&d)
 pub enum Limit { Account, Address, Network, AccountAll, Device, Unknown, Person, PersonDay, Held }   // non_exhaustive; for the log
-pub struct Refused { pub limit: Limit, pub answer_in: Duration }      // non_exhaustive
+pub struct Refused { pub limit: Limit, pub answer_in: Duration, pub clears_in: Duration }   // non_exhaustive
 #[must_use] pub struct Attempt { pub wait: Duration, .. }             // a failure until given back
 pub struct Tries;                       // Keyed (account() None) + guatiao: what a shared table keeps
 pub struct Device;                      // opaque; Debug shows nothing
@@ -498,7 +499,8 @@ impl Throttle {
     pub fn begin_step(&self, person: &str) -> Result<Attempt, Refused>;
     pub fn succeeded(&self, attempt: Attempt);
     pub fn not_judged(&self, attempt: Attempt);
-    pub fn clear_person(&self, person: &str);
+    pub fn clear_person(&self, person: &str) -> Result<(), SourceError>;
+    pub fn clear_account(&self, name: &str) -> Result<(), SourceError>;   // reads the whole table
     pub fn records(&self) -> usize;                                   // this process's records, every kind
 }
 ```
@@ -521,6 +523,12 @@ impl Throttle {
   and every mark made before is nobody's. A mark older than `lasts` is nobody's. `Devices` keeps no table.
 - `begin_step(person)` counts a step after the first (a code, a second factor) against `per_person` a window and
   `per_person_day` a day, by the account's id; `clear_person` is an administrator's unlock.
+- `clear_account(name)` is the same for the account of that name: the failures from everywhere, at any one address and on any
+  known device no longer hold or slow it. What an address, a network or the visitors of unknown address failed in all stays
+  counted. An error of either means the shared table was not cleared and the refusal may stand.
+- `Refused::clears_in` is how long until the limit lets a try through again if nobody makes one before (never zero; for
+  `Limit::Held` it is `slow_most_s`), for a `Retry-After`; another limit may still refuse then. After `AccountAll`, `Network` and
+  `Unknown` it tells when other people's tries were made: say the whole window there if visitors should not know.
 - A wait holds a connection: past `held_most` waiting at once a try is refused (`Limit::Held`, `answer_in` zero) and
   not counted. Any other refusal's `answer_in` is `refusal_s`. Tell the visitor the same whatever the limit.
 - Records keep the address (its /64 or /48 for IPv6), digests of account names and person ids, and the
@@ -650,14 +658,17 @@ pub use crate::session::{Marks, SignedIn};
 - `Trying::pass` refuses a step naming nobody or another person (`OtherPerson`). `settle` and
   `keep` merge onto the current record: same `(method, provider)` replaces in place, another
   stands beside; `Marks` fields override when `Some`, except `Marks::certificate` stays once a
-  certificate step passed unless another certificate step sets it; `note` stays until replaced.
+  certificate step passed unless another certificate step sets it, and `certificate_pinned` goes
+  with the certificate it was said of (taken, `Some` or `None`, whenever that certificate is);
+  `note` stays until replaced.
 - When `settle` finds unseen steps from a concurrent request, it answers `Next::Again(step)`
   with all steps (even when the stale decision was a refusal); a complete decision stays
   `Complete` with every step and the record's note at removal.
 - `copy` leaves the first waiting sign-in intact and never evicts it at `per_person`;
   `hand_over` ends the first for one caller only. Both preserve steps, marks, note and
   `tries_used`, and take `lasts_s` (or the default) from now.
-- `settle` and `keep` store before trimming `per_person`, ignore trim failures, and run
+- `settle` and `keep` store before trimming `per_person` (the first begun goes first, also of
+  several begun in one second), ignore trim failures, and run
   `sweep` at most once an hour. `end_all` removes all records of `person` (unreadable rows
   included on row-tracked tables).
 
@@ -670,8 +681,8 @@ pub struct SessionLimits { pub lasts_s: Option<u64>, pub idle_s: Option<u64>, pu
     // Describe, Copy, PartialEq, Eq, non_exhaustive; DEFAULT and Default (43 200, None, 20); each key optional, `none` for no bound
 impl SessionLimits { pub const fn lasts_s(self, Option<u64>) -> Self; pub const fn idle_s(self, Option<u64>) -> Self;
                      pub const fn per_person(self, Option<u32>) -> Self; }
-pub struct Marks { pub password_at: Option<i64>, pub certificate: Option<String>, pub passkey: Option<String>,
-                   pub code_made: Option<i64>, pub origin: Option<String> }   // Default, ToValue, FromValue, Schema, non_exhaustive; builders
+pub struct Marks { pub password_at: Option<i64>, pub certificate: Option<String>, pub certificate_pinned: Option<bool>,
+                   pub passkey: Option<String>, pub code_made: Option<i64>, pub origin: Option<String> }   // Default, ToValue, FromValue, Schema, non_exhaustive; builders
 pub struct SignedIn { pub person: String, pub name: String, pub steps: Vec<Factor>, pub marks: Marks, pub program: bool }
     // ToValue, FromValue, Schema, non_exhaustive; SignedIn::new(person, steps), .name(..), .marks(..), .program(bool)
 pub struct Session { pub id: String, pub signed_in: SignedIn, pub issued: i64, pub seen: i64, pub until: Option<i64> }
@@ -724,7 +735,8 @@ impl Sessions {
   restart—ends it at `idle_s`.
 - `issue` stores the new session first, then removes expired sessions of `person` and evicts
   the oldest unused live sessions of the same `program` kind past `per_person` (programs and
-  pages counted apart). What cannot be removed then does not fail the sign-in and goes at the
+  pages counted apart; of those last used in one second the first issued goes first, a record
+  written before the order stamp was before any that has one). What cannot be removed then does not fail the sign-in and goes at the
   next one. `issue` also calls `sweep` at most once an hour in the process and
   ignores a sweep failure. `sweep` removes expired records (judged with the process's latest
   use) in one `Table::remove_where` write, forgets them in memory, and forgets in-memory
@@ -732,6 +744,11 @@ impl Sessions {
 - Records whose `issued` or `seen` is more than 60 s ahead of the clock are `Gone`;
   `password_within` is `false` for a future `password_at`. `Which` matches the recorded
   `steps` (`Certificate { keep }` and `Passkey(Some)` narrow by `marks`).
+- `Marks::certificate_pinned` is what the host found at sign-in: `Some(true)` when the certificate
+  step was accepted by a pin of that very fingerprint, `Some(false)` when by a pin of its key or a
+  certificate authority, `None` when not said (every record written before the mark). Only a
+  `Some(true)` session can be checked again by its fingerprint alone. A record written before
+  `certificate_pinned` or the order stamp reads back as it was, with them absent; no table changes.
 
 ## Session cookies and origin checks (`coqui_access_kit::cookie`)
 
