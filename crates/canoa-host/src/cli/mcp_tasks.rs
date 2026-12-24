@@ -945,7 +945,7 @@ fn event_state(event: &StreamResponse) -> Option<&'static str> {
     match event {
         StreamResponse::Task(task) => Some(runner::state_of(&task.status.state)),
         StreamResponse::StatusUpdate(update) => Some(runner::state_of(&update.status.state)),
-        StreamResponse::Message(_) | StreamResponse::ArtifactUpdate(_) => None,
+        _ => None,
     }
 }
 
