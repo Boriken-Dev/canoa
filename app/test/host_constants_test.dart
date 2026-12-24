@@ -66,7 +66,7 @@ void main() {
       );
     }
     // The server is a `[sdk.NAME]` table of the `server` provider with an address and the operations it does.
-    expect(raw, contains('"provider" | "address" | "key_env"'));
+    expect(fieldsOf('RawSdk').containsAll(['provider', 'address', 'key_env']), isTrue);
     expect(
       _host('../../canoa/src/sdk/openai_shape.rs'),
       contains('pub const SERVER_ID: &str = "server";'),
