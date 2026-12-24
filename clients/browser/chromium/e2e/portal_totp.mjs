@@ -21,7 +21,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
-  appReady, autofillWords, control, fields, notSeeing, press, seeing, seeingField, signInByPassword, sleep, startBrowser, submitCode, typeInto, waitFor,
+  appReady, autofillInputs, control, fields, notSeeing, press, seeing, seeingField, signInByPassword, sleep, startBrowser, submitCode, typeInto, waitFor,
 } from "./signin_app.mjs";
 
 const need = (name) => {
@@ -163,9 +163,10 @@ try {
     const twin = await screen();
     await seeingField(twin, "Account");
     const plain = await browser.open(`${base}/portal/login`);
-    const words = await autofillWords(twin, plain, ["Account", "Password"]);
+    const found = await autofillInputs(twin, plain, ["Account", "Password"]);
     for (const label of ["Account", "Password"]) {
-      if (!words[label].includes("username:text") || !words[label].includes("current-password:password")) throw new Error(JSON.stringify(words));
+      if (!found[label].words.includes("username:text") || !found[label].words.includes("current-password:password")) throw new Error(JSON.stringify(found[label].words));
+      if (!found[label].atCentre("username") || !found[label].atCentre("current-password")) throw new Error(`not at the ${label} field: ${JSON.stringify(found[label].inputs)}`);
     }
   });
 
@@ -188,8 +189,9 @@ try {
     const twin = await screen();
     await waitFor("the code field", async () => (await fields(twin)).includes("Code"), 20_000);
     const plain = await browser.open(`${base}/portal/login`);
-    const words = await autofillWords(twin, plain, ["Code"]);
-    if (!words.Code.some((word) => word.startsWith("one-time-code"))) throw new Error(JSON.stringify(words));
+    const found = await autofillInputs(twin, plain, ["Code"]);
+    if (!found.Code.words.some((word) => word.startsWith("one-time-code"))) throw new Error(JSON.stringify(found.Code.words));
+    if (!found.Code.atCentre("one-time-code")) throw new Error(`not at the Code field: ${JSON.stringify(found.Code.inputs)}`);
     await signOut(twin);
   });
 
@@ -243,7 +245,7 @@ try {
         await waitFor("the site", async () => (await where(page)) === "/", 20_000);
         await signOut(page);
       } else {
-        await seeing(page, "That code was not accepted.");
+        await seeing(page, "That recovery code was not accepted.");
         await signOut(page);
       }
       console.log(`  round ${round}: ${expected}`);

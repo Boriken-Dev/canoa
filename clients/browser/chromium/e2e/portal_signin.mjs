@@ -27,7 +27,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
-  appReady, control, fields, press, sayingText, seeing, seeingField, signInByPassword, sleep, startBrowser, waitFor,
+  appReady, autofillInputs, control, fields, press, sayingText, seeing, seeingField, signInByPassword, sleep, startBrowser, waitFor,
 } from "./signin_app.mjs";
 
 const need = (name) => {
@@ -125,16 +125,20 @@ const looks = [
   ["phone-dark", { width: 390, height: 844, dark: true, mobile: true }],
 ];
 
-await check("the methods list a password and a certificate for the proxy's connection", async () => {
+await check("the methods list a password and a certificate for the proxy's connection, and say whether this request carried one", async () => {
   const methods = await (await fetch(`${base}/portal/methods`)).json();
-  if (JSON.stringify(methods.methods) !== JSON.stringify(["password", "certificate"]) || methods.next !== false) throw new Error(JSON.stringify(methods));
+  if (JSON.stringify(methods.methods) !== JSON.stringify(["password", "certificate"]) || methods.next !== false || methods.certificate !== false) throw new Error(JSON.stringify(methods));
 });
 
-await check("the sign-in screen shows both methods under a strict policy, in four looks", async () => {
+await check("a request with no certificate gets the password fields alone, under a strict policy, in four looks; one with a certificate gets both methods", async () => {
+  await header(trusted);
+  await screen();
+  await waitFor("a method on the screen", async () => (await control(page, "Password")) || (await control(page, "Certificate")));
+  if (!(await control(page, "Certificate")) || !(await control(page, "Password"))) throw new Error(`a certificate was sent and both methods are not there: ${await sayingText(page)}`);
   await header(undefined);
   await screen();
   await seeingField(page, "Account");
-  if (!(await control(page, "Certificate"))) throw new Error(`no Certificate method: ${await sayingText(page)}`);
+  if (await control(page, "Certificate")) throw new Error(`a Certificate method with no certificate sent: ${await sayingText(page)}`);
   const names = await fields(page);
   if (names.join() !== "Account,Password") throw new Error(`fields ${names}`);
   const policy = await page.run(`fetch('/portal/login').then((r) => r.headers.get('content-security-policy'))`);
@@ -155,6 +159,49 @@ await check("a password signs in", async () => {
   const answer = await signedIn();
   if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
   await signOut();
+});
+
+await check("signing in at an address of the site with a query lands on that address with the app drawn, not on the sign-in page", async () => {
+  await header(undefined);
+  await go("/?mode=chat");
+  await appReady(page);
+  await seeingField(page, "Account");
+  await signInByPassword(page, user, password);
+  const landed = () => waitFor("the app at the address it was asked for", async () => {
+    const state = await page.run(`({ at: location.pathname + location.search, view: Boolean(document.querySelector('flutter-view, flt-glass-pane')),
+      account: Boolean(document.querySelector('input[aria-label=Account]')), ready: document.readyState })`);
+    return state.at === "/?mode=chat" && state.ready === "complete" && state.view && !state.account ? state : null;
+  }, 60_000);
+  await landed();
+  const answer = await page.run(`fetch('/portal/session').then(async (r) => r.status + ' ' + (await r.text()))`);
+  if (!answer.startsWith("200") || !answer.includes(user)) throw new Error(answer);
+  // The app has started and is not the sign-in again: nothing sends the browser back to it, and no field of it is on the page.
+  await sleep(4000);
+  await landed();
+  await appReady(page);
+  const shown = await sayingText(page);
+  if (shown.includes("Show password") || (await fields(page)).includes("Account")) throw new Error(`the sign-in is on the screen: ${shown.slice(0, 300)}`);
+  await signOut();
+});
+
+await check("a password manager's fields are in the page: username and current-password inputs, laid out in the middle of their fields, at desktop and phone width", async () => {
+  await header(undefined);
+  for (const [name, look] of [looks[0], looks[2]]) {
+    await mode(look);
+    await screen();
+    await seeingField(page, "Account");
+    const plain = await browser.open(`${base}/portal/login`, { viewport: { width: look.width, height: look.height, mobile: look.mobile } });
+    try {
+      const found = await autofillInputs(page, plain, ["Account", "Password"]);
+      for (const [label, words] of [["Account", "username"], ["Password", "current-password"]]) {
+        if (!found[label].words.some((each) => each.startsWith(words))) throw new Error(`${name}: ${label} has ${JSON.stringify(found[label].words)}`);
+        if (!found[label].atCentre(words)) throw new Error(`${name}: ${label}'s ${words} input is not at the field: ${JSON.stringify(found[label].inputs)}`);
+      }
+    } finally {
+      plain.close();
+    }
+  }
+  await mode(looks[0][1]);
 });
 
 await check("a wrong password reads the same for an account that exists and one that does not", async () => {
@@ -195,10 +242,12 @@ await check("an unknown certificate is refused and the password fields are still
   await signOut();
 });
 
-await check("a browser that sends no certificate is told so, and the tries are not counted", async () => {
+await check("a browser that stops sending its certificate is told so, and the tries are not counted", async () => {
+  // The screen is drawn while the browser still sends it; the certificate is gone when the person tries again.
+  await header(trusted);
+  await screen();
   await header(undefined);
   // More tries than the failure limit allows: none of them counts, so none is answered 429.
-  await screen();
   for (let i = 0; i < 6; i++) {
     const refused = page.statuses.filter((status) => status === "/portal/login 401").length;
     await certificateSignIn();
@@ -222,7 +271,7 @@ if (expired) {
     await header(expired);
     await screen();
     await certificateSignIn();
-    await seeing(page, "That certificate has expired.");
+    await seeing(page, "The certificate has expired.");
     await shot("certificate-expired-desktop-light");
     await signOut();
   });

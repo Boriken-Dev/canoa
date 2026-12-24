@@ -8,7 +8,7 @@
 //   pointer events at the middle of its box, because Flutter reads pointer events and not a DOM `click`.
 // - The editing element the engine makes when a field is focused with no accessibility tree: a `<form>` of `<input>` elements
 //   carrying the `autocomplete` words a password manager reads. With the tree on, the engine edits through the semantic input,
-//   which has no such words, so `autofillWords` runs on a page with the tree off, at the positions the tree gave a twin page.
+//   which has no such words, so `autofillInputs` runs on a page with the tree off, at the positions the tree gave a twin page.
 //
 // The words of the screen are the app's English ones (`app/lib/l10n/base_text.dart`, `portal_signin.*`): the browsers here run in en-US.
 import { spawn } from "node:child_process";
@@ -119,7 +119,7 @@ const find = (label, { field = false } = {}) => `(() => {
   const node = nodes[0];
   if (!node) return null;
   const rect = node.getBoundingClientRect();
-  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, disabled: node.getAttribute('aria-disabled') === 'true' };
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, width: rect.width, height: rect.height, disabled: node.getAttribute('aria-disabled') === 'true' };
 })()`;
 
 /** What the screen says now: the words of each node of the accessibility tree that has some of its own. */
@@ -199,11 +199,13 @@ export async function submitCode(page, label, code, button = "Sign in") {
 }
 
 /**
- * The `autocomplete` words the engine's editing elements carry once each of `labels` is focused, by the screen's own focus: a page
- * with the accessibility tree off, at the positions a twin page with it on gave. `twin` and `plain` are pages at the same address
- * and viewport (and the same cookies, so the same step), the second not yet ready.
+ * The editing elements the engine makes once each of `labels` is focused, by the screen's own focus: a page with the accessibility tree
+ * off, at the positions a twin page with it on gave. `twin` and `plain` are pages at the same address and viewport (and the same
+ * cookies, so the same step), the second not yet ready. For each label: `words`, each element's `autocomplete:type`, and `atCentre`,
+ * whether one of them with such words is laid out (it has a size, is not hidden) and has its middle inside the field the person
+ * sees, which is where a password manager looks for it.
  */
-export async function autofillWords(twin, plain, labels) {
+export async function autofillInputs(twin, plain, labels) {
   const boxes = {};
   for (const label of labels) boxes[label] = await waitFor(`the field ${JSON.stringify(label)}`, () => twin.run(find(label, { field: true })), 15_000);
   await appReady(plain, { semantics: false });
@@ -213,7 +215,20 @@ export async function autofillWords(twin, plain, labels) {
   for (const label of labels) {
     await pointer(plain, boxes[label].x, boxes[label].y);
     await sleep(600);
-    found[label] = await plain.run(`[...document.querySelectorAll('input.flt-text-editing, form input')].filter((node) => node.getAttribute('autocomplete')).map((node) => node.getAttribute('autocomplete') + ':' + (node.getAttribute('type') || 'text'))`);
+    const box = boxes[label];
+    const inputs = await plain.run(`[...document.querySelectorAll('input.flt-text-editing, form input')].filter((node) => node.getAttribute('autocomplete')).map((node) => {
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      return { words: node.getAttribute('autocomplete') + ':' + (node.getAttribute('type') || 'text'), x, y, width: rect.width, height: rect.height,
+        shown: style.display !== 'none' && style.visibility !== 'hidden' };
+    })`);
+    found[label] = {
+      words: inputs.map((input) => input.words),
+      inputs,
+      atCentre: (autocomplete) => inputs.some((input) => input.words.startsWith(autocomplete) && input.shown && input.width > 0 && input.height > 0
+        && Math.abs(input.x - box.x) <= box.width / 2 && Math.abs(input.y - box.y) <= box.height / 2),
+    };
   }
   return found;
 }
