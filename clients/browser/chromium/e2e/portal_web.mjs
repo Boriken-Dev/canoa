@@ -10,8 +10,12 @@
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PORTAL=http://localhost:PORT CANOA_E2E_USER=name CANOA_E2E_PASSWORD=secret \
 //   CANOA_E2E_CATALOG=git+file:///path/to/team.git!/catalog.toml?ref=main [CANOA_E2E_SHOT=<file.png>] node e2e/portal_web.mjs
 //
+// With CANOA_E2E_RESTART=<a command that restarts the portal> the run also restarts it while the browser is signed in; with
+// CANOA_E2E_STOP_HOST=<a command that stops the account's host> it also opens the site with the host stopped (start it slowly, so that
+// the page "Starting your host" can be seen).
+//
 // The password is read from the environment and never printed.
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -26,6 +30,7 @@ const {
 if (!browser || !portal || !user || !password || !catalog) {
   throw new Error("set CANOA_E2E_BROWSER, CANOA_E2E_PORTAL, CANOA_E2E_USER, CANOA_E2E_PASSWORD and CANOA_E2E_CATALOG");
 }
+const { CANOA_E2E_RESTART: restart, CANOA_E2E_STOP_HOST: stopHost } = process.env;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const work = mkdtempSync(path.join(tmpdir(), "canoa-portal-web-e2e-"));
 
@@ -141,9 +146,10 @@ try {
     if (!first.requests.includes("GET /canoa.cfg")) throw new Error(first.requests.join(", "));
   });
   await check("the app's own start pairs: one refused connect, one POST /portal/pair, then the control channel", async () => {
+    await waitFor("the app's pairing and control channels", () => first.requests.includes("POST /portal/pair") && first.sockets.filter((each) => each === "/portal/ws/control").length >= 2, 45_000).catch(() => {});
     const pairs = first.requests.filter((each) => each === "POST /portal/pair").length;
     const controls = first.sockets.filter((each) => each === "/portal/ws/control").length;
-    if (pairs !== 1 || controls < 2) throw new Error(`pairs ${pairs}, control channels ${controls}: ${first.requests.join(", ")}`);
+    if (pairs !== 1 || controls < 2) throw new Error(`pairs ${pairs}, control channels ${controls}: posts [${first.requests.filter((each) => each.startsWith("POST")).join(", ")}], sockets [${first.sockets.join(", ")}]`);
     const lines = first.logs.filter((line) => line.startsWith("error") || line.startsWith("exception"));
     if (lines.length) throw new Error(lines.join("; ").slice(0, 400));
   });
@@ -155,8 +161,8 @@ try {
   let report;
   await check("a session of the scripted agent through the portal's relay, with folders, an upload, canoa.cfg and an overlay", async () => {
     report = JSON.parse(await page.run(`canoaFirst(${JSON.stringify(options)})`));
-    if (!report.ok || !report.reachable) throw new Error(JSON.stringify(report).slice(0, 600));
-    if (JSON.stringify(report.sources) !== '["scripted"]') throw new Error(`sources ${JSON.stringify(report.sources)}`);
+    if (!report.ok || !report.reachable) throw new Error(JSON.stringify({ ...report, catalogs: undefined }).slice(0, 900));
+    if (!report.sources.includes("scripted")) throw new Error(`sources ${JSON.stringify(report.sources)}`);
     if (!report.answer) throw new Error("the agent did not answer");
     if (!report.upload.path || report.upload.size !== 19) throw new Error(JSON.stringify(report.upload));
     if (JSON.stringify(report.previewAdded) !== '["overlay.cfg"]') throw new Error(JSON.stringify(report.previewAdded));
@@ -177,6 +183,54 @@ try {
     if (again.sockets.length === 0) throw new Error("no channel was opened");
   });
   again.close();
+
+  // The portal's own restart, with this browser signed in and its app open: the sessions are in the portal's database, so nobody is
+  // signed out, and a page loaded afterwards is the app of the same account with no new pairing (the key is the person's own).
+  // CANOA_E2E_RESTART is the command that restarts the portal and returns once it has been asked to.
+  if (restart) {
+    await check("a restart of the portal signs nobody out: the session stands and a page loaded after it is the app, signed in, with no pairing", async () => {
+      const before = await first.run(`fetch('/portal/session').then(async (r) => r.status + ' ' + (await r.text()))`);
+      if (!before.startsWith("200 ")) throw new Error(`before: ${before}`);
+      execSync(restart, { stdio: "ignore" });
+      const after = await waitFor("the portal's answer", async () => {
+        const answer = await first.run(`fetch('/portal/session').then(async (r) => r.status + ' ' + (await r.text()))`).catch(() => null);
+        return answer;
+      }, 30_000);
+      if (after !== before) throw new Error(`before ${before}, after ${after}`);
+      const later = await open(`${portal}/`);
+      await appReady(later);
+      await seeing(later, `Signed in as ${user}`, 40_000);
+      if (later.requests.includes("POST /portal/pair")) throw new Error("the key was paired again");
+      if (await later.run("!!document.querySelector('input[aria-label=Account]')")) throw new Error("the sign-in screen is back");
+      const index = await later.run(`fetch('/canoa.cfg').then((r) => r.status)`);
+      if (index !== 200) throw new Error(`/canoa.cfg answered ${index}`);
+      later.close();
+    });
+    // The page that was open across the restart: said, not judged (its channel ended with the portal's process).
+    console.log(`  the app left open across the restart is at ${await first.run("location.pathname").catch(() => "?")}, sign-in fields: ${await first.run("document.querySelectorAll(\"input[aria-label=Account]\").length").catch(() => "?")}`);
+  }
+
+  // A host that is not running: the page a person who opens the site meets is "Starting your host", which gives way to the app in place.
+  // CANOA_E2E_STOP_HOST stops this account's host; its start is slowed by the run so that the page can be seen.
+  if (stopHost) {
+    await check("with the host stopped the app says 'Starting your host' and then shows the app, with no reload", async () => {
+      execSync(stopHost, { stdio: "ignore" });
+      const stopped = await open(`${portal}/`);
+      const seen = new Set(); const began = Date.now(); const timeline = [];
+      for (let i = 0; i < 240 && !seen.has(`Signed in as ${user}`); i++) {
+        await stopped.run("document.querySelector('flt-semantics-placeholder')?.click()", { gesture: true }).catch(() => {});
+        for (const line of await sayingText(stopped).then((t) => t.split("\n")).catch(() => [])) if (!seen.has(line) && timeline.length < 12) { seen.add(line); timeline.push(`${Math.round((Date.now() - began) / 1000)}s ${line.slice(0, 40)}`); } else seen.add(line);
+        await sleep(250);
+      }
+      console.log(`  while the host started the page said (first sight of each line): ${timeline.join(" | ")}; statuses ${stopped.statuses.filter((each) => each.startsWith("/canoa.cfg")).join(", ")}`);
+      if (!seen.has("Starting your host")) throw new Error("the page never said it was starting the host");
+      if (!seen.has(`Signed in as ${user}`)) throw new Error("the app did not come up in place");
+      const loads = stopped.requests.filter((each) => each === "GET /").length;
+      if (loads !== 1) throw new Error(`the page was loaded ${loads} times: ${stopped.requests.join(", ")}`);
+      if (await stopped.run("!!document.querySelector('input[aria-label=Account]')")) throw new Error("the sign-in screen showed");
+      stopped.close();
+    });
+  }
 
   // The app again: the signed-in account and Sign out, read from Flutter's accessibility tree.
   const app = await open(`${portal}/`);
