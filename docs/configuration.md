@@ -1784,11 +1784,11 @@ Choosing a notification opens its conversation in the window that holds it, a wi
 window forward. A notification stays until the person has its conversation in front of them, then it is taken back. Exit disposes
 of the app's notifications before the app ends.
 
-`app/integration_test/notification_test.dart` has a conversation behind the chosen one finish its turn in the app's own window,
-and holds the window open for `CANOA_TEST_HOLD` seconds. What has been run:
+`app/integration_test/notification_test.dart` shows, replaces and takes back notices in the built app on Windows, under an
+application id of its own, and asks Windows after each step what it holds. What has been run:
 
-- **Windows 11 (arm64)**: Windows' own notification history for {{ name }} held the toast, titled with the conversation and saying
-  its agent finished its turn. Choosing it was not run.
+- **Windows 11 (arm64)**: that test: Windows' own notification history held each notice, one for each conversation, and none once it
+  was taken back or the app let go. Choosing one was not run.
 - **Linux (Fedora 44 under WSLg, arm64)**: WSLg has no notification service of its own; with `dunst` running, it received the
   notification from {{ name }} with the same words. Choosing it was not run.
 - **Web and macOS**: not run.
