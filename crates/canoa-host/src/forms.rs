@@ -67,6 +67,10 @@ impl Doc {
     /// `whole` with every secret the schema marks, at any depth, replaced by the placeholder: what an answer may carry. A value the
     /// schema does not describe is hidden whole.
     pub(crate) fn redact(&self, whole: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+        // A section that describes no values (a page of rows kept by a service) has none to show.
+        if *self == Self::default() {
+            return Ok(Map::new());
+        }
         let schema = self.inlined()?;
         let schema = SchemaRef::new(&schema).ok_or("its schema is not a schema of an object")?;
         let hidden = redact(
@@ -298,6 +302,18 @@ mod tests {
         assert!(
             !error.contains("[redacted]") && error.contains("none is kept"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn a_description_with_no_schema_shows_no_values() {
+        let stored = object(json!({"host": "h"}));
+        assert_eq!(Doc::default().redact(&stored), Ok(Map::new()));
+        assert!(
+            Doc::from_json(&json!("no schema"))
+                .redact(&stored)
+                .is_err(),
+            "a schema that is not one is still refused"
         );
     }
 
