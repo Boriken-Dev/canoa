@@ -8,12 +8,12 @@ import 'package:canoa/chat/composer.dart';
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/session_store.dart';
 import 'package:caney/window_files.dart' show PickedFiles;
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/app_fixture.dart' show FakeClipboard, settle, until;
+import 'fixtures/desktop_files.dart';
 import 'fixtures/popout_windows.dart';
 import 'fixtures/scripted_agent.dart';
 import 'fixtures/window_file.dart';
@@ -109,9 +109,9 @@ void main() {
 
     final place = tester.widget<AttachDrop>(find.byType(AttachDrop));
     expect(identical(place.session, scene.session), isTrue, reason: 'the place takes files for the conversation the window shows');
-    final target = tester.widget<DropTarget>(find.byType(DropTarget));
+    // Dropped on the window's own view, through caney's drop target there.
     await tester.runAsync(() async {
-      target.onDragDone!(DropDoneDetails(files: [DropItemFile(path)], localPosition: Offset.zero, globalPosition: Offset.zero));
+      expect(await dropFiles(tester, [path], tester.getCenter(find.byType(AttachDrop))), isTrue);
     });
     await _attached(tester, scene.session);
     expect(scene.session.attachments.map((item) => item.name), ['dropped.txt']);
@@ -126,11 +126,13 @@ void main() {
   testWidgets('an image pasted in a window is attached to the conversation and goes with the message', (tester) async {
     final scene = await _window(tester);
     scene.clipboard.copiedImage = _png;
+    final reads = standInClipboard.reads;
     await tester.tap(find.byType(TextField));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await _attached(tester, scene.session);
+    expect(standInClipboard.reads, reads + 1, reason: 'the paste key is caney\'s, in the window\'s own composer');
     expect(find.byKey(const ValueKey('attachment Pasted image 1.png')), findsOneWidget);
 
     await _sendWith(tester, scene.agent, 'What is this?');

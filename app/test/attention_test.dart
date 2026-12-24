@@ -13,14 +13,21 @@ import 'package:flutter_test/flutter_test.dart';
 
 final class _Notifier implements Notifier {
   final shown = <({String title, String body, String sessionId})>[];
+  final withdrawn = <String>[];
   void Function(String)? open;
 
   @override
   Future<void> initialize(void Function(String sessionId) onOpen) async => open = onOpen;
   @override
-  Future<bool> get available async => true;
+  bool get asks => false;
+  @override
+  String? get problem => null;
   @override
   Future<bool> requestPermission() async => true;
+  @override
+  void withdraw(String sessionId) => withdrawn.add(sessionId);
+  @override
+  void dispose() {}
   @override
   VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) => followAttention(attended, onChange);
   @override
@@ -148,6 +155,29 @@ void main() {
       });
       await _settle();
       expect(notifier.shown.map((each) => each.sessionId), ['', 'elsewhere']);
+    });
+
+    test('a notice is taken back once its conversation is in front of the person, and only then', () async {
+      link.notice({
+        'id': 'n5', 'event': 'question', 'title': 'Fix the build', 'body': 'Claude asks a question',
+        'session': {'id': 'remote-1', 'title': 'Fix the build', 'agent': 'Claude'},
+      });
+      await _settle();
+      expect(notifier.shown.single.sessionId, 'local-1');
+      notices.selected = 'remote-1';
+      await _settle();
+      expect(notifier.withdrawn, isEmpty, reason: 'selected while the person is away: still waiting for them');
+      notices.selected = 'remote-2';
+      notices.focused = true;
+      await _settle();
+      expect(notifier.withdrawn, isEmpty, reason: 'at the app, in front of another conversation');
+      notices.selected = 'remote-1';
+      await _settle();
+      expect(notifier.withdrawn, ['local-1']);
+      notices.focused = false;
+      notices.focused = true;
+      await _settle();
+      expect(notifier.withdrawn, ['local-1'], reason: 'taken back once');
     });
 
     test('the conversation the person looks at is reported while the window is focused, and none otherwise', () async {

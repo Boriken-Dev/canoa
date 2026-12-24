@@ -2,7 +2,7 @@
 // no copy, and what either window does is one change that both show.
 import 'dart:async';
 
-import 'package:caney/caney.dart' show InlineWindows;
+import 'package:caney/caney.dart' show InlineWindows, WindowRefusal, WindowRequest;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/popout/popout_hub.dart';
@@ -296,6 +296,26 @@ void main() {
     await click.up();
     await tester.pumpAndSettle();
     expect(find.text('Open in new window'), findsNothing, reason: 'the session list\'s menu');
+  });
+
+  testWidgets('where caney offers no windows, as with the stock macOS runner, nothing undocks and the conversation stays in the window', (tester) async {
+    final store = SessionStore();
+    final session = await tester.runAsync(() => ScriptedAgent().start(store)) as ChatSession;
+    final none = InlineWindows();
+    expect(none.open(WindowRequest(kind: 'conversation', title: 'x', builder: (_) => const SizedBox())), isNull);
+    expect(none.lastRefusal, WindowRefusal.unavailable);
+    await pumpApp(tester, store, popoutWindows: none);
+    expect(find.byTooltip('Open in new window'), findsNothing);
+    expect(find.byType(PopoutChat), findsNothing);
+    final click = await tester.createGesture(kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+    await click.down(tester.getCenter(find.ancestor(of: find.text(session.title), matching: find.byType(ListTile)).first));
+    await click.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Open in new window'), findsNothing);
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+    expect(store.selectedId, session.id, reason: 'its conversation is drawn in the main window');
+    expect(find.text('Fix calc'), findsWidgets);
   });
 
   group('reading aloud', () {

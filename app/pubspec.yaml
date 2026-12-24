@@ -38,20 +38,20 @@ dependencies:
       path: bindings/dart/coqui_transport_web
       ref: 229434c420a9a55282c6b2e413cff905eb8721d8
   # The app's windows: native ones on the desktop, browser windows that are views of the running app on the web; the files
-  # and links of any of them, the page's start and whether the person is at the app.
+  # and links of any of them, files dropped and pasted in any of them, notices, the page's start and whether the person is at
+  # the app.
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 11110afd864853594813a4d9a0fbc69d71442ebd
+      ref: 6ed754f3f6fbd49c58de38c053954eaa8d16cec2
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native
   crypto: ^3.0.6
-  desktop_drop: ^0.8.4
   file_selector: ^1.1.0
-  local_notifier: ^0.1.6
   markdown: ^7.3.1
   url_launcher: ^6.3.1
+  # The composer's Paste button reads files and a picture from the clipboard with it; a paste key is caney's.
   pasteboard:
     path: third_party/pasteboard
   flutter_markdown_plus: ^1.0.12

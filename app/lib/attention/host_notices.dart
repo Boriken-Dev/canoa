@@ -10,7 +10,8 @@ import 'notifier.dart';
 typedef LocalSession = ({String id, String title});
 
 /// Takes the notices the host sends over its control link and shows them through the [Notifier], and tells the host which
-/// conversation the person is looking at so that it tells them nothing of that one, through any notifier.
+/// conversation the person is looking at so that it tells them nothing of that one, through any notifier. A notice shown for a
+/// conversation is taken back once the person has it in front of them.
 ///
 /// The host decides which events happen, who is told and what the words are; nothing here chooses. A host that does not let this
 /// link have notices (a key without the grant) is left alone.
@@ -43,6 +44,9 @@ final class HostNotices {
   bool _focused = false;
   String? _selected;
   String? _told;
+
+  /// The notice shown for each of the agent's sessions, by the id it was shown under.
+  final _shown = <String, String>{};
 
   /// Starts listening, and again each time the link to the host is made anew.
   void start() {
@@ -82,6 +86,10 @@ final class HostNotices {
 
   Future<void> _report() async {
     final session = _focused ? _selected : null;
+    // The person has the conversation in front of them: its notice is taken back.
+    if (session != null) {
+      if (_shown.remove(session) case final id?) notifier.withdraw(id);
+    }
     if (session == _told) return;
     try {
       final client = await control.ready(wait: false);
@@ -108,7 +116,9 @@ final class HostNotices {
     final said = params['session'] is Map ? (params['session']! as Map)['title'] : null;
     // A conversation the host knew by no title is called what this app calls it.
     final title = held != null && said is! String ? (shortLine(held.title) ?? '${params['title']}') : '${params['title']}';
-    unawaited(notifier.show(title: title, body: '${params['body']}', sessionId: held?.id ?? (remote is String ? remote : '')));
+    final id = held?.id ?? (remote is String ? remote : '');
+    if (remote is String) _shown[remote] = id;
+    unawaited(notifier.show(title: title, body: '${params['body']}', sessionId: id));
   }
 
   Future<void> stop() async {

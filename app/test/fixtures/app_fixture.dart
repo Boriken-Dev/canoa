@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:canoa/shell/hosts/host_status.dart' show ConnectionProbe;
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/accounts/accounts_host.dart';
+import 'package:canoa/attention/notifier.dart' show Notifier;
 import 'package:canoa/roles/roles_host.dart';
 import 'package:canoa/acp/agent_commands.dart';
 import 'package:canoa/acp/browser_connect.dart' show ConnectEndpoint;
@@ -36,6 +37,7 @@ import 'package:canoa/workspace/host_folders.dart' show HostFolders;
 import 'package:canoa/workspace/remote_host.dart' show RemoteHost;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'desktop_files.dart' show standInClipboard;
 import 'open_host.dart';
 import 'scratch_host.dart';
 import 'fake_host.dart' show defaultLocalSources, linkedHost;
@@ -72,8 +74,12 @@ final class Starts {
   }
 }
 
-/// What a test puts on the clipboard.
+/// What a test puts on the clipboard: what the Paste button reads, and what caney reads for a paste key off the web.
 final class FakeClipboard implements ClipboardReader {
+  FakeClipboard() {
+    standInClipboard.copied = () => (text: copiedText, files: copiedFiles, image: copiedImage);
+  }
+
   Uint8List? copiedImage;
   List<String> copiedFiles = const [];
   String? copiedText;
@@ -136,6 +142,8 @@ Future<List<CanoaConfig>> pumpApp(
   PcmPlayer? pcmPlayer,
   // The chat alone, as the extension's panel and an Office pane ask for it.
   ClientMode? mode,
+  // What shows the host's notices outside the window; none by default.
+  Notifier? notifier,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -190,6 +198,7 @@ Future<List<CanoaConfig>> pumpApp(
     voiceOutputs: voiceOutputs,
     pcmPlayer: pcmPlayer,
     mode: mode,
+    notifier: notifier,
   );
   await tester.pumpWidget(around == null ? app : around(app));
   await tester.pumpAndSettle();

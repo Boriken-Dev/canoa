@@ -187,6 +187,16 @@ class PopoutHub extends ChangeNotifier {
     group.window.activate();
   }
 
+  /// Shows [session]'s tab in the window of its own that holds it and brings that window forward; false when it is in none.
+  bool bringForward(ChatSession session) {
+    final group = _groupOf(session.id);
+    if (group == null) return false;
+    group.tabs.focus(session.id);
+    _retitle(group);
+    group.window.activate();
+    return true;
+  }
+
   /// Moves [session] back to the main window, where it is the tab shown.
   Future<void> moveBack(ChatSession session) async {
     if (_groupOf(session.id) != null) _leave(session.id);

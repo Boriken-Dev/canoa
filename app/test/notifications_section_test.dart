@@ -8,6 +8,8 @@ import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/forms/schema_fields.dart';
 import 'package:canoa/l10n/app_text.dart';
+import 'package:canoa/settings/notifications_section.dart';
+import 'package:caney/shell.dart' show NoticeView, ShellNotices, ShellNoticesScope;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -244,12 +246,81 @@ void main() {
     expect(find.byKey(const Key('notifier-remove team')), findsNothing);
   });
 
-  testWidgets('a page with no host says so, and the browser button is still there where a browser asks', (tester) async {
-    await openSettings(tester, section: 'notifications', onAllowNotifications: () async => true);
+  testWidgets('a page with no host says so, and the Allow button is still there where the device asks', (tester) async {
+    await openSettings(tester, section: 'notifications', onAllowNotifications: () async => (allowed: true, why: null));
     expect(find.byKey(const Key('notifications-no-host')), findsOneWidget);
     await tester.tap(find.byKey(const Key('settings-allow-notifications')));
     await tester.pumpAndSettle();
     expect(find.textContaining('shows notifications from'), findsOneWidget);
+  });
+
+  group('where macOS asks', () {
+    Future<(List<String>, NotificationsController)> mac(WidgetTester tester, NoticeLeave answer, {bool browser = false}) async {
+      final asked = <String>[];
+      final controller = NotificationsController(host: _Host());
+      addTearDown(controller.dispose);
+      final notices = ShellNotices();
+      addTearDown(notices.dispose);
+      await tester.binding.setSurfaceSize(const Size(1000, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(MaterialApp(
+        home: ShellNoticesScope(
+          notices: notices,
+          child: Scaffold(
+            body: Stack(children: [
+              SingleChildScrollView(
+                child: NotificationsSection(
+                  controller: controller,
+                  browser: browser,
+                  onAllowNotifications: () async {
+                    asked.add('asked');
+                    return answer;
+                  },
+                ),
+              ),
+              Align(alignment: Alignment.bottomCenter, child: NoticeView(notices: notices)),
+            ]),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return (asked, controller);
+    }
+
+    testWidgets('nothing is asked when the page opens; Allow asks this Mac, and a refusal is said in words with macOS\'s own', (tester) async {
+      final (asked, _) = await mac(tester, (allowed: false, why: 'Notifications are off for this app in System Settings.'));
+      expect(asked, isEmpty, reason: 'never at the start');
+      expect(find.text('This Mac'), findsOneWidget);
+      expect(find.text('macOS shows them only once you allow it, and asks you once'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('settings-allow-notifications')));
+      await tester.pumpAndSettle();
+      expect(asked, ['asked']);
+      expect(
+        find.text('macOS does not show notifications from Canoa: allow them in System Settings, Notifications. '
+            'Notifications are off for this app in System Settings.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('turning this Mac\'s notices on for an event asks in that click, and says nothing more when they are allowed', (tester) async {
+      final (asked, controller) = await mac(tester, (allowed: true, why: null));
+      await tester.tap(find.byKey(const Key('notification-route host_updated desktop')));
+      await tester.pumpAndSettle();
+      expect(asked, ['asked']);
+      expect(controller.events.firstWhere((event) => event.id == 'host_updated').notifiers, ['desktop']);
+      expect(find.textContaining('shows notifications from'), findsNothing);
+      await tester.tap(find.byKey(const Key('notification-route finished desktop')));
+      await tester.pumpAndSettle();
+      expect(asked, ['asked'], reason: 'turning one off asks nothing');
+    });
+
+    testWidgets('a browser says it is the browser', (tester) async {
+      await mac(tester, (allowed: false, why: null), browser: true);
+      expect(find.text('This browser'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('settings-allow-notifications')));
+      await tester.pumpAndSettle();
+      expect(find.text('This browser did not allow them.'), findsOneWidget);
+    });
   });
 
   test('every word of the page is in Spanish too, and an event the app has no words for is called what the host calls it', () {

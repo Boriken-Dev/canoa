@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -20,6 +22,7 @@ import '../store/programs.dart' show ProgramStores;
 import '../workspace/remote_host.dart' show HostChoice;
 import 'agent_events.dart' show AgentCommandInfo, MessageRole;
 import 'attachments.dart';
+import 'clipboard.dart' show pngFromClipboard;
 import '../voice/reply_reader.dart';
 import '../voice/reply_speaker.dart';
 import 'context_pill.dart';
@@ -209,6 +212,9 @@ final class ComposerKit {
   /// Whether [pickFolder] and [uploadFile] reach the computer [session]'s agent runs on: false for a session on another peer, whose
   /// agent could not read a folder or file of this page's host. Null means they do for every session.
   final bool Function(ChatSession session)? hostFiles;
+
+  /// What the composer's Paste button reads, and its text the paste key's. On a desktop a paste key's files and pictures are the
+  /// [FilePasteArea]'s, read by caney in whichever window the composer is drawn.
   final ClipboardReader clipboard;
 
   /// The files and folders under a folder on this computer, as paths relative to it, and the file or folder one names when it is
@@ -374,6 +380,32 @@ final class SessionAttachments implements ComposerAttachments {
   @override
   Future<List<String>> addPaths(List<String> paths) => _addPaths(store, session, paths, kit);
 
+  /// What a drop or a paste key gave. On a desktop a file or folder comes with its path and is added by it, with the checks a path
+  /// has; a picture from the clipboard has none and is a pasted image, made smaller when it is over the cap. A browser's files are
+  /// read when sent ([addFiles]).
+  Future<List<String>> addGiven(List<WindowFile> files, {@visibleForTesting bool desktop = !kIsWeb}) async {
+    if (!desktop) return addFiles([for (final file in files) pickedFile(file)]);
+    final problems = await addPaths([
+      for (final file in files)
+        if (file.path case final path? when path.isNotEmpty) path,
+    ]);
+    for (final file in files) {
+      if (file.path?.isNotEmpty ?? false) continue;
+      if (imageTypeOf(file.name, file.mimeType) == null) {
+        problems.addAll(await addFiles([pickedFile(file)]));
+        continue;
+      }
+      try {
+        final png = await pngFromClipboard(await file.readAsBytes());
+        final problem = png == null ? '${file.name} is larger than an image can be here, and could not be made smaller.' : addImage(png);
+        if (problem != null) problems.add(problem);
+      } on Object catch (error) {
+        problems.add('${file.name}: $error');
+      }
+    }
+    return problems;
+  }
+
   @override
   String? addImage(Uint8List bytes) {
     var n = 1;
@@ -424,7 +456,12 @@ class SessionComposer extends StatelessWidget {
     this.assistant = false,
     this.simple = false,
     this.speaker,
+    @visibleForTesting this.desktop = !kIsWeb,
   });
+
+  /// Whether a paste key's files come through caney's desktop clipboard: a test says so for a browser. The [focusNode]'s key
+  /// handler is the composer's there, which asks the [FilePasteArea] first.
+  final bool desktop;
 
   /// What reads replies aloud for this composer's conversation, in place of the kit's reader: a window of its own has voice mode of
   /// its own conversation. It keeps its own choice, so the kit's [ComposerKit.onVoiceMode] is not told.
@@ -462,11 +499,17 @@ class SessionComposer extends StatelessWidget {
       // A dictation that is under way keeps its microphone in view, though text has been typed beside it.
       child: ListenableBuilder(
         listenable: kit.dictation ?? _nothing,
-        // A file or picture pasted in a browser comes as the paste itself; a desktop's is read by the paste key (`kit.clipboard`).
+        // A file or picture pasted comes to the area: in a browser as the paste itself, on a desktop through the paste key, which
+        // caney reads in the window the composer is drawn in. A desktop's picture copied with text comes with the text, as it did
+        // before the text went in as well.
         builder: (context, _) => FilePasteArea(
           enabled: store.canAttach(session),
+          alsoWithText: desktop,
           onFiles: (files) => unawaited(_pasted(context, files)),
-          child: _composer(context, narrow: box.maxWidth < Composer.wideFrom),
+          child: Builder(builder: (inside) {
+            if (desktop) focusNode?.onKeyEvent = (_, event) => _pasteKey(inside, event);
+            return _composer(context, narrow: box.maxWidth < Composer.wideFrom);
+          }),
         ),
       ),
     ),
@@ -476,8 +519,46 @@ class SessionComposer extends StatelessWidget {
 
   Future<void> _pasted(BuildContext context, List<WindowFile> files) async {
     final notices = ShellNotices.maybeOf(context);
-    final problems = await SessionAttachments(store, session, kit).addFiles([for (final file in files) pickedFile(file)]);
+    final problems = await SessionAttachments(store, session, kit).addGiven(files, desktop: desktop);
     if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
+  }
+
+  /// A paste key in the field, on a desktop. The [Composer] would read the clipboard for it before the [FilePasteArea] around it
+  /// sees the key, so the field's own handler asks the area first ([inside] is below it): what it takes is files or a picture, and
+  /// the field gets nothing. Otherwise the text is pasted as the Composer pastes it: into the field, or as an attachment of its own
+  /// past [ComposerKit.pasteAsFile] characters. Shift+Insert with text alone is the field's own paste.
+  KeyEventResult _pasteKey(BuildContext inside, KeyEvent event) {
+    if (!inside.mounted) return KeyEventResult.ignored;
+    final area = Focus.maybeOf(inside);
+    if (area?.onKeyEvent?.call(area, event) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.keyV || !enabled) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
+    if (!(mac ? keys.isMetaPressed : keys.isControlPressed) || keys.isAltPressed || keys.isShiftPressed) return KeyEventResult.ignored;
+    unawaited(_pasteText(inside));
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _pasteText(BuildContext context) async {
+    final notices = ShellNotices.maybeOf(context);
+    final String? text;
+    try {
+      text = await kit.clipboard.text();
+    } on Object {
+      return;
+    }
+    if (text == null || text.isEmpty) return;
+    if (text.length > kit.pasteAsFile) {
+      final problem = SessionAttachments(store, session, kit).addText(text);
+      if (problem != null) notices?.show(problem, kind: NoticeKind.error);
+      return;
+    }
+    final value = controller.value;
+    final selection = value.selection.isValid ? value.selection : TextSelection.collapsed(offset: value.text.length);
+    controller.value = TextEditingValue(
+      text: value.text.replaceRange(selection.start, selection.end, text),
+      selection: TextSelection.collapsed(offset: selection.start + text.length),
+    );
   }
 
   /// Up and Down, and Page Up and Page Down, in the field are the field's: the selection area around the screen has actions for

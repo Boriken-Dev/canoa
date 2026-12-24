@@ -964,7 +964,7 @@ class _CanoaAppState extends State<CanoaApp> {
       hostWorkspacePreview: _viaHost
           ? (template) => _hostFolders!.preview(template, source: _lastSource?.label ?? '', handler: _lastSource == null ? '' : handlerOf(_lastSource!))
           : null,
-      onAllowNotifications: kIsWeb ? widget.notifier?.requestPermission : null,
+      onAllowNotifications: _askNotices,
       notifications: _notifications,
       presets: [
         for (final source in _hostedSources)
@@ -1340,11 +1340,33 @@ class _CanoaAppState extends State<CanoaApp> {
     _notices?.selected = remote;
   }
 
-  /// The person chose a notification: its conversation, in the window.
+  /// The person chose a notification: its conversation, in the window that holds it, brought forward. caney brought the main window
+  /// forward first; a conversation in a window of its own has that window brought in front of it.
   void _openFromNotification(String sessionId) {
     if (!mounted) return;
+    final session = store.sessions.where((each) => each.id == sessionId).firstOrNull;
+    if (session != null && _popout.bringForward(session)) return;
     store.select(sessionId);
     unawaited(widget.shell?.open());
+  }
+
+  /// Asks for leave to notify, in the person's click in Settings, where a browser or macOS must ask; null where none is needed.
+  Future<({bool allowed, String? why})> Function()? get _askNotices {
+    final notifier = widget.notifier;
+    if (notifier == null || !notifier.asks) return null;
+    return () async {
+      final allowed = await notifier.requestPermission();
+      return (allowed: allowed, why: allowed ? null : notifier.problem);
+    };
+  }
+
+  /// What runs before the app quits: the agents end, then the notices it shows are taken back, since nothing would open one after.
+  Future<void> _beforeQuit() async {
+    try {
+      await _endAgents();
+    } finally {
+      widget.notifier?.dispose();
+    }
   }
 
   void _showWaiting() => unawaited(widget.shell?.showWaiting(store.waiting));
@@ -3653,7 +3675,7 @@ class _CanoaAppState extends State<CanoaApp> {
       }));
     }));
     // Closing a window to the tray keeps its agents. Quitting does not, and `dispose` does not run when the window is destroyed.
-    widget.shell?.beforeQuit = _endAgents;
+    widget.shell?.beforeQuit = _beforeQuit;
     _conversation.close = _closeSession;
     _conversation
       ..moveTargets = _moveTargets
@@ -3750,6 +3772,7 @@ class _CanoaAppState extends State<CanoaApp> {
     _contextTimer?.cancel();
     _stopAttention?.call();
     unawaited(_notices?.stop());
+    widget.notifier?.dispose();
     _notificationsHeld?.dispose();
     store.removeListener(_selectionForNotices);
     store.removeListener(_showWaiting);

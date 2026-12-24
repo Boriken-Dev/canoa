@@ -309,11 +309,17 @@ final class _Shown implements Notifier {
   @override
   Future<void> initialize(void Function(String sessionId) onOpen) async {}
   @override
-  Future<bool> get available async => true;
+  bool get asks => false;
+  @override
+  String? get problem => null;
   @override
   Future<bool> requestPermission() async => true;
   @override
   VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) => () {};
+  @override
+  void withdraw(String sessionId) {}
+  @override
+  void dispose() {}
   @override
   Future<void> show({required String title, required String body, required String sessionId}) async => shown.add('$title: $body');
 }

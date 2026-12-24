@@ -37,7 +37,9 @@ Future<Uint8List?> _png(Uint8List bytes) async {
   }
 }
 
-/// The system's clipboard: an image as PNG bytes, files by their paths, and text.
+/// The system's clipboard: an image as PNG bytes, files by their paths, and text. The composer's Paste button reads it, and so does
+/// a browser's paste key; a desktop's paste key takes files and a picture through caney's `FilePasteArea`, and only its text here.
+/// caney reads the clipboard only for a paste key, so the button keeps this plugin.
 final class SystemClipboard implements ClipboardReader {
   const SystemClipboard({this.readImage = _pasteboardImage});
 

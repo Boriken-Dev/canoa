@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
 import '../attention/notifications_host.dart';
@@ -11,16 +12,23 @@ import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
 
+/// Whether the person allowed notices on this device, and why not in a sentence of the platform's when it says one.
+typedef NoticeLeave = ({bool allowed, String? why});
+
 /// Settings › Notifications: where each kind of news from the host goes, and the notifiers that can be told. The host decides which
 /// events happen and builds what a notice says; this only chooses among what it lists, and writes the choice through it.
 class NotificationsSection extends StatefulWidget {
-  const NotificationsSection({super.key, this.controller, this.onAllowNotifications});
+  const NotificationsSection({super.key, this.controller, this.onAllowNotifications, @visibleForTesting this.browser = kIsWeb});
 
   /// What the host says of its events and notifiers; null for a page with no host.
   final NotificationsController? controller;
 
-  /// Asks the browser for leave to notify, where it has to be asked; true when it was given.
-  final Future<bool> Function()? onAllowNotifications;
+  /// Asks the person for leave to notify, where a browser or macOS must ask: never at the start, only when they turn notices on
+  /// here (the Allow button, or the desktop's notices for an event).
+  final Future<NoticeLeave> Function()? onAllowNotifications;
+
+  /// Whether the device is a browser, which the words of the Allow row name; else it is this computer (macOS).
+  final bool browser;
 
   @override
   State<NotificationsSection> createState() => _NotificationsSectionState();
@@ -43,9 +51,27 @@ class _NotificationsSectionState extends State<NotificationsSection> {
 
   void _say(String message, {NoticeKind kind = NoticeKind.error}) => ShellNotices.maybeOf(context)?.show(message, kind: kind);
 
+  /// Asks for leave to notify in the person's click, and says a refusal in words; [quiet] says nothing when it is given.
+  Future<void> _allow({bool quiet = false}) async {
+    final leave = await widget.onAllowNotifications!();
+    if (!mounted || (leave.allowed && quiet)) return;
+    final browser = widget.browser;
+    _say(
+      leave.allowed
+          ? context.t(browser ? 'notifications.allowed' : 'notifications.allowed_device', {'brand': Brand.name})
+          : [
+              context.t(browser ? 'notifications.not_allowed' : 'notifications.not_allowed_device', {'brand': Brand.name}),
+              ?leave.why,
+            ].join(' '),
+      kind: leave.allowed ? NoticeKind.info : NoticeKind.warning,
+    );
+  }
+
   Future<void> _route(NotificationEvent event, String name, bool on) async {
     final host = _host;
     if (host == null) return;
+    // Turning this device's notices on is when the person is asked, in the click.
+    if (on && name == 'desktop' && widget.onAllowNotifications != null) unawaited(_allow(quiet: true));
     final names = [
       for (final each in event.notifiers) if (each != name) each,
       if (on) name,
@@ -112,21 +138,14 @@ class _NotificationsSectionState extends State<NotificationsSection> {
       else
         ListenableBuilder(listenable: host, builder: (context, _) => _hosted(context, host)),
       if (widget.onAllowNotifications != null)
-        SettingsGroup(title: context.t('notifications.browser'), children: [
+        SettingsGroup(title: context.t(widget.browser ? 'notifications.browser' : 'notifications.device'), children: [
           SettingsRow(
             title: context.t('notifications.allow'),
-            description: context.t('notifications.allow_description'),
+            description: context.t(widget.browser ? 'notifications.allow_description' : 'notifications.allow_description_device'),
             machine: true,
             control: TextButton(
               key: const Key('settings-allow-notifications'),
-              onPressed: () async {
-                final allowed = await widget.onAllowNotifications!();
-                if (!context.mounted) return;
-                _say(
-                  allowed ? context.t('notifications.allowed', {'brand': Brand.name}) : context.t('notifications.not_allowed'),
-                  kind: allowed ? NoticeKind.info : NoticeKind.warning,
-                );
-              },
+              onPressed: () => unawaited(_allow()),
               child: Text(context.t('notifications.allow_button')),
             ),
           ),

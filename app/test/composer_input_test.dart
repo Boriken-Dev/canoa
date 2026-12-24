@@ -1,15 +1,17 @@
 // What goes with a message, from the composer: `+`, the clipboard (Ctrl+V), and files dropped on the conversation. What
-// the agent receives is checked in the content blocks it is sent, and what it does not take is said before Send.
+// the agent receives is checked in the content blocks it is sent, and what it does not take is said before Send. A paste key's
+// files and pictures and a drop come through caney, over the stand-ins of `fixtures/desktop_files.dart`.
 import 'dart:io';
 
 import 'package:caney/window_files.dart' show PickedFiles;
+import 'package:canoa/chat/attach_drop.dart';
 import 'package:canoa/session_store.dart';
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart';
+import 'fixtures/desktop_files.dart';
 import 'fixtures/options_agent.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/window_file.dart';
@@ -95,7 +97,9 @@ void main() {
   testWidgets('a pasted image becomes an image attachment and goes as ACP image content', (tester) async {
     final (store, agent, clipboard, _) = await _started(tester);
     clipboard.copiedImage = _png;
+    final reads = standInClipboard.reads;
     await _paste(tester);
+    expect(standInClipboard.reads, reads + 1, reason: 'the paste key is caney\'s');
     expect(find.byKey(const ValueKey('attachment Pasted image 1.png')), findsOneWidget);
     expect(find.widgetWithText(TextField, ''), findsWidgets, reason: 'no text was pasted for it');
     await _sendWaiting(tester, agent, 'What is this?');
@@ -141,11 +145,22 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a picture copied with text: the text goes into the field, and the picture is attached beside it', (tester) async {
+    final (_, agent, clipboard, _) = await _started(tester);
+    clipboard
+      ..copiedImage = _png
+      ..copiedText = 'the chart';
+    await _paste(tester);
+    await _attached(tester, 'Pasted image 1.png');
+    expect(find.widgetWithText(TextField, 'the chart'), findsOneWidget);
+    await _sendWaiting(tester, agent, 'the chart, and');
+    expect(_lastPrompt(agent).map((block) => block['type']), ['text', 'image']);
+    await finish(tester);
+  });
+
   testWidgets('a file dropped on the conversation is attached', (tester) async {
     final (_, agent, _, disk) = await _started(tester);
-    final drop = tester.widget<DropTarget>(find.byType(DropTarget));
-    drop.onDragDone!(DropDoneDetails(files: [DropItemFile(disk.sizes.keys.first)], localPosition: Offset.zero,
-        globalPosition: Offset.zero));
+    expect(await dropFiles(tester, [disk.sizes.keys.first], tester.getCenter(find.byType(AttachDrop).first)), isTrue);
     await settle(tester);
     expect(find.byKey(const ValueKey('attachment notes.txt')), findsOneWidget);
     await _sendWaiting(tester, agent, 'Dropped');

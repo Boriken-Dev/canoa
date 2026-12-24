@@ -54,7 +54,7 @@ void main() {
     final notifier = platformNotifier();
     await tester.pumpWidget(CanoaApp(store: store, notifier: notifier));
     await tester.pumpAndSettle();
-    expect(await notifier.available, isTrue);
+    expect(notifier.asks, isFalse, reason: 'Windows and Linux show a notice without a question');
 
     void update(Map<String, Object?> body) =>
         agent.add(jsonEncode({'jsonrpc': '2.0', 'method': 'session/update', 'params': {'sessionId': 'Behind', 'update': body}}));

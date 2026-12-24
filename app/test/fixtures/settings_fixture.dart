@@ -11,6 +11,7 @@ import 'package:canoa/settings/network_routes.dart';
 import 'package:canoa/settings/portal_instances.dart';
 import 'package:canoa/settings/host_sections.dart';
 import 'package:canoa/settings/provider_switches.dart';
+import 'package:canoa/settings/notifications_section.dart' show NoticeLeave;
 import 'package:canoa/settings/settings_page.dart';
 import 'package:canoa/settings/history_settings.dart';
 import 'package:canoa/settings/telemetry_settings.dart';
@@ -52,7 +53,7 @@ Future<SettingsHarness> openSettings(
   Future<SourceCheck> Function(AgentSource source)? checkSource,
   ProgramStores? programs,
   Future<String?> Function(String template)? hostWorkspacePreview,
-  Future<bool> Function()? onAllowNotifications,
+  Future<NoticeLeave> Function()? onAllowNotifications,
   ProfileHome? home,
   VoidCallback? onLoadout,
   ThemeData? theme,

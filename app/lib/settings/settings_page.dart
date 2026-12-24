@@ -140,8 +140,8 @@ class SettingsPage extends StatefulWidget {
   /// What the host would make of a template; null where there is no host to ask.
   final Future<String?> Function(String template)? hostWorkspacePreview;
 
-  /// Asks the browser for leave to notify, where it has to be asked; true when it was given.
-  final Future<bool> Function()? onAllowNotifications;
+  /// Asks the person for leave to notify, where a browser or macOS must ask: whether it was given, and why not in a sentence.
+  final Future<NoticeLeave> Function()? onAllowNotifications;
 
   /// What the host says of its events and notifiers, which the Notifications page chooses among; null where there is no host.
   final NotificationsController? notifications;

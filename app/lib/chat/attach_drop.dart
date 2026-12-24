@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show FileDropArea, WindowFile;
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
 import '../session_store.dart';
 import 'composer.dart';
 
-/// [child] as a place a file can be dropped on to attach it to [session]. In a browser it is caney's [FileDropArea], which hears the
-/// drop in whichever window the conversation is drawn and gives it only to what the person sees there. On a desktop it is
-/// `desktop_drop`'s target, which hears only the app's first window and hands over paths.
+/// [child] as a place a file can be dropped on to attach it to [session]: caney's [FileDropArea], which hears the drop in whichever
+/// window the conversation is drawn, the first one or a window of its own, and gives it only to what the person sees there. A
+/// desktop's files come with their paths and are added by them, with the checks a path has; where paths cannot be read
+/// ([ComposerKit.statFile] null) a desktop takes no drop. A browser's are read when sent.
 class AttachDrop extends StatelessWidget {
   const AttachDrop({
     super.key,
@@ -19,7 +19,7 @@ class AttachDrop extends StatelessWidget {
     required this.session,
     required this.kit,
     required this.child,
-    @visibleForTesting this.browser = kIsWeb,
+    @visibleForTesting this.desktop = !kIsWeb,
   });
 
   final SessionStore store;
@@ -27,30 +27,18 @@ class AttachDrop extends StatelessWidget {
   final ComposerKit kit;
   final Widget child;
 
-  /// Whether the drop comes through a browser's document: a test says so without a browser.
-  final bool browser;
+  /// Whether the files come from a desktop, with their paths: a test says so for a browser.
+  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
-    if (!store.canAttach(session)) return child;
-    if (browser) return FileDropArea(onFiles: (files) => unawaited(_dropped(context, files)), child: child);
-    if (kit.statFile == null) return child;
-    return DropTarget(
-      onDragDone: (details) async {
-        final notices = ShellNotices.maybeOf(context);
-        final problems = await addPaths(store, session, [
-          for (final file in details.files)
-            if (file.path.isNotEmpty) file.path,
-        ], kit);
-        if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
-      },
-      child: child,
-    );
+    if (!store.canAttach(session) || (desktop && kit.statFile == null)) return child;
+    return FileDropArea(onFiles: (files) => unawaited(_dropped(context, files)), child: child);
   }
 
   Future<void> _dropped(BuildContext context, List<WindowFile> files) async {
     final notices = ShellNotices.maybeOf(context);
-    final problems = await SessionAttachments(store, session, kit).addFiles([for (final file in files) pickedFile(file)]);
+    final problems = await SessionAttachments(store, session, kit).addGiven(files, desktop: desktop);
     if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
   }
 }
