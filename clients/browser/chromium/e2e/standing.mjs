@@ -121,7 +121,7 @@ class Browser {
   async start() {
     rmSync(path.join(this.profile, "DevToolsActivePort"), { force: true });
     this.child = spawn(browser, [
-      "--headless=new", `--user-data-dir=${this.profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+      "--headless=new", "--mute-audio", `--user-data-dir=${this.profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
       `--load-extension=${this.unpacked}`, `--disable-extensions-except=${this.unpacked}`,
       "--disable-features=DisableLoadExtensionCommandLineSwitch", "about:blank",
     ], { stdio: "ignore", env: this.env });

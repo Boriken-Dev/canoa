@@ -45,7 +45,7 @@ export async function startBrowser(executable, { width = 1280, height = 800 } = 
   const profile = mkdtempSync(path.join(tmpdir(), "canoa-signin-e2e-"));
   const child = spawn(
     executable,
-    ["--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", `--window-size=${width},${height}`, "about:blank"],
+    ["--headless=new", "--mute-audio", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", `--window-size=${width},${height}`, "about:blank"],
     { stdio: "ignore" },
   );
   const debug = await waitFor("the browser", () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0], 30_000);

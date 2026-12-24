@@ -35,7 +35,7 @@ const [siteA, urlA] = await serve(path.resolve(withRelease));
 const [siteB, urlB] = await serve(path.resolve(none));
 
 const work = mkdtempSync(path.join(tmpdir(), "canoa-e2e-docs-"));
-const chrome = spawn(browser, ["--headless=new", `--user-data-dir=${path.join(work, "profile")}`, "--remote-debugging-port=0", "--no-first-run", "about:blank"], { stdio: "ignore" });
+const chrome = spawn(browser, ["--headless=new", "--mute-audio", `--user-data-dir=${path.join(work, "profile")}`, "--remote-debugging-port=0", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let debug;
 for (let i = 0; i < 300 && !debug; i++) {

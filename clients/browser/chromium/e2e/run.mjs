@@ -169,7 +169,7 @@ await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
 const pageUrl = `http://127.0.0.1:${site.address().port}/`;
 
 const chrome = spawn(browser, [
-  "--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+  "--headless=new", "--mute-audio", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
   `--load-extension=${unpacked}`, `--disable-extensions-except=${unpacked}`,
   "--disable-features=DisableLoadExtensionCommandLineSwitch", "about:blank",
 ], { stdio: "ignore", env: { ...process.env, COQUI_ACP_DESCRIPTORS: descriptors } });

@@ -80,7 +80,7 @@ async function runSet(shims) {
   const results = [];
   const profile = path.join(work, `profile-${shims || "none"}`);
   chrome = spawn(browser, [
-    "--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+    "--headless=new", "--mute-audio", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
     "--window-size=1000,720", "about:blank",
   ], { stdio: "ignore" });
   const debug = await waitFor("the browser", () => {

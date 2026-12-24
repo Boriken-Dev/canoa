@@ -234,7 +234,7 @@ try {
   registered = true;
 
   chrome = spawn(browser, [
-    '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
+    '--headless=new', '--mute-audio', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
     `--load-extension=${unpacked}`, `--disable-extensions-except=${unpacked}`,
     '--disable-features=DisableLoadExtensionCommandLineSwitch', '--window-size=1000,820', 'about:blank',
   ], { stdio: 'ignore', env });

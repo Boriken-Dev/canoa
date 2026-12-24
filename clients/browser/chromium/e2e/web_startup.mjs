@@ -268,7 +268,7 @@ const report = { method: METHOD, throttle: throttle ?? null, runs: RUNS, browser
 
 async function startBrowser(profile) {
   const child = spawn(browser, [
-    "--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+    "--headless=new", "--mute-audio", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
     "--window-size=1280,800", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "about:blank",
   ], { stdio: "ignore" });
   const debug = await waitFor("the browser", () => {

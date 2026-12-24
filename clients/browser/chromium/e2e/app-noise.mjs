@@ -107,7 +107,7 @@ try {
   await reachable(noiseSide.pairUrl);
   const flags = noiseSide.spki ? [`--ignore-certificate-errors-spki-list=${noiseSide.spki}`] : [];
   chrome = spawn(browser, [
-    "--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+    "--headless=new", "--mute-audio", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
     ...flags, "about:blank",
   ], { stdio: "ignore" });
   const debug = await waitFor("the browser", () => {

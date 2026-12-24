@@ -83,7 +83,7 @@ const watchdog = setTimeout(() => {
 try {
   const profile = path.join(work, 'profile');
   chrome = spawn(browser, [
-    '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
+    '--headless=new', '--mute-audio', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', '--window-size=1000,800', 'about:blank',
   ], { stdio: 'ignore' });
   const debug = await waitFor('the browser', () => {
