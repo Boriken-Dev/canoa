@@ -27,6 +27,19 @@ pub(super) fn source_settings_of(
         .transpose()
 }
 
+/// A table of the file as the TOML table that [`Profile::from_table`] and [`overlay_allowances`] read.
+///
+/// The one place a table of `[host]` that guatiao describes crosses into the readers of the profiles, which the top-level
+/// `[profile]` still shares and which read a TOML table. It names the table in a refusal and never quotes a value.
+pub(super) fn table_of(name: &str, map: &Map) -> Result<toml::Table, ConfigError> {
+    guatiao_serde::adapt::from_value::<toml::Table>(&Value::from(map.clone())).map_err(|_| {
+        invalid(
+            name,
+            "a setting holds something a profile cannot be given",
+        )
+    })
+}
+
 /// A TOML table as JSON. A date, which JSON has no type for, and a float that is not a number are refused.
 pub(super) fn settings_of(name: &str, table: toml::Table) -> Result<Settings, ConfigError> {
     object_of(table)
@@ -43,13 +56,14 @@ pub(super) fn settings_of(name: &str, table: toml::Table) -> Result<Settings, Co
 /// name the profile and a setting, never a value.
 pub(super) fn profile_of(
     name: &str,
-    mut table: toml::Table,
+    table: &Map,
     directory: &Path,
 ) -> Result<HostProfile, ConfigError> {
     let refused = |what: String| ConfigError::Invalid {
         entry: None,
         what: format!("profile {name}: {what}"),
     };
+    let mut table = table_of(&format!("profile {name}"), table)?;
     if check_name(name).is_err() {
         return Err(ConfigError::Invalid {
             entry: None,

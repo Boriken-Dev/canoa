@@ -11,15 +11,14 @@ use coqui_peer_webcrypto::PeerId;
 use indexmap::IndexMap;
 
 use super::entries_parse::{OriginKeys, origin_of};
-use super::profiles::{settings_of, source_settings_of};
 use super::raw::{
-    RawAccount, RawControl, RawEntries, RawFile, RawHistory, RawHistoryStore, RawNative, RawPool,
-    RawRole, RawStrategies, RawWeb,
+    Named, RawAccount, RawControl, RawEntries, RawFile, RawHistory, RawHistoryStore, RawNative,
+    RawPool, RawRole, RawStrategies, RawWeb,
 };
 use super::{
     AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HistoryStoreEntry,
     HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
-    RoleMember, RunLimits, WebConfig, WebMode, WebTls,
+    RoleMember, RunLimits, Settings, WebConfig, WebMode, WebTls,
 };
 use crate::closest::dotted;
 use guatiao::{FromValue, MapError, Tag, Value};
@@ -50,7 +49,7 @@ pub(super) fn history_of(raw: RawHistory, directory: &Path) -> Result<HistoryCon
 
 /// `[host.history.stores.NAME]`: a name is as long as any entry's, and `settings` is the provider's own table.
 fn stores_of(
-    raw: indexmap::IndexMap<String, RawHistoryStore>,
+    raw: Named<RawHistoryStore>,
     directory: &Path,
     refused: &dyn Fn(&str) -> ConfigError,
 ) -> Result<alloc::collections::BTreeMap<String, HistoryStoreEntry>, ConfigError> {
@@ -59,9 +58,9 @@ fn stores_of(
         if name.is_empty() || name.len() > MAX_NAME {
             return Err(refused("a store's name is 1 to 64 characters"));
         }
-        let settings = match &store.settings {
+        let settings = match store.settings {
             None => "{}".to_owned(),
-            Some(table) => serde_json::to_string(table)
+            Some(table) => serde_json::to_string(&Settings::new(table).to_json())
                 .map_err(|_| refused("a store's settings is a table of the provider's settings"))?,
         };
         let origin = origin_of(
@@ -71,7 +70,7 @@ fn stores_of(
             OriginKeys {
                 library: store.library.as_deref(),
                 source: store.source.as_deref(),
-                source_settings: source_settings_of(&name, store.source_settings)?,
+                source_settings: store.source_settings,
                 import_search: store.import_search.as_deref(),
             },
         )?;
@@ -276,10 +275,7 @@ pub(super) fn account_of(name: &str, raw: RawAccount) -> Result<AccountConfig, C
             "id is 1 to 128 bytes with no control character".to_owned(),
         ));
     }
-    let settings = raw
-        .settings
-        .map(|table| settings_of(name, table))
-        .transpose()?;
+    let settings = raw.settings.map(Settings::new);
     Ok(AccountConfig {
         owner: None,
         kind: text(raw.kind, "kind")?,
@@ -703,6 +699,16 @@ pub(super) fn read_value(bytes: &[u8], name: Option<&str>) -> Result<Value, Read
 pub(super) fn raw_of(value: &Value) -> Result<(RawFile, RawEntries), ReadError> {
     let file = guatiao_serde::adapt::from_value::<RawFile>(value).map_err(ReadError::Shape)?;
     let entries = <RawEntries as FromValue>::from_value(value).map_err(ReadError::Shape)?;
+    // `protected` is kept as the value serde found, and read where its type is described.
+    if let Some(protected) = file
+        .permissions
+        .as_ref()
+        .and_then(|permissions| permissions.protected.as_ref())
+    {
+        super::raw::lines_of(protected).map_err(|error| {
+            ReadError::Shape(error.at_key("protected").at_key("permissions"))
+        })?;
+    }
     Ok((file, entries))
 }
 

@@ -62,11 +62,11 @@ use policy::{PolicyLayer, policy_of};
 pub use profiles::CLIENT_KINDS;
 use profiles::{
     client_loadouts_of, default_loadout_of, loadouts_of, local_profiles_of, overlay_kb_of,
-    overlay_options_of, presets_of, profile_of, settings_of, skill_pins_of, source_settings_of,
+    overlay_options_of, presets_of, profile_of, skill_pins_of,
 };
 use raw::{
     Named, RawAccount, RawAgent, RawAppAgent, RawAsks, RawCommon, RawDelegate, RawEntries,
-    RawEnvironment, RawExtension, RawFile, RawHost, RawHostEntries, RawKb, RawLines, RawPool,
+    RawEnvironment, RawExtension, RawFile, RawHost, RawKb, RawLines, RawPool,
     RawProvider, RawRole, RawTelemetry, assist_of, network_of, schedules_of,
 };
 use sections::{
@@ -300,7 +300,7 @@ impl Config {
 
     fn from_raw(
         mut raw: RawFile,
-        entries: RawEntries,
+        mut entries: RawEntries,
         base: &Path,
         own: &PolicyLayer,
     ) -> Result<Self, ConfigError> {
@@ -314,11 +314,11 @@ impl Config {
         approvers_notifiers_exist(raw.permissions.as_ref(), &notifications)?;
         let schedules = schedules_of(&raw.schedules)?;
         let ext = ext_of(core::mem::take(&mut raw.ext))?;
-        let (env, service_providers, secrets_shared) = match raw.host.as_mut() {
+        let (env, service_providers, secrets_shared) = match entries.host.as_mut() {
             Some(host) => (
-                host_env_of(core::mem::take(&mut host.env), base)?,
-                service_providers_of(core::mem::take(&mut host.service_providers))?,
-                raw::secrets_shared_of(core::mem::take(&mut host.secrets))?,
+                host_env_of(core::mem::take(&mut host.env).into_inner(), base)?,
+                service_providers_of(core::mem::take(&mut host.service_providers).into_inner())?,
+                raw::secrets_shared_of(core::mem::take(&mut host.secrets).into_inner())?,
             ),
             None => (IndexMap::new(), IndexMap::new(), IndexMap::new()),
         };
@@ -341,7 +341,7 @@ impl Config {
         base: &Path,
     ) -> Result<Self, ConfigError> {
         let top = resolve_top_level(&mut raw, &entries_raw.agents, base)?;
-        let Some(mut host) = raw.host else {
+        let Some(mut host) = entries_raw.host.take() else {
             return Ok(Self {
                 usage: UsageConfig {
                     warn_permille: top.warn_permille,
@@ -368,17 +368,17 @@ impl Config {
         let directory = directory_of(base);
         let profiles = build_host_profiles(&mut host, &directory, &top)?;
         let (accounts, pools) = build_accounts_and_pools(
-            core::mem::take(&mut host.accounts),
-            core::mem::take(&mut host.pools),
+            core::mem::take(&mut host.accounts).into_inner(),
+            core::mem::take(&mut host.pools).into_inner(),
         )?;
         let roles = build_roles(
-            core::mem::take(&mut host.roles),
+            core::mem::take(&mut host.roles).into_inner(),
             &accounts,
             &pools,
             &profiles,
         )?;
         let (entries, extensions) = build_entries_and_extensions(
-            &mut entries_raw.host,
+            &mut host,
             base,
             &directory,
             &profiles,
@@ -387,7 +387,7 @@ impl Config {
             &top.remote_agents,
         )?;
         let mut environments = IndexMap::new();
-        for (name, raw) in core::mem::take(&mut entries_raw.host.environments) {
+        for (name, raw) in core::mem::take(&mut host.environments) {
             let environment = environment_of(&name, raw, base, &directory)?;
             environments.insert(name, environment);
         }
@@ -428,8 +428,11 @@ impl Config {
             &top.local_profiles.presets,
         )?;
         let sub = build_subsystems(&mut host, &directory, &entries, top.warn_permille)?;
-        let allow_extensions = profiles::overlay_allowances(host.allow_extensions)
-            .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
+        let allow_extensions = profiles::overlay_allowances(profiles::table_of(
+            "host",
+            &host.allow_extensions,
+        )?)
+        .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
         let overlay_python = match host.overlay_python {
             Some(raw) => origin_of(
                 "host.overlay_python",
@@ -438,10 +441,7 @@ impl Config {
                 OriginKeys {
                     library: None,
                     source: Some(&raw.source),
-                    source_settings: source_settings_of(
-                        "host.overlay_python",
-                        raw.source_settings,
-                    )?,
+                    source_settings: raw.source_settings,
                     import_search: raw.import_search.as_deref(),
                 },
             )?,
@@ -672,7 +672,13 @@ fn resolve_top_level(
     )?;
     let protected_paths = permissions
         .and_then(|permissions| permissions.protected)
-        .map(RawLines::lines);
+        .map(|lines| {
+            raw::lines_of(&lines).map_err(|_| ConfigError::Invalid {
+                entry: None,
+                what: "permissions: protected is text, or a list of text".to_owned(),
+            })
+        })
+        .transpose()?;
     let local_agents = local_agents_of(app_agents)?;
     let remote_agents = remote_agents_of(app_agents, &local_agents)?;
     let mut local_profiles =
@@ -745,7 +751,7 @@ fn build_host_profiles(
     }
     let mut profiles = IndexMap::new();
     for (name, table) in core::mem::take(&mut host.profiles) {
-        let mut profile = profile_of(&name, table, directory)?;
+        let mut profile = profile_of(&name, &table, directory)?;
         profile.skill_pins.clone_from(&top.skill_pins);
         profile.options.clone_from(&top.options);
         profile.kb_choice.clone_from(&top.kb_choice);
@@ -820,7 +826,7 @@ fn build_roles(
 }
 
 fn build_entries_and_extensions(
-    host: &mut RawHostEntries,
+    host: &mut RawHost,
     base: &Path,
     directory: &Path,
     profiles: &IndexMap<String, HostProfile>,
@@ -965,11 +971,11 @@ fn telemetry_of(
             OriginKeys {
                 library: each.library.as_deref(),
                 source: each.source.as_deref(),
-                source_settings: source_settings_of(&name, each.source_settings)?,
+                source_settings: each.source_settings,
                 import_search: each.import_search.as_deref(),
             },
         )?;
-        let settings = settings_of(&name, each.settings.unwrap_or_default())?;
+        let settings = Settings::new(each.settings.unwrap_or_default());
         let queue = match each.queue {
             None => DEFAULT_TELEMETRY_QUEUE,
             Some(0) => return Err(exporter_refused("queue must be at least 1")),
@@ -1593,7 +1599,7 @@ fn build_subsystems(
                 ),
             });
         }
-        let text = serde_json::to_string(&table).map_err(|error| ConfigError::Invalid {
+        let text = serde_json::to_string(&Settings::new(table).to_json()).map_err(|error| ConfigError::Invalid {
             entry: None,
             what: format!("[host.services.{id}] {error}"),
         })?;
@@ -1685,7 +1691,7 @@ fn build_subsystems(
             UsageConfig {
                 keep_days,
                 warn_permille,
-                limits: limits::limits_of(raw.limits, warn_permille)?,
+                limits: limits::limits_of(raw.limits.into_inner(), warn_permille)?,
                 unknown_permille: raw
                     .unknown_permille
                     .unwrap_or(UsageConfig::default().unknown_permille),

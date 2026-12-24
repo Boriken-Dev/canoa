@@ -10,6 +10,7 @@ use coqui_acp_api::guatiao::{
 use coqui_peer_webcrypto::PeerId;
 use indexmap::IndexMap;
 use serde::Deserialize;
+use guatiao_serde::SerdeValue;
 use serde::de::IgnoredAny;
 
 use super::entries_parse::TransportSpec;
@@ -19,8 +20,8 @@ use super::{
     OpenerConfig, Repeat, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable, SecretConfig,
 };
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawDelegate {
     pub(super) enabled: Option<bool>,
     pub(super) sources: Option<Vec<String>>,
@@ -85,16 +86,16 @@ impl RawDelegate {
 }
 
 /// A list of lines as canoa.cfg writes it: one string, a line a line, or a list of strings.
-#[derive(Deserialize)]
-#[serde(untagged)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, untagged)]
 pub(super) enum RawLines {
     One(String),
     Many(Vec<String>),
 }
 
 /// A pool's or role's `strategy`: one name, a list of names, or one text of names separated by commas.
-#[derive(Deserialize)]
-#[serde(untagged)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, untagged)]
 pub(super) enum RawStrategies {
     One(String),
     Many(Vec<String>),
@@ -109,8 +110,13 @@ impl RawLines {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+/// The lines a `protected` value holds, read where serde, which reads `[permissions]`, kept it as a value.
+pub(super) fn lines_of(value: &SerdeValue) -> Result<Vec<String>, MapError> {
+    RawLines::from_value(value).map(RawLines::lines)
+}
+
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawStore {
     pub(super) protected: Option<RawLines>,
     pub(super) credential_variables: Option<RawLines>,
@@ -127,8 +133,8 @@ pub(super) struct RawStore {
     pub(super) verify_copies: Option<bool>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawContent {
     pub(super) ttl: Option<u64>,
     pub(super) document_bytes: Option<u64>,
@@ -137,8 +143,14 @@ pub(super) struct RawContent {
 
 #[derive(Deserialize)]
 pub(super) struct RawFile {
+    /// `[host]`: read from the document as guatiao describes it (`RawEntries`), so serde lets it go by; it is named for the
+    /// inventory of keys.
     #[serde(default)]
-    pub(super) host: Option<RawHost>,
+    #[allow(
+        dead_code,
+        reason = "named for the inventory of the file's keys; RawEntries reads it from the document"
+    )]
+    pub(super) host: IgnoredAny,
     #[serde(default)]
     pub(super) usage: Option<RawUsage>,
     /// `[permissions]`: the app's table, of which the host reads `protected` and lets the rest go by.
@@ -254,8 +266,10 @@ pub(super) struct RawPower {
 /// `[permissions]`: the app reads the modes and the rules, so only the key the host passes on is named.
 #[derive(Deserialize)]
 pub(super) struct RawPermissions {
+    /// The text of `protected`, kept as the value it is and read as [`RawLines`] by `lines_of`: the one place a type of `[host]`
+    /// crosses into a table serde still reads.
     #[serde(default)]
-    pub(super) protected: Option<RawLines>,
+    pub(super) protected: Option<SerdeValue>,
     /// `[permissions.approvers.NAME]`: who else answers a permission request.
     #[serde(default)]
     pub(super) approvers: Option<IndexMap<String, RawApprover>>,
@@ -282,35 +296,31 @@ pub(super) struct RawUsage {
     pub(super) warn_permille: Option<u32>,
 }
 
-/// `[host]`. The tables of entries are named here so that a key nobody declares is refused; `RawHostEntries` reads them.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "the tables of entries are named for the key check; RawHostEntries reads them from the document"
-)]
+/// `[host]`: every table of it, so a key nobody declares is refused.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawHost {
-    #[serde(default)]
+    #[map(default)]
     pub(super) origins: Vec<String>,
-    #[serde(default)]
-    pub(super) agents: IgnoredAny,
-    #[serde(default)]
-    pub(super) providers: IgnoredAny,
-    #[serde(default)]
-    pub(super) tools: IgnoredAny,
-    #[serde(default)]
-    pub(super) extensions: IgnoredAny,
-    #[serde(default)]
-    pub(super) allow_extensions: toml::Table,
+    #[map(default)]
+    pub(super) agents: Named<RawAgent>,
+    #[map(default)]
+    pub(super) providers: Named<RawProvider>,
+    #[map(default)]
+    pub(super) tools: Named<RawTool>,
+    #[map(default)]
+    pub(super) extensions: Named<RawExtension>,
+    #[map(default)]
+    pub(super) allow_extensions: Map,
     pub(super) overlay_python: Option<RawOverlayPython>,
-    #[serde(default)]
-    pub(super) profiles: IndexMap<String, toml::Table>,
-    #[serde(default)]
-    pub(super) accounts: IndexMap<String, RawAccount>,
-    #[serde(default)]
-    pub(super) pools: IndexMap<String, RawPool>,
-    #[serde(default)]
-    pub(super) roles: IndexMap<String, RawRole>,
+    #[map(default)]
+    pub(super) profiles: Named<Map>,
+    #[map(default)]
+    pub(super) accounts: Named<RawAccount>,
+    #[map(default)]
+    pub(super) pools: Named<RawPool>,
+    #[map(default)]
+    pub(super) roles: Named<RawRole>,
     pub(super) shell: Option<String>,
     pub(super) openers: Option<Vec<RawOpener>>,
     pub(super) max_message_bytes: Option<usize>,
@@ -328,44 +338,44 @@ pub(super) struct RawHost {
     pub(super) store: Option<RawStore>,
     pub(super) content: Option<RawContent>,
     /// `[host.disabled]`: provider ids by kind name that are not offered or run.
-    #[serde(default)]
-    pub(super) disabled: IndexMap<String, Vec<String>>,
+    #[map(default)]
+    pub(super) disabled: Named<Vec<String>>,
     /// `[host.network]` moved to `[network]`; it is read only to be refused by name.
-    pub(super) network: Option<toml::Value>,
+    pub(super) network: Option<Value>,
     pub(super) delegate: Option<RawDelegate>,
     pub(super) kb: Option<RawKb>,
     /// `[host.services.ID]`: the table of each session service, which the service reads.
-    #[serde(default)]
-    pub(super) services: IndexMap<String, toml::Table>,
+    #[map(default)]
+    pub(super) services: Named<Map>,
     pub(super) mcp_list: Option<RawMcpList>,
-    #[serde(default)]
-    pub(super) environments: IgnoredAny,
+    #[map(default)]
+    pub(super) environments: Named<RawEnvironment>,
     pub(super) telemetry: Option<RawTelemetry>,
     /// `[host.env.NAME]`: the person's own environment for the programs the host starts.
-    #[serde(default)]
-    pub(super) env: IndexMap<String, RawHostEnv>,
+    #[map(default)]
+    pub(super) env: Named<RawHostEnv>,
     /// `[host.service_providers]`: which provider answers a host service name two extensions declare.
-    #[serde(default)]
-    pub(super) service_providers: IndexMap<String, String>,
+    #[map(default)]
+    pub(super) service_providers: Named<String>,
     /// `[host.secrets.ID]`: what the person says of a secret of the host's store.
-    #[serde(default)]
-    pub(super) secrets: IndexMap<String, RawSecret>,
+    #[map(default)]
+    pub(super) secrets: Named<RawSecret>,
 }
 
 /// The host's Python source for packages shipped by overlays.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawOverlayPython {
     pub(super) source: String,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
 }
 
 /// `[host.secrets.ID]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawSecret {
-    #[serde(default)]
+    #[map(default)]
     pub(super) share_with: Vec<String>,
 }
 
@@ -404,8 +414,8 @@ pub(super) fn secrets_shared_of(
 }
 
 /// `[host.env.NAME]`: one of `value`, `from_env`, `from_file` and `remove = true`, or `prepend` and `append` (each a list of paths).
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawHostEnv {
     pub(super) value: Option<String>,
     pub(super) from_env: Option<String>,
@@ -416,27 +426,27 @@ pub(super) struct RawHostEnv {
 }
 
 /// `[host.telemetry]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawTelemetry {
     pub(super) enabled: Option<bool>,
     pub(super) acknowledged: Option<String>,
     pub(super) record: Option<Vec<String>>,
     pub(super) stop_wait_seconds: Option<u64>,
-    #[serde(default)]
-    pub(super) exporters: IndexMap<String, RawTelemetryExporter>,
+    #[map(default)]
+    pub(super) exporters: Named<RawTelemetryExporter>,
 }
 
 /// `[host.telemetry.exporters.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawTelemetryExporter {
     pub(super) provider: Option<String>,
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
-    pub(super) settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
     pub(super) queue: Option<u64>,
     pub(super) batch_seconds: Option<u64>,
     pub(super) sample: Option<f64>,
@@ -465,8 +475,8 @@ pub(super) struct RawEnvironment {
 }
 
 /// `[host.mcp_list]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawMcpList {
     pub(super) query_seconds: Option<u64>,
     pub(super) max_items_per_server: Option<usize>,
@@ -574,8 +584,8 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
 }
 
 /// `[host.kb]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawKb {
     pub(super) tools: Option<bool>,
     pub(super) chunk_bytes: Option<usize>,
@@ -589,8 +599,8 @@ pub(super) struct RawKb {
 }
 
 /// `[host.kb.embedder]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawKbEmbedder {
     pub(super) r#use: Option<String>,
     pub(super) model: Option<String>,
@@ -600,8 +610,8 @@ pub(super) struct RawKbEmbedder {
 }
 
 /// `[host.kb.ranker]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawKbRanker {
     pub(super) r#use: Option<String>,
     pub(super) model: Option<String>,
@@ -611,8 +621,8 @@ pub(super) struct RawKbRanker {
 }
 
 /// `[host.kb.search]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawKbSearch {
     pub(super) r#use: Option<String>,
 }
@@ -1024,8 +1034,8 @@ pub(super) fn assist_of(
 }
 
 /// `[host.native]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawNative {
     pub(super) enabled: Option<bool>,
     pub(super) control: Option<Vec<String>>,
@@ -1034,48 +1044,40 @@ pub(super) struct RawNative {
 }
 
 /// `[host.usage]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawHostUsage {
     pub(super) keep_days: Option<u32>,
     pub(super) unknown_permille: Option<u16>,
-    #[serde(default)]
-    pub(super) limits: IndexMap<String, RawLimit>,
+    #[map(default)]
+    pub(super) limits: Named<RawLimit>,
 }
 
 /// `[host.usage.limits.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawLimit {
     pub(super) account: Option<String>,
     pub(super) profile: Option<String>,
     pub(super) bucket: Option<String>,
-    pub(super) usd: Option<RawAmount>,
+    pub(super) usd: Option<f64>,
     pub(super) tokens: Option<u64>,
     pub(super) window: Option<String>,
     pub(super) warn_permille: Option<u32>,
     pub(super) stop_permille: Option<u32>,
 }
 
-/// An amount of money: TOML's integer or its decimal.
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(super) enum RawAmount {
-    Whole(u64),
-    Decimal(f64),
-}
-
 /// `[host.worktrees]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawWorktrees {
     pub(super) max_per_repository: Option<usize>,
     pub(super) git_seconds: Option<u64>,
 }
 
 /// `[host.history]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawHistory {
     pub(super) record: Option<bool>,
     pub(super) max_session_bytes: Option<u64>,
@@ -1083,30 +1085,30 @@ pub(super) struct RawHistory {
     pub(super) max_total_bytes: Option<u64>,
     pub(super) attachment_bytes: Option<u64>,
     pub(super) store: Option<String>,
-    #[serde(default)]
-    pub(super) stores: IndexMap<String, RawHistoryStore>,
+    #[map(default)]
+    pub(super) stores: Named<RawHistoryStore>,
 }
 
 /// `[host.history.stores.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawHistoryStore {
     pub(super) provider: Option<String>,
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
-    pub(super) settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
     pub(super) enabled: Option<bool>,
 }
 
 /// `[host.control]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawControl {
     pub(super) listen: Option<String>,
-    #[serde(default)]
-    pub(super) grants: IndexMap<String, Vec<String>>,
+    #[map(default)]
+    pub(super) grants: Named<Vec<String>>,
     pub(super) max_records: Option<usize>,
     pub(super) max_record_bytes: Option<usize>,
     pub(super) max_upload_bytes: Option<u64>,
@@ -1118,33 +1120,34 @@ pub(super) struct RawControl {
 
 /// `[host.accounts.NAME]`. A key it does not list is collected, so that it is refused by name and a credential written
 /// there is never quoted.
-#[derive(Deserialize)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawAccount {
     pub(super) kind: Option<String>,
     pub(super) id: Option<String>,
-    pub(super) settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
     pub(super) route: Option<String>,
-    #[serde(flatten)]
-    pub(super) rest: toml::Table,
+    #[map(rest)]
+    pub(super) rest: Map,
 }
 
 /// `[host.pools.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawPool {
     pub(super) standard: Option<String>,
-    #[serde(default)]
+    #[map(default)]
     pub(super) accounts: Vec<String>,
     pub(super) strategy: Option<RawStrategies>,
 }
 
 /// `[host.roles.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawRole {
     pub(super) title: Option<String>,
     pub(super) strategy: Option<RawStrategies>,
-    #[serde(default)]
+    #[map(default)]
     pub(super) needs: Vec<String>,
     pub(super) stick: Option<bool>,
     pub(super) handover: Option<String>,
@@ -1154,13 +1157,13 @@ pub(super) struct RawRole {
     pub(super) ask_minutes: Option<u32>,
     pub(super) attach_bytes: Option<u64>,
     pub(super) max_depth: Option<u32>,
-    #[serde(default)]
+    #[map(default)]
     pub(super) members: Vec<RawRoleMember>,
 }
 
 /// One member of `[host.roles.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawRoleMember {
     pub(super) agent: Option<String>,
     pub(super) account: Option<String>,
@@ -1172,20 +1175,20 @@ pub(super) struct RawRoleMember {
     pub(super) stop_permille: Option<u16>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawWeb {
     pub(super) dir: Option<String>,
     pub(super) listen: Option<String>,
     pub(super) cert: Option<String>,
     pub(super) key: Option<String>,
-    #[serde(default)]
+    #[map(default)]
     pub(super) hosts: Vec<String>,
-    #[serde(default)]
+    #[map(default)]
     pub(super) connect: Vec<String>,
     pub(super) mode: Option<String>,
     pub(super) office: Option<bool>,
-    #[serde(default)]
+    #[map(default)]
     pub(super) office_frames: Vec<String>,
     pub(super) office_local: Option<bool>,
     pub(super) office_secret: Option<bool>,
@@ -1345,6 +1348,13 @@ impl<T> Default for Named<T> {
     }
 }
 
+impl<T> Named<T> {
+    /// The entries, in the file's order.
+    pub(super) fn into_inner(self) -> IndexMap<String, T> {
+        self.0
+    }
+}
+
 impl<T> core::ops::Deref for Named<T> {
     type Target = IndexMap<String, T>;
 
@@ -1391,35 +1401,25 @@ impl<T: Schema> Schema for Named<T> {
     }
 }
 
-/// The tables of entries, which are read from the document as guatiao describes them: serde reads the rest of the file and lets
-/// these go by.
+/// The tables of the file that guatiao describes: all of `[host]`, and the app's `[agents.NAME]`. Serde reads the rest of the
+/// file and lets these go by.
 #[derive(Default, ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, default)]
 pub(super) struct RawEntries {
-    pub(super) host: RawHostEntries,
+    /// `[host]`; none when the file has no such table, which is not the same as an empty one.
+    pub(super) host: Option<RawHost>,
     /// `[agents.NAME]` of the app.
     pub(super) agents: Named<RawAppAgent>,
 }
 
-/// `[host]`'s tables of entries.
-#[derive(Default, ToValue, FromValue, Schema)]
-#[map(crate = ::coqui_acp_api::guatiao, default)]
-pub(super) struct RawHostEntries {
-    pub(super) agents: Named<RawAgent>,
-    pub(super) providers: Named<RawProvider>,
-    pub(super) tools: Named<RawTool>,
-    pub(super) extensions: Named<RawExtension>,
-    pub(super) environments: Named<RawEnvironment>,
-}
-
 /// One `[[host.openers]]` entry.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawOpener {
     pub(super) id: String,
     pub(super) label: String,
     pub(super) program: String,
-    #[serde(default = "default_opener_args")]
+    #[map(default = default_opener_args())]
     pub(super) args: Vec<String>,
     pub(super) item: Option<bool>,
 }
@@ -1483,8 +1483,8 @@ pub(super) fn openers_of(
 }
 
 /// `[host.reach]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawReach {
     pub(super) max_handles: Option<usize>,
     pub(super) max_buffered_bytes: Option<u64>,
@@ -1492,8 +1492,8 @@ pub(super) struct RawReach {
 }
 
 /// `[host.assistant]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawAssistant {
     pub(super) role: Option<String>,
     pub(super) entry: Option<String>,
@@ -1502,8 +1502,8 @@ pub(super) struct RawAssistant {
 }
 
 /// `[host.sessions]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawSessions {
     pub(super) keep: Option<bool>,
     pub(super) idle_seconds: Option<u64>,
@@ -1512,8 +1512,8 @@ pub(super) struct RawSessions {
 }
 
 /// `[host.warm]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawWarm {
     pub(super) ahead: Option<usize>,
     pub(super) idle: Option<u64>,

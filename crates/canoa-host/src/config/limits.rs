@@ -6,7 +6,7 @@ use guatiao::{Date, Timestamp};
 use indexmap::IndexMap;
 
 use super::ConfigError;
-use super::raw::{RawAmount, RawLimit};
+use super::raw::RawLimit;
 
 /// What `[usage] warn_permille` is when the file does not say, and so what a limit warns at unless it names its own.
 pub const DEFAULT_WARN_PERMILLE: u32 = 800;
@@ -159,14 +159,11 @@ fn check_name(name: &str) -> Result<(), ConfigError> {
 }
 
 /// Money as millionths: `usd` is a decimal of up to six places, whole or fractional.
-fn micro_of(name: &str, amount: &RawAmount) -> Result<u64, ConfigError> {
-    let text = match amount {
-        RawAmount::Whole(whole) => format!("{whole}"),
-        RawAmount::Decimal(decimal) if decimal.is_finite() && *decimal > 0.0 => {
-            format!("{decimal:.6}")
-        }
-        RawAmount::Decimal(_) => return Err(refused(name, "usd is more than 0")),
-    };
+fn micro_of(name: &str, amount: f64) -> Result<u64, ConfigError> {
+    if !(amount.is_finite() && amount > 0.0) {
+        return Err(refused(name, "usd is more than 0"));
+    }
+    let text = format!("{amount:.6}");
     let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
     let micro = whole
         .parse::<u64>()
@@ -247,7 +244,7 @@ pub(super) fn limits_of(
                 LimitFigure::Bucket(bucket)
             }
             (None, Some(amount), None) => LimitFigure::Usd {
-                micro: micro_of(&name, &amount)?,
+                micro: micro_of(&name, amount)?,
                 window: need_window("usd")?,
             },
             (None, None, Some(count)) => {
