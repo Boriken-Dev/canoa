@@ -8,6 +8,7 @@
 )]
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -140,7 +141,7 @@ pub(super) enum TaskCommand {
 }
 
 /// The state a reader shows for `row` at `now`: `lost` only once its claim lapsed and its runner is gone.
-fn shown_of<'row>(home: &Home, row: &'row Run, now: f64) -> &'row str {
+pub(super) fn shown_of<'row>(home: &Home, row: &'row Run, now: f64) -> &'row str {
     row.shown_state(now, |row| runs::runner_gone(home.dir(), row))
 }
 
@@ -153,11 +154,13 @@ pub(super) enum Until {
     End,
 }
 
-/// How long a wait goes on: `timeout` from its start, `idle` since a run's agent last sent anything. Both on the run's clock.
+/// How long a wait goes on: `timeout` from its start, `idle` since a run's agent last sent anything, both on the run's clock; and
+/// until `canceled` turns true, when its caller gave up on it (the runs go on).
 #[derive(Clone, Copy, Default)]
-pub(super) struct Limits {
+pub(super) struct Limits<'a> {
     pub(super) timeout: Option<Duration>,
     pub(super) idle: Option<Duration>,
+    pub(super) canceled: Option<&'a AtomicBool>,
 }
 
 fn millis(duration: Duration) -> i64 {
@@ -181,11 +184,17 @@ pub(super) fn wait_for(
     home: &Home,
     rows: &Runs,
     ids: &[String],
-    limits: Limits,
+    limits: Limits<'_>,
     until: Until,
 ) -> Result<Run, Failed> {
     let started = clock::now_ms();
     loop {
+        if limits
+            .canceled
+            .is_some_and(|canceled| canceled.load(Ordering::SeqCst))
+        {
+            return Err(Failed::run("the wait was canceled by its caller"));
+        }
         let mut going = Vec::with_capacity(ids.len());
         for id in ids {
             let row = rows
@@ -238,7 +247,7 @@ pub(super) fn wait_for(
 }
 
 /// The task the row last saw, as A2A wrote it.
-fn task_of(row: &Run) -> Option<Task> {
+pub(super) fn task_of(row: &Run) -> Option<Task> {
     serde_json::from_str::<Task>(row.task.as_deref()?).ok()
 }
 
@@ -305,7 +314,7 @@ pub(super) fn question_of(task: &Task) -> Option<Question> {
 }
 
 /// What the run's agent said, as `--json` gives it apart from the host's own words: its last status message, the question it
-/// waits on and the names of its artifacts.
+/// waits on, the names of its artifacts and its reply.
 #[derive(Debug, Default, Serialize)]
 struct FromAgent {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -314,12 +323,15 @@ struct FromAgent {
     question: Option<Question>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     artifacts: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply: Option<String>,
 }
 
 fn from_agent(task: &Task) -> FromAgent {
     let question = question_of(task);
     FromAgent {
         status: runner::status_text(task).filter(|_| question.is_none()),
+        reply: runner::result_text(task),
         question,
         artifacts: task
             .artifacts
@@ -367,10 +379,38 @@ pub(super) fn finish(
     {
         print(front, &said::shown(reply))?;
     }
-    match runs::exit_of(&shown, row.last_kind.as_deref()) {
+    exit_failure(row, &shown, task.as_ref())
+}
+
+/// The failure, with its status and why, that the run's `shown` state ends a command with; none for a run that completed or goes
+/// on.
+pub(super) fn exit_failure(row: &Run, shown: &str, task: Option<&Task>) -> Result<(), Failed> {
+    match runs::exit_of(shown, row.last_kind.as_deref()) {
         Some(runs::EXIT_COMPLETED) | None => Ok(()),
-        Some(status) => Err(ending(status, why_of(row, &shown, task.as_ref()))),
+        Some(status) => Err(ending(status, why_of(row, shown, task))),
     }
+}
+
+/// The run `id` of `home`, as its row holds it: refused (2) when `id` could not be a run's or the home has no such run.
+pub(super) fn look(rows: &Runs, id: &str) -> Result<Run, Failed> {
+    if !runs::is_id(id) {
+        return Err(Failed::usage(format!("{id:?} is not a run's id")));
+    }
+    rows.get(id)
+        .map_err(Failed::run)?
+        .ok_or_else(|| Failed::usage(format!("no run {id}")))
+}
+
+/// The state a reader shows for `row` now, and the failure that state ends a command with.
+pub(super) fn standing_of(
+    home: &Home,
+    rows: &Runs,
+    row: &Run,
+) -> Result<(String, Result<(), Failed>), Failed> {
+    let now = rows.now().map_err(Failed::run)?;
+    let shown = shown_of(home, row, now).to_owned();
+    let failure = exit_failure(row, &shown, task_of(row).as_ref());
+    Ok((shown, failure))
 }
 
 /// Why a run ended the way it did, in words; what its agent said in it is escaped.
@@ -469,18 +509,7 @@ fn line_of(row: &Run, shown: &str) -> String {
 pub(super) fn tasks(args: &TasksArgs, front: &dyn Front) -> Result<(), Failed> {
     let home = home_of(front)?;
     let rows = runs_of(&home)?;
-    let (listed, now) = rows.list(LIST).map_err(Failed::run)?;
-    let since = runner::now_ms() - RECENT_MS;
-    let kept: Vec<(Run, String)> = listed
-        .into_iter()
-        .map(|row| {
-            let shown = shown_of(&home, &row, now).to_owned();
-            (row, shown)
-        })
-        .filter(|(row, shown)| {
-            args.all || !state::is_final(shown) || row.ended.unwrap_or(row.created) >= since
-        })
-        .collect();
+    let kept = listed(&home, &rows, args.all)?;
     if args.json {
         let mut lines = Vec::with_capacity(kept.len());
         for (row, shown) in &kept {
@@ -494,8 +523,28 @@ pub(super) fn tasks(args: &TasksArgs, front: &dyn Front) -> Result<(), Failed> {
     Ok(())
 }
 
+/// The runs `tasks` lists, newest first, each with the state a reader shows: those running and those that ended in the last day,
+/// or every one (`all`).
+pub(super) fn listed(home: &Home, rows: &Runs, all: bool) -> Result<Vec<(Run, String)>, Failed> {
+    let (listed, now) = rows.list(LIST).map_err(Failed::run)?;
+    let since = runner::now_ms() - RECENT_MS;
+    Ok(listed
+        .into_iter()
+        .map(|row| {
+            let shown = shown_of(home, &row, now).to_owned();
+            (row, shown)
+        })
+        .filter(|(row, shown)| {
+            all || !state::is_final(shown) || row.ended.unwrap_or(row.created) >= since
+        })
+        .collect())
+}
+
 /// The ids a command names, each checked as a run's.
-fn ids_of(ids: &[String]) -> Result<Vec<String>, Failed> {
+pub(super) fn ids_of(ids: &[String]) -> Result<Vec<String>, Failed> {
+    if ids.is_empty() {
+        return Err(Failed::usage("name at least one run"));
+    }
     if ids.len() > MAX_IDS {
         return Err(Failed::usage(format!("at most {MAX_IDS} runs at once")));
     }
@@ -563,6 +612,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
             let limits = Limits {
                 timeout: seconds(*timeout),
                 idle: seconds(*idle),
+                canceled: None,
             };
             let ended = wait_for(&home, &rows, &ids, limits, Until::EndOrQuestion)?;
             return finish(front, &home, &ended, &rows, (*json, None));
@@ -575,12 +625,17 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
     }
     let home = home_of(front)?;
     let rows = runs_of(&home)?;
-    let row = rows
-        .get(id)
-        .map_err(Failed::run)?
-        .ok_or_else(|| Failed::usage(format!("no run {id}")))?;
+    let row = look(&rows, id)?;
     if args.stop {
-        return stop(&home, &rows, row, args.json, front);
+        let ended = stopped(&home, &rows, row)?;
+        let now = rows.now().map_err(Failed::run)?;
+        let shown = shown_of(&home, &ended, now).to_owned();
+        if args.json {
+            print(front, &row_json(&ended, &shown)?)?;
+        } else {
+            print(front, &line_of(&ended, &shown))?;
+        }
+        return stop_failure(&ended, &shown);
     }
     if let Some(text) = &args.send {
         return send(
@@ -604,33 +659,29 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
         let limits = Limits {
             timeout: seconds(args.timeout),
             idle: seconds(args.idle),
+            canceled: None,
         };
         let ended = wait_for(&home, &rows, &[id.to_owned()], limits, Until::EndOrQuestion)?;
         return finish(front, &home, &ended, &rows, (args.json, None));
     }
     show(front, &home, &row, &rows, (args.json, false))?;
-    let now = rows.now().map_err(Failed::run)?;
-    let shown = shown_of(&home, &row, now).to_owned();
-    let task = task_of(&row);
+    let (_, failure) = standing_of(&home, &rows, &row)?;
     if !args.json
-        && let Some(question) = task.as_ref().and_then(question_of)
+        && let Some(question) = task_of(&row).as_ref().and_then(question_of)
     {
         print(front, &question_lines(&question))?;
     }
-    match runs::exit_of(&shown, row.last_kind.as_deref()) {
-        Some(runs::EXIT_COMPLETED) | None => Ok(()),
-        Some(status) => Err(ending(status, why_of(&row, &shown, task.as_ref()))),
-    }
+    failure
 }
 
 /// What reaches the run's runner: its pipe, the home's key and the key the row records for the runner.
-struct Reach {
-    name: crate::pipe::PipeName,
-    identity: cabuya::auth::Identity,
-    runner: PeerId,
+pub(super) struct Reach {
+    pub(super) name: crate::pipe::PipeName,
+    pub(super) identity: cabuya::auth::Identity,
+    pub(super) runner: PeerId,
 }
 
-fn reach_of(home: &Home, row: &Run) -> Result<Reach, Failed> {
+pub(super) fn reach_of(home: &Home, row: &Run) -> Result<Reach, Failed> {
     let name = runs::pipe_name(home.dir(), &row.id).map_err(Failed::run)?;
     let identity = home_key(home).map_err(Failed::run)?;
     let runner: PeerId = row
@@ -645,8 +696,20 @@ fn reach_of(home: &Home, row: &Run) -> Result<Reach, Failed> {
     })
 }
 
-/// Cancels the run's task through its runner's pipe, and waits for the row to say so.
-fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Result<(), Failed> {
+/// How a stop came out once the run `ended` shows `shown`: canceled is what was asked; any other end says how it ended.
+pub(super) fn stop_failure(ended: &Run, shown: &str) -> Result<(), Failed> {
+    if shown == state::CANCELED {
+        Ok(())
+    } else {
+        Err(ending(
+            runs::exit_of(shown, ended.last_kind.as_deref()).unwrap_or(runs::EXIT_FAILED),
+            why_of(ended, shown, task_of(ended).as_ref()),
+        ))
+    }
+}
+
+/// Cancels the run's task through its runner's pipe, and waits for the row to say so: the run as it ended.
+pub(super) fn stopped(home: &Home, rows: &Runs, row: Run) -> Result<Run, Failed> {
     let now = rows.now().map_err(Failed::run)?;
     let shown = shown_of(home, &row, now).to_owned();
     if state::is_final(&shown) {
@@ -676,6 +739,7 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
     let limits = Limits {
         timeout: Some(STOP_WAIT),
         idle: None,
+        canceled: None,
     };
     let ended = match wait_for(
         home,
@@ -698,21 +762,7 @@ fn stop(home: &Home, rows: &Runs, row: Run, json: bool, front: &dyn Front) -> Re
         }
         other => other?,
     };
-    let now = rows.now().map_err(Failed::run)?;
-    let shown = shown_of(home, &ended, now).to_owned();
-    if json {
-        print(front, &row_json(&ended, &shown)?)?;
-    } else {
-        print(front, &line_of(&ended, &shown))?;
-    }
-    if shown == state::CANCELED {
-        Ok(())
-    } else {
-        Err(ending(
-            runs::exit_of(&shown, ended.last_kind.as_deref()).unwrap_or(runs::EXIT_FAILED),
-            why_of(&ended, &shown, task_of(&ended).as_ref()),
-        ))
-    }
+    Ok(ended)
 }
 
 /// The run's row once its task has begun, and the task: a run just started may not have it yet, since its runner records it
@@ -753,9 +803,48 @@ struct ChosenOutcome<'a> {
 }
 
 /// What `--send` and `--answer` give a run.
-enum Sent {
+pub(super) enum Sent {
     Text(String),
     Option(String),
+}
+
+/// What came of words or an option given to a run.
+pub(super) enum Delivered {
+    /// They answered the question with this id.
+    Answered(String),
+    /// They are the agent's next prompt, once its turn ends.
+    Queued,
+    /// The run had ended: they started a follow-up.
+    FollowedUp(Box<super::run::Begun>),
+}
+
+/// What reached a run, as `--json` writes it.
+#[derive(Serialize)]
+pub(super) struct Taken<'a> {
+    pub(super) id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) answered: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) queued: Option<bool>,
+}
+
+impl Delivered {
+    /// What reached run `id`, as `--json` writes it; `None` for a follow-up, which is shown as the run it started.
+    pub(super) fn taken<'a>(&'a self, id: &'a str) -> Option<Taken<'a>> {
+        match self {
+            Self::Answered(question) => Some(Taken {
+                id,
+                answered: Some(question),
+                queued: None,
+            }),
+            Self::Queued => Some(Taken {
+                id,
+                answered: None,
+                queued: Some(true),
+            }),
+            Self::FollowedUp(_) => None,
+        }
+    }
 }
 
 /// The message that gives `sent` to `task`: it names the question it answers when it answers one.
@@ -793,10 +882,7 @@ fn message_of(task: &Task, question: Option<&Question>, sent: &Sent) -> coqui_a2
     message
 }
 
-/// `task ID --send TEXT` and `task ID --answer OPTION`: through the runner's pipe while the run's work goes on. Words answer the
-/// question the agent asked through `ask`, else they are its next prompt, queued behind its turn; an option answers the question
-/// or permission it waits on. Each answer names the question it answers, so the first of two wins and the other is told. Words
-/// to a run that ended are a follow-up.
+/// `task ID --send TEXT` and `task ID --answer OPTION`, as [`deliver`] gives them, printed.
 fn send(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
@@ -804,11 +890,46 @@ fn send(
     sent: Sent,
     json: bool,
 ) -> Result<(), Failed> {
+    let id = row.id.clone();
+    let delivered = deliver(front, (home, rows), row, sent)?;
+    if let Some(taken) = delivered.taken(&id) {
+        if json {
+            let line = serde_json::to_string(&taken).map_err(Failed::run)?;
+            return print(front, &said::json_line(&line));
+        }
+        let what = match &delivered {
+            Delivered::Answered(question) => format!("answered {}", said::shown(question)),
+            _ => "queued: it is the agent's next prompt once its turn ends".to_owned(),
+        };
+        return print(front, &format!("run {id}: {what}"));
+    }
+    let Delivered::FollowedUp(begun) = delivered else {
+        return Ok(());
+    };
+    let shown = super::run::Shown {
+        detach: true,
+        json,
+        out: None,
+    };
+    super::run::after(front, (home, rows), *begun, shown)
+}
+
+/// Gives `sent` to the run `row`, through its runner's pipe while the run's work goes on. Words answer the question the agent
+/// asked through `ask`, else they are its next prompt, queued behind its turn; an option answers the question or permission it
+/// waits on. Each answer names the question it answers, so the first of two wins and the other is told. Words to a run that
+/// ended are a follow-up.
+pub(super) fn deliver(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: Run,
+    sent: Sent,
+) -> Result<Delivered, Failed> {
     let now = rows.now().map_err(Failed::run)?;
     let shown = shown_of(home, &row, now).to_owned();
     if state::is_final(&shown) {
         return match sent {
-            Sent::Text(text) => follow_up(front, (home, rows), &row, &text, json),
+            Sent::Text(text) => follow_up(front, (home, rows), &row, &text)
+                .map(|begun| Delivered::FollowedUp(Box::new(begun))),
             Sent::Option(_) => Err(ending(
                 runs::EXIT_USAGE,
                 format!("run {} has ended ({shown}): it asks nothing", row.id),
@@ -838,26 +959,13 @@ fn send(
     });
     let refused = match answered {
         Ok(Ok(_)) => {
-            if let Some(question) = answers {
-                seen_answered(home, rows, &row.id, &question.id);
-            }
-            let what = answers.map_or_else(
-                || "queued: it is the agent's next prompt once its turn ends".to_owned(),
-                |question| format!("answered {}", said::shown(&question.id)),
-            );
-            return if json {
-                let mut taken = serde_json::Map::new();
-                taken.insert("id".to_owned(), Value::String(row.id.clone()));
-                match answers {
-                    Some(question) => {
-                        taken.insert("answered".to_owned(), Value::String(question.id.clone()))
-                    }
-                    None => taken.insert("queued".to_owned(), Value::Bool(true)),
-                };
-                print(front, &said::json_line(&Value::Object(taken).to_string()))
-            } else {
-                print(front, &format!("run {}: {what}", row.id))
-            };
+            return Ok(match answers {
+                Some(question) => {
+                    seen_answered(home, rows, &row.id, &question.id);
+                    Delivered::Answered(question.id.clone())
+                }
+                None => Delivered::Queued,
+            });
         }
         Ok(Err(coqui_a2a::ClientError::Remote(error))) => error.message,
         Ok(Err(error)) => return Err(Failed::run(format!("run {}: {error}", row.id))),
@@ -870,6 +978,7 @@ fn send(
         let limits = Limits {
             timeout: Some(STOP_WAIT),
             idle: None,
+            canceled: None,
         };
         if let Ok(ended) = wait_for(
             home,
@@ -878,7 +987,8 @@ fn send(
             limits,
             Until::End,
         ) {
-            return follow_up(front, (home, rows), &ended, text, json);
+            return follow_up(front, (home, rows), &ended, text)
+                .map(|begun| Delivered::FollowedUp(Box::new(begun)));
         }
     }
     // An answer that came after the run ended: its question was answered, or ended with it.
@@ -927,8 +1037,7 @@ fn follow_up(
     (home, rows): (&Home, &Runs),
     row: &Run,
     text: &str,
-    json: bool,
-) -> Result<(), Failed> {
+) -> Result<super::run::Begun, Failed> {
     if row.session_id.is_none() {
         return Err(ending(
             runs::EXIT_USAGE,
@@ -1002,17 +1111,12 @@ fn follow_up(
             ));
         }
     }
-    let shown = super::run::Shown {
-        detach: true,
-        json,
-        out: None,
-    };
-    super::run::launch(
+    super::run::begin(
         front,
         (home, rows),
         &follow_up,
         text,
-        (follow_up.config.as_deref(), shown),
+        (follow_up.config.as_deref(), true),
     )
 }
 
@@ -1074,23 +1178,56 @@ fn watch_one(
     id: &str,
     lines: &mpsc::Sender<Result<String, Failed>>,
 ) -> Result<(), Failed> {
+    follow(home, id, None, |seen| {
+        let line = match seen {
+            Seen::Event(event) => event_line(event),
+            // A run that ended (or was lost) has no runner to ask: its row's task is all there is.
+            Seen::Row(row, shown) if state::is_final(shown) => task_of(row)
+                .map(StreamResponse::Task)
+                .as_ref()
+                .and_then(event_line),
+            Seen::Row(..) => None,
+        };
+        if let Some(line) = line {
+            let _ = lines.send(Ok(line));
+        }
+        true
+    })
+}
+
+/// What [`follow`] hands on of a run.
+pub(super) enum Seen<'a> {
+    /// An A2A event of its task, from its runner.
+    Event(&'a StreamResponse),
+    /// Its row, read before its runner is followed and whenever it cannot be, with the state a reader shows.
+    Row(&'a Run, &'a str),
+}
+
+/// Follows run `id` of `home` until its task ends, `stop` turns true or `seen` answers false: over its runner's pipe while it runs
+/// (each A2A event of its task), else its row, read again every [`POLL`] until it ends, so a runner that was killed is seen once
+/// its row reads `lost`.
+pub(super) fn follow(
+    home: &Home,
+    id: &str,
+    stop: Option<&AtomicBool>,
+    mut seen: impl FnMut(Seen<'_>) -> bool,
+) -> Result<(), Failed> {
+    let stopped = || stop.is_some_and(|stop| stop.load(Ordering::SeqCst));
     let rows = runs_of(home)?;
     loop {
+        if stopped() {
+            return Ok(());
+        }
         let row = rows
             .get(id)
             .map_err(Failed::run)?
             .ok_or_else(|| Failed::usage(format!("no run {id}")))?;
         let now = rows.now().map_err(Failed::run)?;
         let shown = shown_of(home, &row, now).to_owned();
-        let task = task_of(&row);
-        if state::is_final(&shown) {
-            // A run that ended (or was lost) has no runner to ask: its row's task is all there is.
-            if let Some(line) = task.map(StreamResponse::Task).as_ref().and_then(event_line) {
-                let _ = lines.send(Ok(line));
-            }
+        if !seen(Seen::Row(&row, &shown)) || state::is_final(&shown) {
             return Ok(());
         }
-        let Some(task) = task else {
+        let Some(task) = task_of(&row) else {
             std::thread::sleep(POLL);
             continue;
         };
@@ -1102,10 +1239,7 @@ fn watch_one(
             })?;
             for event in events {
                 let event = event?;
-                if let Some(line) = event_line(&event) {
-                    let _ = lines.send(Ok(line));
-                }
-                if event.ends_task() {
+                if !seen(Seen::Event(&event)) || stopped() || event.ends_task() {
                     return Ok(true);
                 }
             }

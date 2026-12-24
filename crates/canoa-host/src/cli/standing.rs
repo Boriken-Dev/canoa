@@ -95,7 +95,34 @@ pub(super) fn standing(
     if args.spent {
         return spent(listing, args, &runs_dir, front);
     }
-    let config = config_of(args.config.as_deref(), front)?;
+    let (lines, json, counted) =
+        listed(listing, args.name.as_deref(), args.config.as_deref(), front)?;
+    if args.json {
+        return print(front, &json.to_string());
+    }
+    if !counted {
+        print(
+            front,
+            "the runs' database could not be opened: no run is counted and no reading is shown",
+        )?;
+    }
+    for line in lines {
+        print(front, &line)?;
+    }
+    Ok(())
+}
+
+/// The roles or pools of canoa.cfg (`config`, as `--config` names it), or the one `name`, as they stand: the lines that show
+/// them, their JSON, and whether the runs could be counted.
+pub(super) fn listed(
+    listing: Listing,
+    name: Option<&str>,
+    config: Option<&str>,
+    front: &dyn Front,
+) -> Result<(Vec<String>, serde_json::Value, bool), Failed> {
+    let home = home_of(front)?;
+    let runs_dir = runs::dir(home.dir());
+    let config = config_of(config, front)?;
     let book = match SeatBook::open(&runs_dir, "list", None) {
         Ok(book) => Some(book),
         Err(error) => {
@@ -103,7 +130,6 @@ pub(super) fn standing(
             None
         }
     };
-    let name = args.name.as_deref();
     let (lines, json) = match listing {
         Listing::Roles => {
             let rows =
@@ -122,19 +148,7 @@ pub(super) fn standing(
             )
         }
     };
-    if args.json {
-        return print(front, &json.to_string());
-    }
-    if book.is_none() {
-        print(
-            front,
-            "the runs' database could not be opened: no run is counted and no reading is shown",
-        )?;
-    }
-    for line in lines {
-        print(front, &line)?;
-    }
-    Ok(())
+    Ok((lines, json, book.is_some()))
 }
 
 fn spent(

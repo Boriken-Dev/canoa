@@ -382,6 +382,12 @@ pub(super) enum Command {
     /// attaches from its shell with `report`, `ask` and `attach`.
     #[command(after_help = EXIT_CODES)]
     Task(super::task::TaskArgs),
+    /// An MCP server on standard input and output that starts runs and follows them, for a parent that is no session of a host:
+    /// tools `run`, `status`, `wait`, `send`, `stop` and `roles` (the commands above, a failed call saying its exit status), and
+    /// each run as a resource whose address ends in its id, whose subscription is told of each change of its state. Nothing needs to run
+    /// beforehand; when its input closes it ends and its runs go on. Add it to a client as a stdio server: `canoa mcp-tasks`.
+    #[command(after_help = EXIT_CODES)]
+    McpTasks(super::mcp_tasks::McpTasksArgs),
     /// Make, list, sign in again to and remove accounts: logins an agent entry may run its sessions on, which keep their
     /// credentials in the account store and never in canoa.cfg.
     Accounts {

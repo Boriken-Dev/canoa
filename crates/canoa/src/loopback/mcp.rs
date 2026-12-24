@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 /// The protocol versions the server speaks, newest first.
-const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+pub const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// A JSON-RPC error answer to the request `id`, with `code` and `message`.
 // typed-boundary: free-form an MCP server's JSON-RPC messages are the client's own, answered as they came

@@ -28,7 +28,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `speech` | `canoa::speech` | the `speech_provider`, `account_speech`, and `speech_output` kinds (`guatiao`, `coqui-acp-api`) |
 | `sdk` | `canoa::sdk` | the `sdk_provider` kind: a vendor's client for an account type over HTTP the host lends (implies `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`) |
 | `speech-builtin` | `canoa::speech::builtin` | built-in speech-to-text and speech-output providers (implies `speech`, `network`, `guatiao-intake`, `serde_json`) |
-| `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways, and the JSON-RPC envelope of an MCP server of tools (`rpc`, `initialize_with`, `error`) (`httparse`, `coqui-acp-api`, `serde`, `serde_json`, `sha2`, `rustix`) |
+| `loopback` | `canoa::loopback` | loopback HTTP server for host tools and local model gateways, and the JSON-RPC envelope of an MCP server of tools (`rpc`, `initialize_with`, `error`, and `VERSIONS`, the protocol versions it speaks, newest first) (`httparse`, `coqui-acp-api`, `serde`, `serde_json`, `sha2`, `rustix`) |
 | `environment` | `canoa::environment` | the `environment` kind (`agentic-host`'s, re-exported): a place an agent works, which hands out the spawner programs start through, starts programs, opens folders and terminals |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
 | `local-authority` | `canoa::local_authority` | a name-constrained certificate authority for TLS this computer ends itself, its key random or derived from a secret, and the certificates it signs for hosts (`rcgen`, `rustls`, `time`, `sha2`, `p256`, `rustls-native-certs`, `data-encoding`) |

@@ -140,17 +140,68 @@ fn strategies_of(text: &str) -> Result<coqui_acp_pool::Strategies, String> {
     Ok(strategies)
 }
 
+/// What a run is started with: `canoa run`'s options, or the arguments of `mcp-tasks`' `run` tool.
+#[derive(Clone, Copy)]
+pub(super) struct Start<'a> {
+    pub(super) role: Option<&'a str>,
+    pub(super) agent: Option<&'a str>,
+    pub(super) model: Option<&'a str>,
+    pub(super) effort: Option<&'a str>,
+    pub(super) cwd: Option<&'a Path>,
+    pub(super) title: Option<&'a str>,
+    pub(super) project: Option<&'a str>,
+    pub(super) strategy: Option<&'a str>,
+    /// canoa.cfg, as `--config` or `CANOA_CONFIG` names it.
+    pub(super) config: Option<&'a str>,
+}
+
 /// `canoa run`.
 pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     if let Some(id) = &args.runner {
         return hold(id, args.config.as_deref(), front);
     }
-    if let Some(text) = &args.strategy {
+    let start = Start {
+        role: args.role.as_deref(),
+        agent: args.agent.as_deref(),
+        model: args.model.as_deref(),
+        effort: args.effort.as_deref(),
+        cwd: args.cwd.as_deref(),
+        title: args.title.as_deref(),
+        project: args.project.as_deref(),
+        strategy: args.strategy.as_deref(),
+        config: args.config.as_deref(),
+    };
+    let (home, rows, row, brief) = prepare(
+        &start,
+        || read_brief(args.brief.as_deref().unwrap_or("-")),
+        front,
+    )?;
+    let shown = Shown {
+        detach: args.detach,
+        json: args.json,
+        out: args.out.as_deref(),
+    };
+    launch(
+        front,
+        (&home, &rows),
+        &row,
+        &brief,
+        (row.config.as_deref(), shown),
+    )
+}
+
+/// Everything `canoa run` checks and writes before its runner starts, with the brief `brief` gives: the strategy, the folder, the
+/// role or agent, how deep in runs it would be, the home's key and the run's row. The home, its runs, the row and the brief.
+pub(super) fn prepare(
+    start: &Start<'_>,
+    brief: impl FnOnce() -> Result<String, Failed>,
+    front: &dyn Front,
+) -> Result<(Home, Runs, Run, String), Failed> {
+    if let Some(text) = start.strategy {
         strategies_of(text).map_err(|why| Failed::usage(format!("--strategy: {why}")))?;
     }
-    let folder = args
+    let folder = start
         .cwd
-        .as_deref()
         .ok_or_else(|| Failed::usage("--cwd names the folder the agent works in"))?;
     // The folder as programs name it: Windows' verbatim form (`\\?\C:\...`) is not one every program takes.
     let folder = std::fs::canonicalize(folder)
@@ -158,9 +209,12 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         .filter(|folder| folder.is_dir())
         .map(|folder| crate::share::plain(&folder).into_owned())
         .ok_or_else(|| Failed::usage(format!("--cwd {} is not a folder", folder.display())))?;
-    let brief = read_brief(args.brief.as_deref().unwrap_or("-"))?;
-    let config = config_of(args.config.as_deref(), front)?;
-    let role = match (&args.role, &args.agent) {
+    let brief = brief()?;
+    let config = config_of(start.config, front)?;
+    let role = match (start.role, start.agent) {
+        (Some(_), Some(_)) => {
+            return Err(Failed::usage("a run names a role or an agent, not both"));
+        }
         (Some(role), _) => {
             if !config.roles.contains_key(role) {
                 return Err(Failed::usage(format!(
@@ -168,10 +222,10 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
                     canoa::brand::CONFIG_FILE
                 )));
             }
-            Some(role.clone())
+            Some(role.to_owned())
         }
         (None, Some(agent)) => {
-            if !config.entries.iter().any(|entry| entry.name == *agent) {
+            if !config.entries.iter().any(|entry| entry.name == agent) {
                 return Err(Failed::usage(format!(
                     "{} has no agent entry {agent:?}",
                     canoa::brand::CONFIG_FILE
@@ -181,6 +235,16 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         }
         (None, None) => Some(DEFAULT_ROLE.to_owned()),
     };
+    if start.agent.is_none() && (start.model.is_some() || start.effort.is_some()) {
+        return Err(Failed::usage(
+            "a model or an effort is given with an agent, not a role",
+        ));
+    }
+    if start.agent.is_some() && start.strategy.is_some() {
+        return Err(Failed::usage(
+            "a strategy orders a role's members: it is not given with an agent",
+        ));
+    }
     let home = home_of(front)?;
     // A home a run makes is this user's alone, as the runs in it are.
     if !home.dir().exists() {
@@ -201,7 +265,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     })
     .map_err(Failed::run)?
     .map_err(|why| Failed::run(format!("the home's key: {why}")))?;
-    let title = args.title.clone().or_else(|| {
+    let title = start.title.map(str::to_owned).or_else(|| {
         brief
             .lines()
             .map(str::trim)
@@ -211,12 +275,15 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     let row = Run {
         id: id.clone(),
         role,
-        agent: args.agent.clone(),
-        model: args.model.clone(),
-        effort: args.effort.clone(),
-        strategy: args.strategy.clone(),
+        agent: start.agent.map(str::to_owned),
+        model: start.model.map(str::to_owned),
+        effort: start.effort.map(str::to_owned),
+        strategy: start.strategy.map(str::to_owned),
         folder: folder.display().to_string(),
-        project: args.project.clone().or_else(|| project_of(&folder)),
+        project: start
+            .project
+            .map(str::to_owned)
+            .or_else(|| project_of(&folder)),
         title,
         state: state::STARTING.to_owned(),
         created: runner::now_ms(),
@@ -224,26 +291,14 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         pid: Some(i64::from(std::process::id())),
         pid_started: runs::own_start(),
         depth: Some(i64::from(depth)),
-        config: args
+        config: start
             .config
-            .as_deref()
             .filter(|value| !value.is_empty())
             .map(absolute_config),
         ..Run::default()
     };
     rows.put_new(&row).map_err(Failed::run)?;
-    let shown = Shown {
-        detach: args.detach,
-        json: args.json,
-        out: args.out.as_deref(),
-    };
-    launch(
-        front,
-        (&home, &rows),
-        &row,
-        &brief,
-        (row.config.as_deref(), shown),
-    )
+    Ok((home, rows, row, brief))
 }
 
 /// The character between two files of a `--config` or `CANOA_CONFIG` value.
@@ -344,9 +399,58 @@ pub(super) fn launch(
     brief: &str,
     (config, shown): (Option<&str>, Shown<'_>),
 ) -> Result<(), Failed> {
+    let begun = begin(front, (home, rows), row, brief, (config, shown.detach))?;
+    after(front, (home, rows), begun, shown)
+}
+
+/// How a run's start came out, once the command that started it may leave it.
+pub(super) enum Begun {
+    /// It ended before its task began, or was refused as its runner chose a member: the run as it ended.
+    Ended(Run),
+    /// Its task began (and may since have ended): the run as it was then.
+    Going(Run),
+}
+
+/// Ends the command that started a run as `shown` says, once it `begun`: a run that ended at its start with its own status, a
+/// detached one with its id, else once it ends or asks.
+pub(super) fn after(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    begun: Begun,
+    shown: Shown<'_>,
+) -> Result<(), Failed> {
+    let row = match begun {
+        Begun::Ended(row) => {
+            return task::finish(front, home, &row, rows, (shown.json, shown.out));
+        }
+        Begun::Going(row) => row,
+    };
+    if shown.detach {
+        return task::show(front, home, &row, rows, (shown.json, true));
+    }
+    let ended = task::wait_for(
+        home,
+        rows,
+        core::slice::from_ref(&row.id),
+        task::Limits::default(),
+        task::Until::EndOrQuestion,
+    )?;
+    task::finish(front, home, &ended, rows, (shown.json, shown.out))
+}
+
+/// Starts the runner of `row`, whose row is written, with `brief` on its standard input and `config` as canoa.cfg, and waits for
+/// its first record; a `detached` start waits on until its task began or was refused, so a start the role refuses (no member
+/// with room, a follow-up's login full) ends with its own status.
+pub(super) fn begin(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: &Run,
+    brief: &str,
+    (config, detached): (Option<&str>, bool),
+) -> Result<Begun, Failed> {
     let id = row.id.clone();
     let dir = runs::run_dir(home.dir(), &id);
-    let mut child = start_runner(&id, (&dir, shown.detach), config, front)?;
+    let mut child = start_runner(&id, (&dir, detached), config, front)?;
     // The brief goes to the runner over its standard input, never through a file another process could change meanwhile; a
     // runner that refused before reading it ends, which the loop below reports.
     if let Some(mut input) = child.stdin.take() {
@@ -384,12 +488,12 @@ pub(super) fn launch(
     };
     // A run that ended before its runner answered (refused, or failed as it started) ends this command as it ended.
     if state::is_final(&row.state) {
-        return task::finish(front, home, &row, rows, (shown.json, shown.out));
+        return Ok(Begun::Ended(row));
     }
     // A detached run is shown once its task began or was refused, so a start the role refuses (no member with room, a follow-up's
     // login full) ends this command with its own status; a task that began and already ended is shown by its id as any other.
     let mut row = row;
-    while shown.detach && row.state == state::SUBMITTED && started.elapsed() <= FIRST_RECORD {
+    while detached && row.state == state::SUBMITTED && started.elapsed() <= FIRST_RECORD {
         let ended = child.try_wait().is_ok_and(|status| status.is_some());
         std::thread::sleep(POLL);
         if let Some(now) = rows.get(&id).map_err(Failed::run)? {
@@ -400,19 +504,9 @@ pub(super) fn launch(
         }
     }
     if row.state == state::REJECTED {
-        return task::finish(front, home, &row, rows, (shown.json, shown.out));
+        return Ok(Begun::Ended(row));
     }
-    if shown.detach {
-        return task::show(front, home, &row, rows, (shown.json, true));
-    }
-    let ended = task::wait_for(
-        home,
-        rows,
-        core::slice::from_ref(&id),
-        task::Limits::default(),
-        task::Until::EndOrQuestion,
-    )?;
-    task::finish(front, home, &ended, rows, (shown.json, shown.out))
+    Ok(Begun::Going(row))
 }
 
 /// The runner's standard output and error, under the run's folder.
@@ -428,6 +522,11 @@ fn read_brief(from: &str) -> Result<String, Failed> {
         text = std::fs::read_to_string(from)
             .map_err(|error| Failed::usage(format!("--brief {from}: {error}")))?;
     }
+    brief_of(text)
+}
+
+/// A brief as a run takes it: refused when it holds nothing but white space.
+pub(super) fn brief_of(text: String) -> Result<String, Failed> {
     if text.trim().is_empty() {
         return Err(Failed::usage("the brief is empty"));
     }

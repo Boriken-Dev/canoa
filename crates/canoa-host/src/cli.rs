@@ -20,6 +20,7 @@ mod args;
 mod bridge;
 mod commands;
 mod history;
+mod mcp_tasks;
 mod office;
 #[cfg(all(unix, feature = "portal"))]
 mod portal;
@@ -182,6 +183,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         Command::Roles(args) => standing::standing(standing::Listing::Roles, &args, front),
         Command::Pools(args) => standing::standing(standing::Listing::Pools, &args, front),
         Command::Task(args) => task::task(&args, front),
+        Command::McpTasks(args) => mcp_tasks::mcp_tasks(&args, front),
         Command::Id {
             method,
             identity: Some(path),

@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{Place, said, scripted};
 
 /// Waits up to a minute for run `id`'s row to read `state`.
-fn reaches(place: &Place, id: &str, state: &str) -> Value {
+pub(super) fn reaches(place: &Place, id: &str, state: &str) -> Value {
     let until = Instant::now() + Duration::from_secs(60);
     loop {
         let row = place.tasks().remove(id).unwrap_or_default();
@@ -21,7 +21,7 @@ fn reaches(place: &Place, id: &str, state: &str) -> Value {
 }
 
 /// Whether `text` holds a character a terminal would act on: C0 but the line break and the tab, DEL, or C1.
-fn raw_control(text: &str) -> bool {
+pub(super) fn raw_control(text: &str) -> bool {
     text.chars().any(|character| {
         (character.is_control() && character != '\n' && character != '\t' && character != '\r')
             || ('\u{7f}'..='\u{9f}').contains(&character)
@@ -226,7 +226,7 @@ fn a_runner_killed_while_a_question_waits_is_lost_and_answers_to_it_are_refused(
 }
 
 /// The scripted agent `ana` started with `args` beside `--scripted`, and the role `r` of it with `role` (`key = value` lines).
-fn scripted_with(args: &[&str], role: &str) -> String {
+pub(super) fn scripted_with(args: &[&str], role: &str) -> String {
     let given: String = args
         .iter()
         .map(|arg| format!("{}, ", serde_json::to_string(arg).expect("JSON")))
@@ -237,12 +237,12 @@ fn scripted_with(args: &[&str], role: &str) -> String {
 }
 
 /// A brief of steps, each one of the scripted agent's prompts.
-fn steps(each: &[String]) -> String {
+pub(super) fn steps(each: &[String]) -> String {
     format!("Steps {}", each.join(" ;; "))
 }
 
 /// A call of the task tool `tool` with `arguments`, through the MCP server the run gave the agent.
-fn tool(tool: &str, arguments: &Value) -> String {
+pub(super) fn tool(tool: &str, arguments: &Value) -> String {
     format!("CallOn {} {tool} {arguments}", canoa::brand::TASK_SERVER)
 }
 

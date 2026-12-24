@@ -62,6 +62,14 @@ pub(crate) const EXIT_CODES: &str = "Exit status:
   8  --idle passed with no update from the agent (the run goes on)
   9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)";
 
+/// What [`EXIT_CODES`] says `status` means, from its table.
+pub(crate) fn exit_meaning(status: i32) -> Option<&'static str> {
+    EXIT_CODES.lines().skip(1).find_map(|line| {
+        let (code, words) = line.trim_start().split_once("  ")?;
+        (code.parse::<i32>().ok()? == status).then(|| words.trim())
+    })
+}
+
 /// The folder of a home's runs.
 pub(crate) fn dir(home: &Path) -> PathBuf {
     home.join("runs")
