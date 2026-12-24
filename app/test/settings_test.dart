@@ -532,15 +532,17 @@ void main() {
   });
 
   group('Notifications', () {
-    testWidgets('a browser is asked for leave only where that is needed', (tester) async {
+    testWidgets('the person is asked for leave only where that is needed, and only in their click', (tester) async {
       await openSettings(tester, section: 'notifications');
       expect(find.byKey(const Key('settings-allow-notifications')), findsNothing);
       var asked = 0;
-      await openSettings(tester, section: 'notifications', onAllowNotifications: () async => ++asked > 0);
+      await openSettings(tester, section: 'notifications', onAllowNotifications: () async => (allowed: ++asked > 0, why: null));
+      expect(asked, 0);
       await tester.tap(find.byKey(const Key('settings-allow-notifications')));
       await tester.pumpAndSettle();
       expect(asked, 1);
-      expect(find.text('This browser shows notifications from Canoa.'), findsOneWidget);
+      // Off the web the device that asks is macOS.
+      expect(find.text('macOS shows notifications from Canoa.'), findsOneWidget);
     });
   });
 
