@@ -12,6 +12,8 @@ import 'dart:io';
 import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/main.dart' as app;
 import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart' show FilledButton, Offset;
+import 'package:flutter/widgets.dart' show Key, Text, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -64,9 +66,17 @@ void main() {
     await until(() => find.byKey(const Key('settings-nav-telemetry')).evaluate().isNotEmpty, 'Settings');
     await tester.tap(find.byKey(const Key('settings-nav-telemetry')));
     await until(() => find.byKey(const Key('telemetry-section')).evaluate().isNotEmpty, 'the Telemetry page');
-    await until(() => find.text('Add exporter').evaluate().isNotEmpty, 'the exporter button');
-    await tester.ensureVisible(find.text('Add exporter').first);
-    await tester.tap(find.text('Add exporter').first);
+    // The button is there at once and works once the host has said what it can export to.
+    bool addEnabled() => find.byKey(const Key('telemetry-add')).evaluate().isNotEmpty && tester.widget<FilledButton>(find.byKey(const Key('telemetry-add'))).onPressed != null;
+    await until(addEnabled, 'the exporter button');
+    // The page is longer than the window: it is dragged up until the button is in it, as a person scrolls.
+    final window = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    for (var drags = 0; tester.getCenter(find.byKey(const Key('telemetry-add'))).dy > window - 80; drags++) {
+      if (drags > 40) fail('the page did not scroll to the button: it is at ${tester.getCenter(find.byKey(const Key('telemetry-add')))} in a window ${window.round()} high');
+      await tester.dragFrom(Offset(window * 1.2, window / 2), const Offset(0, -300));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.byKey(const Key('telemetry-add')));
     await until(() => find.byKey(const Key('telemetry-new-name')).evaluate().isNotEmpty, 'the dialog');
     // The form is guatiao's, drawn once its functions were found: in the library the app carries.
     await until(() => find.byKey(const Key('form-field-keep_days')).evaluate().isNotEmpty, 'the form to be drawn');
@@ -81,9 +91,13 @@ void main() {
     debugPrint('0 days: $refusal');
     expect(file.readAsStringSync(), isNot(contains('ana-files')), reason: 'nothing was written for the refused number');
 
+    await tester.tap(find.byKey(const Key('form-field-keep_days')));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('form-field-keep_days')), '7');
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('form-field-folder')), 'C:/Users/ana/telemetry');
     await tester.tap(find.byKey(const Key('telemetry-new-add')));
+    await tester.pump(const Duration(seconds: 3));
     await until(() => file.readAsStringSync().contains('ana-files'), 'the exporter to be written');
     final written = file.readAsStringSync();
     debugPrint('canoa.cfg:\n$written');
