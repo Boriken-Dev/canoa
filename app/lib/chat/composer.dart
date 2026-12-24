@@ -448,11 +448,19 @@ final class _BoxClipboard implements ClipboardReader {
   final Future<void> Function(List<WindowFile> files) give;
 
   bool _gave = false;
+  bool _taken = false;
+
+  /// The [FilePasteArea] took files for a paste key. Where it held the key until the clipboard answered it hands the key to the
+  /// field in the same turn, by when the person may have let go of V: until the turn ends, a read is that key's.
+  void takenByKey() {
+    _taken = true;
+    scheduleMicrotask(() => _taken = false);
+  }
 
   @override
   Future<Uint8List?> image() async {
     _gave = false;
-    if (HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.keyV)) return null;
+    if (_taken || HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.keyV)) return null;
     final files = await clipboardFiles(context, alsoWithText: true);
     if (files.isEmpty) return null;
     _gave = true;
@@ -539,12 +547,18 @@ class SessionComposer extends StatelessWidget {
         // caney hears before the field in the window the composer is drawn in. What was copied with text (cells with a picture of
         // themselves, a file with its name) comes with the text, which the field takes as its own paste: the Paste button has
         // always taken the picture beside text, and a paste key does not give it up.
-        builder: (context, _) => FilePasteArea(
-          enabled: store.canAttach(session),
-          alsoWithText: true,
-          onFiles: (files) => unawaited(_pasted(context, files)),
-          child: _composer(context, narrow: box.maxWidth < Composer.wideFrom),
-        ),
+        builder: (context, _) {
+          final clipboard = _BoxClipboard(context: context, words: kit.clipboard, give: (files) => _pasted(context, files));
+          return FilePasteArea(
+            enabled: store.canAttach(session),
+            alsoWithText: true,
+            onFiles: (files) {
+              clipboard.takenByKey();
+              unawaited(_pasted(context, files));
+            },
+            child: _composer(context, clipboard, narrow: box.maxWidth < Composer.wideFrom),
+          );
+        },
       ),
     ),
   );
@@ -566,7 +580,7 @@ class SessionComposer extends StatelessWidget {
   };
 
   /// [narrow] is a phone's width, where the placeholder is one line and so takes its short forms.
-  Widget _composer(BuildContext context, {required bool narrow}) {
+  Widget _composer(BuildContext context, ClipboardReader clipboard, {required bool narrow}) {
     final draft = session.status == SessionStatus.draft;
     final source = session.source;
     final missingSource = source != null && kit.sourceMissing(session, source);
@@ -619,11 +633,7 @@ class SessionComposer extends StatelessWidget {
               _ => const <PickedFile>[],
             },
       pickFolder: simple || kit.hostFiles?.call(session) == false ? null : kit.pickFolder,
-      clipboard: _BoxClipboard(
-        context: context,
-        words: kit.clipboard,
-        give: (files) => _pasted(context, files),
-      ),
+      clipboard: clipboard,
       pasteAsFile: kit.pasteAsFile,
       plusItems: [
         ...?kit.extension?.menuItems(context, session),
