@@ -1014,6 +1014,30 @@ impl Held {
         &self.owner
     }
 
+    /// What tells one state of the account from another for what it lists: its id, kind, maker, how many times its credentials were
+    /// stored, and a digest of its settings and of how a harness is given it. No credential is in it.
+    pub(crate) fn stamp(&self) -> String {
+        use core::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!(
+            "{:?}\0{:?}\0{:?}\0{:?}\0{:?}",
+            self.grant.settings,
+            self.grant.provides,
+            self.harness_settings,
+            self.credential,
+            self.keys
+        )
+        .hash(&mut hasher);
+        format!(
+            "{}\0{}\0{}\0{}\0{:x}",
+            self.grant.id,
+            self.grant.kind,
+            self.owner,
+            self.grant.revision,
+            hasher.finish()
+        )
+    }
+
     /// The models of an account a gateway serves, which the gateway's own model lists and no account provider does; `None` for any
     /// other account.
     pub(crate) fn gateway_models(&self) -> Option<coqui_acp_api::ModelListing> {

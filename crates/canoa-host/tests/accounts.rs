@@ -72,6 +72,11 @@ impl Fixture {
 
     /// As [`Fixture::bare`], with the account `work` signed in by the stand-in and offered by the entry.
     fn signed_in() -> Self {
+        Self::signed_in_at(model_api())
+    }
+
+    /// As [`Fixture::signed_in`], with the account's models and limits read from `endpoint`.
+    fn signed_in_at(endpoint: &str) -> Self {
         let fixture = Self::unlisted();
         let cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
         std::fs::write(
@@ -79,8 +84,7 @@ impl Fixture {
             cfg.replace(
                 SETTINGS,
                 &format!(
-                    "accounts = [\"work\"]\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"{}\" }}",
-                    model_api()
+                    "accounts = [\"work\"]\naccount_settings = {{ renew_poll_ms = 100, usage_endpoint = \"{endpoint}\" }}"
                 ),
             ),
         )
@@ -235,6 +239,11 @@ impl Fixture {
 
     /// As [`Fixture::serve`]; with `keys` false the host's environment holds no key that signs an agent in.
     fn serve_with_keys(self, keys: bool) -> (Host, PathBuf, PathBuf, PathBuf) {
+        self.serve_as(keys, &[])
+    }
+
+    /// As [`Fixture::serve`], with `more` added to the host's environment, which the stand-in programs read.
+    fn serve_as(self, keys: bool, more: &[(&str, &str)]) -> (Host, PathBuf, PathBuf, PathBuf) {
         let config = std::fs::read_to_string(&self.config).expect("canoa.cfg");
         let record = self.record.clone();
         let mut env = vec![
@@ -250,6 +259,7 @@ impl Fixture {
                 "a-token-the-account-must-clear".into(),
             ));
         }
+        env.extend(more.iter().map(|(name, value)| (*name, (*value).into())));
         let (host, log) = Host::start_logged(self.scratch, &config, 1, &env);
         let cfg = host.scratch.0.join("canoa.cfg");
         (host, log, record, cfg)
@@ -1752,7 +1762,12 @@ fn a_pi_session_runs_on_an_anthropic_key_that_coqui_acp_anthropic_made() {
     let scratch = fixture.scratch.0.clone();
     let log = scratch.join("pi.log");
     let config = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
-    let env = vec![("COQUI_ACP_FAKE_PI_LOG", log.clone().into_os_string())];
+    // The key's models are asked of its vendor's own address, which Pi cannot be moved from: the host's proxy is a loopback address nothing listens on, so the list is not read and the session goes on.
+    let env = vec![
+        ("COQUI_ACP_FAKE_PI_LOG", log.clone().into_os_string()),
+        ("HTTPS_PROXY", "http://127.0.0.1:9".into()),
+        ("https_proxy", "http://127.0.0.1:9".into()),
+    ];
     let (host, _log) = Host::start_logged(fixture.scratch, &config, 3, &env);
     let client = support::key();
     host.pair(&client);
@@ -1815,5 +1830,777 @@ fn an_entry_that_lists_an_account_its_harness_takes_no_standard_of_does_not_star
             && said.contains("claude-code")
             && said.contains("codex, openai-api"),
         "{said}"
+    );
+}
+
+// The model option of a session on an account is that account's list, whoever the vendor is.
+
+/// The models the stand-in Claude Code lists beside `standin-small`: the first resolves to what the account's own list holds, the
+/// second to what it does not.
+const MORE: &str = "standin-medium=claude-standin-1-2,standin-large=claude-standin-2-0";
+
+/// The model option of a `session/new` answer or of the answer to a choice.
+fn model_option(answer: &Value) -> &Value {
+    answer["configOptions"]
+        .as_array()
+        .expect("options")
+        .iter()
+        .find(|option| option["category"] == "model")
+        .unwrap_or_else(|| panic!("a model option in {answer}"))
+}
+
+/// The values of the choices of a model option, in the order they are offered.
+fn choices_of(option: &Value) -> Vec<String> {
+    option["options"]
+        .as_array()
+        .expect("choices")
+        .iter()
+        .filter_map(|each| each["value"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The label of the choice `value` of a model option.
+fn label_of(option: &Value, value: &str) -> String {
+    option["options"]
+        .as_array()
+        .expect("choices")
+        .iter()
+        .find(|each| each["value"] == value)
+        .and_then(|each| each["name"].as_str())
+        .unwrap_or_else(|| panic!("a choice {value} in {option}"))
+        .to_owned()
+}
+
+/// Opens a session of the entry `entry` (on the account `work`, when `account` says) and runs `then` on its link and its answer.
+fn open_session<T>(
+    (host, client): (&Host, &cabuya::auth::Identity),
+    (entry, account): (&str, Option<&str>),
+    then: impl FnOnce(&support::Rpc<'_, coqui_transport_web::websocket::Channel>, &Value) -> T,
+) -> T {
+    let dir = cwd(&host.scratch);
+    with_link(host.url(entry), client, host.peer, |rpc| {
+        let meta = match account {
+            Some(account) => json!({ACCOUNT_META: account}),
+            None => json!({}),
+        };
+        rpc.request(
+            "initialize",
+            json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+        )
+        .expect("initialized");
+        let opened = rpc
+            .request("session/new", json!({"cwd": dir, "mcpServers": []}))
+            .expect("a session opens");
+        then(rpc, &opened)
+    })
+    .expect("served")
+}
+
+fn set_model(
+    rpc: &support::Rpc<'_, coqui_transport_web::websocket::Channel>,
+    opened: &Value,
+    value: &str,
+) -> Result<Value, Value> {
+    rpc.request(
+        "session/set_config_option",
+        json!({"sessionId": opened["sessionId"], "configId": "model", "value": value}),
+    )
+}
+
+/// A loopback stand-in for Anthropic's model list that keeps the head of every request it is asked.
+fn recording_model_api() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = format!("http://{}", listener.local_addr().expect("its address"));
+    let heads = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&heads);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut bytes = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                match std::io::Read::read(&mut stream, &mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+                }
+            }
+            kept.lock()
+                .expect("a lock")
+                .push(String::from_utf8_lossy(&bytes).into_owned());
+            let body = json!({
+                "data": [{"id": "claude-standin-1-2", "type": "model", "display_name": "Standin 1.2"}],
+                "has_more": false,
+                "last_id": "claude-standin-1-2",
+            })
+            .to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (address, heads)
+}
+
+#[test]
+fn a_session_on_an_account_at_its_vendors_address_offers_the_models_the_account_lists_and_no_other()
+{
+    let fixture = Fixture::signed_in();
+    let (host, _log, _record, _cfg) = fixture.serve_as(
+        true,
+        &[
+            ("STANDIN_DEFAULT_MODEL", "1"),
+            ("STANDIN_MORE_MODELS", MORE),
+        ],
+    );
+    let client = support::key();
+    host.pair(&client);
+    let (offered, current, default_label) =
+        open_session((&host, &client), ("Claude", Some("work")), |_, opened| {
+            let option = model_option(opened);
+            (
+                choices_of(option),
+                option["currentValue"].clone(),
+                label_of(option, "default"),
+            )
+        });
+    // Claude Code offers four; the account's own list holds what three of them resolve to.
+    assert_eq!(offered, ["standin-small", "default", "standin-medium"]);
+    assert_eq!(current, "default");
+    assert!(
+        !default_label.contains("not one"),
+        "the agent's own choice stands for the listed default and is not marked: {default_label}"
+    );
+}
+
+#[test]
+fn a_model_the_account_does_not_list_is_refused_naming_the_account_before_the_agent_hears_of_it() {
+    let fixture = Fixture::signed_in();
+    let (host, _log, record, _cfg) = fixture.serve_as(
+        true,
+        &[
+            ("STANDIN_DEFAULT_MODEL", "1"),
+            ("STANDIN_MORE_MODELS", MORE),
+        ],
+    );
+    let client = support::key();
+    host.pair(&client);
+    open_session((&host, &client), ("Claude", Some("work")), |rpc, opened| {
+        let refused = set_model(rpc, opened, "standin-large").expect_err("not a model it lists");
+        assert_eq!(refused["code"], -32602, "{refused}");
+        let why = refused["message"].as_str().expect("a reason");
+        assert!(
+            why.contains("account \"work\"")
+                && why.contains("\"standin-large\"")
+                && why.contains("standin-medium"),
+            "{why}"
+        );
+        set_model(rpc, opened, "standin-medium").expect("a model it lists is taken");
+    });
+    let asked: Vec<String> = records(&record)
+        .iter()
+        .filter(|line| line["control"] == "set_model")
+        .map(|line| line["request"].to_string())
+        .collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("standin-medium"), "{asked:?}");
+}
+
+#[test]
+fn what_the_agent_says_after_a_choice_is_narrowed_to_the_accounts_list_too() {
+    let fixture = Fixture::signed_in();
+    let (host, _log, _record, _cfg) = fixture.serve_as(
+        true,
+        &[
+            ("STANDIN_DEFAULT_MODEL", "1"),
+            ("STANDIN_MORE_MODELS", MORE),
+        ],
+    );
+    let client = support::key();
+    host.pair(&client);
+    let later = open_session((&host, &client), ("Claude", Some("work")), |rpc, opened| {
+        set_model(rpc, opened, "standin-medium").expect("a model it lists is taken")
+    });
+    let option = model_option(&later);
+    assert_eq!(option["currentValue"], "standin-medium", "{later}");
+    assert_eq!(
+        choices_of(option),
+        ["standin-small", "default", "standin-medium"]
+    );
+}
+
+#[test]
+fn the_model_in_use_stays_in_the_option_and_is_said_not_to_be_listed() {
+    // No `default` in the account's list, which is where a session that names no model starts.
+    let fixture = Fixture::signed_in();
+    let (host, _log, _record, _cfg) = fixture.serve();
+    let client = support::key();
+    host.pair(&client);
+    let (offered, current, label) =
+        open_session((&host, &client), ("Claude", Some("work")), |_, opened| {
+            let option = model_option(opened);
+            (
+                choices_of(option),
+                option["currentValue"].clone(),
+                label_of(option, "default"),
+            )
+        });
+    assert_eq!(offered, ["standin-small", "default"]);
+    assert_eq!(current, "default");
+    assert!(label.contains("not one account \"work\" lists"), "{label}");
+}
+
+#[test]
+fn a_list_that_cannot_be_read_keeps_the_agents_options_says_so_once_and_refuses_nothing() {
+    let fixture = Fixture::signed_in_at("http://127.0.0.1:9");
+    let (host, _log, _record, _cfg) = fixture.serve_as(
+        true,
+        &[
+            ("STANDIN_DEFAULT_MODEL", "1"),
+            ("STANDIN_MORE_MODELS", MORE),
+        ],
+    );
+    let client = support::key();
+    host.pair(&client);
+    open_session((&host, &client), ("Claude", Some("work")), |rpc, opened| {
+        let option = model_option(opened);
+        assert_eq!(
+            choices_of(option),
+            [
+                "standin-small",
+                "default",
+                "standin-medium",
+                "standin-large"
+            ],
+            "today's options"
+        );
+        let said = option["description"].as_str().expect("a description");
+        assert!(
+            said.contains("Could not read the models account \"work\" lists"),
+            "{said}"
+        );
+        let taken = set_model(rpc, opened, "standin-large").expect("nothing is refused");
+        let option = model_option(&taken);
+        assert_eq!(option["currentValue"], "standin-large");
+        assert!(
+            option
+                .get("description")
+                .is_none_or(|text| !text.as_str().unwrap_or_default().contains("Could not read")),
+            "it is said once: {option}"
+        );
+    });
+}
+
+#[test]
+fn the_list_is_asked_only_when_a_session_shows_its_models_and_with_the_accounts_own_credential() {
+    let (address, heads) = recording_model_api();
+    let fixture = Fixture::signed_in_at(&address);
+    let (host, _log, _record, _cfg) = fixture.serve();
+    let client = support::key();
+    host.pair(&client);
+    let asked = || -> Vec<String> {
+        heads
+            .lock()
+            .expect("a lock")
+            .iter()
+            .filter(|head| head.starts_with("GET /v1/models"))
+            .cloned()
+            .collect()
+    };
+    // A connection that starts on the account and shows no model asks nothing.
+    with_link(host.url("Claude"), &client, host.peer, |rpc| {
+        initialize_as_work(rpc).expect("initialized on the account");
+    })
+    .expect("served");
+    assert!(asked().is_empty(), "{:?}", asked());
+    open_session((&host, &client), ("Claude", Some("work")), |_, _| ());
+    let asked = asked();
+    assert!(!asked.is_empty(), "the list was asked");
+    assert!(
+        asked.iter().all(|head| head
+            .to_ascii_lowercase()
+            .contains("authorization: bearer canary-access-1")),
+        "each ask carries the account's own login: {asked:?}"
+    );
+}
+
+// When the list is asked, how often, what it takes of the program, and how long a session waits for it.
+
+/// The milliseconds since the Unix epoch, which the host, the stand-ins and the test share.
+fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a time")
+        .as_millis()
+}
+
+/// A loopback stand-in for the account's model list that keeps the head of every request with the moment it came, and, while it is
+/// held, answers none.
+struct Api {
+    address: String,
+    asked: std::sync::Arc<std::sync::Mutex<Vec<(String, u128)>>>,
+    answered: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    open: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl Api {
+    /// A list of the one model the stand-in Claude Code resolves its `standin-small` to, that answers at once, or, with `held`,
+    /// only after [`Api::release`].
+    fn start(held: bool) -> Self {
+        Self::listing(held, &["claude-standin-1-2"])
+    }
+
+    /// As [`Api::start`], listing `ids`.
+    fn listing(held: bool, ids: &[&str]) -> Self {
+        Self::listing_after(held, ids, 0)
+    }
+
+    /// As [`Api::listing`], answering `after` milliseconds after the request is read.
+    fn listing_after(held: bool, ids: &[&str], after: u64) -> Self {
+        use std::sync::atomic::Ordering;
+        let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+        use std::sync::{Arc, Condvar, Mutex};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = format!("http://{}", listener.local_addr().expect("its address"));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let open = Arc::new((Mutex::new(!held), Condvar::new()));
+        let (kept, counted, gate) = (Arc::clone(&asked), Arc::clone(&answered), Arc::clone(&open));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let (kept, counted, gate) =
+                    (Arc::clone(&kept), Arc::clone(&counted), Arc::clone(&gate));
+                let ids = ids.clone();
+                std::thread::spawn(move || {
+                    let mut bytes = Vec::new();
+                    let mut chunk = [0_u8; 1024];
+                    while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                        match std::io::Read::read(&mut stream, &mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    kept.lock()
+                        .expect("a lock")
+                        .push((String::from_utf8_lossy(&bytes).into_owned(), now_ms()));
+                    let (lock, released) = &*gate;
+                    let mut open = lock.lock().expect("a lock");
+                    while !*open {
+                        open = released.wait(open).expect("a lock");
+                    }
+                    drop(open);
+                    std::thread::sleep(Duration::from_millis(after));
+                    let data: Vec<Value> = ids
+                        .iter()
+                        .map(|id| json!({"id": id, "object": "model", "type": "model", "display_name": id}))
+                        .collect();
+                    let body = json!({"object": "list", "data": data, "has_more": false,
+                        "last_id": ids.last()})
+                    .to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    counted.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+        });
+        Self {
+            address,
+            asked,
+            answered,
+            open,
+        }
+    }
+
+    /// The moments the list was asked, in order.
+    fn lists(&self) -> Vec<u128> {
+        self.asked
+            .lock()
+            .expect("a lock")
+            .iter()
+            .filter(|(head, _)| head.starts_with("GET /v1/models"))
+            .map(|(_, at)| *at)
+            .collect()
+    }
+
+    /// Lets the held requests be answered, and every later one.
+    fn release(&self) {
+        let (lock, released) = &*self.open;
+        *lock.lock().expect("a lock") = true;
+        released.notify_all();
+    }
+
+    /// How many requests were answered.
+    fn answered(&self) -> usize {
+        self.answered.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// What a run of the host that stands on the stand-in `api` was started with.
+fn on_api(api: &Api, more: &[(&str, &str)]) -> (Host, PathBuf) {
+    let (host, _log, record, _cfg) = Fixture::signed_in_at(&api.address).serve_as(true, more);
+    (host, record)
+}
+
+/// Opens a session on the account `work` of the entry `Claude` once the account is free (the host lets go of it a moment after the
+/// previous connection's link closes), and runs `then` on its link and its answer.
+fn session_when_free<T>(
+    host_and_client: (&Host, &cabuya::auth::Identity),
+    then: impl FnOnce(&support::Rpc<'_, coqui_transport_web::websocket::Channel>, &Value) -> T,
+) -> T {
+    session_on(host_and_client, "work", then)
+}
+
+/// As [`session_when_free`], on the account `account`.
+fn session_on<T>(
+    (host, client): (&Host, &cabuya::auth::Identity),
+    account: &str,
+    then: impl FnOnce(&support::Rpc<'_, coqui_transport_web::websocket::Channel>, &Value) -> T,
+) -> T {
+    let dir = cwd(&host.scratch);
+    let mut then = Some(then);
+    let mut result = None;
+    waits_for("the account is free for the next session", || {
+        let opened = with_link(host.url("Claude"), client, host.peer, |rpc| {
+            let meta = json!({ACCOUNT_META: account});
+            rpc.request(
+                "initialize",
+                json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+            )
+            .ok()?;
+            let opened = rpc
+                .request("session/new", json!({"cwd": dir, "mcpServers": []}))
+                .ok()?;
+            Some(then.take().expect("run once")(rpc, &opened))
+        });
+        result = opened.ok().flatten();
+        result.is_some()
+    });
+    result.expect("a session opened")
+}
+
+/// How many times the stand-in recorded `key`.
+fn recorded(record: &Path, key: &str) -> usize {
+    records(record)
+        .iter()
+        .filter(|line| line.get(key).is_some())
+        .count()
+}
+
+#[test]
+fn the_list_is_asked_when_the_session_is_requested_beside_the_agent_and_not_when_its_answer_comes()
+{
+    // The agent that runs the session answers its start 2.5 s late and the account's service answers the list 1.5 s late: asked
+    // beside each other the session opens when the later of the two is done, asked one after the other it takes both. (An account
+    // of a login holds the login's files for a program at a time, so the listing waits for the session's program; a key does not.)
+    let api = Api::listing_after(false, &["claude-standin-1-2"], 1500);
+    let fixture = claude_on_a_key(&api);
+    let (host, _log, record, _cfg) =
+        fixture.serve_as(true, &[("STANDIN_SESSION_DELAY_MS", "2500")]);
+    let client = support::key();
+    host.pair(&client);
+    let requested = now_ms();
+    let began = Instant::now();
+    session_on((&host, &client), "one", |_, _| ());
+    let took = began.elapsed();
+    eprintln!("TIMING session on a slow agent and a slow list opened in {took:?}");
+    let initialized: u128 = records(&record)
+        .iter()
+        .find_map(|line| line["initialized_at_ms"].as_str()?.parse().ok())
+        .expect("the agent answered its start");
+    let asked = api.lists();
+    assert!(!asked.is_empty(), "the list was asked");
+    assert!(
+        asked[0] < initialized,
+        "requested at {requested}, the list was asked at {} and the agent answered at {initialized}: it is asked beside the agent's work, not after its answer",
+        asked[0]
+    );
+    assert!(
+        took < Duration::from_millis(3900),
+        "the session took {took:?}, as long as the agent's start and the list one after the other"
+    );
+}
+
+#[test]
+fn a_second_connection_on_the_account_is_answered_from_the_list_the_first_read() {
+    let api = Api::start(false);
+    let (host, record) = on_api(
+        &api,
+        &[
+            ("STANDIN_DEFAULT_MODEL", "1"),
+            ("STANDIN_MORE_MODELS", MORE),
+        ],
+    );
+    let client = support::key();
+    host.pair(&client);
+    let began = Instant::now();
+    let first = session_when_free((&host, &client), |_, opened| {
+        choices_of(model_option(opened))
+    });
+    eprintln!(
+        "TIMING first session on the account opened in {:?}",
+        began.elapsed()
+    );
+    let starts = recorded(&record, "harness");
+    let began = Instant::now();
+    let second = session_when_free((&host, &client), |_, opened| {
+        choices_of(model_option(opened))
+    });
+    eprintln!(
+        "TIMING second session on the account opened in {:?}",
+        began.elapsed()
+    );
+    assert_eq!(first, second, "both sessions are narrowed to the list");
+    assert_eq!(first, ["standin-small", "default", "standin-medium"]);
+    assert_eq!(
+        api.lists().len(),
+        1,
+        "the second connection asked the account's service nothing"
+    );
+    assert_eq!(
+        recorded(&record, "harness") - starts,
+        1,
+        "and started only the program its session runs on, none to list"
+    );
+}
+
+#[test]
+fn the_ask_for_the_scope_runs_no_version_of_the_program() {
+    let api = Api::start(false);
+    let (host, record) = on_api(&api, &[]);
+    let client = support::key();
+    host.pair(&client);
+    session_when_free((&host, &client), |_, _| ());
+    assert!(!api.lists().is_empty(), "the list was asked");
+    // The program the session runs on may say its version once; the scope's ask says none.
+    assert!(
+        recorded(&record, "version_asked") <= 1,
+        "the scope uses no version, so none was asked for it"
+    );
+}
+
+/// The longest a session may take to open when the list is held back, with the stand-ins: the bound and the program's start.
+const OPENS_WITHIN: Duration = Duration::from_secs(7);
+
+#[test]
+fn a_list_held_back_costs_a_session_the_bound_and_is_kept_for_the_next_connection_when_it_comes() {
+    let api = Api::start(true);
+    let (host, _record) = on_api(
+        &api,
+        &[
+            ("STANDIN_DEFAULT_MODEL", "1"),
+            ("STANDIN_MORE_MODELS", MORE),
+        ],
+    );
+    let client = support::key();
+    host.pair(&client);
+    let began = Instant::now();
+    let (opened_in, said, offered) = session_when_free((&host, &client), |_, opened| {
+        let took = began.elapsed();
+        let option = model_option(opened);
+        let said = option["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let offered = choices_of(option);
+        // The list comes after the session is open: its answer is kept for the next connection.
+        api.release();
+        (took, said, offered)
+    });
+    eprintln!("TIMING session with a held-back list opened in {opened_in:?}");
+    assert!(
+        opened_in < OPENS_WITHIN,
+        "the session waited {opened_in:?} for a list that was held back"
+    );
+    assert!(
+        said.contains("Could not read the models account \"work\" lists")
+            && said.contains("in time"),
+        "{said}"
+    );
+    assert!(
+        offered.iter().any(|id| id == "standin-large"),
+        "the agent's own options stand: {offered:?}"
+    );
+    waits_for("the held list was answered", || api.answered() >= 1);
+    // The kept list is put away a moment after it is answered.
+    std::thread::sleep(Duration::from_secs(1));
+    let later = session_when_free((&host, &client), |_, opened| {
+        choices_of(model_option(opened))
+    });
+    assert_eq!(
+        later,
+        ["standin-small", "default", "standin-medium"],
+        "the next connection is scoped by the list that came late"
+    );
+    assert_eq!(api.lists().len(), 1, "and asked nothing");
+}
+
+/// Signs the account `work` in again with `canoa accounts login`, as a person does while the host runs; true when it was done.
+fn login_again(scratch: &Path) -> bool {
+    let mut command = host_command();
+    for name in KEYS {
+        command.env_remove(name);
+    }
+    let mut child = command
+        .args(["accounts", "login", "work", "--config"])
+        .arg(scratch.join("canoa.cfg"))
+        .env("HOME", scratch.join("user"))
+        .env("USERPROFILE", scratch.join("user"))
+        .env("PI_CODING_AGENT_DIR", scratch.join("pi_home"))
+        .env("AGENTIC_PEER_HOME", scratch.join("home"))
+        .env("CLAUDE_CONFIG_DIR", scratch.join("claude_home"))
+        .env("CODEX_HOME", scratch.join("codex_home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("canoa runs");
+    let mut stdin = child.stdin.take().expect("its input");
+    let _ = stdin.write_all(b"654321#stand-in\n");
+    drop(stdin);
+    child
+        .wait_with_output()
+        .expect("canoa ends")
+        .status
+        .success()
+}
+
+#[test]
+fn an_account_signed_in_again_is_asked_for_its_list_anew() {
+    let api = Api::start(false);
+    let (host, _record) = on_api(&api, &[]);
+    let client = support::key();
+    host.pair(&client);
+    session_when_free((&host, &client), |_, _| ());
+    session_when_free((&host, &client), |_, _| ());
+    assert_eq!(api.lists().len(), 1, "the same login is listed once");
+    // The host lets go of the account a moment after a connection ends, and signing in waits for it.
+    waits_for("the account is signed in again", || {
+        login_again(&host.scratch.0)
+    });
+    session_when_free((&host, &client), |_, _| ());
+    assert_eq!(api.lists().len(), 2, "a login made again is listed anew");
+}
+
+/// A canoa.cfg with the entry `Claude` on the stand-in, offering the Anthropic key account `one`, whose models are asked of `api`.
+fn claude_on_a_key(api: &Api) -> Fixture {
+    let fixture = Fixture::bare();
+    let added = fixture.canoa(
+        &[
+            "accounts",
+            "add",
+            "one",
+            "--provider",
+            "anthropic_accounts",
+            "--method",
+            "api-key",
+        ],
+        Some("sk-ant-test-key-0000\n"),
+    );
+    assert!(added.status.success(), "{}", text(&added.stderr));
+    let mut cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    let at = cfg.find("[host.accounts.one]").expect("the account");
+    let end = at + cfg[at..].find('\n').expect("a line") + 1;
+    cfg.insert_str(
+        end,
+        &format!("settings = {{ base_url = \"{}\" }}\n", api.address),
+    );
+    let cfg = cfg.replace(SETTINGS, &format!("accounts = [\"one\"]\n{SETTINGS}"));
+    std::fs::write(&fixture.config, cfg).expect("canoa.cfg");
+    fixture
+}
+
+/// A canoa.cfg with the entry `Codex` on the stand-in, offering the OpenAI key account `one`, whose models are asked of `api`. The
+/// names of the requests the stand-in Codex heard are in the record of the scratch.
+fn codex_on_a_key(api: &Api) -> Fixture {
+    let fixture = Fixture::bare();
+    let added = fixture.canoa(
+        &[
+            "accounts",
+            "add",
+            "one",
+            "--provider",
+            "openai_accounts",
+            "--method",
+            "api-key",
+        ],
+        Some("sk-test-key-0000\n"),
+    );
+    assert!(added.status.success(), "{}", text(&added.stderr));
+    let codex = fixture
+        .scratch
+        .0
+        .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(example("harness_standin", false), &codex).expect("the stand-in is copied");
+    let mut cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    let at = cfg.find("[host.accounts.one]").expect("the account");
+    let end = at + cfg[at..].find('\n').expect("a line") + 1;
+    cfg.insert_str(
+        end,
+        &format!("settings = {{ base_url = \"{}\" }}\n", api.address),
+    );
+    cfg.push_str(&format!(
+        "\n[host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\naccounts = [\"one\"]\naccount_settings = {{ executable = {} }}\n",
+        quoted(&codex.to_string_lossy()),
+        quoted(&codex.to_string_lossy())
+    ));
+    std::fs::write(&fixture.config, cfg).expect("canoa.cfg");
+    fixture
+}
+
+#[test]
+fn codex_on_an_openai_key_offers_the_models_the_key_lists_and_refuses_one_it_does_not() {
+    let api = Api::listing(false, &["standin-small", "standin-extra"]);
+    let fixture = codex_on_a_key(&api);
+    let record = fixture.record.clone();
+    let config = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    let env = vec![
+        ("CODEX_HOME", fixture.codex_home().into_os_string()),
+        ("STANDIN_RECORD", record.clone().into_os_string()),
+        (
+            "STANDIN_MORE_MODELS",
+            "standin-extra=x,standin-legacy=x".into(),
+        ),
+    ];
+    let (host, _log) = Host::start_logged(fixture.scratch, &config, 3, &env);
+    let client = support::key();
+    host.pair(&client);
+    open_session((&host, &client), ("Codex", Some("one")), |rpc, opened| {
+        let offered = choices_of(model_option(opened));
+        assert!(
+            offered.contains(&"standin-small".to_owned())
+                && offered.contains(&"standin-extra".to_owned())
+                && !offered.contains(&"standin-legacy".to_owned()),
+            "the program offers standin-legacy too, which the key does not list: {offered:?}"
+        );
+        let refused = set_model(rpc, opened, "standin-legacy").expect_err("not listed");
+        assert_eq!(refused["code"], -32602, "{refused}");
+        let why = refused["message"].as_str().expect("a reason");
+        assert!(
+            why.contains("account \"one\"") && why.contains("\"standin-legacy\""),
+            "{why}"
+        );
+        let taken = set_model(rpc, opened, "standin-extra").expect("a listed model is taken");
+        assert_eq!(model_option(&taken)["currentValue"], "standin-extra");
+    });
+    assert!(
+        !api.asked.lock().expect("a lock").is_empty(),
+        "the key's list was asked"
+    );
+    let heard: Vec<String> = records(&record)
+        .iter()
+        .filter(|line| line.get("method").is_some())
+        .map(|line| line["params"].to_string())
+        .collect();
+    assert!(
+        heard
+            .iter()
+            .all(|params| !params.contains("standin-legacy")),
+        "the agent never heard of the model that was refused: {heard:?}"
     );
 }

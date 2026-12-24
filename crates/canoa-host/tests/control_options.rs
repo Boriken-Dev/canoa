@@ -205,3 +205,115 @@ fn an_account_with_no_session_is_read_on_demand_and_a_name_the_host_lacks_is_ref
     assert_eq!(missing["code"], -32003, "{missing}");
     host.stop();
 }
+
+/// As [`answering`], and how many requests it has been asked.
+fn counting(
+    body: &'static str,
+) -> (
+    std::net::SocketAddr,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let provider = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = provider.local_addr().expect("its address");
+    let counted = std::sync::Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in provider.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut head = [0_u8; 2048];
+            let _ = std::io::Read::read(&mut stream, &mut head);
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = std::io::Write::write_all(
+                &mut stream,
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    (address, asked)
+}
+
+#[test]
+fn what_the_apps_own_listing_of_an_account_read_is_kept_for_the_session_that_follows() {
+    let host = host();
+    let link = host.local.open("@control").expect("a link");
+    let secret = host.local.link_secret().expect("the host minted a secret");
+    let app = App::new(&secret[..]);
+    send(
+        &link,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add",
+            "params": {"name": "work", "provider": "anthropic_accounts", "method": "api-key"}}),
+    );
+    let typed = Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]);
+    loop {
+        let message = next(&link).expect("progress");
+        if message["method"] == "_coqui_acp/secret_request" {
+            let result = app.answer(&message["params"], &typed).expect("typed");
+            send(
+                &link,
+                &json!({"jsonrpc": "2.0", "id": message["id"], "result": result}),
+            );
+        } else if message["id"] == 1 && message.get("method").is_none() {
+            break;
+        }
+    }
+    let (address, asked) = counting(r#"{"data":[{"id":"standin-small","display_name":"Small"}]}"#);
+    point_work_at(&host, address);
+    call(
+        &link,
+        2,
+        "accounts/offer",
+        &json!({"entry": "Claude", "accounts": ["work"]}),
+    )
+    .expect("offered");
+    let as_work = call(
+        &link,
+        3,
+        "options/choices",
+        &json!({"entry": "Claude", "account": "work"}),
+    )
+    .expect("asked as work");
+    assert_eq!(as_work["known"], true, "{as_work}");
+    let after_the_listing = asked.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        after_the_listing >= 1,
+        "the app's listing asked the service"
+    );
+    // A session on the account that follows is scoped by what was read, and asks the service nothing.
+    let session = host.local.open("Claude").expect("a link to the entry");
+    send(
+        &session,
+        &json!({"jsonrpc": "2.0", "id": 10, "method": "initialize",
+            "params": {"protocolVersion": 1, "clientCapabilities": {},
+                "_meta": {canoa_host::ACCOUNT_META: "work"}}}),
+    );
+    let started = loop {
+        let message = next(&session).expect("an answer");
+        if message["id"] == 10 && message.get("method").is_none() {
+            break message;
+        }
+    };
+    assert!(started.get("error").is_none(), "{started}");
+    let cwd = host.scratch.0.to_string_lossy().into_owned();
+    send(
+        &session,
+        &json!({"jsonrpc": "2.0", "id": 11, "method": "session/new",
+            "params": {"cwd": cwd, "mcpServers": []}}),
+    );
+    let opened = loop {
+        let message = next(&session).expect("an answer");
+        if message["id"] == 11 && message.get("method").is_none() {
+            break message;
+        }
+    };
+    assert!(opened.get("error").is_none(), "{opened}");
+    assert_eq!(
+        asked.load(std::sync::atomic::Ordering::SeqCst),
+        after_the_listing,
+        "the session asked nothing the app's listing had not"
+    );
+    host.stop();
+}

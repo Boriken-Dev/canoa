@@ -20,6 +20,7 @@ use coqui_acp_api::{
     AccountGrant, AccountKeeper, AccountModelsQuery, AccountProvider, AcpHarness, CacheLifetime,
     HARNESS_LOGIN, LOCAL_ACCOUNT, ModelInfo, ModelListing, ProcessSpawner, UnknownKind,
 };
+use coqui_acp_pool::SharedCache;
 use serde_json::{Map, Value, json};
 
 use crate::spawn::{Command, Stdio};
@@ -30,6 +31,7 @@ mod probe;
 use crate::accounts::{Held, NoAccounts};
 use crate::config::{Config, EntryKind, Settings, cache_lifetime_label, cache_lifetime_name};
 use crate::kind;
+use crate::usage_splice::unix_now;
 
 /// How long the program's `--version` is waited for.
 const VERSION_WAIT: Duration = Duration::from_secs(10);
@@ -38,6 +40,14 @@ const VERSION_BYTES: usize = 128;
 
 /// How long a probe session is waited for, unless the caller says another.
 pub const PROBE_WAIT: Duration = Duration::from_secs(20);
+
+/// How long what an account's provider listed is kept, in seconds.
+const LISTED_FOR: i64 = 600;
+
+/// What an account's provider listed, kept for [`LISTED_FOR`] by the account, the entry's provider and what the host knew when it
+/// was asked: [`listing_key`] holds no credential, and a listing that was not read, is empty or says nobody is signed in is never
+/// put here.
+static LISTED_MODELS: SharedCache<ModelListing> = SharedCache::new(LISTED_FOR);
 
 /// What a probe session answered, by the entry, its program and the program's version: asked once per version.
 static PROBED: Mutex<BTreeMap<String, Choices>> = Mutex::new(BTreeMap::new());
@@ -474,30 +484,39 @@ pub(crate) fn as_account(
     held_choices(config, built, &held)
 }
 
-/// What the account `held` lists, asked as [`as_account`] asks it, of an account a connection already holds: it is not held again.
-pub(crate) fn held_choices(
-    config: &Config,
-    built: &kind::Harness,
-    held: &crate::accounts::Held,
-) -> Choices {
+/// Who made the account a call lists the models of, when it was not the harness's own provider: that provider, and the number of the
+/// source the keeper hears the renewals through.
+type Maker = Option<(Arc<dyn AccountProvider>, u64)>;
+
+/// The provider that lists what the account `held` lists, when another than the harness's own does.
+fn maker_of(config: &Config, built: &kind::Harness, held: &Held) -> Result<Maker, String> {
     let Some(store) = built.accounts_host() else {
-        return Choices::failed(format!("{} offers no accounts", built.id()));
+        return Err(format!("{} offers no accounts", built.id()));
     };
-    let mut owner = None;
     if let Some(maker) = built.makers().for_kind(&held.grant().kind) {
         // A maker lists what it made, whichever harness is asked.
-        owner = Some((maker.provider(), store.source()));
-    } else if let Some(made_by) = other_harness(config, held, built.id()) {
-        match crate::accounts::commands::provider_for(config, &made_by).and_then(|other| {
+        return Ok(Some((maker.provider(), store.source())));
+    }
+    let Some(made_by) = other_harness(config, held, built.id()) else {
+        return Ok(None);
+    };
+    crate::accounts::commands::provider_for(config, &made_by)
+        .and_then(|other| {
             other
                 .account_provider()
                 .map(Arc::clone)
                 .map_err(crate::cli::Failed::run)
-        }) {
-            Ok(provider) => owner = Some((provider, store.source())),
-            Err(failed) => return Choices::failed(failed.to_string()),
-        }
-    }
+        })
+        .map(|provider| Some((provider, store.source())))
+        .map_err(|failed| failed.to_string())
+}
+
+/// What the account `held` lists, asked as [`as_account`] asks it, of an account a connection already holds: it is not held again.
+pub(crate) fn held_choices(config: &Config, built: &kind::Harness, held: &Held) -> Choices {
+    let owner = match maker_of(config, built, held) {
+        Ok(owner) => owner,
+        Err(why) => return Choices::failed(why),
+    };
     let connection = built.connection(None, Some(held), CacheLifetime::Default);
     let keeper = held.keeper(
         owner
@@ -509,6 +528,53 @@ pub(crate) fn held_choices(
         connection.harness.as_ref(),
         (connection.spawner, keeper),
         Who::Held(held, owner.map(|(provider, _)| provider)),
+    )
+}
+
+/// The models the account `held` lists and nothing else of it: what a session's model choices are kept to asks no more of the
+/// program than the listing takes (no version, no description of it), and a listing read in the last ten minutes is not asked again.
+pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -> ModelListing {
+    if let Some(kept) = LISTED_MODELS.get(&listing_key(built, held), unix_now()) {
+        return kept;
+    }
+    let owner = match maker_of(config, built, held) {
+        Ok(owner) => owner,
+        Err(why) => return ModelListing::unavailable(UnknownKind::Failed, why),
+    };
+    let connection = built.connection(None, Some(held), CacheLifetime::Default);
+    let keeper = held.keeper(
+        owner
+            .as_ref()
+            .map_or_else(|| built.plain_source(), |(_, source)| *source),
+    );
+    models_of(
+        built,
+        (connection.spawner, keeper),
+        Who::Held(held, owner.map(|(provider, _)| provider)),
+    )
+}
+
+/// A number that tells `text` from other text.
+fn digest(text: &str) -> u64 {
+    use core::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What a listing the account `held` gave stands under: the account (its id, kind, maker, settings and how many times its
+/// credentials were stored, never a credential), the entry's provider, canoa.cfg's entries and accounts as the host read them, and
+/// how many times the host's accounts and files were said to have moved (a sign-in, a sign-out, a change of an account or of
+/// canoa.cfg). A listing of another state is another key, so it is asked again.
+fn listing_key(built: &kind::Harness, held: &Held) -> String {
+    let config = built.config().map_or(0, |config| {
+        digest(&format!("{:?}", (&config.entries, &config.accounts)))
+    });
+    format!(
+        "{}\0{}\0{config:x}\0{}",
+        built.id(),
+        held.stamp(),
+        crate::setup::generation()
     )
 }
 
@@ -621,17 +687,21 @@ enum Who<'a> {
 }
 
 /// The models of the account asked for, as the account provider of its kind lists them (an account a gateway serves is listed by
-/// the gateway's own model, which no account provider describes).
+/// the gateway's own model, which no account provider describes). What an account listed is kept for ten minutes.
 fn models_of(
     built: &kind::Harness,
     (spawner, keeper): (Object<dyn ProcessSpawner>, Object<dyn AccountKeeper>),
     who: Who<'_>,
 ) -> ModelListing {
-    let (grant, other) = match who {
-        Who::Local => (AccountGrant::new(LOCAL_ACCOUNT, HARNESS_LOGIN), None),
+    let (grant, other, key) = match who {
+        Who::Local => (AccountGrant::new(LOCAL_ACCOUNT, HARNESS_LOGIN), None, None),
         Who::Held(held, other) => {
             if let Some(listing) = held.gateway_models() {
                 return listing;
+            }
+            let key = listing_key(built, held);
+            if let Some(kept) = LISTED_MODELS.get(&key, unix_now()) {
+                return kept;
             }
             // The account's own provider, a maker included, is given every credential the account holds.
             (
@@ -641,6 +711,7 @@ fn models_of(
                     held.grant()
                 },
                 other,
+                Some(key),
             )
         }
     };
@@ -651,9 +722,17 @@ fn models_of(
             Err(why) => return ModelListing::unknown(why),
         },
     };
-    provider
+    let listing = provider
         .models(AccountModelsQuery::new(grant), spawner, keeper)
-        .unwrap_or_else(|error| ModelListing::unavailable(UnknownKind::Failed, error.message()))
+        .unwrap_or_else(|error| ModelListing::unavailable(UnknownKind::Failed, error.message()));
+    if let Some(key) = key
+        && listing.known
+        && !listing.models.is_empty()
+        && !listing.signed_out
+    {
+        LISTED_MODELS.put(key, listing.clone(), unix_now());
+    }
+    listing
 }
 
 /// Asks the account provider for the models of the account `who` names, and `harness` for its program and its version. The

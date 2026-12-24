@@ -13,6 +13,12 @@
 //!
 //! With `STANDIN_LIMIT_IN` set, only a Claude Code whose `CLAUDE_CONFIG_DIR` holds that text ends a `limit` prompt in the limit.
 //! With `STANDIN_DEFAULT_MODEL` set, Claude Code also lists the model `default`, which a session that chose none runs as.
+//! `STANDIN_MORE_MODELS` (`name=resolved,...`) lists more models in Claude Code (each resolving to the id after `=`) and in Codex (by
+//! name).
+//!
+//! With `STANDIN_SESSION_DELAY_MS` set, the Claude Code that runs a session (not the one that only lists its models) answers `initialize` that
+//! many milliseconds late, and the record has a line `{"initialized_at_ms": T}` for the moment it did. Each `--version` the program is
+//! asked is a record line `{"version_asked": true}`.
 //!
 //! `STANDIN_VERSION` is the version Claude Code's `initialize` and its first message report, and the prompt `die` ends the process at once.
 //! With `STANDIN_SIGNED_OUT` set, Claude Code's `initialize` names no account's token or key and Codex's `account/read` answers that nobody is
@@ -38,6 +44,16 @@ use serde_json::{Value, json};
 /// Whether the stand-in plays a program nobody is signed in to: `STANDIN_SIGNED_OUT` is set.
 fn signed_out() -> bool {
     std::env::var_os("STANDIN_SIGNED_OUT").is_some()
+}
+
+/// The models `STANDIN_MORE_MODELS` adds, each as its name and what it resolves to.
+fn more_models() -> Vec<(String, String)> {
+    std::env::var("STANDIN_MORE_MODELS")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(name, resolved)| (name.to_owned(), resolved.to_owned()))
+        .collect()
 }
 
 /// The version Claude Code reports: `STANDIN_VERSION` when set, else one coqui-acp's translator was tested with.
@@ -229,6 +245,17 @@ fn claude(args: &[String]) {
                 let subtype = message["request"]["subtype"].as_str().unwrap_or("");
                 record(&json!({"control": subtype, "request": message["request"]}));
                 let response = if subtype == "initialize" {
+                    let runs_a_session =
+                        flag(args, "session-id").is_some() || flag(args, "resume").is_some();
+                    if let (true, Some(delay)) = (
+                        runs_a_session,
+                        std::env::var("STANDIN_SESSION_DELAY_MS")
+                            .ok()
+                            .and_then(|text| text.parse::<u64>().ok()),
+                    ) {
+                        std::thread::sleep(std::time::Duration::from_millis(delay));
+                        record(&json!({"initialized_at_ms": now_ms().to_string()}));
+                    }
                     let mut models = vec![
                         json!({"value": "standin-small", "resolvedModel": "claude-standin-1-2",
                         "displayName": "Small", "description": "A stand-in model", "supportsEffort": true,
@@ -237,6 +264,10 @@ fn claude(args: &[String]) {
                     if std::env::var_os("STANDIN_DEFAULT_MODEL").is_some() {
                         models.push(json!({"value": "default", "resolvedModel": "claude-standin-1-2",
                             "displayName": "Default", "description": "What a session that chose none runs as"}));
+                    }
+                    for (name, resolved) in more_models() {
+                        models.push(json!({"value": name, "resolvedModel": resolved,
+                            "displayName": name, "description": "Another stand-in model"}));
                     }
                     json!({"claude_code_version": version(),
                         "account": signed_out().then(|| json!({"tokenSource": "none", "apiProvider": "firstParty"})),
@@ -365,14 +396,21 @@ fn codex(args: &[String]) {
                         json!({"userAgent": "standin/0.166.0 (stand-in)",
                         "platformFamily": "standin", "platformOs": "standin"}),
                     ),
-                    "model/list" => answer(
-                        &id,
-                        json!({"data": [{"id": "standin-small", "model": "standin-small",
+                    "model/list" => {
+                        let mut data =
+                            vec![json!({"id": "standin-small", "model": "standin-small",
                         "displayName": "Small", "description": "A stand-in model", "hidden": false,
                         "supportedReasoningEfforts": [{"reasoningEffort": "low", "description": ""},
                             {"reasoningEffort": "high", "description": ""}],
-                        "defaultReasoningEffort": "low", "isDefault": true}], "nextCursor": null}),
-                    ),
+                        "defaultReasoningEffort": "low", "isDefault": true})];
+                        for (name, _) in more_models() {
+                            data.push(json!({"id": name, "model": name, "displayName": name,
+                            "description": "Another stand-in model", "hidden": false,
+                            "supportedReasoningEfforts": [], "defaultReasoningEffort": "low",
+                            "isDefault": false}));
+                        }
+                        answer(&id, json!({"data": data, "nextCursor": null}));
+                    }
                     "thread/start" | "thread/resume" => {
                         if let Some(asked) = params["threadId"].as_str() {
                             asked.clone_into(&mut thread);
@@ -478,6 +516,7 @@ fn codex(args: &[String]) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--version") {
+        record(&json!({"version_asked": true}));
         let codex = std::env::current_exe()
             .ok()
             .and_then(|exe| {

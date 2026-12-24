@@ -103,6 +103,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("network/session.rs", "static SESSIONS:"),
     // Short-lived provider model probe / pool turn caches & cursors
     ("options.rs", "static PROBED:"),
+    // The models each account's provider listed, kept ten minutes under a key that moves with the account, canoa.cfg and the host's accounts
+    ("options.rs", "static LISTED_MODELS:"),
     ("pools/gather.rs", "static LISTED:"),
     ("pools/gather.rs", "static REPORTED:"),
     ("pools/policy.rs", "static MEMORY:"),
