@@ -83,7 +83,7 @@ packages:
     source: hosted
     version: "0.6.3"
   code_assets:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
       name: code_assets
       sha256: "1ef22a0be3af9370bd9481ac76db114db92bfe75d5ca2b2d7bc911764478a4d9"
@@ -349,6 +349,33 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  guatiao:
+    dependency: "direct main"
+    description:
+      path: "bindings/dart/guatiao"
+      ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      resolved-ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      url: "https://github.com/Boriken-Dev/guatiao.git"
+    source: git
+    version: "0.0.0-alpha.1"
+  guatiao_flutter:
+    dependency: "direct main"
+    description:
+      path: "bindings/dart/guatiao_flutter"
+      ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      resolved-ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      url: "https://github.com/Boriken-Dev/guatiao.git"
+    source: git
+    version: "0.0.0-alpha.1"
+  guatiao_intake:
+    dependency: "direct main"
+    description:
+      path: "bindings/dart/guatiao_intake"
+      ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      resolved-ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      url: "https://github.com/Boriken-Dev/guatiao.git"
+    source: git
+    version: "0.0.0-alpha.1"
   hooks:
     dependency: transitive
     description:

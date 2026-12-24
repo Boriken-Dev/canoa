@@ -44,6 +44,23 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       ref: aab4a879ac1bcc159cddd58da7ceac4a6d06049b
+  # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
+  # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
+  guatiao:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao.git
+      path: bindings/dart/guatiao
+      ref: 36e1c3fb7206cc481b772704ecfc440cbe8ea3b7
+  guatiao_intake:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao.git
+      path: bindings/dart/guatiao_intake
+      ref: 36e1c3fb7206cc481b772704ecfc440cbe8ea3b7
+  guatiao_flutter:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao.git
+      path: bindings/dart/guatiao_flutter
+      ref: 36e1c3fb7206cc481b772704ecfc440cbe8ea3b7
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native
@@ -85,8 +102,28 @@ dev_dependencies:
 # speech_to_text's Windows plugin never asked SAPI for the phrase being spoken and lost a phrase still in the recognizer when
 # dictation stopped; this copy of it (see its README) delivers both.
 dependency_overrides:
+  # guatiao's build hook asks for the first major of the code-asset package and the desktop packages (the tray's) for the second; the
+  # hook is built with the second, which is the one the app's build is already given.
+  code_assets: ^2.1.0
+  # guatiao_flutter names the other two as released packages; the app takes all three from the one commit above.
+  guatiao:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao.git
+      path: bindings/dart/guatiao
+      ref: 36e1c3fb7206cc481b772704ecfc440cbe8ea3b7
+  guatiao_intake:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao.git
+      path: bindings/dart/guatiao_intake
+      ref: 36e1c3fb7206cc481b772704ecfc440cbe8ea3b7
   speech_to_text_windows:
     path: third_party/speech_to_text_windows
+
+# The app's own library carries guatiao's C functions (crates/canoa-ffi), so the packages build nothing of their own.
+hooks:
+  user_defines:
+    guatiao:
+      build: false
 
 flutter:
   uses-material-design: true
