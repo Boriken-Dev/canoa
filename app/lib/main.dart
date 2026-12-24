@@ -282,9 +282,6 @@ Future<void> main(List<String> args) async {
   // not answer a host's own command by opening another window.
   if (args.firstOrNull == canoaChildFlag) throw StateError('this build has no entry for $canoaChildFlag');
   WidgetsFlutterBinding.ensureInitialized();
-  // Guatiao's functions, which the settings forms are drawn with: opened now on a desktop, fetched meanwhile on the web, where a form waits
-  // for them instead of the first frame.
-  startGuatiao();
   // A page a `canoa` served uses that host for what a desktop does on its own computer; the probe says at once whether this
   // browser's key is accepted there, and a page that cannot reach its host's control channel keeps its sessions in the browser.
   // A portal with nobody signed in answers the host's list with `401`: the page then shows the app's own sign-in, and starts again
@@ -390,6 +387,9 @@ Future<void> main(List<String> args) async {
     host: host, hostingSignal: hostingSignal, ledger: ledger, rules: rules, notifier: platformNotifier(appIcon: noticeIcon), drafts: drafts, served: served, layout: layout,
     localHost: localHost,
   ));
+  // Guatiao's functions, which the settings forms are drawn with: opened (a desktop) or fetched (the web) once the first frame is on the
+  // screen, so that the page's own start does not share its connection with them; a form drawn before they are there waits for them.
+  WidgetsBinding.instance.addPostFrameCallback((_) => startGuatiao());
   await hosting;
 }
 

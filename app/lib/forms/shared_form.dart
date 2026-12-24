@@ -325,7 +325,14 @@ class _SharedFormState extends State<SharedForm> {
                 ),
             ]);
       if (slot.help.isEmpty) return drawn;
-      return Tooltip(message: slot.help, waitDuration: const Duration(milliseconds: 500), excludeFromSemantics: true, child: drawn);
+      // A long account stays a short column beside the row, not a line as wide as the window.
+      return Tooltip(
+        message: slot.help,
+        waitDuration: const Duration(milliseconds: 500),
+        excludeFromSemantics: true,
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: drawn,
+      );
     });
   }
 
@@ -449,14 +456,18 @@ class _LinesFieldState extends State<_LinesField> {
   @override
   Widget build(BuildContext context) {
     final slot = widget.slot;
-    return TextField(
-      controller: _text,
-      enabled: widget.enabled && slot.enabled,
-      minLines: 1,
-      maxLines: 4,
-      keyboardType: TextInputType.multiline,
-      decoration: InputDecoration(isDense: true, hintText: slot.hints.placeholder, suffixText: slot.hints.unit),
-      onChanged: (text) => slot.setValue([for (final line in text.split('\n')) if (line.trim().isNotEmpty) line.trim()]),
+    // The box says what it holds to a screen reader and the page's accessibility tree, as the other controls do by their title.
+    return Semantics(
+      label: slot.title,
+      child: TextField(
+        controller: _text,
+        enabled: widget.enabled && slot.enabled,
+        minLines: 1,
+        maxLines: 4,
+        keyboardType: TextInputType.multiline,
+        decoration: InputDecoration(isDense: true, hintText: slot.hints.placeholder, suffixText: slot.hints.unit),
+        onChanged: (text) => slot.setValue([for (final line in text.split('\n')) if (line.trim().isNotEmpty) line.trim()]),
+      ),
     );
   }
 }

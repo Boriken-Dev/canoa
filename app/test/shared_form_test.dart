@@ -8,6 +8,7 @@ import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/forms/shared_form.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/settings/settings_row.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,6 +56,24 @@ void main() {
     expect(row.description, 'Where the files go.');
     await tester.enterText(find.byKey(const Key('form-field-folder')), 'C:/ana');
     expect(controller.values()['folder'], 'C:/ana');
+  });
+
+  testForm('a list of texts in one box is named by its title for a screen reader and the page\'s accessibility tree', (tester) async {
+    final handle = tester.ensureSemantics();
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(
+      controller: controller,
+      schema: const {
+        'type': 'object',
+        'properties': {
+          'hosts': {'type': 'array', 'items': {'type': 'string'}, 'title': 'Hosts that go direct'},
+        },
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Hosts that go direct'), findsOneWidget);
+    expect(tester.getSemantics(find.bySemanticsLabel('Hosts that go direct')).flagsCollection.isTextField, isTrue, reason: 'the label is on the box itself');
+    handle.dispose();
   });
 
   testForm('a needed member with nothing in it is shown at the member and stops the check', (tester) async {
@@ -198,6 +217,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('A long account of what a host may be.'), findsNothing);
     expect(find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'A long account of what a host may be.'), findsNWidgets(2));
+    // Pointed at, it is a column of a readable width and not a line as wide as the window.
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer(location: Offset.zero);
+    addTearDown(pointer.removePointer);
+    await pointer.moveTo(tester.getCenter(find.byKey(const Key('form-field-rules[0].host'))));
+    await tester.pump(const Duration(seconds: 1));
+    final shown = find.text('A long account of what a host may be.');
+    expect(shown, findsOneWidget);
+    expect(tester.getSize(find.ancestor(of: shown, matching: find.byType(ConstrainedBox)).first).width, lessThanOrEqualTo(420));
   });
 
   testWidgets('without guatiao\'s functions the form says so in plain words, and draws once they are found', (tester) async {
