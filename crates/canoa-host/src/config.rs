@@ -33,6 +33,8 @@ mod kb_tests;
 #[cfg(test)]
 mod limits_tests;
 #[cfg(test)]
+mod no_toml_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod today_tests;
@@ -65,9 +67,9 @@ use profiles::{
     overlay_options_of, presets_of, profile_of, skill_pins_of,
 };
 use raw::{
-    Named, RawAccount, RawAgent, RawAppAgent, RawAsks, RawCommon, RawDelegate, RawEntries,
-    RawEnvironment, RawExtension, RawFile, RawHost, RawKb, RawLines, RawPool, RawProvider, RawRole,
-    RawTelemetry, assist_of, network_of, schedules_of,
+    Named, RawAccount, RawAgent, RawAsks, RawCommon, RawDelegate, RawEnvironment, RawExtension,
+    RawFile, RawHost, RawKb, RawLines, RawPool, RawProvider, RawRole, RawTelemetry, assist_of,
+    network_of, schedules_of,
 };
 use sections::{
     account_of, check_title, config_error, control_of, directory_of, history_of, invalid,
@@ -274,8 +276,9 @@ impl Config {
 
     /// Whether `task`, a JSON object, is a `[schedules.ID]` table this host reads; the refusal is in the reader's words.
     pub(crate) fn check_schedule(id: &str, task: &serde_json::Value) -> Result<(), String> {
-        let raw: raw::RawSchedule =
-            serde_json::from_value(task.clone()).map_err(|error| error.to_string())?;
+        let value = guatiao_serde::from_serde(task.clone()).map_err(|error| error.to_string())?;
+        let raw = <raw::RawSchedule as coqui_acp_api::guatiao::FromValue>::from_value(&value)
+            .map_err(|error| error.to_string())?;
         let mut tasks = IndexMap::new();
         tasks.insert(id.to_owned(), raw);
         schedules_of(&tasks)
@@ -293,14 +296,13 @@ impl Config {
 
     /// The configuration a document holds, as [`crate::format::read`] gives it or [`merge_into`] merges it.
     fn from_value(value: &Value, base: &Path) -> Result<Self, ConfigError> {
-        let (raw, entries) = raw_of(value).map_err(|error| config_error(&error, None))?;
+        let raw = raw_of(value).map_err(|error| config_error(&error, None))?;
         let own = PolicyLayer::of(value, CONFIG_FILE.to_owned(), true);
-        Self::from_raw(raw, entries, base, &own)
+        Self::from_raw(raw, base, &own)
     }
 
     fn from_raw(
         mut raw: RawFile,
-        mut entries: RawEntries,
         base: &Path,
         own: &PolicyLayer,
     ) -> Result<Self, ConfigError> {
@@ -313,8 +315,8 @@ impl Config {
         let notifications = notifications::notifications_of(raw.notifications.take(), base)?;
         approvers_notifiers_exist(raw.permissions.as_ref(), &notifications)?;
         let schedules = schedules_of(&raw.schedules)?;
-        let ext = ext_of(core::mem::take(&mut raw.ext))?;
-        let (env, service_providers, secrets_shared) = match entries.host.as_mut() {
+        let ext = ext_of(core::mem::take(&mut raw.ext).into_inner())?;
+        let (env, service_providers, secrets_shared) = match raw.host.as_mut() {
             Some(host) => (
                 host_env_of(core::mem::take(&mut host.env).into_inner(), base)?,
                 service_providers_of(core::mem::take(&mut host.service_providers).into_inner())?,
@@ -323,7 +325,7 @@ impl Config {
             None => (IndexMap::new(), IndexMap::new(), IndexMap::new()),
         };
         let policy = policy_of(core::slice::from_ref(own))?;
-        let mut config = Self::from_raw_tables(raw, entries, base)?;
+        let mut config = Self::from_raw_tables(raw, base)?;
         config.policy = Arc::new(policy);
         config.ext = ext;
         config.env = env;
@@ -335,13 +337,9 @@ impl Config {
         Ok(config)
     }
 
-    fn from_raw_tables(
-        mut raw: RawFile,
-        mut entries_raw: RawEntries,
-        base: &Path,
-    ) -> Result<Self, ConfigError> {
-        let top = resolve_top_level(&mut raw, &entries_raw.agents, base)?;
-        let Some(mut host) = entries_raw.host.take() else {
+    fn from_raw_tables(mut raw: RawFile, base: &Path) -> Result<Self, ConfigError> {
+        let top = resolve_top_level(&mut raw, base)?;
+        let Some(mut host) = raw.host.take() else {
             return Ok(Self {
                 usage: UsageConfig {
                     warn_permille: top.warn_permille,
@@ -428,9 +426,8 @@ impl Config {
             &top.local_profiles.presets,
         )?;
         let sub = build_subsystems(&mut host, &directory, &entries, top.warn_permille)?;
-        let allow_extensions =
-            profiles::overlay_allowances(profiles::table_of("host", &host.allow_extensions)?)
-                .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
+        let allow_extensions = profiles::overlay_allowances(&host.allow_extensions)
+            .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
         let overlay_python = match host.overlay_python {
             Some(raw) => origin_of(
                 "host.overlay_python",
@@ -505,6 +502,35 @@ impl Config {
     pub fn entry(&self, name: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.name == name)
     }
+
+    /// What `canoa check` says of a role's member whose `agent` no entry of this configuration is called: the role, the member's
+    /// place in `members` and the entry nearest to it by name, never the text written. It is a note and not a refusal: the file is
+    /// read layer by layer, an extension's defaults or a layer read later may supply the entry, and `roles/list` says "no agent
+    /// called ..." for a member that is still without one when the role is used.
+    #[must_use]
+    pub fn role_agent_notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        for (role, config) in &self.roles {
+            for (index, member) in config.members.iter().enumerate() {
+                if self.entry(&member.agent).is_some() {
+                    continue;
+                }
+                let near = crate::closest::nearest_of(
+                    &member.agent,
+                    self.entries.iter().map(|entry| entry.name.as_str()),
+                );
+                notes.push(match near {
+                    Some(near) => format!(
+                        "[host.roles.{role}] members[{index}] names an agent no entry is called; did you mean `{near}`?"
+                    ),
+                    None => format!(
+                        "[host.roles.{role}] members[{index}] names an agent no entry is called"
+                    ),
+                });
+            }
+        }
+        notes
+    }
 }
 
 /// Whether `document` is a layer of canoa.cfg this host reads, in the reader's words when it is not.
@@ -520,7 +546,7 @@ pub(crate) fn check_layer_document(document: &Value) -> Result<(), String> {
 
 /// `[ext.ID]`: each id is an extension id (the key its `extension_contribution` provider names) and each value is a table.
 fn ext_of(
-    tables: IndexMap<String, serde_json::Value>,
+    tables: IndexMap<String, Value>,
 ) -> Result<IndexMap<String, serde_json::Value>, ConfigError> {
     let mut out = IndexMap::new();
     for (id, table) in tables {
@@ -529,7 +555,13 @@ fn ext_of(
             && id
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
-        if !ok || !table.is_object() {
+        let table = profiles::as_table(&table)
+            .and_then(|table| {
+                guatiao_serde::adapt::from_value::<serde_json::Value>(&Value::from(table.clone()))
+                    .ok()
+            })
+            .filter(|_| ok);
+        let Some(table) = table else {
             return Err(ConfigError::Invalid {
                 entry: None,
                 what: format!(
@@ -537,7 +569,7 @@ fn ext_of(
                     canoa::contribution::MAX_ID
                 ),
             });
-        }
+        };
         out.insert(id, table);
     }
     Ok(out)
@@ -627,15 +659,10 @@ fn project_trust_ok(trust: &IndexMap<String, String>) -> Result<(), ConfigError>
     Ok(())
 }
 
-fn resolve_top_level(
-    raw: &mut RawFile,
-    app_agents: &Named<RawAppAgent>,
-    base: &Path,
-) -> Result<TopLevel, ConfigError> {
-    let secrets = raw
-        .secrets
-        .take()
-        .and_then(|table| serde_json::to_value(table).ok());
+fn resolve_top_level(raw: &mut RawFile, base: &Path) -> Result<TopLevel, ConfigError> {
+    let secrets = raw.secrets.take().and_then(|table| {
+        guatiao_serde::adapt::from_value::<serde_json::Value>(&Value::from(table)).ok()
+    });
     let mut network = raw
         .network
         .take()
@@ -666,19 +693,14 @@ fn resolve_top_level(
     let approvers = approvers_of(
         permissions
             .as_ref()
-            .and_then(|each| each.approvers.as_ref()),
+            .and_then(|each| each.approvers.as_ref())
+            .map(|named| &**named),
     )?;
     let protected_paths = permissions
         .and_then(|permissions| permissions.protected)
-        .map(|lines| {
-            raw::lines_of(&lines).map_err(|_| ConfigError::Invalid {
-                entry: None,
-                what: "permissions: protected is text, or a list of text".to_owned(),
-            })
-        })
-        .transpose()?;
-    let local_agents = local_agents_of(app_agents)?;
-    let remote_agents = remote_agents_of(app_agents, &local_agents)?;
+        .map(RawLines::lines);
+    let local_agents = local_agents_of(&raw.agents)?;
+    let remote_agents = remote_agents_of(&raw.agents, &local_agents)?;
     let mut local_profiles =
         local_profiles_of(raw.profile.take(), &raw.overlays, &raw.agents, base)?;
     if limit_phrases
@@ -694,7 +716,7 @@ fn resolve_top_level(
         });
     }
     project_trust_ok(&raw.project_trust)?;
-    let skill_pins = skill_pins_of(core::mem::take(&mut raw.skill_pins))?;
+    let skill_pins = skill_pins_of(&raw.skill_pins)?;
     local_profiles.skill_pins.clone_from(&skill_pins);
     let options = overlay_options_of(&raw.overlays)?;
     local_profiles.options.clone_from(&options);
@@ -1737,7 +1759,7 @@ fn approvers_notifiers_exist(
     for (name, entry) in permissions
         .and_then(|each| each.approvers.as_ref())
         .into_iter()
-        .flatten()
+        .flat_map(|named| named.iter())
     {
         let refuse = |what: String| ConfigError::Invalid { entry: None, what };
         match entry.notifier.as_deref() {
@@ -1776,7 +1798,12 @@ fn approvers_of(
                     settings: entry
                         .settings
                         .as_ref()
-                        .and_then(|table| serde_json::to_value(table).ok())
+                        .and_then(|table| {
+                            guatiao_serde::adapt::from_value::<serde_json::Value>(&Value::from(
+                                table.clone(),
+                            ))
+                            .ok()
+                        })
                         .and_then(|value| match value {
                             serde_json::Value::Object(map) => Some(map),
                             _ => None,

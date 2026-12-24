@@ -12,8 +12,8 @@ use indexmap::IndexMap;
 
 use super::entries_parse::{OriginKeys, origin_of};
 use super::raw::{
-    Named, RawAccount, RawControl, RawEntries, RawFile, RawHistory, RawHistoryStore, RawNative,
-    RawPool, RawRole, RawStrategies, RawWeb,
+    Named, RawAccount, RawControl, RawFile, RawHistory, RawHistoryStore, RawNative, RawPool,
+    RawRole, RawStrategies, RawWeb,
 };
 use super::{
     AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HistoryStoreEntry,
@@ -58,11 +58,7 @@ fn stores_of(
         if name.is_empty() || name.len() > MAX_NAME {
             return Err(refused("a store's name is 1 to 64 characters"));
         }
-        let settings = match store.settings {
-            None => "{}".to_owned(),
-            Some(table) => serde_json::to_string(&Settings::new(table).to_json())
-                .map_err(|_| refused("a store's settings is a table of the provider's settings"))?,
-        };
+        let settings = store.settings.unwrap_or_default();
         let origin = origin_of(
             &name,
             directory,
@@ -696,19 +692,8 @@ pub(super) fn read_value(bytes: &[u8], name: Option<&str>) -> Result<Value, Read
 }
 
 /// The configuration a document of canoa.cfg's holds, or the first key or value the host does not take.
-pub(super) fn raw_of(value: &Value) -> Result<(RawFile, RawEntries), ReadError> {
-    let file = guatiao_serde::adapt::from_value::<RawFile>(value).map_err(ReadError::Shape)?;
-    let entries = <RawEntries as FromValue>::from_value(value).map_err(ReadError::Shape)?;
-    // `protected` is kept as the value serde found, and read where its type is described.
-    if let Some(protected) = file
-        .permissions
-        .as_ref()
-        .and_then(|permissions| permissions.protected.as_ref())
-    {
-        super::raw::lines_of(protected)
-            .map_err(|error| ReadError::Shape(error.at_key("protected").at_key("permissions")))?;
-    }
-    Ok((file, entries))
+pub(super) fn raw_of(value: &Value) -> Result<RawFile, ReadError> {
+    RawFile::from_value(value).map_err(ReadError::Shape)
 }
 
 /// What a key the host does not know is told as. Its name is a person's own text and may be a pasted secret, so it is told
@@ -721,7 +706,7 @@ fn unknown_key(table: &str, key: &str) -> String {
         (table, "own_profile") if table.starts_with("host.agents.") => format!(
             "{key} is not a setting this host knows; an entry that names no `profiles` gets {CONFIG_FILE}'s top level, and one that should run bare names an empty profile"
         ),
-        _ => crate::closest::unknown_with::<RawEntries>(
+        _ => crate::closest::unknown_with::<RawFile>(
             "a setting this host does not know",
             table,
             key,

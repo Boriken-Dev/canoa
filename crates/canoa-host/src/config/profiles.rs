@@ -1,4 +1,5 @@
-//! Profile layers, loadouts, presets, overlay options, skill pins, and TOML-to-JSON helpers.
+//! Profile layers, loadouts, presets, overlay options, skill pins and the open settings of a source, read from the guatiao values a
+//! document of canoa.cfg is.
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
@@ -6,9 +7,10 @@ use alloc::vec::Vec;
 use canoa::brand::CONFIG_FILE;
 use std::path::Path;
 
-use coqui_acp_api::guatiao::{List, Map, TryAsRef, Value};
+use coqui_acp_api::guatiao::{FromValue, List, Map, Tag, TryAsRef, Value};
 use indexmap::IndexMap;
 
+use super::raw::{Named, RawAppAgent};
 use super::sections::{directory_of, invalid};
 use super::{
     AgentProfile, ConfigError, HostProfile, Loadout, LocalProfiles, MAX_NAME, McpChoice, Preset,
@@ -16,36 +18,61 @@ use super::{
 };
 use crate::profile::{LayerKind, Profile};
 
-/// The settings a source is added with, from the table of a file read through serde: what a date or a float that is not a number
-/// holds is refused as for any setting.
+/// The text a value is, when it is text.
+pub(super) fn as_text(value: &Value) -> Option<&str> {
+    <Value as TryAsRef<str>>::try_as_ref(value)
+}
+
+/// The table a value is, when it is one.
+pub(super) fn as_table(value: &Value) -> Option<&Map> {
+    <Value as TryAsRef<Map>>::try_as_ref(value)
+}
+
+/// The list a value is, when it is one.
+pub(super) fn as_list(value: &Value) -> Option<&List> {
+    <Value as TryAsRef<List>>::try_as_ref(value)
+}
+
+/// The flag a value is, when it is true or false.
+pub(super) fn as_flag(value: &Value) -> Option<bool> {
+    <Value as TryAsRef<bool>>::try_as_ref(value).copied()
+}
+
+/// Whether every number `value` holds is a number: a float that is not (`nan`, `inf`) is no setting a provider can be given.
+fn finite(value: &Value) -> bool {
+    match value.tag() {
+        // A whole number too large for a float does not read as one, and is still a number.
+        Ok(Tag::GUATIAO_NUMBER) => !f64::from_value(value).is_ok_and(|number| !number.is_finite()),
+        Ok(Tag::GUATIAO_MAP) => as_table(value).is_none_or(|table| table.values().all(finite)),
+        Ok(Tag::GUATIAO_LIST) => as_list(value).is_none_or(|items| items.iter().all(finite)),
+        _ => true,
+    }
+}
+
+/// The JSON object a table is, for the readers whose contract holds one (an overlay's options, an item's values).
+fn object_of(value: &Value) -> Option<serde_json::Map<String, serde_json::Value>> {
+    guatiao_serde::adapt::from_value(value).ok()
+}
+
+/// The settings a source is added with: a float that is not a number is refused as for any setting.
 pub(super) fn source_settings_of(
     name: &str,
-    table: Option<toml::Table>,
+    table: Option<Map>,
 ) -> Result<Option<Map>, ConfigError> {
     table
         .map(|table| settings_of(name, table).map(Settings::into_map))
         .transpose()
 }
 
-/// A table of the file as the TOML table that [`Profile::from_table`] and [`overlay_allowances`] read.
-///
-/// The one place a table of `[host]` that guatiao describes crosses into the readers of the profiles, which the top-level
-/// `[profile]` still shares and which read a TOML table. It names the table in a refusal and never quotes a value.
-pub(super) fn table_of(name: &str, map: &Map) -> Result<toml::Table, ConfigError> {
-    guatiao_serde::adapt::from_value::<toml::Table>(&Value::from(map.clone()))
-        .map_err(|_| invalid(name, "a setting holds something a profile cannot be given"))
-}
-
-/// A TOML table as JSON. A date, which JSON has no type for, and a float that is not a number are refused.
-pub(super) fn settings_of(name: &str, table: toml::Table) -> Result<Settings, ConfigError> {
-    object_of(table)
-        .and_then(|json| Settings::from_json(&json).ok())
-        .ok_or_else(|| {
-        invalid(
+/// The settings of a provider, a table of what JSON carries: a float that is not a number is refused.
+pub(super) fn settings_of(name: &str, table: Map) -> Result<Settings, ConfigError> {
+    if !table.values().all(finite) {
+        return Err(invalid(
             name,
-            "a setting holds a date, or a float that is not a number, which a provider cannot be given",
-        )
-    })
+            "a setting holds a float that is not a number, which a provider cannot be given",
+        ));
+    }
+    Ok(Settings::new(table))
 }
 
 /// A `[host.profiles]` table: `overlays` and `allow_mcp` taken out, the rest a profile of the person's own layer. Errors
@@ -59,7 +86,7 @@ pub(super) fn profile_of(
         entry: None,
         what: format!("profile {name}: {what}"),
     };
-    let mut table = table_of(&format!("profile {name}"), table)?;
+    let mut table = table.clone();
     if check_name(name).is_err() {
         return Err(ConfigError::Invalid {
             entry: None,
@@ -70,46 +97,49 @@ pub(super) fn profile_of(
     }
     let overlays = match table.remove("overlays") {
         None => Vec::new(),
-        Some(toml::Value::Array(items)) => items
-            .into_iter()
-            .map(|item| match item {
-                toml::Value::String(text) if coqui_aos::valid_overlay_name(&text) => Ok(text),
-                _ => Err(refused(
-                    "overlays holds a name that is not an overlay's".to_owned(),
-                )),
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-        Some(_) => return Err(refused("overlays has the wrong type".to_owned())),
+        Some(value) => match as_list(&value) {
+            Some(items) => items
+                .iter()
+                .map(|item| match as_text(item) {
+                    Some(text) if coqui_aos::valid_overlay_name(text) => Ok(text.to_owned()),
+                    _ => Err(refused(
+                        "overlays holds a name that is not an overlay's".to_owned(),
+                    )),
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            None => return Err(refused("overlays has the wrong type".to_owned())),
+        },
     };
     let mut allow_mcp = BTreeMap::new();
-    match table.remove("allow_mcp") {
-        None => {}
-        Some(toml::Value::Table(allowed)) => {
-            for (server, digest) in allowed {
-                let digest = match digest {
-                    toml::Value::String(text) if is_digest(&text) => text,
-                    _ => {
-                        return Err(refused(format!(
-                            "allow_mcp.{server} is not sha256: and 64 hex digits"
-                        )));
-                    }
-                };
-                if check_name(&server).is_err() {
-                    return Err(refused(
-                        "allow_mcp names a server that is not a server's name".to_owned(),
-                    ));
+    if let Some(value) = table.remove("allow_mcp") {
+        let Some(allowed) = as_table(&value) else {
+            return Err(refused("allow_mcp has the wrong type".to_owned()));
+        };
+        for entry in allowed.iter() {
+            let server = entry.key();
+            let digest = match as_text(entry.value()) {
+                Some(text) if is_digest(text) => text.to_owned(),
+                _ => {
+                    return Err(refused(format!(
+                        "allow_mcp.{server} is not sha256: and 64 hex digits"
+                    )));
                 }
-                allow_mcp.insert(server, digest);
+            };
+            if check_name(server).is_err() {
+                return Err(refused(
+                    "allow_mcp names a server that is not a server's name".to_owned(),
+                ));
             }
+            allow_mcp.insert(server.to_owned(), digest);
         }
-        Some(_) => return Err(refused("allow_mcp has the wrong type".to_owned())),
     }
     let allow_hooks = match table.remove("allow_hooks") {
         None => BTreeMap::new(),
-        Some(toml::Value::Table(allowed)) => {
-            overlay_allowances(allowed).map_err(|what| refused(format!("allow_hooks{what}")))?
-        }
-        Some(_) => return Err(refused("allow_hooks has the wrong type".to_owned())),
+        Some(value) => match as_table(&value) {
+            Some(allowed) => overlay_allowances(allowed)
+                .map_err(|what| refused(format!("allow_hooks{what}")))?,
+            None => return Err(refused("allow_hooks has the wrong type".to_owned())),
+        },
     };
     let profile =
         Profile::from_table(table, LayerKind::User).map_err(|error| refused(error.to_string()))?;
@@ -138,9 +168,9 @@ pub(super) fn profile_of(
 
 /// The top-level `[profile]`, `[overlays]` and each agent's `profile` and `mcp`. Errors name a table and a setting, never a value.
 pub(super) fn local_profiles_of(
-    profile: Option<toml::Table>,
-    overlays: &IndexMap<String, toml::Value>,
-    agents: &IndexMap<String, toml::Value>,
+    profile: Option<Map>,
+    overlays: &Named<Value>,
+    agents: &Named<RawAppAgent>,
     base: &Path,
 ) -> Result<LocalProfiles, ConfigError> {
     let invalid = |what: String| ConfigError::Invalid { entry: None, what };
@@ -161,49 +191,33 @@ pub(super) fn local_profiles_of(
         names.push(name.clone());
     }
     let mut by_agent = IndexMap::new();
-    for (label, table) in agents {
-        let Some(table) = table.as_table() else {
-            continue;
-        };
+    for (label, agent) in agents.iter() {
         let mut layer = AgentProfile::default();
-        match table.get("profile") {
-            None => {}
-            Some(toml::Value::Table(own)) => {
-                layer.profile = Some(
-                    Profile::from_table(own.clone(), LayerKind::Agent)
-                        .map_err(|error| invalid(format!("agents.{label}.profile: {error}")))?,
-                );
-            }
-            Some(_) => return Err(invalid(format!("agents.{label}.profile is not a table"))),
+        if let Some(own) = &agent.profile {
+            layer.profile = Some(
+                Profile::from_table(own.clone(), LayerKind::Agent)
+                    .map_err(|error| invalid(format!("agents.{label}.profile: {error}")))?,
+            );
         }
-        match table.get("mcp") {
-            None => {}
-            Some(toml::Value::Table(choices)) => {
-                for (server, choice) in choices {
-                    let choice = match choice {
-                        toml::Value::Boolean(true) => McpChoice::On,
-                        toml::Value::Boolean(false) => McpChoice::Off,
-                        toml::Value::String(digest) if is_digest(digest) => {
-                            McpChoice::At(digest.clone())
-                        }
-                        _ => {
-                            return Err(invalid(format!(
-                                "agents.{label}.mcp.{server} is true, false or a sha256: digest"
-                            )));
-                        }
-                    };
-                    layer.mcp.insert(server.clone(), choice);
-                }
+        if let Some(choices) = &agent.mcp {
+            for entry in choices.iter() {
+                let server = entry.key();
+                let choice = match (as_flag(entry.value()), as_text(entry.value())) {
+                    (Some(true), _) => McpChoice::On,
+                    (Some(false), _) => McpChoice::Off,
+                    (None, Some(digest)) if is_digest(digest) => McpChoice::At(digest.to_owned()),
+                    _ => {
+                        return Err(invalid(format!(
+                            "agents.{label}.mcp.{server} is true, false or a sha256: digest"
+                        )));
+                    }
+                };
+                layer.mcp.insert(server.to_owned(), choice);
             }
-            Some(_) => return Err(invalid(format!("agents.{label}.mcp is not a table"))),
         }
-        match table.get("hooks") {
-            None => {}
-            Some(toml::Value::Table(allowed)) => {
-                layer.hooks = overlay_allowances(allowed.clone())
-                    .map_err(|what| invalid(format!("agents.{label}.hooks{what}")))?;
-            }
-            Some(_) => return Err(invalid(format!("agents.{label}.hooks is not a table"))),
+        if let Some(allowed) = &agent.hooks {
+            layer.hooks = overlay_allowances(allowed)
+                .map_err(|what| invalid(format!("agents.{label}.hooks{what}")))?;
         }
         if layer.profile.is_some() || !layer.mcp.is_empty() || !layer.hooks.is_empty() {
             by_agent.insert(label.clone(), layer);
@@ -228,15 +242,16 @@ pub(super) fn local_profiles_of(
 
 /// A table of overlay names and the tree digests they are allowed at. The error completes a setting's name and never
 /// quotes a value.
-pub(super) fn overlay_allowances(allowed: toml::Table) -> Result<BTreeMap<String, String>, String> {
+pub(super) fn overlay_allowances(allowed: &Map) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
-    for (overlay, digest) in allowed {
-        if !coqui_aos::valid_overlay_name(&overlay) {
+    for entry in allowed.iter() {
+        let overlay = entry.key();
+        if !coqui_aos::valid_overlay_name(overlay) {
             return Err(" names something that is not an overlay's name".to_owned());
         }
-        match digest {
-            toml::Value::String(text) if is_digest(&text) => {
-                out.insert(overlay, text);
+        match as_text(entry.value()) {
+            Some(text) if is_digest(text) => {
+                out.insert(overlay.to_owned(), text.to_owned());
             }
             _ => return Err(format!(".{overlay} is not sha256: and 64 hex digits")),
         }
@@ -247,39 +262,40 @@ pub(super) fn overlay_allowances(allowed: toml::Table) -> Result<BTreeMap<String
 /// `[loadouts.NAME]`: each a description and lists of overlay, skill and server names. Errors name the table and the key, never
 /// a value.
 pub(super) fn loadouts_of(
-    raw: &IndexMap<String, toml::Value>,
+    raw: &Named<Value>,
 ) -> Result<IndexMap<String, Loadout>, ConfigError> {
     let invalid = |what: String| ConfigError::Invalid { entry: None, what };
     let mut out = IndexMap::new();
-    for (name, table) in raw {
+    for (name, table) in raw.iter() {
         if !crate::profile::entry_name(name) {
             return Err(invalid(
                 "loadouts holds a name of more than letters, digits, - and _, or of over 64 characters".to_owned(),
             ));
         }
-        let toml::Value::Table(table) = table else {
+        let Some(table) = as_table(table) else {
             return Err(invalid(format!("loadouts.{name} is not a table")));
         };
         let mut loadout = Loadout::default();
-        for (key, value) in table {
+        for entry in table.iter() {
+            let (key, value) = (entry.key(), entry.value());
             let refused = |what: &str| invalid(format!("loadouts.{name}.{key} {what}"));
-            match key.as_str() {
+            match key {
                 "description" => {
-                    let toml::Value::String(text) = value else {
+                    let Some(text) = as_text(value) else {
                         return Err(refused("is not text"));
                     };
-                    loadout.description.clone_from(text);
+                    text.clone_into(&mut loadout.description);
                 }
                 "overlays" | "skills" | "mcp" => {
-                    let toml::Value::Array(items) = value else {
+                    let Some(items) = as_list(value) else {
                         return Err(refused("is not a list of names"));
                     };
                     let mut names: Vec<String> = Vec::new();
-                    for item in items {
-                        let toml::Value::String(item) = item else {
+                    for item in items.iter() {
+                        let Some(item) = as_text(item) else {
                             return Err(refused("is not a list of names"));
                         };
-                        let fits = match key.as_str() {
+                        let fits = match key {
                             "overlays" => coqui_aos::valid_overlay_name(item),
                             "skills" => crate::profile::hosted::fetched::confined(item),
                             _ => crate::profile::entry_name(item),
@@ -288,10 +304,10 @@ pub(super) fn loadouts_of(
                             return Err(refused("names something that is not a name of its kind"));
                         }
                         if !names.iter().any(|held| held.eq_ignore_ascii_case(item)) {
-                            names.push(item.clone());
+                            names.push(item.to_owned());
                         }
                     }
-                    match key.as_str() {
+                    match key {
                         "overlays" => loadout.overlays = names,
                         "skills" => loadout.skills = names,
                         _ => loadout.mcp = names,
@@ -324,84 +340,84 @@ fn preset_name(name: &str) -> bool {
 /// `[profiles.NAME]`: each a source, model, effort, mode, starting instructions, cache lifetime and loadout, all optional. Errors
 /// name the table and the key, never a value. A loadout the file no longer holds is not refused here: a session that names the
 /// preset starts with the default loadout and says so.
-pub(super) fn presets_of(
-    raw: &IndexMap<String, toml::Value>,
-) -> Result<IndexMap<String, Preset>, ConfigError> {
+pub(super) fn presets_of(raw: &Named<Value>) -> Result<IndexMap<String, Preset>, ConfigError> {
     let invalid = |what: String| ConfigError::Invalid { entry: None, what };
     let mut out = IndexMap::new();
-    for (name, table) in raw {
+    for (name, table) in raw.iter() {
         if !preset_name(name) {
             return Err(invalid(
                 "profiles holds a name of more than letters, digits, spaces, - _ and ., or one that begins or ends with a space, or of over 64 characters".to_owned(),
             ));
         }
-        let toml::Value::Table(table) = table else {
+        let Some(table) = as_table(table) else {
             return Err(invalid(format!("profiles.{name} is not a table")));
         };
         let mut preset = Preset::default();
-        let mut scalars = toml::Table::new();
-        for (key, value) in table {
+        let mut scalars = Map::new();
+        for entry in table.iter() {
+            let (key, value) = (entry.key(), entry.value());
             let refused = |what: &str| invalid(format!("profiles.{name}.{key} {what}"));
             if key == "items" {
-                let toml::Value::Table(items) = value else {
+                let Some(items) = as_table(value) else {
                     return Err(refused("is not a table of items"));
                 };
-                for (id, values) in items {
+                for item in items.iter() {
+                    let (id, values) = (item.key(), item.value());
                     let word = !id.is_empty()
                         && id.len() <= 32
                         && id.bytes().all(|byte| {
                             byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
                         });
-                    if !word || crate::profile::items::SETTING_IDS.contains(&id.as_str()) {
+                    if !word || crate::profile::items::SETTING_IDS.contains(&id) {
                         return Err(invalid(format!(
                             "profiles.{name}.items.{id} is not the id of an item a provider adds"
                         )));
                     }
-                    let toml::Value::Table(_) = values else {
+                    if as_table(values).is_none() {
                         return Err(invalid(format!(
                             "profiles.{name}.items.{id} is not a table"
                         )));
-                    };
-                    let Ok(serde_json::Value::Object(values)) = serde_json::to_value(values) else {
+                    }
+                    let Some(values) = object_of(values) else {
                         return Err(invalid(format!(
                             "profiles.{name}.items.{id} cannot be read"
                         )));
                     };
-                    preset.items.insert(id.clone(), values);
+                    preset.items.insert(id.to_owned(), values);
                 }
                 continue;
             }
             if key == "access" {
-                let mut only = toml::Table::new();
-                only.insert(key.clone(), value.clone());
+                let mut only = Map::new();
+                only.set(key, value.clone());
                 let own = Profile::from_table(only, LayerKind::Session)
                     .map_err(|error| invalid(format!("profiles.{name}: {error}")))?;
                 preset.access = own.access;
                 continue;
             }
-            let toml::Value::String(text) = value else {
+            let Some(text) = as_text(value) else {
                 return Err(refused("is not text"));
             };
             if text.is_empty() || text.contains('\0') {
                 return Err(refused("is empty or holds a NUL"));
             }
-            match key.as_str() {
-                "source" => preset.source = Some(text.clone()),
+            match key {
+                "source" => preset.source = Some(text.to_owned()),
                 "model" | "effort" | "mode" => {
-                    scalars.insert(key.clone(), value.clone());
+                    scalars.set(key, value.clone());
                 }
-                "context" => preset.context = Some(text.clone()),
+                "context" => preset.context = Some(text.to_owned()),
                 "cache_lifetime" => {
                     if cache_lifetime_named(text).is_none() {
                         return Err(refused("is not default, off, short or long"));
                     }
-                    preset.cache_lifetime = Some(text.clone());
+                    preset.cache_lifetime = Some(text.to_owned());
                 }
                 "loadout" => {
                     if !crate::profile::entry_name(text) {
                         return Err(refused("is not a loadout's name"));
                     }
-                    preset.loadout = Some(text.clone());
+                    preset.loadout = Some(text.to_owned());
                 }
                 _ => {
                     return Err(refused(
@@ -428,43 +444,42 @@ pub const CLIENT_KINDS: [&str; 5] = ["browser", "outlook", "word", "excel", "pow
 /// one of [`CLIENT_KINDS`], and a value that is not text, refuse the file. A name `[loadouts]` no longer holds (deleted by hand) does
 /// not: a connection of that kind says so in its report and gets the default.
 pub(super) fn client_loadouts_of(
-    defaults: Option<&toml::Table>,
+    defaults: Option<&Map>,
 ) -> Result<BTreeMap<String, String>, ConfigError> {
     let invalid = |what: String| ConfigError::Invalid { entry: None, what };
     let Some(value) = defaults.and_then(|table| table.get("clients")) else {
         return Ok(BTreeMap::new());
     };
-    let table = value
-        .as_table()
-        .ok_or_else(|| invalid("[defaults.clients] is a table".to_owned()))?;
+    let table =
+        as_table(value).ok_or_else(|| invalid("[defaults.clients] is a table".to_owned()))?;
     let mut out = BTreeMap::new();
-    for (kind, value) in table {
-        if !CLIENT_KINDS.contains(&kind.as_str()) {
+    for entry in table.iter() {
+        let kind = entry.key();
+        if !CLIENT_KINDS.contains(&kind) {
             return Err(invalid(format!(
                 "[defaults.clients] {kind} is not a kind of client: {}",
                 CLIENT_KINDS.join(", ")
             )));
         }
-        let named = value.as_str().ok_or_else(|| {
+        let named = as_text(entry.value()).ok_or_else(|| {
             invalid(format!(
                 "[defaults.clients] {kind} is the name of a loadout"
             ))
         })?;
-        out.insert(kind.clone(), named.to_owned());
+        out.insert(kind.to_owned(), named.to_owned());
     }
     Ok(out)
 }
 
 /// `[defaults] loadout`: the loadout a session with none named starts with. The rest of the table is the app's.
 pub(super) fn default_loadout_of(
-    defaults: Option<&toml::Table>,
+    defaults: Option<&Map>,
     loadouts: &IndexMap<String, Loadout>,
 ) -> Result<Option<String>, ConfigError> {
     let Some(value) = defaults.and_then(|table| table.get("loadout")) else {
         return Ok(None);
     };
-    let named = value
-        .as_str()
+    let named = as_text(value)
         .filter(|name| loadouts.contains_key(*name))
         .ok_or_else(|| ConfigError::Invalid {
             entry: None,
@@ -474,20 +489,21 @@ pub(super) fn default_loadout_of(
 }
 
 /// `[skill_pins]`: a skill's name (compared without regard to ASCII case) and the `sha256:` tree digest it must have.
-pub(super) fn skill_pins_of(table: toml::Table) -> Result<BTreeMap<String, String>, ConfigError> {
+pub(super) fn skill_pins_of(table: &Map) -> Result<BTreeMap<String, String>, ConfigError> {
     let refused = |what: &str| ConfigError::Invalid {
         entry: None,
         what: format!("[skill_pins] {what}"),
     };
     let mut out = BTreeMap::new();
-    for (name, value) in table {
-        if !crate::profile::hosted::fetched::confined(&name) {
+    for entry in table.iter() {
+        let name = entry.key();
+        if !crate::profile::hosted::fetched::confined(name) {
             return Err(refused("names something that is not a skill's name"));
         }
-        let toml::Value::String(text) = value else {
+        let Some(text) = as_text(entry.value()) else {
             return Err(refused("holds a value that is not a digest"));
         };
-        let Ok(digest) = coqui_aos::Digest::parse(&text) else {
+        let Ok(digest) = coqui_aos::Digest::parse(text) else {
             return Err(refused(
                 "holds a value that is not sha256: and 64 hex digits",
             ));
@@ -505,21 +521,21 @@ pub(super) fn skill_pins_of(table: toml::Table) -> Result<BTreeMap<String, Strin
 /// `[overlays.NAME] options`: a table of option names and values, by overlay. Whether an option is declared and of what
 /// type is for the overlay's manifest to say, so the errors name a table and never a value.
 pub(super) fn overlay_options_of(
-    overlays: &IndexMap<String, toml::Value>,
+    overlays: &Named<Value>,
 ) -> Result<BTreeMap<String, coqui_aos::Document>, ConfigError> {
     let mut out = BTreeMap::new();
-    for (name, entry) in overlays {
-        let Some(options) = entry.as_table().and_then(|entry| entry.get("options")) else {
+    for (name, entry) in overlays.iter() {
+        let Some(options) = as_table(entry).and_then(|entry| entry.get("options")) else {
             continue;
         };
         let invalid = || ConfigError::Invalid {
             entry: None,
             what: format!("overlays.{name}.options is not a table of values"),
         };
-        let toml::Value::Table(table) = options else {
+        if as_table(options).is_none() {
             return Err(invalid());
-        };
-        let Ok(serde_json::Value::Object(values)) = serde_json::to_value(table) else {
+        }
+        let Some(values) = object_of(options) else {
             return Err(invalid());
         };
         out.insert(name.clone(), values);
@@ -530,14 +546,14 @@ pub(super) fn overlay_options_of(
 /// `[overlays.NAME] kb`: `"index"` serves the overlay's knowledge through the `canoa-kb` tools, `"files"` puts it in the context
 /// whole. An overlay with no key is absent: its own `[knowledge] serve` hint decides.
 pub(super) fn overlay_kb_of(
-    overlays: &IndexMap<String, toml::Value>,
+    overlays: &Named<Value>,
 ) -> Result<BTreeMap<String, bool>, ConfigError> {
     let mut out = BTreeMap::new();
-    for (name, entry) in overlays {
-        let Some(choice) = entry.as_table().and_then(|entry| entry.get("kb")) else {
+    for (name, entry) in overlays.iter() {
+        let Some(choice) = as_table(entry).and_then(|entry| entry.get("kb")) else {
             continue;
         };
-        match choice.as_str() {
+        match as_text(choice) {
             Some("index") => {
                 out.insert(name.clone(), true);
             }
@@ -610,26 +626,4 @@ pub(super) fn absolute_paths(
         }
     }
     Ok(())
-}
-
-fn object_of(table: toml::Table) -> Option<serde_json::Map<String, serde_json::Value>> {
-    table
-        .into_iter()
-        .map(|(key, value)| Some((key, json_of(value)?)))
-        .collect()
-}
-
-fn json_of(value: toml::Value) -> Option<serde_json::Value> {
-    use serde_json::Value as Json;
-    Some(match value {
-        toml::Value::String(text) => Json::String(text),
-        toml::Value::Integer(number) => Json::from(number),
-        toml::Value::Float(number) => Json::Number(serde_json::Number::from_f64(number)?),
-        toml::Value::Boolean(flag) => Json::Bool(flag),
-        toml::Value::Datetime(_) => return None,
-        toml::Value::Array(items) => {
-            Json::Array(items.into_iter().map(json_of).collect::<Option<_>>()?)
-        }
-        toml::Value::Table(table) => Json::Object(object_of(table)?),
-    })
 }

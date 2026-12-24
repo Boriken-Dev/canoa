@@ -21,7 +21,7 @@ use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::jsonrpc::Carried;
 use coqui_acp_api::mcp::{ToolCall as McpCall, ToolInfo, ToolList, ToolResult};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map as Table, Value};
 
 use crate::accounts::commands::set_table;
 use crate::accounts::{Accounts, Record};
@@ -145,10 +145,10 @@ impl ServiceHost for HostServices {
                 .map_err(|failed| failed.why)
             }
             Source::Memory(config) => {
-                let table: Option<toml::Table> = table
+                let table: Option<Table> = table
                     .map(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
                     .transpose()?;
-                let mut root: toml::Table =
+                let mut root: Table =
                     serde_json::from_str(config.services.get(service).map_or("{}", String::as_str))
                         .map_err(|error| error.to_string())?;
                 set_in(&mut root, path, table);
@@ -178,14 +178,12 @@ impl ServiceHost for HostServices {
             )
             .map_err(|failed| failed.why),
             Source::Memory(config) => {
-                let table: Option<toml::Table> = table
+                let table: Option<Table> = table
                     .map(|text| serde_json::from_str(text).map_err(|error| error.to_string()))
                     .transpose()?;
                 match table {
                     Some(table) => {
-                        let value =
-                            serde_json::to_value(table).map_err(|error| error.to_string())?;
-                        config.ext.insert(extension.to_owned(), value);
+                        config.ext.insert(extension.to_owned(), Value::Object(table));
                     }
                     None => {
                         config.ext.shift_remove(extension);
@@ -288,7 +286,7 @@ fn table_from(text: Option<&str>) -> Result<Option<guatiao::Map>, String> {
 }
 
 /// `table` at `path` inside `root` in memory: made on the way, or taken out for `None`.
-fn set_in(root: &mut toml::Table, path: &[&str], table: Option<toml::Table>) {
+fn set_in(root: &mut Table, path: &[&str], table: Option<Table>) {
     let Some((last, parents)) = path.split_last() else {
         *root = table.unwrap_or_default();
         return;
@@ -297,15 +295,15 @@ fn set_in(root: &mut toml::Table, path: &[&str], table: Option<toml::Table>) {
     for key in parents {
         let next = at
             .entry((*key).to_owned())
-            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-        let Some(next) = next.as_table_mut() else {
+            .or_insert_with(|| Value::Object(Table::new()));
+        let Some(next) = next.as_object_mut() else {
             return;
         };
         at = next;
     }
     match table {
         Some(table) => {
-            at.insert((*last).to_owned(), toml::Value::Table(table));
+            at.insert((*last).to_owned(), Value::Object(table));
         }
         None => {
             at.remove(*last);

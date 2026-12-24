@@ -14,7 +14,7 @@ use super::sections::directory_of;
 use super::types::{NotificationsConfig, NotifierConfig};
 use super::{
     ConfigError,
-    profiles::{settings_of, source_settings_of},
+    profiles::{as_flag, as_list, as_text, settings_of, source_settings_of},
 };
 use crate::notify::events;
 
@@ -50,19 +50,22 @@ pub(super) fn notifications_of(
         notifiers.insert(name, notifier);
     }
     let mut routes = IndexMap::new();
-    for (event, value) in raw.rest {
+    for each in raw.rest.iter() {
+        let event = each.key().to_owned();
         if events::find(&event).is_none() {
             return Err(refused(format!("{event} is not an event of this host")));
         }
-        let names = match value {
-            toml::Value::Array(items) => items
-                .into_iter()
-                .map(|item| match item {
-                    toml::Value::String(name) => Ok(name),
-                    _ => Err(refused(format!("{event} lists notifier names, as text"))),
+        let value = each.value();
+        let names = match (as_list(value), as_flag(value)) {
+            (Some(items), _) => items
+                .iter()
+                .map(|item| {
+                    as_text(item).map(str::to_owned).ok_or_else(|| {
+                        refused(format!("{event} lists notifier names, as text"))
+                    })
                 })
                 .collect::<Result<Vec<String>, _>>()?,
-            toml::Value::Boolean(_) => {
+            (None, Some(_)) => {
                 return Err(refused(format!(
                     "{event} is a list of notifier names, not true or false"
                 )));

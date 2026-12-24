@@ -298,7 +298,11 @@ fn the_store_entry_that_store_names_says_where_sessions_are_kept_and_a_switched_
     let entry = |enabled| HistoryStoreEntry {
         origin: None,
         provider: Some("sqlite".to_owned()),
-        settings: json!({"path": elsewhere.to_string_lossy()}).to_string(),
+        settings: <guatiao::Map as guatiao::FromValue>::from_value(
+            &guatiao_serde::from_serde(json!({"path": elsewhere.to_string_lossy()}))
+                .expect("a value"),
+        )
+        .expect("a table"),
         enabled,
     };
     let mut config = limits();

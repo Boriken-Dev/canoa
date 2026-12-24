@@ -1482,10 +1482,14 @@ enabled = false
     assert_eq!(name, "local");
     assert_eq!(entry.provider.as_deref(), Some("sqlite"));
     assert!(entry.enabled);
-    let settings: serde_json::Value = serde_json::from_str(&entry.settings).expect("json");
+    let settings: serde_json::Value =
+        serde_json::from_str(&entry.settings_json().expect("JSON")).expect("json");
     assert_eq!(settings["path"], "D:/s.sqlite3");
     assert!(!config.history.stores["backup"].enabled);
-    assert_eq!(config.history.stores["backup"].settings, "{}");
+    assert_eq!(
+        config.history.stores["backup"].settings_json().as_deref(),
+        Ok("{}")
+    );
     // A name that is no entry is a provider id, opened with its defaults.
     let bare = Config::from_str_in(
         "[host.history]
@@ -3549,4 +3553,34 @@ fn a_parse_error_quotes_no_document_text_in_each_format() {
         assert!(!error.to_string().contains("SECRET"), "{error}");
         assert!(!format!("{error:?}").contains("SECRET"), "{error:?}");
     }
+}
+
+#[test]
+fn a_slip_inside_a_list_entry_is_told_by_the_declared_key() {
+    let member = parse("[host.roles.r]\nmembers = [{ agent = \"Pi\", acount = \"work\" }]\n")
+        .expect_err("a member's key is not declared");
+    let said = member.to_string();
+    assert!(said.contains("members[0]"), "{said}");
+    assert!(said.contains("did you mean `account`?"), "{said}");
+    assert!(!said.contains("acount"), "{said}");
+    let opener = parse("[[host.openers]]\nid = \"a\"\nlabel = \"A\"\nprogram = \"a\"\nargz = [\"{path}\"]\n")
+        .expect_err("an opener's key is not declared");
+    let said = opener.to_string();
+    assert!(said.contains("did you mean `args`?"), "{said}");
+    assert!(!said.contains("argz"), "{said}");
+}
+
+#[test]
+fn a_member_whose_agent_no_entry_names_is_noted_and_not_refused() {
+    let config = parse(
+        "[host.agents.Claude]\nprogram = \"claude\"\n\
+         [host.roles.r]\nmembers = [{ agent = \"Claude\" }, { agent = \"Claudee\" }, { agent = \"zzzzzzzz\" }]\n",
+    )
+    .expect("the file is not refused for it");
+    let notes = config.role_agent_notes();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[0].contains("[host.roles.r] members[1]"), "{notes:?}");
+    assert!(notes[0].contains("did you mean `Claude`?"), "{notes:?}");
+    assert!(notes[1].contains("members[2]") && !notes[1].contains("did you mean"), "{notes:?}");
+    assert!(notes.iter().all(|note| !note.contains("zzzzzzzz") && !note.contains("Claudee")), "{notes:?}");
 }

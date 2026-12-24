@@ -299,7 +299,10 @@ impl Store {
             )),
             Some(entry) => Ok((
                 entry.provider.clone().unwrap_or_else(|| name.to_owned()),
-                entry.settings.clone(),
+                // The provider kind takes its settings as JSON text (`canoa::history_store::OpenRequest`).
+                entry
+                    .settings_json()
+                    .map_err(|why| format!("the history store {name}: {why}"))?,
             )),
             None => Ok((name.to_owned(), "{}".to_owned())),
         }

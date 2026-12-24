@@ -1,19 +1,15 @@
-//! Serde deserialization shapes for `canoa.cfg` tables and direct subsection conversions.
+//! The tables of `canoa.cfg`, each described once by guatiao: the shapes a document is read into, and the checks that turn them
+//! into the host's configuration.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use coqui_acp_api::guatiao::schema::KindBuilder;
-use coqui_acp_api::guatiao::{
-    Alloc, FromValue, Map, MapError, Schema, Tag, ToValue, TryAsRef, Value, ValueError,
-};
+use coqui_acp_api::guatiao::{FromValue, Map, Schema, ToValue, Value};
 use coqui_peer_webcrypto::PeerId;
-use guatiao_serde::SerdeValue;
 use indexmap::IndexMap;
-use serde::Deserialize;
-use serde::de::IgnoredAny;
 
 use super::entries_parse::TransportSpec;
+pub(super) use crate::named::Named;
 use super::{
     AssistChoice, AssistConfig, AssistPool, ConfigError, DEFAULT_CHOICE, DIRECT_ROUTE,
     DelegateConfig, HarnessTable, KbConfig, KbEmbedder, KbRanker, KbSearch, NetworkRoutes,
@@ -110,11 +106,6 @@ impl RawLines {
     }
 }
 
-/// The lines a `protected` value holds, read where serde, which reads `[permissions]`, kept it as a value.
-pub(super) fn lines_of(value: &SerdeValue) -> Result<Vec<String>, MapError> {
-    RawLines::from_value(value).map(RawLines::lines)
-}
-
 #[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawStore {
@@ -141,77 +132,65 @@ pub(super) struct RawContent {
     pub(super) cache_bytes: Option<u64>,
 }
 
-#[derive(Deserialize)]
+/// The whole document of canoa.cfg: `[host]` and the tables the host reads beside it. A table of the app's that the host does not
+/// read is let go by.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawFile {
-    /// `[host]`: read from the document as guatiao describes it (`RawEntries`), so serde lets it go by; it is named for the
-    /// inventory of keys.
-    #[serde(default)]
-    #[allow(
-        dead_code,
-        reason = "named for the inventory of the file's keys; RawEntries reads it from the document"
-    )]
-    pub(super) host: IgnoredAny,
-    #[serde(default)]
+    /// `[host]`; none when the file has no such table, which is not the same as an empty one.
+    pub(super) host: Option<RawHost>,
     pub(super) usage: Option<RawUsage>,
-    /// `[permissions]`: the app's table, of which the host reads `protected` and lets the rest go by.
-    #[serde(default)]
+    /// `[permissions]`: the app's table, of which the host reads `protected` and the approvers.
     pub(super) permissions: Option<RawPermissions>,
     /// `[settings.ID]`: the tables of Settings' sections kept in canoa.cfg, of which the host reads `power`.
-    #[serde(default)]
     pub(super) settings: Option<RawSettings>,
-    /// `[agents.NAME]`: the app's table, of which the host reads `program` and `args` and lets the rest go by.
-    #[serde(default)]
-    pub(super) agents: IndexMap<String, toml::Value>,
+    /// `[agents.NAME]`: the app's table, of which the host reads a program and its arguments, another machine's address, and the
+    /// profile, the MCP servers and the hooks of the agent.
+    #[map(default)]
+    pub(super) agents: Named<RawAppAgent>,
     /// `[profile]`: the person's own layer.
-    #[serde(default)]
-    pub(super) profile: Option<toml::Table>,
-    /// `[overlays]`: the app's table, of which the host reads the names.
-    #[serde(default)]
-    pub(super) overlays: IndexMap<String, toml::Value>,
-    #[serde(default)]
-    pub(super) skill_pins: toml::Table,
+    pub(super) profile: Option<Map>,
+    /// `[overlays]`: the app's table, of which the host reads the names, `options` and `kb`.
+    #[map(default)]
+    pub(super) overlays: Named<Value>,
+    #[map(default)]
+    pub(super) skill_pins: Map,
     /// `[project_trust]`: the project profiles the person trusts, by directory, each with the SHA-256 it was trusted at.
-    #[serde(default)]
-    pub(super) project_trust: IndexMap<String, String>,
+    #[map(default)]
+    pub(super) project_trust: Named<String>,
     /// `[loadouts.NAME]`: the named collections a session starts with.
-    #[serde(default)]
-    pub(super) loadouts: IndexMap<String, toml::Value>,
-    /// `[defaults]`: the app's table, of which the host reads `loadout`.
-    #[serde(default)]
-    pub(super) defaults: Option<toml::Table>,
+    #[map(default)]
+    pub(super) loadouts: Named<Value>,
+    /// `[defaults]`: the app's table, of which the host reads `loadout` and `clients`.
+    pub(super) defaults: Option<Map>,
     /// `[profiles.NAME]`: the named presets of a session's own values.
-    #[serde(default)]
-    pub(super) profiles: IndexMap<String, toml::Value>,
+    #[map(default)]
+    pub(super) profiles: Named<Value>,
     /// `[secrets]`: the secret providers' table, which they read; the host keeps it for who keeps the accounts' credentials.
-    #[serde(default)]
-    pub(super) secrets: Option<toml::Table>,
+    pub(super) secrets: Option<Map>,
     /// `[assist.OPERATION]`: which backend serves each operation.
-    #[serde(default)]
-    pub(super) assist: IndexMap<String, toml::Value>,
+    #[map(default)]
+    pub(super) assist: Named<RawAssist>,
     /// `[sdk.NAME]`: the offers the person makes by address.
-    #[serde(default)]
-    pub(super) sdk: IndexMap<String, toml::Value>,
+    #[map(default)]
+    pub(super) sdk: Named<RawSdk>,
     /// `[assist_harness.NAME]`: the harnesses the person offers as a backend.
-    #[serde(default)]
-    pub(super) assist_harness: IndexMap<String, RawAssistHarness>,
+    #[map(default)]
+    pub(super) assist_harness: Named<RawAssistHarness>,
     /// `[assist_pool]`: the warm sessions the harness backends keep.
-    #[serde(default)]
     pub(super) assist_pool: Option<RawAssistPool>,
     /// `[notifications]`: the notifiers of each event, and the notifier entries.
-    #[serde(default)]
     pub(super) notifications: Option<RawNotifications>,
     /// `[network]`: how the host reaches the network, which also holds the application's own `prefer_webtransport` and
     /// `connect_timeout`.
-    #[serde(default)]
     pub(super) network: Option<RawNetwork>,
     /// `[schedules.ID]`: the prompts the host runs on a schedule.
-    #[serde(default)]
-    pub(super) schedules: IndexMap<String, RawSchedule>,
+    #[map(default)]
+    pub(super) schedules: Named<RawSchedule>,
     /// `[ext.ID]`: the person's settings for an extension, and the values it shares.
-    #[serde(default)]
-    pub(super) ext: IndexMap<String, serde_json::Value>,
+    #[map(default)]
+    pub(super) ext: Named<Value>,
     /// `policy`: the name of the policy in force. Checked here for its kind; `config/policy.rs` reads it from the document.
-    #[serde(default)]
     #[allow(
         dead_code,
         reason = "checked for its kind here; config/policy.rs reads it from the document"
@@ -219,68 +198,67 @@ pub(super) struct RawFile {
     pub(super) policy: Option<String>,
     /// `[policies.NAME]`: the rules of each policy, by the key of the setting. Checked here for its kind; `config/policy.rs`
     /// reads it from the document.
-    #[serde(default)]
+    #[map(default)]
     #[allow(
         dead_code,
         reason = "checked for its kind here; config/policy.rs reads it from the document"
     )]
-    pub(super) policies: serde_json::Map<String, serde_json::Value>,
+    pub(super) policies: Map,
 }
 
 /// `[notifications]`: `notifiers`, and every other key is an event's list of notifier names, which the reader checks against the
 /// host's catalog of events.
-#[derive(Deserialize)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawNotifications {
-    #[serde(default)]
-    pub(super) notifiers: IndexMap<String, RawNotifier>,
-    #[serde(flatten)]
-    pub(super) rest: toml::Table,
+    #[map(default)]
+    pub(super) notifiers: Named<RawNotifier>,
+    #[map(rest)]
+    pub(super) rest: Map,
 }
 
 /// `[notifications.notifiers.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawNotifier {
     pub(super) provider: Option<String>,
     pub(super) library: Option<String>,
     pub(super) source: Option<String>,
-    pub(super) source_settings: Option<toml::Table>,
+    pub(super) source_settings: Option<Map>,
     pub(super) import_search: Option<String>,
-    #[serde(default)]
-    pub(super) settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
 }
 
 /// `[settings]`: each section's table is the section's; the host reads the Power group's.
-#[derive(Deserialize)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawSettings {
-    #[serde(default)]
     pub(super) power: Option<RawPower>,
 }
 
 /// `[settings.power]`.
-#[derive(Deserialize)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawPower {
     pub(super) keep_awake: Option<bool>,
 }
 
-/// `[permissions]`: the app reads the modes and the rules, so only the key the host passes on is named.
-#[derive(Deserialize)]
+/// `[permissions]`: the app reads the modes and the rules, so only the keys the host reads are named.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawPermissions {
-    /// The text of `protected`, kept as the value it is and read as [`RawLines`] by `lines_of`: the one place a type of `[host]`
-    /// crosses into a table serde still reads.
-    #[serde(default)]
-    pub(super) protected: Option<SerdeValue>,
+    /// The places a hook's allow never answers for: one text with a pattern a line, or a list of texts.
+    pub(super) protected: Option<RawLines>,
     /// `[permissions.approvers.NAME]`: who else answers a permission request.
-    #[serde(default)]
-    pub(super) approvers: Option<IndexMap<String, RawApprover>>,
+    pub(super) approvers: Option<Named<RawApprover>>,
 }
 
 /// One `[permissions.approvers.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawApprover {
     pub(super) provider: Option<String>,
-    pub(super) settings: Option<toml::Table>,
+    pub(super) settings: Option<Map>,
     pub(super) notifier: Option<String>,
     pub(super) detail: Option<String>,
     pub(super) timeout_seconds: Option<u64>,
@@ -288,11 +266,10 @@ pub(super) struct RawApprover {
 }
 
 /// `[usage]`: the app reads `warn_permille`, so only the key the host acts on is named and the others are let go by.
-#[derive(Deserialize)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawUsage {
-    #[serde(default)]
     pub(super) limit_phrases: Option<Vec<String>>,
-    #[serde(default)]
     pub(super) warn_permille: Option<u32>,
 }
 
@@ -484,13 +461,13 @@ pub(super) struct RawMcpList {
 }
 
 /// `[network]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawNetwork {
     pub(super) route: Option<String>,
-    #[serde(default)]
-    pub(super) routes: IndexMap<String, RawRoute>,
-    #[serde(default)]
+    #[map(default)]
+    pub(super) routes: Named<RawRoute>,
+    #[map(default)]
     pub(super) endpoints: Vec<String>,
     pub(super) idle_seconds: Option<u64>,
     pub(super) open_seconds: Option<u64>,
@@ -503,12 +480,12 @@ pub(super) struct RawNetwork {
 }
 
 /// `[network.routes.NAME]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawRoute {
     pub(super) provider: Option<String>,
-    pub(super) settings: Option<toml::Table>,
-    #[serde(default)]
+    pub(super) settings: Option<Map>,
+    #[map(default)]
     pub(super) share_with: Vec<String>,
 }
 
@@ -547,8 +524,11 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
             .provider
             .filter(|provider| !provider.trim().is_empty())
             .ok_or_else(|| refused(&format!("route {name} names no provider")))?;
-        let settings = serde_json::to_value(route.settings.unwrap_or_default())
-            .map_err(|_| refused(&format!("route {name}: its settings cannot be read")))?;
+        // A route's settings reach the `network_route` provider as the JSON object its kind carries: the one place they are made.
+        let settings = guatiao_serde::adapt::from_value::<serde_json::Value>(&Value::from(
+            route.settings.unwrap_or_default(),
+        ))
+        .map_err(|_| refused(&format!("route {name}: its settings cannot be read")))?;
         for scope in &route.share_with {
             if !RouteConfig::scope_ok(scope) {
                 return Err(refused(&format!(
@@ -721,17 +701,28 @@ impl RawKb {
 }
 
 /// `[assist.OPERATION]`: which backend serves an operation, and which come after it.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawAssist {
     pub(super) r#use: Option<String>,
-    #[serde(default)]
+    #[map(default)]
     pub(super) fallback: Vec<String>,
 }
 
+/// `[sdk.NAME]`: an offer by address: `provider`, `address` and `key_env`, and every other key is the provider's own setting.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct RawSdk {
+    pub(super) provider: Option<String>,
+    pub(super) address: Option<String>,
+    pub(super) key_env: Option<String>,
+    #[map(rest)]
+    pub(super) settings: Map,
+}
+
 /// `[assist_harness.NAME]`: a harness on a profile, offered as a backend.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawAssistHarness {
     pub(super) source: Option<String>,
     pub(super) title: Option<String>,
@@ -742,8 +733,8 @@ pub(super) struct RawAssistHarness {
 }
 
 /// `[schedules.ID]`: a prompt the host runs on a schedule.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawSchedule {
     pub(super) entry: Option<String>,
     pub(super) folder: Option<String>,
@@ -882,8 +873,8 @@ pub(super) fn schedules_of(
 }
 
 /// `[assist_pool]`: the warm sessions the harness backends keep.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub(super) struct RawAssistPool {
     pub(super) idle_seconds: Option<u64>,
     pub(super) max_sessions: Option<usize>,
@@ -891,9 +882,9 @@ pub(super) struct RawAssistPool {
 
 /// The `[assist.*]`, `[sdk.*]`, `[assist_harness.*]` and `[assist_pool]` tables, read from the top level of the file.
 pub(super) fn assist_of(
-    assist: &IndexMap<String, toml::Value>,
-    sdk: &IndexMap<String, toml::Value>,
-    harnesses: &IndexMap<String, RawAssistHarness>,
+    assist: &Named<RawAssist>,
+    sdk: &Named<RawSdk>,
+    harnesses: &Named<RawAssistHarness>,
     pool: Option<&RawAssistPool>,
 ) -> Result<AssistConfig, ConfigError> {
     let invalid = |what: String| ConfigError::Invalid { entry: None, what };
@@ -920,7 +911,7 @@ pub(super) fn assist_of(
             max_sessions: pool.max_sessions,
         };
     }
-    for (name, raw) in harnesses {
+    for (name, raw) in harnesses.iter() {
         if !word(name, &['_', '-']) {
             return Err(invalid(format!(
                 "[assist_harness.{name}] is not an offer name (lower-case letters, digits, _ and -)"
@@ -952,15 +943,12 @@ pub(super) fn assist_of(
             },
         );
     }
-    for (operation, value) in assist {
+    for (operation, raw) in assist.iter() {
         if !word(operation, &['_']) {
             return Err(invalid(format!(
                 "[assist.{operation}] is not an operation name (lower-case letters, digits and _)"
             )));
         }
-        let raw: RawAssist = value.clone().try_into().map_err(|error: toml::de::Error| {
-            invalid(format!("[assist.{operation}] {}", error.message()))
-        })?;
         if raw
             .r#use
             .as_deref()
@@ -974,32 +962,27 @@ pub(super) fn assist_of(
         out.operations.insert(
             operation.clone(),
             AssistChoice {
-                choice: raw.r#use,
-                fallback: raw.fallback,
+                choice: raw.r#use.clone(),
+                fallback: raw.fallback.clone(),
             },
         );
     }
-    for (name, value) in sdk {
+    for (name, raw) in sdk.iter() {
         if !word(name, &['_', '-']) {
             return Err(invalid(format!(
                 "[sdk.{name}] is not an offer name (lower-case letters, digits, _ and -)"
             )));
         }
-        let Some(table) = value.as_table() else {
-            return Err(invalid(format!("[sdk.{name}] is not a table")));
-        };
-        let text = |key: &str| -> Result<Option<String>, ConfigError> {
-            match table.get(key) {
+        let text = |key: &str, value: &Option<String>| -> Result<Option<String>, ConfigError> {
+            match value {
                 None => Ok(None),
-                Some(toml::Value::String(text)) if !text.trim().is_empty() => {
-                    Ok(Some(text.clone()))
-                }
+                Some(text) if !text.trim().is_empty() => Ok(Some(text.clone())),
                 Some(_) => Err(invalid(format!("[sdk.{name}] {key} is a non-empty text"))),
             }
         };
-        let provider =
-            text("provider")?.ok_or_else(|| invalid(format!("[sdk.{name}] names no provider")))?;
-        let address = text("address")?;
+        let provider = text("provider", &raw.provider)?
+            .ok_or_else(|| invalid(format!("[sdk.{name}] names no provider")))?;
+        let address = text("address", &raw.address)?;
         if let Some(address) = &address {
             let parsed = url::Url::parse(address)
                 .map_err(|_| invalid(format!("[sdk.{name}] address is not an address")))?;
@@ -1009,17 +992,12 @@ pub(super) fn assist_of(
                 )));
             }
         }
-        let key_env = text("key_env")?;
-        let mut settings = serde_json::Map::new();
-        for (key, value) in table {
-            if !matches!(key.as_str(), "provider" | "address" | "key_env") {
-                settings.insert(
-                    key.clone(),
-                    serde_json::to_value(value)
-                        .map_err(|_| invalid(format!("[sdk.{name}] {key} cannot be read")))?,
-                );
-            }
-        }
+        let key_env = text("key_env", &raw.key_env)?;
+        // The provider's own keys reach it as the JSON object its kind carries: the one place they are made.
+        let settings = guatiao_serde::adapt::from_value::<serde_json::Map<String, serde_json::Value>>(
+            &Value::from(raw.settings.clone()),
+        )
+        .map_err(|_| invalid(format!("[sdk.{name}] holds a setting that cannot be read")))?;
         out.sdk.insert(
             name.clone(),
             SdkTable {
@@ -1320,13 +1298,20 @@ pub(super) struct RawTool {
     pub(super) settings: Map,
 }
 
-/// `[agents.NAME]`, the app's table, of which the host reads a program and its arguments, or another machine's address.
+/// `[agents.NAME]`, the app's table, of which the host reads a program and its arguments, another machine's address, and the
+/// agent's own profile, MCP choices and hook allowances.
 #[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct RawAppAgent {
     pub(super) program: Option<String>,
     pub(super) args: Option<Vec<String>>,
     pub(super) a2a: Option<RawRemote>,
+    /// `[agents.NAME.profile]`: the agent's own layer.
+    pub(super) profile: Option<Map>,
+    /// `[agents.NAME.mcp]`: for each server, true, false or the digest it may start at.
+    pub(super) mcp: Option<Map>,
+    /// `[agents.NAME.hooks]`: for each overlay, the digest its hooks may run at.
+    pub(super) hooks: Option<Map>,
 }
 
 /// `[agents.NAME.a2a]`: an agent on another machine.
@@ -1337,79 +1322,6 @@ pub(super) struct RawRemote {
     pub(super) peer: Option<String>,
     pub(super) source: Option<String>,
     pub(super) title: Option<String>,
-}
-
-/// A table of named entries, in the file's order.
-pub(super) struct Named<T>(IndexMap<String, T>);
-
-impl<T> Default for Named<T> {
-    fn default() -> Self {
-        Self(IndexMap::new())
-    }
-}
-
-impl<T> Named<T> {
-    /// The entries, in the file's order.
-    pub(super) fn into_inner(self) -> IndexMap<String, T> {
-        self.0
-    }
-}
-
-impl<T> core::ops::Deref for Named<T> {
-    type Target = IndexMap<String, T>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl<T> IntoIterator for Named<T> {
-    type Item = (String, T);
-    type IntoIter = indexmap::map::IntoIter<String, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
-    }
-}
-
-impl<T: FromValue> FromValue for Named<T> {
-    fn from_value(value: &Value) -> Result<Self, MapError> {
-        let table = TryAsRef::<Map>::try_as_ref(value)
-            .ok_or_else(|| MapError::wrong_type(Tag::GUATIAO_MAP, value))?;
-        let mut named = IndexMap::with_capacity(table.len());
-        for entry in table.iter() {
-            let each = T::from_value(entry.value()).map_err(|error| error.at_key(entry.key()))?;
-            named.insert(entry.key().to_owned(), each);
-        }
-        Ok(Self(named))
-    }
-}
-
-impl<T: ToValue> ToValue for Named<T> {
-    fn to_value_in(&self, alloc: Alloc) -> Result<Value, ValueError> {
-        let mut table = Map::new_in(alloc);
-        for (name, each) in &self.0 {
-            table.try_set(name, each.to_value_in(alloc)?)?;
-        }
-        Ok(table.into())
-    }
-}
-
-impl<T: Schema> Schema for Named<T> {
-    fn kind(alloc: Alloc) -> KindBuilder {
-        KindBuilder::map_of_in(alloc, T::kind(alloc))
-    }
-}
-
-/// The tables of the file that guatiao describes: all of `[host]`, and the app's `[agents.NAME]`. Serde reads the rest of the
-/// file and lets these go by.
-#[derive(Default, ToValue, FromValue, Schema)]
-#[map(crate = ::coqui_acp_api::guatiao, default)]
-pub(super) struct RawEntries {
-    /// `[host]`; none when the file has no such table, which is not the same as an empty one.
-    pub(super) host: Option<RawHost>,
-    /// `[agents.NAME]` of the app.
-    pub(super) agents: Named<RawAppAgent>,
 }
 
 /// One `[[host.openers]]` entry.

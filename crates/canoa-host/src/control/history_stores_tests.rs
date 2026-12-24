@@ -40,7 +40,10 @@ fn entry(provider: &str, settings: &Value) -> HistoryStoreEntry {
     HistoryStoreEntry {
         origin: None,
         provider: Some(provider.to_owned()),
-        settings: settings.to_string(),
+        settings: <guatiao::Map as guatiao::FromValue>::from_value(
+            &guatiao_serde::from_serde(settings.clone()).expect("a value"),
+        )
+        .expect("a table"),
         enabled: true,
     }
 }

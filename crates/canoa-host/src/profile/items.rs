@@ -588,13 +588,12 @@ pub(crate) fn session_layer(applied: &[Applied]) -> (Profile, Vec<(String, Strin
 }
 
 fn take(layer: &mut Profile, setting: &Setting) -> Result<(), String> {
-    let mut table = toml::Table::new();
+    use coqui_acp_api::guatiao::{Map as Table, Value as Document};
+    let text = |value: &str| Document::from(value.to_owned());
+    let mut table = Table::new();
     match setting.key.as_str() {
         "model" | "effort" | "mode" => {
-            table.insert(
-                setting.key.clone(),
-                toml::Value::String(setting.value.clone()),
-            );
+            table.set(&setting.key, text(&setting.value));
         }
         "context" => {
             layer
@@ -605,18 +604,18 @@ fn take(layer: &mut Profile, setting: &Setting) -> Result<(), String> {
         }
         "access.sandbox" | "access.approvals" => {
             let part = setting.key.trim_start_matches("access.");
-            let mut access = toml::Table::new();
-            access.insert(part.to_owned(), toml::Value::String(setting.value.clone()));
-            table.insert("access".to_owned(), toml::Value::Table(access));
+            let mut access = Table::new();
+            access.set(part, text(&setting.value));
+            table.set("access", Document::from(access));
         }
         "access.network" => {
             let yes = setting
                 .value
                 .parse::<bool>()
                 .map_err(|_| "access.network is true or false".to_owned())?;
-            let mut access = toml::Table::new();
-            access.insert("network".to_owned(), toml::Value::Boolean(yes));
-            table.insert("access".to_owned(), toml::Value::Table(access));
+            let mut access = Table::new();
+            access.set("network", Document::from(yes));
+            table.set("access", Document::from(access));
         }
         other => return Err(format!("{other} is not a setting a session has")),
     }

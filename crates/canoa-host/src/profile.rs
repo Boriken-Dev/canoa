@@ -10,10 +10,12 @@ use alloc::vec::Vec;
 use core::fmt;
 use std::path::{Path, PathBuf};
 
+use coqui_acp_api::guatiao::{Alloc, FromValue, Map as Table, Value as Document};
 use coqui_acp_harness::{Access, Approvals, Sandbox};
 use indexmap::IndexMap;
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+use crate::named::Named;
 
 /// The longest skill, MCP server, header or overlay name.
 pub const MAX_NAME: usize = 64;
@@ -445,8 +447,8 @@ impl fmt::Display for ProfileError {
 
 impl core::error::Error for ProfileError {}
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawProfile {
     model: Option<String>,
     effort: Option<String>,
@@ -454,41 +456,41 @@ struct RawProfile {
     context: Option<RawContext>,
     delegate: Option<RawDelegate>,
     access: Option<RawAccess>,
-    #[serde(default)]
+    #[map(default)]
     unset: Vec<String>,
-    #[serde(default)]
-    env: IndexMap<String, RawEnv>,
-    #[serde(default)]
-    skills: IndexMap<String, RawSkill>,
-    #[serde(default)]
-    mcp: IndexMap<String, RawMcp>,
+    #[map(default)]
+    env: Named<RawEnv>,
+    #[map(default)]
+    skills: Named<RawSkill>,
+    #[map(default)]
+    mcp: Named<RawMcp>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawAccess {
     sandbox: Option<String>,
     network: Option<bool>,
     approvals: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawDelegate {
     default: Option<String>,
     sources: Option<Vec<String>>,
     max_running: Option<i64>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawContext {
     text: Option<String>,
     file: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawEnv {
     value: Option<String>,
     from_env: Option<String>,
@@ -496,23 +498,23 @@ struct RawEnv {
     remove: Option<bool>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawSkill {
     path: Option<String>,
     remove: Option<bool>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawMcp {
-    #[serde(rename = "type")]
+    #[map(rename = "type")]
     kind: Option<String>,
     command: Option<String>,
     args: Option<Vec<String>>,
-    env: Option<IndexMap<String, RawEnv>>,
+    env: Option<Named<RawEnv>>,
     url: Option<String>,
-    headers: Option<IndexMap<String, RawEnv>>,
+    headers: Option<Named<RawEnv>>,
     remove: Option<bool>,
 }
 
@@ -523,25 +525,33 @@ impl Profile {
     /// # Errors
     ///
     /// [`ProfileError::Parse`] for text that is not TOML of a profile's shape; [`ProfileError::Invalid`] for a setting the
-    /// schema refuses.
+    /// schema refuses. A syntax error says where it stopped; a key or a value that is not a profile's is told at line 1, column 1,
+    /// as a table's is.
     pub fn from_str(text: &str, kind: LayerKind) -> Result<Self, ProfileError> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let raw: RawProfile = toml::from_str(text).map_err(|error| {
+        let document = guatiao_serde::text::toml::from_str(
+            text,
+            Alloc::rust(),
+            guatiao_serde::Presentation::new(),
+        )
+        .map_err(|error| {
             let (line, column) = error
-                .span()
-                .map_or((1, 1), |span| position(text, span.start));
+                .position()
+                .map_or((1, 1), |place| (place.line, place.column));
             ProfileError::Parse { line, column }
         })?;
+        let raw = RawProfile::from_value(&document)
+            .map_err(|_| ProfileError::Parse { line: 1, column: 1 })?;
         Self::checked(raw, kind)
     }
 
-    /// Reads a profile from a TOML table already parsed, such as canoa.cfg's `[profile]`.
+    /// Reads a profile from a table already parsed, such as canoa.cfg's `[profile]`.
     ///
     /// # Errors
     ///
     /// As [`Profile::from_str`]; a parse error has no position.
-    pub fn from_table(table: toml::Table, kind: LayerKind) -> Result<Self, ProfileError> {
-        let raw = RawProfile::deserialize(toml::Value::Table(table))
+    pub fn from_table(table: Table, kind: LayerKind) -> Result<Self, ProfileError> {
+        let raw = RawProfile::from_value(&Document::from(table))
             .map_err(|_| ProfileError::Parse { line: 1, column: 1 })?;
         Self::checked(raw, kind)
     }
@@ -751,7 +761,7 @@ fn env_value(key: &str, raw: RawEnv, confined: bool) -> Result<EnvValue, Profile
 /// A server's `env` (`variables`) or `headers`; a confined layer's variables may not be ones the specification reserves.
 fn values(
     key: &str,
-    table: Option<IndexMap<String, RawEnv>>,
+    table: Option<Named<RawEnv>>,
     variables: bool,
     confined: bool,
 ) -> Result<IndexMap<String, EnvValue>, ProfileError> {
@@ -1531,18 +1541,6 @@ pub(crate) fn git_ref(reference: &str) -> bool {
                 || c.is_whitespace()
                 || matches!(c, ':' | '~' | '^' | '?' | '*' | '[' | '\\')
         })
-}
-
-/// 1-based line and column of byte `offset`.
-fn position(text: &str, offset: usize) -> (usize, usize) {
-    let before = text.get(..offset.min(text.len())).unwrap_or(text);
-    let line = before.matches('\n').count() + 1;
-    let column = before
-        .rsplit('\n')
-        .next()
-        .map_or(0, |last| last.chars().count())
-        + 1;
-    (line, column)
 }
 
 mod bundled;

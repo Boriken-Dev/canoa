@@ -917,10 +917,27 @@ pub struct HistoryStoreEntry {
     /// `library` or `source` (with `source_settings` and `import_search`): where the provider is loaded from, when it is not one the
     /// host carries.
     pub origin: Option<Origin>,
-    /// `settings`: that provider's settings, as the JSON of an object.
-    pub settings: String,
+    /// `settings`: that provider's settings, the table the file holds; the `history_store` provider is handed its text as JSON
+    /// when the store is opened.
+    pub settings: coqui_acp_api::guatiao::Map,
     /// `enabled`: false keeps the entry from being used (on by default).
     pub enabled: bool,
+}
+
+impl HistoryStoreEntry {
+    /// The settings as the JSON object text a `history_store` provider is opened with (`canoa::history_store::OpenRequest`, a kind
+    /// other libraries implement, which takes text); `{}` when the entry has none.
+    ///
+    /// # Errors
+    ///
+    /// The settings hold something JSON has no form for.
+    pub fn settings_json(&self) -> Result<String, String> {
+        guatiao_serde::adapt::from_value::<serde_json::Value>(&coqui_acp_api::guatiao::Value::from(
+            self.settings.clone(),
+        ))
+        .map(|json| json.to_string())
+        .map_err(|_| "its settings are not JSON".to_owned())
+    }
 }
 
 impl Default for HistoryConfig {

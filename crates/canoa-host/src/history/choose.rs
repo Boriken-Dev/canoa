@@ -221,12 +221,14 @@ pub(crate) fn open(
             }
             (
                 Some(entry.provider.as_deref().unwrap_or(name)),
-                entry.settings.trim(),
+                entry
+                    .settings_json()
+                    .map_err(|why| format!("the history store {name}: {why}"))?,
             )
         }
-        (named, None) => (named, "{}"),
+        (named, None) => (named, "{}".to_owned()),
     };
-    let settings = if settings.is_empty() { "{}" } else { settings };
+    let settings = settings.as_str();
     let (registry, key, info) = find(registries, wanted).ok_or_else(|| {
         wanted.map_or_else(
             || "no history store is offered".to_owned(),

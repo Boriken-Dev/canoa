@@ -846,7 +846,11 @@ pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> 
         print(front, &line)?;
     }
     // An address is never refused for being plain http; the person is told what it costs.
-    for note in crate::addresses::warnings(&config) {
+    // A member whose agent no entry names is said, not refused: another layer may supply the entry (see `Config::role_agent_notes`).
+    for note in crate::addresses::warnings(&config)
+        .into_iter()
+        .chain(config.role_agent_notes())
+    {
         let line = match args.format {
             Format::Json => serde_json::json!({"warning": note}).to_string(),
             Format::Text => format!("non-default: {note}"),

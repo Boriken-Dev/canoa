@@ -75,19 +75,31 @@ fn a_relative_file_in_a_layer_with_no_directory_does_not_resolve() {
 
 #[test]
 fn a_parse_error_has_a_position_and_no_text_from_the_document() {
-    let error = Profile::from_str("model = \"a\"\nsecret_key = \"hunter2\"\n", LayerKind::User)
+    // A syntax error says where it stopped.
+    let error = Profile::from_str("model = \"a\"\nsecret_key = hunter2\n", LayerKind::User)
         .expect_err("refused");
     let ProfileError::Parse { line, .. } = error else {
         panic!("a parse error");
     };
     assert_eq!(line, 2);
     assert!(!error.to_string().contains("hunter2") && !error.to_string().contains("secret_key"));
+    // A key the profile does not have is refused by the description of a profile, which has no position to give.
+    let error = Profile::from_str("model = \"a\"\nsecret_key = \"hunter2\"\n", LayerKind::User)
+        .expect_err("refused");
+    assert!(matches!(error, ProfileError::Parse { .. }));
+    assert!(!error.to_string().contains("hunter2") && !error.to_string().contains("secret_key"));
 }
 
 #[test]
 fn a_canoa_cfg_table_reads_as_a_document_does() {
-    let table: toml::Table =
-        toml::from_str("model = \"m\"\n[skills.s]\npath = \"/abs\"\n").expect("TOML");
+    let table = guatiao_serde::text::toml::from_str(
+        "model = \"m\"\n[skills.s]\npath = \"/abs\"\n",
+        coqui_acp_api::guatiao::Alloc::rust(),
+        guatiao_serde::Presentation::new(),
+    )
+    .expect("TOML");
+    let table = <coqui_acp_api::guatiao::Map as coqui_acp_api::guatiao::FromValue>::from_value(&table)
+        .expect("a table");
     let profile = Profile::from_table(table.clone(), LayerKind::User)
         .expect("a user layer takes an absolute path");
     assert_eq!(profile.model.as_deref(), Some("m"));

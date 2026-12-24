@@ -61,7 +61,7 @@ impl Files {
         let Ok(table) = self.own_tables() else {
             return Vec::new();
         };
-        let Some(overlays) = table.get("overlays").and_then(toml::Value::as_table) else {
+        let Some(overlays) = table.get("overlays").and_then(Value::as_object) else {
             return Vec::new();
         };
         overlays
@@ -162,7 +162,7 @@ impl Files {
         let Ok(table) = self.own_tables() else {
             return Vec::new();
         };
-        let Some(held) = table.get(PROJECT_TRUST).and_then(toml::Value::as_table) else {
+        let Some(held) = table.get(PROJECT_TRUST).and_then(Value::as_object) else {
             return Vec::new();
         };
         held.iter()

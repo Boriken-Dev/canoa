@@ -52,19 +52,29 @@ pub(crate) fn unknown_with<T: Schema>(what: &str, parent: &str, unknown: &str) -
     }
 }
 
-/// The keys the table at `parent` declares.
+/// The keys the table at `parent` declares. A step of the path may end in the positions of a list (`members[0]`): the table is
+/// then what the list holds.
 fn declared_in(schema: &Value, parent: &str) -> Option<Vec<String>> {
     let mut kind = KindRef::Map(schema);
     if !parent.is_empty() {
         for step in parent.split('.') {
-            kind = match kind {
-                KindRef::Map(table) => match SchemaRef::new(table)?.find(step) {
-                    Some(field) => field.kind(),
-                    None => kind.values(),
-                },
-                KindRef::MapOf(_) => kind.values(),
-                _ => return None,
+            let (name, positions) = match step.split_once('[') {
+                Some((name, rest)) => (name, rest.matches(']').count()),
+                None => (step, 0),
             };
+            if !name.is_empty() {
+                kind = match kind {
+                    KindRef::Map(table) => match SchemaRef::new(table)?.find(name) {
+                        Some(field) => field.kind(),
+                        None => kind.values(),
+                    },
+                    KindRef::MapOf(_) => kind.values(),
+                    _ => return None,
+                };
+            }
+            for _ in 0..positions {
+                kind = kind.items();
+            }
         }
     }
     let names: Vec<String> = match kind {
@@ -76,7 +86,11 @@ fn declared_in(schema: &Value, parent: &str) -> Option<Vec<String>> {
 
 /// The declared name nearest to `unknown`, when one is near enough to be a slip of the keys: a slip is a letter missing, added,
 /// changed or two swapped, or the same word in another case or with `-` for `_`; the nearer a long word is, the likelier it is.
-fn nearest_of<'a>(unknown: &str, declared: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+/// Used for the names of a table's entries as well (`[host.roles.R] members`' `agent`, which names an entry).
+pub(crate) fn nearest_of<'a>(
+    unknown: &str,
+    declared: impl Iterator<Item = &'a str>,
+) -> Option<&'a str> {
     let unknown = unknown.to_ascii_lowercase().replace('-', "_");
     // A key of a length no setting has is no slip of one (a pasted secret is long).
     if unknown.is_empty() || unknown.chars().count() > 48 {
@@ -84,7 +98,7 @@ fn nearest_of<'a>(unknown: &str, declared: impl Iterator<Item = &'a str>) -> Opt
     }
     let mut best: Option<(usize, &str)> = None;
     for name in declared {
-        let distance = distance(&unknown, name);
+        let distance = distance(&unknown, &name.to_ascii_lowercase().replace('-', "_"));
         let allowed = (name.chars().count().max(unknown.chars().count()) / 4).clamp(1, 3);
         if distance <= allowed && best.is_none_or(|(held, _)| distance < held) {
             best = Some((distance, name));
@@ -158,6 +172,37 @@ mod tests {
             nearest::<Outer>("inner", "max-peers").as_deref(),
             Some("max_peers")
         );
+    }
+
+    #[derive(ToValue, FromValue, Schema)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    struct Listed {
+        #[map(default)]
+        members: Vec<Inner>,
+        openers: Option<Vec<Inner>>,
+    }
+
+    #[test]
+    fn a_slip_inside_a_list_entry_is_told_by_the_declared_key() {
+        assert_eq!(
+            nearest::<Listed>("members[0]", "lisen").as_deref(),
+            Some("listen")
+        );
+        assert_eq!(
+            nearest::<Listed>("openers[3]", "max-peer").as_deref(),
+            Some("max_peers")
+        );
+        assert_eq!(nearest::<Listed>("members[0]", "zzz"), None);
+    }
+
+    #[test]
+    fn a_name_is_told_by_the_names_beside_it() {
+        let names = ["Claude", "Codex"];
+        assert_eq!(
+            nearest_of("claudee", names.into_iter()),
+            Some("Claude")
+        );
+        assert_eq!(nearest_of("zzzzzz", names.into_iter()), None);
     }
 
     #[test]

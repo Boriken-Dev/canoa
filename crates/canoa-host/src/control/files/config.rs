@@ -58,7 +58,7 @@ impl Files {
     }
 
     /// Every table the person's own layer of the store holds.
-    pub(super) fn own_tables(&self) -> Result<toml::Table, (i32, String)> {
+    pub(super) fn own_tables(&self) -> Result<serde_json::Map<String, Value>, (i32, String)> {
         let store = self.store()?;
         let info = store.describe().map_err(store_failed)?;
         let own = info
@@ -73,7 +73,7 @@ impl Files {
             .ok_or_else(|| refused("the configuration's own layer is not there"))?;
         Ok(crate::format::unset(&layer.document)
             .filter(crate::format::is_table)
-            .and_then(|document| guatiao_serde::adapt::from_value::<toml::Table>(&document).ok())
+            .and_then(|document| guatiao_serde::adapt::from_value::<serde_json::Map<String, Value>>(&document).ok())
             .unwrap_or_default())
     }
 
@@ -193,7 +193,7 @@ impl Files {
                 table
                     .get("profile")?
                     .get("mcp")?
-                    .as_table()
+                    .as_object()
                     .map(|servers| servers.keys().cloned().collect())
             })
             .unwrap_or_default()
@@ -517,8 +517,8 @@ impl Files {
         } else {
             value
         };
-        let op = match toml_value(value) {
-            Some(toml::Value::Table(_)) => Op::set([section], value_of(value)),
+        let op = match value {
+            Value::Object(_) => Op::set([section], value_of(value)),
             _ => Op::remove([section]),
         };
         let mut changes = Changes::of(vec![op]);
@@ -644,23 +644,4 @@ pub(crate) fn table_in(store: &dyn ConfigStore, name: &str) -> Value {
         .and_then(|value| json_of(&value))
         .filter(Value::is_object);
     table.unwrap_or_else(|| Value::Object(serde_json::Map::new()))
-}
-
-/// JSON as TOML's model, which canoa.cfg is read as; `None` for what it cannot hold (a null at the top).
-fn toml_value(value: &Value) -> Option<toml::Value> {
-    Some(match value {
-        Value::Null => return None,
-        Value::Bool(b) => toml::Value::Boolean(*b),
-        Value::Number(n) => n
-            .as_i64()
-            .map(toml::Value::Integer)
-            .or_else(|| n.as_f64().map(toml::Value::Float))?,
-        Value::String(s) => toml::Value::String(s.clone()),
-        Value::Array(items) => toml::Value::Array(items.iter().filter_map(toml_value).collect()),
-        Value::Object(map) => toml::Value::Table(
-            map.iter()
-                .filter_map(|(key, value)| Some((key.clone(), toml_value(value)?)))
-                .collect(),
-        ),
-    })
 }
