@@ -264,7 +264,7 @@ fn mcp_tasks_tells_a_subscriber_at_the_question_and_at_the_end_and_wait_and_send
     assert!(subscribed.get("result").is_some(), "{subscribed}");
     // The permission it asks first is answered through the tools, so the question comes after the subscription began.
     let (failed, texts) = mcp.tool("wait", &json!({"ids": [id]}));
-    assert!(failed, "{texts:?}");
+    assert!(!failed, "{texts:?}");
     assert!(texts[0].starts_with("exit 5, "), "{texts:?}");
     let row = Mcp::row_of(&texts);
     assert_eq!(row["from_agent"]["question"]["kind"], "permission", "{row}");
@@ -280,7 +280,7 @@ fn mcp_tasks_tells_a_subscriber_at_the_question_and_at_the_end_and_wait_and_send
         "{row}"
     );
     let (failed, texts) = mcp.tool("wait", &json!({"ids": [id], "timeout": 60}));
-    assert!(failed && texts[0].starts_with("exit 5, "), "{texts:?}");
+    assert!(!failed && texts[0].starts_with("exit 5, "), "{texts:?}");
     assert_eq!(
         Mcp::row_of(&texts)["from_agent"]["question"]["options"][1]["name"],
         "no \u{9b}1m"
@@ -315,7 +315,7 @@ fn mcp_tasks_tells_a_subscriber_once_a_killed_runner_s_run_reads_lost() {
     let id = mcp.run(&place, "McpCall");
     let uri = uri(&id);
     let (failed, texts) = mcp.tool("wait", &json!({"ids": [id]}));
-    assert!(failed && texts[0].starts_with("exit 5, "), "{texts:?}");
+    assert!(!failed && texts[0].starts_with("exit 5, "), "{texts:?}");
     let subscribed = mcp.call("resources/subscribe", &json!({"uri": uri}));
     assert!(subscribed.get("result").is_some(), "{subscribed}");
     let pid = Mcp::row_of(&texts)["pid"]

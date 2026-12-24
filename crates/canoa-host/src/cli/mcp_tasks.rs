@@ -605,7 +605,8 @@ impl Server {
     }
 
     /// Tells the subscriber of `uri` of each change of run `id`'s state after `last`, until it ends or `stop` turns true. A run
-    /// that cannot be followed for a moment (its row unreadable, its pipe refusing) is followed again.
+    /// that cannot be followed for a moment (its row unreadable, its pipe refusing) is followed again. The end is told once the
+    /// run's row says it ([`task::follow`] waits for that), so a subscriber that reads the run then finds it ended.
     fn watch(&self, id: &str, uri: &str, stop: &Arc<AtomicBool>, mut last: String) {
         let home = Home::at(self.home.clone());
         let over = |last: &str| {
@@ -613,27 +614,38 @@ impl Server {
                 || self.ending.load(Ordering::SeqCst)
                 || state::is_final(last)
         };
+        let tell = || {
+            if !stop.load(Ordering::SeqCst) {
+                self.send(&Notification::new(
+                    "notifications/resources/updated",
+                    Addressed {
+                        uri: uri.to_owned(),
+                    },
+                ));
+            }
+        };
         while !over(&last) {
+            let mut end_untold = false;
             let followed = task::follow(&home, id, Some(stop.as_ref()), |seen| {
-                let now = match seen {
-                    Seen::Event(event) => event_state(event),
-                    Seen::Row(_, shown) => Some(shown),
+                let (now, by_event) = match seen {
+                    Seen::Event(event) => (event_state(event), true),
+                    Seen::Row(_, shown) => (Some(shown), false),
                 };
                 if let Some(now) = now
                     && now != last
                 {
                     now.clone_into(&mut last);
-                    if !stop.load(Ordering::SeqCst) {
-                        self.send(&Notification::new(
-                            "notifications/resources/updated",
-                            Addressed {
-                                uri: uri.to_owned(),
-                            },
-                        ));
+                    if by_event && state::is_final(now) {
+                        end_untold = true;
+                    } else {
+                        tell();
                     }
                 }
                 true
             });
+            if end_untold {
+                tell();
+            }
             if let Err(failed) = followed
                 && !over(&last)
             {
@@ -911,7 +923,8 @@ fn exit_words(failed: &Failed) -> String {
     }
 }
 
-/// A result of `json` (a run's row as `--json` prints it), with the exit its state gives as the tool's error.
+/// A result of `json` (a run's row as `--json` prints it), with the exit its state gives said before it, as the tool's error
+/// unless the run waits on a question, which is no failure of the call.
 fn answer(json: String, failure: Result<(), Failed>) -> ToolResult {
     match failure {
         Ok(()) => ToolResult::text(json),
@@ -922,7 +935,7 @@ fn answer(json: String, failure: Result<(), Failed>) -> ToolResult {
                 },
                 ToolContent::Text { text: json },
             ],
-            is_error: true,
+            is_error: i32::from(failed.status) != runs::EXIT_INPUT,
         },
     }
 }

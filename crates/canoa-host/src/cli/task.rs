@@ -1247,7 +1247,9 @@ pub(super) fn follow(
         });
         match followed {
             Ok(Ok(true)) => {
-                seen_ended(home, &rows, id);
+                if !stopped() {
+                    seen_ended(home, &rows, id);
+                }
                 return Ok(());
             }
             // The runner went, or the link broke: the row says what became of the run.
