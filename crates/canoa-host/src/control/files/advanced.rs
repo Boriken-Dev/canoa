@@ -723,6 +723,26 @@ pub(crate) const OWNED: &[(&str, &str, &str)] = &[
         "id",
         "the host makes the id of an account and its stored credential is kept under it",
     ),
+    (
+        "host.roles.NAME",
+        "max_asks",
+        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
+    ),
+    (
+        "host.roles.NAME",
+        "ask_minutes",
+        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
+    ),
+    (
+        "host.roles.NAME",
+        "attach_bytes",
+        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
+    ),
+    (
+        "host.roles.NAME",
+        "max_depth",
+        "written in the configuration file: a limit of the role's runs, which no page offers yet; Settings, Roles writes it back as it was",
+    ),
 ];
 
 /// A key as the person reads it: `max_per_repository` is "Max per repository".

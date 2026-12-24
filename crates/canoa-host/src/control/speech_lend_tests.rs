@@ -1336,7 +1336,7 @@ fn an_account_that_cannot_speak_through_a_service_is_told_so_in_words_of_speakin
 }
 
 const ROLES: &str = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"plain\", \"moved\"]\n\
-    [host.roles.planner]\nstrategy = \"priority\"\nmembers = [\n\
+    [host.roles.planner]\nstrategy = \"priority\"\nmax_asks = 0\nmax_depth = 2\nattach_bytes = 4096\nmembers = [\n\
       { agent = \"Claude\", account = \"moved\", priority = 1 },\n\
       { agent = \"Claude\", account = \"plain\" },\n\
       { agent = \"Missing\" },\n\
@@ -1352,6 +1352,12 @@ fn roles_are_listed_resolved_and_bound_through_the_control_channel() {
     assert_eq!(role["name"], "planner", "{listed}");
     // The member with the higher priority serves, and the one the host has no agent for says so by name.
     assert_eq!(role["serving"], "Claude/moved///", "{listed}");
+    // The limits of its runs that are not the default, so a page that writes the table keeps them.
+    assert_eq!(
+        role["run_limits"],
+        json!({"max_asks": 0, "attach_bytes": 4096}),
+        "{listed}"
+    );
     let members = role["members"].as_array().expect("members");
     assert_eq!(members.len(), 3);
     assert_eq!(members[0]["serving"], true);

@@ -100,6 +100,7 @@ final class RoleInfo {
     this.handover = 'auto',
     this.resumePrompt,
     this.retryTask = false,
+    this.runLimits = const {},
     this.serving,
     this.members = const [],
     this.nothingLeft,
@@ -116,6 +117,11 @@ final class RoleInfo {
       handover: _text(json['handover']) ?? 'auto',
       resumePrompt: _text(json['resume_prompt']),
       retryTask: json['retry_task'] == true,
+      runLimits: {
+        if (json['run_limits'] is Map)
+          for (final MapEntry(:key, :value) in (json['run_limits'] as Map).entries)
+            if (key is String && value is int) key: value,
+      },
       serving: _text(json['serving']),
       members: [if (json['members'] is List) for (final each in json['members'] as List) ?RoleMember.parse(each)],
       nothingLeft: json['nothing_left'] is Map ? _text((json['nothing_left'] as Map)['message']) : null,
@@ -126,6 +132,10 @@ final class RoleInfo {
   final List<String> needs;
   final bool stick, retryTask;
   final String? resumePrompt;
+
+  /// The limits of the role's runs that are not the host's defaults, by their key of `[host.roles.NAME]`; no control shows them, and
+  /// [toTable] writes them back as they came.
+  final Map<String, int> runLimits;
 
   /// The id of the member serving now; null when none can.
   final String? serving;
@@ -148,6 +158,7 @@ final class RoleInfo {
     'handover': handover,
     'resume_prompt': ?resumePrompt,
     if (retryTask) 'retry_task': true,
+    ...runLimits,
     'members': [for (final each in members) each.toTable()],
   };
 
@@ -170,6 +181,7 @@ final class RoleInfo {
     handover: handover ?? this.handover,
     resumePrompt: clearResumePrompt ? null : resumePrompt ?? this.resumePrompt,
     retryTask: retryTask ?? this.retryTask,
+    runLimits: runLimits,
     serving: serving,
     members: members ?? this.members,
     nothingLeft: nothingLeft,

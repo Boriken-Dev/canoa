@@ -307,6 +307,7 @@ class _RoleDialogState extends State<RoleDialog> {
         handover: _handover,
         resumePrompt: resume.isEmpty ? null : resume,
         retryTask: _retry,
+        runLimits: widget.role?.runLimits ?? const {},
         members: [for (final each in _members) each.member()],
       ));
       if (mounted) Navigator.pop(context);

@@ -123,6 +123,31 @@ void main() {
     expect((table['members'] as List).first, {'agent': 'Codex', 'model': 'gpt-5'});
   });
 
+  testWidgets('saving a role keeps the limits of its runs, which the dialog does not show', (tester) async {
+    final (_, host) = await showRoles(
+      tester,
+      host: FakeRolesHost(
+        roles: [
+          roleOf('planner', [memberJson('Claude', serving: true)], runLimits: {'max_asks': 0, 'attach_bytes': 4096}),
+        ],
+      ),
+    );
+    await tester.tap(find.byKey(const Key('role-edit planner')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byKey(const Key('role-title')), 'Planner two');
+    await tester.ensureVisible(find.byKey(const Key('role-save')));
+    await tester.tap(find.byKey(const Key('role-save')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final (_, table) = host.written.single;
+    expect(table['title'], 'Planner two');
+    expect(table['max_asks'], 0);
+    expect(table['attach_bytes'], 4096);
+    expect(table.containsKey('max_depth'), isFalse, reason: 'a default is not written');
+  });
+
   testWidgets('removing a role asks first, then takes its table out', (tester) async {
     final (_, host) = await showRoles(tester);
     await tester.tap(find.byKey(const Key('role-remove planner')));

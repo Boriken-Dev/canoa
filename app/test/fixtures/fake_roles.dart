@@ -21,7 +21,7 @@ Map<String, Object?> memberJson(String agent, {String? account, String? model, S
 };
 
 /// A role as `roles/list` words it.
-RoleInfo roleOf(String name, List<Map<String, Object?>> members, {String? title, String handover = 'auto', String strategy = 'priority', List<String> needs = const []}) {
+RoleInfo roleOf(String name, List<Map<String, Object?>> members, {String? title, String handover = 'auto', String strategy = 'priority', List<String> needs = const [], Map<String, int> runLimits = const {}}) {
   final serving = members.where((each) => each['serving'] == true).firstOrNull;
   return RoleInfo.parse({
     'name': name,
@@ -31,6 +31,7 @@ RoleInfo roleOf(String name, List<Map<String, Object?>> members, {String? title,
     'stick': true,
     'handover': handover,
     'retry_task': false,
+    'run_limits': runLimits,
     'serving': serving?['id'],
     'members': members,
   })!;

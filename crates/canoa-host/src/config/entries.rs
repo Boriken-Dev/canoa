@@ -184,6 +184,34 @@ pub struct RunLimits {
 impl RunLimits {
     /// The most `attach_bytes` may be: what the record of a run and the link it is read over carry with room to spare.
     pub const MOST_ATTACH_BYTES: u64 = 4 * 1024 * 1024;
+
+    /// The limits that are not the default, by their key of `[host.roles.NAME]`: what a page that writes the whole table back
+    /// has to keep.
+    pub(crate) fn changed(&self) -> BTreeMap<&'static str, u64> {
+        let usual = Self::default();
+        [
+            (
+                "max_asks",
+                u64::from(self.max_asks),
+                u64::from(usual.max_asks),
+            ),
+            (
+                "ask_minutes",
+                u64::from(self.ask_minutes),
+                u64::from(usual.ask_minutes),
+            ),
+            ("attach_bytes", self.attach_bytes, usual.attach_bytes),
+            (
+                "max_depth",
+                u64::from(self.max_depth),
+                u64::from(usual.max_depth),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, now, usual)| now != usual)
+        .map(|(key, now, _)| (key, now))
+        .collect()
+    }
 }
 
 impl Default for RunLimits {

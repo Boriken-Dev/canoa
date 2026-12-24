@@ -131,6 +131,7 @@ impl Control {
                 },
                 "resume_prompt": role.resume_prompt,
                 "retry_task": role.retry_task,
+                "run_limits": role.run.changed(),
                 "serving": serving,
                 "members": members,
                 "nothing_left": answer.as_ref().err().map(none_json),
