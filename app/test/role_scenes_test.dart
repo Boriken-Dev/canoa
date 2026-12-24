@@ -87,5 +87,17 @@ void main() {
       expect(tester.takeException(), isNull);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/role_dialog_$label.png'));
     });
+
+    testWidgets('the dialog at the limits of a role\'s runs and its strategies that settle ties, at $label width', (tester) async {
+      await showRoles(tester, size: Size(size.width, size.height * 1.4));
+      await tester.ensureVisible(find.byKey(const Key('role-edit reviewer')));
+      await tester.tap(find.byKey(const Key('role-edit reviewer')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.byKey(const Key('role-limit max_depth')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/role_runs_$label.png'));
+    });
   }
 }

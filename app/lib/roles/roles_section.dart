@@ -597,7 +597,7 @@ class _RoleDialogState extends State<RoleDialog> {
         final help = [
           text('roles.limit_default', {'default': size ? _sizeText(bound.byDefault) : '${bound.byDefault}'}),
           if (key == 'max_asks') text('roles.max_asks_zero') else text(bound.most == null ? 'roles.limit_least' : 'roles.limit_most', {'least': size ? _sizeText(bound.least) : '${bound.least}', 'most': size ? _sizeText(bound.most ?? 0) : '${bound.most ?? 0}'}),
-        ].join('. ');
+        ].join('; ');
         final input = TextField(
           key: Key('role-limit $key'),
           controller: _limits[key],
@@ -635,7 +635,7 @@ class _RoleDialogState extends State<RoleDialog> {
         );
       }
 
-      return Wrap(spacing: 8, runSpacing: 4, children: [for (final key in _limitKeys) if (_limits.containsKey(key)) field(key)]);
+      return Wrap(spacing: 8, runSpacing: 12, children: [for (final key in _limitKeys) if (_limits.containsKey(key)) field(key)]);
     });
   }
 
