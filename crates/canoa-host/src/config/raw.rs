@@ -8,9 +8,9 @@ use coqui_acp_api::guatiao::{
     Alloc, FromValue, Map, MapError, Schema, Tag, ToValue, TryAsRef, Value, ValueError,
 };
 use coqui_peer_webcrypto::PeerId;
+use guatiao_serde::SerdeValue;
 use indexmap::IndexMap;
 use serde::Deserialize;
-use guatiao_serde::SerdeValue;
 use serde::de::IgnoredAny;
 
 use super::entries_parse::TransportSpec;

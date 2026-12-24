@@ -66,8 +66,8 @@ use profiles::{
 };
 use raw::{
     Named, RawAccount, RawAgent, RawAppAgent, RawAsks, RawCommon, RawDelegate, RawEntries,
-    RawEnvironment, RawExtension, RawFile, RawHost, RawKb, RawLines, RawPool,
-    RawProvider, RawRole, RawTelemetry, assist_of, network_of, schedules_of,
+    RawEnvironment, RawExtension, RawFile, RawHost, RawKb, RawLines, RawPool, RawProvider, RawRole,
+    RawTelemetry, assist_of, network_of, schedules_of,
 };
 use sections::{
     account_of, check_title, config_error, control_of, directory_of, history_of, invalid,
@@ -428,11 +428,9 @@ impl Config {
             &top.local_profiles.presets,
         )?;
         let sub = build_subsystems(&mut host, &directory, &entries, top.warn_permille)?;
-        let allow_extensions = profiles::overlay_allowances(profiles::table_of(
-            "host",
-            &host.allow_extensions,
-        )?)
-        .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
+        let allow_extensions =
+            profiles::overlay_allowances(profiles::table_of("host", &host.allow_extensions)?)
+                .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
         let overlay_python = match host.overlay_python {
             Some(raw) => origin_of(
                 "host.overlay_python",
@@ -1599,9 +1597,11 @@ fn build_subsystems(
                 ),
             });
         }
-        let text = serde_json::to_string(&Settings::new(table).to_json()).map_err(|error| ConfigError::Invalid {
-            entry: None,
-            what: format!("[host.services.{id}] {error}"),
+        let text = serde_json::to_string(&Settings::new(table).to_json()).map_err(|error| {
+            ConfigError::Invalid {
+                entry: None,
+                what: format!("[host.services.{id}] {error}"),
+            }
         })?;
         services.insert(id, text);
     }

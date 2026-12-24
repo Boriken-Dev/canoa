@@ -705,9 +705,8 @@ pub(super) fn raw_of(value: &Value) -> Result<(RawFile, RawEntries), ReadError> 
         .as_ref()
         .and_then(|permissions| permissions.protected.as_ref())
     {
-        super::raw::lines_of(protected).map_err(|error| {
-            ReadError::Shape(error.at_key("protected").at_key("permissions"))
-        })?;
+        super::raw::lines_of(protected)
+            .map_err(|error| ReadError::Shape(error.at_key("protected").at_key("permissions")))?;
     }
     Ok((file, entries))
 }

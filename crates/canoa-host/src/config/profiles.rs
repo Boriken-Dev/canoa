@@ -32,12 +32,8 @@ pub(super) fn source_settings_of(
 /// The one place a table of `[host]` that guatiao describes crosses into the readers of the profiles, which the top-level
 /// `[profile]` still shares and which read a TOML table. It names the table in a refusal and never quotes a value.
 pub(super) fn table_of(name: &str, map: &Map) -> Result<toml::Table, ConfigError> {
-    guatiao_serde::adapt::from_value::<toml::Table>(&Value::from(map.clone())).map_err(|_| {
-        invalid(
-            name,
-            "a setting holds something a profile cannot be given",
-        )
-    })
+    guatiao_serde::adapt::from_value::<toml::Table>(&Value::from(map.clone()))
+        .map_err(|_| invalid(name, "a setting holds something a profile cannot be given"))
 }
 
 /// A TOML table as JSON. A date, which JSON has no type for, and a float that is not a number are refused.

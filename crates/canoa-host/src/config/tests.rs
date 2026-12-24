@@ -1742,6 +1742,81 @@ fn an_unknown_key_is_told_by_the_closest_declared_one_and_by_nothing_when_none_i
     }
 }
 
+#[test]
+fn a_slip_in_any_table_of_host_is_told_by_the_declared_key_and_never_by_its_own_text() {
+    for (text, table, near) in [
+        (
+            "[host.web]\nlistn = \"127.0.0.1:1\"\n",
+            "host.web",
+            "listen",
+        ),
+        ("[host.store]\nindex_tl = 1\n", "host.store", "index_ttl"),
+        (
+            "[host.kb.embedder]\nmodle = \"m\"\n",
+            "host.kb.embedder",
+            "model",
+        ),
+        (
+            "[host.usage.limits.day]\ntokens = 1\nwindw = \"day\"\n",
+            "host.usage.limits.day",
+            "window",
+        ),
+        ("[host]\nshel = \"sh\"\n", "host", "shell"),
+    ] {
+        let shown = parse(text).expect_err(text).to_string();
+        assert!(shown.contains(table), "{shown}");
+        assert!(
+            shown.contains(&format!("did you mean `{near}`?")),
+            "{shown}"
+        );
+    }
+    let secret = "sk-ant-oat01-SECRETSECRET";
+    for text in [
+        format!("[host.web]\n\"{secret}\" = 1\n"),
+        format!("[host.history]\n\"{secret}\" = 1\n"),
+        format!("[host.usage.limits.day]\n\"{secret}\" = 1\n"),
+        format!("[host]\n\"{secret}\" = 1\n"),
+    ] {
+        let error = parse(&text).expect_err("refused");
+        assert!(!error.to_string().contains("SECRET"), "{error}");
+        assert!(!format!("{error:?}").contains("SECRET"), "{error:?}");
+        assert!(!error.to_string().contains("did you mean"), "{error}");
+    }
+}
+
+#[cfg(all(feature = "yaml", feature = "json"))]
+#[test]
+fn a_slip_in_a_table_of_host_is_told_the_same_in_each_format() {
+    for text in [
+        "[host.web]\nlistn = \"127.0.0.1:1\"\n",
+        "#!yaml\nhost:\n  web:\n    listn: 127.0.0.1:1\n",
+        "#!json\n{\"host\": {\"web\": {\"listn\": \"127.0.0.1:1\"}}}\n",
+    ] {
+        let shown = parse(text).expect_err("refused").to_string();
+        assert!(shown.contains("host.web"), "{shown}");
+        assert!(!shown.contains("listn"), "{shown}");
+        assert!(shown.contains("did you mean `listen`?"), "{shown}");
+    }
+}
+
+#[test]
+fn a_protected_list_of_the_wrong_kind_is_refused_by_its_key_and_never_by_its_value() {
+    for text in [
+        "[permissions]\nprotected = 3\n",
+        "[permissions]\nprotected = [3]\n",
+        "[permissions]\nprotected = { a = \"sk-ant-oat01-SECRETSECRET\" }\n",
+    ] {
+        let shown = parse(text).expect_err(text).to_string();
+        assert!(shown.contains("permissions.protected"), "{shown}");
+        assert!(!shown.contains("SECRET"), "{shown}");
+    }
+    let held = parse("[permissions]\nprotected = [\"a\", \"b\"]\n").expect("a list");
+    assert_eq!(
+        held.protected_paths,
+        Some(vec!["a".to_owned(), "b".to_owned()])
+    );
+}
+
 #[cfg(all(feature = "yaml", feature = "json"))]
 #[test]
 fn a_syntax_error_says_where_in_each_format() {
