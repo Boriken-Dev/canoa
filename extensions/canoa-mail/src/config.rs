@@ -13,6 +13,9 @@ use serde_json::{Map, Value};
 /// The id of the service: the key of its table in canoa.cfg and the namespace of its control methods.
 pub(crate) const SERVICE: &str = "mail";
 
+/// How long a mailbox may take to answer when the account says nothing.
+pub(crate) const DEFAULT_TIMEOUT_SECS: u64 = 60;
+
 /// `[host.services.mail]`: the mailboxes the `canoa-mail` tools reach. Nothing is offered until an account is named.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MailConfig {
@@ -93,7 +96,7 @@ impl MailConfig {
                     "password is a setting this host does not keep in {CONFIG_FILE}; use password_env or add the account through the host"
                 )));
             }
-            let timeout_secs = raw.timeout_secs.unwrap_or(60);
+            let timeout_secs = raw.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS);
             if timeout_secs == 0 {
                 return Err(invalid(
                     "timeout_secs is a whole number of seconds, at least 1",

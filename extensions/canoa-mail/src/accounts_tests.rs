@@ -279,6 +279,36 @@ fn an_edit_sending_the_placeholder_as_the_password_is_refused_and_the_kept_one_s
 }
 
 #[test]
+fn an_edit_that_changes_nothing_writes_nothing() {
+    let host = FakeHost::new();
+    add_to(&host, "work", &exchange_new(SERVER, Some("hunter2"))).expect("adds");
+    let before = host.text();
+    let catalog = BackendCatalog::of(&*host);
+    edit(
+        &*host,
+        &host.config_now(),
+        &catalog,
+        "work",
+        &exchange_new(SERVER, None),
+    )
+    .expect("an edit with the same settings");
+    assert_eq!(host.text(), before, "a time nobody named is not written");
+    // A time somebody named stays.
+    let mut slow = exchange_new(SERVER, None);
+    slow.timeout_secs = Some(90);
+    edit(&*host, &host.config_now(), &catalog, "work", &slow).expect("names a time");
+    edit(
+        &*host,
+        &host.config_now(),
+        &catalog,
+        "work",
+        &exchange_new(SERVER, None),
+    )
+    .expect("an edit that names none");
+    assert_eq!(host.config_now().accounts["work"].timeout_secs, 90);
+}
+
+#[test]
 fn a_password_that_is_not_there_is_said_and_never_guessed() {
     let host = FakeHost::new();
     let id = add_to(&host, "work", &exchange_new(SERVER, Some("pw")))
