@@ -29,8 +29,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: 0bc81b5fd24abcc5511607e75c637ac227c2d063
-      resolved-ref: 0bc81b5fd24abcc5511607e75c637ac227c2d063
+      ref: 4d11685b1115c15831a72192d6b1fa070a3124f4
+      resolved-ref: 4d11685b1115c15831a72192d6b1fa070a3124f4
       url: "https://github.com/Boriken-Dev/caney.git"
     source: git
     version: "0.0.0-alpha.0"

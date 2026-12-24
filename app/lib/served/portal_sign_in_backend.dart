@@ -2,15 +2,12 @@ import 'package:caney/sign_in.dart';
 
 import 'portal_sign_in.dart';
 
-/// The portal could not be asked for a way in, or answered that it is not available: caney's flow says so and offers to try again.
-final class PortalNotAvailable implements Exception {
-  const PortalNotAvailable(this.reason);
-
-  /// The portal's `Portal-Refusal` word, or [unknownReason].
-  final String reason;
+/// The portal answered with nothing the app can read as an offer or a refusal: caney's flow says that it cannot reach the server.
+final class PortalNotUnderstood implements Exception {
+  const PortalNotUnderstood();
 
   @override
-  String toString() => 'The portal is not available ($reason).';
+  String toString() => 'The portal answered with nothing the app can read.';
 }
 
 /// What caney's `SignInFlow` asks of the portal, over [PortalSignInClient]: the form `POST /portal/login` takes, its status codes,
@@ -64,7 +61,8 @@ final class PortalSignInBackend extends SignInBackend {
       case PortalHasSession():
         return null;
       case PortalUnavailable(:final reason):
-        throw PortalNotAvailable(reason);
+        // The portal said why (busy, not available): its words, with the retry button.
+        throw reason == unknownReason ? const PortalNotUnderstood() : SignInDenied(reasonOf(reason));
       case PortalNoSession(:final offer):
         _waiting = offer.next;
         if (!offer.next) _account = null;

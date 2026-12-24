@@ -343,12 +343,22 @@ void main() {
     expect(result.signedIn, [1]);
   });
 
-  testWidgets('a portal that cannot offer a way in says so, and asks again on a tap', (tester) async {
+  for (final (refusal, words) in [('unavailable', 'portal_signin.reason.unavailable'), ('busy', 'portal_signin.reason.busy'), (null, 'portal_signin.unreachable')]) {
+    testWidgets('a portal that offers no way in and answers ${refusal ?? 'no word'} says so', (tester) async {
+      final portal = _Portal()
+        ..methodsStatus = 503
+        ..methodsRefusal = refusal;
+      await _pump(tester, portal);
+      expect(find.text(_text(words)), findsOneWidget);
+      expect(find.text(_text('portal_signin.retry')), findsOneWidget);
+    });
+  }
+
+  testWidgets('a portal that cannot offer a way in is asked again on a tap', (tester) async {
     final portal = _Portal()
       ..methodsStatus = 503
       ..methodsRefusal = 'unavailable';
     await _pump(tester, portal);
-    expect(find.text(_text('portal_signin.unreachable')), findsOneWidget);
     portal
       ..methodsStatus = 200
       ..session = true;
