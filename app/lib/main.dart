@@ -1459,6 +1459,9 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     _handingOver = true;
     final open = widget.openPage ?? full_app.openPage;
+    // What goes, as it is now: what the person writes while the page loads stays here.
+    final text = session.draftText;
+    final attachments = List.of(session.attachments);
     try {
       _shellNotices.show(AppText.current('handover.opening'));
       final report = await PanelHandOver(_handOver!).run(
@@ -1468,8 +1471,8 @@ class _CanoaAppState extends State<CanoaApp> {
           session: assistant ? null : session.remoteSessionId,
           assistant: assistant,
           source: session.source?.label,
-          text: session.draftText,
-          attachments: List.of(session.attachments),
+          text: text,
+          attachments: attachments,
           fromEnd: _conversation.placeFromEnd?.call(),
         ),
         open: (name) => open(withLinkName(address, name)),
@@ -1477,8 +1480,8 @@ class _CanoaAppState extends State<CanoaApp> {
       if (!mounted) return;
       switch (report.end) {
         case HandOverEnd.moved:
-          store.letGoOfDraft(session);
-          _conversation.setDraftText?.call(session, '');
+          store.letGoOfDraft(session, text, attachments);
+          _conversation.setDraftText?.call(session, session.draftText);
           _shellNotices.show(
             AppText.current('handover.done'),
             kind: NoticeKind.success,
@@ -1592,7 +1595,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (session == null) throw StateError(AppText.current('handover.why_gone'));
     store.select(session.id);
     store.takeHandedDraft(session, conversation.text, conversation.attachments);
-    _conversation.setDraftText?.call(session, conversation.text);
+    _conversation.setDraftText?.call(session, session.draftText);
     if (conversation.fromEnd case final place? when place > 0) {
       session.pendingPlace = place;
       _conversation.showPlace?.call(session, place);

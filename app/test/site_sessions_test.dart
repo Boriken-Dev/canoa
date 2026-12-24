@@ -791,6 +791,23 @@ void handOverTests() {
       expect(store.sessions, contains(session), reason: 'the conversation is still the panel\'s to show');
     });
 
+    testWidgets('what is written and added while the page loads stays in the panel', (tester) async {
+      final ready = Completer<void>();
+      final page = _FullPage(open: (_) => ready.future);
+      final (store, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await settle(tester, 200);
+      const given = 'Look at the third paragraph and';
+      store.keepDraftText(session, '$given the fourth');
+      session.attachments.add(Attachment.file('later.txt', '/tmp/later.txt', 4));
+      ready.complete();
+      await until(tester, () => session.handedOver, 'the hand-over to be taken');
+      expect(page.applied.single.text, given);
+      expect(page.applied.single.attachments.map((each) => each.name), ['shot.png']);
+      expect(session.draftText, 'the fourth');
+      expect(session.attachments.single.name, 'later.txt');
+    });
+
     testWidgets('a page closed since is said so, and the line that pointed to it goes', (tester) async {
       final page = _FullPage();
       final (_, session, _) = await started(tester, page);

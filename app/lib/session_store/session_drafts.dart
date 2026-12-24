@@ -536,10 +536,11 @@ extension SessionDrafts on SessionStore {
     if (session.isDraft) _keepDraft(session);
   }
 
-  /// Puts what another page handed over into [session]'s composer: [text] in place of what it holds, and [attachments] after the
-  /// ones it has, as many as one message takes and none twice by name.
+  /// Puts what another page handed over into [session]'s composer: [text] before what is written there already, and [attachments]
+  /// after the ones it has, as many as one message takes and none twice by name.
   void takeHandedDraft(ChatSession session, String text, List<Attachment> attachments) {
-    session.draftText = text;
+    final written = session.draftText;
+    session.draftText = written.trim().isEmpty || written == text ? text : (text.isEmpty ? written : '$text\n\n$written');
     for (final attachment in attachments) {
       if (session.attachments.length >= maxAttachments) break;
       if (session.attachments.any((item) => item.name == attachment.name)) continue;
@@ -550,10 +551,12 @@ extension SessionDrafts on SessionStore {
     _notify();
   }
 
-  /// Lets go of what [session]'s composer holds, as a hand-over to another page does once that page has it.
-  void letGoOfDraft(ChatSession session) {
-    session.draftText = '';
-    session.attachments.clear();
+  /// Lets go of what [session]'s composer gave to another page, [text] and [attachments], once that page has them. What was written
+  /// or added since they were given stays.
+  void letGoOfDraft(ChatSession session, String text, List<Attachment> attachments) {
+    final now = session.draftText;
+    if (now.startsWith(text)) session.draftText = now.substring(text.length).trimLeft();
+    session.attachments.removeWhere((item) => attachments.any((given) => identical(given, item)));
     session.handedOver = true;
     if (session.isDraft) _keepDraft(session);
     _notify();

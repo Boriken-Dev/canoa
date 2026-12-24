@@ -488,12 +488,11 @@ final class HandOverReceiver {
       if (taken) _taken.add(offer.id);
     } on HandOverRefusal catch (refusal) {
       offer.refuse(refusal.why);
-    } on Object catch (error) {
-      offer.refuse(_bounded('$error'));
+    } on Object {
+      // The error's own text is for a log, not for the person.
+      offer.refuse(AppText.current('handover.why_failed'));
     }
   }
-
-  static String _bounded(String text) => text.length > 120 ? '${text.substring(0, 120)}…' : text;
 
   /// Stops listening; the link is the caller's.
   Future<void> close() => _offers.cancel();
