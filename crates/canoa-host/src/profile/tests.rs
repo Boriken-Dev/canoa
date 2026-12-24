@@ -98,8 +98,9 @@ fn a_canoa_cfg_table_reads_as_a_document_does() {
         guatiao_serde::Presentation::new(),
     )
     .expect("TOML");
-    let table = <coqui_acp_api::guatiao::Map as coqui_acp_api::guatiao::FromValue>::from_value(&table)
-        .expect("a table");
+    let table =
+        <coqui_acp_api::guatiao::Map as coqui_acp_api::guatiao::FromValue>::from_value(&table)
+            .expect("a table");
     let profile = Profile::from_table(table.clone(), LayerKind::User)
         .expect("a user layer takes an absolute path");
     assert_eq!(profile.model.as_deref(), Some("m"));

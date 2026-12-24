@@ -218,10 +218,7 @@ mod tests {
     #[test]
     fn a_name_is_told_by_the_names_beside_it() {
         let names = ["Claude", "Codex"];
-        assert_eq!(
-            nearest_of("claudee", names.into_iter()),
-            Some("Claude")
-        );
+        assert_eq!(nearest_of("claudee", names.into_iter()), Some("Claude"));
         assert_eq!(nearest_of("zzzzzz", names.into_iter()), None);
     }
 

@@ -186,7 +186,9 @@ impl ServiceHost for HostServices {
                     .transpose()?;
                 match table {
                     Some(table) => {
-                        config.ext.insert(extension.to_owned(), Value::Object(table));
+                        config
+                            .ext
+                            .insert(extension.to_owned(), Value::Object(table));
                     }
                     None => {
                         config.ext.shift_remove(extension);

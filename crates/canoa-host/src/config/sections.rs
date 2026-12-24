@@ -706,11 +706,9 @@ fn unknown_key(table: &str, key: &str) -> String {
         (table, "own_profile") if table.starts_with("host.agents.") => format!(
             "{key} is not a setting this host knows; an entry that names no `profiles` gets {CONFIG_FILE}'s top level, and one that should run bare names an empty profile"
         ),
-        _ => crate::closest::unknown_with::<RawFile>(
-            "a setting this host does not know",
-            table,
-            key,
-        ),
+        _ => {
+            crate::closest::unknown_with::<RawFile>("a setting this host does not know", table, key)
+        }
     }
 }
 

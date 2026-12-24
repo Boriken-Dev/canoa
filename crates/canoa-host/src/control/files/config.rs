@@ -73,7 +73,9 @@ impl Files {
             .ok_or_else(|| refused("the configuration's own layer is not there"))?;
         Ok(crate::format::unset(&layer.document)
             .filter(crate::format::is_table)
-            .and_then(|document| guatiao_serde::adapt::from_value::<serde_json::Map<String, Value>>(&document).ok())
+            .and_then(|document| {
+                guatiao_serde::adapt::from_value::<serde_json::Map<String, Value>>(&document).ok()
+            })
             .unwrap_or_default())
     }
 

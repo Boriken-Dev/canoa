@@ -60,9 +60,9 @@ pub(super) fn notifications_of(
             (Some(items), _) => items
                 .iter()
                 .map(|item| {
-                    as_text(item).map(str::to_owned).ok_or_else(|| {
-                        refused(format!("{event} lists notifier names, as text"))
-                    })
+                    as_text(item)
+                        .map(str::to_owned)
+                        .ok_or_else(|| refused(format!("{event} lists notifier names, as text")))
                 })
                 .collect::<Result<Vec<String>, _>>()?,
             (None, Some(_)) => {

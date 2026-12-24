@@ -136,8 +136,9 @@ pub(super) fn profile_of(
     let allow_hooks = match table.remove("allow_hooks") {
         None => BTreeMap::new(),
         Some(value) => match as_table(&value) {
-            Some(allowed) => overlay_allowances(allowed)
-                .map_err(|what| refused(format!("allow_hooks{what}")))?,
+            Some(allowed) => {
+                overlay_allowances(allowed).map_err(|what| refused(format!("allow_hooks{what}")))?
+            }
             None => return Err(refused("allow_hooks has the wrong type".to_owned())),
         },
     };
@@ -261,9 +262,7 @@ pub(super) fn overlay_allowances(allowed: &Map) -> Result<BTreeMap<String, Strin
 
 /// `[loadouts.NAME]`: each a description and lists of overlay, skill and server names. Errors name the table and the key, never
 /// a value.
-pub(super) fn loadouts_of(
-    raw: &Named<Value>,
-) -> Result<IndexMap<String, Loadout>, ConfigError> {
+pub(super) fn loadouts_of(raw: &Named<Value>) -> Result<IndexMap<String, Loadout>, ConfigError> {
     let invalid = |what: String| ConfigError::Invalid { entry: None, what };
     let mut out = IndexMap::new();
     for (name, table) in raw.iter() {

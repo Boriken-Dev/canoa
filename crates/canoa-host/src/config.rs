@@ -301,11 +301,7 @@ impl Config {
         Self::from_raw(raw, base, &own)
     }
 
-    fn from_raw(
-        mut raw: RawFile,
-        base: &Path,
-        own: &PolicyLayer,
-    ) -> Result<Self, ConfigError> {
+    fn from_raw(mut raw: RawFile, base: &Path, own: &PolicyLayer) -> Result<Self, ConfigError> {
         let assist = assist_of(
             &raw.assist,
             &raw.sdk,

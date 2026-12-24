@@ -3563,8 +3563,10 @@ fn a_slip_inside_a_list_entry_is_told_by_the_declared_key() {
     assert!(said.contains("members[0]"), "{said}");
     assert!(said.contains("did you mean `account`?"), "{said}");
     assert!(!said.contains("acount"), "{said}");
-    let opener = parse("[[host.openers]]\nid = \"a\"\nlabel = \"A\"\nprogram = \"a\"\nargz = [\"{path}\"]\n")
-        .expect_err("an opener's key is not declared");
+    let opener = parse(
+        "[[host.openers]]\nid = \"a\"\nlabel = \"A\"\nprogram = \"a\"\nargz = [\"{path}\"]\n",
+    )
+    .expect_err("an opener's key is not declared");
     let said = opener.to_string();
     assert!(said.contains("did you mean `args`?"), "{said}");
     assert!(!said.contains("argz"), "{said}");
@@ -3581,6 +3583,14 @@ fn a_member_whose_agent_no_entry_names_is_noted_and_not_refused() {
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes[0].contains("[host.roles.r] members[1]"), "{notes:?}");
     assert!(notes[0].contains("did you mean `Claude`?"), "{notes:?}");
-    assert!(notes[1].contains("members[2]") && !notes[1].contains("did you mean"), "{notes:?}");
-    assert!(notes.iter().all(|note| !note.contains("zzzzzzzz") && !note.contains("Claudee")), "{notes:?}");
+    assert!(
+        notes[1].contains("members[2]") && !notes[1].contains("did you mean"),
+        "{notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .all(|note| !note.contains("zzzzzzzz") && !note.contains("Claudee")),
+        "{notes:?}"
+    );
 }

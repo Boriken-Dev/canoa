@@ -9,12 +9,12 @@ use coqui_peer_webcrypto::PeerId;
 use indexmap::IndexMap;
 
 use super::entries_parse::TransportSpec;
-pub(super) use crate::named::Named;
 use super::{
     AssistChoice, AssistConfig, AssistPool, ConfigError, DEFAULT_CHOICE, DIRECT_ROUTE,
     DelegateConfig, HarnessTable, KbConfig, KbEmbedder, KbRanker, KbSearch, NetworkRoutes,
     OpenerConfig, Repeat, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable, SecretConfig,
 };
+pub(super) use crate::named::Named;
 
 #[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
@@ -994,10 +994,11 @@ pub(super) fn assist_of(
         }
         let key_env = text("key_env", &raw.key_env)?;
         // The provider's own keys reach it as the JSON object its kind carries: the one place they are made.
-        let settings = guatiao_serde::adapt::from_value::<serde_json::Map<String, serde_json::Value>>(
-            &Value::from(raw.settings.clone()),
-        )
-        .map_err(|_| invalid(format!("[sdk.{name}] holds a setting that cannot be read")))?;
+        let settings =
+            guatiao_serde::adapt::from_value::<serde_json::Map<String, serde_json::Value>>(
+                &Value::from(raw.settings.clone()),
+            )
+            .map_err(|_| invalid(format!("[sdk.{name}] holds a setting that cannot be read")))?;
         out.sdk.insert(
             name.clone(),
             SdkTable {
