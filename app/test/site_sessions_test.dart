@@ -1,9 +1,10 @@
 // The panel for the page in front: a session started from a webpage works in a scratch folder of that site, the panel lists the
 // site's earlier sessions to resume or start another beside, and nothing of another site reaches it.
 import 'dart:async';
-import 'dart:convert';
 
+import 'package:caney/instance_link.dart';
 import 'package:canoa/client/client_mode.dart';
+import 'package:canoa/client/hand_over.dart';
 import 'package:canoa/client/pane_link.dart';
 import 'package:canoa/client/relation.dart';
 import 'package:canoa/client/relation_source.dart';
@@ -14,7 +15,6 @@ import 'package:canoa/main.dart';
 import 'package:canoa/profile/report.dart' show clientMeta, loadoutMeta, presetMeta;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/workspace/site_meta.dart';
-import 'package:coqui_acp/page.dart';
 import 'package:canoa/client/related_rail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -22,11 +22,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart' show settle, until;
 import 'fixtures/fake_tab_bridge.dart';
+import 'fixtures/site_provider.dart';
 import 'fixtures/sample_render.dart' show samplesSkip;
 
-final _peer = 'sha256:${'ab' * 32}';
+final _peer = sitePeer;
 // What the agent's host puts the folders under; the panel does not know it.
-const _documents = '/home/ana/Documents';
+const _documents = siteDocuments;
 final _id = RegExp(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}');
 
 /// The page that frames the app, as a task pane's: it says what is in front when it learns it, and notes that the app said it listens.
@@ -51,120 +52,20 @@ final class _Pane implements PaneLink {
   }
 }
 
-final class _Agent implements AcpPageAgent {
-  @override
-  String get id => 'agent-1';
-  @override
-  String get label => 'Desk';
-  @override
-  String? get peer => _peer;
-  @override
-  bool get verified => true;
-}
-
-/// A browser provider with one granted agent, which opens a session of its own for each `session/new` and notes what it was
-/// asked. It stands for the host: a request that names a site gets a folder under its Documents, named in the answer, as the
-/// real host does.
-final class _Provider implements AcpPage {
-  final agent = _Agent();
-
-  /// The `cwd` and the site of each `session/new`, as the panel sent them.
-  final asked = <({String cwd, String? site})>[];
-
-  /// The folders the host made.
-  final newFolders = <String>[];
-  final loads = <({String id, String cwd, String? site})>[];
-
-  /// Everything each `session/new` carried, as the agent's host read it.
-  final sent = <String>[];
-
-  /// The `_meta` each `initialize` carried, where the host reads the loadout and profile a session starts with.
-  final initialized = <Map<String, Object?>>[];
-
-  /// Whether the host leaves its folder out of its answer, as one that does not know the extension would.
-  var forgets = false;
-  var requests = 0;
-  var _next = 0;
-
-  @override
-  Future<List<AcpPageAgent>> agents() async => [agent];
-
-  @override
-  Future<List<AcpPageAgent>> request({String? purpose, List<String> peers = const [], List<String> mcpOrigins = const [], bool permissions = false}) async {
-    requests++;
-    return [agent];
-  }
-
-  @override
-  Future<AcpPageConnection> connect(AcpPageAgent agent) async => _Connection(this);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-final class _Connection implements AcpPageConnection {
-  _Connection(this.owner);
-  final _Provider owner;
-  final _incoming = StreamController<String>();
-
-  @override
-  AcpPageAgent get agent => owner.agent;
-  @override
-  Stream<String> get messages => _incoming.stream;
-  @override
-  Future<void> close() async {
-    if (!_closed.isCompleted) _closed.complete('closed');
-    await _incoming.close();
-  }
-  @override
-  Future<String> get closed => _closed.future;
-  final _closed = Completer<String>();
-
-  @override
-  Future<void> send(String message) async {
-    final request = jsonDecode(message) as Map<String, dynamic>;
-    final id = request['id'];
-    if (id == null || request['method'] == null) return;
-    final params = request['params'] as Map<String, dynamic>? ?? const {};
-    Object? result = <String, Object?>{};
-    switch (request['method']) {
-      case 'initialize':
-        owner.initialized.add((params['_meta'] as Map?)?.cast<String, Object?>() ?? const {});
-        result = {'protocolVersion': 1, 'agentCapabilities': {'loadSession': true}, 'agentInfo': {'name': 'site-agent', 'version': '1.0.0'}};
-      case 'session/new':
-        final site = ((params['_meta'] as Map<String, dynamic>?)?[siteMeta] as Map<String, dynamic>?)?['site'] as String?;
-        owner.asked.add((cwd: params['cwd'] as String, site: site));
-        owner.sent.add(jsonEncode(params));
-        final number = ++owner._next;
-        final session = 'p$number';
-        result = {'sessionId': session};
-        if (site != null && !owner.forgets) {
-          final made = '00000000-0000-4000-8000-${number.toString().padLeft(12, '0')}';
-          final folder = '$_documents/Canoa/scratch/$site/$made';
-          owner.newFolders.add(folder);
-          result = {'sessionId': session, '_meta': {siteMeta: {'site': site, 'id': made, 'folder': folder}}};
-        }
-      case 'session/load':
-        final site = ((params['_meta'] as Map<String, dynamic>?)?[siteMeta] as Map<String, dynamic>?)?['site'] as String?;
-        owner.loads.add((id: params['sessionId'] as String, cwd: params['cwd'] as String, site: site));
-    }
-    _incoming.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}));
-  }
-}
-
 FakeTabBridge _bridge(String url, {String title = 'Example'}) => FakeTabBridge(front: 1)..open(OpenTab(id: 1, title: title, url: url));
 
 Future<SessionStore> _panel(
   WidgetTester tester, {
   required SessionLedger ledger,
   FakeTabBridge? bridge,
-  required _Provider provider,
+  required SiteProvider provider,
   String? workspace,
   CanoaConfig? config,
   ClientMode? mode,
   RelationSource? relations,
   bool Function(Uri)? openPage,
   PaneLink? paneLink,
+  HandOverPlatform? handOver,
 }) async {
   final store = SessionStore(ledger: ledger);
   addTearDown(store.dispose);
@@ -179,6 +80,7 @@ Future<SessionStore> _panel(
     relations: relations,
     openPage: openPage,
     paneLink: paneLink,
+    handOver: handOver,
   ));
   await settle(tester);
   return store;
@@ -193,6 +95,7 @@ Finder _tiles() => find.byWidgetPredicate((widget) => widget.key is ValueKey<Str
 
 void main() {
   chatOnlyTests();
+  handOverTests();
 
   test('the app marks its sessions as its own person\'s, not a webpage\'s', () {
     expect(siteSetup('example.com').meta, {siteMeta: {'site': 'example.com', 'own': true}});
@@ -200,7 +103,7 @@ void main() {
 
   testWidgets('a session from https://example.com/a works in scratch/example.com/<id>, which the ledger notes with its site', (tester) async {
     final ledger = SessionLedger(MemoryLedgerBackend());
-    final provider = _Provider();
+    final provider = SiteProvider();
     final store = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/a'), provider: provider);
     expect(find.byKey(const Key('related-name')), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('related-name'))).data, 'example.com');
@@ -231,7 +134,7 @@ void main() {
 
   testWidgets('reopening the panel on example.com lists the session and resumes it in its own folder', (tester) async {
     final ledger = SessionLedger(MemoryLedgerBackend());
-    final first = _Provider();
+    final first = SiteProvider();
     final opened = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/a'), provider: first);
     await _tap(tester, const Key('related-new'));
     await until(tester, () => opened.sessions.isNotEmpty && opened.sessions.first.remoteSessionId != null, 'the session to open');
@@ -240,7 +143,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
 
     // The panel is closed and opened again on the same site: a new store over the same list.
-    final provider = _Provider();
+    final provider = SiteProvider();
     final store = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/other?q=1#top'), provider: provider);
     expect(_tiles(), findsOneWidget);
     expect(find.text('Earlier on example.com'), findsOneWidget);
@@ -258,7 +161,7 @@ void main() {
 
   testWidgets('another site lists none of it, and neither does a parent or a child domain', (tester) async {
     final ledger = SessionLedger(MemoryLedgerBackend());
-    final provider = _Provider();
+    final provider = SiteProvider();
     final opened = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/a'), provider: provider);
     await _tap(tester, const Key('related-new'));
     await until(tester, () => opened.sessions.isNotEmpty && opened.sessions.first.remoteSessionId != null, 'the session to open');
@@ -270,7 +173,7 @@ void main() {
       // Another port or another scheme is another origin.
       'https://example.com:8443/', 'http://example.com/',
     ]) {
-      await _panel(tester, ledger: ledger, bridge: _bridge(url), provider: _Provider());
+      await _panel(tester, ledger: ledger, bridge: _bridge(url), provider: SiteProvider());
       expect(find.byKey(const Key('related-name')), findsOneWidget, reason: url);
       expect(_tiles(), findsNothing, reason: url);
       expect(find.textContaining('Earlier on'), findsNothing, reason: url);
@@ -283,7 +186,7 @@ void main() {
 
   testWidgets('a new session from the same site gets a folder of its own, and the site lists both newest first', (tester) async {
     final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
-    final provider = _Provider();
+    final provider = SiteProvider();
     final store = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/a'), provider: provider);
     await _tap(tester, const Key('related-new'));
     await until(tester, () => store.sessions.length == 1 && store.sessions.first.remoteSessionId != null, 'the first session');
@@ -306,14 +209,14 @@ void main() {
       'chrome://extensions/', 'file:///C:/Work/a.html', 'about:blank', 'https://[::1]/', 'https://con/', 'https://a%2f..%2fb/',
       'javascript:alert(1)', 'https://c:80:90/',
     ]) {
-      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge(url), provider: _Provider());
+      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge(url), provider: SiteProvider());
       expect(find.byKey(const Key('related-name')), findsNothing, reason: url);
       await tester.pumpWidget(const SizedBox());
     }
   });
 
   testWidgets('the panel never asks for the Documents folder, and passes no path whatever canoa.cfg says', (tester) async {
-    final provider = _Provider();
+    final provider = SiteProvider();
     final store = await _panel(
       tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://Example.COM/a'), provider: provider,
       workspace: r'${documents}/Work/${fqdn}/chat-${session}',
@@ -329,7 +232,7 @@ void main() {
 
   testWidgets('a host that does not say which folder it made fails the session, and nothing is kept', (tester) async {
     final ledger = SessionLedger(MemoryLedgerBackend());
-    final provider = _Provider()..forgets = true;
+    final provider = SiteProvider()..forgets = true;
     final store = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/'), provider: provider);
     await _tap(tester, const Key('related-new'));
     await until(tester, () => find.byKey(const Key('related-failed')).evaluate().isNotEmpty, 'the failure');
@@ -340,7 +243,7 @@ void main() {
 
   testWidgets('sample: the side panel for a site lists its earlier sessions (CANOA_SAMPLES_DIR)', (tester) async {
     final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
-    final provider = _Provider();
+    final provider = SiteProvider();
     final opened = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/docs'), provider: provider);
     for (var count = 1; count <= 2; count++) {
       await _tap(tester, const Key('related-new'));
@@ -350,7 +253,7 @@ void main() {
       await settle(tester);
     }
     await tester.pumpWidget(const SizedBox());
-    await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/docs'), provider: _Provider());
+    await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/docs'), provider: SiteProvider());
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('ext_panel_site_sessions.png'));
   }, skip: samplesSkip);
 }
@@ -395,7 +298,7 @@ Future<ChatSession> _start(WidgetTester tester, SessionStore store, String name)
 void chatOnlyTests() {
   group('the chat-only app', () {
     testWidgets('shows the conversation and the sessions of the page, with none of the whole app\'s sections', (tester) async {
-      final provider = _Provider();
+      final provider = SiteProvider();
       final store = await _panel(
         tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: provider, mode: _chatOnly,
       );
@@ -417,7 +320,7 @@ void chatOnlyTests() {
     });
 
     testWidgets('the whole app is unchanged where nothing asks for the chat alone', (tester) async {
-      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: _Provider());
+      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: SiteProvider());
       await _openDrawer(tester);
       expect(find.byKey(const ValueKey('section settings')), findsOneWidget);
       expect(find.byKey(const ValueKey('section store')), findsOneWidget);
@@ -427,7 +330,7 @@ void chatOnlyTests() {
     testWidgets('a session started on a page is listed first on that page\'s origin, then the others', (tester) async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
       final bridge = _bridge('https://example.com/a', title: 'Docs');
-      final store = await _panel(tester, ledger: ledger, bridge: bridge, provider: _Provider(), mode: _chatOnly);
+      final store = await _panel(tester, ledger: ledger, bridge: bridge, provider: SiteProvider(), mode: _chatOnly);
       final onExample = await _start(tester, store, 'About example');
       bridge.open(const OpenTab(id: 2, title: 'Other', url: 'https://other.test/x'));
       bridge.bring(2);
@@ -457,7 +360,7 @@ void chatOnlyTests() {
     testWidgets('earlier sessions of the origin are listed first and the other earlier ones follow', (tester) async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
       final bridge = _bridge('https://example.com/a');
-      final first = await _panel(tester, ledger: ledger, bridge: bridge, provider: _Provider(), mode: _chatOnly);
+      final first = await _panel(tester, ledger: ledger, bridge: bridge, provider: SiteProvider(), mode: _chatOnly);
       await _start(tester, first, 'Kept on example');
       await tester.runAsync(() => first.close(first.sessions.single));
       bridge.open(const OpenTab(id: 2, title: 'Other', url: 'https://other.test/'));
@@ -467,7 +370,7 @@ void chatOnlyTests() {
       await tester.runAsync(() => first.close(first.sessions.single));
       await tester.pumpWidget(const SizedBox());
 
-      final store = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/b'), provider: _Provider(), mode: _chatOnly);
+      final store = await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/b'), provider: SiteProvider(), mode: _chatOnly);
       await _openDrawer(tester);
       Finder inDrawer(Finder finder) => find.descendant(of: find.byType(Drawer), matching: finder);
       expect(inDrawer(find.text('Earlier on example.com')), findsOneWidget);
@@ -485,25 +388,25 @@ void chatOnlyTests() {
     testWidgets('"This page only" narrows the list to the page, not its whole origin', (tester) async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
       final bridge = _bridge('https://example.com/a');
-      final first = await _panel(tester, ledger: ledger, bridge: bridge, provider: _Provider(), mode: _chatOnly);
+      final first = await _panel(tester, ledger: ledger, bridge: bridge, provider: SiteProvider(), mode: _chatOnly);
       await _start(tester, first, 'On a');
       await tester.runAsync(() => first.close(first.sessions.single));
       await tester.pumpWidget(const SizedBox());
 
-      await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/b'), provider: _Provider(), mode: _chatOnly);
+      await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/b'), provider: SiteProvider(), mode: _chatOnly);
       expect(_tiles(), findsOneWidget, reason: 'the origin');
       await _tap(tester, const Key('related-narrow'));
       expect(_tiles(), findsNothing, reason: 'another page of it');
       await tester.pumpWidget(const SizedBox());
 
-      await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/a/'), provider: _Provider(), mode: _chatOnly);
+      await _panel(tester, ledger: ledger, bridge: _bridge('https://example.com/a/'), provider: SiteProvider(), mode: _chatOnly);
       await _tap(tester, const Key('related-narrow'));
       expect(_tiles(), findsOneWidget, reason: 'the same page, its trailing slash aside');
     });
 
     testWidgets('a relation that is not a webpage works the same: the client gives it, and a session of it is listed first', (tester) async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
-      final provider = _Provider();
+      final provider = SiteProvider();
       final relation = ManualRelation(const Relation(kind: Relation.conversationKind, key: 'c-1', label: 'Quarterly numbers'));
       addTearDown(relation.dispose);
       final store = await _panel(tester, ledger: ledger, provider: provider, mode: _chatOnly, relations: relation);
@@ -536,7 +439,7 @@ void chatOnlyTests() {
 
     testWidgets('a task pane that learns what is open later switches the related list with no reload', (tester) async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
-      final provider = _Provider();
+      final provider = SiteProvider();
       final pane = _Pane();
       final mode = ClientMode.fromUri(Uri.parse('https://canoa.example/office/app/?mode=chat&relation=conversation:c-1&label=Quarterly%20numbers'));
       final store = await _panel(tester, ledger: ledger, provider: provider, mode: mode, paneLink: pane);
@@ -575,7 +478,7 @@ void chatOnlyTests() {
       final pane = _Pane();
       final own = ManualRelation(const Relation(kind: Relation.conversationKind, key: 'c-1', label: 'Mine'));
       addTearDown(own.dispose);
-      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), provider: _Provider(), mode: _chatOnly, relations: own, paneLink: pane);
+      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), provider: SiteProvider(), mode: _chatOnly, relations: own, paneLink: pane);
       expect(pane.readied, 0);
       pane.say(const Relation(kind: Relation.conversationKind, key: 'c-2', label: 'Other'));
       await settle(tester);
@@ -583,14 +486,14 @@ void chatOnlyTests() {
 
       final full = _Pane();
       await tester.pumpWidget(const SizedBox());
-      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), provider: _Provider(), paneLink: full);
+      await _panel(tester, ledger: SessionLedger(MemoryLedgerBackend()), provider: SiteProvider(), paneLink: full);
       expect(full.readied, 0, reason: 'the whole app is no pane');
     });
 
     testWidgets('the address names the mode and what is in front', (tester) async {
       final ledger = SessionLedger(MemoryLedgerBackend());
       final mode = ClientMode.fromUri(Uri.parse('https://canoa.example/app/?mode=chat&relation=document:abc&label=Plan'));
-      await _panel(tester, ledger: ledger, provider: _Provider(), mode: mode);
+      await _panel(tester, ledger: ledger, provider: SiteProvider(), mode: mode);
       expect(tester.widget<Text>(find.byKey(const Key('related-name'))).data, 'Plan');
       await _openDrawer(tester);
       expect(find.byKey(const ValueKey('section settings')), findsNothing);
@@ -599,7 +502,7 @@ void chatOnlyTests() {
     testWidgets('a link opens the whole app in a page of its own, with nothing of the chat-only mode in its address', (tester) async {
       final opened = <Uri>[];
       await _panel(
-        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: _Provider(),
+        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: SiteProvider(),
         mode: _chatOnly, openPage: (address) {
           opened.add(address);
           return true;
@@ -619,7 +522,7 @@ void chatOnlyTests() {
       final opened = <Uri>[];
       final ledger = SessionLedger(MemoryLedgerBackend());
       final store = await _panel(
-        tester, ledger: ledger, bridge: _bridge('https://example.com/a'), provider: _Provider(),
+        tester, ledger: ledger, bridge: _bridge('https://example.com/a'), provider: SiteProvider(),
         mode: _chatOnly, openPage: (address) {
           opened.add(address);
           return true;
@@ -638,7 +541,7 @@ void chatOnlyTests() {
     testWidgets('what the whole app does with a section opens the whole app instead', (tester) async {
       final opened = <Uri>[];
       await _panel(
-        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: _Provider(),
+        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: SiteProvider(),
         mode: _chatOnly, openPage: (address) {
           opened.add(address);
           return true;
@@ -652,7 +555,7 @@ void chatOnlyTests() {
     });
 
     testWidgets('the loadout and profile are chosen beside New session, and the session starts with them', (tester) async {
-      final provider = _Provider();
+      final provider = SiteProvider();
       final store = await _panel(
         tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: provider,
         mode: _chatOnly, config: _withLoadouts,
@@ -685,7 +588,7 @@ void chatOnlyTests() {
         ('word', const Relation(kind: Relation.documentKind, key: 'd1', label: 'Budget.docx'), 'docs'),
         ('excel', const Relation(kind: Relation.documentKind, key: 'd2', label: 'Sheet.xlsx'), 'writing'),
       ]) {
-        final provider = _Provider();
+        final provider = SiteProvider();
         final store = await _panel(
           tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: client == 'browser' ? _bridge('https://example.com/a') : null,
           provider: provider, config: _withLoadouts,
@@ -703,7 +606,7 @@ void chatOnlyTests() {
     });
 
     testWidgets('a kind\'s default naming a loadout canoa.cfg lost starts with the default and says so', (tester) async {
-      final provider = _Provider();
+      final provider = SiteProvider();
       final store = await _panel(
         tester, ledger: SessionLedger(MemoryLedgerBackend()), provider: provider,
         config: CanoaConfig.parse('[loadouts.writing]\n[defaults]\nloadout = "writing"\n[defaults.clients]\noutlook = "gone"\n'),
@@ -717,7 +620,7 @@ void chatOnlyTests() {
     });
 
     testWidgets('a profile that names a loadout of its own wins over the kind\'s default', (tester) async {
-      final provider = _Provider();
+      final provider = SiteProvider();
       final store = await _panel(
         tester, ledger: SessionLedger(MemoryLedgerBackend()), provider: provider, config: _withLoadouts,
         mode: const ClientMode(chatOnly: true, client: 'outlook'),
@@ -738,7 +641,7 @@ void chatOnlyTests() {
     });
 
     testWidgets('canoa.cfg with no loadout and no profile offers nothing to choose, and the session starts as before', (tester) async {
-      final provider = _Provider();
+      final provider = SiteProvider();
       final store = await _panel(
         tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: provider, mode: _chatOnly,
       );
@@ -752,7 +655,7 @@ void chatOnlyTests() {
 
     testWidgets('sample: the side panel chooses the loadout and profile beside New session (CANOA_SAMPLES_DIR)', (tester) async {
       await _panel(
-        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/docs', title: 'Docs'), provider: _Provider(),
+        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/docs', title: 'Docs'), provider: SiteProvider(),
         mode: _chatOnly, config: _withLoadouts,
       );
       await tester.tap(find.byKey(const Key('start-loadout')));
@@ -763,7 +666,7 @@ void chatOnlyTests() {
     testWidgets('sample: the chat-only drawer lists the page\'s sessions first (CANOA_SAMPLES_DIR)', (tester) async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _Clock().now);
       final bridge = _bridge('https://example.com/docs', title: 'Docs');
-      final store = await _panel(tester, ledger: ledger, bridge: bridge, provider: _Provider(), mode: _chatOnly);
+      final store = await _panel(tester, ledger: ledger, bridge: bridge, provider: SiteProvider(), mode: _chatOnly);
       final onExample = await _start(tester, store, 'Summarise the changelog');
       await tester.runAsync(() => store.close(onExample));
       await settle(tester);
@@ -790,3 +693,221 @@ final class _Clock {
   var _at = DateTime.utc(2026, 11, 12, 9);
   DateTime now() => _at = _at.add(const Duration(minutes: 1));
 }
+
+/// The full page of the extension as the panel's test has it: the other end of the link, which joins when the panel opens the page,
+/// and says what the test tells it to.
+final class _FullPage {
+  _FullPage({this.joins = true, this.open, this.knows = true}) {
+    final (first, second) = memoryChannels();
+    _first = first;
+    _second = second;
+  }
+
+  final bool joins, knows;
+  final Future<void> Function(HandOverRecord)? open;
+  late final LinkChannel _first, _second;
+  final addresses = <Uri>[];
+  final opened = <HandOverRecord>[];
+  final applied = <HandedConversation>[];
+  late final HandOverReceiver receiver;
+  InstanceLink? link;
+  var shown = 0;
+  var pageIsOpen = true;
+
+  late final platform = HandOverPlatform(channel: (_) => _first, takeName: () => null, showPage: () async {
+    shown++;
+    return pageIsOpen;
+  });
+
+  bool openPage(Uri address) {
+    addresses.add(address);
+    if (joins) {
+      unawaited(() async {
+        link = await InstanceLink.connect(_second, me: InstanceInfo(id: 'full-page-${_pageNumber++}', name: 'full page'), side: LinkSide.second);
+        receiver = HandOverReceiver(
+          link!,
+          knows: (_) async => knows,
+          open: (record) async {
+            opened.add(record);
+            await open?.call(record);
+          },
+          apply: (conversation) async => applied.add(conversation),
+        );
+      }());
+    }
+    return true;
+  }
+}
+
+var _pageNumber = 0;
+
+void handOverTests() {
+  group('the panel hands its conversation to the full page', () {
+    Future<(SessionStore, ChatSession, _FullPage)> started(WidgetTester tester, _FullPage page) async {
+      final store = await _panel(
+        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: SiteProvider(),
+        mode: _chatOnly, openPage: page.openPage, handOver: page.platform,
+      );
+      final session = await _start(tester, store, 'About the page');
+      await tester.enterText(find.byType(EditableText).last, 'Look at the third paragraph and');
+      // What this agent takes is not the question here: the picture is what the person had chosen.
+      session.attachments.add(Attachment.image('shot.png', 'image/png', [1, 2, 3, 4, 5], path: '/tmp/shot.png'));
+      await settle(tester);
+      return (store, session, page);
+    }
+
+    Future<void> tapOpen(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      await tester.tap(find.text('Open in Canoa'));
+      await settle(tester, 200);
+    }
+
+    String composerText(WidgetTester tester) => tester.widget<EditableText>(find.byType(EditableText).last).controller.text;
+
+    testWidgets('moves the draft and the files to the page, and the panel lets go and says where the conversation went', (tester) async {
+      final page = _FullPage();
+      final (store, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await until(tester, () => session.handedOver, 'the hand-over to be taken');
+      expect(page.addresses.single.queryParameters['view'], 'full');
+      expect(page.addresses.single.queryParameters['conversation'], isNotNull, reason: 'the page opens on the conversation by its address');
+      expect(page.addresses.single.fragment, startsWith('link='));
+      expect(isLinkName(page.addresses.single.fragment.substring('link='.length)), isTrue);
+      expect(page.opened.single.session, session.remoteSessionId);
+      expect(page.opened.single.host, _peer);
+      expect(page.applied.single.text, 'Look at the third paragraph and');
+      expect(page.applied.single.attachments.single.name, 'shot.png');
+      expect(page.applied.single.attachments.single.bytes, [1, 2, 3, 4, 5], reason: 'the picture came through its stream');
+      expect(page.applied.single.attachments.single.path, '/tmp/shot.png');
+      expect(session.draftText, isEmpty);
+      expect(session.attachments, isEmpty);
+      expect(composerText(tester), isEmpty, reason: 'the panel no longer holds it');
+      expect(find.byKey(const Key('handed-over-line')), findsOneWidget);
+      expect(find.text('This conversation is open in a full page.'), findsOneWidget);
+      expect(find.byKey(const Key('handed-over-show')), findsOneWidget, reason: 'a way back to it');
+      await _tap(tester, const Key('handed-over-show'));
+      expect(page.shown, 1);
+      expect(store.sessions, contains(session), reason: 'the conversation is still the panel\'s to show');
+    });
+
+    testWidgets('a page closed since is said so, and the line that pointed to it goes', (tester) async {
+      final page = _FullPage();
+      final (_, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await until(tester, () => session.handedOver, 'the hand-over to be taken');
+      page.pageIsOpen = false;
+      await _tap(tester, const Key('handed-over-show'));
+      expect(page.shown, 1);
+      await until(tester, () => find.textContaining('full page is closed').evaluate().isNotEmpty, 'the words for a page that is closed');
+      expect(session.handedOver, isFalse);
+      expect(find.byKey(const Key('handed-over-line')), findsNothing);
+    });
+
+    testWidgets('a page that answers to nobody leaves the draft where it was and says the page did not answer', (tester) async {
+      final page = _FullPage(joins: false);
+      final (_, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await tester.pump(const Duration(seconds: 61));
+      await settle(tester);
+      expect(find.textContaining('did not answer, so nothing was moved'), findsOneWidget);
+      expect(session.draftText, 'Look at the third paragraph and');
+      expect(session.attachments.single.name, 'shot.png');
+      expect(composerText(tester), 'Look at the third paragraph and');
+      expect(session.handedOver, isFalse);
+      expect(find.byKey(const Key('handed-over-line')), findsNothing);
+    });
+
+    testWidgets('a host that shows the conversation to one client only: its words reach the person and the panel keeps everything', (tester) async {
+      final page = _FullPage(open: (_) async => throw const HandOverRefusal('This conversation is shown to one client only.'));
+      final (_, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await until(tester, () => find.textContaining('shown to one client only').evaluate().isNotEmpty, 'the reason');
+      expect(find.textContaining('could not take it'), findsOneWidget);
+      expect(session.draftText, 'Look at the third paragraph and');
+      expect(session.attachments, hasLength(1));
+      expect(composerText(tester), 'Look at the third paragraph and');
+      expect(page.applied, isEmpty);
+    });
+
+    testWidgets('an address outside the hosts this browser is paired with is refused with its reason', (tester) async {
+      final page = _FullPage(knows: false);
+      final (_, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await until(tester, () => find.textContaining('not paired').evaluate().isNotEmpty, 'the reason');
+      expect(session.draftText, 'Look at the third paragraph and');
+      expect(page.opened, isEmpty);
+    });
+
+    testWidgets('a page closed after it said it was ready but before it took it leaves the panel as it was', (tester) async {
+      late _FullPage page;
+      page = _FullPage(open: (_) async => page.link!.close());
+      final (_, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await until(tester, () => find.textContaining('ended before it answered').evaluate().isNotEmpty, 'the words for a link that ended');
+      expect(session.draftText, 'Look at the third paragraph and');
+      expect(session.attachments, hasLength(1));
+      expect(session.handedOver, isFalse);
+      expect(page.applied, isEmpty);
+    });
+
+    testWidgets('a page that is not ready in time has the offer withdrawn, and the panel keeps everything', (tester) async {
+      final never = Completer<void>();
+      final page = _FullPage(open: (_) => never.future);
+      final (_, session, _) = await started(tester, page);
+      await tapOpen(tester);
+      await settle(tester, 200);
+      await tester.pump(const Duration(seconds: 61));
+      await settle(tester);
+      expect(find.textContaining('did not answer in time'), findsOneWidget);
+      expect(session.draftText, 'Look at the third paragraph and');
+      expect(session.handedOver, isFalse);
+      never.complete();
+      await settle(tester);
+      expect(page.applied, isEmpty, reason: 'a take that comes later is false');
+    });
+
+    testWidgets('a message too long to carry opens the page as before, keeps the draft, and says so', (tester) async {
+      final page = _FullPage(joins: false);
+      final (_, session, _) = await started(tester, page);
+      session.draftText = 'x' * (InstanceLink.maxHandOver + 1);
+      await tapOpen(tester);
+      await until(tester, () => find.textContaining('too long to carry').evaluate().isNotEmpty, 'the words for a draft too long');
+      expect(page.addresses.single.hasFragment, isFalse, reason: 'a page opened with no link name');
+      expect(page.opened, isEmpty);
+      expect(session.draftText, hasLength(InstanceLink.maxHandOver + 1));
+    });
+
+    testWidgets('where the browser gives no link between pages the page opens on the conversation, as it always did', (tester) async {
+      final opened = <Uri>[];
+      final store = await _panel(
+        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: SiteProvider(),
+        mode: _chatOnly, openPage: (address) {
+          opened.add(address);
+          return true;
+        },
+      );
+      final session = await _start(tester, store, 'About the page');
+      store.keepDraftText(session, 'stays');
+      await tapOpen(tester);
+      expect(opened.single.hasFragment, isFalse);
+      expect(opened.single.queryParameters['conversation'], isNotNull);
+      expect(session.draftText, 'stays');
+      expect(session.handedOver, isFalse);
+    });
+
+    testWidgets('a conversation not started has no address, so the page opens as before and nothing is handed over', (tester) async {
+      final page = _FullPage(joins: false);
+      await _panel(
+        tester, ledger: SessionLedger(MemoryLedgerBackend()), bridge: _bridge('https://example.com/a'), provider: SiteProvider(),
+        mode: _chatOnly, openPage: page.openPage, handOver: page.platform,
+      );
+      await _openDrawer(tester);
+      await tester.tap(find.byKey(const Key('open-full-app')));
+      await settle(tester);
+      expect(page.addresses.single.hasFragment, isFalse);
+      expect(page.opened, isEmpty);
+    });
+  });
+}
+

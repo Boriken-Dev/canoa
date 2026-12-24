@@ -238,7 +238,7 @@ void main() {
         InstanceLink.connect(first, me: const InstanceInfo(id: 'panel', name: 'side panel'), side: LinkSide.first),
         InstanceLink.connect(second, me: InstanceInfo(id: _pageId(), name: 'full page'), side: LinkSide.second),
       ]);
-      lastPage = _Page(links[1]);
+      _lastPage = _Page(links[1]);
       final result = await sendHandOver(links[0], EncodedHandOver(Uint8List.fromList(utf8.encode(jsonEncode(record))), files), id);
       await links[0].close();
       return result;
@@ -255,14 +255,14 @@ void main() {
       final result = await offerRecord(record(version: 2));
       expect(result, isA<HandOverRefused>());
       expect((result as HandOverRefused).why, contains('version'));
-      expect(lastPage.opened, isEmpty);
+      expect(_lastPage.opened, isEmpty);
     });
 
     test('a record that is not one', () async {
       expect(await offerRecord({'version': 1, 'id': 'one'}), isA<HandOverRefused>());
       expect(await offerRecord(record(text: 5)), isA<HandOverRefused>());
       expect(await offerRecord(record(conversation: {'host': 'sha256:aa'})), isA<HandOverRefused>(), reason: 'no session to open');
-      expect(lastPage.opened, isEmpty);
+      expect(_lastPage.opened, isEmpty);
     });
 
     test('a record whose id is not the offer\'s', () async {
@@ -372,7 +372,7 @@ void main() {
   });
 }
 
-late _Page lastPage;
+late _Page _lastPage;
 
 // The page's own id, as each page makes one: a link remembers the hand-overs it took by it, for as long as the program runs.
 var _pages = 0;

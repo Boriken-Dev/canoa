@@ -201,6 +201,8 @@ class _ConversationViewState extends State<ConversationView> {
       }
       _scroll.jumpTo(max(0, _scroll.position.maxScrollExtent - fromEnd));
     });
+    // A callback after the next frame waits for one that nothing else may ask for.
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _followReplies() {
