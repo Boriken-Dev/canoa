@@ -557,11 +557,12 @@ class _RoleDialogState extends State<RoleDialog> {
   Widget _tieRow(BuildContext context, int at) {
     final text = AppText.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final name = text('roles.strategy.${_chain[at]}');
     return Padding(
       key: Key('role-strategy-row $at'),
       padding: const EdgeInsets.only(top: 2),
       child: Row(children: [
-        Expanded(child: Text('$at. ${text('roles.strategy.${_chain[at]}')}')),
+        Expanded(child: Text('$at. $name')),
         IconButton(
           key: Key('role-strategy-up $at'),
           tooltip: text('roles.earlier'),
