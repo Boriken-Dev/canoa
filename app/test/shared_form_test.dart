@@ -172,12 +172,13 @@ void main() {
     expect(controller.ready, isFalse);
     expect(controller.check(), isFalse);
 
-    // The library the fixture gave stays; only the first look failed.
+    // The library the fixture gave stays; only the first look failed. Drawing the form needs it.
+    if (guatiaoSkip != null) return forgetGuatiaoLoading();
     loaderForTest = () async {};
     final again = SharedFormController();
     await tester.pumpWidget(_page(SharedForm(key: const ValueKey('again'), controller: again, schema: _schema)));
     await tester.pumpAndSettle();
-    if (guatiaoSkip == null) expect(again.ready, isTrue);
+    expect(again.ready, isTrue);
     forgetGuatiaoLoading();
   });
 }
