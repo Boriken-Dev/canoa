@@ -10,7 +10,9 @@ use alloc::vec::Vec;
 use core::fmt;
 use std::path::{Path, PathBuf};
 
-use coqui_acp_api::guatiao::{Alloc, FromValue, Map as Table, Value as Document};
+use coqui_acp_api::guatiao::{
+    Alloc, FromValue, Map as Table, MapError, Schema, ToValue, Value as Document,
+};
 use coqui_acp_harness::{Access, Approvals, Sandbox};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
@@ -357,12 +359,20 @@ impl Layer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ProfileError {
-    /// Not TOML, or not of the profile's shape: a key no profile has, a key twice, a value of the wrong type.
+    /// Not TOML, or a key given twice.
     Parse {
         /// 1-based line, when the parser gives one.
         line: usize,
         /// 1-based column.
         column: usize,
+    },
+    /// Not of a profile's shape: a key no profile has, or a value of the wrong type.
+    Shape {
+        /// The key of the wrong value, such as `mcp.files.args`, or the table holding a key no profile has; empty for the
+        /// profile itself.
+        key: String,
+        /// What it needed, or the key a profile has that is nearest to the one it has not; never the text of either.
+        what: String,
     },
     /// A setting the schema refuses.
     Invalid {
@@ -404,7 +414,7 @@ impl ProfileError {
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
-            Self::Parse { .. } => "parse",
+            Self::Parse { .. } | Self::Shape { .. } => "parse",
             Self::Invalid { rule, .. } => match rule {
                 Rule::Name => "name",
                 Rule::Path => "path",
@@ -420,10 +430,11 @@ impl ProfileError {
 impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Parse { line, column } => write!(
-                f,
-                "the profile is not TOML of a profile's shape at line {line}, column {column}"
-            ),
+            Self::Parse { line, column } => {
+                write!(f, "the profile is not TOML at line {line}, column {column}")
+            }
+            Self::Shape { key, what } if key.is_empty() => write!(f, "the profile: {what}"),
+            Self::Shape { key, what } => write!(f, "profile {key}: {what}"),
             Self::Invalid { key, rule } => {
                 let what = match rule {
                     Rule::Name => "a name has characters or a length the schema refuses",
@@ -447,7 +458,7 @@ impl fmt::Display for ProfileError {
 
 impl core::error::Error for ProfileError {}
 
-#[derive(FromValue)]
+#[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawProfile {
     model: Option<String>,
@@ -466,7 +477,7 @@ struct RawProfile {
     mcp: Named<RawMcp>,
 }
 
-#[derive(FromValue)]
+#[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawAccess {
     sandbox: Option<String>,
@@ -474,7 +485,7 @@ struct RawAccess {
     approvals: Option<String>,
 }
 
-#[derive(FromValue)]
+#[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawDelegate {
     default: Option<String>,
@@ -482,14 +493,14 @@ struct RawDelegate {
     max_running: Option<i64>,
 }
 
-#[derive(FromValue)]
+#[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawContext {
     text: Option<String>,
     file: Option<String>,
 }
 
-#[derive(FromValue)]
+#[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawEnv {
     value: Option<String>,
@@ -498,14 +509,14 @@ struct RawEnv {
     remove: Option<bool>,
 }
 
-#[derive(FromValue)]
+#[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawSkill {
     path: Option<String>,
     remove: Option<bool>,
 }
 
-#[derive(FromValue)]
+#[derive(ToValue, FromValue, Schema)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 struct RawMcp {
     #[map(rename = "type")]
@@ -524,9 +535,8 @@ impl Profile {
     ///
     /// # Errors
     ///
-    /// [`ProfileError::Parse`] for text that is not TOML of a profile's shape; [`ProfileError::Invalid`] for a setting the
-    /// schema refuses. A syntax error says where it stopped; a key or a value that is not a profile's is told at line 1, column 1,
-    /// as a table's is.
+    /// [`ProfileError::Parse`] for text that is not TOML; [`ProfileError::Shape`] for a key or a value that is not a profile's;
+    /// [`ProfileError::Invalid`] for a setting the schema refuses.
     pub fn from_str(text: &str, kind: LayerKind) -> Result<Self, ProfileError> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let document = guatiao_serde::text::toml::from_str(
@@ -540,8 +550,7 @@ impl Profile {
                 .map_or((1, 1), |place| (place.line, place.column));
             ProfileError::Parse { line, column }
         })?;
-        let raw = RawProfile::from_value(&document)
-            .map_err(|_| ProfileError::Parse { line: 1, column: 1 })?;
+        let raw = RawProfile::from_value(&document).map_err(|error| shape(&error))?;
         Self::checked(raw, kind)
     }
 
@@ -549,10 +558,9 @@ impl Profile {
     ///
     /// # Errors
     ///
-    /// As [`Profile::from_str`]; a parse error has no position.
+    /// As [`Profile::from_str`], bar [`ProfileError::Parse`].
     pub fn from_table(table: Table, kind: LayerKind) -> Result<Self, ProfileError> {
-        let raw = RawProfile::from_value(&Document::from(table))
-            .map_err(|_| ProfileError::Parse { line: 1, column: 1 })?;
+        let raw = RawProfile::from_value(&Document::from(table)).map_err(|error| shape(&error))?;
         Self::checked(raw, kind)
     }
 
@@ -717,6 +725,21 @@ fn checked_delegate(raw: RawDelegate) -> Result<Delegate, ProfileError> {
         sources: raw.sources,
         max_running,
     })
+}
+
+/// What a profile's reading refused. The path holds names the layer's author wrote, so one that is not plain is cut to the table
+/// that holds it.
+fn shape(error: &MapError) -> ProfileError {
+    let (key, what) = crate::closest::refused(error, &|table, key| {
+        crate::closest::unknown_with::<RawProfile>("a setting a profile does not have", table, key)
+    });
+    let plain = key.len() <= 4 * MAX_NAME && key.bytes().all(|byte| byte.is_ascii_graphic());
+    let key = if plain {
+        key
+    } else {
+        key.split('.').next().unwrap_or_default().to_owned()
+    };
+    ProfileError::Shape { key, what }
 }
 
 fn invalid(key: &str, rule: Rule) -> ProfileError {

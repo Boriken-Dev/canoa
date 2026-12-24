@@ -20,8 +20,7 @@ use super::{
     HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
     RoleMember, RunLimits, Settings, WebConfig, WebMode, WebTls,
 };
-use crate::closest::dotted;
-use guatiao::{FromValue, MapError, Tag, Value};
+use guatiao::{FromValue, MapError, Value};
 
 /// `[host.history]`. Errors name a key, never a value.
 pub(super) fn history_of(raw: RawHistory, directory: &Path) -> Result<HistoryConfig, ConfigError> {
@@ -712,51 +711,10 @@ fn unknown_key(table: &str, key: &str) -> String {
     }
 }
 
-/// A kind in a sentence.
-fn kind_of(tag: Option<Tag>) -> &'static str {
-    match tag {
-        Some(Tag::GUATIAO_BOOL) => "true or false",
-        Some(Tag::GUATIAO_NUMBER) => "a number",
-        Some(Tag::GUATIAO_STRING) => "text",
-        Some(Tag::GUATIAO_LIST) => "a list",
-        Some(Tag::GUATIAO_MAP) => "a table",
-        Some(Tag::GUATIAO_NULL) => "nothing",
-        _ => "another kind of value",
-    }
-}
-
 /// What a read of the document's value refused, as ours: the key's path and what it needed, never its value. A key nobody
 /// declared is told only for a removed one that `unknown_key` knows.
 fn shape_error(error: &MapError, file: Option<&Path>) -> ConfigError {
-    let (path, what) = match error {
-        MapError::BadValue { key, expected }
-            if expected == "a key the type declares" || expected == "a declared field" =>
-        {
-            let key = dotted(key);
-            match key.rsplit_once('.') {
-                Some((parent, last)) => (parent.to_owned(), unknown_key(parent, last)),
-                None => (String::new(), unknown_key("", &key)),
-            }
-        }
-        MapError::BadValue { key, expected } if expected == "a key given once" => {
-            (dotted(key), "a key is given twice".to_owned())
-        }
-        MapError::BadValue { key, expected } => (dotted(key), format!("not {expected}")),
-        MapError::MissingKey { key } => (dotted(key), "a value is required".to_owned()),
-        MapError::WrongType {
-            key,
-            expected,
-            found,
-        } => (
-            dotted(key),
-            format!(
-                "expected {}, found {}",
-                kind_of(Some(*expected)),
-                kind_of(*found)
-            ),
-        ),
-        _ => (String::new(), "not of the expected shape".to_owned()),
-    };
+    let (path, what) = crate::closest::refused(error, &unknown_key);
     ConfigError::Parse {
         file: file.map(Path::to_owned),
         line: None,

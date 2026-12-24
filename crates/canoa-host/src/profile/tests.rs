@@ -83,11 +83,37 @@ fn a_parse_error_has_a_position_and_no_text_from_the_document() {
     };
     assert_eq!(line, 2);
     assert!(!error.to_string().contains("hunter2") && !error.to_string().contains("secret_key"));
-    // A key the profile does not have is refused by the description of a profile, which has no position to give.
+    // A key the profile does not have is told by the table that holds it.
     let error = Profile::from_str("model = \"a\"\nsecret_key = \"hunter2\"\n", LayerKind::User)
         .expect_err("refused");
-    assert!(matches!(error, ProfileError::Parse { .. }));
+    assert!(matches!(&error, ProfileError::Shape { key, .. } if key.is_empty()));
+    assert_eq!(error.code(), "parse");
     assert!(!error.to_string().contains("hunter2") && !error.to_string().contains("secret_key"));
+}
+
+#[test]
+fn a_slip_in_a_profile_is_told_by_its_place_and_the_key_it_was_near() {
+    for (text, told) in [
+        (
+            "modle = \"a\"\n",
+            "the profile: a setting a profile does not have; did you mean `model`?",
+        ),
+        (
+            "[mcp.files]\ncomand = \"serve\"\n",
+            "profile mcp.files: a setting a profile does not have; did you mean `command`?",
+        ),
+        (
+            "[mcp.files]\ncommand = \"serve\"\nargs = \"hunter2\"\n",
+            "profile mcp.files.args: expected a list, found text",
+        ),
+        (
+            "[env]\n\"a \\u0007b\" = 3\n",
+            "profile env: expected a table, found a number",
+        ),
+    ] {
+        let error = Profile::from_str(text, LayerKind::User).expect_err("refused");
+        assert_eq!(error.to_string(), told);
+    }
 }
 
 #[test]

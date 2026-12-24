@@ -5,7 +5,7 @@
 //! the schema of the type that refused the key, for every table of canoa.cfg and the portal's.
 
 use coqui_acp_api::guatiao::schema::{KindRef, SchemaRef, inline_refs};
-use coqui_acp_api::guatiao::{Schema, Value};
+use coqui_acp_api::guatiao::{MapError, Schema, Tag, Value};
 
 /// A key's path with each open map's key written as a step of the path: `host.agents[a].x` as `host.agents.a.x`. A position
 /// in a list stays `[2]`.
@@ -42,6 +42,56 @@ pub(crate) fn dotted(path: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// What a type's reading refused: the key's dotted path (empty for the document itself) and what it needed there, never a value.
+/// A key nobody declared is told by `unknown`, which is given the table's path and the key, and the path is then the table's.
+pub(crate) fn refused(
+    error: &MapError,
+    unknown: &dyn Fn(&str, &str) -> String,
+) -> (String, String) {
+    match error {
+        MapError::BadValue { key, expected }
+            if expected == "a key the type declares" || expected == "a declared field" =>
+        {
+            let key = dotted(key);
+            match key.rsplit_once('.') {
+                Some((parent, last)) => (parent.to_owned(), unknown(parent, last)),
+                None => (String::new(), unknown("", &key)),
+            }
+        }
+        MapError::BadValue { key, expected } if expected == "a key given once" => {
+            (dotted(key), "a key is given twice".to_owned())
+        }
+        MapError::BadValue { key, expected } => (dotted(key), format!("not {expected}")),
+        MapError::MissingKey { key } => (dotted(key), "a value is required".to_owned()),
+        MapError::WrongType {
+            key,
+            expected,
+            found,
+        } => (
+            dotted(key),
+            format!(
+                "expected {}, found {}",
+                kind_of(Some(*expected)),
+                kind_of(*found)
+            ),
+        ),
+        _ => (String::new(), "not of the expected shape".to_owned()),
+    }
+}
+
+/// A kind in a sentence.
+fn kind_of(tag: Option<Tag>) -> &'static str {
+    match tag {
+        Some(Tag::GUATIAO_BOOL) => "true or false",
+        Some(Tag::GUATIAO_NUMBER) => "a number",
+        Some(Tag::GUATIAO_STRING) => "text",
+        Some(Tag::GUATIAO_LIST) => "a list",
+        Some(Tag::GUATIAO_MAP) => "a table",
+        Some(Tag::GUATIAO_NULL) => "nothing",
+        _ => "another kind of value",
+    }
 }
 
 /// What the `parent` table of a `T` declares that is nearest to `unknown`, or nothing when nothing is near.
