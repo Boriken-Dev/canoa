@@ -63,7 +63,42 @@ const HOST = {
   control: (method, params) => send("canoa.host.control", { method, params })
 };
 
+// A full page opened by the side panel to take a conversation has the name of the link in its address's fragment. It is taken out
+// of the address as this script runs, before the app loads, and is given once: a reload, a bookmark or a copied address never
+// carries it.
+const LINK_NAME = /^#link=([A-Za-z0-9_-]{22,64})$/;
+let linkName = null;
+if (new URLSearchParams(window.location?.search ?? "").get("view") === "full") {
+  const found = LINK_NAME.exec(window.location.hash);
+  if (found) {
+    linkName = found[1];
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  }
+}
+
+// Brings the full page forward, the one the side panel handed a conversation to; false when none is open.
+async function showFullPage() {
+  const ui = chrome.runtime.getURL("ui/index.html");
+  const pages = (await chrome.tabs.query({})).filter((tab) => {
+    if (!tab.url?.startsWith(ui)) return false;
+    return new URL(tab.url).searchParams.get("view") === "full";
+  });
+  const page = pages.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0];
+  if (!page) return false;
+  await chrome.tabs.update(page.id, { active: true });
+  if (chrome.windows) await chrome.windows.update(page.windowId, { focused: true });
+  return true;
+}
+
 window.canoaBridge = Object.freeze({
+  page: Object.freeze({
+    takeLinkName() {
+      const name = linkName;
+      linkName = null;
+      return name;
+    },
+    show: showFullPage
+  }),
   host: Object.freeze({
     status: async () => JSON.stringify(await HOST.status()),
     start: async () => JSON.stringify(await HOST.start()),

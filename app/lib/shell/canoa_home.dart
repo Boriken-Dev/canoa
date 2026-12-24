@@ -81,6 +81,7 @@ class CanoaHome extends StatelessWidget {
     required this.onNewRelated,
     required this.onResumeRelated,
     this.onOpenFullApp,
+    this.onShowFullPage,
     this.startOptions,
     this.shortcutOverrides = const {},
     this.tasks,
@@ -108,6 +109,9 @@ class CanoaHome extends StatelessWidget {
   final Future<void> Function(Relation relation) onNewRelated;
   final Future<void> Function(LedgerEntry entry) onResumeRelated;
   final VoidCallback? onOpenFullApp;
+
+  /// Brings forward the full page a conversation was handed to.
+  final VoidCallback? onShowFullPage;
   final Widget? startOptions;
   final Future<SpendRow?> Function(String sessionId)? sessionSpend;
 
@@ -289,6 +293,7 @@ class CanoaHome extends StatelessWidget {
           sessionWatches: sessionWatches,
           chatOnly: chatOnly,
           onOpenFullApp: onOpenFullApp,
+          onShowFullPage: onShowFullPage,
           panels: panels,
         ),
       ),

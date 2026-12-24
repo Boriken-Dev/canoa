@@ -32,6 +32,14 @@ final class ConversationHandle {
   /// Adds text after what the composer of the conversation shown holds; set by it.
   ValueChanged<String>? addText;
 
+  /// Sets the composer of a conversation to a text when that conversation is the one shown; set by the view.
+  void Function(ChatSession session, String text)? setDraftText;
+
+  /// How far from its end the transcript shown is scrolled, null when it has not been laid out, and a scroll to such a place; set by
+  /// the view.
+  double? Function()? placeFromEnd;
+  void Function(ChatSession session, double fromEnd)? showPlace;
+
   /// Ends a conversation as the app does, asking after its worktree; set by the app.
   Future<void> Function(ChatSession)? close;
 

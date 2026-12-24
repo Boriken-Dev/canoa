@@ -536,6 +536,37 @@ extension SessionDrafts on SessionStore {
     if (session.isDraft) _keepDraft(session);
   }
 
+  /// Puts what another page handed over into [session]'s composer: [text] in place of what it holds, and [attachments] after the
+  /// ones it has, as many as one message takes and none twice by name.
+  void takeHandedDraft(ChatSession session, String text, List<Attachment> attachments) {
+    session.draftText = text;
+    for (final attachment in attachments) {
+      if (session.attachments.length >= maxAttachments) break;
+      if (session.attachments.any((item) => item.name == attachment.name)) continue;
+      session.attachments.add(attachment);
+    }
+    session.handedOver = false;
+    if (session.isDraft) _keepDraft(session);
+    _notify();
+  }
+
+  /// Lets go of what [session]'s composer holds, as a hand-over to another page does once that page has it.
+  void letGoOfDraft(ChatSession session) {
+    session.draftText = '';
+    session.attachments.clear();
+    session.handedOver = true;
+    if (session.isDraft) _keepDraft(session);
+    _notify();
+  }
+
+  /// Forgets that any conversation went to a full page, as when that page is found closed.
+  void forgetHandOvers() {
+    for (final session in _sessions) {
+      session.handedOver = false;
+    }
+    _notify();
+  }
+
   /// Binds [client], which [opened] a session in [cwd] for [draft], as [attachVerifiedClient] does: from here the session is
   /// started and the ledger notes it. Throws when the draft was closed meanwhile, and [client] is then the caller's to end.
   void bindDraft(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show SessionUsage;
@@ -73,6 +74,7 @@ class ConversationView extends StatefulWidget {
     this.sessionWatches,
     this.chatOnly = false,
     this.onOpenFullApp,
+    this.onShowFullPage,
     this.only,
     this.assistant,
     this.panels,
@@ -87,6 +89,9 @@ class ConversationView extends StatefulWidget {
 
   final bool chatOnly;
   final VoidCallback? onOpenFullApp;
+
+  /// Brings forward the full page a conversation was handed to, from the line that says where it went; null where there is none.
+  final VoidCallback? onShowFullPage;
   final Widget welcome;
   final bool noAgent;
   final Future<SpendRow?> Function(String sessionId)? sessionSpend;
@@ -132,6 +137,7 @@ class _ConversationViewState extends State<ConversationView> {
   ChatSession? get _shown => widget.only ?? widget.store.selected;
   final FocusNode _composerFocus = FocusNode();
   final _transcript = GlobalKey<chat.ChatTranscriptState>();
+  final _scroll = ScrollController();
 
   /// The find bar of this conversation.
   final _find = ConversationFinder();
@@ -153,6 +159,7 @@ class _ConversationViewState extends State<ConversationView> {
     _input.addListener(_keepText);
     widget.store.addListener(_followReplies);
     _find.addListener(_onFind);
+    if (session?.pendingPlace case final place?) _showPlace(session!, place);
     widget.handle
       ..owner = this
       ..focusComposer = _composerFocus.requestFocus
@@ -171,10 +178,29 @@ class _ConversationViewState extends State<ConversationView> {
         return session == null || session.isDraft ? const [] : conversationTools(context, session, _find, onSide: () => _openSide(session));
       }
       ..addText = _addToComposer
+      ..setDraftText = (session, text) {
+        if (identical(_shown, session) && _input.text != text) _input.text = text;
+      }
+      ..placeFromEnd = (() => _scroll.hasClients ? _scroll.position.extentAfter : null)
+      ..showPlace = _showPlace
       ..insert = (text) {
         _input.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
         _composerFocus.requestFocus();
       };
+  }
+
+  /// Scrolls the transcript to [fromEnd] logical pixels short of its end, as soon as it has laid out enough to; a conversation
+  /// handed over from another page opens where the person was in it.
+  void _showPlace(ChatSession session, double fromEnd, [int tries = 30]) {
+    session.pendingPlace = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_shown, session)) return;
+      if (!_scroll.hasClients || _scroll.position.maxScrollExtent <= 0) {
+        if (tries > 0) _showPlace(session, fromEnd, tries - 1);
+        return;
+      }
+      _scroll.jumpTo(max(0, _scroll.position.maxScrollExtent - fromEnd));
+    });
   }
 
   void _followReplies() {
@@ -229,6 +255,9 @@ class _ConversationViewState extends State<ConversationView> {
         ..find = null
         ..tools = null
         ..addText = null
+        ..setDraftText = null
+        ..placeFromEnd = null
+        ..showPlace = null
         ..insert = null;
     }
     _find
@@ -237,6 +266,7 @@ class _ConversationViewState extends State<ConversationView> {
     _input.removeListener(_keepText);
     widget.store.removeListener(_followReplies);
     _composerFocus.dispose();
+    _scroll.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -461,6 +491,7 @@ class _ConversationViewState extends State<ConversationView> {
         )
       else ...[
         _find.bar(session),
+        if (widget.chatOnly && session.handedOver) _HandedOverLine(onShow: widget.onShowFullPage),
         Expanded(
           child: _dropping(
             session,
@@ -468,6 +499,7 @@ class _ConversationViewState extends State<ConversationView> {
             SelectionContainer.disabled(
               child: chat.ChatTranscript(
                 key: _transcript,
+                controller: _scroll,
                 entries: delegationEntries(session, onOpen: (id) => widget.store.openChild(session, id), now: widget.store.clock),
                 terminals: session.terminals,
                 plan: session.plan,
@@ -634,4 +666,30 @@ class _BypassMark extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The line a side panel shows over a conversation it handed to a full page: where it went, and the way back to it.
+class _HandedOverLine extends StatelessWidget {
+  const _HandedOverLine({required this.onShow});
+
+  final VoidCallback? onShow;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    child: Material(
+      key: const Key('handed-over-line'),
+      color: context.shellLook.bar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(children: [
+          const Icon(Icons.open_in_new, size: 16),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.t('handover.line'), style: Theme.of(context).textTheme.bodySmall)),
+          if (onShow != null) TextButton(key: const Key('handed-over-show'), onPressed: onShow, child: Text(context.t('handover.show'))),
+        ]),
+      ),
+    ),
+  );
 }

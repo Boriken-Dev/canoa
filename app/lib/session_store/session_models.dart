@@ -226,6 +226,14 @@ class ChatSession {
   /// What is written in this session's composer and not sent: any view that draws the composer starts from it.
   String draftText = '';
 
+  /// How far from the end of the transcript, in logical pixels, a page handed this conversation over scrolled to; the view that
+  /// draws the transcript takes it once and clears it. Null when there is none to show.
+  double? pendingPlace;
+
+  /// Whether this conversation went to a full page of its own from here: its draft is gone from this view, which says so and
+  /// offers the way back. Not kept: nothing follows the page once it has it.
+  bool handedOver = false;
+
   /// The message a draft is sending while its agent starts: kept with the draft in place of what the composer holds, so a
   /// crash before the agent answers loses nothing.
   ({String text, List<Attachment> attachments})? sending;

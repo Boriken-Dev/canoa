@@ -44,6 +44,8 @@ import 'extension/local_host.dart';
 import 'extension/local_host_control.dart';
 import 'client/client_mode.dart';
 import 'client/full_app.dart' as full_app;
+import 'client/hand_over.dart';
+import 'client/hand_over_platform.dart';
 import 'client/pane_link.dart';
 import 'client/pane_pairing.dart';
 import 'client/related_sessions.dart';
@@ -117,6 +119,7 @@ import 'permissions/permission_rules.dart';
 import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
 import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, PickAnswer, pickFiles;
+import 'package:caney/instance_link.dart' show InstanceInfo, InstanceLink, LinkSide;
 import 'package:caney/shell.dart' show NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
 import 'popout/platform.dart' as popout_platform;
 import 'popout/popout_hub.dart';
@@ -396,7 +399,7 @@ class CanoaApp extends StatefulWidget {
     this.isGitRepository, this.folderExists, this.home, this.hostFolders, this.listFolder, this.resolveInside, this.pickFolder, this.pickFiles, this.statFile, this.clipboard,
     this.worktrees, this.askChoices, this.renderers = chat.ChatRenderers.none, this.popoutWindows,
     this.tabBridge, this.localHost, this.browserProvider, this.gitReader, this.accountsHost, this.rolesHost, this.agentMoves, this.served, this.layout, this.surfaces, this.probe, this.connectEndpoint, this.openRemote, this.terminalOnConnection, this.speechCapture, this.voiceOutputs, this.pcmPlayer,
-    this.mode, this.relations, this.openPage, this.paneLink,
+    this.mode, this.relations, this.openPage, this.paneLink, this.handOver,
   });
 
   /// Which app this page shows: the whole app, or the chat alone with the sessions of what is in front of the client first. The
@@ -410,6 +413,11 @@ class CanoaApp extends StatefulWidget {
   /// Opens a page of its own, for "Open in the app"; the browser's by default.
   @visibleForTesting
   final bool Function(Uri address)? openPage;
+
+  /// What the hand-over of a conversation from the side panel to its full page uses; by default the extension's own, which a page
+  /// that is no part of the extension does not have.
+  @visibleForTesting
+  final HandOverPlatform? handOver;
 
   /// The page that frames the chat-only app (an Office task pane), which tells it what is in front of the client as that changes;
   /// by default the framing page of this one, when it has one.
@@ -1413,18 +1421,181 @@ class _CanoaAppState extends State<CanoaApp> {
     return _mode.chatOnly && served != null && served.portal == null && served.host.control != null && !served.reachable;
   }
 
-  /// Opens the whole app in a page of its own, from the chat-only app's link, and says so when this client cannot.
+  /// Opens the whole app in a page of its own, from the chat-only app's link, and says so when this client cannot. A conversation
+  /// that has started goes along with its draft, its files and its place, once, where the browser lets the two pages reach each
+  /// other; where it does not, the page opens on the conversation as it always did.
   void _openFullApp() {
     // The conversation in front goes along, so the whole app opens on it.
     final shown = store.selected;
-    final conversation = shown != null && identical(shown, _services.assistant?.session)
+    final assistant = shown != null && identical(shown, _services.assistant?.session);
+    final conversation = assistant
         ? ClientMode.assistantConversation
         : shown != null && !shown.isDraft && shown.peerId != null && shown.remoteSessionId != null
         ? LedgerEntry.keyOf(shown.peerId!, shown.remoteSessionId!)
         : null;
-    final opened = (widget.openPage ?? full_app.openPage)(ClientMode.fullAppOf(Uri.base, conversation: conversation));
-    if (!opened) {
+    final address = ClientMode.fullAppOf(Uri.base, conversation: conversation);
+    final open = widget.openPage ?? full_app.openPage;
+    if (conversation != null && shown != null && _handOver != null && _mode.chatOnly) {
+      unawaited(_handOverToPage(shown, address, assistant: assistant));
+      return;
+    }
+    if (!open(address)) {
       _shellNotices.show('This page cannot open the whole app in a page of its own.', kind: NoticeKind.error);
+    }
+  }
+
+  /// What the hand-over uses: the extension's channel between its pages, or a test's; null in a page that has none.
+  late final HandOverPlatform? _handOver = widget.handOver ?? platformHandOver();
+
+  /// Whether the panel is handing a conversation over now.
+  bool _handingOver = false;
+
+  /// Hands [session] to the full page [address] opens: the page loads, opens the conversation, and only then takes the draft, the
+  /// files and the place, and this panel lets go of them. Whatever goes wrong leaves the conversation here as it was, and says why.
+  Future<void> _handOverToPage(ChatSession session, Uri address, {required bool assistant}) async {
+    if (_handingOver) {
+      _shellNotices.show(AppText.current('handover.busy'), kind: NoticeKind.warning);
+      return;
+    }
+    _handingOver = true;
+    final open = widget.openPage ?? full_app.openPage;
+    try {
+      _shellNotices.show(AppText.current('handover.opening'));
+      final report = await PanelHandOver(_handOver!).run(
+        HandedConversation(
+          id: newLinkName(),
+          host: assistant ? null : session.peerId,
+          session: assistant ? null : session.remoteSessionId,
+          assistant: assistant,
+          source: session.source?.label,
+          text: session.draftText,
+          attachments: List.of(session.attachments),
+          fromEnd: _conversation.placeFromEnd?.call(),
+        ),
+        open: (name) => open(withLinkName(address, name)),
+      );
+      if (!mounted) return;
+      switch (report.end) {
+        case HandOverEnd.moved:
+          store.letGoOfDraft(session);
+          _conversation.setDraftText?.call(session, '');
+          _shellNotices.show(
+            AppText.current('handover.done'),
+            kind: NoticeKind.success,
+            action: NoticeAction(label: AppText.current('handover.show'), onPressed: () => unawaited(_showFullPage())),
+          );
+        case HandOverEnd.notOpened:
+          _shellNotices.show('This page cannot open the whole app in a page of its own.', kind: NoticeKind.error);
+        case HandOverEnd.tooLong:
+          // The page opens as it always did; the draft stays here, and the person is told it did not go.
+          open(address);
+          _shellNotices.show(AppText.current('handover.too_long'), kind: NoticeKind.warning);
+        case HandOverEnd.noAnswer:
+          _shellNotices.show(AppText.current('handover.no_answer'), kind: NoticeKind.error);
+        case HandOverEnd.refused:
+          _shellNotices.show(AppText.current('handover.refused', {'why': report.why ?? ''}), kind: NoticeKind.error);
+        case HandOverEnd.withdrawn:
+          _shellNotices.show(AppText.current('handover.withdrawn'), kind: NoticeKind.error);
+        case HandOverEnd.unknown:
+          _shellNotices.show(AppText.current('handover.unknown'), kind: NoticeKind.warning);
+      }
+    } finally {
+      _handingOver = false;
+    }
+  }
+
+  /// Brings forward the full page a conversation was handed to; says so when it was closed, and the conversation is here still.
+  Future<void> _showFullPage() async {
+    final platform = _handOver;
+    if (platform == null) return;
+    try {
+      if (await platform.showPage()) return;
+    } on Object catch (_) {
+      // Told the same as when there is no page.
+    }
+    store.forgetHandOvers();
+    _shellNotices.show(AppText.current('handover.gone'), kind: NoticeKind.warning);
+  }
+
+  /// The link to the side panel this full page was opened with, if it was and the panel answers; null in an ordinary page.
+  InstanceLink? _panelLink;
+  HandOverReceiver? _handOverReceiver;
+
+  /// Completes once the sessions the person had are back and a link to a conversation the address names has been tried: from there
+  /// a conversation can be opened for the panel.
+  final _opened = Completer<void>();
+
+  /// What opening the conversation the address names came to; the hand-over waits for it, so the two never both attach.
+  Future<void>? _linkedOpen;
+
+  /// Takes the name this page was opened with out of the address's keeping, and joins the panel on it. A name nobody answers to
+  /// (a reload, a bookmark, a copied address) is no hand-over: the page is an ordinary full page, and says nothing.
+  Future<void> _joinHandOver() async {
+    final platform = _handOver;
+    final name = _mode.chatOnly ? null : platform?.takeName();
+    if (platform == null || !isLinkName(name)) return;
+    final InstanceLink link;
+    try {
+      link = await InstanceLink.connect(
+        platform.channel(name!),
+        me: InstanceInfo(id: newLinkName(), name: 'full page'),
+        side: LinkSide.second,
+        timeout: const Duration(seconds: 30),
+      );
+    } on Object {
+      return;
+    }
+    if (!mounted) {
+      unawaited(link.close());
+      return;
+    }
+    _panelLink = link;
+    _handOverReceiver = HandOverReceiver(link, knows: _handOverKnows, open: _handOverOpen, apply: _handOverApply);
+  }
+
+  ChatSession? _handedSession(HandedConversation conversation) => conversation.assistant
+      ? _services.assistant?.session
+      : store.sessions.where((session) => session.peerId == conversation.host && session.remoteSessionId == conversation.session).firstOrNull;
+
+  Future<bool> _handOverKnows(HandOverRecord record) async {
+    await _opened.future;
+    if (record.assistant) return _services.assistant != null;
+    return store.ledger?.entries.any((entry) => entry.peerId == record.host && entry.sessionId == record.session) ?? false;
+  }
+
+  Future<void> _handOverOpen(HandOverRecord record) async {
+    await _opened.future;
+    try {
+      await _linkedOpen;
+    } on Object {
+      // Said by the address's own open; this one tries again.
+    }
+    try {
+      if (record.assistant) {
+        final assistant = _services.assistant;
+        if (assistant == null) throw StateError(AppText.current('handover.why_assistant'));
+        await assistant.refresh();
+        await assistant.openInCentre();
+        return;
+      }
+      final entry = store.ledger?.entries.where((each) => each.peerId == record.host && each.sessionId == record.session).firstOrNull;
+      if (entry == null) throw StateError(AppText.current('handover.why_gone'));
+      if (store.sessions.any((session) => session.peerId == entry.peerId && session.remoteSessionId == entry.sessionId)) return;
+      await _resumeRelated(entry);
+    } on Object catch (error) {
+      throw HandOverRefusal(reasonOf(error));
+    }
+  }
+
+  Future<void> _handOverApply(HandedConversation conversation) async {
+    final session = _handedSession(conversation);
+    if (session == null) throw StateError(AppText.current('handover.why_gone'));
+    store.select(session.id);
+    store.takeHandedDraft(session, conversation.text, conversation.attachments);
+    _conversation.setDraftText?.call(session, conversation.text);
+    if (conversation.fromEnd case final place? when place > 0) {
+      session.pendingPlace = place;
+      _conversation.showPlace?.call(session, place);
     }
   }
 
@@ -1439,7 +1610,7 @@ class _CanoaAppState extends State<CanoaApp> {
       return;
     }
     final entry = store.ledger?.entries.where((each) => each.key == link.key).firstOrNull;
-    if (entry != null) await _reopen(entry);
+    if (entry != null) await _resumeRelated(entry);
   }
 
   /// Shows the section [id]; the chat-only app has no other than Conversations, so it opens the whole app there instead.
@@ -3667,14 +3838,20 @@ class _CanoaAppState extends State<CanoaApp> {
         _sources.where((source) => source.label == label).firstOrNull).whenComplete(() {
       _restored = true;
       final link = _mode.chatOnly ? null : ClientMode.parseConversation(ClientMode.conversationOf(Uri.base));
-      if (link == null) return _land();
+      if (link == null) {
+        if (!_opened.isCompleted) _opened.complete();
+        return _land();
+      }
       // A link from the chat-only app names the conversation it was in; the window then lands on a new session only if that fails.
-      unawaited(_openLinked(link).catchError((Object error) {
+      _linkedOpen = _openLinked(link).catchError((Object error) {
         _shellNotices.show(AppText.current('start.link_failed', {'why': error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}), kind: NoticeKind.error);
       }).whenComplete(() {
+        if (!_opened.isCompleted) _opened.complete();
         if (mounted) _land();
-      }));
+      });
+      unawaited(_linkedOpen!);
     }));
+    unawaited(_joinHandOver());
     // Closing a window to the tray keeps its agents. Quitting does not, and `dispose` does not run when the window is destroyed.
     widget.shell?.beforeQuit = _beforeQuit;
     _conversation.close = _closeSession;
@@ -3755,6 +3932,8 @@ class _CanoaAppState extends State<CanoaApp> {
   @override
   void dispose() {
     unawaited(_a2uiOpened?.cancel());
+    unawaited(_handOverReceiver?.close());
+    unawaited(_panelLink?.close());
     _shellNotices.dispose();
     store.removeListener(_keepSelection);
     if (widget.layout == null) _layout.dispose();
@@ -4117,6 +4296,7 @@ class _CanoaAppState extends State<CanoaApp> {
           onNewRelated: _newRelatedSession,
           onResumeRelated: _resumeRelated,
           onOpenFullApp: _openFullApp,
+          onShowFullPage: _mode.chatOnly && _handOver != null ? _showFullPage : null,
           startOptions: _startOptions(),
           shortcutOverrides: config.shortcuts,
           tasks: _services.jobsHeld,
