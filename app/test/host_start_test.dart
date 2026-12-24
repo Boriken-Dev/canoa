@@ -46,6 +46,17 @@ void main() {
       expect(await loadServedHost(client: notAPage, base: _base, wait: const HostWait(every: Duration(milliseconds: 1), inPage: false)), isNull);
     });
 
+    test('an extension page is no page a portal serves: its files are not asked for, and nothing waits for a host', () async {
+      var asked = 0;
+      final client = MockClient((_) async {
+        asked++;
+        throw http.ClientException('no such file');
+      });
+      final page = Uri.parse('chrome-extension://abcdefghijklmnopabcdefghijklmnop/ui/');
+      expect(await loadServedHost(client: client, base: page, wait: _quick), isNull);
+      expect(asked, 0);
+    });
+
     test('a page that is not served by a canoa does not wait', () async {
       var asked = 0;
       final client = MockClient((_) async {

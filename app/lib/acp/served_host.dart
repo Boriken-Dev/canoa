@@ -156,6 +156,8 @@ Future<ServedHost?> loadServedHost({http.Client? client, Uri? base, void Functio
   final deadline = wait == null ? null : Timer(wait.upTo, () => over = true);
   try {
     final page = base ?? appBase();
+    // An extension's own page has no canoa serving it, so its address holds no list and a failed fetch is not a host starting.
+    if (page.scheme != 'http' && page.scheme != 'https') return null;
     for (;;) {
       http.Response? response;
       try {
