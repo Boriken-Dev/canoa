@@ -18,7 +18,7 @@ Map<String, Object?> _certificatesAnswer() => {
   'certificates': [
     {
       'thumbprint': 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
-      'subject': 'CN=Jose Alacan, O=Boriken Dev',
+      'subject': 'CN=ana, O=Example',
       'issuer': 'CN=Boriken Dev Staff CA',
       'not_after': 1893456000, // 2030-01-01
       'source': 'Windows certificate store',
@@ -170,7 +170,7 @@ void main() {
     expect([for (final each in listed.choices) each.value], ['system', _good, _old]);
     expect(listed.choices.first.label, 'System (default)');
     final good = listed.choices[1];
-    expect(good.label, 'CN=Jose Alacan, O=Boriken Dev');
+    expect(good.label, 'CN=ana, O=Example');
     expect(good.detail, contains('CN=Boriken Dev Staff CA'));
     expect(good.detail, contains('expires 2030-01-01'));
     expect(good.detail, contains('Windows certificate store'));
@@ -233,7 +233,7 @@ void main() {
     expect(find.text('System (default)'), findsNWidgets(2), reason: 'each row shows its identity as the pick');
 
     await tester.enterText(find.byKey(Key(_cell(0, 'pattern'))), '(api|auth)[.]example[.]com');
-    await _choose(tester, _cell(1, 'identity'), 'CN=Jose Alacan, O=Boriken Dev');
+    await _choose(tester, _cell(1, 'identity'), 'CN=ana, O=Example');
     await _save(tester);
     expect(_hosts(saved.single.$2), [
       {'pattern': '(api|auth)[.]example[.]com', 'identity': 'system'},
@@ -301,7 +301,7 @@ void main() {
     await tester.ensureVisible(find.byKey(Key(_cell(0, 'identity'))));
     await tester.tap(find.byKey(Key(_cell(0, 'identity'))));
     await tester.pumpAndSettle();
-    expect(find.text('CN=Jose Alacan, O=Boriken Dev'), findsNothing);
+    expect(find.text('CN=ana, O=Example'), findsNothing);
     expect(find.text('System (default)'), findsWidgets, reason: 'the only choice there is');
   });
 
