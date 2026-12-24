@@ -158,6 +158,48 @@ void main() {
     expect(controller.values().containsKey('key'), isFalse);
   });
 
+  testForm('a value outside its limits is told the limits', (tester) async {
+    final controller = SharedFormController();
+    const schema = {
+      'type': 'object',
+      'properties': {
+        'code': {'type': 'string', 'title': 'Code', 'minLength': 4, 'maxLength': 8},
+        'port': {'type': 'integer', 'title': 'Port', 'minimum': 1},
+      },
+    };
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: schema, values: const {'code': 'ana', 'port': 0})));
+    await tester.pumpAndSettle();
+    expect(controller.check(), isFalse);
+    expect(controller.problems, {'code': 'Between 4 and 8 characters.', 'port': 'A number of at least 1.'});
+  });
+
+  testForm('a member of an entry of a list is one short row, its help shown when it is pointed at', (tester) async {
+    const schema = {
+      'type': 'object',
+      'properties': {
+        'rules': {
+          'type': 'array',
+          'title': 'Rules',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'host': {'type': 'string', 'title': 'Host', 'description': 'A long account of what a host may be.'},
+            },
+          },
+        },
+      },
+    };
+    await tester.pumpWidget(_page(SharedForm(controller: SharedFormController(), schema: schema, values: const {
+      'rules': [
+        {'host': 'ana.example'},
+        {'host': 'person.example'},
+      ],
+    })));
+    await tester.pumpAndSettle();
+    expect(find.text('A long account of what a host may be.'), findsNothing);
+    expect(find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'A long account of what a host may be.'), findsNWidgets(2));
+  });
+
   testWidgets('without guatiao\'s functions the form says so in plain words, and draws once they are found', (tester) async {
     forgetGuatiaoLoading();
     loaderForTest = () async => throw const GuatiaoUnavailable('form.unavailable.web', 'guatiao/guatiao_intake.wasm: not found');

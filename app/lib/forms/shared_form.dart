@@ -250,9 +250,12 @@ class _SharedFormState extends State<SharedForm> {
     final note = widget.notes[slot.path];
     final problem = slot.problem;
     final said = note != null && !note.refused ? note.text : null;
-    return SettingsRow(
+    // A member of an entry of a list is one short row: the list says above it what its entries are, and the member's own help, the same in
+    // each entry, shows when it is pointed at.
+    final inEntry = slot.path.contains('[') && !wide;
+    final row = SettingsRow(
       title: slot.title,
-      description: slot.help.isEmpty ? null : slot.help,
+      description: slot.help.isEmpty || inEntry ? null : slot.help,
       titleHeard: false,
       control: wide ? null : SizedBox(width: slot.widget != null && widget.choices.containsKey(slot.widget) ? 320 : 280, child: control),
       below: wide || problem != null || said != null
@@ -269,6 +272,8 @@ class _SharedFormState extends State<SharedForm> {
             ])
           : null,
     );
+    if (!inEntry || slot.help.isEmpty) return row;
+    return Tooltip(message: slot.help, waitDuration: const Duration(milliseconds: 500), excludeFromSemantics: true, child: row);
   }
 
   /// Whether the member is a list of texts that nothing offers, which is written a line at a time, as it always was.

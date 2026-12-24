@@ -83,7 +83,7 @@ packages:
     source: hosted
     version: "0.6.3"
   code_assets:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
       name: code_assets
       sha256: "1ef22a0be3af9370bd9481ac76db114db92bfe75d5ca2b2d7bc911764478a4d9"
@@ -353,8 +353,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/guatiao"
-      ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
-      resolved-ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      ref: "952f7eb1c694caf254739e9684f2f5f19ca6b464"
+      resolved-ref: "952f7eb1c694caf254739e9684f2f5f19ca6b464"
       url: "https://github.com/Boriken-Dev/guatiao.git"
     source: git
     version: "0.0.0-alpha.1"
@@ -362,8 +362,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/guatiao_flutter"
-      ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
-      resolved-ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      ref: "952f7eb1c694caf254739e9684f2f5f19ca6b464"
+      resolved-ref: "952f7eb1c694caf254739e9684f2f5f19ca6b464"
       url: "https://github.com/Boriken-Dev/guatiao.git"
     source: git
     version: "0.0.0-alpha.1"
@@ -371,8 +371,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/guatiao_intake"
-      ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
-      resolved-ref: "36e1c3fb7206cc481b772704ecfc440cbe8ea3b7"
+      ref: "952f7eb1c694caf254739e9684f2f5f19ca6b464"
+      resolved-ref: "952f7eb1c694caf254739e9684f2f5f19ca6b464"
       url: "https://github.com/Boriken-Dev/guatiao.git"
     source: git
     version: "0.0.0-alpha.1"

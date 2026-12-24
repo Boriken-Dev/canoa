@@ -6,8 +6,8 @@ import '../l10n/app_text.dart';
 /// title and help are the app's when it has them under [textPrefix] (`<prefix>.<member>` and `<prefix>.<member>.help`), the schema's
 /// otherwise.
 ///
-/// What the library refuses a value for ([invalid]) is worded here, and the library's own sentence rides along when it names an
-/// entry or a member, which is in English.
+/// What the library refuses a value for ([invalid]) is worded here from the limits the member declares; the library's own sentence,
+/// which is in English, is shown when it names an entry or a member.
 final class CanoaFormWords extends FormWords {
   const CanoaFormWords(this.text, {this.textPrefix});
 
@@ -116,6 +116,23 @@ final class CanoaFormWords extends FormWords {
   @override
   String keyTaken(String key) => text('form.key_taken', {'key': key});
   @override
-  String invalid(FieldSchema field, String? expected, String message) =>
-      expected != null && expected.isNotEmpty ? text('form.expects', {'expected': expected}) : message;
+  String invalid(FieldSchema field, String? expected, String message) {
+    // The refusal is of an entry or a member in the field, which only the library's sentence names.
+    if (expected == null || expected.isEmpty) return message;
+    return _limits(field) ?? text('form.expects', {'expected': expected});
+  }
+
+  /// The limits [field] declares, all of them, since the library does not say which was broken; null when it declares none this words.
+  String? _limits(FieldSchema field) {
+    final node = field.node;
+    String? range(String kind, Object? least, Object? most) => switch ((least, most)) {
+      (final num min, final num max) => text('form.$kind.between', {'min': min, 'max': max}),
+      (final num min, _) => text('form.$kind.least', {'min': min}),
+      (_, final num max) => text('form.$kind.most', {'max': max}),
+      _ => null,
+    };
+    return range('length', node['minLength'], node['maxLength']) ??
+        range('number', node['minimum'], node['maximum']) ??
+        range('entries', node['minItems'], node['maxItems']);
+  }
 }
