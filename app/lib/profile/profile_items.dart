@@ -7,7 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../forms/schema_fields.dart' show SchemaChoice, formHasWidget, schemaProperties;
+import '../forms/form_types.dart' show SchemaChoice, formHasWidget, schemaProperties;
 
 /// One thing a profile may set.
 final class ProfileItemInfo {

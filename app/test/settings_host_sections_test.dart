@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/sections_fixture.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/guatiao_fixture.dart';
 
 const _region = {
   'id': 'region',
@@ -104,7 +105,7 @@ final class _Host {
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/settings_host_sections_test.dart')));
 
-  testWidgets('a provider\'s section is a section of its own under its heading, and its form saves through the host', (tester) async {
+  testForm('a provider\'s section is a section of its own under its heading, and its form saves through the host', (tester) async {
     final host = _Host();
     final sections = HostSections(host.call);
     await sections.load();
@@ -139,7 +140,7 @@ void main() {
     expect(host.secrets['region'], {'token': 's3cret'});
   });
 
-  testWidgets('a secret that is set is taken out by its button, and typing then emptying the box keeps it as it was', (tester) async {
+  testForm('a secret that is set is taken out by its button, and typing then emptying the box keeps it as it was', (tester) async {
     final host = _Host()
       ..held['region'] = {'name': 'eu-west'}
       ..secrets['region'] = {'token': 's3cret'};
@@ -157,7 +158,7 @@ void main() {
     expect(host.sent.last['token'], secretPlaceholder, reason: 'an emptied box is the form as it started');
     expect(host.secrets['region'], {'token': 's3cret'});
 
-    await tester.tap(find.byKey(const Key('section-region-clear-token')));
+    await tester.tap(find.byKey(const Key('form-clear-token')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('section-region-save')));
     await tester.pumpAndSettle();
@@ -165,18 +166,19 @@ void main() {
     expect(host.secrets['region'], isNull);
   });
 
-  testWidgets('a section that names a required member is not saved without it', (tester) async {
+  testForm('a section that names a required member is not saved without it', (tester) async {
     final host = _Host();
     final sections = HostSections(host.call);
     await sections.load();
     await openSettings(tester, hostSections: sections, section: 'region');
     await tester.tap(find.byKey(const Key('section-region-save')));
     await tester.pumpAndSettle();
-    expect(find.text('Name is needed'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('form-problem-name'))).data, 'This is needed.', reason: 'said at the member');
+    expect(find.byKey(const Key('section-region-problem')), findsOneWidget, reason: 'and above the form');
     expect(host.held, isEmpty);
   });
 
-  testWidgets('another provider\'s section is a group inside General and saves through its provider', (tester) async {
+  testForm('another provider\'s section is a group inside General and saves through its provider', (tester) async {
     final host = _Host();
     final sections = HostSections(host.call);
     await sections.load();
@@ -192,7 +194,7 @@ void main() {
     expect(host.held['cache'], {'entries': 40});
   });
 
-  testWidgets('the search finds a section by its group\'s words, and a group by the section that holds it', (tester) async {
+  testForm('the search finds a section by its group\'s words, and a group by the section that holds it', (tester) async {
     final host = _Host();
     final sections = HostSections(host.call);
     await sections.load();
@@ -207,7 +209,7 @@ void main() {
     expect(find.byKey(const Key('settings-nav-region')), findsNothing);
   });
 
-  testWidgets('taking the extension away takes its sections and its group away', (tester) async {
+  testForm('taking the extension away takes its sections and its group away', (tester) async {
     final host = _Host();
     final sections = HostSections(host.call);
     await sections.load();
@@ -222,7 +224,7 @@ void main() {
     expect(find.byKey(const Key('settings-nav-about')), findsOneWidget);
   });
 
-  testWidgets('a section whose group names no section of the app is a section of its own, and one that takes an id the app uses is left out', (tester) async {
+  testForm('a section whose group names no section of the app is a section of its own, and one that takes an id the app uses is left out', (tester) async {
     final host = _Host()
       ..listed = [
         ...builtInSectionsJson(),
@@ -237,7 +239,7 @@ void main() {
     expect(find.byKey(const Key('settings-nav-general')), findsOneWidget);
   });
 
-  testWidgets('Settings lists the sections its host lists and no others: the app draws its own by id', (tester) async {
+  testForm('Settings lists the sections its host lists and no others: the app draws its own by id', (tester) async {
     final builtIn = builtInSectionsJson();
     Object? byId(String id) => builtIn.firstWhere((each) => (each! as Map)['id'] == id);
     final host = _Host()..listed = [byId('general'), byId('about'), _region];
@@ -259,7 +261,7 @@ void main() {
     expect(tester.getTopLeft(find.byKey(const Key('settings-nav-region'))).dy, lessThan(tester.getTopLeft(find.byKey(const Key('settings-nav-about'))).dy));
   });
 
-  testWidgets('a page opened at a section before the host has listed its sections shows it once they are listed', (tester) async {
+  testForm('a page opened at a section before the host has listed its sections shows it once they are listed', (tester) async {
     final host = _Host()..listed = [];
     final sections = HostSections(host.call);
     sections.adopt({'sections': <Object?>[]});
@@ -271,7 +273,7 @@ void main() {
     expect(find.byKey(const Key('settings-section-appearance')), findsOneWidget);
   });
 
-  testWidgets('a secret the host could not ask its provider for is said in the section and the other values still show', (tester) async {
+  testForm('a secret the host could not ask its provider for is said in the section and the other values still show', (tester) async {
     final host = _Host();
     host.held['region'] = {'name': 'eu-west'};
     final sections = HostSections((method, params) async {
@@ -286,7 +288,7 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('form-field-name'))).controller?.text, 'eu-west');
   });
 
-  testWidgets('an extension that lists an id the app draws itself does not replace the page, whichever is listed first', (tester) async {
+  testForm('an extension that lists an id the app draws itself does not replace the page, whichever is listed first', (tester) async {
     final impostor = {..._region, 'id': 'appearance', 'title': 'Impostor'};
     final host = _Host()..listed = [impostor, ...builtInSectionsJson(), {..._region, 'id': 'voice', 'title': 'Impostor two'}];
     final sections = HostSections(host.call);
@@ -301,7 +303,7 @@ void main() {
     expect(find.byKey(const Key('settings-brightness')), findsOneWidget);
   });
 
-  testWidgets('a host that cannot be reached, or refuses, leaves Settings with the app\'s own pages; a key that reads no configuration sees only those', (tester) async {
+  testForm('a host that cannot be reached, or refuses, leaves Settings with the app\'s own pages; a key that reads no configuration sees only those', (tester) async {
     Future<void> shows(Future<Object?> Function(String, Map<String, Object?>) call, {required bool extension}) async {
       final sections = HostSections(call);
       await sections.load();
@@ -322,7 +324,7 @@ void main() {
     await shows(_Host().call, extension: true);
   });
 
-  testWidgets('a host that refuses the values says why in the section', (tester) async {
+  testForm('a host that refuses the values says why in the section', (tester) async {
     final host = _Host()..listed = [...builtInSectionsJson(), _region];
     final sections = HostSections((method, params) async {
       if (method == 'settings/section_set') throw const ControlFailed(-32002, 'region: tier is fast or standard');
@@ -337,7 +339,7 @@ void main() {
   });
 
   for (final (label, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
-    testWidgets('a provider\'s section at $label width', (tester) async {
+    testForm('a provider\'s section at $label width', (tester) async {
       final host = _Host();
       host.held['region'] = {'name': 'eu-west', 'tier': 'fast'};
       host.secrets['region'] = {'token': 'x'};
@@ -346,7 +348,7 @@ void main() {
       await openSettings(tester, hostSections: sections, section: 'region', size: size);
       await expectLater(find.byType(Scaffold).first, matchesGoldenFile('goldens/settings_host_section_$label.png'));
     });
-    testWidgets('a group a provider puts inside General at $label width', (tester) async {
+    testForm('a group a provider puts inside General at $label width', (tester) async {
       final host = _Host();
       final sections = HostSections(host.call);
       await sections.load();

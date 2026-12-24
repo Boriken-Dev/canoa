@@ -10,6 +10,7 @@ import 'package:canoa/forms/schema_fields.dart' show SecretSource;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 const _value = 'zq9-not-a-real-secret-7f3a';
 
@@ -151,22 +152,22 @@ Future<(SecretsController, _FakeSecrets)> _page(WidgetTester tester, List<Secret
 }
 
 void main() {
-  testWidgets('a provider is set up from the form the host describes, and a secret setting is a choice of where it comes from, never a box to type it in', (tester) async {
+  testForm('a provider is set up from the form the host describes, and a secret setting is a choice of where it comes from, never a box to type it in', (tester) async {
     final (_, host) = await _page(tester, const []);
     await tester.tap(find.byKey(const Key('secret-add-vault')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('secret-provider-dialog')), findsOneWidget);
-    expect(find.byKey(const Key('secret-provider-field-command')), findsOneWidget);
-    expect(find.byKey(const Key('secret-provider-field-session')), findsNothing, reason: 'the key is taken from a provider, never typed here');
-    expect(find.byKey(const Key('secret-provider-from-session')), findsOneWidget);
+    expect(find.byKey(const Key('form-field-command')), findsOneWidget);
+    expect(find.byKey(const Key('form-field-session')), findsNothing, reason: 'the key is taken from a provider, never typed here');
+    expect(find.byKey(const Key('form-from-session')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('secret-provider-name')), 'vault');
-    await tester.enterText(find.byKey(const Key('secret-provider-field-command')), r'C:\tools\bw.exe');
-    await tester.tap(find.byKey(const Key('secret-provider-from-session')));
+    await tester.enterText(find.byKey(const Key('form-field-command')), r'C:\tools\bw.exe');
+    await tester.tap(find.byKey(const Key('form-from-session')));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('form: you type it when asked').last);
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(find.byKey(const Key('secret-provider-from-name-session'))).controller!.text, 'vault_session');
-    await tester.enterText(find.byKey(const Key('secret-provider-from-name-session')), 'bw_session');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-from-name-session'))).controller!.text, 'vault_session');
+    await tester.enterText(find.byKey(const Key('form-from-name-session')), 'bw_session');
     await tester.ensureVisible(find.byKey(const Key('secret-provider-save')));
     await tester.tap(find.byKey(const Key('secret-provider-save')));
     await tester.pumpAndSettle();
@@ -180,11 +181,12 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('secret-set-name'))).controller!.text, 'bw_session');
   });
 
-  testWidgets('a refusal of the host is shown in the form and the dialog stays', (tester) async {
+  testForm('a refusal of the host is shown in the form and the dialog stays', (tester) async {
     final (_, host) = await _page(tester, const []);
     host.configureFails = 'those settings cannot be used: nope';
     await tester.tap(find.byKey(const Key('secret-add-vault')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('secret-provider-save')));
     await tester.tap(find.byKey(const Key('secret-provider-save')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('secret-provider-save-error')), findsOneWidget);
@@ -192,7 +194,7 @@ void main() {
     expect(find.byKey(const Key('secret-provider-dialog')), findsOneWidget);
   });
 
-  testWidgets('a setup that was made is listed, changed from what it holds, and removed after a yes', (tester) async {
+  testForm('a setup that was made is listed, changed from what it holds, and removed after a yes', (tester) async {
     final (_, host) = await _page(tester, const []);
     expect(find.byKey(const Key('secret-provider work')), findsNothing, reason: 'a vault is changed from its own page');
     await tester.tap(find.byKey(const Key('secrets-index vault form')));
@@ -204,8 +206,8 @@ void main() {
     expect(find.byKey(const Key('secrets-vault-setting work command: bw')), findsOneWidget);
     await tester.tap(find.byKey(const Key('secret-provider work')));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(find.byKey(const Key('secret-provider-field-command'))).controller!.text, 'bw');
-    expect(tester.widget<TextField>(find.byKey(const Key('secret-provider-from-name-session'))).controller!.text, 'bw_session');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-command'))).controller!.text, 'bw');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-from-name-session'))).controller!.text, 'bw_session');
     await tester.tap(find.byKey(const Key('secret-provider-cancel')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('secret-vault-remove work')));

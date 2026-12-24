@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart' show SecretSource, SecretSourceChoice;
+import '../forms/shared_settings_form.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
 import 'secrets_section.dart' show SetSecretDialog;
@@ -96,7 +97,7 @@ class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: 8),
-                  SchemaSettingsForm(
+                  SharedSettingsForm(
                     key: Key('secret-provider-form-${info.id}'),
                     keyPrefix: 'secret-provider',
                     schema: info.schema,

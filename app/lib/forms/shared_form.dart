@@ -29,8 +29,10 @@ class SharedFormController extends ChangeNotifier {
   Map<String, String> _problems = const {};
   Map<String, SecretSource?> _sources = const {};
 
-  /// Whether the form has been made: guatiao's functions were found and the schema and the form fit.
-  bool get ready => _model != null;
+  bool _nothingToAsk = false;
+
+  /// Whether the form has been made: guatiao's functions were found and the schema and the form fit (or it has nothing to ask).
+  bool get ready => _model != null || _nothingToAsk;
 
   /// What is wrong with each member, by its path, as the last [check] found it.
   Map<String, String> get problems => _problems;
@@ -43,6 +45,7 @@ class SharedFormController extends ChangeNotifier {
   /// checked; a member that comes from another secret is the app's own and is left out. Answers whether nothing is wrong.
   bool check() {
     final model = _model;
+    if (_nothingToAsk) return true;
     if (model == null) return false;
     _problems = model.check(placeholder: secretPlaceholder, except: _byTheApp);
     notifyListeners();
@@ -56,11 +59,21 @@ class SharedFormController extends ChangeNotifier {
     return model == null ? const {} : keptValues(_schema, model.shownValue());
   }
 
+  /// Whether the member [key] is shown now, by the form's own conditions.
+  bool isShown(String key) => _model?.isVisible('', key) ?? false;
+
   /// What the form holds as it stands, the members nobody declared and the empty ones included, for a caller that keeps the whole of what
   /// it was given. Empty until the form is made.
   Map<String, Object?> everything() => _model?.shownValue() ?? const {};
 
+  void _attachNothing() {
+    _nothingToAsk = true;
+    _model = null;
+    _problems = const {};
+  }
+
   void _attach(FormModel model, Map<String, Object?> schema, Set<String> byTheApp, Map<String, SecretSource?> sources) {
+    _nothingToAsk = false;
     _model = model;
     _schema = schema;
     _byTheApp = byTheApp;
@@ -156,7 +169,10 @@ class _SharedFormState extends State<SharedForm> {
     // The words are the language the person reads when the form is made; the language does not change under an open form.
     if (_started) return;
     _started = true;
-    if (guatiaoIsReady) {
+    if (_properties.isEmpty) {
+      // A schema with no members asks for nothing, so there is nothing to draw and no need of guatiao's functions.
+      widget.controller._attachNothing();
+    } else if (guatiaoIsReady) {
       _make();
     } else {
       loadGuatiao().then((_) {
@@ -289,6 +305,7 @@ class _SharedFormState extends State<SharedForm> {
   Widget build(BuildContext context) {
     final text = AppText.of(context);
     final model = _model;
+    if (_properties.isEmpty) return const SizedBox.shrink();
     if (model == null) {
       final words = _unavailable != null
           ? text(_unavailable!.key, {'why': _unavailable!.why})

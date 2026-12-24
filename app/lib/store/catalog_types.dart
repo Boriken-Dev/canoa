@@ -6,7 +6,7 @@ library;
 import '../config/catalog_specs.dart';
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
-import '../forms/schema_fields.dart' show schemaProperties;
+import '../forms/form_types.dart' show schemaProperties;
 import 'source_uri.dart' show schemeOf;
 
 /// What a Store type calls its catalogs, and what they list.

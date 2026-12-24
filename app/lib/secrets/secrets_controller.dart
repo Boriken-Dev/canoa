@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../desktop/control_client.dart';
-import '../forms/schema_fields.dart' show SecretSource;
+import '../forms/form_types.dart' show SecretSource;
 import 'secrets_host.dart';
 
 /// The secrets table's state: what the host holds, which value the person asked to see, and what is running. A value is held here only

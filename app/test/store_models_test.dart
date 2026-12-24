@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/store_link.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 const _type = 'runner';
 
@@ -427,7 +428,7 @@ void main() {
     shown.dispose();
   });
 
-  testWidgets('a model page draws the library\'s sections and the form of its settings, and keeps what the person sets as the host held it', (tester) async {
+  testForm('a model page draws the library\'s sections and the form of its settings, and keeps what the person sets as the host held it', (tester) async {
     _tall(tester);
     final host = _host([_row('big:2', cached: true, by: 'big')]);
     final shown = _models(host);
@@ -443,7 +444,7 @@ void main() {
     expect(find.byKey(const Key('model-setting-help')), findsOneWidget);
     expect(find.text('Window'), findsWidgets);
 
-    await tester.enterText(find.byKey(const Key('model-setting-field-window')), '16384');
+    await tester.enterText(find.byKey(const Key('form-field-window')), '16384');
     await tester.tap(find.byKey(const Key('model-setting-save')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
@@ -451,14 +452,14 @@ void main() {
     expect(find.text('Saved.'), findsOneWidget);
     expect(shown.models.single.values, {'window': 16384}, reason: 'the list was read again');
 
-    await tester.enterText(find.byKey(const Key('model-setting-field-window')), '100000');
+    await tester.enterText(find.byKey(const Key('form-field-window')), '100000');
     await tester.tap(find.byKey(const Key('model-setting-save')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(find.textContaining('the window is 40960 tokens'), findsOneWidget, reason: 'the library lowered it and said so');
     expect(shown.models.single.values, {'window': 40960});
 
-    await tester.enterText(find.byKey(const Key('model-setting-field-window')), '');
+    await tester.enterText(find.byKey(const Key('form-field-window')), '');
     await tester.tap(find.byKey(const Key('model-setting-save')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
@@ -468,7 +469,7 @@ void main() {
     shown.dispose();
   });
 
-  testWidgets('a type that keeps no setting has no form, and a refusal to keep one is shown as the host worded it', (tester) async {
+  testForm('a type that keeps no setting has no form, and a refusal to keep one is shown as the host worded it', (tester) async {
     _tall(tester);
     final bare = _host([_row('m')], settings: false);
     final shownBare = _models(bare);
@@ -485,7 +486,7 @@ void main() {
     await tester.runAsync(type.load!);
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => type.items().single.details!(context, null))));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('model-setting-field-window')), '4096');
+    await tester.enterText(find.byKey(const Key('form-field-window')), '4096');
     await tester.tap(find.byKey(const Key('model-setting-save')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
@@ -633,7 +634,7 @@ void main() {
     shown.dispose();
   });
 
-  testWidgets('a model is one entry with its builds inside: the tile installs and removes the whole, each build has buttons and settings of its own', (tester) async {
+  testForm('a model is one entry with its builds inside: the tile installs and removes the whole, each build has buttons and settings of its own', (tester) async {
     _tall(tester);
     var installed = false;
     Map<String, Object?> action(String name, String id, {bool removes = false}) => {
@@ -718,7 +719,7 @@ void main() {
     expect(host.params['store/model']!.last, {'type': _type, 'model': 'alias-gpu:1', 'action': 'remove'}, reason: 'a build is moved by its own name');
     expect(shown.models.single.builds.map((each) => each.installed), [false, false]);
 
-    await tester.enterText(find.byKey(const Key('model-setting-field-window')), '2048');
+    await tester.enterText(find.byKey(const Key('form-field-window')), '2048');
     await tester.tap(find.byKey(const Key('model-setting-save')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();

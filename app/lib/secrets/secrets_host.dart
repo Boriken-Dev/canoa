@@ -7,7 +7,7 @@ import '../acp/link_secret.dart';
 import '../accounts/accounts_host.dart' show SignInAsk, openSealedAsk;
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
-import '../forms/schema_fields.dart' show SecretSource;
+import '../forms/form_types.dart' show SecretSource;
 
 /// One secret the host holds or keeps, as the table shows it: where it is kept, what it is called and how long it has left. Never its value.
 final class SecretRow {

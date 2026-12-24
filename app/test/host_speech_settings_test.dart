@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/settings_fixture.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 const _endpoint = {
   'id': 'speech_endpoint',
@@ -104,7 +105,7 @@ void main() {
     expect(CanoaConfig.parse(back).encode(), back);
   });
 
-  testWidgets('a host provider is a service to choose, its settings are drawn from its kind, and saving sends the key as the placeholder', (tester) async {
+  testForm('a host provider is a service to choose, its settings are drawn from its kind, and saving sends the key as the placeholder', (tester) async {
     final link = _Host();
     final catalog = HostSpeechCatalog(HostControl.dialing(() async => link));
     await tester.runAsync(catalog.refresh);
@@ -124,11 +125,11 @@ void main() {
     expect(find.text('whisper-1'), findsOneWidget);
     expect(find.text('Set. Type to replace'), findsOneWidget);
     expect(find.text('Longest recording'), findsNothing, reason: 'advanced settings are behind a disclosure');
-    await tester.tap(find.byKey(const Key('speech-advanced')));
+    await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
     expect(find.text('Longest recording'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('speech-field-model')), 'whisper-2');
+    await tester.enterText(find.byKey(const Key('form-field-model')), 'whisper-2');
     await tester.tap(find.byKey(const Key('speech-save')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();

@@ -9,7 +9,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
+import '../l10n/app_text.dart';
 import '../store/store_extensions.dart' show extensionIcons;
 import 'built_in_sections.dart';
 import 'section_collection.dart';
@@ -240,7 +241,7 @@ final class HostSections extends ChangeNotifier {
   }
 }
 
-/// The form of one section, drawn by [SchemaFields], with the section's help above it and Save under it.
+/// The form of one section, drawn by [SharedForm], with the section's help above it and Save under it.
 ///
 /// With [asGroup] it is a group inside another section's page: a titled block there instead of a page.
 class HostSectionForm extends StatefulWidget {
@@ -257,7 +258,7 @@ class HostSectionForm extends StatefulWidget {
 class _HostSectionFormState extends State<HostSectionForm> {
   Map<String, Object?>? _values;
   String? _secretsProblem;
-  final _typed = <String, Object?>{};
+  final _form = SharedFormController();
   String? _problem;
   bool _saving = false, _saved = false;
   int _revision = 0;
@@ -270,6 +271,12 @@ class _HostSectionFormState extends State<HostSectionForm> {
     unawaited(_load());
   }
 
+  @override
+  void dispose() {
+    _form.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
       final held = await widget.sections.values(_id);
@@ -277,9 +284,6 @@ class _HostSectionFormState extends State<HostSectionForm> {
       setState(() {
         _values = held.values;
         _secretsProblem = held.secretsProblem;
-        _typed
-          ..clear()
-          ..addAll(held.values);
         _revision++;
       });
     } on ControlFailed catch (error) {
@@ -290,11 +294,9 @@ class _HostSectionFormState extends State<HostSectionForm> {
   }
 
   Future<void> _save() async {
-    final section = widget.section;
-    final why = schemaProblem(section.schema, section.form, _typed);
-    if (why != null) {
+    if (!_form.check()) {
       setState(() {
-        _problem = why;
+        _problem = AppText.of(context)('form.fix');
         _saved = false;
       });
       return;
@@ -304,7 +306,7 @@ class _HostSectionFormState extends State<HostSectionForm> {
       _problem = null;
       _saved = false;
     });
-    final problem = await widget.sections.save(_id, collectSchemaValues(section.schema, section.form, _typed));
+    final problem = await widget.sections.save(_id, _form.values());
     if (!mounted) return;
     setState(() {
       _saving = false;
@@ -322,15 +324,12 @@ class _HostSectionFormState extends State<HostSectionForm> {
     final fields = _values == null
         ? (_problem == null ? const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()) : const SizedBox())
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SchemaFields(
+            SharedForm(
               key: ValueKey('$_id-$_revision'),
+              controller: _form,
               schema: section.schema,
               form: section.form,
               values: _values!,
-              idPrefix: 'section-$_id',
-              onValues: (values) => _typed
-                ..clear()
-                ..addAll(values),
             ),
             if (schemaProperties(section.schema).isNotEmpty)
               Align(

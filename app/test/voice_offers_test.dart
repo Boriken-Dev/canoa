@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/offers_host.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_link.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 FakeStoreHost _store(OffersHost speech) {
   final host = FakeStoreHost([
@@ -141,7 +142,7 @@ void main() {
     expect(harness.last.voice.backend, 'host:whisper');
   });
 
-  testWidgets('a named service is added with the person\'s key, starts from the settings its offer carries and is not chosen for them', (tester) async {
+  testForm('a named service is added with the person\'s key, starts from the settings its offer carries and is not chosen for them', (tester) async {
     final speech = OffersHost();
     final (_, _, harness) = await _page(tester, host: speech);
     await tester.tap(find.byKey(const Key('offer-add-openai')));
@@ -149,7 +150,7 @@ void main() {
     expect(find.byKey(const Key('offer-form-openai')), findsOneWidget);
     expect(find.text('https://api.openai.com/v1/audio/transcriptions'), findsOneWidget, reason: 'the address is the offer\'s');
     expect(find.text('gpt-transcribe'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('speech-field-api_key')), 'sk-test');
+    await tester.enterText(find.byKey(const Key('form-field-api_key')), 'sk-test');
     await tester.tap(find.byKey(const Key('speech-save')));
     await _settle(tester);
     final sent = speech.configured.single;

@@ -4,7 +4,7 @@ library;
 
 import '../desktop/host_control.dart';
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/schema_fields.dart' show SchemaNote;
+import '../forms/form_types.dart' show SchemaNote;
 import '../l10n/app_text.dart';
 
 /// What a rule of the policy says of one setting.
