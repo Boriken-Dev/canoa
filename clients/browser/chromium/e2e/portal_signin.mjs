@@ -20,8 +20,9 @@
 // (e2e/portal_front.py, whose default is 10.1.2.3), and the run also checks what the screen offers, and what a session does, once
 // the browser is outside.
 //
-// A password sign-in that carries a certificate to enrol ends at `/portal/certificate` for a browser that follows the redirect, but
-// the app reads the sign-in's answer from where the redirect ended and goes on to the site: the run opens the certificate page itself.
+// A password sign-in that carries a certificate to enrol is answered `200` with `Portal-Offer: certificate`: the app asks, on its own
+// screen, whether to use the certificate ("Use this certificate" opens `/portal/certificate`, "Continue without it" goes on to the site),
+// and the run walks both.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -126,7 +127,7 @@ const looks = [
 
 await check("the methods list a password and a certificate for the proxy's connection", async () => {
   const methods = await (await fetch(`${base}/portal/methods`)).json();
-  if (JSON.stringify(methods) !== JSON.stringify({ methods: ["password", "certificate"] })) throw new Error(JSON.stringify(methods));
+  if (JSON.stringify(methods.methods) !== JSON.stringify(["password", "certificate"]) || methods.next !== false) throw new Error(JSON.stringify(methods));
 });
 
 await check("the sign-in screen shows both methods under a strict policy, in four looks", async () => {
@@ -227,12 +228,34 @@ if (expired) {
   });
 }
 
+const offered = "Your browser offered a certificate that does not sign you in yet. Use it to sign in next time?";
+await check("a password sign-in with a certificate the account does not use yet offers it on the app's screen, and Continue without it goes on to the site", async () => {
+  await header(untrusted);
+  await screen();
+  await passwordSignIn(user, password);
+  await seeing(page, offered);
+  if (!(await control(page, "Use this certificate"))) throw new Error("no Use this certificate button");
+  await shot("certificate-offer-step-desktop-light");
+  // The session is made already: the offer is a step of the screen, and the site is one press away.
+  const status = await page.run(`fetch('/portal/session').then((r) => r.status)`);
+  if (status !== 200) throw new Error(`session ${status}`);
+  await press(page, "Continue without it");
+  const answer = await signedIn();
+  if (!answer.includes(user)) throw new Error(answer);
+  // Nothing was pinned: the certificate page still offers to pin it (a failed certificate sign-in would count against the address).
+  await go("/portal/certificate");
+  if (!(await text()).includes("Use this certificate to sign in")) throw new Error(await text());
+  await signOut();
+});
+
 await check("a password sign-in with the browser's new certificate lets the certificate page pin it, so it signs in alone, and removing it undoes that", async () => {
   await header(untrusted);
   await screen();
   await passwordSignIn(user, password);
-  await signedIn();
-  await go("/portal/certificate");
+  await seeing(page, offered);
+  await press(page, "Use this certificate");
+  await waitFor("the certificate page", async () => (await page.run("location.pathname").catch(() => "")) === "/portal/certificate");
+  await waitFor("the page", () => page.run("document.readyState === 'complete'"));
   const shown = await text();
   if (!shown.includes("Use this certificate to sign in") || !shown.includes("SHA-256") || !shown.includes("Subject")) throw new Error(shown);
   for (const [name, look] of looks) {
@@ -289,7 +312,8 @@ if (outside) {
       await go("/portal/login");
       return page.run(`fetch('/portal/methods').then((r) => r.text())`);
     });
-    if (JSON.stringify(JSON.parse(methods)) !== JSON.stringify({ methods: ["certificate"] })) throw new Error(methods);
+    const first = JSON.parse(methods);
+    if (JSON.stringify(first.methods) !== JSON.stringify(["certificate"]) || first.next !== false) throw new Error(methods);
     await screen();
     await seeing(page, "This connection is signed in with a certificate");
     const names = await fields(page);
@@ -314,8 +338,15 @@ if (outside) {
     await header(trusted);
     await screen();
     await passwordSignIn(user, password);
-    await signedIn();
-    await go("/portal/certificate");
+    // The trusted certificate may be unpinned by now: then the app offers it, and the offer is taken.
+    const offer = await waitFor("the offer or the site", async () => ((await sayingText(page).catch(() => "")).includes(offered) ? "offer" : (await page.run("location.pathname").catch(() => "")) === "/" ? "site" : null));
+    if (offer === "offer") {
+      await press(page, "Use this certificate");
+      await waitFor("the certificate page", async () => (await page.run("location.pathname").catch(() => "")) === "/portal/certificate");
+      await waitFor("the page", () => page.run("document.readyState === 'complete'"));
+    } else {
+      await go("/portal/certificate");
+    }
     if (await page.run("!!document.querySelector('form:has([value=enrol]) button')")) {
       await click("form:has([value=enrol]) button");
       await until("document.body.innerText.includes('now signs you in')", "the confirmation");
