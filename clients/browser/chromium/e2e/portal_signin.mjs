@@ -1,4 +1,4 @@
-// The portal's sign-in in a real browser, on the app's own screen (caney's `SignInScreen`, which the portal serves at /portal/login
+// The portal's sign-in in a real browser, on the app's own screen (caney's `SignInFlow`, which the portal serves at /portal/login
 // to anyone): the password fields, the certificate method, a refused certificate, a 429 counting down, enrolling a certificate on the
 // portal's own page, and screenshots of the screen at desktop and phone width, light and dark.
 //
@@ -162,10 +162,10 @@ await check("a wrong password reads the same for an account that exists and one 
   for (const account of [user, "nobodyatall"]) {
     await screen();
     await passwordSignIn(account, "definitely-wrong");
-    await seeing(page, "Sign-in failed.");
-    seen.push((await sayingText(page)).split("\n").find((line) => line.endsWith("failed.")));
+    await seeing(page, "The account or password was not accepted.");
+    seen.push((await sayingText(page)).split("\n").find((line) => line.endsWith("was not accepted.")));
   }
-  if (seen[0] !== seen[1] || seen[0] !== "Sign-in failed.") throw new Error(JSON.stringify(seen));
+  if (seen[0] !== seen[1] || seen[0] !== "The account or password was not accepted.") throw new Error(JSON.stringify(seen));
   await signOut();
 });
 
@@ -182,7 +182,7 @@ await check("an unknown certificate is refused and the password fields are still
   await header(untrusted);
   await screen();
   await certificateSignIn();
-  await seeing(page, "That certificate is not linked to an account here.");
+  await seeing(page, "This certificate is not set up for any account.");
   if (!(await control(page, "Password"))) throw new Error("the Password method is gone");
   await shot("certificate-refused-desktop-light");
   await mode(looks[2][1]);
@@ -279,7 +279,7 @@ await check("a password sign-in with the browser's new certificate lets the cert
   await signOut();
   await screen();
   await certificateSignIn();
-  await seeing(page, "That certificate is not linked to an account here.");
+  await seeing(page, "This certificate is not set up for any account.");
   await signOut();
 });
 
@@ -389,10 +389,10 @@ await check("failed passwords end in a 429 whose wait counts down and holds the 
   for (let i = 0; i < 4; i++) {
     await screen();
     await passwordSignIn(other, `wrong-${i}`);
-    await waitFor("a refusal or the wait", async () => /Sign-in failed\.|Try again in|Too many/.test(await sayingText(page)), 20_000);
+    await waitFor("a refusal or the wait", async () => /was not accepted\.|Try again in|Too many/.test(await sayingText(page)), 20_000);
   }
   const first = await waitFor("the countdown", async () => (await sayingText(page)).match(/Try again in (\d+) seconds?\./)?.[0], 20_000);
-  if (!(await sayingText(page)).includes("Too many failed attempts")) throw new Error(await sayingText(page));
+  if (!(await sayingText(page)).includes("Too many attempts.")) throw new Error(await sayingText(page));
   await sleep(2200);
   const second = (await sayingText(page)).match(/Try again in (\d+) seconds?\./)?.[0];
   const button = await control(page, "Sign in");

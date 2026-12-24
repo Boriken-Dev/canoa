@@ -143,6 +143,21 @@ file of the app are given to anyone, so the app can draw the screen with no sess
 pairing, channels, the account and the portal's own pages) still needs one. A browser with no script cannot sign in, as it cannot run
 the app.
 
+The screen is caney's sign-in flow over a backend of the app's own that speaks to these endpoints, so it behaves as every product
+of the family does. It asks `GET /portal/session` (a session means nothing to ask) and then `GET /portal/methods`, and shows what
+that offers: the tabs, a later step that opens at its code field with the account not asked again, a notice that a code may be set
+up (a button to the setup page when the person may, a line naming the administrator when not), a certificate left out of the
+tabs when the request carried none (unless nothing else is offered), and a passkey left out where the device has none. A sign-in
+that waits counts `ends_in_s` from the moment its offer arrived; when it is up, and when a try answers `sign-in-ended` or finds the
+sign-in gone because the last try was used, the screen goes back to the first step and says why in plain words, and "Start again"
+posts `method=cancel` and asks for the first step. A portal that does not answer is told apart from a refusal: the offer's panel
+says it cannot reach the server and offers to try again, and a step that gets no answer keeps the step and what was typed, and says
+the same. Once a session holds, the app opens the address the person asked for when it is a page of the portal's own origin and not
+one of the portal's own pages, else the site's start; an Office dialog's address is followed only on the portal's own origin. The
+words are caney's where they say the same, in English and Spanish, and the app's own for what the portal tells beyond them: a
+certificate the browser did not send (check the card, restart the browser), one that could not be read, a busy portal and a request
+from another origin.
+
 ### What the app reads of an answer
 
 A try at `POST /portal/login` (and `POST /portal/passkey`) that is refused or cannot be made says why in the header

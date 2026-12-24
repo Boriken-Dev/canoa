@@ -118,7 +118,7 @@ try {
   });
   await check("a wrong password is refused with the portal's words and signs nothing in", async () => {
     await signInByPassword(first, user, "not-the-password");
-    await waitFor("the refusal", async () => (await sayingText(first)).includes("Sign-in failed."), 20_000);
+    await waitFor("the refusal", async () => (await sayingText(first)).includes("The account or password was not accepted."), 20_000);
     const answer = await first.run(`fetch('/portal/session').then((r) => r.status)`);
     if (answer !== 401) throw new Error(`the session answered ${answer}`);
   });

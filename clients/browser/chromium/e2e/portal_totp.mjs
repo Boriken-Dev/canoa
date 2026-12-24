@@ -172,8 +172,8 @@ try {
   await check("a password alone asks for a code, offers to set one up when none is, and does not ask for the password again", async () => {
     const page = await screen();
     await passwordStep(page);
-    await seeing(page, "No code is set up for your account.");
-    if (!(await control(page, "Set up a code"))) throw new Error("no Set up a code button");
+    await seeing(page, "This account needs a code set up before it can sign in.");
+    if (!(await control(page, "Set one up"))) throw new Error("no Set one up button");
     const names = await fields(page);
     if (names.includes("Password") || names.includes("Account")) throw new Error(`asks again: ${names}`);
     if (!(await control(page, "Start again"))) throw new Error("no Start again");
@@ -193,10 +193,10 @@ try {
     await signOut(twin);
   });
 
-  await check("Set up a code opens the setup page, which shows the link, a QR code and recovery codes, and the first code signs in", async () => {
+  await check("Set one up opens the setup page, which shows the link, a QR code and recovery codes, and the first code signs in", async () => {
     const page = await screen();
     await passwordStep(page);
-    await press(page, "Set up a code");
+    await press(page, "Set one up");
     await waitFor("the factor page", async () => (await where(page)) === "/portal/factor", 20_000);
     await waitFor("the page's button", () => page.run("!!document.querySelector('form:has([value=begin]) button')"), 15_000);
     await page.run("document.querySelector('form:has([value=begin]) button').click()", { gesture: true });
@@ -219,7 +219,7 @@ try {
   await check("a wrong code is refused with the screen still asking, and the right one signs in", async () => {
     const page = await screen();
     await passwordStep(page);
-    await notSeeing(page, "No code is set up");
+    await notSeeing(page, "needs a code set up");
     await shot(page, "next-step");
     await submitCode(page, "Code", "000000");
     await seeing(page, "That code was not accepted.");
