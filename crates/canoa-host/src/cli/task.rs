@@ -28,6 +28,8 @@ use crate::run::{self as runs, clock, link, runner, said};
 const STOP_WAIT: Duration = Duration::from_secs(30);
 /// The longest an answered run's row may go on showing the question it answered.
 const ANSWER_SEEN: Duration = Duration::from_secs(30);
+/// The longest the row of a run whose task ended may take to say so: its agent's processes are ended first.
+const END_SEEN: Duration = Duration::from_secs(30);
 /// The most runs `tasks` lists.
 const LIST: usize = 10_000;
 /// How long `tasks` keeps showing a run that ended, without `--all`.
@@ -1052,6 +1054,20 @@ fn watch(ids: &[String], front: &dyn Front) -> Result<(), Failed> {
     failed.map_or(Ok(()), Err)
 }
 
+/// Waits, up to [`END_SEEN`], until run `id`'s row says it ended, so a command started after `watch` reads the run as it ended.
+fn seen_ended(home: &Home, rows: &Runs, id: &str) {
+    let until = std::time::Instant::now() + END_SEEN;
+    while std::time::Instant::now() < until {
+        let (Ok(Some(row)), Ok(now)) = (rows.get(id), rows.now()) else {
+            return;
+        };
+        if state::is_final(shown_of(home, &row, now)) {
+            return;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 /// Follows one run until its task ends: over its runner's pipe while it runs, else the task its row last saw.
 fn watch_one(
     home: &Home,
@@ -1096,7 +1112,10 @@ fn watch_one(
             Ok::<bool, coqui_a2a::ClientError>(false)
         });
         match followed {
-            Ok(Ok(true)) => return Ok(()),
+            Ok(Ok(true)) => {
+                seen_ended(home, &rows, id);
+                return Ok(());
+            }
             // The runner went, or the link broke: the row says what became of the run.
             Ok(Ok(false) | Err(_)) | Err(link::DialError::NotListening) => {
                 std::thread::sleep(POLL);
