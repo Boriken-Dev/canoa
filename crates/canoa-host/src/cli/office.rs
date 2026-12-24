@@ -127,7 +127,7 @@ pub(super) fn office_launcher(args: &LauncherArgs, front: &dyn Front) -> Result<
     .map_err(Failed::run)
 }
 
-/// `canoa office-launcher --detach`: the launcher, started again with no console, and this process ends.
+/// `canoa office-launcher --detach`: the launcher, started again with no console window, and this process ends.
 fn office_detach(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> {
     // The launcher checks this itself, but its answer would be in a log nobody is reading when it is started at sign-in.
     office_web(args, front)?;
@@ -149,7 +149,7 @@ fn office_detach(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> {
 }
 
 /// What the sign-in entry runs: this program, its leading arguments and `office-launcher`, with the `--config` it was given
-/// and, with `detach`, the flag that starts it with no console.
+/// and, with `detach`, the flag that starts it with no console window.
 fn login_command(
     args: &ConfigArgs,
     front: &dyn Front,

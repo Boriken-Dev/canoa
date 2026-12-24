@@ -1,4 +1,4 @@
-//! `canoa office-launcher --detach`, which the Windows sign-in entry runs: it starts the launcher again with no console and ends at
+//! `canoa office-launcher --detach`, which the Windows sign-in entry runs: it starts the launcher again with no console window and ends at
 //! once, and the launcher it left keeps holding the add-in's address and writing to its log.
 #![allow(
     clippy::std_instead_of_core,

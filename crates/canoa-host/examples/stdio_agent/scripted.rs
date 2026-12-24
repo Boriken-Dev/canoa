@@ -22,7 +22,7 @@
 //! session is in, `Chosen` its model and effort, `Verbatim` the blocks and text of its own prompt, `Wait` waits for a cancel, `PidFile PATH` writes its process id
 //! to PATH and waits for a cancel, `Bearer` says the tool server's address and the session's bearer (a stand-in may; the host never
 //! does), `Raw LINE` writes LINE to the client as it is, `SecretBearer` and `SecretBridge` say what `Bearer` and `Bridge` say for the secret tools, `Secret TOOL JSON` calls a tool of the host's secret server (`secret_request`, `secret_use`, `secret_show`) and says what it
-//! answered, `Pid` says its process id and `Cwd` the working directory the session was opened in. Given the entry as a stdio server
+//! answered, `Pid` says its process id, `Window` whether its console has a window (none but on Windows) and `Cwd` the working directory the session was opened in. Given the entry as a stdio server
 //! (what the host writes for an agent that says no HTTP), it starts that command and calls the tools through it as an MCP client
 //! does; `Bridge` says its process id and the command line it was started with, and `BridgeClose` closes its input and says
 //! whether it ended. `--marker=PATH` appends the process id
@@ -1020,6 +1020,7 @@ impl Shared {
                     lock(&self.metas).get(session).cloned().unwrap_or_default();
                 format!("meta: new={opened} prompt={prompted}")
             }
+            "Window" => format!("window: {}", console_window()),
             "Cwd" => format!(
                 "cwd: {}",
                 lock(&self.cwds).get(session).cloned().unwrap_or_default()
@@ -1768,4 +1769,17 @@ fn post(
         .unwrap_or(0);
     let body = answer.split_once("\r\n\r\n").map_or("", |(_, body)| body);
     Ok((status, body.to_owned()))
+}
+
+/// Whether this process's console has a window.
+#[cfg(windows)]
+#[allow(unsafe_code, reason = "GetConsoleWindow, which std does not offer")]
+fn console_window() -> bool {
+    // SAFETY: takes nothing and only reports.
+    !unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() }.is_null()
+}
+
+#[cfg(not(windows))]
+const fn console_window() -> bool {
+    false
 }

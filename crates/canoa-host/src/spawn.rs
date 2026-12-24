@@ -36,6 +36,12 @@ pub(crate) use apart::SUBCOMMAND as SPAWNER_COMMAND;
 #[cfg(unix)]
 pub use apart::serve;
 
+/// How a copy of this program that outlives its starter is created on Windows: in a process group of its own, on a console of its
+/// own that has no window (`CREATE_NO_WINDOW`), so what ends the starter's console does not reach it. Never `DETACHED_PROCESS`: a
+/// process with no console has Windows open a window for each console program it starts, while these share the one that has none.
+#[cfg(windows)]
+pub(crate) const BACKGROUND: u32 = 0x0800_0000 | 0x0000_0200;
+
 /// Where one of a process's standard streams goes.
 #[derive(Debug, Default)]
 pub enum Stdio {

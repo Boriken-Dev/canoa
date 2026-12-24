@@ -380,7 +380,7 @@ pub(crate) fn config_value(named: &str) -> String {
 }
 
 /// What the entry runs: `program`, its leading arguments, `office-launcher`, for a named config `--config` and it, and with
-/// `detach` the `--detach` that makes the launcher start itself again with no console and end.
+/// `detach` the `--detach` that makes the launcher start itself again with no console window and end.
 pub(crate) fn command_of(
     program: &Path,
     leading: &[String],

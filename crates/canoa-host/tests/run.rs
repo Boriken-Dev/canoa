@@ -289,6 +289,20 @@ fn a_detached_run_is_listed_after_its_caller_ended_and_waited_for_with_no_host_r
     );
 }
 
+/// A console program that a process with no console starts gets a window of its own on the desktop, for as long as it runs.
+#[test]
+fn the_agent_of_a_detached_run_has_no_console_window() {
+    let place = Place::new(&scripted());
+    let id = place.detached("Window", &["--role", "r"]);
+    let output = place.run(&["task", &id, "--wait"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("window: false"),
+        "{}",
+        said(&output)
+    );
+}
+
 #[test]
 fn a_second_runner_for_a_live_run_or_a_finished_one_is_refused() {
     let place = Place::new(&scripted());

@@ -434,7 +434,7 @@ fn read_brief(from: &str) -> Result<String, Failed> {
     Ok(text)
 }
 
-/// Starts `canoa run --runner ID` detached from this process: on Windows its own process group, no console, out of the caller's
+/// Starts `canoa run --runner ID` detached from this process: on Windows its own process group, a console with no window, out of the caller's
 /// job (when the job lets no process leave it, inside it if this command waits for the run, `detached` false, else not at all);
 /// on Unix it leaves the caller's session itself. Its standard input is a pipe the brief is written to.
 fn start_runner(

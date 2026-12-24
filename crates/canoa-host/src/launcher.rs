@@ -140,7 +140,7 @@ pub(crate) fn run(
     Ok(())
 }
 
-/// Starts `command` (the program, then its arguments) again with no console and no input, its output appended to `log`, and
+/// Starts `command` (the program, then its arguments) again with no console window and no input, its output appended to `log`, and
 /// returns its process id: the launcher that `--detach` leaves running, while the console program that started it ends. A
 /// console window of a program started at sign-in stays for as long as it runs, so the one that stays is started without one.
 pub(crate) fn start_hidden(command: &[String], log: &Path) -> Result<u32, String> {
@@ -170,14 +170,12 @@ pub(crate) fn start_hidden(command: &[String], log: &Path) -> Result<u32, String
         .map_err(|error| format!("the launcher could not be started: {error}"))
 }
 
-/// No console at all (`DETACHED_PROCESS`; `CREATE_NO_WINDOW` is ignored beside it), and a process group of its own, so that
-/// what ends the starter's console does not reach it.
+/// Away from the starter's console, so that what ends it does not reach the launcher: on Windows a console with no window
+/// ([`crate::spawn::BACKGROUND`]), elsewhere a process group of its own.
 #[cfg(windows)]
 fn leave_console(command: &mut Command) {
     use std::os::windows::process::CommandExt as _;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    command.creation_flags(crate::spawn::BACKGROUND);
 }
 
 #[cfg(unix)]
