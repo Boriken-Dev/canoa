@@ -15,13 +15,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
+import 'form_types.dart';
 import 'form_words.dart';
 import 'guatiao_library.dart';
-import 'schema_fields.dart' show SchemaChoice, SchemaNote, SecretSource, SecretSourceChoice, secretPlaceholder;
+
+export 'form_types.dart';
 
 /// What a caller keeps of one [SharedForm]: whether it is drawn yet, what is wrong with it and what it holds.
 class SharedFormController extends ChangeNotifier {
   FormModel? _model;
+  Map<String, Object?> _schema = const {};
   Set<String> _byTheApp = const {};
   Map<String, String> _problems = const {};
   Map<String, SecretSource?> _sources = const {};
@@ -48,16 +51,23 @@ class SharedFormController extends ChangeNotifier {
 
   /// What the form holds, to keep: the members shown now that have a value, a secret as it was typed, and a secret the host holds as
   /// [secretPlaceholder] whether it is shown or not, so that saving does not forget it. Empty until the form is made.
-  Map<String, Object?> values() => _model?.shownValue() ?? const {};
+  Map<String, Object?> values() {
+    final model = _model;
+    return model == null ? const {} : keptValues(_schema, model.shownValue());
+  }
 
-  void _attach(FormModel model, Set<String> byTheApp, Map<String, SecretSource?> sources) {
+  void _attach(FormModel model, Map<String, Object?> schema, Set<String> byTheApp, Map<String, SecretSource?> sources) {
     _model = model;
+    _schema = schema;
     _byTheApp = byTheApp;
     _sources = sources;
     _problems = const {};
   }
 
-  void _detach() => _model = null;
+  /// Lets go of [model] when the controller still holds it: a form drawn again for the same controller has already taken its place.
+  void _detach(FormModel? model) {
+    if (identical(_model, model)) _model = null;
+  }
 
   void _source(String key, SecretSource? source) {
     _sources = {..._sources, key: source};
@@ -164,7 +174,7 @@ class _SharedFormState extends State<SharedForm> {
       );
       final byTheApp = {for (final key in _properties.keys) if (_fromSecretField(key)) key};
       model.addListener(_changed);
-      widget.controller._attach(model, byTheApp, {...widget.sources});
+      widget.controller._attach(model, widget.schema, byTheApp, {...widget.sources});
       _model = model;
     } on StateError catch (error) {
       _unfit = error.message;
@@ -190,7 +200,7 @@ class _SharedFormState extends State<SharedForm> {
 
   @override
   void dispose() {
-    widget.controller._detach();
+    widget.controller._detach(_model);
     _model?.removeListener(_changed);
     _model?.dispose();
     super.dispose();
@@ -209,10 +219,10 @@ class _SharedFormState extends State<SharedForm> {
 
   /// The row a member is drawn in: its title and description on the left and its control at the right edge, a control with members
   /// of its own (a group, a list, a map) under them; what the host says of the member, and what is wrong with it, under that.
-  Widget _row(BuildContext context, FormFieldSlot slot, Widget control) {
+  Widget _row(BuildContext context, FormFieldSlot slot, Widget control, {bool? sideBySide}) {
     final theme = Theme.of(context);
     final schema = slot.schema;
-    final wide = schema.hasMembers || schema.isList || schema.isOpenMap || schema.memberArm != null || schema.oneOrManyArm != null || schema.variantTag != null;
+    final wide = sideBySide == true ? false : schema.hasMembers || schema.isList || schema.isOpenMap || schema.memberArm != null || schema.oneOrManyArm != null || schema.variantTag != null;
     final note = widget.notes[slot.path];
     final problem = slot.problem;
     final said = note != null && !note.refused ? note.text : null;
@@ -237,7 +247,21 @@ class _SharedFormState extends State<SharedForm> {
     );
   }
 
+  /// Whether the member is a list of texts that nothing offers, which is written a line at a time, as it always was.
+  bool _linesOf(FormFieldSlot slot) {
+    final items = slot.schema.items;
+    return slot.schema.isList &&
+        items != null &&
+        items.isText &&
+        !items.hasMembers &&
+        items.choices == null &&
+        items.suggestions == null &&
+        !slot.sensitive &&
+        _choicesFor(slot) == null;
+  }
+
   Widget _field(BuildContext context, FormFieldSlot slot, Widget standard) {
+    if (_linesOf(slot)) return _row(context, slot, _LinesField(key: Key('form-field-${slot.path}'), slot: slot, enabled: widget.enabled), sideBySide: true);
     if (slot.schema.node['x-from-secret'] != true) return standard;
     final key = slot.path;
     return _row(
@@ -296,6 +320,45 @@ class _SharedFormState extends State<SharedForm> {
           frame: _row,
         );
       },
+    );
+  }
+}
+
+/// A list of texts in one box, an entry to a line: a blank line is no entry and a line is kept without the space around it. Enter makes
+/// the next line.
+class _LinesField extends StatefulWidget {
+  const _LinesField({super.key, required this.slot, required this.enabled});
+
+  final FormFieldSlot slot;
+  final bool enabled;
+
+  @override
+  State<_LinesField> createState() => _LinesFieldState();
+}
+
+class _LinesFieldState extends State<_LinesField> {
+  late final _text = TextEditingController(text: switch (widget.slot.value) {
+    final List<Object?> held => held.join('\n'),
+    _ => '',
+  });
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slot = widget.slot;
+    return TextField(
+      controller: _text,
+      enabled: widget.enabled && slot.enabled,
+      minLines: 1,
+      maxLines: 4,
+      keyboardType: TextInputType.multiline,
+      decoration: InputDecoration(isDense: true, hintText: slot.hints.placeholder, suffixText: slot.hints.unit),
+      onChanged: (text) => slot.setValue([for (final line in text.split('\n')) if (line.trim().isNotEmpty) line.trim()]),
     );
   }
 }

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:caney/shell.dart' show NoticeView, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../settings/local_file.dart';
 import 'setup_controller.dart';
@@ -29,7 +29,7 @@ class SetupNeedCard extends StatefulWidget {
 
 class _SetupNeedCardState extends State<SetupNeedCard> {
   final _text = TextEditingController();
-  Map<String, Object?> _values = {};
+  final _form = SharedFormController();
   String? _problem;
   bool _working = false;
 
@@ -42,6 +42,7 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
   @override
   void dispose() {
     _text.dispose();
+    _form.dispose();
     super.dispose();
   }
 
@@ -49,13 +50,11 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
     final Map<String, Object?> values;
     final table = _table;
     if (table != null) {
-      final form = _need.form ?? const {};
-      final why = schemaProblem(table, form, _values);
-      if (why != null) {
-        setState(() => _problem = why);
+      if (!_form.check()) {
+        setState(() => _problem = context.t('form.fix'));
         return;
       }
-      values = collectSchemaValues(table, form, _values);
+      values = _form.values();
     } else if (_file case final file? when _text.text.trim().isEmpty) {
       values = {'file': fileValue(file)};
     } else {
@@ -135,13 +134,11 @@ class _SetupNeedCardState extends State<SetupNeedCard> {
     final secret = need.kind == 'secret' || need.kind == 'unlock';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (table != null)
-        SchemaFields(
+        SharedForm(
+          controller: _form,
           schema: table,
           form: need.form ?? const {},
-          values: _values,
-          onValues: (values) => _values = values,
-          idPrefix: 'setup-${need.id}',
-          onSubmitted: () => unawaited(_save()),
+          onSubmitted: (_) => unawaited(_save()),
         )
       else ...[
         if (need.takesFile)

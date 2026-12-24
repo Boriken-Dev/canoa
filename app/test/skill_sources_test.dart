@@ -16,6 +16,7 @@ import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show withCatalog, world;
 import 'skills_from_source_test.dart' show pdfFiles;
+import 'fixtures/guatiao_fixture.dart';
 
 const commit = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const anthropics = 'https://github.com/anthropics/skills.git';
@@ -239,7 +240,7 @@ void main() {
       expect(find.byKey(const Key('skill-document')), findsOneWidget);
     });
 
-    testWidgets('a source the person adds is kept in canoa.cfg, read with their own settings and removable', (tester) async {
+    testForm('a source the person adds is kept in canoa.cfg, read with their own settings and removable', (tester) async {
       await open(tester);
       await tester.enterText(find.byKey(const Key('skills-source-address')), 'https://example.test/SKILL.md');
       await tapKey(tester, 'skills-source-add');

@@ -14,6 +14,7 @@ import 'fixtures/app_fixture.dart';
 import 'fixtures/options_agent.dart';
 import 'fixtures/store_fixtures.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 /// [text] in the conversation, not in the side list, which shows a session by its first message.
 Finder _said(String text) => find.descendant(of: find.byType(SelectableTranscript), matching: find.text(text));
@@ -129,7 +130,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('a page over the screen selects and copies', (tester) async {
+  testForm('a page over the screen selects and copies', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Builder(builder: (context) => TextButton(
         onPressed: () => Navigator.of(context).push<CanoaConfig>(selectablePage(
@@ -144,7 +145,7 @@ void main() {
     await tester.tap(find.byKey(const Key('overlays-discover')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('catalogs-empty')), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('store-catalog-source')), 'lint');
+    await tester.enterText(find.byKey(const Key('form-field-source')), 'lint');
     expect(find.text('lint'), findsOneWidget, reason: 'the field still takes text');
   });
 

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../desktop/control_client.dart';
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../selectable.dart';
 import '../sources/source_icons.dart';
@@ -481,7 +481,7 @@ class _ProgressDialogState extends State<ProgressDialog> {
 }
 
 /// A question put to the person in a dialog, as a form from the schema it gave, for the plain inputs a sign-in takes before it runs.
-/// Drawn by [SchemaFields], so it has what every form has (sections, conditions, units, suggestions) and is checked by the same
+/// Drawn by [SharedForm], so it has what every form has (sections, conditions, units, suggestions) and is checked by the same
 /// rules. Pops the values and the secrets, or null.
 class AskDialog extends StatefulWidget {
   const AskDialog({super.key, required this.question});
@@ -493,22 +493,28 @@ class AskDialog extends StatefulWidget {
 }
 
 class _AskDialogState extends State<AskDialog> {
-  late Map<String, Object?> _values = {
+  /// What the form starts with: each member's default, so what is shown chosen is what is answered.
+  late final Map<String, Object?> _start = {
     for (final MapEntry(:key, :value) in widget.question.fields.entries)
       if (value['default'] != null) key: value['default'],
   };
+  final _form = SharedFormController();
   String? _problem;
 
+  @override
+  void dispose() {
+    _form.dispose();
+    super.dispose();
+  }
+
   void _submit() {
-    final schema = widget.question.schema;
-    final why = schemaProblem(schema, const {}, _values);
-    if (why != null) {
-      setState(() => _problem = why);
+    if (!_form.check()) {
+      setState(() => _problem = context.t('form.fix'));
       return;
     }
     final values = <String, Object?>{}, secrets = <String, Object?>{};
     final fields = widget.question.fields;
-    for (final MapEntry(:key, :value) in collectSchemaValues(schema, const {}, _values).entries) {
+    for (final MapEntry(:key, :value) in _form.values().entries) {
       (ProgramAsk.sensitive(fields[key] ?? const {}) ? secrets : values)[key] = value;
     }
     Navigator.pop(context, (values: values, secrets: secrets));
@@ -522,16 +528,14 @@ class _AskDialogState extends State<AskDialog> {
       width: 420,
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SchemaFields(
+          SharedForm(
+            controller: _form,
             schema: widget.question.schema,
-            form: const {},
-            values: _values,
-            idPrefix: 'ask',
-            onSubmitted: _submit,
-            onValues: (held) => setState(() {
-              _values = held;
-              _problem = null;
-            }),
+            values: _start,
+            onSubmitted: (_) => _submit(),
+            onChanged: (_) {
+              if (_problem != null) setState(() => _problem = null);
+            },
           ),
           if (_problem != null)
             Padding(

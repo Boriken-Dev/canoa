@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../accounts/accounts_host.dart' show SignInAsk, openSealedAsk;
 import '../acp/link_secret.dart' show LinkSecretIdentity;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import 'programs.dart' show ProgramAsk;
 
@@ -31,10 +31,12 @@ class JobQuestion extends StatefulWidget {
 }
 
 class _JobQuestionState extends State<JobQuestion> {
-  late Map<String, Object?> _values = {
+  /// What the form starts with: each member's default, so what is shown chosen is what is answered.
+  late final Map<String, Object?> _start = {
     for (final MapEntry(:key, :value) in widget.question.fields.entries)
       if (value['default'] != null) key: value['default'],
   };
+  final _form = SharedFormController();
   String? _problem;
   bool _sending = false;
   SignInAsk? _sealed;
@@ -44,6 +46,12 @@ class _JobQuestionState extends State<JobQuestion> {
   void initState() {
     super.initState();
     unawaited(_open());
+  }
+
+  @override
+  void dispose() {
+    _form.dispose();
+    super.dispose();
   }
 
   @override
@@ -79,13 +87,11 @@ class _JobQuestionState extends State<JobQuestion> {
   }
 
   Future<void> _submit() async {
-    final schema = widget.question.schema;
-    final why = schemaProblem(schema, const {}, _values);
-    if (why != null) {
-      setState(() => _problem = why);
+    if (!_form.check()) {
+      setState(() => _problem = context.t('form.fix'));
       return;
     }
-    await _send({'values': collectSchemaValues(schema, const {}, _values)});
+    await _send({'values': _form.values()});
   }
 
   @override
@@ -118,16 +124,14 @@ class _JobQuestionState extends State<JobQuestion> {
     return Column(key: const Key('job-question'), crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Text(title, style: Theme.of(context).textTheme.titleSmall),
       const SizedBox(height: 8),
-      SchemaFields(
+      SharedForm(
+        controller: _form,
         schema: widget.question.schema,
-        form: const {},
-        values: _values,
-        idPrefix: 'ask',
-        onSubmitted: () => _submit(),
-        onValues: (held) => setState(() {
-          _values = held;
-          _problem = null;
-        }),
+        values: _start,
+        onSubmitted: (_) => _submit(),
+        onChanged: (_) {
+          if (_problem != null) setState(() => _problem = null);
+        },
       ),
       ?problem,
       Align(

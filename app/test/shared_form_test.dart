@@ -5,7 +5,6 @@
 library;
 
 import 'package:canoa/forms/guatiao_library.dart';
-import 'package:canoa/forms/schema_fields.dart' show SchemaChoice, SchemaNote, SecretSource, SecretSourceChoice;
 import 'package:canoa/forms/shared_form.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/settings/settings_row.dart';

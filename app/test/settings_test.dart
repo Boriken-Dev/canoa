@@ -24,6 +24,7 @@ import 'package:toml/toml.dart';
 import 'fixtures/app_fixture.dart';
 import 'fixtures/providers_fixture.dart';
 import 'fixtures/settings_fixture.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 final digest = 'sha256:${'b' * 64}';
 
@@ -579,11 +580,11 @@ void main() {
       expect(changedTables(every, h.last), {'sources'});
     });
 
-    testWidgets('adding and removing a command keeps every other table', (tester) async {
+    testForm('adding and removing a command keeps every other table', (tester) async {
       final h = await openSettings(tester, config: every, section: 'sources', presets: [claude], checkSource: check);
-      await tester.enterText(find.byKey(const Key('source-field-name')), 'Other');
-      await tester.enterText(find.byKey(const Key('source-field-program')), 'other');
-      await tester.enterText(find.byKey(const Key('source-field-args')), '--acp');
+      await tester.enterText(find.byKey(const Key('form-field-name')), 'Other');
+      await tester.enterText(find.byKey(const Key('form-field-program')), 'other');
+      await tester.enterText(find.byKey(const Key('form-field-args')), '--acp');
       await tester.tap(find.byKey(const Key('source-add')));
       await tester.pumpAndSettle();
       expect(h.last.agents.map((agent) => agent.label), ['Mine', 'Other']);
@@ -606,18 +607,19 @@ void main() {
       expect(changedTables(every, h.last), isEmpty);
     });
 
-    testWidgets('refuses a name taken and a missing program, and applies nothing', (tester) async {
+    testForm('refuses a name taken and a missing program, and applies nothing', (tester) async {
       final h = await openSettings(tester, section: 'sources', presets: [claude], checkSource: check);
-      await tester.enterText(find.byKey(const Key('source-field-name')), 'Claude');
-      await tester.enterText(find.byKey(const Key('source-field-program')), 'x');
+      await tester.enterText(find.byKey(const Key('form-field-name')), 'Claude');
+      await tester.enterText(find.byKey(const Key('form-field-program')), 'x');
       await tester.tap(find.byKey(const Key('source-add')));
       await tester.pumpAndSettle();
       expect(find.text('Another source is called Claude.'), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('source-field-name')), 'New');
-      await tester.enterText(find.byKey(const Key('source-field-program')), '');
+      await tester.enterText(find.byKey(const Key('form-field-name')), 'New');
+      await tester.enterText(find.byKey(const Key('form-field-program')), '');
       await tester.tap(find.byKey(const Key('source-add')));
       await tester.pumpAndSettle();
-      expect(find.text('Program is needed'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('form-problem-program'))).data, 'This is needed.', reason: 'said at the member');
+      expect(find.text('Some settings need a look before this can be saved.'), findsOneWidget, reason: 'and above the form');
       expect(h.applied, isEmpty);
     });
   });

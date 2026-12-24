@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config/catalog_specs.dart';
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../selectable.dart';
 import '../l10n/app_text.dart';
 import '../settings/off_switch.dart';
@@ -363,6 +363,10 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
   };
   late String? _chosen = widget.replacing?.spec == null ? null : _idOfSpec(widget.replacing!.spec!);
 
+  /// The controller of each source's form, by the source's id, so that going back to one finds what was typed in it.
+  final _forms = <String, SharedFormController>{};
+  SharedFormController get _controller => _forms.putIfAbsent(_idOf(_form), SharedFormController.new);
+
   /// What tells a generator from the document form.
   static String _idOf(CatalogSourceForm form) => form.generator ? 'generator:${form.id}' : form.id;
   static String _idOfSpec(CatalogSpec spec) => spec.generator != null ? 'generator:${spec.generator}' : CatalogSourceForm.document.id;
@@ -414,6 +418,9 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
   void dispose() {
     _label.dispose();
     _pin.dispose();
+    for (final controller in _forms.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -427,13 +434,11 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
       setState(() => _problem = context.t('catalogs.label_needed'));
       return;
     }
-    final values = _held[_idOf(form)] ?? const <String, Object?>{};
-    final invalid = schemaProblem(form.schema, form.form, values);
-    if (invalid != null) {
-      setState(() => _problem = invalid);
+    if (!_controller.check()) {
+      setState(() => _problem = context.t('form.fix'));
       return;
     }
-    final kept = collectSchemaValues(form.schema, form.form, values);
+    final kept = _controller.values();
     // What was typed is written as the full URI.
     if (kept['source'] case final String typed) {
       final uri = kept['source'] = sourceUri(typed, type: widget.type.id);
@@ -494,16 +499,15 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
                 }),
               ),
             if (form.help case final help?) Padding(padding: const EdgeInsets.only(top: 4), child: Text(help)),
-            SchemaFields(
+            SharedForm(
               key: ValueKey('${_idOf(form)}/$_generation'),
+              controller: _controller,
               schema: form.schema,
               form: form.form,
               values: _held[_idOf(form)] ?? const {},
-              idPrefix: 'catalog-entry-${form.id}',
-              keys: const {'source': 'catalog-entry-source'},
-              unsetEntry: true,
-              onValues: (values) => setState(() => _held[_idOf(form)] = values),
-              onSubmitted: () => unawaited(_save()),
+              unsetChoice: true,
+              onChanged: (values) => setState(() => _held[_idOf(form)] = values),
+              onSubmitted: (_) => unawaited(_save()),
             ),
             if (_source case final source?)
               if (isPinnedUri(source))

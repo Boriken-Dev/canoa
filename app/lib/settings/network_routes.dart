@@ -9,7 +9,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../profile/report.dart' show linkMeta;
 import '../shell/confirm_remove.dart';
@@ -543,7 +543,8 @@ class RouteDialog extends StatefulWidget {
 class _RouteDialogState extends State<RouteDialog> {
   late final TextEditingController _name = TextEditingController(text: widget.route?.name ?? '');
   late String? _provider = _initial()?.provider;
-  late Map<String, Object?> _values = {...?widget.route?.settings};
+  late Map<String, Object?> _start = {...?widget.route?.settings};
+  var _form = SharedFormController();
   late final TextEditingController _share = TextEditingController(text: (widget.route?.shareWith ?? const <String>[]).join(', '));
   int _generation = 0;
   bool _saving = false;
@@ -561,6 +562,7 @@ class _RouteDialogState extends State<RouteDialog> {
   void dispose() {
     _name.dispose();
     _share.dispose();
+    _form.dispose();
     super.dispose();
   }
 
@@ -573,9 +575,8 @@ class _RouteDialogState extends State<RouteDialog> {
       setState(() => _problem = text('network.name_needed'));
       return;
     }
-    final problem = schemaProblem(offer.schema, offer.form, _values);
-    if (problem != null) {
-      setState(() => _problem = problem);
+    if (!_form.check()) {
+      setState(() => _problem = text('form.fix'));
       return;
     }
     setState(() {
@@ -586,7 +587,7 @@ class _RouteDialogState extends State<RouteDialog> {
       final shared = [for (final scope in _share.text.split(RegExp(r'[,\s]+'))) if (scope.isNotEmpty) scope];
       // Sent when it has something to say or has something to clear, so a route made without it is written as before.
       final send = shared.isNotEmpty || (widget.route?.shareWith.isNotEmpty ?? false);
-      await widget.routes.save(name, offer.provider, collectSchemaValues(offer.schema, offer.form, _values), shareWith: send ? shared : null);
+      await widget.routes.save(name, offer.provider, _form.values(), shareWith: send ? shared : null);
       if (mounted) Navigator.pop(context);
     } on Object catch (error) {
       if (mounted) {
@@ -626,7 +627,9 @@ class _RouteDialogState extends State<RouteDialog> {
                   ? null
                   : (picked) => setState(() {
                       _provider = picked;
-                      _values = {};
+                      _start = {};
+                      _form.dispose();
+                      _form = SharedFormController();
                       _generation++;
                     }),
             ),
@@ -634,13 +637,12 @@ class _RouteDialogState extends State<RouteDialog> {
             if (offer != null && offer.secrets.isNotEmpty)
               Padding(padding: const EdgeInsets.only(top: 6), child: Text(text('network.secret_note'), style: Theme.of(context).textTheme.bodySmall)),
             if (offer != null)
-              SchemaFields(
+              SharedForm(
                 key: ValueKey('route-form-${offer.provider}-$_generation'),
+                controller: _form,
                 schema: offer.schema,
                 form: offer.form,
-                values: _values,
-                idPrefix: 'route-form',
-                onValues: (held) => _values = held,
+                values: _start,
               ),
             const SizedBox(height: 12),
             TextField(

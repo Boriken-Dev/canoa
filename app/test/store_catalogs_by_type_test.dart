@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/guatiao_fixture.dart';
 
 const _command = {
   'id': 'command',
@@ -241,9 +242,9 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(shown(tester), {'plugins'});
     });
 
-    testWidgets('adding a source under Skills adds it to Skills only', (tester) async {
+    testForm('adding a source under Skills adds it to Skills only', (tester) async {
       await open(tester, 'skills');
-      await tester.enterText(find.byKey(const Key('store-catalog-source')), 'addyosmani/web-quality-skills');
+      await tester.enterText(find.byKey(const Key('form-field-source')), 'addyosmani/web-quality-skills');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
       expect(stored.catalogSpecs('skills').values.map((spec) => spec.source), ['owner/repo', 'git+https://github.com/addyosmani/web-quality-skills.git']);
@@ -301,7 +302,7 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(await offered(), ['read', 'generator:command'], reason: 'a program can generate any catalog; the stand-in serves Skills only');
     });
 
-    testWidgets("a source's form is made of the fields it described, and what is filled in is kept under its type", (tester) async {
+    testForm("a source's form is made of the fields it described, and what is filled in is kept under its type", (tester) async {
       await open(tester, 'skills');
       await tester.tap(find.byKey(const Key('store-source-provider')));
       await tester.pumpAndSettle();
@@ -310,20 +311,21 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(find.text('Team name'), findsOneWidget);
       expect(find.text('Seats'), findsOneWidget);
       expect(find.text("Which team's list"), findsOneWidget);
-      expect(find.byKey(const Key('store-catalog-source')), findsNothing, reason: 'the read form is gone');
+      expect(find.byKey(const Key('form-field-source')), findsNothing, reason: 'the read form is gone');
 
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
-      expect(find.text('Team name is needed'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('form-problem-team'))).data, 'This is needed.', reason: 'said at the member');
+      expect(find.byKey(const Key('store-add-problem')), findsOneWidget, reason: 'and above the form');
       expect(stored.catalogSpecs('skills').keys, ['mine']);
 
-      await tester.enterText(find.byKey(const Key('store-standin-field-team')), 'platform');
-      await tester.enterText(find.byKey(const Key('store-standin-field-seats')), 'many');
+      await tester.enterText(find.byKey(const Key('form-field-team')), 'platform');
+      await tester.enterText(find.byKey(const Key('form-field-seats')), 'many');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
-      expect(find.text('Seats is a whole number'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('form-problem-seats'))).data, 'A whole number, please.');
 
-      await tester.enterText(find.byKey(const Key('store-standin-field-seats')), '12');
+      await tester.enterText(find.byKey(const Key('form-field-seats')), '12');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
       final added = stored.catalogSpecs('skills')['standin']!;
@@ -333,22 +335,22 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(find.textContaining('Made by A stand-in'), findsOneWidget);
     });
 
-    testWidgets('a yes or no and a choice are menus, a sensitive field is masked, and what is filled in is written to canoa.cfg as typed', (tester) async {
+    testForm('a yes or no and a choice are menus, a sensitive field is masked, and what is filled in is written to canoa.cfg as typed', (tester) async {
       await open(tester, 'skills');
       await tester.tap(find.byKey(const Key('store-source-provider')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('A stand-in (standin_ext)').last);
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(find.byKey(const Key('store-standin-field-team'))).decoration!.hintText, 'platform');
-      expect(tester.widget<TextField>(find.byKey(const Key('store-standin-field-key'))).obscureText, isTrue);
-      expect(tester.widget<TextField>(find.byKey(const Key('store-standin-field-team'))).obscureText, isFalse);
-      await tester.enterText(find.byKey(const Key('store-standin-field-team')), 'platform');
-      await tester.enterText(find.byKey(const Key('store-standin-field-key')), 'abc');
-      await tester.tap(find.byKey(const Key('store-standin-field-layout')));
+      expect(tester.widget<TextField>(find.byKey(const Key('form-field-team'))).decoration!.hintText, 'platform');
+      expect(tester.widget<TextField>(find.byKey(const Key('form-field-key'))).obscureText, isTrue);
+      expect(tester.widget<TextField>(find.byKey(const Key('form-field-team'))).obscureText, isFalse);
+      await tester.enterText(find.byKey(const Key('form-field-team')), 'platform');
+      await tester.enterText(find.byKey(const Key('form-field-key')), 'abc');
+      await tester.tap(find.byKey(const Key('form-field-layout')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('nested').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('store-standin-field-recent')));
+      await tester.tap(find.byKey(const Key('form-field-recent')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Yes').last);
       await tester.pumpAndSettle();
@@ -359,15 +361,15 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(CanoaConfig.parse(stored.encode()).catalogSpecs('skills')['standin']!.fields, fields);
     });
 
-    testWidgets('a program as the source of overlays: its words, one a line, and the seconds it may run', (tester) async {
+    testForm('a program as the source of overlays: its words, one a line, and the seconds it may run', (tester) async {
       await open(tester, 'overlays');
       await tester.tap(find.byKey(const Key('store-source-provider')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Run a program').last);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('store-catalog-label')), 'made');
-      await tester.enterText(find.byKey(const Key('store-command-field-command')), 'python\ngen.py\n--all');
-      await tester.enterText(find.byKey(const Key('store-command-field-timeout')), '5');
+      await tester.enterText(find.byKey(const Key('form-field-command')), 'python\ngen.py\n--all');
+      await tester.enterText(find.byKey(const Key('form-field-timeout')), '5');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
       final made = stored.catalogSpecs('overlays')['made']!;
@@ -377,7 +379,7 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(stored.catalogSpecs('skills').keys, ['mine']);
     });
 
-    testWidgets('with no catalog the first-run form offers the sources the host lists, and a program makes the first catalog', (tester) async {
+    testForm('with no catalog the first-run form offers the sources the host lists, and a program makes the first catalog', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 1800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       stored = CanoaConfig.parse('[store.overlays.catalogs]\nboriken = false\n');
@@ -398,8 +400,8 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       await tester.pumpAndSettle();
       await tester.tap(find.text('Run a program').last);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('store-catalog-source')), findsNothing, reason: 'the read form is gone');
-      await tester.enterText(find.byKey(const Key('store-command-field-command')), 'python gen.py');
+      expect(find.byKey(const Key('form-field-source')), findsNothing, reason: 'the read form is gone');
+      await tester.enterText(find.byKey(const Key('form-field-command')), 'python gen.py');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
       final made = stored.catalogSpecs('overlays')['command']!;

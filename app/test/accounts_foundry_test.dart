@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/fake_accounts.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 Object? _hostCatalog() => jsonDecode(File('../crates/canoa-host/tests/vectors/foundry_catalog.json').readAsStringSync());
 
@@ -29,7 +30,7 @@ Future<void> _show(WidgetTester tester, AccountsController controller) async {
 }
 
 void main() {
-  testWidgets('the section lists a Foundry Local account by its kind, and adding one asks for the model and no secret', (tester) async {
+  testForm('the section lists a Foundry Local account by its kind, and adding one asks for the model and no secret', (tester) async {
     final host = FakeAccountsHost(accounts: [account('local', kind: 'foundry-local')]);
     host.catalogs['claude'] = _hostCatalog();
     await _show(tester, _controller(host));
@@ -48,7 +49,7 @@ void main() {
     // The form is the method's inputs: the model is asked, and nothing in it is a secret.
     expect(find.byKey(const Key('program-ask')), findsOneWidget);
     expect(find.text('Model'), findsWidgets);
-    await tester.enterText(find.byKey(const Key('ask-field-model')), 'qwen3-14b-generic-gpu:2');
+    await tester.enterText(find.byKey(const Key('form-field-model')), 'qwen3-14b-generic-gpu:2');
     await tester.tap(find.byKey(const Key('ask-submit')));
     await tester.pump();
     await tester.pump();

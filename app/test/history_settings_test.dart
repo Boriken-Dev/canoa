@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 const _refusal = "this key has no config.read grant: add it to this key's grants under [host.control] in canoa.cfg, or mark the key as your own device (Settings, Hosting, Paired keys, or `canoa own`)";
 
@@ -240,7 +241,7 @@ void main() {
       expect(find.byKey(const Key('history-session-two')), findsOneWidget);
     });
 
-    testWidgets('changing where sessions are kept tries the draft first and moves the sessions', (tester) async {
+    testForm('changing where sessions are kept tries the draft first and moves the sessions', (tester) async {
       final (host, settings) = await open(tester);
       await tester.tap(find.byKey(const Key('history-change')));
       await tester.pumpAndSettle();
@@ -257,7 +258,7 @@ void main() {
       expect(settings.restartPending, isTrue);
     });
 
-    testWidgets('a draft that does not work says why and is not used', (tester) async {
+    testForm('a draft that does not work says why and is not used', (tester) async {
       final (host, _) = await open(tester, host: ScriptedHistory(testFails: 'the folder is read-only'));
       await tester.tap(find.byKey(const Key('history-change')));
       await tester.pumpAndSettle();

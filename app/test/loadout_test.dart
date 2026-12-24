@@ -19,6 +19,7 @@ import 'fixtures/store_fixtures.dart';
 import 'fixtures/store_link.dart';
 import 'mcp_registry_test.dart' show npmServer, page;
 import 'skills_from_source_test.dart' show pdfFiles, pinOf, skillMd, skillsHost;
+import 'fixtures/guatiao_fixture.dart';
 
 const catalogRepo = 'https://example.invalid/catalog.git';
 const teamRepo = 'https://example.invalid/review.git';
@@ -410,7 +411,7 @@ void main() {
     expect(find.byKey(const Key('store-entry-other-lint')), findsOneWidget);
   });
 
-  testWidgets('with no catalog, Discover offers a known catalog and a spec to paste, and no bare repository field', (tester) async {
+  testForm('with no catalog, Discover offers a known catalog and a spec to paste, and no bare repository field', (tester) async {
     await open(tester, text: '[store.overlays.catalogs]\nboriken = false\n');
     await tapKey(tester, 'overlays-discover');
     expect(find.byKey(const Key('catalogs-empty')), findsOneWidget);
@@ -419,7 +420,7 @@ void main() {
     expect(find.textContaining('<repository>'), findsNothing);
     expect(find.textContaining('add one to [overlays]'), findsNothing);
 
-    await tester.enterText(find.byKey(const Key('store-catalog-source')), 'git+https://example.invalid/team-things.git!/catalog.toml?ref=main');
+    await tester.enterText(find.byKey(const Key('form-field-source')), 'git+https://example.invalid/team-things.git!/catalog.toml?ref=main');
     await tapKey(tester, 'store-add-catalog');
     expect(saved.last.catalogs.keys, ['team-things'], reason: 'the label is the repository\'s name when none is given');
   });

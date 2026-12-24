@@ -16,6 +16,7 @@ import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/store_link.dart';
 import 'loadout_test.dart' show catalogRepo, withCatalog, world;
+import 'fixtures/guatiao_fixture.dart';
 
 /// What the index adds to [catalog] when the host has read it: how old it is, and its entries' manifests.
 LoadedCatalog _aged(LoadedCatalog catalog, {required DateTime checked, bool stale = false, String? because, bool refreshing = false}) => LoadedCatalog(
@@ -292,7 +293,7 @@ void main() {
     expect(asks, [false, true]);
   });
 
-  testWidgets('Store settings holds the catalogs: listed, with what each said, and removable', (tester) async {
+  testForm('Store settings holds the catalogs: listed, with what each said, and removable', (tester) async {
     await open(tester);
     await tapKey(tester, 'store-settings');
     expect(find.byKey(const Key('store-settings-page')), findsOneWidget);

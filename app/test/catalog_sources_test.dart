@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/scripted_catalogs.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 CatalogSources _sources(ScriptedCatalogs host) => CatalogSources(host.call);
 
@@ -113,7 +114,7 @@ void main() {
       expect(find.byKey(const Key('catalog-pin-overlays-team')), findsOneWidget);
     });
 
-    testWidgets('the Add form pins what was typed before it is saved, and follows the branch again', (tester) async {
+    testForm('the Add form pins what was typed before it is saved, and follows the branch again', (tester) async {
       final scripted = host();
       final sources = _sources(scripted);
       await openSettings(tester, section: 'catalog_sources', size: const Size(1100, 1800), catalogSources: sources);
@@ -122,15 +123,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('catalog-entry-pin-commit')), findsNothing, reason: 'nothing typed yet');
       await tester.enterText(find.byKey(const Key('catalog-entry-label')), 'extra');
-      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'git+https://example.org/e.git!/catalog.toml?ref=dev');
+      await tester.enterText(find.byKey(const Key('form-field-source')), 'git+https://example.org/e.git!/catalog.toml?ref=dev');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('catalog-entry-pin-commit')));
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(find.byKey(const Key('catalog-entry-source'))).controller!.text, 'git+https://example.org/e.git!/catalog.toml?ref=$resolvedCommit');
+      expect(tester.widget<TextField>(find.byKey(const Key('form-field-source'))).controller!.text, 'git+https://example.org/e.git!/catalog.toml?ref=$resolvedCommit');
       expect(find.byKey(const Key('catalog-entry-follow')), findsOneWidget);
       await tester.tap(find.byKey(const Key('catalog-entry-follow')));
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(find.byKey(const Key('catalog-entry-source'))).controller!.text, 'git+https://example.org/e.git!/catalog.toml?ref=dev');
+      expect(tester.widget<TextField>(find.byKey(const Key('form-field-source'))).controller!.text, 'git+https://example.org/e.git!/catalog.toml?ref=dev');
       await tester.tap(find.byKey(const Key('catalog-entry-pin-commit')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
@@ -200,13 +201,13 @@ void main() {
       expect(find.descendant(of: _tile('overlays', 'corp'), matching: find.byType(OffBadge)), findsNothing);
     });
 
-    testWidgets('a default is replaced by an entry of its label, drawn replaced, and restored', (tester) async {
+    testForm('a default is replaced by an entry of its label, drawn replaced, and restored', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('catalog-replace-whisper-acme')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('catalog-entry-dialog')), findsOneWidget);
       expect(tester.widget<TextField>(find.byKey(const Key('catalog-entry-label'))).readOnly, isTrue, reason: 'it replaces the one that has the label');
-      await tester.enterText(find.byKey(const Key('catalog-entry-whisper_hf-field-repo')), 'myorg/whisper.cpp-models');
+      await tester.enterText(find.byKey(const Key('form-field-repo')), 'myorg/whisper.cpp-models');
       await tester.enterText(find.byKey(const Key('catalog-entry-pin')), '0f3c9d1a5b7e2c4d6f8091a2b3c4d5e6f7a8b9c0');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
@@ -227,12 +228,12 @@ void main() {
       expect(find.descendant(of: _tile('whisper', 'acme'), matching: find.text('default')), findsOneWidget);
     });
 
-    testWidgets('a source is added: a bare address is a string, a pin makes it a table', (tester) async {
+    testForm('a source is added: a bare address is a string, a pin makes it a table', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('catalog-add-overlays')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('catalog-entry-label')), 'extra');
-      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'git+https://example.org/e.git!/catalog.toml?ref=main');
+      await tester.enterText(find.byKey(const Key('form-field-source')), 'git+https://example.org/e.git!/catalog.toml?ref=main');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
       expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], 'git+https://example.org/e.git!/catalog.toml?ref=main');
@@ -246,7 +247,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('A Hugging Face repository').last);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('catalog-entry-whisper_hf-field-repo')), 'me/models');
+      await tester.enterText(find.byKey(const Key('form-field-repo')), 'me/models');
       await tester.enterText(find.byKey(const Key('catalog-entry-pin')), '9d8c7b6a5f4e3d2c1b0a99887766554433221100');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
@@ -257,12 +258,12 @@ void main() {
       expect(find.byKey(const Key('catalog-trust-whisper-mine')), findsOneWidget);
     });
 
-    testWidgets('a path typed for a catalog is written as a file URI, and a type with its own grammar keeps what was typed', (tester) async {
+    testForm('a path typed for a catalog is written as a file URI, and a type with its own grammar keeps what was typed', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('catalog-add-whisper')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('catalog-entry-label')), 'local');
-      await tester.enterText(find.byKey(const Key('catalog-entry-source')), r'D:\models\whisper list.json');
+      await tester.enterText(find.byKey(const Key('form-field-source')), r'D:\models\whisper list.json');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
       expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], 'file:///D:/models/whisper%20list.json');
@@ -270,13 +271,13 @@ void main() {
       await tester.tap(find.byKey(const Key('catalog-add-overlays')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('catalog-entry-label')), 'plain');
-      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'owner/repo');
+      await tester.enterText(find.byKey(const Key('form-field-source')), 'owner/repo');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
       expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], 'git+https://github.com/owner/repo.git');
     });
 
-    testWidgets('a catalog is made by a generator: its source is written as a URI beside the generator and its own fields', (tester) async {
+    testForm('a catalog is made by a generator: its source is written as a URI beside the generator and its own fields', (tester) async {
       final (host, _) = await open(tester);
       await tester.tap(find.byKey(const Key('catalog-add-whisper')));
       await tester.pumpAndSettle();
@@ -285,8 +286,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('A generated list of models').last);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'https://github.com/o/r/tree/main/models');
-      await tester.enterText(find.byKey(const Key('catalog-entry-models_listing-field-include')), 'ggml*');
+      await tester.enterText(find.byKey(const Key('form-field-source')), 'https://github.com/o/r/tree/main/models');
+      await tester.enterText(find.byKey(const Key('form-field-include')), 'ggml*');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
       expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2['entry'], {
@@ -298,12 +299,12 @@ void main() {
 
     });
 
-    testWidgets('what the host refuses is said in the dialog and the dialog stays open', (tester) async {
+    testForm('what the host refuses is said in the dialog and the dialog stays open', (tester) async {
       final (_, _) = await open(tester, scripted: ScriptedCatalogs(refuse: 'the label is not a name this host keeps a catalog under'));
       await tester.tap(find.byKey(const Key('catalog-add-overlays')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('catalog-entry-label')), 'a b');
-      await tester.enterText(find.byKey(const Key('catalog-entry-source')), 'owner/repo');
+      await tester.enterText(find.byKey(const Key('form-field-source')), 'owner/repo');
       await tester.tap(find.byKey(const Key('catalog-entry-save')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('catalog-entry-dialog')), findsOneWidget);

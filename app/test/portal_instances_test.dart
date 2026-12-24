@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 const _refusal = "this key has no portal grant: add it to this key's grants under [host.control] in canoa.cfg, or mark the key as your own device (Settings, Hosting, Paired keys, or `canoa own`)";
 
@@ -263,7 +264,7 @@ void main() {
       expect(find.text('the engine cannot be reached'), findsOneWidget);
     });
 
-    testWidgets('the settings are drawn from the controller the file names and written back whole', (tester) async {
+    testForm('the settings are drawn from the controller the file names and written back whole', (tester) async {
       final (host, portal) = await open(tester);
       expect(find.byKey(const Key('portal-controller-field-image')), findsOneWidget);
       expect(find.byKey(const Key('portal-controller-field-socket_dir')), findsNothing, reason: 'the system controller has other settings');

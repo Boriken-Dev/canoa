@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/guatiao_fixture.dart';
 
 Future<(SessionStore, Starts, CountedWorktrees, List<CanoaConfig>)> _app(
   WidgetTester tester, {
@@ -77,12 +78,12 @@ void main() {
     expect(const SourceCheck(found: {'x': '/x'}).describe('X'), isNull);
   });
 
-  testWidgets('a command source added in Settings is saved to canoa.cfg and offered for a new session', (tester) async {
+  testForm('a command source added in Settings is saved to canoa.cfg and offered for a new session', (tester) async {
     final (_, _, _, written) = await _app(tester, config: const CanoaConfig(), size: const Size(1280, 1400));
     await _openSources(tester);
-    await tester.enterText(find.byKey(const Key('source-field-name')), 'Mine');
-    await tester.enterText(find.byKey(const Key('source-field-program')), 'my-agent');
-    await tester.enterText(find.byKey(const Key('source-field-args')), '--acp\na b');
+    await tester.enterText(find.byKey(const Key('form-field-name')), 'Mine');
+    await tester.enterText(find.byKey(const Key('form-field-program')), 'my-agent');
+    await tester.enterText(find.byKey(const Key('form-field-args')), '--acp\na b');
     await tester.ensureVisible(find.byKey(const Key('source-add')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('source-add')));

@@ -4,7 +4,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -663,24 +663,27 @@ class _ChangePlaceDialogState extends State<_ChangePlaceDialog> {
     (each) => each.id == widget.settings.primary?.provider,
     orElse: () => widget.settings.choosable.first,
   );
-  Map<String, Object?> _values = const {};
+  var _form = SharedFormController();
   bool _move = true, _testing = false;
   String? _problem;
   HistoryTest? _tested;
 
-  Map<String, Object?> get _collected => collectSchemaValues(_provider.schema, _provider.form, _values);
+  @override
+  void dispose() {
+    _form.dispose();
+    super.dispose();
+  }
 
   Future<void> _test() async {
-    final problem = schemaProblem(_provider.schema, _provider.form, _values);
-    if (problem != null) {
-      setState(() => _problem = problem);
+    if (!_form.check()) {
+      setState(() => _problem = AppText.of(context)('form.fix'));
       return;
     }
     setState(() {
       _testing = true;
       _problem = null;
     });
-    final found = await widget.settings.test(_provider.id, _collected);
+    final found = await widget.settings.test(_provider.id, _form.values());
     if (mounted) {
       setState(() {
         _testing = false;
@@ -690,12 +693,11 @@ class _ChangePlaceDialogState extends State<_ChangePlaceDialog> {
   }
 
   void _use() {
-    final problem = schemaProblem(_provider.schema, _provider.form, _values);
-    if (problem != null) {
-      setState(() => _problem = problem);
+    if (!_form.check()) {
+      setState(() => _problem = AppText.of(context)('form.fix'));
       return;
     }
-    Navigator.pop(context, _NewPlace(_provider.id, _collected, move: _move));
+    Navigator.pop(context, _NewPlace(_provider.id, _form.values(), move: _move));
   }
 
   @override
@@ -716,13 +718,14 @@ class _ChangePlaceDialogState extends State<_ChangePlaceDialog> {
               items: [for (final provider in widget.settings.choosable) DropdownMenuItem(value: provider, child: Text(provider.title))],
               onChanged: (provider) => setState(() {
                 _provider = provider ?? _provider;
-                _values = const {};
+                _form.dispose();
+                _form = SharedFormController();
                 _tested = null;
               }),
             ),
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_provider.location, key: const Key('history-new-location'))),
             const SizedBox(height: 8),
-            SchemaFields(key: ValueKey(_provider.id), schema: _provider.schema, form: _provider.form, values: _values, idPrefix: 'history-new', onValues: (held) => _values = held),
+            SharedForm(key: ValueKey(_provider.id), controller: _form, schema: _provider.schema, form: _provider.form),
             CheckboxListTile(
               key: const Key('history-new-move'),
               contentPadding: EdgeInsets.zero,

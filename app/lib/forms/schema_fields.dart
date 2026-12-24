@@ -9,15 +9,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
+import 'form_types.dart';
+
+export 'form_types.dart';
 
 /// A member's schema and its form hints, read the way the rows are drawn from them.
 Map<String, Object?> _map(Object? value) => value is Map ? value.cast<String, Object?>() : const {};
-
-/// The members of [schema], by name.
-Map<String, Object?> schemaProperties(Map<String, Object?> schema) => _map(schema['properties']);
-
-/// The names [schema] says a value must have.
-Set<String> schemaRequired(Map<String, Object?> schema) => {if (schema['required'] is List) for (final each in schema['required'] as List) if (each is String) each};
 
 /// The type word of a schema member, `null` allowed beside it.
 String _typeOf(Map<String, Object?> field) {
@@ -28,10 +25,6 @@ String _typeOf(Map<String, Object?> field) {
 }
 
 bool _secret(Map<String, Object?> field) => field['writeOnly'] == true || field['x-sensitive'] == true;
-
-/// What the host answers for a secret that is set, and what a form sends back for one it leaves as it was (the same text as
-/// `canoa::settings_section::SECRET_PLACEHOLDER`). A secret typed over it is replaced, one taken out of the values is forgotten.
-const secretPlaceholder = '[redacted]';
 
 /// Whether the member is another secret, taken from a provider's entry rather than typed or written down.
 bool _fromSecret(Map<String, Object?> field) => field['x-from-secret'] == true;
@@ -74,15 +67,6 @@ Map<String, Object?>? _entrySchema(Map<String, Object?> field) {
 /// The form hints of one entry of the array member [key]: the nested `form` a member's hints carry.
 Map<String, Object?> _entryForm(Map<String, Object?> form, String key) => _map(_map(_map(form['fields'])[key])['form']);
 
-/// Whether [form], or a form nested in it, gives any member the widget hint [widget].
-bool formHasWidget(Map<String, Object?> form, String widget) {
-  for (final hints in _map(form['fields']).values) {
-    final each = _map(hints);
-    if (each['widget'] == widget || formHasWidget(_map(each['form']), widget)) return true;
-  }
-  return false;
-}
-
 /// Whether [row], one entry of a list, holds nothing the person gave: every member is unset, empty, or what its default says.
 bool _blankRow(Map<String, Object?> entry, Map<String, Object?> row) {
   final properties = schemaProperties(entry);
@@ -92,52 +76,6 @@ bool _blankRow(Map<String, Object?> entry, Map<String, Object?> row) {
     return false;
   }
   return true;
-}
-
-/// One of the values a member with a widget hint may be given, offered by whoever knows them (the host).
-class SchemaChoice {
-  const SchemaChoice({required this.value, required this.label, this.detail});
-
-  /// What is kept.
-  final String value;
-
-  /// What the person reads as the choice.
-  final String label;
-
-  /// A second line under the label in the open list.
-  final String? detail;
-}
-
-/// What is said under a member of a form besides its own description: a rule of the person's policy that reports its value, or
-/// refuses it.
-class SchemaNote {
-  const SchemaNote(this.text, {this.refused = false});
-
-  final String text;
-
-  /// Whether the rule refuses the value, and does not only report it.
-  final bool refused;
-}
-
-/// A setting that is another secret: the entry that gives it and the secret's name there. A member its schema marks `x-from-secret` is
-/// drawn as a choice of this, since such a setting is never typed into the form or written down.
-final class SecretSource {
-  const SecretSource(this.entry, this.name);
-
-  final String entry, name;
-
-  @override
-  bool operator ==(Object other) => other is SecretSource && other.entry == entry && other.name == name;
-
-  @override
-  int get hashCode => Object.hash(entry, name);
-}
-
-/// An entry that can give a secret to a setting, as the form names it to the person.
-final class SecretSourceChoice {
-  const SecretSourceChoice(this.entry, this.label);
-
-  final String entry, label;
 }
 
 /// The member a condition or a hint names by [path]: a member by its name, or by the store's spelling of a one-segment path

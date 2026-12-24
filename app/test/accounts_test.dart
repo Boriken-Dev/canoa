@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/fake_accounts.dart';
 import 'fixtures/providers_fixture.dart' show providersOf;
 import 'fixtures/secret_host.dart' show until;
+import 'fixtures/guatiao_fixture.dart';
 
 const _canary = 'sk-ant-CANARY-4f9a2c71e8d0';
 
@@ -204,7 +205,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  testForm(
     'OpenCode is listed with its mark, and Add account offers its provider-key sign-in with the notes that kind carries',
     (tester) async {
       // No account of its own yet: the group is there because the section offers OpenCode, not because an account names it.
@@ -258,28 +259,22 @@ void main() {
       // The variable is asked first: a text field, with the providers' variables offered as suggestions, not as the only choices.
       expect(find.byKey(const Key('program-ask')), findsOneWidget);
       expect(find.text('Variable'), findsWidgets);
-      expect(
-        find.byKey(const Key('ask-suggest-variable-OPENAI_API_KEY')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('ask-suggest-variable-GROQ_API_KEY')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const Key('ask-suggest-variable-GROQ_API_KEY')),
-      );
-      await tester.pump();
+      await tester.tap(find.byKey(const Key('form-field-variable')));
+      await tester.pumpAndSettle();
+      expect(find.text('OPENAI_API_KEY'), findsOneWidget);
+      expect(find.text('GROQ_API_KEY'), findsOneWidget);
+      await tester.tap(find.text('GROQ_API_KEY'));
+      await tester.pumpAndSettle();
       expect(
         tester
-            .widget<TextField>(find.byKey(const Key('ask-field-variable')))
+            .widget<TextField>(find.descendant(of: find.byKey(const Key('form-field-variable')), matching: find.byType(TextField)))
             .controller
             ?.text,
         'GROQ_API_KEY',
       );
       // Any other name is taken as written.
       await tester.enterText(
-        find.byKey(const Key('ask-field-variable')),
+        find.byKey(const Key('form-field-variable')),
         'ACME_GATEWAY_KEY',
       );
       await tester.tap(find.byKey(const Key('ask-submit')));
@@ -290,7 +285,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  testForm(
     "Pi's key is an account Add account offers: the variable is asked first, with the providers' variables suggested and any other name taken",
     (tester) async {
       final host = FakeAccountsHost(
@@ -327,23 +322,20 @@ void main() {
       await tester.tap(find.byKey(const Key('add-account-start')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('program-ask')), findsOneWidget);
-      expect(
-        find.byKey(const Key('ask-suggest-variable-ANTHROPIC_API_KEY')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const Key('ask-suggest-variable-ANTHROPIC_API_KEY')),
-      );
-      await tester.pump();
+      await tester.tap(find.byKey(const Key('form-field-variable')));
+      await tester.pumpAndSettle();
+      expect(find.text('ANTHROPIC_API_KEY'), findsOneWidget);
+      await tester.tap(find.text('ANTHROPIC_API_KEY'));
+      await tester.pumpAndSettle();
       expect(
         tester
-            .widget<TextField>(find.byKey(const Key('ask-field-variable')))
+            .widget<TextField>(find.descendant(of: find.byKey(const Key('form-field-variable')), matching: find.byType(TextField)))
             .controller
             ?.text,
         'ANTHROPIC_API_KEY',
       );
       await tester.enterText(
-        find.byKey(const Key('ask-field-variable')),
+        find.byKey(const Key('form-field-variable')),
         'ACME_GATEWAY_KEY',
       );
       await tester.tap(find.byKey(const Key('ask-submit')));
@@ -353,7 +345,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  testForm(
     "OpenCode's own sign-in asks which provider and which login method, with suggestions, and takes what is written",
     (tester) async {
       final host = FakeAccountsHost();
@@ -374,11 +366,14 @@ void main() {
       await tester.tap(find.byKey(const Key('add-account-start')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('program-ask')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('ask-suggest-provider-openai')));
-      await tester.tap(
-        find.byKey(const Key('ask-suggest-method-ChatGPT Pro/Plus (headless)')),
-      );
-      await tester.pump();
+      await tester.tap(find.byKey(const Key('form-field-provider')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('openai'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('form-field-method')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ChatGPT Pro/Plus (headless)'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('ask-submit')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -512,7 +507,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  testForm(
     'a method that asks something first shows that form, and what is answered is what the host is given',
     (tester) async {
       final host = FakeAccountsHost();
@@ -526,7 +521,7 @@ void main() {
       expect(find.byKey(const Key('program-ask')), findsOneWidget);
       expect(find.text('Work email'), findsWidgets);
       await tester.enterText(
-        find.byKey(const Key('ask-field-email')),
+        find.byKey(const Key('form-field-email')),
         'ana@example.org',
       );
       await tester.tap(find.byKey(const Key('ask-submit')));
@@ -1038,7 +1033,7 @@ void main() {
     );
   });
 
-  testWidgets(
+  testForm(
     'a sign-in that would ask a secret before it starts is refused, not run with the secret dropped',
     (tester) async {
       final host = FakeAccountsHost();

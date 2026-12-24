@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/fake_accounts.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/guatiao_fixture.dart';
 
 /// A host with the two routes every host has, one the person made, and the manual provider to make more.
 final class ScriptedRoutes {
@@ -187,12 +188,12 @@ void main() {
     expect(scripted.unlocked, isEmpty);
   });
 
-  testWidgets('a route is made from its provider\'s form as one call, and made the default', (tester) async {
+  testForm('a route is made from its provider\'s form as one call, and made the default', (tester) async {
     final host = await open(tester);
     await tester.tap(find.byKey(const Key('add-route')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('route-name')), 'socks');
-    await tester.enterText(find.byKey(const Key('route-form-field-all_proxy')), 'socks5://proxy:1080');
+    await tester.enterText(find.byKey(const Key('form-field-all_proxy')), 'socks5://proxy:1080');
     await tester.tap(find.byKey(const Key('route-save')));
     await tester.pumpAndSettle();
     expect(host.called('routes/set').single, {'name': 'socks', 'provider': 'manual', 'settings': {'all_proxy': 'socks5://proxy:1080'}});
@@ -254,7 +255,7 @@ void main() {
     expect(find.byKey(const Key('route corp')), findsNothing);
   });
 
-  testWidgets('an account is given a route from its menu, and taken back to the host\'s', (tester) async {
+  testForm('an account is given a route from its menu, and taken back to the host\'s', (tester) async {
     final host = ScriptedRoutes();
     final routes = NetworkRoutes(host.call);
     await routes.refresh();
@@ -300,7 +301,7 @@ void main() {
       });
     }
 
-    testWidgets('the route an account leaves by, chosen from its menu', (tester) async {
+    testForm('the route an account leaves by, chosen from its menu', (tester) async {
       final routes = NetworkRoutes(ScriptedRoutes().call);
       await routes.refresh();
       final controller = AccountsController(host: FakeAccountsHost(accounts: [account('work')]), config: () => const CanoaConfig(), change: (edit) async {});

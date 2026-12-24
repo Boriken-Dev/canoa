@@ -24,6 +24,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/sample_render.dart' show sampleBrightness;
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/guatiao_fixture.dart';
 
 final _desk = Connection(name: 'Desk', kind: ConnectionKind.canoa, address: 'https://desk.example:7800/', peer: 'sha256:${'a' * 64}', method: 'noise');
 
@@ -202,15 +203,15 @@ void main() {
     expect(find.byKey(const ValueKey('host-approve-copy')), findsNothing);
   });
 
-  testWidgets('an environment is made from its kind\'s form as one environments/set call and shown as not served yet', (tester) async {
+  testForm('an environment is made from its kind\'s form as one environments/set call and shown as not served yet', (tester) async {
     final (_, host, _) = await _show(tester);
     await tester.tap(find.byKey(const ValueKey('hosts-add-environment')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('environment-dialog')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('environment-name')), 'edge');
     // The kind is the node: this computer is every host's own and is not offered again.
-    expect(find.byKey(const Key('environment-form-field-endpoint')), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('environment-form-field-endpoint')), 'tcp://10.0.0.9:7000');
+    expect(find.byKey(const Key('form-field-endpoint')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('form-field-endpoint')), 'tcp://10.0.0.9:7000');
     await tester.tap(find.byKey(const Key('environment-save')));
     await tester.pumpAndSettle();
     final set = host.calls.where((call) => call.$1 == 'environments/set').single.$2;
@@ -220,12 +221,12 @@ void main() {
     expect(find.byKey(const ValueKey('host-pending')), findsOneWidget);
   });
 
-  testWidgets('a settings problem the host finds is shown in its own words and nothing is added', (tester) async {
+  testForm('a settings problem the host finds is shown in its own words and nothing is added', (tester) async {
     final (_, host, _) = await _show(tester, host: ScriptedEnvironments(refuse: 'endpoint: not an address'));
     await tester.tap(find.byKey(const ValueKey('hosts-add-environment')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('environment-name')), 'edge');
-    await tester.enterText(find.byKey(const Key('environment-form-field-endpoint')), 'nowhere');
+    await tester.enterText(find.byKey(const Key('form-field-endpoint')), 'nowhere');
     await tester.tap(find.byKey(const Key('environment-save')));
     await tester.pumpAndSettle();
     expect(find.text('endpoint: not an address'), findsOneWidget);

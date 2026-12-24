@@ -8,7 +8,7 @@ import '../acp/agent_commands.dart';
 import '../brand.dart';
 import '../config/canoa_config.dart';
 import '../chat/modes.dart';
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import '../permissions/permission_rules.dart';
@@ -49,7 +49,7 @@ class SourcesSection extends StatefulWidget {
 
 class _SourcesSectionState extends State<SourcesSection> {
   /// What the add form holds, and which generation of its fields is shown: a new one clears them.
-  Map<String, Object?> _values = {};
+  var _form = SharedFormController();
   int _generation = 0;
   String? _problem;
   final Map<AgentSource, Future<SourceCheck>> _checks = {};
@@ -69,6 +69,7 @@ class _SourcesSectionState extends State<SourcesSection> {
   @override
   void dispose() {
     widget.programs?.removeListener(_programsChanged);
+    _form.dispose();
     super.dispose();
   }
 
@@ -87,14 +88,15 @@ class _SourcesSectionState extends State<SourcesSection> {
     final form = providerCatalog.localAgent;
     if (form == null) return;
     final config = widget.controller.config;
-    final held = collectSchemaValues(form.schema, form.form, _values);
+    final held = _form.values();
     final name = '${held['name'] ?? ''}'.trim();
     final taken = {for (final preset in widget.presets) preset.label, for (final agent in config.agents) agent.label};
-    final problem = schemaProblem(form.schema, form.form, _values) ?? (taken.contains(name) ? 'Another source is called $name.' : null);
+    final problem = _form.check() ? (taken.contains(name) ? 'Another source is called $name.' : null) : AppText.of(context)('form.fix');
     setState(() => _problem = problem);
     if (problem != null) return;
     setState(() {
-      _values = {};
+      _form.dispose();
+      _form = SharedFormController();
       _generation++;
     });
     unawaited(widget.controller.change((c) => c.copyWith(agents: [
@@ -274,14 +276,12 @@ class _SourcesSectionState extends State<SourcesSection> {
         ]),
         SettingsGroup(title: 'Add a source', children: [
           if (providerCatalog.localAgent case final form?) ...[
-            SchemaFields(
+            SharedForm(
               key: ValueKey('source-form-$_generation'),
+              controller: _form,
               schema: form.schema,
               form: form.form,
-              values: _values,
-              idPrefix: 'source',
-              onValues: (held) => _values = held,
-              onSubmitted: _add,
+              onSubmitted: (_) => _add(),
             ),
             if (_problem != null)
               Padding(

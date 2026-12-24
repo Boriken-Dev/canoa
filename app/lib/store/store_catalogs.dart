@@ -7,7 +7,7 @@ import '../brand.dart';
 import '../l10n/app_text.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 
-import '../forms/schema_fields.dart';
+import '../forms/shared_form.dart';
 import '../loadout/loadout_controller.dart';
 import '../settings/setting_layers.dart' show SettingNote;
 import '../settings/settings_row.dart';
@@ -242,6 +242,9 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
   final label = TextEditingController();
   /// What each source's form holds, by the source's id, and which generation of its fields is shown: a new one clears them.
   final held = <String, Map<String, Object?>>{};
+
+  /// The controller of each source's form, by the source's id.
+  final forms = <String, SharedFormController>{};
   int generation = 0;
   String? chosen;
   String? problem;
@@ -249,6 +252,9 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
   @override
   void dispose() {
     label.dispose();
+    for (final controller in forms.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -267,13 +273,12 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
 
   Future<void> _add() async {
     final form = this.form;
-    final values = held[idOf(form)] ?? const <String, Object?>{};
-    final invalid = schemaProblem(form.schema, form.form, values);
-    if (invalid != null) {
-      setState(() => problem = invalid);
+    final controller = forms.putIfAbsent(idOf(form), SharedFormController.new);
+    if (!controller.check()) {
+      setState(() => problem = context.t('form.fix'));
       return;
     }
-    final kept = collectSchemaValues(form.schema, form.form, values);
+    final kept = controller.values();
     // What was typed is written as the full URI, for a type whose catalogs are read through the content sources.
     final type = widget.controller.typeOf(widget.type);
     if (kept['source'] case final String typed) {
@@ -323,16 +328,15 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
           ),
       ]),
       if (form.help case final help?) Padding(padding: const EdgeInsets.only(top: 4), child: Text(help)),
-      SchemaFields(
+      SharedForm(
         key: ValueKey('${idOf(form)}/$generation'),
+        controller: forms.putIfAbsent(idOf(form), SharedFormController.new),
         schema: form.schema,
         form: form.form,
         values: held[idOf(form)] ?? const {},
-        idPrefix: 'store-${form.id}',
-        keys: const {'source': 'store-catalog-source'},
-        unsetEntry: true,
-        onValues: (values) => held[idOf(form)] = values,
-        onSubmitted: () => unawaited(_add()),
+        unsetChoice: true,
+        onChanged: (values) => held[idOf(form)] = values,
+        onSubmitted: (_) => unawaited(_add()),
       ),
       if (problem != null)
         Padding(
