@@ -99,11 +99,11 @@ bool inBlankRow(Map<String, Object?> schema, Map<String, Object?> values, String
   return rest.startsWith('.') && inBlankRow(entry, row, rest.substring(1));
 }
 
-/// [row], a row of a list that holds something, with each member it leaves out set to its default: a row added is what is shown chosen.
-Map<String, Object?> _withDefaults(Map<String, Object?> entry, Map<String, Object?> row) => {
+/// What a row a person adds to a list of objects begins with: each member's default, so that what is shown chosen is what is kept. A row
+/// the form started with is kept as it was given.
+Map<String, Object?> newRow(Map<String, Object?> entry) => {
   for (final MapEntry(:key, value: spec) in schemaProperties(entry).entries)
     if (_map(spec)['default'] != null) key: _map(spec)['default'],
-  ...row,
 };
 
 /// What a form sends of [values] when it is kept: the members the schema declares that hold something (an empty text is nothing, a
@@ -120,7 +120,7 @@ Map<String, Object?> keptValues(Map<String, Object?> schema, Map<String, Object?
     if (isRows && held is List) {
       final rows = [
         for (final row in held)
-          if (row is Map && !_blankRow(items, row.cast<String, Object?>())) _withDefaults(items, keptValues(items, row.cast<String, Object?>())),
+          if (row is Map && !_blankRow(items, row.cast<String, Object?>())) keptValues(items, row.cast<String, Object?>()),
       ];
       if (rows.isNotEmpty) out[key] = rows;
       continue;

@@ -189,7 +189,7 @@ class _SharedFormState extends State<SharedForm> {
 
   void _make() {
     try {
-      final words = CanoaFormWords(AppText.of(context), textPrefix: widget.textPrefix);
+      final words = CanoaFormWords(AppText.of(context), textPrefix: widget.textPrefix, unsetOf: _unsetOf);
       final model = FormModel(
         schema: widget.schema,
         form: widget.form.isEmpty ? null : widget.form,
@@ -232,12 +232,51 @@ class _SharedFormState extends State<SharedForm> {
 
   FieldChoices? _choicesFor(FormFieldSlot slot) {
     final name = slot.widget;
-    final picks = name == null ? null : widget.choices[name];
+    // The empty one is the member left unset, which the form offers itself under the name [_unsetOf] gives.
+    final picks = name == null ? null : widget.choices[name]?.where((pick) => pick.value.isNotEmpty);
     if (picks == null) return null;
     return FieldChoices(
       [for (final pick in picks) pick.value],
       labels: {for (final pick in picks) pick.value: pick.label},
       details: {for (final pick in picks) if (pick.detail != null) pick.value: pick.detail!},
+    );
+  }
+
+  /// The label of the empty value among what is offered for the member at [path], by the widget hint its form gives.
+  String? _unsetOf(String path) {
+    Object? hints = {'form': widget.form};
+    for (final step in path.replaceAll(RegExp(r'\[[^\]]*\]'), '').split('.')) {
+      hints = switch (hints) {
+        {'form': {'fields': final Map<Object?, Object?> fields}} => fields[step],
+        _ => null,
+      };
+    }
+    final name = hints is Map ? hints['widget'] : null;
+    return widget.choices[name]?.where((pick) => pick.value.isEmpty).firstOrNull?.label;
+  }
+
+  /// Whether each entry of the list or map with [schema] is few enough plain members to stand on one line.
+  static bool _isShort(FieldSchema schema) {
+    final members = schemaProperties(schema.node.cast<String, Object?>()).values;
+    return members.isNotEmpty && members.length <= 3 && members.every((member) => member is Map && const {'string', 'integer', 'number'}.contains(member['type']));
+  }
+
+  /// An entry of a list of a few plain members is one line, where there is room for it: each member's box with its name over it, then the
+  /// buttons that move and remove the entry.
+  Widget _entry(BuildContext context, FormEntrySlot entry, Widget standard) {
+    if (!_isShort(entry.schema) || entry.advanced.isNotEmpty || MediaQuery.sizeOf(context).width < 700) return standard;
+    return _OneLine(
+      child: Semantics(
+        container: true,
+        label: entry.title,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (final member in entry.members.values) Expanded(child: Padding(padding: const EdgeInsets.only(right: 12), child: member)),
+            ...entry.buttons,
+          ]),
+        ),
+      ),
     );
   }
 
@@ -272,8 +311,22 @@ class _SharedFormState extends State<SharedForm> {
             ])
           : null,
     );
-    if (!inEntry || slot.help.isEmpty) return row;
-    return Tooltip(message: slot.help, waitDuration: const Duration(milliseconds: 500), excludeFromSemantics: true, child: row);
+    if (!inEntry) return row;
+    return Builder(builder: (context) {
+      final drawn = !_OneLine.around(context)
+          ? row
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              ExcludeSemantics(child: Text(slot.title, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
+              const SizedBox(height: 4),
+              control,
+              if (problem != null)
+                ExcludeSemantics(
+                  child: Text(problem, key: Key('form-problem-${slot.path}'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+                ),
+            ]);
+      if (slot.help.isEmpty) return drawn;
+      return Tooltip(message: slot.help, waitDuration: const Duration(milliseconds: 500), excludeFromSemantics: true, child: drawn);
+    });
   }
 
   /// Whether the member is a list of texts that nothing offers, which is written a line at a time, as it always was.
@@ -289,18 +342,7 @@ class _SharedFormState extends State<SharedForm> {
         _choicesFor(slot) == null;
   }
 
-  /// Whether the member is a pick that has an entry for leaving it empty, with words of its own: guatiao's pick says only "None" for that
-  /// entry, which is not what "as its command says" means, so the entry is drawn here with the host's words.
-  bool _picksWithEmpty(FormFieldSlot slot) {
-    final name = slot.widget;
-    final picks = name == null ? null : widget.choices[name];
-    return picks != null && picks.any((pick) => pick.value.isEmpty) && !slot.schema.isList && !slot.sensitive;
-  }
-
   Widget _field(BuildContext context, FormFieldSlot slot, Widget standard) {
-    if (_picksWithEmpty(slot)) {
-      return _row(context, slot, _EmptyEntryPick(key: Key('form-field-${slot.path}'), slot: slot, picks: widget.choices[slot.widget]!, enabled: widget.enabled), sideBySide: true);
-    }
     if (_linesOf(slot)) return _row(context, slot, _LinesField(key: Key('form-field-${slot.path}'), slot: slot, enabled: widget.enabled), sideBySide: true);
     if (slot.schema.node['x-from-secret'] != true) return standard;
     final key = slot.path;
@@ -358,6 +400,11 @@ class _SharedFormState extends State<SharedForm> {
           unsetChoice: widget.unsetChoice,
           onSubmitted: widget.onSubmitted,
           fieldBuilder: _field,
+          entryBuilder: _entry,
+          newEntry: (list) => newRow(switch (list.schema.node['items']) {
+            final Map<Object?, Object?> entry => entry.cast<String, Object?>(),
+            _ => const {},
+          }),
           frame: _row,
         );
       },
@@ -365,46 +412,14 @@ class _SharedFormState extends State<SharedForm> {
   }
 }
 
-/// A pick from what the host offers, one entry of which is empty (the member left unset) and has words of its own.
-class _EmptyEntryPick extends StatelessWidget {
-  const _EmptyEntryPick({super.key, required this.slot, required this.picks, required this.enabled});
+/// Says to the members under it that they are drawn on one line, each with its name over its box.
+class _OneLine extends InheritedWidget {
+  const _OneLine({required super.child});
 
-  final FormFieldSlot slot;
-  final List<SchemaChoice> picks;
-  final bool enabled;
+  static bool around(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_OneLine>() != null;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = AppText.of(context);
-    final held = slot.text ?? '';
-    final all = [
-      ...picks,
-      if (held.isNotEmpty && !picks.any((pick) => pick.value == held)) SchemaChoice(value: held, label: text('form.not_offered', {'label': held})),
-    ];
-    return DropdownButton<String>(
-      isExpanded: true,
-      itemHeight: null,
-      value: held,
-      selectedItemBuilder: (context) => [
-        for (final each in all) Align(alignment: Alignment.centerLeft, child: Text(each.label, overflow: TextOverflow.ellipsis)),
-      ],
-      items: [
-        for (final each in all)
-          DropdownMenuItem<String>(
-            value: each.value,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(each.label, overflow: TextOverflow.ellipsis),
-                if (each.detail != null) Text(each.detail!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant), overflow: TextOverflow.ellipsis),
-              ]),
-            ),
-          ),
-      ],
-      onChanged: enabled && slot.enabled ? (value) => slot.setText(value) : null,
-    );
-  }
+  bool updateShouldNotify(_OneLine old) => false;
 }
 
 /// A list of texts in one box, an entry to a line: a blank line is no entry and a line is kept without the space around it. Enter makes

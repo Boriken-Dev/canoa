@@ -50,17 +50,17 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: 952f7eb1c694caf254739e9684f2f5f19ca6b464
+      ref: b1637b8c87e414ea134d390dc96e2eed4663ceb8
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: 952f7eb1c694caf254739e9684f2f5f19ca6b464
+      ref: b1637b8c87e414ea134d390dc96e2eed4663ceb8
   guatiao_flutter:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_flutter
-      ref: 952f7eb1c694caf254739e9684f2f5f19ca6b464
+      ref: b1637b8c87e414ea134d390dc96e2eed4663ceb8
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native
@@ -107,12 +107,12 @@ dependency_overrides:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: 952f7eb1c694caf254739e9684f2f5f19ca6b464
+      ref: b1637b8c87e414ea134d390dc96e2eed4663ceb8
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: 952f7eb1c694caf254739e9684f2f5f19ca6b464
+      ref: b1637b8c87e414ea134d390dc96e2eed4663ceb8
   speech_to_text_windows:
     path: third_party/speech_to_text_windows
 

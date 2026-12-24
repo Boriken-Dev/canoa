@@ -169,13 +169,14 @@ void main() {
     expect(controller.values(), {'a': 'x'});
   });
 
-  testForm('a row that leaves out a member with a default is sent with it', (tester) async {
+  testForm('a row is sent as it was given, and one added begins with the defaults', (tester) async {
     final controller = SharedFormController();
     await tester.pumpWidget(_page(SharedForm(
       controller: controller,
       schema: _object({
         'rows': {
           'type': 'array',
+          'title': 'Rows',
           'items': _object({'n': {'type': 'string'}, 'k': {'type': 'string', 'default': 'd'}}),
         },
       }),
@@ -188,7 +189,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.values(), {
       'rows': [
-        {'n': 'a', 'k': 'd'},
+        {'n': 'a'},
+      ],
+    });
+    await tester.tap(find.textContaining('Add'));
+    await tester.pumpAndSettle();
+    expect(controller.values()['rows'], hasLength(1), reason: 'an added row nobody filled is none');
+    await _type(tester, 'rows[1].n', 'b');
+    await tester.pumpAndSettle();
+    expect(controller.values(), {
+      'rows': [
+        {'n': 'a'},
+        {'n': 'b', 'k': 'd'},
       ],
     });
   });

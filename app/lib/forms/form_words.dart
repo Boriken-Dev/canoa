@@ -9,20 +9,23 @@ import '../l10n/app_text.dart';
 /// What the library refuses a value for ([invalid]) is worded here from the limits the member declares; the library's own sentence,
 /// which is in English, is shown when it names an entry or a member.
 final class CanoaFormWords extends FormWords {
-  const CanoaFormWords(this.text, {this.textPrefix});
+  const CanoaFormWords(this.text, {this.textPrefix, this.unsetOf});
 
   final AppText text;
 
   /// Where the app's own words for the members are looked up, or null for the schema's.
   final String? textPrefix;
 
+  /// What the member at a path is called while it is not set, where that means something of its own ("as its command says").
+  final String? Function(String path)? unsetOf;
+
   @override
   FieldText? textOf(String path, FieldSchema field) {
     final prefix = textPrefix;
-    if (prefix == null) return null;
-    final title = text.maybe('$prefix.$path');
-    final help = text.maybe('$prefix.$path.help');
-    return title == null && help == null ? null : FieldText(title: title, help: help);
+    final title = prefix == null ? null : text.maybe('$prefix.$path');
+    final help = prefix == null ? null : text.maybe('$prefix.$path.help');
+    final unset = unsetOf?.call(path);
+    return title == null && help == null && unset == null ? null : FieldText(title: title, help: help, unset: unset);
   }
 
   @override
