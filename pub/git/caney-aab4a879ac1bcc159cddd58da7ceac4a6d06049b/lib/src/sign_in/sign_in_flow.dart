@@ -18,7 +18,15 @@ class _Superseded implements Exception {
   String toString() => 'The answer came too late.';
 }
 
-enum _Mode { loading, unreachable, nothingSetUp, notUsable, signedIn, screen }
+enum _Mode {
+  loading,
+  unreachable,
+  refused,
+  nothingSetUp,
+  notUsable,
+  signedIn,
+  screen,
+}
 
 /// The sign-in from the first question to the end, over a [SignInBackend]: the app's half of [SignInScreen].
 ///
@@ -94,6 +102,11 @@ class _SignInFlowState extends State<SignInFlow> {
   SignInNotice? _transient;
   Timer? _ends;
 
+  /// Why there is no offer, in words, and the seconds until the person may ask again.
+  String _refusal = '';
+  int _held = 0;
+  Timer? _holds;
+
   @override
   void initState() {
     super.initState();
@@ -110,6 +123,7 @@ class _SignInFlowState extends State<SignInFlow> {
   void dispose() {
     _epoch++;
     _ends?.cancel();
+    _holds?.cancel();
     super.dispose();
   }
 
@@ -121,6 +135,7 @@ class _SignInFlowState extends State<SignInFlow> {
   /// Back to loading, then the backend's offer. [transient] is a notice for the screen that follows.
   void _restart({SignInNotice? transient}) {
     _ends?.cancel();
+    _holds?.cancel();
     final epoch = ++_epoch;
     setState(() {
       _mode = _Mode.loading;
@@ -133,8 +148,8 @@ class _SignInFlowState extends State<SignInFlow> {
     final SignInOffer? offer;
     try {
       offer = await widget.backend.offer();
-    } on Object {
-      if (_current(epoch)) setState(() => _mode = _Mode.unreachable);
+    } on Object catch (error) {
+      if (_current(epoch)) _noOffer(error);
       return;
     }
     if (!_current(epoch)) return;
@@ -144,6 +159,29 @@ class _SignInFlowState extends State<SignInFlow> {
       return;
     }
     _begin(offer, epoch);
+  }
+
+  /// There is no offer: the server refused one ([error] says so), or could not be reached.
+  void _noOffer(Object error) {
+    setState(() {
+      switch (error) {
+        case SignInDenied(:final reason):
+          _mode = _Mode.refused;
+          _refusal = _text(reason, null);
+          _held = 0;
+        case SignInHeld(:final seconds, :final reason):
+          _mode = _Mode.refused;
+          _refusal = _text(reason ?? 'too_many_attempts', null);
+          _held = seconds > 0 ? seconds : 0;
+        default:
+          _mode = _Mode.unreachable;
+      }
+    });
+    if (_mode != _Mode.refused || _held == 0) return;
+    _holds = Timer.periodic(const Duration(seconds: 1), (timer) {
+      setState(() => _held--);
+      if (_held == 0) timer.cancel();
+    });
   }
 
   /// Shows a screen for [offer], or the panel that says why there is none.
@@ -332,6 +370,7 @@ class _SignInFlowState extends State<SignInFlow> {
 
   void _startAgain() {
     _ends?.cancel();
+    _holds?.cancel();
     final epoch = ++_epoch;
     final backend = widget.backend;
     setState(() {
@@ -341,8 +380,8 @@ class _SignInFlowState extends State<SignInFlow> {
     unawaited(() async {
       try {
         await backend.startAgain();
-      } on Object {
-        if (_current(epoch)) setState(() => _mode = _Mode.unreachable);
+      } on Object catch (error) {
+        if (_current(epoch)) _noOffer(error);
         return;
       }
       if (_current(epoch)) await _fetch(epoch);
@@ -394,6 +433,11 @@ class _SignInFlowState extends State<SignInFlow> {
         strings.unreachable,
         retry: true,
         key: 'unreachable',
+      ),
+      _Mode.refused => message(
+        _held > 0 ? '$_refusal ${strings.waitCountdown(_held)}' : _refusal,
+        retry: _held == 0,
+        key: 'refused',
       ),
       _Mode.nothingSetUp => message(
         strings.nothingSetUp,

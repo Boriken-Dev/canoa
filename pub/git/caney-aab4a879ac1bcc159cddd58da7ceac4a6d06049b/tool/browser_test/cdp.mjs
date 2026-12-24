@@ -333,8 +333,9 @@ class Browser {
 
 /** Starts a Chromium browser headless with the profile folder [profile] (new, the caller deletes it) and returns the [Browser]. */
 export async function launch({ path: executable, profile, flags = [] }) {
+  // Headless plays through the speakers of whoever sits there; muted, a page's media and Web Audio run the same.
   const child = spawn(executable, [
-    "--headless=new", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
+    "--headless=new", "--mute-audio", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
     "--window-size=1000,720", "--no-sandbox", ...flags, "about:blank",
   ], { stdio: "ignore" });
   endWithRun(child, profile);

@@ -14,11 +14,18 @@
 ///
 /// Notices: [AppNotifier] tells the person from outside the window, [NotifyWhenAway] only while no window is looked at. See `notify.dart`.
 ///
+/// Playback: [PictureHost] and [PictureSurface] show a player's picture in whichever window. See `playback.dart`.
+///
+/// A link between two instances: [InstanceLink] links two running instances of the app over a [LinkChannel]. See
+/// `instance_link.dart`.
+///
 /// Files and links: [FileDropArea], [FilePasteArea], [pickFiles], [openLink], [openLinkWhen], [saveFile]. See `window_files.dart`.
 library;
 
+export 'instance_link.dart';
 export 'look.dart';
 export 'notify.dart';
+export 'playback.dart';
 export 'shell.dart';
 export 'sign_in.dart';
 export 'src/windows/app_windows.dart';

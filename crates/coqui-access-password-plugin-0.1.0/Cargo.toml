@@ -1,4 +1,4 @@
-# coqui-access/providers/access/password/plugin at 4a8aa93414b0f7e14af4cf7cb3b6be401fe43731, with what it inherits written out.
+# coqui-access/providers/access/password/plugin at b7a5f84f425924ea12cfa192d45b555548017d30, with what it inherits written out.
 [package]
 name = "coqui-access-password-plugin"
 description = "coqui-access-password as a library a host loads"

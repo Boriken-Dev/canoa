@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 2,
         "example": 144,
-        "test": 220
+        "test": 226
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4390,9 +4390,16 @@
     "gitDependencies": [
       {
         "mode": "checkout",
+        "package": "cabuya",
+        "path": "bindings/dart/cabuya",
+        "ref": "3e8792993f51f89349d2a45014edf9c6a9dc209b",
+        "url": "https://github.com/Boriken-Dev/cabuya.git"
+      },
+      {
+        "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "0bc81b5fd24abcc5511607e75c637ac227c2d063",
+        "ref": "aab4a879ac1bcc159cddd58da7ceac4a6d06049b",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
@@ -4618,7 +4625,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "4d7cdaa47f9e9cfbe13e5414d8b1ea56a2c65d3a",
+  "sourceCommit": "dcae7d3924c270d409d562e3b57f435761879c14",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8493,7 +8500,7 @@
       "crates": 835,
       "gitSources": 27,
       "lock": "Cargo.lock",
-      "lockSha256": "a8c7a1c94a3cf1bfb6401f9d1d02404a81006971569f9785cff437eed25ddce2"
+      "lockSha256": "8ecdcd51851b3bcf7dde6bb2f285caced7d873165067cc58e31086188278da7a"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,

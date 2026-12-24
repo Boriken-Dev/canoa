@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `package:caney/instance_link.dart` (also in `caney.dart`): `InstanceLink.connect` links two running instances of an app over a
+  `LinkChannel` (`pageChannel` between two pages of one origin, `streamChannel` over one stream of a cabuya link, `memoryChannels` for
+  tests), each told what the other says of itself; named streams of cabuya's multiplexer, `CallStream`, `StatePublisher` and
+  `StateStream` over them; and `handOver`, which lets go last (ready, go, have), with `fateOf` an id on a later link. A third page on a
+  page channel is refused. `tool/browser_test/instance_link.mjs` runs it in Chrome, Edge and Firefox.
+- `SignInBackend.offer()` and `startAgain()` may throw a `SignInDenied` or a `SignInHeld`: `SignInFlow` shows its reason with the retry
+  button, for a `SignInHeld` after its count, where it said the server cannot be reached.
+- `package:caney/playback.dart` (also in `caney.dart`): `PictureHost` keeps a player's `ElementPicture` (a browser's media element) or
+  `TexturePicture` (a `TextureFrame` that may change while it plays), and `PictureSurface` shows it, in the `fit`, in whichever window it
+  is drawn: a texture in every surface, an element in the newest surface in the tree with its tickers on, waiting in the page and playing
+  on while there is none. In a browser window of the app the element is shown by its captured stream in a muted copy where a move would
+  reload it, and moved there where it plays on; one that cannot be captured is moved, `move` says `restarts`, and `resume` gets a
+  `PictureRestart` with where it was and whether it played. `takesPointer`, a placeholder, and `dispose` giving the element back its
+  styles and its place. `tool/browser_test/playback.mjs` runs it in Chrome, Edge and Firefox.
 - `clipboardFiles(context, {alsoWithText})` in `package:caney/window_files.dart`: the files and the picture a paste would give now, for
   a Paste button, read from the click by the paste's rules with the focus anywhere; empty for none and for a refusal, never thrown.
 - `AppNotifier(appIcon:)`: on Windows the path of the app's icon, written as the application id's `IconUri` at the first `show` unless

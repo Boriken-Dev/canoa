@@ -10,6 +10,11 @@ environment:
   flutter: ">=3.51.0-1.0.pre-291"
 
 dependencies:
+  cabuya:
+    git:
+      url: https://github.com/Boriken-Dev/cabuya.git
+      path: bindings/dart/cabuya
+      ref: 3e8792993f51f89349d2a45014edf9c6a9dc209b
   flutter:
     sdk: flutter
   dbus: ^0.8.1

@@ -381,6 +381,8 @@ export async function launch({ path: executable, profile, flags = [], prefs: mor
   // (WebDriver's own setting lets it open).
   const prefs = {
     "dom.disable_open_during_load": true,
+    // Headless plays through the speakers of whoever sits there; at no volume a page's media and Web Audio run the same.
+    "media.volume_scale": "0.0",
     "browser.shell.checkDefaultBrowser": false,
     "datareporting.policy.dataSubmissionEnabled": false,
     "app.update.enabled": false,

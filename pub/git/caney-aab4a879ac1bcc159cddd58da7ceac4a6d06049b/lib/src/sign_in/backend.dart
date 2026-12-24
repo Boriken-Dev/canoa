@@ -69,8 +69,9 @@ final class SignInMore extends SignInAnswer {
   String toString() => 'SignInMore($offer)';
 }
 
-/// Refused, for [reason]: a word a program compares (`failed`, `ended`, `unavailable`, ...). An app may add its own.
-final class SignInDenied extends SignInAnswer {
+/// Refused, for [reason]: a word a program compares (`failed`, `ended`, `unavailable`, ...). An app may add its own. Answered by a
+/// method's call, thrown by [SignInBackend.offer] and [SignInBackend.startAgain].
+final class SignInDenied extends SignInAnswer implements Exception {
   const SignInDenied(this.reason);
 
   final String reason;
@@ -79,8 +80,8 @@ final class SignInDenied extends SignInAnswer {
   String toString() => 'SignInDenied($reason)';
 }
 
-/// Not now: no attempt for [seconds], with [reason] (`too_many_attempts` when null).
-final class SignInHeld extends SignInAnswer {
+/// Not now: no attempt for [seconds], with [reason] (`too_many_attempts` when null). Answered or thrown as [SignInDenied] is.
+final class SignInHeld extends SignInAnswer implements Exception {
   const SignInHeld(this.seconds, {this.reason});
 
   final int seconds;
@@ -96,6 +97,9 @@ abstract class SignInBackend {
   const SignInBackend();
 
   /// What is offered now; null when somebody is signed in already.
+  ///
+  /// A server that answers but offers nothing now is a thrown [SignInDenied] or [SignInHeld]: the flow shows its reason with a
+  /// retry, for a [SignInHeld] once its seconds have passed. Anything else thrown reads as a server that cannot be reached.
   Future<SignInOffer?> offer();
 
   Future<SignInAnswer> password(String account, String password) async =>
