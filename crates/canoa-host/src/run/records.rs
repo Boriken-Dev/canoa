@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
-use coqui_db::records::{Filter, Order, RecordSchema, Step, Store, Table};
+use coqui_db::records::{Expr, Filter, Order, RecordSchema, Step, Store, Table};
 use coqui_db::{Claims, Location, Settings, Value};
 
 /// The file the rows are kept in, under `HOME/runs`.
@@ -302,6 +302,33 @@ impl Runs {
         })
     }
 
+    /// Writes the kind of the agent's last update and when (`last_kind`, `last_at`) on the run `id` that `holder` holds, those two
+    /// columns alone: what a streaming agent changes many times a second, which leaves the rest of the row, its task and the
+    /// artifacts it carries, as it was. False, with nothing written, when another holds it.
+    ///
+    /// # Errors
+    ///
+    /// The write failed.
+    pub(crate) fn note_activity(
+        &self,
+        id: &str,
+        holder: &str,
+        (kind, at): (&str, i64),
+    ) -> Result<bool, Error> {
+        let held = Filter::eq("id", id).and(Filter::eq("claimed_by", holder));
+        self.store.write(|tx| {
+            let written = tx.update_where(
+                &self.table,
+                &held,
+                &[
+                    ("last_kind", Expr::value(kind)),
+                    ("last_at", Expr::value(at)),
+                ],
+            )?;
+            Ok(written > 0)
+        })
+    }
+
     /// Moves `holder`'s claim on `id` to [`CLAIM`] from now, a claim that lapsed meanwhile included (nobody else can take a run
     /// that began); false when another holds it.
     ///
@@ -454,6 +481,36 @@ mod tests {
             created: 1,
             ..Run::default()
         }
+    }
+
+    #[test]
+    fn the_agents_last_update_is_written_alone_by_the_holder_and_leaves_the_task_as_it_was() {
+        let dir = super::super::tests::scratch("activity");
+        let runs = Runs::open(&dir).expect("opens");
+        runs.put_new(&starting("r1")).expect("written");
+        let Claimed::Held(mut row) = runs.claim("r1", "runner-1", (7, None)).expect("asked") else {
+            panic!("held");
+        };
+        row.state = state::WORKING.to_owned();
+        row.task = Some("{\"id\":\"task-1\"}".to_owned());
+        assert!(runs.update(&row, "runner-1").expect("written"));
+        assert!(
+            runs.note_activity("r1", "runner-1", ("agent_message_chunk", 42))
+                .expect("written")
+        );
+        assert!(
+            !runs
+                .note_activity("r1", "runner-2", ("tool_call", 43))
+                .expect("not its own")
+        );
+        let stored = runs.get("r1").expect("read").expect("there");
+        assert_eq!(
+            (stored.last_kind.as_deref(), stored.last_at),
+            (Some("agent_message_chunk"), Some(42))
+        );
+        assert_eq!(stored.task, row.task);
+        assert_eq!(stored.state, state::WORKING);
+        assert_eq!(stored.claimed_by.as_deref(), Some("runner-1"));
     }
 
     #[test]

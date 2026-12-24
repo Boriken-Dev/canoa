@@ -962,13 +962,14 @@ fn an_agent_streaming_beside_a_large_artifact_has_its_runner_write_little() {
     assert_eq!(output.status.code(), Some(8), "{}", said(&output));
     let (written_after, ticks_after) = spent_by(pid);
     let (written, ticks) = (written_after - written, ticks_after - ticks);
-    // The row is put whole at each update the runner sees, but the database writes only the pages that changed: the task's
-    // JSON, which did not, is not written again.
+    // While only the agent's updates change, the runner writes their two columns, at most once a second, never the whole row
+    // with its task and the artifact: a runner that put the row at each update it saw, five times a second, wrote 136 to
+    // 169 KB here.
     println!(
         "while its agent streamed, the runner wrote {written} bytes and used {ticks} clock ticks of processor time"
     );
     assert!(
-        written < 8 * 1024 * 1024,
+        written < 96 * 1024,
         "the runner wrote {written} bytes while its agent streamed"
     );
     completed(&place, &id);

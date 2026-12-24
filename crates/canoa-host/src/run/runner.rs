@@ -398,6 +398,21 @@ impl Keeper {
         }
     }
 
+    /// Writes the agent's last update, `kind` at `at`, on the row, its two columns alone; false when it was not written (logged).
+    /// Another holder having the row is the renewing thread's to find.
+    pub(crate) fn note(&self, (kind, at): (&str, i64)) -> bool {
+        match self.runs.note_activity(&self.id, &self.holder, (kind, at)) {
+            Ok(written) => written,
+            Err(error) => {
+                tracing::warn!(
+                    run = self.id,
+                    "the agent's last update was not written, and is tried again: {error}"
+                );
+                false
+            }
+        }
+    }
+
     /// Writes `row`, the run's last, trying again for up to [`LAST_WRITE`], and stops renewing. True when it was written.
     pub(crate) fn finish(self, row: &Run) -> bool {
         let until = Instant::now() + LAST_WRITE;
@@ -489,6 +504,51 @@ pub(crate) fn refusal_of(error: &A2aError) -> &'static str {
     }
 }
 
+/// How often, at most, the kind of the agent's last update is written on its own: `task wait --idle` counts whole seconds, so
+/// a second tells its readings apart.
+const ACTIVITY_EVERY: Duration = Duration::from_secs(1);
+
+/// The agent's last update as the runner heard it, and what of it the row holds.
+#[derive(Debug, Default)]
+struct Activity {
+    /// The kind of the last update and when, in Unix milliseconds.
+    heard: Option<(String, i64)>,
+    /// What the row was last written with.
+    written: Option<(String, i64)>,
+    /// When it was last tried.
+    tried: Option<Instant>,
+}
+
+impl Activity {
+    /// Takes in what the agent last sent; nothing yet changes nothing.
+    fn hear(&mut self, seen: Option<(String, i64)>) {
+        if seen.is_some() {
+            self.heard = seen;
+        }
+    }
+
+    /// The update heard that the row does not hold yet, which a whole row written now carries.
+    fn unwritten(&self) -> Option<(String, i64)> {
+        self.heard.clone().filter(|_| self.heard != self.written)
+    }
+
+    /// The update to write on its own at `now`: one the row does not hold yet, once [`ACTIVITY_EVERY`] passed since the last try.
+    fn due(&self, now: Instant) -> Option<(String, i64)> {
+        let rested = self
+            .tried
+            .is_none_or(|tried| now.saturating_duration_since(tried) >= ACTIVITY_EVERY);
+        self.unwritten().filter(|_| rested)
+    }
+
+    /// A write was tried at `now`, carrying what was heard; `written` when it was.
+    fn tried(&mut self, now: Instant, written: bool) {
+        self.tried = Some(now);
+        if written {
+            self.written.clone_from(&self.heard);
+        }
+    }
+}
+
 /// How a run's driving ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ended {
@@ -537,7 +597,7 @@ pub(crate) fn drive(
         }
     };
     let mut seen = String::new();
-    let mut heard: Option<(String, i64)> = None;
+    let mut activity = Activity::default();
     let mut unwritten = false;
     loop {
         if keeper.lost() {
@@ -601,19 +661,65 @@ pub(crate) fn drive(
                 unwritten = true;
             }
         }
-        // What the agent last sent, which `task wait --idle` reads: its kind and when, never what it said.
-        let activity = bound.seat.activity(&task_id);
-        if activity.is_some() && activity != heard {
-            heard.clone_from(&activity);
-            if let Some((kind, at)) = activity {
+        // What the agent last sent, which `task wait --idle` reads: its kind and when, never what it said. A change of the task
+        // writes the whole row, with it; the agent's updates alone write its two columns, at most once in [`ACTIVITY_EVERY`].
+        activity.hear(bound.seat.activity(&task_id));
+        let now = Instant::now();
+        if unwritten {
+            if let Some((kind, at)) = activity.unwritten() {
                 row.last_kind = Some(kind);
                 row.last_at = Some(at);
-                unwritten = true;
             }
-        }
-        if unwritten {
             unwritten = !keeper.write(&row);
+            activity.tried(now, !unwritten);
+        } else if let Some((kind, at)) = activity.due(now) {
+            activity.tried(now, keeper.note((kind.as_str(), at)));
+            row.last_kind = Some(kind);
+            row.last_at = Some(at);
         }
         thread::sleep(LOOK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ACTIVITY_EVERY, Activity};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn an_agent_streaming_has_its_last_update_written_once_a_second_and_the_last_one_kept() {
+        let start = Instant::now();
+        let mut activity = Activity::default();
+        assert_eq!(activity.due(start), None, "nothing heard yet");
+        let mut writes = Vec::new();
+        // Five seconds of a chunk every 50 ms, looked at every 200 ms as the runner does.
+        for look in 0..25_i64 {
+            let now = start + Duration::from_millis(u64::try_from(look).expect("small") * 200);
+            activity.hear(Some(("agent_message_chunk".to_owned(), look * 200)));
+            if let Some(due) = activity.due(now) {
+                writes.push(due.1);
+                activity.tried(now, true);
+            }
+        }
+        assert_eq!(writes, [0, 1000, 2000, 3000, 4000]);
+        // The agent stops: what it last sent is written once the second is up, then nothing more.
+        activity.hear(None);
+        let quiet = start + Duration::from_millis(4800);
+        assert_eq!(activity.due(quiet), None);
+        let later = start + Duration::from_millis(4000) + ACTIVITY_EVERY;
+        assert_eq!(
+            activity.due(later),
+            Some(("agent_message_chunk".to_owned(), 4800))
+        );
+        activity.tried(later, true);
+        assert_eq!(activity.due(later + ACTIVITY_EVERY), None);
+        // A write that failed is tried again a second on; a whole row carries what is not written yet.
+        activity.hear(Some(("tool_call".to_owned(), 9000)));
+        let failed = later + ACTIVITY_EVERY;
+        assert!(activity.due(failed).is_some());
+        activity.tried(failed, false);
+        assert_eq!(activity.due(failed), None);
+        assert_eq!(activity.unwritten(), Some(("tool_call".to_owned(), 9000)));
+        assert!(activity.due(failed + ACTIVITY_EVERY).is_some());
     }
 }
