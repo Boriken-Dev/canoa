@@ -96,9 +96,21 @@ abstract interface class LocalHostBridge {
   /// Forgets the pairing.
   Future<LocalHostView> unpair();
 
-  /// The result of a control method of the host (`ledger/list`), run by the worker over a link it proves; a refusal is an
-  /// exception. Only what the host grants a browser key is answered.
+  /// The result of a control method of the host (`ledger/list`), run by the worker over a link it proves; a refusal is a
+  /// [LocalHostRefused], and any other failure an exception. Only what the host grants a browser key is answered.
   Future<Object?> control(String method, Map<String, Object?> params);
+}
+
+/// What the host answered a control method with, when it refused: its error object, with its code (`-32001` is a grant the key lacks).
+/// Any other failure of the call is an ordinary exception, which the control link reports with `-32000`.
+final class LocalHostRefused implements Exception {
+  const LocalHostRefused(this.code, this.message);
+
+  final int code;
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 /// The extension's own bridge, or null where this app is not running as the extension.

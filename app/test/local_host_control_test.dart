@@ -25,6 +25,8 @@ final class _Worker implements LocalHostBridge {
         };
       case 'host/restart':
         throw Exception('the host refused: not granted (-32001)');
+      case 'config/read':
+        throw const LocalHostRefused(-32001, 'this key has no hosting grant');
       default:
         return {};
     }
@@ -49,6 +51,16 @@ void main() {
     expect(jsonEncode(listed), contains('"id":"a"'));
     await expectLater(client.call('host/restart', {}), throwsA(isA<ControlFailed>().having((e) => e.message, 'message', contains('not granted'))));
     expect(worker.asked.map((call) => call.$1), ['ledger/put', 'ledger/list', 'host/restart']);
+    await client.close();
+  });
+
+  test('a refusal the host made keeps its code, so a key without a grant reads as one and a failure of the worker as another', () async {
+    final client = await localHostControl(_Worker()).ready();
+    await expectLater(
+      client.call('config/read', {}),
+      throwsA(isA<ControlFailed>().having((e) => e.code, 'code', -32001).having((e) => e.message, 'message', 'this key has no hosting grant')),
+    );
+    await expectLater(client.call('host/restart', {}), throwsA(isA<ControlFailed>().having((e) => e.code, 'code', -32000)));
     await client.close();
   });
 

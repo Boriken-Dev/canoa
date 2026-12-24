@@ -1,7 +1,7 @@
 // Loaded only in packaged extension UI, not in the standalone PWA.
 // Only the trusted extension service worker has access to the pending context.
 const send = (type, message = {}) => chrome.runtime.sendMessage({ type, ...message }).then((reply) => {
-  if (reply?.error) throw new Error(reply.error);
+  if (reply?.error) throw Object.assign(new Error(reply.error), Number.isInteger(reply.code) ? { code: reply.code } : {});
   return reply ?? {};
 });
 
@@ -104,7 +104,15 @@ window.canoaBridge = Object.freeze({
     start: async () => JSON.stringify(await HOST.start()),
     pair: async (pin) => JSON.stringify(await HOST.pair(pin)),
     unpair: async () => JSON.stringify(await HOST.unpair()),
-    control: async (method, params) => JSON.stringify(await HOST.control(method, JSON.parse(params)))
+    // The host's own refusal comes back as its error object, with its code; a failure of the worker's is a rejection.
+    control: async (method, params) => {
+      try {
+        return JSON.stringify(await HOST.control(method, JSON.parse(params)));
+      } catch (error) {
+        if (!Number.isInteger(error?.code)) throw error;
+        return JSON.stringify({ error: { code: error.code, message: error.message } });
+      }
+    }
   }),
   tabs: Object.freeze({
     call: async (name, args) => {

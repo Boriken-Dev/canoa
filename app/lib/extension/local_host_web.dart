@@ -45,6 +45,8 @@ final class _WebLocalHostBridge implements LocalHostBridge {
   @override
   Future<Object?> control(String method, Map<String, Object?> params) async {
     final said = jsonDecode((await _control(method.toJS, jsonEncode(params).toJS).toDart).toDart) as Map<String, Object?>;
+    final refused = said['error'];
+    if (refused is Map) throw LocalHostRefused((refused['code'] as num?)?.toInt() ?? -32000, '${refused['message']}');
     return said['result'];
   }
 }

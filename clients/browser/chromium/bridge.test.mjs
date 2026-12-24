@@ -68,3 +68,16 @@ test("the bridge has no calls for windows of their own", () => {
   assert.equal(window.canoaBridge.popout, undefined);
   assert.equal(window.canoaBridge.client, undefined);
 });
+
+test("the host's refusal comes back with its code as its error object, and a failure of the worker's is a rejection", async () => {
+  const before = chrome.runtime.sendMessage;
+  try {
+    chrome.runtime.sendMessage = async (message) =>
+      message.method === "config/read" ? { error: "this key has no hosting grant", code: -32001 } : { error: "Canoa did not answer in time" };
+    const refused = JSON.parse(await window.canoaBridge.host.control("config/read", "{}"));
+    assert.deepEqual(refused, { error: { code: -32001, message: "this key has no hosting grant" } });
+    await assert.rejects(window.canoaBridge.host.control("ledger/list", "{}"), /did not answer in time/);
+  } finally {
+    chrome.runtime.sendMessage = before;
+  }
+});

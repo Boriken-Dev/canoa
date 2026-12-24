@@ -8,7 +8,7 @@ import '../desktop/host_tool.dart';
 import 'local_host.dart';
 
 /// A [HostLink] that answers each control request by asking the worker to run it: the control channel's JSON-RPC lines in,
-/// its answers out. A refusal of the host is its error object; one of the worker is an error with `-32000`.
+/// its answers out. A refusal of the host is its error object, with its code; a failure of the worker is an error with `-32000`.
 final class BridgeControlLink implements HostLink {
   BridgeControlLink(this._bridge);
 
@@ -29,6 +29,12 @@ final class BridgeControlLink implements HostLink {
       try {
         final result = await _bridge.control('${request['method']}', (request['params'] as Map?)?.cast<String, Object?>() ?? const {});
         answer = {'jsonrpc': '2.0', 'id': id, 'result': result};
+      } on LocalHostRefused catch (refused) {
+        answer = {
+          'jsonrpc': '2.0',
+          'id': id,
+          'error': {'code': refused.code, 'message': refused.message},
+        };
       } on Object catch (error) {
         answer = {
           'jsonrpc': '2.0',

@@ -260,7 +260,8 @@ function installLocalHost() {
     } else {
       return false;
     }
-    answer.then(reply, (error) => reply({ error: String(error?.refusal ?? error?.message ?? error) }));
+    // A refusal of the host keeps its code, which the page reads to tell a grant it lacks from a failure.
+    answer.then(reply, (error) => reply({ error: String(error?.refusal ?? error?.message ?? error), ...(Number.isInteger(error?.code) ? { code: error.code } : {}) }));
     return true;
   });
   // A worker that starts looks once, so the first list a panel asks for already knows.
