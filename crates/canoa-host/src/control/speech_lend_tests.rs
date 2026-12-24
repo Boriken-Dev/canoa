@@ -1396,10 +1396,10 @@ fn roles_are_listed_resolved_and_bound_through_the_control_channel() {
     assert_eq!(
         listed["result"]["limits"],
         json!({
-            "max_asks": {"default": 3, "least": 0, "most": 4_294_967_295_u64},
-            "ask_minutes": {"default": 30, "least": 1, "most": 4_294_967_295_u64},
+            "max_asks": {"default": 3, "least": 0, "most": null},
+            "ask_minutes": {"default": 30, "least": 1, "most": null},
             "attach_bytes": {"default": 1_048_576, "least": 1, "most": 4_194_304},
-            "max_depth": {"default": 2, "least": 1, "most": 4_294_967_295_u64},
+            "max_depth": {"default": 2, "least": 1, "most": null},
         }),
         "{listed}"
     );

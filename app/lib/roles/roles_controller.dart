@@ -20,10 +20,14 @@ class RolesController extends ChangeNotifier {
   final List<RoleAgent> Function() agents;
 
   List<RoleInfo> _roles = const [];
+  Map<String, RunLimit> _limits = const {};
   String? _problem;
   bool _loading = false, _asked = false, _disposed = false;
 
   List<RoleInfo> get roles => _roles;
+
+  /// The default and bounds the host gives each limit of a role's runs, by its key; empty before the host has been asked.
+  Map<String, RunLimit> get limits => _limits;
 
   /// The host's words when it could not list roles (no grant for accounts, a host with none); null once it has.
   String? get problem => _problem;
@@ -57,7 +61,9 @@ class RolesController extends ChangeNotifier {
     _loading = true;
     _notify();
     try {
-      _roles = await host.list();
+      final listed = await host.list();
+      _roles = listed.roles;
+      _limits = listed.limits;
       _problem = null;
     } on Object catch (error) {
       _problem = '$error';

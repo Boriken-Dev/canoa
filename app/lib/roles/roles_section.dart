@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../accounts/accounts_controller.dart';
@@ -11,6 +12,23 @@ import '../shell/confirm_remove.dart';
 import 'role_served_line.dart' show clockTime;
 import 'role_models.dart';
 import 'roles_controller.dart';
+
+/// The strategies the host knows, in the order the dialog offers them.
+const _strategies = ['priority', 'headroom', 'round_robin', 'least_recent'];
+
+/// The limits of a role's runs, in the order the dialog shows them.
+const _limitKeys = ['max_asks', 'ask_minutes', 'attach_bytes', 'max_depth'];
+
+const _kb = 1024, _mb = 1024 * 1024;
+
+/// The unit an attachment's size is shown in: the largest of MB and KB it is whole in, else bytes, so nothing is rounded.
+String _unitOf(int bytes) => bytes % _mb == 0 ? 'mb' : bytes % _kb == 0 ? 'kb' : 'b';
+
+int _unitSize(String unit) => switch (unit) {
+  'mb' => _mb,
+  'kb' => _kb,
+  _ => 1,
+};
 
 /// The names a role may have: 1 to 32 lower-case letters, digits, hyphens and underscores.
 final _roleName = RegExp(r'^[a-z0-9_-]{1,32}$');
@@ -104,7 +122,7 @@ class _RolesGroupState extends State<RolesGroup> {
     final scheme = Theme.of(context).colorScheme;
     final text = AppText.of(context);
     final detail = [
-      text('roles.strategy.${role.strategy}'),
+      [for (final each in role.strategy) text('roles.strategy.$each')].join(text('roles.strategy_join')),
       if (role.needs.isNotEmpty) text('roles.needs_line', {'needs': role.needs.join(', ')}),
       if (role.handover == 'ask') text('roles.handover_ask_line'),
     ].join(' · ');
@@ -236,7 +254,13 @@ class _RoleDialogState extends State<RoleDialog> {
   late final TextEditingController _title = TextEditingController(text: widget.role?.title ?? '');
   late final TextEditingController _needs = TextEditingController(text: widget.role?.needs.join(', ') ?? '');
   late final TextEditingController _resume = TextEditingController(text: widget.role?.resumePrompt ?? '');
-  late String _strategy = widget.role?.strategy ?? 'priority';
+  late final List<String> _chain = List.of(widget.role?.strategy ?? const ['priority']);
+  late final Map<String, TextEditingController> _limits = {
+    for (final key in _limitKeys)
+      if (widget.roles.limits.containsKey(key)) key: TextEditingController(text: _limitText(key)),
+  };
+  late String _attachUnit = _unitOf(widget.role?.runLimits['attach_bytes'] ?? widget.roles.limits['attach_bytes']?.byDefault ?? _mb);
+  late final bool _bytesToo = _attachUnit == 'b';
   late String _handover = widget.role?.handover ?? 'auto';
   late bool _stick = widget.role?.stick ?? true;
   late bool _retry = widget.role?.retryTask ?? false;
@@ -246,7 +270,7 @@ class _RoleDialogState extends State<RoleDialog> {
 
   @override
   void dispose() {
-    for (final each in [_name, _title, _needs, _resume]) {
+    for (final each in [_name, _title, _needs, _resume, ..._limits.values]) {
       each.dispose();
     }
     for (final each in _members) {
@@ -272,6 +296,78 @@ class _RoleDialogState extends State<RoleDialog> {
     ?current,
   }.toList();
 
+  /// What the limit [key] holds in the role, as the field shows it: empty when the file sets none, whole for the unit it is shown in.
+  String _limitText(String key) {
+    final held = widget.role?.runLimits[key];
+    if (held == null) return '';
+    return key == 'attach_bytes' ? '${held ~/ _unitSize(_unitOf(held))}' : '$held';
+  }
+
+  /// The strategies that may be first: one that settles ties after it is not, and `round_robin` only when it stands alone.
+  List<String> get _firstChoices => [
+    for (final each in _strategies)
+      if (each == _chain.first || (!_chain.skip(1).contains(each) && (each != 'round_robin' || _chain.length == 1))) each,
+  ];
+
+  /// The strategies that may be added to settle ties: none once `round_robin` is last, since nothing comes after it.
+  List<String> get _addable => _chain.contains('round_robin') ? const [] : [for (final each in _strategies) if (!_chain.contains(each)) each];
+
+  /// Whether the tie-settling strategy at [at] may move by [by]: not past the first, and never `round_robin` before another.
+  bool _movable(int at, int by) {
+    final to = at + by;
+    if (to < 1 || to >= _chain.length) return false;
+    final moved = List.of(_chain);
+    moved.insert(to, moved.removeAt(at));
+    return !moved.take(moved.length - 1).contains('round_robin');
+  }
+
+  void _moveStrategy(int at, int by) => setState(() => _chain.insert(at + by, _chain.removeAt(at)));
+
+  /// The limits as typed, each a whole number the host's bounds allow, or null with [_problem] saying which is not.
+  Map<String, int>? _typedLimits() {
+    final text = AppText.of(context);
+    final typed = <String, int>{
+      // A limit the host did not describe is kept as the file has it.
+      for (final MapEntry(:key, :value) in (widget.role?.runLimits ?? const <String, int>{}).entries)
+        if (!_limits.containsKey(key)) key: value,
+    };
+    for (final MapEntry(:key, :value) in _limits.entries) {
+      final raw = value.text.trim();
+      if (raw.isEmpty) continue;
+      final label = text('roles.limit.$key');
+      final number = RegExp(r'^\d{1,15}$').hasMatch(raw) ? int.parse(raw) : null;
+      if (number == null) {
+        setState(() => _problem = text('roles.limit_whole', {'limit': label}));
+        return null;
+      }
+      final bytes = key == 'attach_bytes' ? number * _unitSize(_attachUnit) : number;
+      final bound = widget.roles.limits[key];
+      if (bound != null && (bytes < bound.least || (bound.most != null && bytes > bound.most!))) {
+        setState(() => _problem = text('roles.limit_out', {'limit': label, 'range': _range(key, bound)}));
+        return null;
+      }
+      typed[key] = bytes;
+    }
+    return typed;
+  }
+
+  /// What the host's bounds of [key] say in words: at least, at most, or both.
+  String _range(String key, RunLimit bound) {
+    final text = AppText.of(context);
+    String shown(int value) => key == 'attach_bytes' ? _sizeText(value) : '$value';
+    final most = bound.most;
+    if (most == null) return text('roles.limit_least', {'least': shown(bound.least)});
+    // A size of at least one byte says only how large it may be.
+    if (key == 'attach_bytes' && bound.least <= 1) return text('roles.limit_most', {'most': shown(most)});
+    return text('roles.limit_between', {'least': shown(bound.least), 'most': shown(most)});
+  }
+
+  String _sizeText(int bytes) {
+    final text = AppText.of(context);
+    final unit = _unitOf(bytes);
+    return '${bytes ~/ _unitSize(unit)} ${text('roles.unit.$unit')}';
+  }
+
   void _move(int at, int by) => setState(() {
     final to = at + by;
     if (to < 0 || to >= _members.length) return;
@@ -293,6 +389,8 @@ class _RoleDialogState extends State<RoleDialog> {
     }
     final needs = [for (final each in _needs.text.split(',')) if (each.trim().isNotEmpty) each.trim()];
     final resume = _resume.text.trim();
+    final limits = _typedLimits();
+    if (limits == null) return;
     setState(() {
       _saving = true;
       _problem = null;
@@ -301,13 +399,13 @@ class _RoleDialogState extends State<RoleDialog> {
       await widget.roles.save(RoleInfo(
         name: name,
         title: _title.text.trim(),
-        strategy: _strategy,
+        strategy: List.of(_chain),
         needs: needs,
         stick: _stick,
         handover: _handover,
         resumePrompt: resume.isEmpty ? null : resume,
         retryTask: _retry,
-        runLimits: widget.role?.runLimits ?? const {},
+        runLimits: limits,
         members: [for (final each in _members) each.member()],
       ));
       if (mounted) Navigator.pop(context);
@@ -347,15 +445,42 @@ class _RoleDialogState extends State<RoleDialog> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: const Key('role-strategy'),
-                initialValue: _strategy,
+                initialValue: _chain.first,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: text('roles.strategy')),
-                items: [
-                  for (final each in const ['priority', 'headroom', 'round_robin', 'least_recent'])
-                    DropdownMenuItem(value: each, child: Text(text('roles.strategy.$each'))),
-                ],
-                onChanged: _saving ? null : (value) => setState(() => _strategy = value ?? _strategy),
+                items: [for (final each in _firstChoices) DropdownMenuItem(value: each, child: Text(text('roles.strategy.$each')))],
+                onChanged: _saving ? null : (value) => setState(() => _chain[0] = value ?? _chain.first),
               ),
+              const SizedBox(height: 8),
+              Text(text('roles.strategy_ties'), style: muted),
+              if (_chain.length == 1) Padding(padding: const EdgeInsets.only(top: 4), child: Text(text('roles.strategy_none'), style: muted)),
+              for (var i = 1; i < _chain.length; i++) _tieRow(context, i),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: PopupMenuButton<String>(
+                  key: const Key('role-strategy-add'),
+                  enabled: !_saving && _addable.isNotEmpty,
+                  tooltip: text('roles.strategy_add'),
+                  onSelected: (value) => setState(() => _chain.add(value)),
+                  itemBuilder: (_) => [
+                    for (final each in _addable) PopupMenuItem(key: Key('role-strategy-add $each'), value: each, child: Text(text('roles.strategy.$each'))),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.add, size: 18, color: _saving || _addable.isEmpty ? scheme.onSurface.withValues(alpha: 0.38) : scheme.primary),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          text('roles.strategy_add'),
+                          style: TextStyle(color: _saving || _addable.isEmpty ? scheme.onSurface.withValues(alpha: 0.38) : scheme.primary),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+              Text(text('roles.strategy_rr_help'), style: muted),
               const SizedBox(height: 8),
               TextField(
                 key: const Key('role-needs'),
@@ -396,6 +521,14 @@ class _RoleDialogState extends State<RoleDialog> {
                 value: _retry,
                 onChanged: _saving ? null : (value) => setState(() => _retry = value),
               ),
+              if (_limits.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(text('roles.runs'), style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(text('roles.runs_help'), style: muted),
+                const SizedBox(height: 8),
+                _runsFields(context),
+              ],
               const SizedBox(height: 8),
               Text(text('roles.members'), style: muted),
               for (var i = 0; i < _members.length; i++) _memberEditor(context, i, agents),
@@ -419,6 +552,91 @@ class _RoleDialogState extends State<RoleDialog> {
         FilledButton(key: const Key('role-save'), onPressed: _saving ? null : () => unawaited(_save()), child: Text(text('roles.save'))),
       ],
     );
+  }
+
+  Widget _tieRow(BuildContext context, int at) {
+    final text = AppText.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      key: Key('role-strategy-row $at'),
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(children: [
+        Expanded(child: Text('$at. ${text('roles.strategy.${_chain[at]}')}')),
+        IconButton(
+          key: Key('role-strategy-up $at'),
+          tooltip: text('roles.earlier'),
+          icon: const Icon(Icons.arrow_upward, size: 18),
+          onPressed: _saving || !_movable(at, -1) ? null : () => _moveStrategy(at, -1),
+        ),
+        IconButton(
+          key: Key('role-strategy-down $at'),
+          tooltip: text('roles.later'),
+          icon: const Icon(Icons.arrow_downward, size: 18),
+          onPressed: _saving || !_movable(at, 1) ? null : () => _moveStrategy(at, 1),
+        ),
+        IconButton(
+          key: Key('role-strategy-remove $at'),
+          tooltip: text('roles.strategy_remove'),
+          icon: Icon(Icons.delete_outline, size: 18, color: scheme.error),
+          onPressed: _saving ? null : () => setState(() => _chain.removeAt(at)),
+        ),
+      ]),
+    );
+  }
+
+  /// A field for each limit of the role's runs the host described: empty means the host's own value, which the field shows as its hint.
+  Widget _runsFields(BuildContext context) {
+    final text = AppText.of(context);
+    return LayoutBuilder(builder: (context, box) {
+      // Two fields side by side where they fit, one under another where they do not.
+      final width = box.maxWidth < 420 ? box.maxWidth : (box.maxWidth - 8) / 2;
+      Widget field(String key) {
+        final bound = widget.roles.limits[key]!;
+        final size = key == 'attach_bytes';
+        final unit = size ? _unitSize(_attachUnit) : 1;
+        final help = [
+          text('roles.limit_default', {'default': size ? _sizeText(bound.byDefault) : '${bound.byDefault}'}),
+          if (key == 'max_asks') text('roles.max_asks_zero') else text(bound.most == null ? 'roles.limit_least' : 'roles.limit_most', {'least': size ? _sizeText(bound.least) : '${bound.least}', 'most': size ? _sizeText(bound.most ?? 0) : '${bound.most ?? 0}'}),
+        ].join('. ');
+        final input = TextField(
+          key: Key('role-limit $key'),
+          controller: _limits[key],
+          enabled: !_saving,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: text('roles.limit.$key'),
+            hintText: bound.byDefault % unit == 0 ? '${bound.byDefault ~/ unit}' : null,
+            helperText: help,
+            helperMaxLines: 3,
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+          ),
+        );
+        if (!size) return SizedBox(width: width, child: input);
+        return SizedBox(
+          width: width,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: input),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 92,
+              child: DropdownButtonFormField<String>(
+                key: const Key('role-limit-unit'),
+                initialValue: _attachUnit,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: text('roles.unit'), floatingLabelBehavior: FloatingLabelBehavior.always),
+                items: [
+                  for (final each in [if (_bytesToo) 'b', 'kb', 'mb']) DropdownMenuItem(value: each, child: Text(text('roles.unit.$each'))),
+                ],
+                onChanged: _saving ? null : (value) => setState(() => _attachUnit = value ?? _attachUnit),
+              ),
+            ),
+          ]),
+        );
+      }
+
+      return Wrap(spacing: 8, runSpacing: 4, children: [for (final key in _limitKeys) if (_limits.containsKey(key)) field(key)]);
+    });
   }
 
   Widget _memberEditor(BuildContext context, int at, List<RoleAgent> agents) {

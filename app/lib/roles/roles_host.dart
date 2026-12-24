@@ -7,8 +7,8 @@ import 'role_models.dart';
 /// What the app asks of the host about roles. Roles are written through the host's configuration store, so there is a call to set and
 /// one to remove a table, and no method of the roles' own for either.
 abstract interface class RolesHost {
-  /// Every role with its members in order and the member serving now.
-  Future<List<RoleInfo>> list();
+  /// Every role with its members in order and the member serving now, and the default and bounds of the limits of a role's runs.
+  Future<RoleList> list();
 
   /// The member a new session of [role] would run on, with nothing started. [current] is the member a session runs on now. Throws
   /// [RoleRefused] when no member can serve.
@@ -113,11 +113,7 @@ final class ControlRolesHost implements RolesHost {
       RoleServedInfo.parse(await _call('roles/served', {'entry': entry, 'session': session}));
 
   @override
-  Future<List<RoleInfo>> list() async {
-    final result = await _call('roles/list', const {});
-    final roles = result is Map ? result['roles'] : null;
-    return [if (roles is List) for (final each in roles) ?RoleInfo.parse(each)];
-  }
+  Future<RoleList> list() async => RoleList.parse(await _call('roles/list', const {}));
 
   @override
   Future<RoleResolution> resolve(String role, {String? model, String? current}) async {

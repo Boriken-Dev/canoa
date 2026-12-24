@@ -89,12 +89,47 @@ final class RoleMember {
   String label({String? agentName}) => [agentName ?? agent, ?account, ?model, ?effort].join(' · ');
 }
 
+/// What the host says of one limit of a role's runs: the value it has when the file sets none, and the least and most the file may
+/// set. [most] is null where the file's rules give no ceiling.
+final class RunLimit {
+  const RunLimit({required this.byDefault, this.least = 0, this.most});
+
+  static RunLimit? parse(Object? json) {
+    if (json is! Map || json['default'] is! int) return null;
+    return RunLimit(byDefault: json['default'] as int, least: _int(json['least']) ?? 0, most: _int(json['most']));
+  }
+
+  final int byDefault, least;
+  final int? most;
+}
+
+/// The answer of `roles/list`: the roles, and the default and bounds of each limit of a role's runs by its key of `[host.roles.NAME]`.
+final class RoleList {
+  const RoleList({this.roles = const [], this.limits = const {}});
+
+  static RoleList parse(Object? json) {
+    final listed = json is Map ? json['roles'] : null;
+    final limits = json is Map ? json['limits'] : null;
+    return RoleList(
+      roles: [if (listed is List) for (final each in listed) ?RoleInfo.parse(each)],
+      limits: {
+        if (limits is Map)
+          for (final MapEntry(:key, :value) in limits.entries)
+            if (key is String) key: ?RunLimit.parse(value),
+      },
+    );
+  }
+
+  final List<RoleInfo> roles;
+  final Map<String, RunLimit> limits;
+}
+
 /// A role of canoa.cfg's `[host.roles]` as the host lists it: its members in order and which one serves now.
 final class RoleInfo {
   const RoleInfo({
     required this.name,
     this.title = '',
-    this.strategy = 'priority',
+    this.strategy = const ['priority'],
     this.needs = const [],
     this.stick = true,
     this.handover = 'auto',
@@ -111,7 +146,7 @@ final class RoleInfo {
     return RoleInfo(
       name: json['name'] as String,
       title: _text(json['title']) ?? '',
-      strategy: _text(json['strategy']) ?? 'priority',
+      strategy: _texts(json['strategy']).isEmpty ? const ['priority'] : _texts(json['strategy']),
       needs: _texts(json['needs']),
       stick: json['stick'] != false,
       handover: _text(json['handover']) ?? 'auto',
@@ -128,13 +163,15 @@ final class RoleInfo {
     );
   }
 
-  final String name, title, strategy, handover;
+  final String name, title, handover;
+
+  /// The strategies that order its members, in order: each settles the ties the ones before it left.
+  final List<String> strategy;
   final List<String> needs;
   final bool stick, retryTask;
   final String? resumePrompt;
 
-  /// The limits of the role's runs that are not the host's defaults, by their key of `[host.roles.NAME]`; no control shows them, and
-  /// [toTable] writes them back as they came.
+  /// The limits of the role's runs that are not the host's defaults, by their key of `[host.roles.NAME]`; [toTable] writes them.
   final Map<String, int> runLimits;
 
   /// The id of the member serving now; null when none can.
@@ -152,7 +189,8 @@ final class RoleInfo {
   /// What `[host.roles.NAME]` holds for it, only the keys that differ from the host's defaults or are set.
   Map<String, Object?> toTable() => {
     if (title.isNotEmpty) 'title': title,
-    'strategy': strategy,
+    // One name is written as plain text, two or more as a list.
+    'strategy': strategy.length == 1 ? strategy.first : strategy,
     if (needs.isNotEmpty) 'needs': needs,
     'stick': stick,
     'handover': handover,
@@ -164,7 +202,7 @@ final class RoleInfo {
 
   RoleInfo copyWith({
     String? title,
-    String? strategy,
+    List<String>? strategy,
     List<String>? needs,
     bool? stick,
     String? handover,
@@ -172,6 +210,7 @@ final class RoleInfo {
     bool clearResumePrompt = false,
     bool? retryTask,
     List<RoleMember>? members,
+    Map<String, int>? runLimits,
   }) => RoleInfo(
     name: name,
     title: title ?? this.title,
@@ -181,7 +220,7 @@ final class RoleInfo {
     handover: handover ?? this.handover,
     resumePrompt: clearResumePrompt ? null : resumePrompt ?? this.resumePrompt,
     retryTask: retryTask ?? this.retryTask,
-    runLimits: runLimits,
+    runLimits: runLimits ?? this.runLimits,
     serving: serving,
     members: members ?? this.members,
     nothingLeft: nothingLeft,

@@ -21,7 +21,7 @@ Map<String, Object?> memberJson(String agent, {String? account, String? model, S
 };
 
 /// A role as `roles/list` words it.
-RoleInfo roleOf(String name, List<Map<String, Object?>> members, {String? title, String handover = 'auto', String strategy = 'priority', List<String> needs = const [], Map<String, int> runLimits = const {}}) {
+RoleInfo roleOf(String name, List<Map<String, Object?>> members, {String? title, String handover = 'auto', List<String> strategy = const ['priority'], List<String> needs = const [], Map<String, int> runLimits = const {}}) {
   final serving = members.where((each) => each['serving'] == true).firstOrNull;
   return RoleInfo.parse({
     'name': name,
@@ -41,6 +41,14 @@ final class FakeRolesHost implements RolesHost {
   FakeRolesHost({List<RoleInfo>? roles}) : roles = roles ?? [];
 
   final List<RoleInfo> roles;
+
+  /// The defaults and bounds `roles/list` gives beside the roles, as the host does: the ones its rules hold.
+  Map<String, RunLimit> limits = const {
+    'max_asks': RunLimit(byDefault: 3),
+    'ask_minutes': RunLimit(byDefault: 30, least: 1),
+    'attach_bytes': RunLimit(byDefault: 1048576, least: 1, most: 4194304),
+    'max_depth': RunLimit(byDefault: 2, least: 1),
+  };
 
   /// What `roles/resolve` answers for a role (by name): the resolution, else a refusal when [refusal] is set.
   final resolutions = <String, RoleResolution>{};
@@ -84,10 +92,10 @@ final class FakeRolesHost implements RolesHost {
   Stream<RoleMoved> get moves => _moves.stream;
 
   @override
-  Future<List<RoleInfo>> list() async {
+  Future<RoleList> list() async {
     listCalls++;
     if (listFails != null) throw StateError(listFails!);
-    return List.of(roles);
+    return RoleList(roles: List.of(roles), limits: limits);
   }
 
   @override
@@ -119,7 +127,16 @@ final class FakeRolesHost implements RolesHost {
     written.add((name, table));
     roles.removeWhere((each) => each.name == name);
     final members = [for (final each in (table['members'] as List).cast<Map<String, Object?>>()) memberJson(each['agent']! as String, account: each['account'] as String?, model: each['model'] as String?, effort: each['effort'] as String?, profile: each['profile'] as String?)];
-    roles.add(RoleInfo.parse({'name': name, ...table, 'members': members})!);
+    // The host lists a strategy as a list however the file wrote it, and the limits that are not its defaults apart.
+    final strategy = table['strategy'];
+    const keys = ['max_asks', 'ask_minutes', 'attach_bytes', 'max_depth'];
+    roles.add(RoleInfo.parse({
+      'name': name,
+      ...table,
+      'strategy': strategy is String ? [strategy] : strategy,
+      'run_limits': {for (final key in keys) if (table[key] is int && table[key] != limits[key]?.byDefault) key: table[key]},
+      'members': members,
+    })!);
   }
 
   @override

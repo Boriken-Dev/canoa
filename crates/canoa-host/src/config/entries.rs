@@ -233,7 +233,7 @@ impl RunLimits {
                 Bound {
                     default: u64::from(usual.max_asks),
                     least: 0,
-                    most: Some(u64::from(u32::MAX)),
+                    most: None,
                 },
             ),
             (
@@ -241,7 +241,7 @@ impl RunLimits {
                 Bound {
                     default: u64::from(usual.ask_minutes),
                     least: 1,
-                    most: Some(u64::from(u32::MAX)),
+                    most: None,
                 },
             ),
             (
@@ -257,7 +257,7 @@ impl RunLimits {
                 Bound {
                     default: u64::from(usual.max_depth),
                     least: 1,
-                    most: Some(u64::from(u32::MAX)),
+                    most: None,
                 },
             ),
         ]

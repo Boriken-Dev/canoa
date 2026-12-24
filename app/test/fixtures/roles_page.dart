@@ -34,7 +34,7 @@ FakeRolesHost settingsHost() => FakeRolesHost(roles: [
     needs: ['chat'],
     handover: 'ask',
   ),
-  roleOf('reviewer', [memberJson('Codex', model: 'gpt-5-mini', serving: true)], title: 'Reviewer', strategy: 'headroom'),
+  roleOf('reviewer', [memberJson('Codex', model: 'gpt-5-mini', serving: true)], title: 'Reviewer', strategy: ['priority', 'headroom']),
 ]);
 
 /// Draws the roles group over [host] in a window of [size] and lets the host be asked.
