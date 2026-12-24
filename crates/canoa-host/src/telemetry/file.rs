@@ -10,6 +10,7 @@
 
 use canoa::reach::HostReach;
 use std::io::Write as _;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -61,7 +62,7 @@ pub struct FileSettings {
     pub folder: Option<String>,
     /// How many days of files are kept, at least 1; 14 when none is named.
     #[schema(title = "Keep days")]
-    pub keep_days: Option<u32>,
+    pub keep_days: Option<NonZeroU32>,
 }
 
 /// Writes batches to files.
@@ -88,7 +89,7 @@ impl From<FileSettings> for FileExporter {
                 .folder
                 .filter(|folder| !folder.trim().is_empty())
                 .map(PathBuf::from),
-            keep_days: settings.keep_days.unwrap_or(DEFAULT_KEEP_DAYS).max(1),
+            keep_days: settings.keep_days.map_or(DEFAULT_KEEP_DAYS, NonZeroU32::get),
             swept: Mutex::new(String::new()),
         };
         if let Some(folder) = exporter.folder() {
@@ -113,7 +114,7 @@ impl FileExporter {
     pub(crate) fn in_folder(folder: &Path, keep_days: u32) -> Self {
         Self::from(FileSettings {
             folder: Some(folder.to_string_lossy().into_owned()),
-            keep_days: Some(keep_days),
+            keep_days: NonZeroU32::new(keep_days),
         })
     }
 
@@ -234,5 +235,19 @@ mod tests {
         ] {
             assert_eq!(ours(name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn the_days_kept_are_at_least_one_in_the_schema_and_in_what_is_read() {
+        let schema = crate::forms::json_of(&FileSettings::schema().expect("a schema")).expect("JSON");
+        let days = schema.pointer("/properties/keep_days").expect("keep_days").to_string();
+        assert!(days.contains("\"minimum\":1"), "{days}");
+        let read = |text: &str| {
+            let json: serde_json::Value = serde_json::from_str(text).expect("JSON");
+            let value = guatiao_serde::adapt::to_value_in(&json, coqui_acp_api::guatiao::Alloc::rust()).expect("a value");
+            FileSettings::from_value(&value)
+        };
+        assert!(read(r#"{"keep_days": 0}"#).is_err(), "0 days keeps nothing");
+        assert_eq!(read(r#"{"keep_days": 3}"#).expect("3 days").keep_days, NonZeroU32::new(3));
     }
 }
