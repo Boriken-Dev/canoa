@@ -375,10 +375,11 @@ Future<void> main(List<String> args) async {
     onHosting: host == null || served != null ? null : () => hostingSignal.value++,
     background: args.contains(backgroundFlag),
   );
+  final noticeIcon = await noticeAppIcon();
   // The windows are drawn beside the app, in the same engine: the root of the app says where.
   popout_platform.startApp(CanoaApp(
     config: config, shell: shell, settingsSignal: settingsSignal,
-    host: host, hostingSignal: hostingSignal, ledger: ledger, rules: rules, notifier: platformNotifier(), drafts: drafts, served: served, layout: layout,
+    host: host, hostingSignal: hostingSignal, ledger: ledger, rules: rules, notifier: platformNotifier(appIcon: noticeIcon), drafts: drafts, served: served, layout: layout,
     localHost: localHost,
   ));
   await hosting;

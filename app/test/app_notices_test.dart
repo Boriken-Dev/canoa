@@ -2,6 +2,7 @@
 // that holds it, asked for only in the person's click, and taken back with the notifier before the app exits. A stand-in plays
 // caney's notifier, so nothing is shown on this machine.
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:canoa/attention/notifier.dart';
 import 'package:canoa/config/canoa_config.dart';
@@ -94,6 +95,12 @@ void main() {
     expect(noticeAppId('My Canoa'), 'MyCanoa');
     expect(noticeAppId('???'), isNull);
     expect(noticeAppId('a' * 200), hasLength(128));
+  });
+
+  test('the icon Windows shows beside the notices is given to caney\'s notifier, and only Windows takes one', () {
+    expect(() => platformNotifier(appIcon: 'icon.ico'), Platform.isWindows ? throwsArgumentError : returnsNormally,
+        reason: 'caney asks for an absolute path, which is what the app writes');
+    expect(platformNotifier(appIcon: Platform.isWindows ? r'C:\icons\mark.ico' : null), isNotNull);
   });
 
   group('over caney\'s notifier', () {

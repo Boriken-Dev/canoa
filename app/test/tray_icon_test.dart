@@ -77,6 +77,20 @@ void main() {
     });
   });
 
+  testWidgets('the icon of the notices is the brand\'s mark in the dark accent, as an .ico at an absolute path in the folder given', (tester) async {
+    await tester.runAsync(() async {
+      final folder = await Directory.systemTemp.createTemp('notice_icon_test');
+      addTearDown(() => folder.delete(recursive: true));
+      final path = await writeNoticeIcon(folder: folder);
+      expect(File(path).isAbsolute, isTrue);
+      expect(File(path).parent.path, folder.path);
+      final bytes = File(path).readAsBytesSync();
+      expect(bytes, await renderTrayIcon(brandColor(Brand.accentOnDarkHex), ico: true));
+      expect(bytes.sublist(0, 6), [0, 0, 1, 0, trayIconSizes.length, 0], reason: 'an icon with each of the sizes');
+      expect(await writeNoticeIcon(folder: folder), path, reason: 'asking again reuses the file');
+    });
+  });
+
   group('the tray shell', () {
     late FakeDesktop desktop;
     late List<String> icons;

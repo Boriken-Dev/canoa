@@ -39,9 +39,16 @@ abstract interface class Notifier {
 }
 
 /// This platform's notifier: caney's notices (Windows' toasts, macOS' notification centre, a freedesktop notification server on
-/// Linux, a browser's `Notification`), under the app's name.
-Notifier platformNotifier() =>
-    AppNotices(AppNotifier(appName: Brand.name, appId: noticeAppId(Brand.name)), watch: platform.watchAttention);
+/// Linux, a browser's `Notification`), under the app's name. [appIcon] is the absolute path of the icon Windows shows beside it
+/// ([noticeAppIcon]); the other platforms take none.
+Notifier platformNotifier({String? appIcon}) => AppNotices(
+  AppNotifier(appName: Brand.name, appId: noticeAppId(Brand.name), appIcon: appIcon),
+  watch: platform.watchAttention,
+);
+
+/// The icon file for [platformNotifier]'s `appIcon`: the brand's mark, written where Windows can read it; null where the platform
+/// has no use for one.
+Future<String?> noticeAppIcon() => platform.noticeIcon();
 
 /// The application id notices are shown under: [name] itself where Windows takes it as one, which is the id the app's notices had
 /// before, so the person's choice for them stays; else the letters, digits, dots, dashes and underscores of it.

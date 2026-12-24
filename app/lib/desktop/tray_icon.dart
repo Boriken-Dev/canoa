@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart';
 
 import '../brand.dart';
 import '../theme/canoa_mark.dart';
+import '../theme/look.dart' show brandColor;
 
 /// The sizes of the tray icon's `.ico` entries: Windows picks the one nearest the notification area's small-icon size, which
 /// follows the display's scaling.
@@ -85,3 +86,13 @@ Future<String> writeTrayIcon(Color color, {required bool ico, Directory? folder}
   }
   return file.path;
 }
+
+/// Writes the icon Windows shows beside the app's name on its notices: the brand's mark as an `.ico`, in the accent the dark look
+/// uses (it reads on a light and a dark toast alike), and gives its path. The build's own icon is compiled into the program, and
+/// the one it carries as an asset is the default brand's, so the mark is drawn here as the tray's is. The file is kept under the
+/// accent's name in a folder of its own, so asking again reuses it.
+Future<String> writeNoticeIcon({Directory? folder}) => writeTrayIcon(
+  brandColor(Brand.accentOnDarkHex),
+  ico: true,
+  folder: folder ?? Directory('${Directory.systemTemp.path}${Platform.pathSeparator}${Brand.id}-notice'),
+);
