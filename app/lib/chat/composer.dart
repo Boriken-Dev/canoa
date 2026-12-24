@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile;
@@ -383,7 +382,7 @@ final class SessionAttachments implements ComposerAttachments {
   /// What a drop or a paste key gave. On a desktop a file or folder comes with its path and is added by it, with the checks a path
   /// has; a picture from the clipboard has none and is a pasted image, made smaller when it is over the cap. A browser's files are
   /// read when sent ([addFiles]).
-  Future<List<String>> addGiven(List<WindowFile> files, {@visibleForTesting bool desktop = !kIsWeb}) async {
+  Future<List<String>> addGiven(List<WindowFile> files, {bool desktop = !kIsWeb}) async {
     if (!desktop) return addFiles([for (final file in files) pickedFile(file)]);
     final problems = await addPaths([
       for (final file in files)

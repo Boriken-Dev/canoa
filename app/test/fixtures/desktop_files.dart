@@ -2,7 +2,6 @@
 // over stand-ins for the system's calls, so no test registers a drop target with the system or reads the person's clipboard.
 // ignore_for_file: implementation_imports
 import 'dart:typed_data';
-import 'dart:ui' show Offset;
 
 import 'package:caney/src/files/desktop_hub.dart';
 import 'package:caney/src/files/listen_io.dart';
