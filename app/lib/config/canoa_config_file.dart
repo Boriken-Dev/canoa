@@ -40,13 +40,17 @@ Future<void> saveConfig(CanoaConfig config) async {
   await platform.saveDesktopConfig(config);
 }
 
+/// Whether a web page at [page] may have a canoa.cfg beside it, which a host that serves the page keeps there. An extension's own page
+/// has none, and a fetch of a file it does not hold fails instead of answering `404`.
+bool configBesidePage(Uri page) => page.scheme == 'http' || page.scheme == 'https';
+
 /// canoa.cfg as the app reads it. A file that cannot be read gives the defaults with [CanoaConfig.unreadable] saying why, which the
 /// app shows and which no save overwrites the file with.
 Future<CanoaConfig> loadConfig() async {
   try {
     final read = await platform.loadDesktopConfig();
     if (read != null) return read;
-    if (kIsWeb) {
+    if (kIsWeb && configBesidePage(Uri.base)) {
       final response = await http.get(Uri.base.resolve(Brand.configFile));
       if (response.statusCode == 200) return CanoaConfig.parse(response.body);
       if (response.statusCode != 404) {
