@@ -152,7 +152,6 @@ crates/canoa-host/src/control/registry.rs json_parse 1
 crates/canoa-host/src/control/registry.rs key_read 1
 crates/canoa-host/src/control/registry.rs value_sig 6
 crates/canoa-host/src/control/roles.rs json_macro 8
-crates/canoa-host/src/control/roles.rs key_read 1
 crates/canoa-host/src/control/roles.rs value_sig 14
 crates/canoa-host/src/control/routes.rs json_macro 2
 crates/canoa-host/src/control/routes.rs key_read 4
