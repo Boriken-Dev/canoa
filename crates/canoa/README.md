@@ -48,6 +48,7 @@ Not published (`publish = false`). A default build has no dependencies. Cargo fe
 | `environment` | `canoa::environment` | the `environment` kind: a place an agent works, which hands out the spawner programs start through and serves files (`coqui-acp-api`) |
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
+| `test-guard` | `canoa::network::guard` | a test process: every connection of a network leaves through a refusing proxy on loopback, whichever of the network and the test's setup comes first (`network`) |
 | `policy` | `canoa::policy` | the policy: coqui-builder rules over the facts about the settings Canoa compares, the shipped `default` as data (implies `network`, `coqui-builder`, `toml`, `serde`) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution` | the `extension_contribution` kind: environment variables, default and enforced settings, shared values and host services an extension gives the host (implies `config-store`) |

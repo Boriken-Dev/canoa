@@ -1327,6 +1327,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "win32job",
  "windows-sys 0.61.2",
  "zeroize",
 ]

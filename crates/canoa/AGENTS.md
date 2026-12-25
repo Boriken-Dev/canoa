@@ -33,6 +33,7 @@ A default build has no dependencies. MSRV Rust 1.89. Not published (`publish = f
 | `gateway` | `canoa::gateway` | the `model_gateway` kind for local model APIs (`coqui-acp-api`) |
 | `local-authority` | `canoa::local_authority` | a name-constrained certificate authority for TLS this computer ends itself, its key random or derived from a secret, and the certificates it signs for hosts (`rcgen`, `rustls`, `time`, `sha2`, `p256`, `rustls-native-certs`, `data-encoding`) |
 | `network` | `canoa::network`, `canoa::address` | system proxy, proxy auth, certificates, and URL/address checks (`coqui-syshttp`, `ureq`, `rustls`, `tracing`, `url`) |
+| `test-guard` | `canoa::network::guard` | a test process: every connection of a network leaves through a refusing proxy on loopback, whichever of the network and the test's setup comes first (`network`) |
 | `policy` | `canoa::policy` | the policy: coqui-builder rules over the facts about settings Canoa compares, shipped as data (implies `network`; `coqui-builder`, `guatiao`, `guatiao-builder`, `guatiao-serde` with its TOML codec) |
 | `network-route` | `canoa::network_route` | the `network_route` kind: how traffic leaves this computer (implies `network`, `coqui-acp-api`, `guatiao`) |
 | `contribution` | `canoa::contribution`, `canoa::host_daemon`, `canoa::setup` | the `extension_contribution` kind (environment variables, default and enforced settings, shared values, host services and daemons an extension gives the host) and the `host_daemon` kind (a process the host keeps), with `Need` (implies `config-store`) |

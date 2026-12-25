@@ -2,9 +2,11 @@
 //! proxy on loopback that refuses everyone, whichever comes first, the network or the test's own setup of its environment.
 //!
 //! A resolver reads the proxy variables once, when it is built, so a network made before the variables were set would go straight
-//! out; this one does not read them. Each network's resolver answers the refusing proxy for every address but loopback (`NO_PROXY`:
-//! `localhost`, `127.0.0.1`, `::1`), which a test reaches as it always did. A setting that names a proxy on loopback (a test's own
-//! stand-in) is left as it is; one that says "no proxy", the system's, or a proxy elsewhere is replaced.
+//! out; this one does not read them. Every connection a network makes (`agent`, `tunnel`, `secure_tunnel`) asks a resolver of the
+//! guard's, which answers the refusing proxy for every address but loopback (`NO_PROXY`: `localhost`, `127.0.0.1`, `::1`), which a
+//! test reaches as it always did. What the network says of its settings (`resolver`, `goes_direct`, `child_variables`) is still
+//! what the settings say, so a test of a route's words needs no stand-in. A setting that names a proxy on loopback (a test's own
+//! stand-in) is left as it is; one that says "no proxy", the system's, or a proxy elsewhere is replaced for connecting.
 //!
 //! The refusing proxy ends the process on its first request and names it, with the test that made it when that is known (the
 //! thread's name when the resolver was asked, which is the test's own thread for the one thread that makes the request). With
@@ -194,19 +196,14 @@ impl ProxySource for Source {
     }
 }
 
-/// A resolver builder whose every answer is the guard, but for the exempt names.
-pub fn builder() -> ResolverBuilder {
+/// A resolver builder whose every answer is the guard, but for the exempt names and `extra`, the hosts a setting says go direct.
+pub fn builder(extra: &[String]) -> ResolverBuilder {
     Resolver::builder()
         .source(Source)
-        .no_proxy(BypassRules::from_entries(EXEMPT, Dialect::NoProxy))
-}
-
-/// The exempt names and `extra`, for a setting that adds hosts that go direct.
-pub fn exempt_with(extra: &[String]) -> BypassRules {
-    BypassRules::from_entries(
-        EXEMPT.into_iter().chain(extra.iter().map(String::as_str)),
-        Dialect::NoProxy,
-    )
+        .no_proxy(BypassRules::from_entries(
+            EXEMPT.into_iter().chain(extra.iter().map(String::as_str)),
+            Dialect::NoProxy,
+        ))
 }
 
 fn loopback(text: &str) -> bool {

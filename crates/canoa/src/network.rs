@@ -262,6 +262,10 @@ pub struct Network {
     children: Mutex<Option<ChildCache>>,
     /// Set by [`Network::revoke`]: a request made after it is refused.
     revoked: AtomicBool,
+    /// Under the test guard, the resolver every connection this network makes asks, in place of `resolver`, which still answers what
+    /// the settings say (the route a program is given, whether an address goes direct).
+    #[cfg(feature = "test-guard")]
+    connecting: Option<Resolver>,
 }
 
 struct ChildCache {
@@ -294,31 +298,21 @@ impl Network {
     ///
     /// A proxy that cannot be read, or a certificate file that is missing or holds nothing usable.
     pub fn new(settings: &NetworkSettings) -> Result<Self, NetworkError> {
-        let substituted = substitutes(&settings.proxy);
-        let mut resolver = resolver_builder(substituted);
+        let mut resolver = Resolver::builder();
         resolver = match &settings.proxy {
             ProxyChoice::System => resolver,
-            ProxyChoice::None if substituted => resolver,
             ProxyChoice::None => resolver.proxy(ProxySetting::Direct),
             ProxyChoice::Proxy(text) => {
-                let proxy = Proxy::parse(text).map_err(|_| {
+                resolver.proxy(ProxySetting::Proxy(Proxy::parse(text).map_err(|_| {
                     NetworkError::new(
                         "proxy is none, system, pac:LOCATION or a proxy as [scheme://][user[:password]@]host[:port]",
                     )
-                })?;
-                if substituted {
-                    resolver
-                } else {
-                    resolver.proxy(ProxySetting::Proxy(proxy))
-                }
+                })?))
             }
             ProxyChoice::Each { http, https, all } => {
                 let mut pairs: Vec<(&str, &String)> = Vec::new();
-                for (name, value) in [
-                    ("http_proxy", http),
-                    ("https_proxy", https),
-                    ("all_proxy", all),
-                ] {
+                for (name, value) in [("http_proxy", http), ("https_proxy", https), ("all_proxy", all)]
+                {
                     let Some(text) = value else { continue };
                     Proxy::parse(text).map_err(|_| {
                         NetworkError::new(alloc::format!(
@@ -337,7 +331,10 @@ impl Network {
             ProxyChoice::Pac(location) => resolver.proxy(ProxySetting::Pac(location.clone())),
         };
         if let Some(entries) = &settings.no_proxy {
-            resolver = resolver.no_proxy(no_proxy_rules(substituted, entries));
+            resolver = resolver.no_proxy(BypassRules::from_entries(
+                entries.iter().map(String::as_str),
+                Dialect::NoProxy,
+            ));
         }
         if let Some(user) = &settings.proxy_user {
             let password = settings
@@ -391,6 +388,10 @@ impl Network {
         if let Some(ttl) = settings.bad_proxy_ttl {
             network.bad_proxy_ttl = ttl;
         }
+        #[cfg(feature = "test-guard")]
+        if guard::substitutes(&settings.proxy) {
+            network = network.guarded(settings.no_proxy.as_deref().unwrap_or_default());
+        }
         Ok(network)
     }
 
@@ -428,13 +429,10 @@ impl Network {
                 })?)
             }
         });
-        Ok(Self::from_parts(
-            system_resolver(),
-            tls,
-            false,
-            GitTls::System,
-            Vec::new(),
-        ))
+        let network = Self::from_parts(Resolver::system(), tls, false, GitTls::System, Vec::new());
+        #[cfg(feature = "test-guard")]
+        let network = network.guarded(&[]);
+        Ok(network)
     }
 
     /// A network that verifies no server's certificate and presents `client`, a certificate chain and its unencrypted private key, both
@@ -456,13 +454,10 @@ impl Network {
                 })?)
             }
         });
-        Ok(Self::from_parts(
-            system_resolver(),
-            tls,
-            false,
-            GitTls::System,
-            Vec::new(),
-        ))
+        let network = Self::from_parts(Resolver::system(), tls, false, GitTls::System, Vec::new());
+        #[cfg(feature = "test-guard")]
+        let network = network.guarded(&[]);
+        Ok(network)
     }
 
     /// A network from a resolver and TLS settings of the caller's own, for a host or a test that
@@ -489,18 +484,39 @@ impl Network {
             endpoints,
             children: Mutex::new(None),
             revoked: AtomicBool::new(false),
+            #[cfg(feature = "test-guard")]
+            connecting: None,
         }
+    }
+
+    /// This network with every connection it makes sent to the test guard.
+    #[cfg(feature = "test-guard")]
+    fn guarded(mut self, extra: &[String]) -> Self {
+        self.connecting = Some(guard::builder(extra).build());
+        self
+    }
+
+    /// The resolver the connections of this network ask.
+    fn dialing(&self) -> &Resolver {
+        #[cfg(feature = "test-guard")]
+        if let Some(guarded) = &self.connecting {
+            return guarded;
+        }
+        &self.resolver
     }
 
     /// The system's network: no setting of the person's.
     pub fn system() -> Self {
-        Self::from_parts(
-            system_resolver(),
+        let network = Self::from_parts(
+            Resolver::system(),
             TlsBuilder::default(),
             true,
             GitTls::System,
             Vec::new(),
-        )
+        );
+        #[cfg(feature = "test-guard")]
+        let network = network.guarded(&[]);
+        network
     }
 
     /// This thread's network while [`Network::within`] runs, else the process's: the one [`Network::install`] set, else the
@@ -595,7 +611,7 @@ impl Network {
         Ok(AgentBuilder::new()
             .failover(self.failover)
             .bad_proxy_ttl(self.bad_proxy_ttl)
-            .resolver(self.resolver.clone())
+            .resolver(self.dialing().clone())
             .tls(tls)
             .connector(connector)
             .config(config)
@@ -621,7 +637,7 @@ impl Network {
         }
         let tls = self.tls.clone().build()?;
         let connector = self.connector(&tls)?;
-        Ok(Some(connector.connect_url(&self.resolver, url)?))
+        Ok(Some(connector.connect_url(self.dialing(), url)?))
     }
 
     /// A connection to the host and port of `url` as [`tunnel`](Self::tunnel) reaches it (through the proxy this network
@@ -750,7 +766,7 @@ impl Network {
             .map_err(|_| NetworkError::new("the address names no valid server name"))?;
         let tls = tls.build()?;
         let connector = self.connector(&tls)?;
-        let connection = connector.connect_url(&self.resolver, url)?;
+        let connection = connector.connect_url(self.dialing(), url)?;
         let config = tls.client_config(&host)?;
         let session = ClientConnection::new(config, name)
             .map_err(|error| NetworkError::new(alloc::format!("TLS to {host}: {error}")))?;
@@ -860,50 +876,6 @@ impl Network {
             .map(|environment| environment.pairs())
             .unwrap_or_default()
     }
-}
-
-/// The resolver of a network that follows the system: under the test guard, the one that answers the guard.
-fn system_resolver() -> Resolver {
-    resolver_builder(true).build()
-}
-
-#[cfg(feature = "test-guard")]
-fn substitutes(choice: &ProxyChoice) -> bool {
-    guard::substitutes(choice)
-}
-
-#[cfg(not(feature = "test-guard"))]
-fn substitutes(_choice: &ProxyChoice) -> bool {
-    false
-}
-
-/// A builder of resolvers: with `guarded` (and the guard compiled in) every answer is the refusing proxy but for loopback.
-#[cfg(feature = "test-guard")]
-fn resolver_builder(guarded: bool) -> coqui_syshttp::ResolverBuilder {
-    if guarded {
-        guard::builder()
-    } else {
-        Resolver::builder()
-    }
-}
-
-#[cfg(not(feature = "test-guard"))]
-fn resolver_builder(_guarded: bool) -> coqui_syshttp::ResolverBuilder {
-    Resolver::builder()
-}
-
-#[cfg(feature = "test-guard")]
-fn no_proxy_rules(guarded: bool, entries: &[String]) -> BypassRules {
-    if guarded {
-        guard::exempt_with(entries)
-    } else {
-        BypassRules::from_entries(entries.iter().map(String::as_str), Dialect::NoProxy)
-    }
-}
-
-#[cfg(not(feature = "test-guard"))]
-fn no_proxy_rules(_guarded: bool, entries: &[String]) -> BypassRules {
-    BypassRules::from_entries(entries.iter().map(String::as_str), Dialect::NoProxy)
 }
 
 fn parse_roots(bytes: &[u8], source: &str) -> Result<Vec<CertificateDer<'static>>, NetworkError> {

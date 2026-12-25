@@ -64,6 +64,8 @@ url.workspace = true
 # Whether a console has a window anybody can see, asked by a test's probe.
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+# The isolation of the tests puts the process in a job that ends what it started.
+win32job.workspace = true
 
 [lints]
 workspace = true

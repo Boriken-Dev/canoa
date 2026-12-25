@@ -18,7 +18,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use canoa::network::{Network, guard};
 use canoa::network::{NetworkSettings, ProxyChoice};
-use coqui_syshttp::Route;
 
 /// The variable that makes a run of this file the one that dials with the guard ending the process.
 const CHILD: &str = "CANOA_DIAL_GUARD_CHILD";
@@ -76,14 +75,6 @@ fn a_network_made_before_the_isolation_goes_to_the_guard() {
     guard::record();
     let early = Network::current();
     support::memory_credentials();
-    let route = early
-        .resolver()
-        .lookup("http://203.0.113.7:8080/")
-        .expect("a route");
-    assert!(
-        matches!(route.first(), Some(Route::Proxy(_))),
-        "an address that is not loopback goes {route:?}"
-    );
     let Some(address) = own_address() else {
         return;
     };
@@ -198,4 +189,179 @@ fn the_guard_ends_the_process_at_the_first_dial_and_says_who() {
             && text.contains("from the thread"),
         "{text}"
     );
+}
+
+/// What a source file may do that opens a connection by a way the guard cannot see (a socket of its own, a name looked up, a
+/// program that reads the proxy variables itself), and why that is safe for a test.
+const OTHER_WAYS: &[(&str, &str)] = &[
+    (
+        "crates/canoa-host/src/child.rs",
+        "a test's connection to its own listener",
+    ),
+    (
+        "crates/canoa-host/src/control/tunnel.rs",
+        "tests connect to their own listeners; the tunnel itself goes through `Network::secure_tunnel`",
+    ),
+    (
+        "crates/canoa-host/src/daemons.rs",
+        "probes a daemon's own loopback port",
+    ),
+    (
+        "crates/canoa-host/src/delegate/bridge.rs",
+        "a peer's address that does not resolve to loopback is refused before it is dialled",
+    ),
+    (
+        "crates/canoa-host/src/launcher/login.rs",
+        "the loopback address of the host being started",
+    ),
+    (
+        "crates/canoa-host/src/network/routes/command.rs",
+        "waits for the address a route's program was told to listen on",
+    ),
+    (
+        "crates/canoa-host/src/network/session.rs",
+        "the session's own address, which a test points at a stand-in on loopback; the name is looked up (DNS alone is not seen)",
+    ),
+    (
+        "crates/canoa-host/src/network/session/ended.rs",
+        "test code: a probe of a listener of its own",
+    ),
+    (
+        "crates/canoa-host/src/portal/instance.rs",
+        "looks up the name of a person's host (DNS alone is not seen)",
+    ),
+    (
+        "crates/canoa-host/src/portal_link.rs",
+        "the link to the portal's address, which a test points at a listener of its own",
+    ),
+    (
+        "crates/canoa-host/src/profile/hosted/hooks/forward.rs",
+        "the host's own loopback socket",
+    ),
+    (
+        "crates/canoa-host/src/provider.rs",
+        "refuses an address that is not loopback",
+    ),
+    (
+        "crates/canoa-host/src/worktree.rs",
+        "git on a repository of the test's own; a remote reads the proxy variables, which the isolation sets",
+    ),
+    (
+        "crates/canoa/src/loopback.rs",
+        "tests connect to the loopback server they started",
+    ),
+    (
+        "crates/canoa/src/loopback/owner.rs",
+        "tests connect to the loopback server they started",
+    ),
+    (
+        "extensions/canoa-antigravity/src/usage.rs",
+        "a test's connection that wakes its own listener",
+    ),
+    (
+        "extensions/canoa-containers/src/api.rs",
+        "the engine's TCP address, a stand-in on loopback in a test",
+    ),
+    (
+        "extensions/canoa-foundry/src/daemon.rs",
+        "a direct agent only when the network says the address goes direct, which for a guarded network is loopback",
+    ),
+    (
+        "extensions/canoa-foundry/src/providers.rs",
+        "test helper that asks its own gateway on loopback",
+    ),
+    (
+        "extensions/canoa-openai/src/voices.rs",
+        "an ignored test fetches the real description with curl, which reads the proxy variables only a process that set them up has",
+    ),
+    (
+        "extensions/canoa-proxy/src/server.rs",
+        "the proxy's own upstream connection, a stand-in on loopback in a test",
+    ),
+];
+
+const OPENERS: &[&str] = &[
+    "TcpStream::connect",
+    "connect_timeout(",
+    "UdpSocket::",
+    "to_socket_addrs",
+    "ureq::Agent::new",
+    "Agent::new_with_config",
+    "ureq::get(",
+    "ureq::post(",
+    "reqwest::Client",
+    "reqwest::blocking",
+    "Command::new(\"curl\")",
+    "Command::new(\"git\")",
+    "Command::new(\"npm\")",
+    "Command::new(\"pip\")",
+];
+
+fn sources(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            sources(&path, found);
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        let name = name.unwrap_or_default();
+        let test_file = name == "tests.rs" || name.ends_with("_tests.rs") || name == "standins.rs";
+        if name.ends_with(".rs") && !test_file {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn the_places_that_open_a_connection_by_a_way_the_guard_cannot_see_are_listed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for group in ["crates", "extensions"] {
+        let Ok(crates) = std::fs::read_dir(root.join(group)) else {
+            continue;
+        };
+        for each in crates.flatten() {
+            sources(&each.path().join("src"), &mut files);
+        }
+    }
+    let mut hits = std::collections::BTreeMap::<String, String>::new();
+    for file in files {
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/")
+            .replace("/../..", "");
+        let relative = relative.trim_start_matches("../").to_owned();
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        for (number, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            if let Some(opener) = OPENERS.iter().find(|opener| line.contains(**opener)) {
+                hits.entry(relative.clone())
+                    .or_insert_with(|| format!("line {}: {opener}", number + 1));
+            }
+        }
+    }
+    let unlisted: Vec<_> = hits
+        .iter()
+        .filter(|(file, _)| !OTHER_WAYS.iter().any(|(listed, _)| file.ends_with(listed)))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "a place opens a connection the guard cannot see; make it go through `Network`, or list it with its reason: {unlisted:?}"
+    );
+    let stale: Vec<_> = OTHER_WAYS
+        .iter()
+        .filter(|(listed, _)| !hits.keys().any(|file| file.ends_with(listed)))
+        .map(|(listed, _)| *listed)
+        .collect();
+    assert!(stale.is_empty(), "listed and no longer there: {stale:?}");
 }

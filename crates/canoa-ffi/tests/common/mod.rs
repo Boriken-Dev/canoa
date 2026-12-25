@@ -3,12 +3,14 @@
 
 pub mod peer;
 
-/// Keeps every credential the host stores in its memory (`CANOA_CREDENTIAL_STORE`) and out of the operating system's store, which
-/// nothing here is about. Done once, before the first host starts.
+/// The same file the host's own tests use to keep a test process out of the person's folders and logins and away from every
+/// address but loopback.
+#[path = "../../../canoa-host/src/test_isolation.rs"]
+pub mod isolation;
+
+/// Makes the process's environment the test's own: no login of the person's is read, every credential the host stores is kept in
+/// its memory (`CANOA_CREDENTIAL_STORE`) and out of the operating system's store, and a request to an address that is not loopback
+/// reaches a guard that ends the process. Done once, before the first host starts.
 pub fn memory_credentials() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        // SAFETY: std's own readers of the environment take the lock this takes; nothing else here reads it from C.
-        unsafe { std::env::set_var("CANOA_CREDENTIAL_STORE", "memory") };
-    });
+    isolation::ensure();
 }
