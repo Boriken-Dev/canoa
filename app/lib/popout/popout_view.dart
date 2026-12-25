@@ -89,7 +89,7 @@ class _PopoutChatState extends State<PopoutChat> {
     ShellNotices.maybeOf(context)?.show('Answered in $name.');
   }
 
-  Future<void> _send({bool steer = false}) async {
+  Future<void> _send({bool steer = false, bool queueOnly = false}) async {
     final text = _input.text;
     final canoa = widget.conversation.canoa;
     final store = widget.conversation.store;
@@ -102,7 +102,7 @@ class _PopoutChatState extends State<PopoutChat> {
     if (text.trim().isEmpty && canoa.attachments.isEmpty) return;
     _input.clear();
     try {
-      await widget.conversation.send(text, steer: steer);
+      await widget.conversation.send(text, steer: steer, queueOnly: queueOnly);
       if (mounted) setState(() => _problem = null);
     } catch (error) {
       if (!mounted) {
@@ -227,6 +227,7 @@ class _PopoutChatState extends State<PopoutChat> {
                 speaker: widget.speaker,
                 onSend: () => unawaited(_send()),
                 onSteer: view.isOpen ? () => unawaited(_send(steer: true)) : null,
+                onQueue: () => unawaited(_send(queueOnly: true)),
                 enabled: view.isOpen &&
                     !view.store.isStarting(view.canoa) &&
                     const {SessionStatus.preview, SessionStatus.connected, SessionStatus.working}.contains(view.canoa.status),

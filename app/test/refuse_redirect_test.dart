@@ -1,10 +1,12 @@
 // A permission card waiting: the composer says a message declines and redirects, sending refuses once and sends the text, and a plain
-// Deny stops the turn.
+// Deny stops the turn. With Enter set to steer, the queue button only queues: the request, its card and the turn stay as they were.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa/acp/client.dart';
+import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,7 +32,10 @@ final class _Agent {
         final message = jsonDecode(line) as Map<String, dynamic>;
         sent.add(message);
         if (message['method'] == 'initialize') {
-          reply(message['id'], {'protocolVersion': 1, 'agentCapabilities': <String, Object?>{}});
+          reply(message['id'], {
+            'protocolVersion': 1,
+            'agentCapabilities': {'promptCapabilities': {'embeddedContext': true}},
+          });
         } else if (message['method'] == 'session/new') {
           reply(message['id'], {'sessionId': 's1'});
         } else if (message['id'] != null && message['method'] != null && message['method'] != 'session/prompt') {
@@ -73,13 +78,17 @@ Future<void> _settle(WidgetTester tester) async {
 
 Finder get _field => find.byType(TextField).last;
 
-Future<(_Agent, ChatSession, SessionStore)> _waiting(WidgetTester tester, {Size size = const Size(1100, 900)}) async {
+Future<(_Agent, ChatSession, SessionStore)> _waiting(
+  WidgetTester tester, {
+  Size size = const Size(1100, 900),
+  WhileWorking whileWorking = WhileWorking.queue,
+}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final store = SessionStore();
   final agent = _Agent();
   final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
-  await tester.pumpWidget(CanoaApp(store: store));
+  await tester.pumpWidget(CanoaApp(store: store, config: CanoaConfig(sessions: LedgerSettings(whileWorking: whileWorking))));
   await tester.pump();
   // A first message leaves the turn open, as it is when an agent asks for leave.
   await tester.enterText(_field, 'Fix the sums');
@@ -111,25 +120,124 @@ void main() {
     expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
   });
 
-  testWidgets('sending refuses once, with the agent\'s own refusal, and the text goes to the agent', (tester) async {
-    final (agent, session, store) = await _waiting(tester);
-    await tester.enterText(_field, 'Edit calc.ts instead');
+  /// The first turn ends: what waits in the queue goes.
+  Future<void> endTurn(WidgetTester tester, _Agent agent) async {
+    agent.reply(agent.calls('session/prompt').first['id'], {'stopReason': 'end_turn'});
+    await _settle(tester);
+    await _settle(tester);
+  }
+
+  Future<void> enter(WidgetTester tester, String text) async {
+    await tester.enterText(_field, text);
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await _settle(tester);
+  }
+
+  Future<void> queueButton(WidgetTester tester, String text) async {
+    await tester.enterText(_field, text);
     await tester.pump();
     await tester.tap(find.byKey(const Key('composer-queue')));
     await _settle(tester);
+  }
+
+  testWidgets('Enter refuses once, with the agent\'s own refusal, and the text goes to the agent', (tester) async {
+    final (agent, session, store) = await _waiting(tester);
+    await enter(tester, 'Edit calc.ts instead');
     expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'reject'}});
     expect(session.pendingPermissions, isEmpty);
     expect(agent.calls('session/cancel'), isEmpty, reason: 'a redirect does not stop the turn');
     expect(session.queue.map((message) => message.text), ['Edit calc.ts instead'], reason: 'the turn is still open, so it waits its end');
-    // The turn ends, and the message goes.
-    final prompt = agent.calls('session/prompt').first;
-    agent.reply(prompt['id'], {'stopReason': 'end_turn'});
-    await _settle(tester);
-    await _settle(tester);
+    await endTurn(tester, agent);
     final prompts = agent.calls('session/prompt');
     expect(prompts, hasLength(2));
     expect(jsonEncode(prompts.last['params']), contains('Edit calc.ts instead'));
     expect(store.selected!.queue, isEmpty);
+  });
+
+  group('with Enter set to steer, the queue button only queues', () {
+    testWidgets('it answers nothing and the message waits for the turn to end', (tester) async {
+      final (agent, session, store) = await _waiting(tester, whileWorking: WhileWorking.steer);
+      await queueButton(tester, 'Edit calc.ts instead');
+      expect(session.pendingPermissions, hasLength(1), reason: 'the request stays');
+      expect(find.byKey(const Key('permission-primary')), findsOneWidget, reason: 'and so does its card');
+      expect(agent.answerTo(7), isNull);
+      expect(agent.calls('session/cancel'), isEmpty);
+      expect(session.queue.map((message) => message.text), ['Edit calc.ts instead']);
+      // The person answers, the turn ends, and the message goes once.
+      await tester.tap(find.byKey(const Key('permission-primary')));
+      await _settle(tester);
+      expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
+      await endTurn(tester, agent);
+      final prompts = agent.calls('session/prompt');
+      expect(prompts, hasLength(2));
+      expect(jsonEncode(prompts.last['params']), contains('Edit calc.ts instead'));
+      expect(store.selected!.queue, isEmpty);
+    });
+
+    testWidgets('two requests waiting both stay', (tester) async {
+      final (agent, session, _) = await _waiting(tester, whileWorking: WhileWorking.steer);
+      agent.ask(8);
+      await _settle(tester);
+      expect(session.pendingPermissions, hasLength(2));
+      await queueButton(tester, 'Later');
+      expect(session.pendingPermissions, hasLength(2));
+      expect(agent.answerTo(7), isNull);
+      expect(agent.answerTo(8), isNull);
+      expect(session.queue.map((message) => message.text), ['Later']);
+    });
+
+    testWidgets('what is attached goes with the queued message', (tester) async {
+      final (agent, session, store) = await _waiting(tester, whileWorking: WhileWorking.steer);
+      expect(store.addAttachment(session, 'notes.txt', utf8.encode('remember the sums')), isNull);
+      await queueButton(tester, 'Read the notes');
+      expect(session.pendingPermissions, hasLength(1));
+      expect(session.queue.single.attachments, hasLength(1));
+      expect(session.attachments, isEmpty, reason: 'it left the draft with the message');
+      await endTurn(tester, agent);
+      final sent = jsonEncode(agent.calls('session/prompt').last['params']);
+      expect(sent, contains('Read the notes'));
+      expect(sent, contains('notes.txt'));
+    });
+
+    testWidgets('Enter declines and stops the turn, as the bolt does', (tester) async {
+      final (agent, session, _) = await _waiting(tester, whileWorking: WhileWorking.steer);
+      await enter(tester, 'Edit calc.ts instead');
+      expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'reject'}});
+      expect(agent.calls('session/cancel'), hasLength(1));
+      expect(session.pendingPermissions, isEmpty);
+    });
+  });
+
+  testWidgets('the bolt declines the request and stops the turn', (tester) async {
+    final (agent, session, _) = await _waiting(tester);
+    await tester.enterText(_field, 'Edit calc.ts instead');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('composer-steer')));
+    await _settle(tester);
+    expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'reject'}});
+    expect(agent.calls('session/cancel'), hasLength(1));
+    expect(session.pendingPermissions, isEmpty);
+  });
+
+  group('the words a screen reader is given', () {
+    testWidgets('say what a waiting request changes, by what Enter does', (tester) async {
+      final handle = tester.ensureSemantics();
+      final (agent, _, _) = await _waiting(tester);
+      expect(find.bySemanticsLabel(RegExp('Enter and the queue button decline it and queue this message; the bolt declines it and stops the turn')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('permission-primary')));
+      await _settle(tester);
+      expect(agent.answerTo(7), isNotNull);
+      expect(find.bySemanticsLabel(RegExp('A request is waiting')), findsNothing, reason: 'with no request nothing is said');
+      handle.dispose();
+    });
+
+    testWidgets('say the queue button only queues where Enter steers', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _waiting(tester, whileWorking: WhileWorking.steer);
+      expect(find.bySemanticsLabel(RegExp('Enter and the bolt decline it and stop the turn; the queue button only queues this message')), findsOneWidget);
+      handle.dispose();
+    });
   });
 
   testWidgets('a plain Deny answers the refusal and stops the turn', (tester) async {

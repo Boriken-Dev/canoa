@@ -8,11 +8,14 @@ extension SessionSending on SessionStore {
   /// With [steer], a turn that runs is stopped and the message goes first, as [model.ChatSession.steer] says: this completes once
   /// the agent has the message, and throws, with the message and its attachments back in the draft, when it could not be sent.
   /// The message goes to [to] when one is named, else to the selected session, under the client name [from] when one is given.
-  Future<void> sendText(String text, {bool steer = false, ChatSession? to, String? from}) async {
+  ///
+  /// A message sent while a request waits declines it once and says what to do instead; the turn is not stopped unless [steer]. With
+  /// [queueOnly] it answers nothing: the request, its card and the turn stay as they were and the message waits in the queue.
+  Future<void> sendText(String text, {bool steer = false, ChatSession? to, String? from, bool queueOnly = false}) async {
     final session = to ?? selected;
     if (session == null) return;
-    // A message written while a card waits declines it once and says what to do instead; the turn is not stopped.
-    if (session.pendingPermissions.isNotEmpty &&
+    if (!queueOnly &&
+        session.pendingPermissions.isNotEmpty &&
         (text.trim().isNotEmpty || session.attachments.isNotEmpty)) {
       _refuseOnce(session);
     }

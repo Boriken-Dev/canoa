@@ -496,6 +496,7 @@ class SessionComposer extends StatelessWidget {
     this.working = false,
     this.onStop,
     this.onSteer,
+    this.onQueue,
     this.commands = const [],
     this.centred = false,
     this.assistant = false,
@@ -531,6 +532,11 @@ class SessionComposer extends StatelessWidget {
 
   /// Stops the turn that runs and sends the message first; null offers no Steer.
   final VoidCallback? onSteer;
+
+  /// Queues the message and answers nothing that waits, as [onSend] does not while a request waits (it declines it). It stands in
+  /// for [onSend] only where the package's own queue button and Alt+Enter are the only ways to [onSend]: while a turn runs, a
+  /// request waits, and Enter steers ([ComposerKit.enterSteers]). Otherwise Enter and the queue button are the one callback.
+  final VoidCallback? onQueue;
   final List<AgentCommandInfo> commands;
 
   /// Whether it is the middle of a new session's empty view rather than docked under a conversation.
@@ -606,10 +612,12 @@ class SessionComposer extends StatelessWidget {
     final dictation = kit.dictation;
     final voice = speaker ?? kit.reader;
     final voiceChanged = speaker != null ? (_) {} : kit.onVoiceMode ?? (_) {};
-    return Composer(
+    final waiting = session.pendingPermissions.isNotEmpty && working && onSteer != null;
+    final queueApart = waiting && kit.enterSteers && onQueue != null;
+    final composer = Composer(
       controller: controller,
       focusNode: focusNode,
-      onSend: onSend,
+      onSend: queueApart ? onQueue! : onSend,
       enabled: enabled,
       working: working,
       starting: store.isStarting(session),
@@ -717,6 +725,13 @@ class SessionComposer extends StatelessWidget {
           VoiceModeStatus(reader: reader, controller: controller, dictation: kit.dictation, onChanged: voiceChanged),
         if (working) const _Busy(),
       ],
+    );
+    // Said to a screen reader and nowhere else: the package's own buttons carry its words, which do not say what a waiting request
+    // changes. The wrapper is there with or without a request, so the composer's state outlives the request's coming and going.
+    return Semantics(
+      container: waiting,
+      label: waiting ? context.t(queueApart ? 'composer.waiting_keys_steer' : 'composer.waiting_keys') : null,
+      child: composer,
     );
   }
 
