@@ -6,7 +6,6 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:caney/window_files.dart' show PickedFiles;
 import 'package:canoa/acp/client.dart';

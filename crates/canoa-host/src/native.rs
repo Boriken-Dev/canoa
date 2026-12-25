@@ -325,7 +325,7 @@ pub(crate) fn pair_again(first: Option<&[u8]>) -> Vec<u8> {
 
 /// Whether `peer` may use the door from `origin`: only a key paired through the door by the extension at that origin. A key
 /// with no row (paired before the host kept origins, or another way) is refused, so is every key while the home's database cannot
-/// be read, and the refusal says to pair the extension again ([`PAIR_AGAIN`]).
+/// be read, and the refusal says to pair the extension again.
 #[must_use]
 pub fn origin_allows(home: &Path, peer: &str, origin: &str) -> bool {
     HostDb::open(Some(home)).is_ok_and(|db| origin_allows_in(&db, peer, origin))
