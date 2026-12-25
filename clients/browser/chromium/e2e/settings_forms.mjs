@@ -300,7 +300,8 @@ try {
   await check("a notifier's form refuses what is wrong at the field, and writes exactly what was typed", async () => {
     await openSettings(first, "Notifications");
     await pressing(first, "Add notifier");
-    await seeing(first, "Add a notifier");
+    // The dialog is caney's: its title is a heading that names the dialog, which the page's accessibility tree does not list as text, so the form stands for it.
+    await seeing(first, "Sends each notice");
     await pressing(first, "Kind");
     await pressing(first, "Phone (ntfy)");
     await typing(first, "Name", "phone");
