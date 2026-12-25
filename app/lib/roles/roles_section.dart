@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../accounts/accounts_controller.dart';
 import '../desktop/control_client.dart' show hostWords;
+import '../forms/form_dialog.dart';
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
 import '../shell/confirm_remove.dart';
@@ -56,7 +57,7 @@ class _RolesGroupState extends State<RolesGroup> {
   }
 
   Future<void> _edit([RoleInfo? role]) async {
-    await showDialog<void>(context: context, builder: (_) => RoleDialog(roles: _roles, accounts: widget.accounts, role: role));
+    await showFormDialog<void>(context, builder: (_, guard) => RoleDialog(roles: _roles, accounts: widget.accounts, role: role, guard: guard));
   }
 
   Future<void> _remove(RoleInfo role) async {
@@ -237,13 +238,16 @@ class _MemberDraft {
 /// Makes a role or changes one: its name (fixed once made), title, strategy, what its models must report, whether a session stays on
 /// its member, the handover choice, and its members in the order they are taken. A refusal is shown in the host's own words.
 class RoleDialog extends StatefulWidget {
-  const RoleDialog({super.key, required this.roles, required this.accounts, this.role});
+  const RoleDialog({super.key, required this.roles, required this.accounts, this.role, this.guard});
 
   final RolesController roles;
   final AccountsController accounts;
 
   /// The role being changed; null makes a new one.
   final RoleInfo? role;
+
+  /// Told whether something differs from what the dialog opened with, and whether the role is being saved.
+  final DialogGuard? guard;
 
   @override
   State<RoleDialog> createState() => _RoleDialogState();
@@ -267,6 +271,31 @@ class _RoleDialogState extends State<RoleDialog> {
   late final List<_MemberDraft> _members = [for (final each in widget.role?.members ?? const <RoleMember>[]) _MemberDraft(each)];
   bool _saving = false;
   String? _problem;
+  late final String _opened;
+
+  /// Everything the person can change, as one text: the dialog is dirty when it is not what it opened with.
+  String _signature() => [
+    _name.text,
+    _title.text,
+    _needs.text,
+    _resume.text,
+    _chain.join('>'),
+    for (final MapEntry(:key, :value) in _limits.entries) '$key=${value.text}',
+    _attachUnit,
+    _handover,
+    '$_stick',
+    '$_retry',
+    for (final each in _members) '${each.agent}|${each.account}|${each.model.text}|${each.effort.text}|${each.profile.text}',
+  ].join('\u0001');
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = _signature();
+    widget.guard
+      ?..dirty = (() => _signature() != _opened)
+      ..busy = (() => _saving);
+  }
 
   @override
   void dispose() {
@@ -425,15 +454,10 @@ class _RoleDialogState extends State<RoleDialog> {
     final text = AppText.of(context);
     final muted = Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     final agents = _agents();
-    return AlertDialog(
+    return ShellDialog(
       key: const Key('role-dialog'),
-      title: Text(widget.role == null ? text('roles.add') : text('roles.edit_title', {'role': widget.role!.label})),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      title: widget.role == null ? text('roles.add') : text('roles.edit_title', {'role': widget.role!.label}),
+      body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextField(
                 key: const Key('role-name'),
                 controller: _name,
@@ -544,9 +568,6 @@ class _RoleDialogState extends State<RoleDialog> {
               if (_problem case final problem?)
                 Padding(padding: const EdgeInsets.only(top: 10), child: Text(problem, key: const Key('role-problem'), style: TextStyle(color: scheme.error))),
             ]),
-          ),
-        ),
-      ),
       actions: [
         TextButton(key: const Key('role-cancel'), onPressed: _saving ? null : () => Navigator.pop(context), child: Text(text('roles.cancel'))),
         FilledButton(key: const Key('role-save'), onPressed: _saving ? null : () => unawaited(_save()), child: Text(text('roles.save'))),

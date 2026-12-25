@@ -5,6 +5,7 @@ import 'package:canoa/roles/role_models.dart' show RunLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/dialog_checks.dart';
 import 'fixtures/fake_roles.dart';
 import 'fixtures/roles_page.dart';
 
@@ -455,4 +456,18 @@ void main() {
       expect(rolesSpanish[key], isNot(rolesEnglish[key]), reason: '$key is translated');
     }
   });
+
+  for (final width in [390.0, 1200.0]) {
+    testWidgets('the role dialog at $width wide with text at 200% fits and asks before what is written is thrown away', (tester) async {
+      await showRoles(tester, host: FakeRolesHost());
+      await checkFormDialog(
+        tester,
+        width: width,
+        open: () => revealAndTap(tester, find.byKey(const Key('add-role'))),
+        dialog: find.byKey(const Key('role-dialog')),
+        action: find.byKey(const Key('role-save')),
+        write: () => tester.enterText(find.byKey(const Key('role-name')), 'executor'),
+      );
+    });
+  }
 }

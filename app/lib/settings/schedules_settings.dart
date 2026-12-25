@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
+import '../forms/form_dialog.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -260,9 +261,9 @@ class _SchedulesSectionState extends State<SchedulesSection> {
   }
 
   Future<void> _add() async {
-    final made = await showDialog<_NewTask>(
-      context: context,
-      builder: (context) => _AddTaskDialog(entries: tasks.entries, folders: widget.folders?.call() ?? const []),
+    final made = await showFormDialog<_NewTask>(
+      context,
+      builder: (context, guard) => _AddTaskDialog(entries: tasks.entries, folders: widget.folders?.call() ?? const [], guard: guard),
     );
     if (made == null) return;
     _tell(await tasks.save(tasks.idFor(made.name), made.table));
@@ -396,9 +397,12 @@ final class _NewTask {
 }
 
 class _AddTaskDialog extends StatefulWidget {
-  const _AddTaskDialog({required this.entries, required this.folders});
+  const _AddTaskDialog({required this.entries, required this.folders, this.guard});
 
   final List<String> entries, folders;
+
+  /// Told whether something was written or changed.
+  final DialogGuard? guard;
 
   @override
   State<_AddTaskDialog> createState() => _AddTaskDialogState();
@@ -414,6 +418,9 @@ class _AddTaskDialogState extends State<_AddTaskDialog> {
   String _repeat = 'daily';
   final _days = <int>{1};
   String? _wrong;
+  late final String _opened;
+
+  String _signature() => [_name.text, _folder.text, _prompt.text, _time.text, _date.text, '$_entry', _repeat, (_days.toList()..sort()).join(',')].join('\u0001');
 
   @override
   void initState() {
@@ -422,6 +429,8 @@ class _AddTaskDialogState extends State<_AddTaskDialog> {
     if (widget.folders.isNotEmpty) _folder.text = widget.folders.first;
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     _date.text = '${tomorrow.year.toString().padLeft(4, '0')}-${tomorrow.month.toString().padLeft(2, '0')}-${tomorrow.day.toString().padLeft(2, '0')}';
+    _opened = _signature();
+    widget.guard?.dirty = () => _signature() != _opened;
   }
 
   @override
@@ -468,16 +477,14 @@ class _AddTaskDialogState extends State<_AddTaskDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.t('schedules.add_title')),
-    content: SizedBox(
-      width: 440,
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  Widget build(BuildContext context) => ShellDialog(
+    title: context.t('schedules.add_title'),
+    body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TextField(key: const Key('schedule-name'), controller: _name, decoration: InputDecoration(labelText: context.t('schedules.name'))),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             key: const Key('schedule-agent'),
+            isExpanded: true,
             initialValue: _entry,
             decoration: InputDecoration(labelText: context.t('schedules.agent')),
             items: [for (final entry in widget.entries) DropdownMenuItem(value: entry, child: Text(entry))],
@@ -496,6 +503,7 @@ class _AddTaskDialogState extends State<_AddTaskDialog> {
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             key: const Key('schedule-repeat'),
+            isExpanded: true,
             initialValue: _repeat,
             decoration: InputDecoration(labelText: context.t('schedules.repeat')),
             items: [for (final each in const ['once', 'daily', 'weekly']) DropdownMenuItem(value: each, child: Text(context.t('schedules.$each')))],
@@ -528,8 +536,6 @@ class _AddTaskDialogState extends State<_AddTaskDialog> {
           if (_wrong != null)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_wrong!, key: const Key('schedule-wrong'), style: TextStyle(color: Theme.of(context).colorScheme.error))),
         ]),
-      ),
-    ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('schedules.cancel'))),
       FilledButton(key: const Key('schedule-save'), onPressed: _save, child: Text(context.t('schedules.save'))),

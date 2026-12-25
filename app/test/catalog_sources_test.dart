@@ -14,6 +14,7 @@ import 'package:canoa/store/catalog_types.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/dialog_checks.dart';
 import 'fixtures/scripted_catalogs.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
@@ -113,6 +114,22 @@ void main() {
       expect(scripted.table['overlays']!['team'], followed);
       expect(find.byKey(const Key('catalog-pin-overlays-team')), findsOneWidget);
     });
+
+    for (final width in [390.0, 1200.0]) {
+      testForm('the catalog dialog at $width wide with text at 200% fits and asks before what is written is thrown away', (tester) async {
+        final sources = _sources(host());
+        await openSettings(tester, section: 'catalog_sources', size: const Size(1100, 1800), catalogSources: sources);
+        await tester.pumpAndSettle();
+        await checkFormDialog(
+          tester,
+          width: width,
+          open: () => revealAndTap(tester, find.byKey(const Key('catalog-add-overlays'))),
+          dialog: find.byKey(const Key('catalog-entry-dialog')),
+          action: find.byKey(const Key('catalog-entry-save')),
+          write: () => tester.enterText(find.byKey(const Key('catalog-entry-label')), 'extra'),
+        );
+      });
+    }
 
     testForm('the Add form pins what was typed before it is saved, and follows the branch again', (tester) async {
       final scripted = host();

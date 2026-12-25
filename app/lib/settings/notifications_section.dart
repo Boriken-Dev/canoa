@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
 import '../attention/notifications_host.dart';
 import '../brand.dart';
 import '../desktop/control_client.dart' show ControlFailed, hostWords;
+import '../forms/form_dialog.dart';
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
@@ -86,13 +87,13 @@ class _NotificationsSectionState extends State<NotificationsSection> {
   Future<void> _add() async {
     final host = _host;
     if (host == null) return;
-    await showDialog<void>(context: context, builder: (_) => AddNotifierDialog(controller: host));
+    await showFormDialog<void>(context, builder: (_, guard) => AddNotifierDialog(controller: host, guard: guard));
   }
 
   Future<void> _edit(NotifierRow row) async {
     final host = _host;
     if (host == null) return;
-    await showDialog<void>(context: context, builder: (_) => AddNotifierDialog(controller: host, editing: row));
+    await showFormDialog<void>(context, builder: (_, guard) => AddNotifierDialog(controller: host, editing: row, guard: guard));
   }
 
   Future<void> _remove(NotifierRow row) async {
@@ -270,10 +271,13 @@ Set<String> _secretKeys(Map<String, Object?> schema) => {
 
 /// Adds or edits one notifier from a provider the host offers: its name, the kind and the form that kind's schema describes.
 class AddNotifierDialog extends StatefulWidget {
-  const AddNotifierDialog({super.key, required this.controller, this.editing});
+  const AddNotifierDialog({super.key, required this.controller, this.editing, this.guard});
 
   final NotificationsController controller;
   final NotifierRow? editing;
+
+  /// Told whether something was written or changed, and whether the notifier is being saved.
+  final DialogGuard? guard;
 
   @override
   State<AddNotifierDialog> createState() => _AddNotifierDialogState();
@@ -290,9 +294,15 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
   String? _problem;
   bool _saving = false;
 
+  /// A member of the provider's form was changed, or another kind chosen.
+  bool _touched = false;
+
   @override
   void initState() {
     super.initState();
+    widget.guard
+      ?..dirty = (() => _touched || (widget.editing == null && _name.text.trim().isNotEmpty))
+      ..busy = (() => _saving);
     final editing = widget.editing;
     if (editing != null) {
       _name.text = editing.name;
@@ -375,12 +385,10 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
     ];
     final schema = provider?.schema ?? const <String, Object?>{};
     final form = provider?.form ?? const <String, Object?>{};
-    return AlertDialog(
+    return ShellDialog(
       key: const Key('add-notifier-dialog'),
-      title: Text(editing == null ? context.t('notifications.add_title') : context.t('notifications.edit_title', {'name': editing.name})),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
+      title: editing == null ? context.t('notifications.add_title') : context.t('notifications.edit_title', {'name': editing.name}),
+      body: Padding(
           // Room for the label over the first box, which the scroll would cut.
           padding: const EdgeInsets.only(top: 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -405,6 +413,7 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
                   ? null
                   : (id) => setState(() {
                         _providerId = id;
+                        _touched = true;
                         _generation++;
                         _problem = null;
                       }),
@@ -421,7 +430,10 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
                 values: _values[provider.id] ?? const {},
                 textPrefix: 'notifications.provider.${provider.id}',
                 unsetChoice: true,
-                onChanged: (values) => _values[provider.id] = values,
+                onChanged: (values) {
+                  _values[provider.id] = values;
+                  _touched = true;
+                },
                 onSubmitted: (_) => unawaited(_submit()),
               ),
             ],
@@ -431,7 +443,6 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
             ],
           ]),
         ),
-      ),
       actions: [
         TextButton(onPressed: _saving ? null : () => Navigator.of(context).pop(), child: Text(context.t('common.cancel'))),
         FilledButton(

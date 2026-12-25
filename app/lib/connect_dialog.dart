@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show ShellDialog;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +14,7 @@ import 'served/portal_server_sign_in.dart';
 import 'served/portal_session.dart' show PortalPairingFailed, PortalSignedOut;
 import 'brand.dart';
 import 'copy_notice.dart';
+import 'forms/form_dialog.dart';
 import 'selectable.dart';
 import 'shell/hosts/hosts_controller.dart' show NearbyCandidate, NearbyResult, NearbySearch;
 
@@ -66,16 +68,19 @@ Future<void> showAddConnectionDialog(
   PairByPin pair = pairBrowserAcp,
   bool inBrowser = kIsWeb,
   ServerSignIn serverSignIn = signInToServer,
-}) => showSelectableDialog<void>(
-  context: context,
-  builder: (_) => _AddConnectionDialog(
-    onAdd: onAdd,
-    nearby: nearby,
-    methodUnavailable: methodUnavailable,
-    localPeerId: localPeerId,
-    pair: pair,
-    inBrowser: inBrowser,
-    serverSignIn: serverSignIn,
+}) => showFormDialog<void>(
+  context,
+  builder: (_, guard) => Selectable(
+    child: _AddConnectionDialog(
+      onAdd: onAdd,
+      nearby: nearby,
+      methodUnavailable: methodUnavailable,
+      localPeerId: localPeerId,
+      pair: pair,
+      inBrowser: inBrowser,
+      serverSignIn: serverSignIn,
+      guard: guard,
+    ),
   ),
 );
 
@@ -88,6 +93,7 @@ class _AddConnectionDialog extends StatefulWidget {
     required this.inBrowser,
     required this.serverSignIn,
     this.nearby,
+    this.guard,
   });
 
   final Future<void> Function(Connection) onAdd;
@@ -101,6 +107,9 @@ class _AddConnectionDialog extends StatefulWidget {
 
   /// Signs in to a server's portal, which the dialog offers where this app is no web page (a page served by a portal has signed in).
   final ServerSignIn serverSignIn;
+
+  /// Told whether something was written or chosen, and whether the dialog is at work.
+  final DialogGuard? guard;
 
   @override
   State<_AddConnectionDialog> createState() => _AddConnectionDialogState();
@@ -144,6 +153,19 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
     return base.scheme == 'http' || base.scheme == 'https' || base.scheme == 'chrome-extension'
         ? '${base.scheme}://${base.authority}'
         : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.guard
+      ?..dirty = (() =>
+          [name, address, pinned, pairUrl, pin, server].any((each) => each.text.trim().isNotEmpty) ||
+          kind != ConnectionKind.canoa ||
+          transport != ConnectionTransport.websocket ||
+          method != null ||
+          chosen != null)
+      ..busy = (() => busy || signingIn || looking);
   }
 
   @override
@@ -432,12 +454,9 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme.bodySmall;
-    return AlertDialog(
-      title: const Text('Add connection'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
+    return ShellDialog(
+      title: 'Add connection',
+      body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -581,8 +600,6 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
                 ),
             ],
           ),
-        ),
-      ),
       actions: [
         TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(

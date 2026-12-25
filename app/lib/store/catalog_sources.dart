@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/catalog_specs.dart';
 import '../desktop/control_client.dart' show ControlFailed;
+import '../forms/form_dialog.dart';
 import '../forms/shared_form.dart';
 import '../selectable.dart';
 import '../l10n/app_text.dart';
@@ -204,9 +205,9 @@ class _CatalogSourcesSectionState extends State<CatalogSourcesSection> {
     },
   );
 
-  Future<void> _edit(BuildContext context, CatalogType type, CatalogRow? row) => showSelectableDialog<void>(
-    context: context,
-    builder: (dialog) => CatalogEntryDialog(sources: widget.sources, type: type, replacing: row),
+  Future<void> _edit(BuildContext context, CatalogType type, CatalogRow? row) => showFormDialog<void>(
+    context,
+    builder: (dialog, guard) => Selectable(child: CatalogEntryDialog(sources: widget.sources, type: type, replacing: row, guard: guard)),
   );
 }
 
@@ -342,13 +343,16 @@ class _Chip extends StatelessWidget {
 /// The dialog that replaces a default (the label is its own) or adds a catalog: the label, the source that reads it among those that
 /// serve the type and that source's own form, and what pins it.
 class CatalogEntryDialog extends StatefulWidget {
-  const CatalogEntryDialog({super.key, required this.sources, required this.type, this.replacing});
+  const CatalogEntryDialog({super.key, required this.sources, required this.type, this.replacing, this.guard});
 
   final CatalogSources sources;
   final CatalogType type;
 
   /// The catalog this one replaces; null to add one.
   final CatalogRow? replacing;
+
+  /// Told whether something was written or chosen, and whether the catalog is being saved.
+  final DialogGuard? guard;
 
   @override
   State<CatalogEntryDialog> createState() => _CatalogEntryDialogState();
@@ -374,6 +378,17 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
   var _saving = false;
   var _generation = 0;
   var _resolving = false;
+
+  /// The form of a source was changed, or another source chosen.
+  var _touched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.guard
+      ?..dirty = (() => _touched || _pin.text.trim().isNotEmpty || (widget.replacing == null && _label.text.trim().isNotEmpty))
+      ..busy = (() => _saving || _resolving);
+  }
 
   /// The source the form holds, written as the full URI, or null when it holds none.
   String? get _source {
@@ -474,12 +489,10 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
   Widget build(BuildContext context) {
     final form = _form;
     final replacing = widget.replacing;
-    return AlertDialog(
+    return ShellDialog(
       key: const Key('catalog-entry-dialog'),
-      title: Text(replacing == null ? context.t('catalogs.add_title', {'type': widget.type.title}) : context.t('catalogs.replace_title', {'label': replacing.label})),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
+      title: replacing == null ? context.t('catalogs.add_title', {'type': widget.type.title}) : context.t('catalogs.replace_title', {'label': replacing.label}),
+      body: Padding(
           // Room for the label over the first box, which the scroll would cut.
           padding: const EdgeInsets.only(top: 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -497,6 +510,7 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
                 items: [for (final each in _offered) DropdownMenuItem(value: _idOf(each), child: Text(each.extension == null ? each.title : '${each.title} (${each.extension})'))],
                 onChanged: (id) => setState(() {
                   _chosen = id;
+                  _touched = true;
                   _problem = null;
                 }),
               ),
@@ -508,7 +522,10 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
               form: form.form,
               values: _held[_idOf(form)] ?? const {},
               unsetChoice: true,
-              onChanged: (values) => setState(() => _held[_idOf(form)] = values),
+              onChanged: (values) => setState(() {
+                _held[_idOf(form)] = values;
+                _touched = true;
+              }),
               onSubmitted: (_) => unawaited(_save()),
             ),
             if (_source case final source?)
@@ -544,7 +561,6 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
               ),
           ]),
         ),
-      ),
       actions: [
         TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: Text(context.t('common.cancel'))),
         FilledButton(key: const Key('catalog-entry-save'), onPressed: _saving ? null : () => unawaited(_save()), child: Text(context.t('common.save'))),

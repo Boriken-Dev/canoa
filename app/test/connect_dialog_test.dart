@@ -12,6 +12,7 @@ import 'package:canoa/shell/hosts/hosts_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/dialog_checks.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
 const _peer = 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -24,6 +25,7 @@ Future<void> _open(
   NearbySearch? nearby,
   bool inBrowser = true,
   ServerSignIn? serverSignIn,
+  bool show = true,
 }) async {
   await tester.binding.setSurfaceSize(const Size(900, 1600));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -40,6 +42,7 @@ Future<void> _open(
     ),
     child: const Text('open'),
   ))));
+  if (!show) return;
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
 }
@@ -348,4 +351,18 @@ void main() {
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/dialog_add_connection_desktop.png'));
   });
+
+  for (final width in [390.0, 1200.0]) {
+    testWidgets('the add dialog at $width wide with text at 200% fits and asks before what is written is thrown away', (tester) async {
+      await _open(tester, onAdd: (_) async {}, show: false);
+      await checkFormDialog(
+        tester,
+        width: width,
+        open: () => tester.tap(find.text('open')),
+        dialog: find.byKey(const ValueKey('connection-name')),
+        action: find.byKey(const ValueKey('connection-add')),
+        write: () => tester.enterText(find.byKey(const ValueKey('connection-name')), 'Work agent'),
+      );
+    });
+  }
 }

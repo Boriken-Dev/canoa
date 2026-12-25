@@ -8,6 +8,7 @@ import 'package:canoa/settings/schedules_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/dialog_checks.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
 /// A host that keeps its tasks in memory and records what it was asked.
@@ -198,4 +199,18 @@ void main() {
     expect(find.textContaining('Próxima ejecución: '), findsOneWidget);
     expect(find.text('Añadir una tarea'), findsOneWidget);
   });
+
+  for (final width in [390.0, 1200.0]) {
+    testWidgets('the new task dialog at $width wide with text at 200% fits and asks before what is written is thrown away', (tester) async {
+      await _page(tester);
+      await checkFormDialog(
+        tester,
+        width: width,
+        open: () => revealAndTap(tester, find.byKey(const Key('schedule-add'))),
+        dialog: find.byKey(const Key('schedule-prompt')),
+        action: find.byKey(const Key('schedule-save')),
+        write: () => tester.enterText(find.byKey(const Key('schedule-prompt')), 'Summarise the week'),
+      );
+    });
+  }
 }
