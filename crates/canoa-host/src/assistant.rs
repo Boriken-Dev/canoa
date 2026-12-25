@@ -95,7 +95,7 @@ pub(crate) struct Seat {
 fn stored(db: &HostDb) -> Option<Record> {
     db.store()
         .read(|tx| {
-            Ok::<_, coqui_db::Error>(tx.get(&db.tables().assistant_session, &only())?)
+            tx.get(&db.tables().assistant_session, &only())
         })
         .map_err(|error| tracing::warn!("the assistant's session could not be read: {error}"))
         .ok()

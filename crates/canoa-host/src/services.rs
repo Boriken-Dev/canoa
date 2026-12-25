@@ -331,12 +331,12 @@ impl Exposures {
     fn open(db: Arc<HostDb>) -> Self {
         let mut by_session = BTreeMap::<String, BTreeSet<String>>::new();
         let rows = db.store().read(|tx| {
-            Ok::<_, coqui_db::Error>(tx.find(
+            tx.find(
                 &db.tables().session_exposure,
                 &Filter::all(),
                 &Order::by_key(),
                 MAX_EXPOSURES,
-            )?)
+            )
         });
         match rows {
             Ok(rows) => {

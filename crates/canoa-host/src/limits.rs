@@ -144,12 +144,12 @@ impl core::fmt::Debug for Limits {
 fn announced_in(db: &HostDb) -> Vec<Announced> {
     db.store()
         .read(|tx| {
-            Ok::<_, coqui_db::Error>(tx.find(
+            tx.find(
                 &db.tables().limit_announcements,
                 &Filter::all(),
                 &Order::by_key(),
                 MAX_ROWS,
-            )?)
+            )
         })
         .map(|rows| rows.into_iter().map(|stored| stored.row).collect())
         .unwrap_or_else(|error| {

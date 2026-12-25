@@ -201,7 +201,7 @@ fn door_error(home: &Path) -> Option<String> {
     let status = db
         .store()
         .read(|tx| {
-            Ok::<_, coqui_db::Error>(tx.get(&db.tables().door_status, &crate::host_db::only())?)
+            tx.get(&db.tables().door_status, &crate::host_db::only())
         })
         .ok()??;
     status

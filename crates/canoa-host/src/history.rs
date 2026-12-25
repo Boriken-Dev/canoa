@@ -38,7 +38,6 @@ use crate::config::HistoryConfig;
 use crate::generation::{Generations, Libraries};
 
 pub(crate) use choose::Db;
-pub(crate) use old::{mark_moved, moved};
 pub(crate) use stores::{Bytes, Conflict, Copy, Place};
 
 /// The `_meta` key of a `session/new` that asks the host to keep no record of the session and to list it nowhere: `true` for a

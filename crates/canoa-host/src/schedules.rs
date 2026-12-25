@@ -229,12 +229,12 @@ impl Schedules {
         let last = db
             .store()
             .read(|tx| {
-                Ok::<_, coqui_db::Error>(tx.find(
+                tx.find(
                     &db.tables().schedule_runs,
                     &Filter::all(),
                     &Order::by_key(),
                     MAX_TASKS,
-                )?)
+                )
             })
             .map(|rows| {
                 rows.into_iter()

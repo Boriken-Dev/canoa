@@ -140,12 +140,12 @@ pub(super) fn read_admitted(
     store: &TrustStore,
 ) -> BTreeSet<PeerId> {
     let rows = db.store().read(|tx| {
-        Ok::<_, coqui_db::Error>(tx.find(
+        tx.find(
             &db.tables().admitted_pages,
             &Filter::all(),
             &Order::by_key(),
             MAX_ADMITTED,
-        )?)
+        )
     });
     match rows {
         Ok(rows) => rows

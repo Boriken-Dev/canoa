@@ -4,7 +4,7 @@
     reason = "tests name what they use from std"
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use coqui_acp_api::usage::{Bucket, Coverage, Refill, Status, Unit};
 use coqui_acp_api::{Spend, UsageReport};
