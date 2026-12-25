@@ -269,19 +269,25 @@ fn a_request_nobody_answers_in_time_is_refused_with_no_window_and_stays_with_one
             },
             settle,
         );
-        let result = settled.recv_timeout(Duration::from_millis(2500));
-        if refused {
-            let done = result.expect("refused after the timeout");
-            assert_eq!(done.outcome, Outcome::Refused);
-        } else {
-            assert!(result.is_err(), "the window still holds the request");
-        }
-        // Either way the notice is taken from the phone, not left with buttons that no longer do anything.
-        let until = Instant::now() + Duration::from_secs(5);
+        // The member's time to answer starts once its notice is posted, which a loaded machine may be slow to do: the end is waited
+        // for as an event, not for a time counted from the question. The notice is taken from the phone when the member's time
+        // is up, and for a request the window holds nothing settles, which is seen once that has happened.
+        let until = Instant::now() + Duration::from_secs(60);
         while server.deleted().is_empty() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(server.deleted().len(), 1, "window: {window}");
+        if refused {
+            let done = settled
+                .recv_timeout(Duration::from_secs(60))
+                .expect("refused after the timeout");
+            assert_eq!(done.outcome, Outcome::Refused);
+        } else {
+            assert!(
+                settled.try_recv().is_err(),
+                "the window still holds the request"
+            );
+        }
         drop(asking);
     }
 }
