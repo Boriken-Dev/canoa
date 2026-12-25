@@ -11,34 +11,53 @@ const double touchTarget = 44;
 
 /// The small arrow at the side of a button: one target of its own, named for a screen reader and for a pointer, whose menu has the
 /// one entry that shows the plan first. [name] is the thing the button acts on, as "Update all" or a program's title.
-class SeeFirstArrow extends StatelessWidget {
+class SeeFirstArrow extends StatefulWidget {
   const SeeFirstArrow({super.key, required this.name, required this.onReview});
 
   final String name;
   final VoidCallback? onReview;
 
   @override
+  State<SeeFirstArrow> createState() => _SeeFirstArrowState();
+}
+
+class _SeeFirstArrowState extends State<SeeFirstArrow> {
+  final _menu = GlobalKey<PopupMenuButtonState<int>>();
+
+  @override
   Widget build(BuildContext context) {
     final phone = MediaQuery.sizeOf(context).width < phoneWidth;
     final side = phone ? touchTarget : 32.0;
-    final label = context.t('store.options_for', {'name': name});
-    return SizedBox.square(
-      dimension: side,
-      child: PopupMenuButton<int>(
+    final label = context.t('store.options_for', {'name': widget.name});
+    final enabled = widget.onReview != null;
+    // A node of its own, with its own name, so that a screen reader finds the arrow as a second target and not as a part of the card
+    // it is in; the menu inside it is the one a touch or a key opens.
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: enabled,
+      label: label,
+      onTap: enabled ? () => _menu.currentState?.showButtonMenu() : null,
+      excludeSemantics: true,
+      child: SizedBox.square(
         key: const Key('see-first-arrow'),
-        tooltip: label,
-        enabled: onReview != null,
-        padding: EdgeInsets.zero,
-        icon: const Icon(Icons.arrow_drop_down),
-        onSelected: (_) => onReview?.call(),
-        itemBuilder: (menu) => [
-          PopupMenuItem<int>(
-            key: const Key('see-first'),
-            value: 0,
-            height: phone ? touchTarget : kMinInteractiveDimension,
-            child: Text(menu.t('store.see_first')),
-          ),
-        ],
+        dimension: side,
+        child: PopupMenuButton<int>(
+          key: _menu,
+          tooltip: label,
+          enabled: enabled,
+          padding: EdgeInsets.zero,
+          icon: const Icon(Icons.arrow_drop_down),
+          onSelected: (_) => widget.onReview?.call(),
+          itemBuilder: (menu) => [
+            PopupMenuItem<int>(
+              key: const Key('see-first'),
+              value: 0,
+              height: phone ? touchTarget : kMinInteractiveDimension,
+              child: Text(menu.t('store.see_first')),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -70,6 +89,6 @@ class SplitButton extends StatelessWidget {
       (false, null) => FilledButton(key: buttonKey, onPressed: onPressed, child: label),
     };
     if (onReview == null) return button;
-    return Row(mainAxisSize: MainAxisSize.min, children: [button, SeeFirstArrow(name: name, onReview: onPressed == null ? null : onReview)]);
+    return Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: button), SeeFirstArrow(name: name, onReview: onPressed == null ? null : onReview)]);
   }
 }

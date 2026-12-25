@@ -2,6 +2,7 @@ import 'package:caney/shell.dart' show SidePane, SideRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
+import 'split_action.dart';
 import 'store_icon.dart';
 import 'store_selection.dart';
 
@@ -27,9 +28,13 @@ class StoreIndex extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: FilledButton.tonalIcon(
-                  key: const Key('store-index-update-all'),
+                child: SplitButton(
+                  key: const Key('store-index-update-all-split'),
+                  buttonKey: const Key('store-index-update-all'),
+                  name: context.t('store.update_all'),
+                  tonal: true,
                   onPressed: () => _updateAll(context),
+                  onReview: selection.onReviewUpdateAll == null ? null : () => _updateAll(context, review: true),
                   icon: const Icon(Icons.arrow_circle_up, size: 18),
                   label: Text(context.t('store.update_all_count', {'count': selection.updates})),
                 ),
@@ -73,9 +78,9 @@ class StoreIndex extends StatelessWidget {
     _closeDrawer(context);
   }
 
-  void _updateAll(BuildContext context) {
+  void _updateAll(BuildContext context, {bool review = false}) {
     _closeDrawer(context);
-    selection.onUpdateAll?.call();
+    (review ? selection.onReviewUpdateAll : selection.onUpdateAll)?.call();
   }
 
   /// On a narrow window the index is in the drawer, which gives way to the content once something is chosen in it.

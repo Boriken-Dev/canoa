@@ -13,6 +13,7 @@ import 'package:canoa/store/programs_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/store_link.dart';
 
 const _one = AgentSource.hosted('One', harness: 'one', local: true);
@@ -234,7 +235,7 @@ void main() {
       expect(host.calls, contains('store/latest one_store'));
       expect(host.calls.any((call) => call.startsWith('store/plan') || call.startsWith('store/apply')), isFalse);
       expect(find.byKey(const Key('program-install-one_store')), findsOneWidget);
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       expect(find.byKey(const Key('plan-dialog')), findsOneWidget);
       expect(host.calls.where((call) => call.startsWith('store/apply')), isEmpty, reason: 'a plan is only shown');
     });
@@ -321,7 +322,7 @@ void main() {
       };
       await _page(tester, host.programs());
       expect(find.text('Not installed'), findsOneWidget);
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
 
       // The plan: version, size, each download with the unverified one marked, what it runs, what it changes, its notices.
       expect(find.text('Install Program One'), findsOneWidget);
@@ -368,7 +369,7 @@ void main() {
     testWidgets('declining the plan runs nothing', (tester) async {
       final host = installable();
       await _page(tester, host.programs());
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await _tap(tester, 'plan-cancel');
       expect(host.calls.where((call) => call.startsWith('store/apply')), isEmpty);
       expect(find.byKey(const Key('program-progress')), findsNothing);
@@ -380,7 +381,7 @@ void main() {
       ]);
       host.afterApply = (store, plan) => store.copies = [copyOf('1.1.0')];
       await _page(tester, host.programs());
-      await _tap(tester, 'program-update-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-update-one_store')));
       expect(tester.widget<Text>(find.byKey(const Key('plan-version'))).data, 'Version 1.0.0 to 1.1.0');
       expect(find.byKey(const Key('plan-no-changes')), findsOneWidget);
       await tester.tap(find.byKey(const Key('plan-confirm')));
@@ -398,7 +399,7 @@ void main() {
       ]);
       host.onApply = (apply) async => {'applied': false};
       await _page(tester, host.programs());
-      await _tap(tester, 'program-update-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-update-one_store')));
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const Key('program-done')));
       expect(tester.widget<Text>(find.byKey(const Key('program-done'))).data, contains('Nothing to do'));
@@ -421,7 +422,7 @@ void main() {
         return {'applied': true, 'version': '1.0.0', 'dir': '/programs/one'};
       };
       await _page(tester, host.programs());
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const ValueKey('secret-token')));
       expect(find.text('Sign in to continue'), findsOneWidget);
@@ -455,7 +456,7 @@ void main() {
         throw const ControlFailed(-32002, 'cancelled');
       };
       await _page(tester, host.programs());
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const Key('program-cancel')));
       await tester.pump(const Duration(milliseconds: 100));
@@ -484,7 +485,7 @@ void main() {
         throw const ControlFailed(-32002, 'the install stopped');
       };
       await _page(tester, host.programs());
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const ValueKey('question-user')));
       end.complete();
@@ -503,7 +504,7 @@ void main() {
         return {'applied': true, 'version': '1.0.0'};
       };
       await _page(tester, host.programs());
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const ValueKey('question-user')));
       await tester.tap(find.byKey(const Key('program-cancel')));
@@ -532,7 +533,7 @@ void main() {
         final host = FakeStoreHost([claudeLike()]);
         host.failures['store/plan'] = ControlFailed(-32002, said);
         await _page(tester, host.programs());
-        await _tap(tester, 'program-install-one_store');
+        await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
         expect(find.byKey(const Key('program-error-dialog')), findsOneWidget);
         expect(tester.widget<Text>(find.byKey(const Key('program-error'))).data, said);
         expect(find.byKey(const Key('plan-dialog')), findsNothing);
@@ -545,7 +546,7 @@ void main() {
         ]);
         host.failures['store/apply'] = ControlFailed(-32002, said);
         await _page(tester, host.programs());
-        await _tap(tester, 'program-install-one_store');
+        await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
         await tester.tap(find.byKey(const Key('plan-confirm')));
         await _until(tester, find.byKey(const Key('program-error')));
         expect(tester.widget<Text>(find.byKey(const Key('program-error'))).data, said);
@@ -560,7 +561,7 @@ void main() {
       ]);
       host.failures['store/apply'] = const ControlFailed(-32002, 'the plan was not made by this host, or it was used or has expired: plan again');
       await _page(tester, host.programs());
-      await _tap(tester, 'program-install-one_store');
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until(tester, find.byKey(const Key('program-error')));
       expect(tester.widget<Text>(find.byKey(const Key('program-error'))).data, contains('plan again'));

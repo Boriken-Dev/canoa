@@ -8,6 +8,7 @@ import 'package:canoa/store/store_section.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/store_fixtures.dart' show MemoryHome, MemoryOverlays, PlatformTolerant;
 import 'fixtures/store_link.dart';
 
@@ -105,7 +106,7 @@ void main() {
       await _open(tester, size);
       await _toDiscover(tester);
       await tester.ensureVisible(find.byKey(const Key('program-install-two_store')));
-      await tester.tap(find.byKey(const Key('program-install-two_store')));
+      await seeFirstOf(tester, find.byKey(const Key('program-install-two_store')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('plan-dialog')), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -124,7 +125,7 @@ void main() {
         return {'applied': true, 'version': '0.167.1', 'dir': '/programs/two'};
       };
       await tester.ensureVisible(find.byKey(const Key('program-install-two_store')));
-      await tester.tap(find.byKey(const Key('program-install-two_store')));
+      await seeFirstOf(tester, find.byKey(const Key('program-install-two_store')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('plan-confirm')));
       for (var i = 0; i < 20; i++) {

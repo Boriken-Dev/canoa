@@ -21,7 +21,8 @@ import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_link.dart';
 import 'fixtures/guatiao_fixture.dart';
 
-FakeStoreHost _store(OffersHost speech) {
+/// [unverified] makes the model's file one the publisher gives nothing to check.
+FakeStoreHost _store(OffersHost speech, {bool unverified = false}) {
   final host = FakeStoreHost([
     FakeStore(
       'whisper_store',
@@ -38,7 +39,7 @@ FakeStoreHost _store(OffersHost speech) {
           bytes: 156 * 1024 * 1024,
           downloads: [
             {'uri': 'https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip', 'bytes': 8 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'ab' * 32}},
-            {'uri': 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c/ggml-tiny.en.bin', 'bytes': 77 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': 'cd' * 32}},
+            {'uri': 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c/ggml-tiny.en.bin', 'bytes': 77 * 1024 * 1024, 'check': unverified ? {'kind': 'unverified', 'why': 'the publisher gives nothing to check it against'} : {'kind': 'sha256', 'value': 'cd' * 32}},
           ],
         ),
         'uninstall': planOf('uninstall', '1.9.5'),
@@ -103,12 +104,9 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(const Key('offer-install-whisper')));
     await _settle(tester);
-    // The plan is the Store's: the files, their sizes and what they are checked against, confirmed before anything is fetched.
-    expect(find.byKey(const Key('plan-dialog')), findsOneWidget);
+    // The press is the yes: the Store's plan for the chosen model is made and applied with no second press.
+    expect(find.byKey(const Key('plan-dialog')), findsNothing);
     expect(store.params['store/plan']!.single['channel'], 'tiny.en', reason: 'the model is the plan\'s channel');
-    expect(store.calls.where((call) => call.startsWith('store/apply')), isEmpty);
-    await tester.tap(find.byKey(const Key('plan-confirm')));
-    await _settle(tester);
     await tester.tap(find.byKey(const Key('program-close')));
     await _settle(tester);
     expect(store.calls.where((call) => call.startsWith('store/apply')), hasLength(1));
@@ -118,12 +116,13 @@ void main() {
     expect(find.byKey(const Key('offer-in-use')), findsOneWidget);
   });
 
-  testWidgets('declining the plan installs nothing and sets nothing up', (tester) async {
+  testWidgets('a first install of a file nothing checks asks, and declining installs nothing and sets nothing up', (tester) async {
     final speech = OffersHost();
-    final store = _store(speech);
+    final store = _store(speech, unverified: true);
     final (_, _, harness) = await _page(tester, host: speech, store: store);
     await tester.tap(find.byKey(const Key('offer-install-whisper')));
     await _settle(tester);
+    expect(find.byKey(const Key('plan-unverified-1')), findsOneWidget);
     await tester.tap(find.byKey(const Key('plan-cancel')));
     await _settle(tester);
     expect(store.calls.where((call) => call.startsWith('store/apply')), isEmpty);

@@ -196,9 +196,6 @@ void main() {
       ),
     ));
     await tester.tap(find.byKey(const Key('open')));
-    await _pumpUntil(tester, () => tester.any(find.byKey(const Key('update-all-confirm'))));
-    await _pumpUntil(tester, () => tester.widget<FilledButton>(find.byKey(const Key('update-all-confirm'))).onPressed != null);
-    await tester.tap(find.byKey(const Key('update-all-confirm')));
     await _pumpUntil(tester, () => tester.any(find.byKey(const Key('update-all-minimize'))));
     await _pumpUntil(tester, () => app.jobs.jobs.length == 2 && app.jobs.jobs.first.running);
 

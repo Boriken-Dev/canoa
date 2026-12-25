@@ -21,6 +21,7 @@ import 'package:canoa/theme/look.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/store_link.dart';
@@ -139,7 +140,7 @@ void main() {
       final config = _seedOverlays(overlays, 1);
       final ctx = await openOverlays(tester, overlays: overlays, config: config);
 
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       expect(find.byKey(const Key('update-all')), findsOneWidget);
       await tester.tap(find.byKey(const Key('update-all-confirm')));
       for (var i = 0; i < 10; i++) {
@@ -176,7 +177,7 @@ void main() {
       final ctx = await openOverlays(tester, overlays: overlays, config: config);
 
       expect(find.descendant(of: find.byKey(const Key('store-update-all')), matching: find.text('Update all (40)')), findsOneWidget);
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       expect(find.byKey(const Key('update-all-review')), findsOneWidget);
       expect(find.descendant(of: find.byKey(const Key('update-all-confirm')), matching: find.text('Update all (40)')), findsOneWidget);
 
@@ -204,7 +205,7 @@ void main() {
       final config = _seedOverlays(overlays, 10);
       await openOverlays(tester, overlays: overlays, config: config);
 
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       await tester.tap(find.byKey(const Key('update-all-confirm')));
       await tester.pumpAndSettle();
 
@@ -216,7 +217,7 @@ void main() {
       final config = _seedOverlays(overlays, 20);
       await openOverlays(tester, overlays: overlays, config: config);
 
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       final beforeCommit = overlays.records['ov-01']!.commit;
       // After the user saw v2 in review, upstream for ov-01 moves to v3 before confirm.
       overlays.put('https://example.invalid/ov-01.git', {
@@ -246,7 +247,7 @@ void main() {
       await openOverlays(tester, overlays: overlays, config: config);
 
       expect(find.descendant(of: find.byKey(const Key('store-update-all')), matching: find.text('Update all (2)')), findsOneWidget);
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       await tester.tap(find.byKey(const Key('update-all-confirm')));
       await tester.pumpAndSettle();
 
@@ -278,7 +279,7 @@ void main() {
       };
       await openOverlays(tester, overlays: overlays, config: config);
 
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       await tester.tap(find.byKey(const Key('update-all-confirm')));
       await tester.pumpAndSettle();
 

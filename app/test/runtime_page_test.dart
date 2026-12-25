@@ -16,6 +16,7 @@ import 'package:canoa/store/store_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/providers_fixture.dart' show listBundledProviders;
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/store_link.dart';
@@ -275,7 +276,7 @@ void main() {
     final programs = await _load(tester, host);
     await _page(tester, programs, 'node_store');
     await tester.ensureVisible(find.byKey(const Key('runtime-update')));
-    await tester.tap(find.byKey(const Key('runtime-update')));
+    await seeFirstOf(tester, find.byKey(const Key('runtime-update')));
     await _settle(tester);
     expect(find.byKey(const Key('plan-dialog')), findsOneWidget);
     expect(host.calls.where((call) => call.startsWith('store/apply')), isEmpty, reason: 'nothing runs before the person confirms');
@@ -299,14 +300,14 @@ void main() {
     };
     final programs = await _load(tester, host);
     await _page(tester, programs, 'python_store');
-    await tester.tap(find.byKey(const Key('runtime-install')));
+    await seeFirstOf(tester, find.byKey(const Key('runtime-install')));
     await _settle(tester);
     expect(host.params['store/plan']!.last, containsPair('action', 'install'));
     expect(find.byKey(const Key('plan-unverified-0')), findsOneWidget);
     await tester.tap(find.byKey(const Key('plan-cancel')));
     await _settle(tester);
     expect(host.calls.where((call) => call.startsWith('store/apply')), isEmpty, reason: 'a refused plan installs nothing');
-    await tester.tap(find.byKey(const Key('runtime-install')));
+    await seeFirstOf(tester, find.byKey(const Key('runtime-install')));
     await _settle(tester);
     await tester.tap(find.byKey(const Key('plan-confirm')));
     for (var i = 0; i < 40 && find.byKey(const Key('program-done')).evaluate().isEmpty; i++) {

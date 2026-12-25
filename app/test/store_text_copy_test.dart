@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show withCatalog, world;
@@ -79,7 +80,7 @@ void main() {
     expect(copied, contains('anthropics/skills'), reason: 'the address the skill is read from');
 
     // A button in the area is still a button.
-    await tester.tap(find.byKey(const Key('store-source-skill-install-anthropics-pdf')));
+    await seeFirstOf(tester, find.byKey(const Key('store-source-skill-install-anthropics-pdf')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('store-skill-review')), findsOneWidget);
   });

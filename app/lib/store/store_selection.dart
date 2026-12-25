@@ -57,6 +57,9 @@ class StoreSelection extends ChangeNotifier {
   /// What the index's Update all does: the section that lists the types sets it, and clears it when it goes.
   VoidCallback? onUpdateAll;
 
+  /// What the arrow beside the index's Update all does: the same, with every plan shown first.
+  VoidCallback? onReviewUpdateAll;
+
   /// The id of the chosen type, or of the first when none was chosen or the chosen one is not listed; null before any type is
   /// published and nothing was kept.
   String? get selected {

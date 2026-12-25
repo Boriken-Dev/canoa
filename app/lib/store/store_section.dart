@@ -215,6 +215,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
     _typeChanges = _merged(widget.extensionTypes)?..addListener(_changed);
     selection?.addListener(_selectionChanged);
     selection?.onUpdateAll = () => unawaited(_updateAll(null));
+    selection?.onReviewUpdateAll = () => unawaited(_updateAll(null, review: true));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _publish();
     });
@@ -240,8 +241,10 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
     if (oldWidget.selection != widget.selection) {
       oldWidget.selection?.removeListener(_selectionChanged);
       oldWidget.selection?.onUpdateAll = null;
+      oldWidget.selection?.onReviewUpdateAll = null;
       widget.selection?.addListener(_selectionChanged);
       widget.selection?.onUpdateAll = () => unawaited(_updateAll(null));
+      widget.selection?.onReviewUpdateAll = () => unawaited(_updateAll(null, review: true));
     }
     final programsChanged = oldWidget.programs != widget.programs;
     if (programsChanged) {
@@ -335,6 +338,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
     _typeChanges?.removeListener(_changed);
     selection?.removeListener(_selectionChanged);
     selection?.onUpdateAll = null;
+    selection?.onReviewUpdateAll = null;
     controller
       ..removeListener(_changed)
       ..dispose();

@@ -14,6 +14,7 @@ import 'package:canoa/loadout/loadout_controller.dart' show knownCatalogs;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/store_link.dart';
@@ -229,7 +230,7 @@ void main() {
     expect(find.descendant(of: card, matching: find.textContaining('Needs python:')), findsOneWidget);
 
     // The button asks the host for its plan and shows it; a no installs nothing and the card is as it was.
-    await tapKey(tester, 'overlay-needs-install-review-python_store');
+    await seeFirstOf(tester, find.byKey(const Key('overlay-needs-install-review-python_store')));
     expect(host.params['store/plan']!.last, containsPair('action', 'install'));
     expect(host.params['store/plan']!.last, containsPair('provider', 'python_store'));
     expect(find.byKey(const Key('plan-confirm')), findsOneWidget);
@@ -239,7 +240,7 @@ void main() {
     expect(find.descendant(of: card, matching: find.textContaining('Needs python:')), findsOneWidget);
 
     // A yes runs the plan, and the host is asked again what the overlay needs.
-    await tapKey(tester, 'overlay-needs-install-review-python_store');
+    await seeFirstOf(tester, find.byKey(const Key('overlay-needs-install-review-python_store')));
     await tester.tap(find.byKey(const Key('plan-confirm')));
     for (var i = 0; i < 40 && find.byKey(const Key('program-done')).evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 50));
@@ -503,7 +504,7 @@ void main() {
     Future<void> review(WidgetTester tester, String name) async {
       await openTab(tester, 'mcps');
       await tapKey(tester, 'mcps-discover');
-      await tapKey(tester, 'mcp-install-$name');
+      await seeFirstOf(tester, find.byKey(Key('mcp-install-$name')));
     }
 
     testWidgets('the registry\'s servers are listed with where they come from, and a server is reviewed in full before it is written', (tester) async {

@@ -127,7 +127,7 @@ Future<void> _open(WidgetTester tester, ExtensionStoreItem item) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Builder(
-        builder: (context) => TextButton(key: const Key('go'), onPressed: () => item.install!(context), child: const Text('go')),
+        builder: (context) => TextButton(key: const Key('go'), onPressed: () => item.review!(context), child: const Text('go')),
       ),
     ),
   );

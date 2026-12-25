@@ -17,6 +17,7 @@ import 'package:canoa/theme/look.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/store_link.dart';
 
@@ -323,7 +324,7 @@ void main() {
       final host = _host(gates: [gate]);
       host.afterApply = (store, plan) => store.copies = [copyOf(plan['version'] as String)];
       final jobs = await mount(tester, host);
-      await tester.tap(find.byKey(const Key('program-install-one_store')));
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until2(tester, find.byKey(const Key('program-minimize')));
@@ -357,7 +358,7 @@ void main() {
       final jobs = await mount(tester, host);
       await tester.runAsync(() async => other.queue(await other.plan('two_store', 'install')));
       await _pumpUntil(tester, () => jobs.active.length == 1 && jobs.active.single.running);
-      await tester.tap(find.byKey(const Key('program-install-one_store')));
+      await seeFirstOf(tester, find.byKey(const Key('program-install-one_store')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('plan-confirm')));
       await _until2(tester, find.byKey(const Key('program-queued')));

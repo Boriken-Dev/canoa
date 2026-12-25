@@ -10,6 +10,7 @@ import 'package:canoa/store/store_section.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show withCatalog, world;
@@ -186,7 +187,7 @@ void main() {
       await open(tester, text: '$withCatalog[store]\nskills_search = true\n');
       await tapKey(tester, 'skills-from-search');
       await search(tester, 'pdf');
-      await tapKey(tester, 'store-search-skill-install-anthropics/skills/pdf');
+      await seeFirstOf(tester, find.byKey(const Key('store-search-skill-install-anthropics/skills/pdf')));
       expect(overlays.scanned, ['$anthropics@HEAD#', '$anthropics@HEAD#'], reason: 'the repository itself is read, not anything the directory sent');
       expect(overlays.scannedOwn, [false, false], reason: 'a directory\'s result is fetched with none of the person\'s git settings');
       expect(find.byKey(const Key('store-skill-review')), findsOneWidget);
@@ -203,7 +204,7 @@ void main() {
       await open(tester, text: '$withCatalog[store]\nskills_search = true\n');
       await tapKey(tester, 'skills-from-search');
       await search(tester, 'pdf');
-      await tapKey(tester, 'store-search-skill-install-ana/gone/pdf-tools');
+      await seeFirstOf(tester, find.byKey(const Key('store-search-skill-install-ana/gone/pdf-tools')));
       expect(find.textContaining('ana/gone holds no skill called pdf-tools'), findsOneWidget);
       expect(find.byKey(const Key('store-skill-review')), findsNothing);
       expect(overlays.skillFetches, isEmpty);

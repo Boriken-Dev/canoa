@@ -10,6 +10,7 @@ import 'package:canoa/store/store_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/store_link.dart';
 
 void main() {
@@ -174,7 +175,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ExtensionBody(type: extensions.types.first, view: view))));
     await _settle(tester);
 
-    await tester.tap(find.byKey(const Key('store-entry-install-Canoa-Bitwarden')));
+    await seeFirstOf(tester, find.byKey(const Key('store-entry-install-Canoa-Bitwarden')));
     await _settle(tester);
     expect(find.byKey(const Key('plan-dialog')), findsOneWidget);
     expect(setUp, isEmpty, reason: 'nothing is set up before the program is installed');

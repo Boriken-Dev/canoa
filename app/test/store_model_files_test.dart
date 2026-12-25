@@ -157,7 +157,7 @@ void main() {
         reason: 'a model that is not installed has nothing to remove',
       );
 
-      await _open(tester, (context) => tiny.install!(context));
+      await _open(tester, (context) => tiny.review!(context));
       expect(find.byKey(const Key('model-confirm')), findsOneWidget);
       expect(find.text('Install tiny'), findsOneWidget);
       expect(
@@ -206,7 +206,7 @@ void main() {
       expect(shown.program?.installed, isFalse);
       expect(shown.program?.title, 'Runner');
 
-      await _open(tester, (context) => type.items().first.install!(context));
+      await _open(tester, (context) => type.items().first.review!(context));
       expect(
         find.byKey(const Key('plan-dialog')),
         findsOneWidget,
@@ -277,7 +277,7 @@ void main() {
       final shown = _models(world.host);
       final type = modelsStoreType(models: [shown]);
       await tester.runAsync(type.load!);
-      await _open(tester, (context) => type.items().first.install!(context));
+      await _open(tester, (context) => type.items().first.review!(context));
       await tester.tap(find.byKey(const Key('plan-cancel')));
       await _host(tester);
       expect(world.host.params['store/apply'], isNull);

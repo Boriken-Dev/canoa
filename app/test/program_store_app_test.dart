@@ -5,6 +5,7 @@ import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/app_fixture.dart';
 import 'fixtures/store_link.dart';
 
@@ -63,7 +64,7 @@ void main() {
     expect(find.descendant(of: claude, matching: find.textContaining('Update available: 1.1.0')), findsOneWidget);
     expect(find.descendant(of: claude, matching: find.byKey(const Key('program-update-claude_like_store'))), findsOneWidget);
     expect(host.calls.where((call) => call.startsWith('store/apply')), isEmpty);
-    await tester.tap(find.byKey(const Key('program-update-claude_like_store')));
+    await seeFirstOf(tester, find.byKey(const Key('program-update-claude_like_store')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('plan-dialog')), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('plan-version'))).data, 'Version 1.0.0 to 1.1.0');
@@ -78,7 +79,7 @@ void main() {
         reason: 'Settings shows the state and the button, not the sentence');
     final claude = find.byKey(const Key('source-detail Claude'));
     expect(find.descendant(of: claude, matching: find.textContaining('Not installed')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('program-install-claude_like_store')));
+    await seeFirstOf(tester, find.byKey(const Key('program-install-claude_like_store')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('plan-confirm')));
     for (var i = 0; i < 40 && find.byKey(const Key('program-done')).evaluate().isEmpty; i++) {

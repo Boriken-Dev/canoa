@@ -13,6 +13,7 @@ import 'package:canoa/store/store_section.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show withCatalog, world;
@@ -131,7 +132,7 @@ void main() {
     expect(find.byKey(const Key('skills-source-left-out')), findsOneWidget);
     expect(overlays.scanned, isEmpty, reason: 'the listing reads no repository');
 
-    await tapKey(tester, 'store-source-skill-install-made-pdf');
+    await seeFirstOf(tester, find.byKey(const Key('store-source-skill-install-made-pdf')));
     expect(overlays.scanned, ['$tools@HEAD#skills/pdf'], reason: 'the source it names is read, at the folder it names');
     expect(overlays.scannedOwn, [false], reason: 'a program wrote the address, so none of your git settings are used');
     expect(find.byKey(const Key('store-skill-review')), findsOneWidget);
@@ -178,7 +179,7 @@ void main() {
     expect(find.textContaining('Read at commit $commit'), findsOneWidget);
     expect(find.textContaining('none of your git settings'), findsOneWidget);
 
-    await tapKey(tester, 'store-source-skill-install-anthropics-pdf');
+    await seeFirstOf(tester, find.byKey(const Key('store-source-skill-install-anthropics-pdf')));
     expect(find.byKey(const Key('store-skill-review')), findsOneWidget);
     expect(overlays.skillFetches, isEmpty);
     await tapKey(tester, 'store-skill-install-confirm');

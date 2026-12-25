@@ -13,6 +13,7 @@ import 'package:canoa/store/store_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/store_link.dart';
 
 /// What `extension/catalogs` answers for one catalog, `team`, that lists two extensions (and refuses one).
@@ -149,7 +150,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ExtensionBody(type: type, view: StoreView(extensionsTypeId)))));
     await _settle(tester);
-    await tester.tap(find.byKey(const Key('store-entry-install-team-speech')));
+    await seeFirstOf(tester, find.byKey(const Key('store-entry-install-team-speech')));
     await _settle(tester);
     await tester.tap(find.byKey(const Key('plan-confirm')));
     await _settle(tester);
@@ -180,7 +181,7 @@ void main() {
     expect(find.byKey(const Key('store-entry-team-lib')), findsOneWidget);
     expect(find.byKey(const Key('store-entry-remove-team-speech')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('store-entry-install-team-speech')));
+    await seeFirstOf(tester, find.byKey(const Key('store-entry-install-team-speech')));
     await _settle(tester);
     expect(find.byKey(const Key('plan-dialog')), findsOneWidget, reason: 'the host\'s plan, to confirm');
     expect(find.textContaining('runs with your access'), findsOneWidget, reason: 'the notice says it is code');
@@ -214,7 +215,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ExtensionBody(type: type, view: StoreView(extensionsTypeId)))));
     await _settle(tester);
-    await tester.tap(find.byKey(const Key('store-entry-install-team-speech')));
+    await seeFirstOf(tester, find.byKey(const Key('store-entry-install-team-speech')));
     await _settle(tester);
     expect(find.byKey(const Key('extension-store-error')), findsOneWidget);
     expect(find.text('it does not run on windows-aarch64'), findsOneWidget);
@@ -232,7 +233,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ExtensionBody(type: type, view: StoreView(extensionsTypeId)))));
     await _settle(tester);
-    await tester.tap(find.byKey(const Key('store-entry-install-team-speech')));
+    await seeFirstOf(tester, find.byKey(const Key('store-entry-install-team-speech')));
     await _settle(tester);
     await tester.tap(find.byKey(const Key('plan-confirm')));
     await _settle(tester);

@@ -111,6 +111,8 @@ void main() {
         await tester.pumpAndSettle();
         await tap(tester, 'skills-discover');
         overlays.putSkill('https://example.invalid/skills.git@main#skills/pdf', pdfFiles);
+        // A tile now has its arrow, so a tile is taller at phone width and the paste field is below what is built.
+        await tester.dragUntilVisible(find.byKey(const Key('skills-paste')), find.byType(ListView).first, const Offset(0, -300));
         await tester.enterText(find.byKey(const Key('skills-paste')), 'https://example.invalid/skills.git@main#skills/pdf');
         await tap(tester, 'skills-paste-review');
         await tap(tester, 'store-skill-install-confirm');

@@ -25,6 +25,7 @@ import 'package:canoa/theme/look.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/store_link.dart';
@@ -64,7 +65,7 @@ UpdateCandidate _candidate(
   },
 );
 
-Future<void> _show(WidgetTester tester, List<UpdateCandidate> candidates, {Size size = const Size(900, 900)}) async {
+Future<void> _show(WidgetTester tester, List<UpdateCandidate> candidates, {Size size = const Size(900, 900), bool review = true}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -72,7 +73,7 @@ Future<void> _show(WidgetTester tester, List<UpdateCandidate> candidates, {Size 
     theme: themeFor(LookId.canoa, Brightness.dark),
     home: Builder(
       builder: (context) => Scaffold(
-        body: TextButton(key: const Key('open'), onPressed: () => unawaited(showUpdateAll(context, candidates)), child: const Text('open')),
+        body: TextButton(key: const Key('open'), onPressed: () => unawaited(showUpdateAll(context, candidates, review: review)), child: const Text('open')),
       ),
     ),
   ));
@@ -141,7 +142,7 @@ void main() {
       expect(find.byKey(const Key('update-all-reason-c')), findsNothing);
     });
 
-    testWidgets('Retry runs only the failed ones, and the plan the person confirmed is the one that is run again', (tester) async {
+    testWidgets('Retry runs only the failed ones, each planned again', (tester) async {
       final log = <String>[];
       var broken = true;
       final candidates = [
@@ -164,7 +165,7 @@ void main() {
       expect(find.text('Retry the failed (1)'), findsOneWidget);
       broken = false;
       await _tap(tester, 'update-all-retry');
-      expect(log, ['plan a', 'plan b', 'plan c', 'run a', 'run b', 'run c', 'run b'], reason: 'a and c were not run again, and b was not planned again');
+      expect(log, ['plan a', 'plan b', 'plan c', 'run a', 'run b', 'run c', 'plan b', 'run b'], reason: 'a and c were not run again, and b is planned again: a plan made before is not the newest');
       expect(find.text('All 3 are updated.'), findsOneWidget);
       expect(find.byKey(const Key('update-all-retry')), findsNothing);
     });
@@ -345,7 +346,7 @@ void main() {
 
     testWidgets('the combined plan asks the host for each plan and applies none until the yes, then applies in order', (tester) async {
       await openAgents(tester, fakeHost());
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       expect(find.byKey(const Key('update-all')), findsOneWidget);
       expect(_text(tester, 'update-all-versions-one_store'), '2.1.322 → 2.1.330');
       expect(_text(tester, 'update-all-versions-two_store'), '0.160.0 → 0.167.1');
@@ -368,7 +369,7 @@ void main() {
         await gate.future;
         return {'applied': true, 'version': (apply.params['plan'] as Map)['version'], 'dir': '/programs/x'};
       };
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       await tester.tap(find.byKey(const Key('update-all-confirm')));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 50));
@@ -389,7 +390,7 @@ void main() {
         if (apply.params['provider'] == 'one_store' && broken) throw ControlFailed(-32002, 'another install of this program is running');
         return {'applied': true, 'version': (apply.params['plan'] as Map)['version'], 'dir': '/programs/x'};
       };
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       await _tap(tester, 'update-all-confirm');
       expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store', 'store/queue two_store']);
       expect(find.text('1 updated, 1 failed, 0 not run.'), findsOneWidget);
@@ -409,7 +410,7 @@ void main() {
         await gate.future;
         return {'applied': true, 'version': (apply.params['plan'] as Map)['version'], 'dir': '/programs/x'};
       };
-      await _tap(tester, 'store-update-all');
+      await seeFirstUpdateAll(tester);
       await tester.tap(find.byKey(const Key('update-all-confirm')));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 50));
@@ -430,7 +431,7 @@ void main() {
         expect(find.byKey(const Key('store-update-all')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/update_all_button_$label.png'));
-        await _tap(tester, 'store-update-all');
+        await seeFirstUpdateAll(tester);
         expect(tester.takeException(), isNull);
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/update_all_plan_$label.png'));
       });
@@ -444,7 +445,7 @@ void main() {
           if (apply.params['provider'] == 'two_store') throw ControlFailed(-32002, 'the download did not match its checksum');
           return {'applied': true, 'version': (apply.params['plan'] as Map)['version'], 'dir': '/programs/x'};
         };
-        await _tap(tester, 'store-update-all');
+        await seeFirstUpdateAll(tester);
         await tester.tap(find.byKey(const Key('update-all-confirm')));
         for (var i = 0; i < 10; i++) {
           await tester.pump(const Duration(milliseconds: 50));
@@ -560,8 +561,7 @@ void main() {
         expect(find.byKey(const Key('store-index-agents-updates')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/update_all_index_$label.png'));
-        await tester.tap(button);
-        await tester.pumpAndSettle();
+        await seeFirst(tester, within: find.byKey(const Key('store-index-update-all-split')));
         expect(find.byKey(const Key('update-all')), findsOneWidget);
         expect(find.text('Overlays'), findsWidgets, reason: 'the plan groups the items by the type they are in');
         expect(find.byKey(const Key('update-all-title-Overlays/review')), findsOneWidget);
@@ -598,7 +598,7 @@ void main() {
     testWidgets('an overlay whose update fails is named, and the program after it is still updated', (tester) async {
       await withOverlayUpdate(tester, const Size(1280, 900));
       overlays.repos.remove(teamRepo);
-      await tester.tap(find.byKey(const Key('store-index-update-all')));
+      await seeFirst(tester, within: find.byKey(const Key('store-index-update-all-split')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('update-all-reason-Overlays/review')), findsOneWidget, reason: 'its source cannot be fetched now');
       await tester.tap(find.byKey(const Key('update-all-confirm')));

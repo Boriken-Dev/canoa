@@ -12,6 +12,7 @@ import 'package:canoa/store/store_section.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show withCatalog, world;
@@ -218,7 +219,7 @@ void main() {
     testWidgets('a skill of a source is reviewed with the commit that was read, and fetched only on a yes', (tester) async {
       await open(tester);
       await tapKey(tester, 'skills-source-anthropics');
-      await tapKey(tester, 'store-source-skill-install-anthropics-pdf');
+      await seeFirstOf(tester, find.byKey(const Key('store-source-skill-install-anthropics-pdf')));
       expect(find.byKey(const Key('store-skill-review')), findsOneWidget);
       expect(find.textContaining('$commit#skills/pdf'), findsWidgets);
       expect(find.textContaining('unpinned'), findsWidgets);
@@ -276,7 +277,7 @@ void main() {
       overlays.putSkill('$typed@$commit#skills/performance', {'SKILL.md': '---\nname: performance\ndescription: Makes pages fast.\n---\nBody.\n'});
       await open(tester, text: '$withCatalog[store.skills.catalogs]\nweb = "addyosmani/web-quality-skills"\n');
       await tapKey(tester, 'skills-source-web');
-      await tapKey(tester, 'store-source-skill-install-web-performance');
+      await seeFirstOf(tester, find.byKey(const Key('store-source-skill-install-web-performance')));
       await tapKey(tester, 'store-skill-install-confirm');
       expect(overlays.skillFetchOwn, [true]);
       expect(overlays.skills.keys, ['performance']);

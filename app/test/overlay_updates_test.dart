@@ -18,6 +18,7 @@ import 'package:canoa/store/store_selection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fixtures/see_first.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show teamRepo, withCatalog, world;
@@ -211,7 +212,7 @@ void main() {
       'skills/review/SKILL.md': '# Review\n',
     });
     await tapKey(tester, 'overlay-installed-review');
-    await tapKey(tester, 'overlay-update-review');
+    await seeFirstOf(tester, find.byKey(const Key('overlay-update-review')));
     expect(find.text('Sync review?'), findsOneWidget);
     expect(find.textContaining('From ${installed.commit}'), findsOneWidget);
     expect(find.byKey(const Key('overlay-apply')), findsOneWidget);
