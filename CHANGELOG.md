@@ -702,6 +702,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A file attached on a page a host serves reaches the agent with its content.** The page looked for the uploaded file on the browser's own machine; it now reads it from the host it was uploaded to.
 - **A catalog generator reads only below its source, however a `..` is written.** A `..` that was percent-coded, cut by a tab or behind a `?` in a plain path passed the check and reached files beside the source. A name with a space below a plain path is found, and `file://localhost/path` is the same file everywhere.
 - **A registry list on this computer is read by a `file:` address, as the documentation says.** It was refused as no repository. One named by a plain path was read for every key; both are now read for the person's own keys, and for another key only in a folder it may browse. A local repository whose `file:` address has a space or another coded character is found.
 - **A conversation started in the extension's side panel opens again.** The panel gave the host its own folder's name instead of the folder the host had made for that conversation, so the host refused to open it again: from the list of earlier conversations, from **Open in a full page** and after the browser was restarted. The extension now keeps the folder with the site's grant and says it again.
