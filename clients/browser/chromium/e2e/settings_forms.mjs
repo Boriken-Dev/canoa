@@ -14,6 +14,9 @@
 //
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_HOST=path/to/canoa CANOA_E2E_WEB=app/build/web [CANOA_E2E_SHOT=<dir>] [CANOA_E2E_BRIGHTNESS=light] node e2e/settings_forms.mjs
 //
+// In Firefox, CANOA_E2E_FIREFOX=path/to/firefox and CANOA_E2E_BIDI=<caney>/tool/browser_test/bidi.mjs stand in for CANOA_E2E_BROWSER
+// (`firefox_driver.mjs` answers the calls the run makes over WebDriver BiDi): the same steps, with what Firefox reports on the wire.
+//
 // The page is the app's English one at 1280 x 800. The host keeps secrets in memory (`CANOA_CREDENTIAL_STORE=memory`), so nothing is
 // written to the person's own credential store. The page's key is admitted by the host on this computer (`office_local`) and then
 // marked as one of its owner's devices (`canoa own`), which is what lets the page read and change settings.
@@ -24,10 +27,13 @@ import path from "node:path";
 import readline from "node:readline";
 
 import { lastCall } from "./cdp.mjs";
-import { appReady, fields, press, said, sayingText, sleep, startBrowser, typeInto, waitFor } from "./signin_app.mjs";
+import { startFirefox } from "./firefox_driver.mjs";
+import { appReady, fields, press, said, sayingText, sleep, startBrowser as startChromium, typeInto, waitFor } from "./signin_app.mjs";
 
-const { CANOA_E2E_BROWSER: browserProgram, CANOA_E2E_HOST: hostProgram, CANOA_E2E_WEB: web, CANOA_E2E_SHOT: shots } = process.env;
-if (!browserProgram || !hostProgram || !web) throw new Error("set CANOA_E2E_BROWSER, CANOA_E2E_HOST and CANOA_E2E_WEB");
+const { CANOA_E2E_FIREFOX: firefox, CANOA_E2E_HOST: hostProgram, CANOA_E2E_WEB: web, CANOA_E2E_SHOT: shots } = process.env;
+const browserProgram = firefox ?? process.env.CANOA_E2E_BROWSER;
+const startBrowser = firefox ? startFirefox : startChromium;
+if (!browserProgram || !hostProgram || !web) throw new Error("set CANOA_E2E_BROWSER (or CANOA_E2E_FIREFOX), CANOA_E2E_HOST and CANOA_E2E_WEB");
 
 const work = mkdtempSync(path.join(tmpdir(), "canoa-forms-e2e-"));
 const site = path.join(work, "site");
@@ -126,6 +132,9 @@ async function openApp({ blocked = [] } = {}) {
     await waitFor("the host to admit the page's key", () => admitted.length > 0, 60_000);
     execFileSync(hostProgram, ["own", admitted.at(-1)], { env, encoding: "utf8" });
     owned = true;
+    // What the first load was still fetching (the module, after its first frame) would count as the next load's: it is ended first.
+    await page.call("Page.navigate", { url: "about:blank" });
+    await sleep(1000);
   }
   net.requests.clear();
   net.navigation = Date.now();
@@ -174,7 +183,8 @@ async function reveal(page, label, at = [800, 450]) {
 }
 const pressing = async (page, label, at) => {
   const node = await reveal(page, label, at);
-  await pointer(page, node.x + node.width / 2, node.y + node.height / 2);
+  // Firefox gives a click to the widget under the pointer, and a switch or a header is wider than what answers: the click goes near its start.
+  await pointer(page, node.x + (firefox ? Math.min(25, node.width / 2) : node.width / 2), node.y + node.height / 2);
   await sleep(500);
 };
 /** The full label of the text field whose first line (without " (required)") is `name`. */
@@ -196,7 +206,9 @@ async function typing(page, name, text, at = [800, 450]) {
     label = null;
   }
   if (!label) throw new Error(`no field ${JSON.stringify(name)}; the fields are ${JSON.stringify(await fields(page))}`);
-  await typeInto(page, label, text);
+  await typeInto(page, label, text).catch(async (error) => {
+    throw new Error(`${error.message}; the fields are ${JSON.stringify(await fields(page))}, the focus is in ${JSON.stringify(await page.run("[document.activeElement.tagName, document.activeElement.getAttribute('aria-label'), document.activeElement.value]"))}`);
+  });
 }
 const settingsButton = [28, 720];
 async function openSettings(page, section) {
@@ -262,7 +274,7 @@ try {
     // The page's own program is all there before the module is asked for, so the two do not share the connection (the parts of it that
     // a section loads when it is first opened come later, as they are used).
     const scripts = [...first.net.requests.values()].filter((request) => /\/main\.dart[^/.]*\.[0-9a-f]+\.js$|\/main\.dart\.js$/.test(new URL(request.url).pathname));
-    expect(scripts.length > 0 && scripts.every((request) => request.end <= module.start), `the module was asked for while ${scripts.filter((request) => request.end > module.start).map((request) => new URL(request.url).pathname)} was still arriving`);
+    expect(scripts.length > 0 && scripts.every((request) => request.end <= module.start), `the module was asked for while ${scripts.filter((request) => request.end > module.start).map((request) => `${new URL(request.url).pathname} (${Math.round(request.end - module.start)} ms after)`)} was still arriving`);
     numbers.module.scriptsFinishedMsBeforeRequest = Math.round(module.start - Math.max(...scripts.map((request) => request.end)));
     expect(first.net.failed.length === 0, `requests failed: ${first.net.failed.join("; ")}`);
     await picture(first, "general-power");
@@ -305,7 +317,12 @@ try {
     await typing(first, "Server", "http://127.0.0.1:9", [640, 450]);
     await typing(first, "Token", "tk_ana_secret", [640, 450]);
     await pressing(first, "Redact", [640, 450]);
-    await pressing(first, "Advanced", [640, 450]);
+    // Firefox clicks what is drawn under the pointer, and the row is below what the dialog shows until it is scrolled.
+    for (let tries = 0; tries < 4 && !(await fields(first)).some((label) => label?.startsWith("Time to answer")); tries++) {
+      await wheel(first, 640, 450, 300);
+      await pressing(first, "Advanced", [640, 450]);
+      await sleep(500);
+    }
     await typing(first, "Time to answer", "12", [640, 450]);
     await pressing(first, "Add");
     await waitFor("the notifier in canoa.cfg", () => configText().includes("[notifications.notifiers.phone]"), 15_000);
@@ -389,6 +406,11 @@ try {
     for (const wanted of ["localhost", "*.example.com", "10.0.0.1"]) expect(wrote[0].text.includes(wanted), `the profile lacks ${wanted}: ${wrote[0].text}`);
     expect(!wrote[0].text.includes("[redacted]"), "[redacted] was written");
     // Open it again and save it again: nothing changes.
+    // Firefox keeps the places of what the form it closed had moved when the list is drawn again, so the page is made again first.
+    if (firefox) {
+      await pressing(first, "Appearance", [187, 500]);
+      await pressing(first, "Profiles", [187, 500]);
+    }
     await pressing(first, "Edit", [800, 450]);
     await seeing(first, "Edit default");
     const again = snapshot(work);

@@ -181,6 +181,8 @@ cargo build -p canoa-ffi --lib
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PAGE=<dir> [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs)
 # the settings forms in a real browser (the guatiao module fetched after the first frame, a form filled in through the accessibility tree, what the host wrote read back from canoa.cfg, the module blocked and then answering); CANOA_E2E_BRIGHTNESS=light draws the pictures in the light theme
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> CANOA_E2E_WEB=../../../app/build/web [CANOA_E2E_SHOT=<dir>] node e2e/settings_forms.mjs)
+# the same run in Firefox, headless and muted, over WebDriver BiDi (caney's tool/browser_test/bidi.mjs): CANOA_E2E_FIREFOX and CANOA_E2E_BIDI in place of CANOA_E2E_BROWSER
+(cd clients/browser/chromium && CANOA_E2E_FIREFOX=<firefox> CANOA_E2E_BIDI=<caney>/tool/browser_test/bidi.mjs CANOA_E2E_HOST=<canoa> CANOA_E2E_WEB=../../../app/build/web node e2e/settings_forms.mjs)
 # one settings form in the built desktop app (the library is canoa_ffi alone: no guatiao library is shipped or looked for); needs a runner and the examples built
 (cd app && flutter test integration_test/settings_form_test.dart -d windows)   # or -d linux
 # providers written with the SDKs, loaded through the host (Python needs its shared library; JavaScript needs a C compiler for QuickJS)
