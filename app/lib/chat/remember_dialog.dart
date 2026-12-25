@@ -1,6 +1,8 @@
+import 'package:caney/shell.dart' show ShellDialog;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../forms/form_dialog.dart';
 import '../permissions/permission_rules.dart';
 import '../session_store.dart';
 import '../theme/look.dart';
@@ -14,11 +16,14 @@ String folderName(String folder) {
 /// Asks for the scope of "Always allow here" before it is kept: what exactly Canoa will allow, which the person reads and edits.
 /// Nothing is remembered until they confirm, and a rule has to cover the very request that is waiting.
 class RememberDialog extends StatefulWidget {
-  const RememberDialog({super.key, required this.store, required this.session, required this.question});
+  const RememberDialog({super.key, required this.store, required this.session, required this.question, this.guard});
 
   final SessionStore store;
   final ChatSession session;
   final PermissionQuestion question;
+
+  /// Told whether the path was changed, and whether the rule is being kept.
+  final DialogGuard? guard;
 
   @override
   State<RememberDialog> createState() => _RememberDialogState();
@@ -39,6 +44,17 @@ class _RememberDialogState extends State<RememberDialog> {
     },
   );
   String? problem;
+  var _keeping = false;
+  late final String _initial;
+
+  @override
+  void initState() {
+    super.initState();
+    _initial = text.text;
+    widget.guard
+      ?..dirty = (() => text.text != _initial)
+      ..busy = (() => _keeping);
+  }
 
   @override
   void dispose() {
@@ -53,8 +69,10 @@ class _RememberDialogState extends State<RememberDialog> {
   };
 
   Future<void> confirm() async {
+    setState(() => _keeping = true);
     final failed = await widget.store.rememberHere(widget.session, widget.question, type, value);
     if (!mounted) return;
+    setState(() => _keeping = false);
     if (failed == null) {
       Navigator.pop(context, true);
     } else {
@@ -94,12 +112,9 @@ class _RememberDialogState extends State<RememberDialog> {
           child: Text(problem!, key: const Key('rule-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ),
     ];
-    return AlertDialog(
-      title: Text('Always allow here: ${folderName(folder)}'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    return ShellDialog(
+      title: 'Always allow here: ${folderName(folder)}',
+      body: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text('For $source, in $folder.', style: label),
             const SizedBox(height: 8),
             ...fields,
@@ -137,8 +152,6 @@ class _RememberDialogState extends State<RememberDialog> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ]),
-        ),
-      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
         FilledButton(key: const Key('rule-confirm'), onPressed: confirm, child: const Text('Always allow here')),

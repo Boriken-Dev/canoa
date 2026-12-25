@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
+import '../forms/form_dialog.dart';
 import '../highlight/highlighted.dart';
 import '../selectable.dart';
 import '../session_store.dart';
@@ -98,9 +99,9 @@ class SessionPermissionCard extends StatelessWidget {
         if (canRemember)
           FilledButton.tonal(
             key: const Key('always-allow-here'),
-            onPressed: () => showDialog<bool>(
-              context: context,
-              builder: (_) => RememberDialog(store: store, session: session, question: question),
+            onPressed: () => showFormDialog<bool>(
+              context,
+              builder: (_, guard) => RememberDialog(store: store, session: session, question: question, guard: guard),
             ),
             child: Text('Always allow here: ${folderName(folder)}', maxLines: 2, overflow: TextOverflow.ellipsis),
           ),

@@ -5,7 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa/acp/client.dart';
+import 'package:canoa/chat/remember_dialog.dart';
 import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/forms/form_dialog.dart';
+import 'package:canoa/l10n/app_text.dart' show AppTextHost;
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/ledger/session_ledger.dart';
@@ -13,6 +16,7 @@ import 'package:canoa/main.dart';
 import 'package:canoa/permissions/host_paths.dart';
 import 'package:canoa/permissions/permission_rules.dart';
 import 'package:canoa/session_store.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/settings_fixture.dart';
@@ -651,6 +655,65 @@ void main() {
       expect(find.byKey(const Key('rule-problem')), findsOneWidget);
       expect(s.rules.rules, isEmpty);
     });
+  });
+
+  group('the dialog over the shell\'s own', () {
+    for (final width in [390.0, 1200.0]) {
+      testWidgets('at $width wide and text at 200%: fits, its actions in view, and a path written asks before it is thrown away', (tester) async {
+        final s = await _shown(tester);
+        s.agent.editFile(1, '/work/calc/src/a.js');
+        await _settle(tester);
+        final question = s.session.pendingPermissions.first;
+        // The dialog alone, over a page of its own: the card behind it is not what is looked at here.
+        await tester.binding.setSurfaceSize(Size(width, 900));
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(MaterialApp(
+          builder: (context, home) => AppTextHost(language: null, child: home!),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                key: const Key('always-allow-here'),
+                onPressed: () => showFormDialog<bool>(
+                  context,
+                  builder: (_, guard) => RememberDialog(store: s.store, session: s.session, question: question, guard: guard),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ));
+        await tester.tap(_offer);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('rule-value')), findsOneWidget);
+        expect(find.byKey(const Key('rule-confirm')).hitTestable(), findsOneWidget, reason: 'the actions stay in view however long the text');
+        expect(tester.takeException(), isNull, reason: 'no overflow');
+
+        // Nothing changed: Escape closes it at once.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('rule-value')), findsNothing);
+
+        await tester.tap(_offer);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('rule-value')), '/work/calc/src');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Discard what you wrote?'), findsOneWidget);
+        expect(find.byKey(const Key('rule-value')), findsOneWidget, reason: 'asked, not closed');
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('rule-value')), findsOneWidget);
+        expect(tester.widget<TextField>(find.byKey(const Key('rule-value'))).controller!.text, '/work/calc/src');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('dialog-discard')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('rule-value')), findsNothing);
+        expect(s.rules.rules, isEmpty, reason: 'nothing was kept');
+      });
+    }
   });
 
   group('where a file change is remembered', () {
