@@ -230,7 +230,7 @@ void main() {
       expect(find.byKey(const Key('settings-section-general')), findsNothing);
       await goTo(tester, 'appearance');
       expect(find.byKey(const Key('settings-section-appearance')), findsOneWidget);
-      expect(find.byKey(const Key('settings-nav-appearance')), findsNothing);
+      expect(find.byKey(const Key('settings-nav-appearance')).hitTestable(), findsNothing, reason: 'the section is over the list, which keeps its place under it');
       await tester.tap(find.byKey(const Key('settings-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('settings-nav-appearance')), findsOneWidget);

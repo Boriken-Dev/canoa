@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show ListDetail, SplitPart;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -377,7 +378,7 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
     ];
   }
 
-  Widget _nav(BuildContext context, {required bool wide}) {
+  Widget _nav(BuildContext context) {
     final matching = _matching;
     final scheme = Theme.of(context).colorScheme;
     final groups = {for (final section in matching) section.group};
@@ -405,7 +406,7 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
                 dense: true,
                 leading: Icon(section.icon, size: 20),
                 title: Text(_titleOf(context, section)),
-                selected: wide && _current(matching)?.id == section.id,
+                selected: ListDetail.isBeside(context) && _current(matching)?.id == section.id,
                 selectedTileColor: scheme.surfaceContainerHighest,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12),
@@ -452,43 +453,66 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
     );
   }
 
+  /// The section [section] as the detail of the list: its page beside the list, and, where it is a page of its own, one with a way back.
+  Widget _detail(BuildContext context, SettingsSection section) => KeyedSubtree(
+    key: ValueKey('settings-detail-${section.id}'),
+    child: Builder(
+      builder: (context) {
+        final body = _body(context, section);
+        if (ListDetail.isBeside(context)) {
+          // The bar of the list's page reaches no further than the list: this one keeps the section where it was under the bar.
+          return Scaffold(appBar: AppBar(automaticallyImplyLeading: false), body: body);
+        }
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(_titleOf(context, section)),
+            automaticallyImplyLeading: false,
+            leading: IconButton(
+              key: const Key('settings-back'),
+              icon: const Icon(Icons.arrow_back),
+              tooltip: 'Back to the list',
+              onPressed: _close,
+            ),
+          ),
+          body: body,
+        );
+      },
+    ),
+  );
+
+  void _close() => setState(() => _selected = null);
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
-    final wide = constraints.maxWidth >= 760;
+  Widget build(BuildContext context) {
     final matching = _matching;
     final current = _current(matching);
-    // At phone width the list is a page and a section another: back goes from one to the list.
-    final inSection = !wide && _selected != null && current != null;
-    return PopScope(
-      canPop: !inSection,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _selected = null);
-      },
-      child: Selectable(
-        child: Scaffold(
+    // The bar between the two has no ground of its own: the page's is the one the sections draw on.
+    return Selectable(
+      child: ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: ListDetail(
+        sized: SplitPart.first,
+        size: 260,
+        // The list and the section need 760 between them, the bar included: the width the page was a page below.
+        listMin: 260,
+        detailMin: 491,
+        maxSize: 400,
+        label: context.t('nav.settings'),
+        detailLabel: current == null ? null : _titleOf(context, current),
+        onClose: _close,
+        list: Scaffold(
           appBar: AppBar(
-            title: Text(inSection ? _titleOf(context, current) : context.t('nav.settings')),
+            title: Text(context.t('nav.settings')),
             automaticallyImplyLeading: false,
-            leading: inSection
-                ? IconButton(
-                    key: const Key('settings-back'),
-                    icon: const Icon(Icons.arrow_back),
-                    tooltip: 'Back to the list',
-                    onPressed: () => setState(() => _selected = null),
-                  )
-                : ShellScope.menuButton(context),
+            leading: ShellScope.menuButton(context),
           ),
-          body: wide
-              ? Row(children: [
-                  SizedBox(width: 260, child: _nav(context, wide: true)),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: current == null ? const SizedBox() : _body(context, current)),
-                ])
-              : inSection
-              ? _body(context, current)
-              : _nav(context, wide: false),
+          body: Builder(builder: _nav),
+        ),
+        detail: _selected != null && current != null ? _detail(context, current) : null,
+        // Nothing chosen: the first section is what the page shows beside the list.
+        empty: current == null ? const SizedBox.shrink() : _detail(context, current),
         ),
       ),
     );
-  });
+  }
 }
