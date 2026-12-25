@@ -16,6 +16,10 @@ const PID_FILE: &str = "CANOA_TEST_JOB_PID_FILE";
 
 /// The part that runs in the process the driver kills: it starts a program that would outlive it for minutes, says its id and waits.
 #[test]
+#[allow(
+    clippy::zombie_processes,
+    reason = "the program is left running on purpose: it is the one the job has to end when this process is killed"
+)]
 fn the_process_that_is_killed_starts_a_program_and_waits() {
     let Some(file) = std::env::var_os(PID_FILE) else {
         return;
