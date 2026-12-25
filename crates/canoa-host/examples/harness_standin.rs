@@ -17,8 +17,8 @@
 //! name).
 //!
 //! With `STANDIN_SESSION_DELAY_MS` set, the Claude Code that runs a session (not the one that only lists its models) answers `initialize` that
-//! many milliseconds late, and the record has a line `{"initialized_at_ms": T}` for the moment it did. Each `--version` the program is
-//! asked is a record line `{"version_asked": true}`.
+//! many milliseconds late, and the record has a line `{"initialized_at_ms": T}` for the moment it did. With `STANDIN_RECORD_VERSION` set,
+//! each `--version` the program is asked is a record line `{"version_asked": true}`; unset, the record's first line is a start.
 //!
 //! `STANDIN_VERSION` is the version Claude Code's `initialize` and its first message report, and the prompt `die` ends the process at once.
 //! With `STANDIN_SIGNED_OUT` set, Claude Code's `initialize` names no account's token or key and Codex's `account/read` answers that nobody is
@@ -516,7 +516,9 @@ fn codex(args: &[String]) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--version") {
-        record(&json!({"version_asked": true}));
+        if std::env::var_os("STANDIN_RECORD_VERSION").is_some() {
+            record(&json!({"version_asked": true}));
+        }
         let codex = std::env::current_exe()
             .ok()
             .and_then(|exe| {

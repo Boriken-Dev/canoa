@@ -2372,7 +2372,7 @@ fn a_second_connection_on_the_account_is_answered_from_the_list_the_first_read()
 #[test]
 fn the_ask_for_the_scope_runs_no_version_of_the_program() {
     let api = Api::start(false);
-    let (host, record) = on_api(&api, &[]);
+    let (host, record) = on_api(&api, &[("STANDIN_RECORD_VERSION", "1")]);
     let client = support::key();
     host.pair(&client);
     session_when_free((&host, &client), |_, _| ());
