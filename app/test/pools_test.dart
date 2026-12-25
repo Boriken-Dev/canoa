@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart';
+import 'fixtures/dialog_checks.dart';
 import 'fixtures/fake_accounts.dart';
 import 'fixtures/options_agent.dart';
 
@@ -379,4 +380,19 @@ void main() {
       await finish(tester);
     });
   });
+
+  for (final width in [390.0, 1200.0]) {
+    testWidgets('the pool dialog at $width wide with text at 200% fits and asks before what is written is thrown away', (tester) async {
+      await _show(tester, AccountsSection(controller: _controller(_host())));
+      await tester.pumpAndSettle();
+      await checkFormDialog(
+        tester,
+        width: width,
+        open: () => revealAndTap(tester, find.byKey(const Key('add-pool'))),
+        dialog: find.byKey(const Key('pool-dialog')),
+        action: find.byKey(const Key('pool-save')),
+        write: () => tester.enterText(find.byKey(const Key('pool-name')), 'mine'),
+      );
+    });
+  }
 }

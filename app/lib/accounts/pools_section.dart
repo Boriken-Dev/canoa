@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../desktop/control_client.dart' show hostWords;
+import '../forms/form_dialog.dart';
 import '../settings/settings_row.dart';
 import '../shell/confirm_remove.dart';
 import 'account_models.dart';
@@ -26,7 +27,7 @@ class _PoolsGroupState extends State<PoolsGroup> {
   AccountsController get _accounts => widget.controller;
 
   Future<void> _edit([PoolInfo? pool]) async {
-    await showDialog<void>(context: context, builder: (_) => PoolDialog(accounts: _accounts, pool: pool));
+    await showFormDialog<void>(context, builder: (_, guard) => PoolDialog(accounts: _accounts, pool: pool, guard: guard));
   }
 
   Future<void> _remove(PoolInfo pool) async {
@@ -112,12 +113,15 @@ class _PoolsGroupState extends State<PoolsGroup> {
 /// section offers exactly as those that provide that standard. The order is the one the pool takes them in. A refusal is shown
 /// in the host's own words.
 class PoolDialog extends StatefulWidget {
-  const PoolDialog({super.key, required this.accounts, this.pool});
+  const PoolDialog({super.key, required this.accounts, this.pool, this.guard});
 
   final AccountsController accounts;
 
   /// The pool being changed; null makes a new one.
   final PoolInfo? pool;
+
+  /// Told whether something was written or chosen, and whether the pool is being saved.
+  final DialogGuard? guard;
 
   @override
   State<PoolDialog> createState() => _PoolDialogState();
@@ -129,6 +133,18 @@ class _PoolDialogState extends State<PoolDialog> {
   late List<String> _picked = [...?widget.pool?.accounts];
   bool _saving = false;
   String? _problem;
+  late final String _opened;
+
+  String _signature() => [_name.text, '$_standard', _picked.join('>')].join('\u0001');
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = _signature();
+    widget.guard
+      ?..dirty = (() => _signature() != _opened)
+      ..busy = (() => _saving);
+  }
 
   @override
   void dispose() {
@@ -197,15 +213,10 @@ class _PoolDialogState extends State<PoolDialog> {
     final scheme = Theme.of(context).colorScheme;
     final muted = Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     final offered = _offered;
-    return AlertDialog(
+    return ShellDialog(
       key: const Key('pool-dialog'),
-      title: Text(widget.pool == null ? 'Make a pool' : 'Edit ${widget.pool!.name}'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      title: widget.pool == null ? 'Make a pool' : 'Edit ${widget.pool!.name}',
+      body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextField(
                 key: const Key('pool-name'),
                 controller: _name,
@@ -215,6 +226,7 @@ class _PoolDialogState extends State<PoolDialog> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: const Key('pool-standard'),
+                isExpanded: true,
                 initialValue: _standard,
                 decoration: const InputDecoration(labelText: 'Accounts that provide'),
                 items: [
@@ -247,9 +259,6 @@ class _PoolDialogState extends State<PoolDialog> {
               if (_problem case final problem?)
                 Padding(padding: const EdgeInsets.only(top: 10), child: Text(problem, key: const Key('pool-problem'), style: TextStyle(color: scheme.error))),
             ]),
-          ),
-        ),
-      ),
       actions: [
         TextButton(key: const Key('pool-cancel'), onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(key: const Key('pool-save'), onPressed: _saving ? null : () => unawaited(_save()), child: const Text('Save')),
