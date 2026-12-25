@@ -17,9 +17,8 @@
 //! The guard is on in every process that has the feature, until [`program`] says the process is a program a person runs; the
 //! decision is made at each connection ([`active`]), so a feature that unifies into a built program changes nothing it does.
 //!
-//! Not seen: a client that opens its own socket, a network made with [`Network::with`](super::Network::with) (the caller's own
-//! resolver), and a PAC script a test names. The tests that use either are named in the tests of `canoa-host`
-//! (`dial_guard.rs`), with the address each reaches.
+//! Not seen: a client that opens its own socket, and a PAC script a test names (its answer is the test's own: the scripts of
+//! `canoa-host`'s tests name a proxy on loopback, or `DIRECT` for an address on loopback).
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::{String, ToString as _};

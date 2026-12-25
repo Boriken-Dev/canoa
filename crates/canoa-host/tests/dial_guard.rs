@@ -285,6 +285,25 @@ fn a_setting_cannot_send_a_real_name_straight_out_past_the_guard() {
     assert_eq!(loop_seen.load(Ordering::SeqCst), 1);
 }
 
+/// A network a test builds from a resolver of its own (no proxy at all) reaches the guard too.
+#[test]
+fn a_network_made_with_a_resolver_of_the_tests_goes_to_the_guard() {
+    guard::record();
+    support::memory_credentials();
+    let Some(address) = own_address() else {
+        return;
+    };
+    let (port, seen) = listener(address);
+    let resolver = coqui_syshttp::Resolver::builder()
+        .environment(coqui_syshttp::Environment::from_pairs([("PATH", "x")]))
+        .system(false)
+        .build();
+    let network = Network::with(resolver, coqui_syshttp::tls::TlsBuilder::default());
+    drop(get(&network, &format!("http://{address}:{port}/")));
+    assert_eq!(seen.load(Ordering::SeqCst), 0, "went straight out");
+    assert_eq!(caught_for(port).len(), 1, "{:?}", guard::caught());
+}
+
 #[test]
 fn the_addresses_the_guard_remembers_are_bounded() {
     guard::record();

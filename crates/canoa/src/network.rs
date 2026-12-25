@@ -461,9 +461,13 @@ impl Network {
     }
 
     /// A network from a resolver and TLS settings of the caller's own, for a host or a test that
-    /// builds them itself.
+    /// builds them itself. Under the test guard its connections leave through the guard whatever the resolver says: a test that
+    /// needs a stand-in proxy names it in [`NetworkSettings`] (a proxy on loopback is kept).
     pub fn with(resolver: Resolver, tls: TlsBuilder) -> Self {
-        Self::from_parts(resolver, tls, false, GitTls::System, Vec::new())
+        let network = Self::from_parts(resolver, tls, false, GitTls::System, Vec::new());
+        #[cfg(feature = "test-guard")]
+        let network = network.guarded(&[]);
+        network
     }
 
     fn from_parts(
