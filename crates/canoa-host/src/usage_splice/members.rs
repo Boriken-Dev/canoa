@@ -515,16 +515,15 @@ mod tests {
 
     #[cfg(any(windows, target_os = "linux"))]
     #[test]
-    fn the_process_table_is_read_without_starting_a_program() {
-        // A program started for the table costs hundreds of milliseconds; reading it in process costs a few.
-        let started = std::time::Instant::now();
+    fn the_process_table_is_read_in_process_and_every_time() {
+        // That no program is started for the table is the build's: `run`, `LIMIT` and the `spawn` import that start `ps` are
+        // compiled only where the table cannot be read in process, and this test exists only where it can. So what is left to
+        // see is that each read is a real listing that holds this process, with no time said about how fast.
+        let own = std::process::id();
         for _ in 0..5 {
-            assert!(members(std::process::id()).contains(&std::process::id()));
+            let listing = snapshot().expect("the process table is read in process");
+            assert!(rows(&listing).iter().any(|row| row.pid == own));
+            assert!(members(own).contains(&own));
         }
-        assert!(
-            started.elapsed() < Duration::from_millis(500),
-            "five reads took {:?}",
-            started.elapsed()
-        );
     }
 }
