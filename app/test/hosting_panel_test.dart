@@ -10,6 +10,7 @@ import 'package:canoa/desktop/hosting_panel.dart';
 import 'package:canoa/loadout/loadout_controller.dart' show FindProgram;
 import 'package:canoa/providers/provider_catalog.dart' show providerCatalog;
 import 'package:canoa/providers/source_settings.dart';
+import 'package:guatiao_flutter/guatiao_flutter.dart' show FormProse;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -290,7 +291,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked.last.$1, 's.dll');
     expect(asked.last.$2, {'workers': 9});
-    expect(tester.widget<Text>(find.byKey(const Key('form-said-workers'))).data, contains('expects at most 4'));
+    expect(tester.widget<FormProse>(find.byKey(const Key('form-said-workers'))).text, contains('expects at most 4'));
 
     // A value a rule refuses is said, and the entry is not added with it.
     await tester.enterText(find.byKey(const Key('form-field-isolation')), 'inherit');
