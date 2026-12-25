@@ -191,6 +191,140 @@ fn the_guard_ends_the_process_at_the_first_dial_and_says_who() {
     );
 }
 
+/// Runs the built `canoa` program on a request that makes it connect to a name that is not loopback through the proxy
+/// variables, which name `proxy` (a stand-in on loopback of this test, so nothing leaves the computer). `is_test` is what the
+/// environment says of the process: the guard's variable, which a test process sets for itself and its children.
+fn program_connects(proxy: u16, is_test: bool, log: &std::path::Path) -> String {
+    support::memory_credentials();
+    let folder = std::env::temp_dir().join(format!(
+        "canoa-dial-guard-program-{}-{is_test}",
+        std::process::id()
+    ));
+    drop(std::fs::create_dir_all(&folder));
+    let config = folder.join("canoa.cfg");
+    std::fs::write(&config, "").expect("a configuration");
+    let request = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "network/tunnel",
+        "params": {"url": "http://not-loopback.example.test:8080/", "seconds": 1}})
+    .to_string();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_canoa"));
+    command
+        .args(["control", "--config"])
+        .arg(&config)
+        .arg(request)
+        .env("AGENTIC_PEER_HOME", folder.join("home"))
+        .env("CANOA_CREDENTIAL_STORE", "memory")
+        .env(guard::LOG_VARIABLE, log)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy");
+    for name in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"] {
+        command.env(name, format!("http://127.0.0.1:{proxy}"));
+    }
+    if is_test {
+        command.env(guard::TEST_VARIABLE, "1");
+    } else {
+        command.env_remove(guard::TEST_VARIABLE);
+    }
+    let output = command.output().expect("runs");
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    drop(std::fs::remove_dir_all(&folder));
+    text
+}
+
+#[test]
+fn the_program_a_person_runs_connects_as_its_settings_say_and_a_test_s_host_is_refused() {
+    let log = std::env::temp_dir().join(format!("canoa-dial-guard-log-{}", std::process::id()));
+    drop(std::fs::remove_file(&log));
+    // A program started with no word of a test goes where the proxy variables say: the stand-in, which is not the guard.
+    let (port, seen) = listener("127.0.0.1".parse().expect("an address"));
+    let said = program_connects(port, false, &log);
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        1,
+        "the stand-in proxy of the test was not asked: {said}"
+    );
+    assert!(
+        !log.exists(),
+        "the guard was on in a program: {}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
+    // The same program with the environment of a test goes to the guard, which writes it down and refuses.
+    let (port, seen) = listener("127.0.0.1".parse().expect("an address"));
+    let said = program_connects(port, true, &log);
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        0,
+        "a host a test started reached the proxy of its settings: {said}"
+    );
+    let written = std::fs::read_to_string(&log).unwrap_or_default();
+    drop(std::fs::remove_file(&log));
+    assert!(
+        written.contains("CONNECT not-loopback.example.test:8080"),
+        "{written} / {said}"
+    );
+}
+
+/// The unit that decides what a `no_proxy` entry of a setting may let go direct.
+#[test]
+fn a_setting_cannot_send_a_real_name_straight_out_past_the_guard() {
+    guard::record();
+    support::memory_credentials();
+    let Some(address) = own_address() else {
+        return;
+    };
+    let (port, seen) = listener(address);
+    let mut settings = NetworkSettings::default();
+    settings.no_proxy = Some(vec![address.to_string(), "*".into(), "127.0.0.1".into()]);
+    let network = Network::new(&settings).expect("a network");
+    drop(get(&network, &format!("http://{address}:{port}/")));
+    assert_eq!(seen.load(Ordering::SeqCst), 0, "went straight out");
+    assert_eq!(caught_for(port).len(), 1, "{:?}", guard::caught());
+    // What the settings say of a route is still what they say.
+    assert!(network.goes_direct(&format!("http://{address}:{port}/")));
+    let (loop_port, loop_seen) = listener("127.0.0.1".parse().expect("an address"));
+    get(&network, &format!("http://127.0.0.1:{loop_port}/")).expect("answered");
+    assert_eq!(loop_seen.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn the_addresses_the_guard_remembers_are_bounded() {
+    guard::record();
+    let probe = guard::builder(&[]).build();
+    for number in 0..2_000 {
+        drop(probe.lookup(&format!("http://remembered-{number}.example.test:81/")));
+    }
+    assert!(
+        guard::remembered() <= 256,
+        "{} addresses kept",
+        guard::remembered()
+    );
+}
+
+/// A build of the host or of the C ABI that a person runs has nothing of the guard: its features, without those of the
+/// dev-dependencies a test build adds, name no `test-guard`.
+#[test]
+fn a_release_build_of_the_host_and_the_library_has_no_guard() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for package in ["canoa-host", "canoa-ffi"] {
+        let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .args(["tree", "--offline", "--locked", "--manifest-path"])
+            .arg(root.join("Cargo.toml"))
+            .args(["-p", package, "-e", "normal,build,features", "-i", "canoa"])
+            .args(["--target", "all", "--all-features"])
+            .output()
+            .expect("cargo tree runs");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() || text.contains("canoa"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            text.contains("feature \"network\"") && !text.contains("test-guard"),
+            "the build of {package} that a person runs carries the guard, or the question was not asked of it: {text}"
+        );
+    }
+}
+
 /// What a source file may do that opens a connection by a way the guard cannot see (a socket of its own, a name looked up, a
 /// program that reads the proxy variables itself), and why that is safe for a test.
 const OTHER_WAYS: &[(&str, &str)] = &[

@@ -43,6 +43,8 @@ pub const LINK_SECRET_LEN: usize = 32;
 
 /// Runs `body`, turning a panic into [`STATUS_PANIC`]. The payload is forgotten, since dropping it could panic again.
 fn guarded(body: impl FnOnce() -> i32) -> i32 {
+    // An application that opens this library is a person's program: no test guard unless the environment says it is a test's.
+    canoa::network::Network::run_as_program();
     catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|payload| {
         core::mem::forget(payload);
         STATUS_PANIC

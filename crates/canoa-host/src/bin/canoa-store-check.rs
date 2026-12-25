@@ -43,6 +43,7 @@ struct Args {
 }
 
 fn main() -> ExitCode {
+    canoa::network::Network::run_as_program();
     let args = Args::parse();
     match check(&args) {
         Ok(failures) if failures.is_empty() => {

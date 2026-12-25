@@ -499,10 +499,20 @@ impl Network {
     /// The resolver the connections of this network ask.
     fn dialing(&self) -> &Resolver {
         #[cfg(feature = "test-guard")]
-        if let Some(guarded) = &self.connecting {
+        if let Some(guarded) = &self.connecting
+            && guard::active()
+        {
             return guarded;
         }
         &self.resolver
+    }
+
+    /// Says this process is a program a person runs (`canoa`, the host's library inside an application), to be called first thing
+    /// in its `main` or at the C ABI's entry. A build with the `test-guard` feature, which a test build can unify into a program,
+    /// then sends nothing to the guard unless the environment says the process is a test's; a build without it does nothing.
+    pub fn run_as_program() {
+        #[cfg(feature = "test-guard")]
+        guard::program();
     }
 
     /// The system's network: no setting of the person's.
