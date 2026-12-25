@@ -119,11 +119,30 @@ final class CanoaFormWords extends FormWords {
   @override
   String keyTaken(String key) => text('form.key_taken', {'key': key});
   @override
-  String invalid(FieldSchema field, String? expected, String message) {
+  String invalid(FieldSchema field, FormRefusal refusal) {
     // The refusal is of an entry or a member in the field, which only the library's sentence names.
-    if (expected == null || expected.isEmpty) return message;
+    final expected = refusal.expected;
+    if (expected == null || expected.isEmpty) return refusal.message;
+    if (refusal.keyword case final keyword?) {
+      final broken = refusal.limit == null ? null : _broken(keyword, refusal.limit!);
+      return broken ?? text('form.expects', {'expected': expected});
+    }
     return _limits(field) ?? text('form.expects', {'expected': expected});
   }
+
+  /// The one limit [keyword] broke, when this words has a phrasing for it.
+  String? _broken(String keyword, Object limit) => switch (keyword) {
+    'minLength' => text('form.length.least', {'min': limit}),
+    'maxLength' => text('form.length.most', {'max': limit}),
+    'minimum' => text('form.number.least', {'min': limit}),
+    'maximum' => text('form.number.most', {'max': limit}),
+    'exclusiveMinimum' => text('form.number.greater', {'min': limit}),
+    'exclusiveMaximum' => text('form.number.less', {'max': limit}),
+    'multipleOf' => text('form.number.multiple', {'factor': limit}),
+    'minItems' => text('form.entries.least', {'min': limit}),
+    'maxItems' => text('form.entries.most', {'max': limit}),
+    _ => null,
+  };
 
   /// The limits [field] declares, all of them, since the library does not say which was broken; null when it declares none this words.
   String? _limits(FieldSchema field) {

@@ -4,12 +4,14 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'package:canoa/forms/form_words.dart';
 import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/forms/shared_form.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/settings/settings_row.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/guatiao_fixture.dart';
@@ -209,6 +211,102 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.check(), isFalse);
     expect(controller.problems, {'code': 'Between 4 and 8 characters.', 'port': 'A number of at least 1.'});
+  });
+
+  test('FormWords.invalid names the single broken limit when keyword and limit are given, and keeps all declared limits when null', () {
+    final en = CanoaFormWords(const AppText(language: 'en'));
+    final es = CanoaFormWords(const AppText(language: 'es'));
+    final boundedCode = FieldSchema(const {'type': 'string', 'minLength': 4, 'maxLength': 8});
+    final boundedPort = FieldSchema(const {'type': 'integer', 'minimum': 1, 'maximum': 65535});
+    final boundedItems = FieldSchema(const {'type': 'array', 'minItems': 2, 'maxItems': 5});
+
+    expect(
+      en.invalid(boundedCode, const FormRefusal(keyword: 'minLength', limit: 4, expected: 'text of between 4 and 8 characters', message: 'too short')),
+      'At least 4 characters.',
+    );
+    expect(
+      es.invalid(boundedCode, const FormRefusal(keyword: 'maxLength', limit: 8, expected: 'text of between 4 and 8 characters', message: 'too long')),
+      'Como máximo 8 caracteres.',
+    );
+    expect(
+      en.invalid(boundedPort, const FormRefusal(keyword: 'minimum', limit: 1, expected: 'a number between 1 and 65535', message: 'too small')),
+      'A number of at least 1.',
+    );
+    expect(
+      es.invalid(boundedPort, const FormRefusal(keyword: 'maximum', limit: 65535, expected: 'a number between 1 and 65535', message: 'too big')),
+      'Un número de como máximo 65535.',
+    );
+    expect(
+      en.invalid(boundedItems, const FormRefusal(keyword: 'minItems', limit: 2, expected: 'between 2 and 5 items', message: 'too few')),
+      'At least 2 entries.',
+    );
+    expect(
+      es.invalid(boundedItems, const FormRefusal(keyword: 'maxItems', limit: 5, expected: 'between 2 and 5 items', message: 'too many')),
+      'Como máximo 5 entradas.',
+    );
+    expect(
+      en.invalid(FieldSchema(const {'type': 'number', 'exclusiveMinimum': 0}), const FormRefusal(keyword: 'exclusiveMinimum', limit: 0, expected: 'greater than 0', message: 'too small')),
+      'A number greater than 0.',
+    );
+    expect(
+      es.invalid(FieldSchema(const {'type': 'number', 'exclusiveMaximum': 1}), const FormRefusal(keyword: 'exclusiveMaximum', limit: 1, expected: 'less than 1', message: 'too big')),
+      'Un número menor que 1.',
+    );
+    expect(
+      en.invalid(FieldSchema(const {'type': 'integer', 'multipleOf': 5}), const FormRefusal(keyword: 'multipleOf', limit: 5, expected: 'a multiple of 5', message: 'not multiple')),
+      'A multiple of 5.',
+    );
+    expect(
+      es.invalid(FieldSchema(const {'type': 'integer', 'multipleOf': 5}), const FormRefusal(keyword: 'multipleOf', limit: 5, expected: 'a multiple of 5', message: 'not multiple')),
+      'Un múltiplo de 5.',
+    );
+    // Today's native library passes null keyword and limit: fall back to all declared limits.
+    expect(
+      en.invalid(boundedCode, const FormRefusal(expected: 'text of between 4 and 8 characters', message: 'bad')),
+      'Between 4 and 8 characters.',
+    );
+    expect(
+      es.invalid(boundedCode, const FormRefusal(expected: 'text of between 4 and 8 characters', message: 'bad')),
+      'Entre 4 y 8 caracteres.',
+    );
+    // A refusal of an entry or member inside the field keeps the library's sentence.
+    expect(
+      en.invalid(boundedItems, const FormRefusal(keyword: 'minLength', limit: 4, message: 'entry 1 is too short')),
+      'entry 1 is too short',
+    );
+  });
+
+  testForm('backticks in help and note are drawn as code, and stripped in list tooltips', (tester) async {
+    const schema = {
+      'type': 'object',
+      'properties': {
+        'tool': {'type': 'string', 'title': 'Tool', 'description': 'Use `bw` or `op`.'},
+        'rules': {
+          'type': 'array',
+          'title': 'Rules',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'host': {'type': 'string', 'title': 'Host', 'description': 'Read `docs`.'},
+            },
+          },
+        },
+      },
+    };
+    await tester.pumpWidget(_page(SharedForm(
+      controller: SharedFormController(),
+      schema: schema,
+      values: const {'rules': [{'host': 'ana.example'}]},
+      notes: const {'tool': SchemaNote('Set by `policy`.')},
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Use `bw` or `op`.'), findsNothing);
+    expect(find.text('Set by `policy`.'), findsNothing);
+    final helpProse = tester.widget<FormProse>(find.byWidgetPredicate((w) => w is FormProse && w.text == 'Use `bw` or `op`.'));
+    expect(FormProse.plain(helpProse.text), 'Use bw or op.');
+    final noteProse = tester.widget<FormProse>(find.byKey(const Key('form-said-tool')));
+    expect(noteProse.text, 'Set by `policy`.');
+    expect(find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'Read docs.'), findsOneWidget);
   });
 
   testForm('a member of an entry of a list is one short row, its help shown when it is pointed at', (tester) async {

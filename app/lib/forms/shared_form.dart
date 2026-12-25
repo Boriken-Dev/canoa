@@ -294,9 +294,11 @@ class _SharedFormState extends State<SharedForm> {
     // A member of an entry of a list is one short row: the list says above it what its entries are, and the member's own help, the same in
     // each entry, shows when it is pointed at.
     final inEntry = slot.path.contains('[') && !wide;
+    final helpStyle = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final row = SettingsRow(
       title: slot.title,
-      description: slot.help.isEmpty || inEntry ? null : slot.help,
+      description: slot.help.isEmpty || inEntry ? null : FormProse.plain(slot.help),
+      descriptionWidget: slot.help.isEmpty || inEntry ? null : FormProse(slot.help, style: helpStyle),
       titleHeard: false,
       control: wide ? null : SizedBox(width: slot.widget != null && widget.choices.containsKey(slot.widget) ? 320 : 280, child: control),
       below: wide || problem != null || said != null
@@ -308,7 +310,7 @@ class _SharedFormState extends State<SharedForm> {
                 ),
               if (said != null)
                 ExcludeSemantics(
-                  child: Text(said, key: Key('form-said-${slot.path}'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  child: FormProse(said, key: Key('form-said-${slot.path}'), style: helpStyle),
                 ),
             ])
           : null,
@@ -329,7 +331,7 @@ class _SharedFormState extends State<SharedForm> {
       if (slot.help.isEmpty) return drawn;
       // A long account stays a short column beside the row, not a line as wide as the window.
       return Tooltip(
-        message: slot.help,
+        message: FormProse.plain(slot.help),
         waitDuration: const Duration(milliseconds: 500),
         excludeFromSemantics: true,
         constraints: const BoxConstraints(maxWidth: 420),

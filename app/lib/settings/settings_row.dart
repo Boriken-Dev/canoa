@@ -12,6 +12,7 @@ class SettingsRow extends StatelessWidget {
     super.key,
     required this.title,
     this.description,
+    this.descriptionWidget,
     this.control,
     this.child = false,
     this.enabled = true,
@@ -26,6 +27,9 @@ class SettingsRow extends StatelessWidget {
 
   final String title;
   final String? description;
+
+  /// Replaces [description] in the layout when given (for formatted prose), while [description] keeps the plain text.
+  final Widget? descriptionWidget;
 
   /// The control, at the right edge.
   final Widget? control;
@@ -75,7 +79,8 @@ class SettingsRow extends StatelessWidget {
         if (machine) const MachineBadge(),
         if (configKey case final key?) SettingNote(configKey: key, config: layerConfig, onReset: onLayerReset),
       ]),
-      if (description != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(description!, style: text.bodySmall?.copyWith(color: muted))),
+      if (descriptionWidget != null || description != null)
+        Padding(padding: const EdgeInsets.only(top: 2), child: descriptionWidget ?? Text(description!, style: text.bodySmall?.copyWith(color: muted))),
     ]);
     final heard = titleHeard ? titles : ExcludeSemantics(child: titles);
     final label = leading == null
