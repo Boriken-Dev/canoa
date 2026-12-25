@@ -9,6 +9,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:canoa/desktop/host_supervisor.dart' show HostSupervisor;
 import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/main.dart' as app;
 import 'package:flutter/foundation.dart';
@@ -59,6 +60,8 @@ void main() {
       }
     }
 
+    // The browsers keep the app the person installed.
+    HostSupervisor.registersForBrowser = false;
     await app.main(const []);
     await until(() => File('$home/host.holder').existsSync(), 'the app to take its home');
     await tester.pump(const Duration(seconds: 1));

@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/acp/connect.dart';
 import 'package:canoa/auth/peer_proof.dart';
+import 'package:canoa/desktop/host_supervisor.dart' show HostSupervisor;
 import 'package:canoa/desktop/host_tool_io.dart';
 import 'package:canoa/main.dart' as app;
 import 'package:canoa_native/canoa_native.dart';
@@ -111,6 +112,8 @@ profiles = ["plain"]
 context = { text = "A profile, so that this entry starts through the host's own launch command." }
 ''';
 
+    // The browsers keep the app the person installed.
+    HostSupervisor.registersForBrowser = false;
     switch (step) {
       case 'first':
         expect(File(cfg).existsSync(), isFalse, reason: 'a first launch: no canoa.cfg yet');

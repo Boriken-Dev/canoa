@@ -79,7 +79,8 @@ mkdirSync(path.join(unpacked, "ui"));
 writeFileSync(path.join(unpacked, "ui", "own.html"), '<!doctype html><title>own</title><script src="../acp-page.js"></script><script src="../acp-content.js"></script><p>own</p>');
 
 // The folders the host makes for sessions of the extension's own pages go in the run's own Documents.
-const env = { ...process.env, AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: path.join(work, "documents") };
+// `native install` records what it starts in the person's own canoa.cfg, so CANOA_CONFIG names the run's own.
+const env = { ...process.env, AGENTIC_PEER_HOME: home, CANOA_CONFIG: config, XDG_DOCUMENTS_DIR: path.join(work, "documents") };
 
 // Two descriptor folders, each naming an agent that is really listening on loopback: the host reads the first, the native host the
 // browser starts (and anything it starts) reads the second, so a result says which of them answered.

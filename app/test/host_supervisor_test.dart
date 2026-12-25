@@ -352,6 +352,15 @@ void main() {
     expect(supervisor.problem, isNull);
   });
 
+  test('a test that runs the built app leaves the browsers to the app the person installed', () async {
+    HostSupervisor.registersForBrowser = false;
+    addTearDown(() => HostSupervisor.registersForBrowser = true);
+    final tool = FakeTool();
+    await HostSupervisor(tool, browserLaunch: '/app/CanoaUI').apply(configPath: '/c/canoa.cfg');
+    expect(tool.ran.where((args) => args.first == 'native'), isEmpty);
+    expect(tool.started, hasLength(1));
+  });
+
   test("a build that names no launch registers nothing", () async {
     final tool = FakeTool();
     await HostSupervisor(tool).apply(configPath: '/c/canoa.cfg');

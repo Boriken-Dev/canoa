@@ -110,7 +110,8 @@ delete manifest.side_panel;
 manifest.host_permissions = ["http://localhost/*"];
 writeFileSync(path.join(unpacked, "manifest.json"), JSON.stringify(manifest));
 
-const env = { ...process.env, AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: documents };
+// `native install` records what it starts in the person's own canoa.cfg, so CANOA_CONFIG names the run's own.
+const env = { ...process.env, AGENTIC_PEER_HOME: home, CANOA_CONFIG: config, XDG_DOCUMENTS_DIR: documents };
 const run = (args, options = {}) => execFileSync(canoa, args, { encoding: "utf8", env, ...options });
 const serveArgs = ["serve", "--config", config, "--method", "noise"];
 

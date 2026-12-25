@@ -215,7 +215,8 @@ async function freeForBoth() {
 
 let exitCode = 1;
 let nativeInstalled = false;
-const nativeEnv = () => ({ ...process.env, AGENTIC_PEER_HOME: path.join(work, "canoa-home") });
+// `native install` records what it starts in the person's own canoa.cfg, so CANOA_CONFIG names the run's own.
+const nativeEnv = () => ({ ...process.env, AGENTIC_PEER_HOME: path.join(work, "canoa-home"), CANOA_CONFIG: path.join(work, "canoa.cfg") });
 const bridges = [];
 const watchdog = setTimeout(() => {
   console.log(`FAILED: the run took too long, at: ${lastCall()}`);

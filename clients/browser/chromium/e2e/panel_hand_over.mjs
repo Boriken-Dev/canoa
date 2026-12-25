@@ -45,7 +45,8 @@ const notes = path.join(work, "notes.txt");
 mkdirSync(home);
 writeFileSync(notes, "the notes ana attached\n");
 // The folders the host makes for sessions of the extension's own pages go in the run's own Documents.
-const env = { ...process.env, AGENTIC_PEER_HOME: home, XDG_DOCUMENTS_DIR: path.join(work, "documents") };
+// `native install` records what it starts in the person's own canoa.cfg, so CANOA_CONFIG names the run's own.
+const env = { ...process.env, AGENTIC_PEER_HOME: home, CANOA_CONFIG: config, XDG_DOCUMENTS_DIR: path.join(work, "documents") };
 const run = (args, options = {}) => execFileSync(canoa, args, { encoding: "utf8", env, ...options });
 writeFileSync(
   config,
