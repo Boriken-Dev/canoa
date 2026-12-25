@@ -103,7 +103,8 @@ pub fn is_component(name: &str) -> bool {
         || name.chars().any(char::is_control))
 }
 
-/// `base` with one path segment `name` appended and its query kept: uripath's `/`, not an RFC 3986 reference resolution.
+/// `base` with one path segment `name` appended and its query kept: uripath's `/`, not an RFC 3986 reference resolution. To a plain
+/// path `name` is appended as it is, since nothing decodes one.
 ///
 /// # Errors
 ///
@@ -111,6 +112,10 @@ pub fn is_component(name: &str) -> bool {
 pub fn child(base: &str, name: &str) -> Result<String, String> {
     if !is_component(name) {
         return Err(alloc::format!("{name:?} is not one path component"));
+    }
+    if scheme_of(base).is_none() {
+        let slash = if base.ends_with(['/', '\\']) { "" } else { "/" };
+        return Ok(alloc::format!("{base}{slash}{name}"));
     }
     let (path, tail) = base
         .find(['?', '#'])
@@ -1227,6 +1232,9 @@ mod tests {
             child("https://h/dist/", "index.json").as_deref(),
             Ok("https://h/dist/index.json")
         );
+        // A plain path is no URI: nothing decodes it, and `?` and `#` are characters of its names.
+        assert_eq!(child("D:/a b", "c d.txt").as_deref(), Ok("D:/a b/c d.txt"));
+        assert_eq!(child("/srv/a?b", "c#d").as_deref(), Ok("/srv/a?b/c#d"));
         for bad in ["", ".", "..", "a/b", "a\\b", "a\u{0}b"] {
             assert!(child("https://h/", bad).is_err(), "{bad:?}");
         }

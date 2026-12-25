@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use canoa::content::{holds_password, query_param, without_query};
+use canoa::content::{holds_password, query_param, scheme_of, without_query};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 
 use crate::profile::OverlaySource;
@@ -194,23 +194,20 @@ pub(crate) fn file_uri(path: &str) -> String {
     }
 }
 
-/// The folder a `file:` URI names, or none for anything else.
+/// The path a `file:` URI names, or none for anything else and for a URI that names no path on this computer.
 pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
-    let rest = uri
-        .get(..5)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("file:"))
-        .map(|_| &uri[5..])?;
-    let decoded = percent_decode_str(without_query(rest)).decode_utf8().ok()?;
-    let path = decoded.strip_prefix("//").unwrap_or(&decoded);
-    // `file:///C:/x` is `C:/x`; a UNC host keeps its two slashes.
-    let bytes = path.as_bytes();
-    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
-        return Some(PathBuf::from(&path[1..]));
+    (scheme_of(uri).as_deref() == Some("file"))
+        .then(|| super::file::path_of(uri).ok())
+        .flatten()
+}
+
+/// The path on this computer that `source` names, as a `file:` URI or as a plain path; none for another scheme.
+pub(crate) fn path_here(source: &str) -> Option<PathBuf> {
+    if scheme_of(source).is_some() {
+        file_path(source)
+    } else {
+        Some(PathBuf::from(source))
     }
-    if rest.starts_with("//") && !rest.starts_with("///") {
-        return Some(PathBuf::from(format!("//{path}")));
-    }
-    Some(PathBuf::from(path.to_owned()))
 }
 
 #[cfg(test)]

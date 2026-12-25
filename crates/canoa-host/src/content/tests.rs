@@ -563,6 +563,50 @@ fn a_catalog_query_posts_json_only_to_its_allowed_address() {
 }
 
 #[test]
+fn a_generator_stays_below_its_source_however_a_dot_dot_is_written() {
+    use super::reading::{HostReach, Place};
+    let dir = folder("below");
+    let source = dir.join("source");
+    std::fs::create_dir_all(source.join("sub")).expect("a folder");
+    std::fs::write(source.join("a.txt"), "inside").expect("written");
+    std::fs::write(dir.join("other.txt"), "outside").expect("written");
+    let refused = |host: &HostReach, uri: &str| {
+        let why = host.open_text(uri, 1024).expect_err(uri);
+        assert!(why.message().contains(".. in its path"), "{uri}: {why}");
+    };
+
+    let base = uri_of(&source);
+    let host = HostReach::new(Content::default(), vec![Place::written(&base)]);
+    let inside = host.open_text(&format!("{base}/a.txt"), 1024);
+    assert_eq!(inside.expect("below the source"), "inside");
+    for way in [
+        "../other.txt",
+        "%2e%2e/other.txt",
+        ".%2E/other.txt",
+        "..%2Fother.txt",
+        "%2e%2e%5cother.txt",
+        "sub%2f..%2f../other.txt",
+        ".\t./other.txt",
+    ] {
+        refused(&host, &format!("{base}/{way}"));
+    }
+
+    // In a plain path a `?` or a `#` is a character of a name, and what follows it is still the path.
+    let plain = source.display().to_string();
+    let host = HostReach::new(Content::default(), vec![Place::written(&plain)]);
+    let inside = host.open_text(&format!("{plain}/a.txt"), 1024);
+    assert_eq!(inside.expect("below the source"), "inside");
+    refused(&host, &format!("{plain}/x?/../../other.txt"));
+    refused(&host, &format!("{plain}/x#/../../other.txt"));
+
+    // An encoded slash that climbs nowhere is part of a name: a repository's place in an API's address.
+    let host = HostReach::new(with_demo(None), vec![Place::written("demo://root")]);
+    let named = host.open_text("demo://root/group%2Fname", 1024);
+    assert_eq!(named.expect("a name"), "demo text of root/group%2Fname");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn an_address_is_read_with_its_etag_revalidated_so_an_unchanged_document_costs_no_body() {
     let origin = Origin::start(|asked| {
         if asked.if_none_match.as_deref() == Some("\"v1\"") {

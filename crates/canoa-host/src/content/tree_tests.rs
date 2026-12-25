@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{TreeSource, aos_to_uri, file_path};
+use super::{TreeSource, aos_to_uri, file_path, path_here};
 use crate::profile::OverlaySource;
 
 fn vectors() -> Value {
@@ -86,5 +86,16 @@ fn a_folder_on_this_computer_is_a_file_uri() {
         Some("C:/repos/a b".into())
     );
     assert_eq!(file_path("https://example.org/x"), None);
+    assert_eq!(
+        file_path("file://localhost/srv/overlays"),
+        Some("/srv/overlays".into())
+    );
+    // A plain path is a place on this computer too, for whoever asks if a key may read it.
+    for plain in ["/srv/list.json", "D:/lists/list.json"] {
+        assert_eq!(file_path(plain), None);
+        assert_eq!(path_here(plain), Some(plain.into()));
+    }
+    assert_eq!(path_here("file:///srv/a%20b"), Some("/srv/a b".into()));
+    assert_eq!(path_here("hf://owner/name"), None);
     assert!(aos_to_uri(&OverlaySource::Dir("overlays".into())).is_err());
 }

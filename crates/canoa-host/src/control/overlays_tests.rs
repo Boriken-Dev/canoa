@@ -1447,3 +1447,19 @@ fn plan_refusals_distinguish_unknown_dropped_and_expired_plans() {
     );
     let _ = fs::remove_dir_all(short.tmp);
 }
+
+#[test]
+fn the_folder_a_local_repository_names_is_read_from_its_address_or_its_path() {
+    for (repo, folder) in [
+        ("file:///srv/my%20lists", "/srv/my lists"),
+        ("file:///C:/my%20lists", "C:/my lists"),
+        ("/srv/my%20lists", "/srv/my%20lists"),
+        ("C:/my lists", "C:/my lists"),
+    ] {
+        assert_eq!(
+            super::overlays::local_path(repo),
+            std::path::PathBuf::from(folder),
+            "{repo}"
+        );
+    }
+}

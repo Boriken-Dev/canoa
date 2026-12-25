@@ -164,7 +164,7 @@ impl Control {
         let address = if !(lower.starts_with("https://") || lower.starts_with("http://")) {
             // Not an address that serves a registry's list: what it names is the list itself, a file of a repository, a file on
             // this computer or whatever another scheme gives.
-            let local = if lower.starts_with("git+") {
+            let allowed = if lower.starts_with("git+") {
                 let tree = crate::content::tree::TreeSource::parse(source)
                     .map_err(|why| (REFUSED, why))?;
                 if tree.path.is_empty() {
@@ -174,14 +174,12 @@ impl Control {
                             .to_owned(),
                     ));
                 }
-                super::overlays::is_local(&tree.repo).then_some(tree.repo)
+                !super::overlays::is_local(&tree.repo) || self.may_read_source(caller, &tree.repo)
             } else {
-                crate::content::tree::file_path(source)
-                    .map(|path| path.to_string_lossy().into_owned())
+                crate::content::tree::path_here(source)
+                    .is_none_or(|path| self.files.may_read_list(caller, &path))
             };
-            if let Some(repo) = local
-                && !self.may_read_source(caller, &repo)
-            {
+            if !allowed {
                 return Err((
                     REFUSED,
                     "a source on this computer must be in a folder this key may browse".to_owned(),

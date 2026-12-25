@@ -880,18 +880,7 @@ pub(crate) fn is_local(repo: &str) -> bool {
 
 /// The folder a local `repo` names, for the check against the places a key may browse.
 pub(crate) fn local_path(repo: &str) -> PathBuf {
-    let path = repo.strip_prefix("file://").unwrap_or(repo);
-    // `file:///C:/x` names `C:/x`.
-    let bytes = path.as_bytes();
-    if cfg!(windows)
-        && bytes.len() >= 3
-        && bytes[0] == b'/'
-        && bytes[1].is_ascii_alphabetic()
-        && bytes[2] == b':'
-    {
-        return PathBuf::from(&path[1..]);
-    }
-    PathBuf::from(path)
+    crate::content::tree::file_path(repo).unwrap_or_else(|| PathBuf::from(repo))
 }
 
 /// Whether `name` can be a skill's name, and so a file name of the app's own record of it.

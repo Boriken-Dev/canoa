@@ -1019,7 +1019,7 @@ pub const HOST_KEYS: [&str; 6];   // source generator pin ttl keys endpoints: no
 }
 pub fn scheme_of(uri: &str) -> Option<String>;       // 2 to 32 characters: `C:/x` is a path and a string with no scheme is a path
 pub fn holds_password(uri: &str) -> bool;            // user:secret@host: a secret goes in a credential, not in an address
-pub fn child(base: &str, name: &str) -> Result<String, String>;
+pub fn child(base: &str, name: &str) -> Result<String, String>;   // percent-coded into a URI, before its query; as it is into a plain path
 ```
 
 `catalog_generator!(Name, id, title, kind, grammar, settings = [Settings], endpoints = [...], keys = [...], generate)` registers a generator with a required source. The function receives `(&str, &GenerateRequest, &Object<dyn ContentHost>)` and returns `Result<String, ProviderError>`. Use `settings = []` when the generator needs no additional values.

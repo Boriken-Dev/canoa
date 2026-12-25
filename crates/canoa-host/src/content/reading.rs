@@ -1,9 +1,12 @@
 //! What a catalog generator reads with: the registry, limited to the places the entry's `source` and the generator's own
 //! `endpoints` name, so a generator never opens a connection or a file by itself.
 
-use canoa::content::{ContentHost, Listing, Refusal, RefusalKind, Resolved, Stat, without_query};
+use canoa::content::{
+    ContentHost, Listing, Refusal, RefusalKind, Resolved, Stat, scheme_of, without_query,
+};
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Bytes, Status};
+use percent_encoding::percent_decode_str;
 
 use super::{Content, shown};
 
@@ -30,18 +33,39 @@ impl Place {
     /// The entry's `source`, which the person wrote: it and everything below it.
     pub(super) fn written(source: &str) -> Self {
         Self {
-            prefix: without_query(source).to_owned(),
+            prefix: path_part(source).to_owned(),
             written: true,
         }
     }
 
     fn reaches(&self, uri: &str) -> bool {
-        let bare = without_query(uri);
+        let bare = path_part(uri);
         bare.starts_with(&self.prefix)
             && (self.prefix.ends_with('/')
                 || bare.len() == self.prefix.len()
                 || bare[self.prefix.len()..].starts_with('/'))
     }
+}
+
+/// `uri` without its query and fragment. A plain path has neither: `?` and `#` are characters of its names.
+fn path_part(uri: &str) -> &str {
+    if scheme_of(uri).is_some() {
+        without_query(uri)
+    } else {
+        uri
+    }
+}
+
+/// Whether a component of `path` is `..` to whoever reads it: percent-decoded, split at a slash that was encoded, and without the
+/// tabs and line ends an address is read without.
+fn climbs(path: &str) -> bool {
+    path.split(['/', '\\']).any(|component| {
+        let read: Vec<u8> = percent_decode_str(component)
+            .filter(|byte| !matches!(byte, b'\t' | b'\n' | b'\r'))
+            .collect();
+        read.split(|byte| matches!(byte, b'/' | b'\\'))
+            .any(|part| part == b"..")
+    })
 }
 
 /// The registry as a generator sees it.
@@ -57,8 +81,7 @@ impl HostReach {
 
     /// Whether the person wrote the place `uri` is in, or an error saying the generator may not read it.
     fn allowed(&self, uri: &str) -> Result<bool, ProviderError> {
-        let bare = without_query(uri);
-        if bare.split(['/', '\\']).any(|part| part == "..") {
+        if climbs(path_part(uri)) {
             return Err(error(&Refusal::new(
                 RefusalKind::RefusedPlace,
                 format!("{} has a .. in its path", shown(uri)),

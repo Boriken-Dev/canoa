@@ -413,6 +413,38 @@ fn the_read_source_reads_a_registry_by_address_with_the_search_and_cursor_and_a_
 }
 
 #[test]
+fn a_registry_list_on_this_computer_is_read_by_address_or_path_for_a_key_that_may_browse_there() {
+    let rig = Rig::new("read-mcps-here");
+    let lists = rig.tmp.join("my lists");
+    std::fs::create_dir_all(&lists).expect("a folder");
+    let list = lists.join("servers.json");
+    std::fs::write(&list, PAGE).expect("written");
+    let path = list.display().to_string().replace('\\', "/");
+    let uri = crate::content::tree::file_uri(&path);
+    assert!(uri.contains("my%20lists"), "{uri}");
+    let control = rig.control(&format!(
+        "[store.mcps.catalogs]\nuri = \"{uri}\"\npath = \"{path}\"\n"
+    ));
+    let other = key("sha256:aa", &[Grant::OverlayWrite, Grant::Folders]);
+    for label in ["uri", "path"] {
+        let read = rig.catalog(&control, "mcps", label, json!({}));
+        assert_eq!(names(&read, "servers").len(), 2, "{label}: {read}");
+        // Another person's key has no working root that holds the list.
+        let refused = ask(
+            &control,
+            &other,
+            "store/catalog",
+            json!({"type": "mcps", "label": label}),
+        );
+        let why = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            why.contains("a folder this key may browse"),
+            "{label}: {refused}"
+        );
+    }
+}
+
+#[test]
 fn a_catalog_is_kept_for_its_time_and_read_again_when_asked_to() {
     let rig = Rig::new("read-kept");
     let control = rig.control_keeping(

@@ -299,8 +299,30 @@ impl Files {
         let Some(resolved) = resolved else {
             return false;
         };
-        let kept = self
-            .config
+        if self.in_own_folder(&resolved) {
+            return false;
+        }
+        // The place must be a repository's own top level, or git could fall back to a sibling `<path>.git`.
+        fs::symlink_metadata(resolved.join(".git")).is_ok_and(|meta| meta.is_dir())
+            || (resolved.join("HEAD").is_file() && resolved.join("objects").is_dir())
+    }
+
+    /// Whether `caller` may be shown the list canoa.cfg names at `path` on this computer: the person's own keys wherever it is,
+    /// another key only below a working root of an entry it may use and never in a folder this host keeps for itself.
+    pub(crate) fn may_read_list(&self, caller: &Caller, path: &Path) -> bool {
+        caller.may(super::Grant::Folders)
+            && match caller {
+                Caller::Owner | Caller::Peer { own: true, .. } => true,
+                Caller::Peer { .. } => {
+                    confined(&path.to_string_lossy(), &self.roots_of(caller, false))
+                        .is_ok_and(|resolved| !self.in_own_folder(&resolved))
+                }
+            }
+    }
+
+    /// Whether `resolved` is in the folder canoa.cfg is in or in the host's state folder, which no other key names as a source.
+    fn in_own_folder(&self, resolved: &Path) -> bool {
+        self.config
             .iter()
             .filter_map(|file| file.parent())
             .chain(
@@ -308,13 +330,8 @@ impl Files {
                     .iter()
                     .filter_map(|dir| dir.parent().and_then(Path::parent)),
             )
-            .filter_map(|dir| fs::canonicalize(dir).ok().map(plain));
-        if kept.into_iter().any(|dir| resolved.starts_with(dir)) {
-            return false;
-        }
-        // The place must be a repository's own top level, or git could fall back to a sibling `<path>.git`.
-        fs::symlink_metadata(resolved.join(".git")).is_ok_and(|meta| meta.is_dir())
-            || (resolved.join("HEAD").is_file() && resolved.join("objects").is_dir())
+            .filter_map(|dir| fs::canonicalize(dir).ok().map(plain))
+            .any(|dir| resolved.starts_with(dir))
     }
 
     /// `fs/list`: the folders in `path`, or the places to start from when it names none.
