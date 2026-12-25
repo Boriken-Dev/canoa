@@ -94,9 +94,7 @@ pub(crate) struct Seat {
 /// The session the database `db` holds, if it holds one it can read.
 fn stored(db: &HostDb) -> Option<Record> {
     db.store()
-        .read(|tx| {
-            tx.get(&db.tables().assistant_session, &only())
-        })
+        .read(|tx| tx.get(&db.tables().assistant_session, &only()))
         .map_err(|error| tracing::warn!("the assistant's session could not be read: {error}"))
         .ok()
         .flatten()

@@ -200,9 +200,7 @@ fn door_error(home: &Path) -> Option<String> {
     let db = crate::host_db::HostDb::open(Some(home)).ok()?;
     let status = db
         .store()
-        .read(|tx| {
-            tx.get(&db.tables().door_status, &crate::host_db::only())
-        })
+        .read(|tx| tx.get(&db.tables().door_status, &crate::host_db::only()))
         .ok()??;
     status
         .row

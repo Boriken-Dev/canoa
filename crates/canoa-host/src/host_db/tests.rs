@@ -41,7 +41,7 @@ fn put(db: &HostDb, row: &LastRun) {
 
 fn get(db: &HostDb) -> Option<LastRun> {
     db.store()
-        .read(|tx| Ok::<_, coqui_db::Error>(tx.get(&db.tables().last_run, &only())?))
+        .read(|tx| tx.get(&db.tables().last_run, &only()))
         .expect("read")
         .map(|stored| stored.row)
 }
@@ -133,7 +133,8 @@ fn a_home_that_is_not_a_folder_is_a_sentence_and_the_host_goes_on_in_memory() {
 fn a_damaged_file_is_refused_left_as_it_was_and_the_host_goes_on_in_memory() {
     let home = Home::new("damaged");
     let file = home.path().join(FILE);
-    let garbage = b"this is not a database, and it is long enough to have a header of its own: 0123456789";
+    let garbage =
+        b"this is not a database, and it is long enough to have a header of its own: 0123456789";
     std::fs::write(&file, garbage).expect("garbage");
     let Err(error) = HostDb::open(Some(home.path())) else {
         panic!("a damaged file opened");
@@ -154,7 +155,10 @@ fn a_file_a_newer_build_made_is_refused_left_as_it_was_and_the_host_goes_on_in_m
         .table(&tables.last_run)
         .build()
         .expect("a schema");
-    drop(Store::open(Location::file(&file), &newer, coqui_db::Settings::default()).expect("a newer file"));
+    drop(
+        Store::open(Location::file(&file), &newer, coqui_db::Settings::default())
+            .expect("a newer file"),
+    );
     let before = std::fs::read(&file).expect("read");
     let Err(Error::Db(error)) = HostDb::open(Some(home.path())) else {
         panic!("a newer file opened");
@@ -173,8 +177,11 @@ fn the_host_state_database_is_private() {
     let home = Home::new("mode");
     // A file made earlier with wider rights is narrowed.
     std::fs::write(home.path().join(FILE), b"").expect("a file");
-    std::fs::set_permissions(home.path().join(FILE), std::fs::Permissions::from_mode(0o644))
-        .expect("mode");
+    std::fs::set_permissions(
+        home.path().join(FILE),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .expect("mode");
     let db = HostDb::open(Some(home.path())).expect("opened");
     put(&db, &run("1"));
     let mut seen = 0;
@@ -182,7 +189,11 @@ fn the_host_state_database_is_private() {
         let path = home.path().join(name);
         if path.exists() {
             seen += 1;
-            let mode = std::fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+            let mode = std::fs::metadata(&path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(mode, 0o600, "{name}");
         }
     }

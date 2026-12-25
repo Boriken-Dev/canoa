@@ -175,7 +175,10 @@ fn keep(db: &HostDb, rows: &[Announced]) {
 fn forget(db: &HostDb, names: &[String]) {
     let removed = db.store().write(|tx| {
         for name in names {
-            tx.delete(&db.tables().limit_announcements, &[coqui_db::Value::from(name.as_str())])?;
+            tx.delete(
+                &db.tables().limit_announcements,
+                &[coqui_db::Value::from(name.as_str())],
+            )?;
         }
         Ok::<_, coqui_db::Error>(())
     });

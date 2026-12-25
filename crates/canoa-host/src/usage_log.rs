@@ -450,11 +450,7 @@ impl UsageLog {
                 )?;
                 for stored in oldest {
                     tx.delete(&self.db.tables().usage_seen, &stored.key)?;
-                    forgotten.push((
-                        stored.row.account,
-                        stored.row.session,
-                        stored.row.model,
-                    ));
+                    forgotten.push((stored.row.account, stored.row.session, stored.row.model));
                 }
             }
             Ok::<_, coqui_db::Error>((rows, touched, forgotten))

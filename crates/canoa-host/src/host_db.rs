@@ -252,7 +252,10 @@ impl From<coqui_db::Error> for Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::File(error) => write!(formatter, "the file cannot be made or made private: {error}"),
+            Self::File(error) => write!(
+                formatter,
+                "the file cannot be made or made private: {error}"
+            ),
             Self::Db(error) => write!(formatter, "{error}"),
         }
     }

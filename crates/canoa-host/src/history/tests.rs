@@ -221,8 +221,7 @@ fn an_old_home(name: &str) -> (PathBuf, Document) {
 }
 
 #[test]
-fn the_old_history_files_are_moved_into_the_store_under_the_entry_they_name_and_left_as_they_are()
- {
+fn the_old_history_files_are_moved_into_the_store_under_the_entry_they_name_and_left_as_they_are() {
     let (home, document) = an_old_home("old");
     let file = home
         .join("history")

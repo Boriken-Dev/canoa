@@ -318,7 +318,11 @@ fn the_session_is_made_once_and_answered_again_while_it_runs() {
     assert_eq!(again["cwd"], first["cwd"], "{again}");
 
     let kept = kept_sessions(&host.scratch.0.join("home"));
-    assert_eq!(kept, [session.clone()], "the session is kept in the host's state database");
+    assert_eq!(
+        kept,
+        std::slice::from_ref(&session),
+        "the session is kept in the host's state database"
+    );
     host.stop();
 }
 

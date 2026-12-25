@@ -1589,8 +1589,14 @@ impl Serving {
         let environments =
             crate::environments::Environments::following(config, Arc::clone(&generations));
         crate::reach::install(Arc::clone(&environments), config.reach);
-        let (notices, run_record) =
-            bind_notices(config, options, services.handle(), &telemetry, &generations, &state_db);
+        let (notices, run_record) = bind_notices(
+            config,
+            options,
+            services.handle(),
+            &telemetry,
+            &generations,
+            &state_db,
+        );
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }

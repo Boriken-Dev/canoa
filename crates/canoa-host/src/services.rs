@@ -18,9 +18,9 @@ use canoa::session_service::{
     SessionService, ToolCall,
 };
 use coqui_acp_api::guatiao::library::Registry;
-use coqui_db::records::{Filter, Order};
 use coqui_acp_api::jsonrpc::Carried;
 use coqui_acp_api::mcp::{ToolCall as McpCall, ToolInfo, ToolList, ToolResult};
+use coqui_db::records::{Filter, Order};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

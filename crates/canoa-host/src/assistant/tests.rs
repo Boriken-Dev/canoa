@@ -139,10 +139,7 @@ fn a_session_kept_in_memory_is_the_one_assistants_alone() {
         entry: "a".to_owned(),
         source: "r".to_owned(),
     });
-    assert_eq!(
-        kept_session(&db),
-        Some(("a".to_owned(), "s-2".to_owned()))
-    );
+    assert_eq!(kept_session(&db), Some(("a".to_owned(), "s-2".to_owned())));
     assert_eq!(kept_session(&HostDb::open(None).expect("another")), None);
 }
 

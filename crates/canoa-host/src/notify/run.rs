@@ -25,7 +25,9 @@ pub(crate) enum Start {
 fn seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
 }
 
 /// Writes the row that says a run of `version` began at `started` and `ended` or not, and answers the version the row held.
@@ -110,7 +112,7 @@ mod tests {
         let (record, _) = Record::begin(&db, "1.0.0");
         let read = || {
             db.store()
-                .read(|tx| Ok::<_, coqui_db::Error>(tx.get(&db.tables().last_run, &only())?))
+                .read(|tx| tx.get(&db.tables().last_run, &only()))
                 .expect("read")
                 .expect("a row")
                 .row

@@ -134,11 +134,7 @@ pub(super) fn write_admitted(
 /// The keys `db` holds that the add-in's page may still hold: those the trust store still accepts (a key taken away with `revoke`
 /// is not held again), and, when a request now has to carry the secret, only those admitted when it had to. A database that cannot
 /// be read holds none.
-pub(super) fn read_admitted(
-    db: &HostDb,
-    secret: bool,
-    store: &TrustStore,
-) -> BTreeSet<PeerId> {
+pub(super) fn read_admitted(db: &HostDb, secret: bool, store: &TrustStore) -> BTreeSet<PeerId> {
     let rows = db.store().read(|tx| {
         tx.find(
             &db.tables().admitted_pages,
