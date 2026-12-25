@@ -15,6 +15,10 @@
 //!
 //! This file is also compiled into the integration tests' support module, so it names nothing of the crate.
 //!
+//! On Windows the same call puts the test process in a job object that ends whatever is in it when the process goes, however it
+//! goes: a host a test started, and the programs that host started in turn, no longer outlive a test run that was killed or timed
+//! out (a process that asks to leave the job, as a detached run does, still can).
+//!
 //! `set_var` is `unsafe`: it races with another thread reading the environment through C. The process has no thread that does
 //! that before the first call, and the call comes before a test reads anything of the person's.
 #![allow(
@@ -106,8 +110,28 @@ fn state() -> &'static Isolated {
         // python.org; with this set it says none is installed instead, and a test reaches no network.
         // SAFETY: as above.
         unsafe { std::env::set_var("PYTHON_MANAGER_AUTOMATIC_INSTALL", "0") };
+        #[cfg(windows)]
+        end_with_this_process();
         Isolated { root, real_home }
     })
+}
+
+/// Puts this process in a job object that kills everything in it when the process's last handle on the job closes, which the
+/// system does when the process ends. Each process the test starts afterwards is in the job, its own children too. The job allows
+/// a process that asks to break away from it (a detached run does) so that one is still its own. A process that cannot be put in
+/// a job (it is in one that does not allow a second) is left as it was: the tests still run, and what they started is the
+/// test's to end.
+#[cfg(windows)]
+fn end_with_this_process() {
+    let mut limits = win32job::ExtendedLimitInfo::new();
+    limits.limit_kill_on_job_close().limit_breakaway_ok();
+    let Ok(job) = win32job::Job::create_with_limit_info(&limits) else {
+        return;
+    };
+    if job.assign_current_process().is_ok() {
+        // Closing the handle ends the job, so it is kept for as long as the process lives.
+        core::mem::forget(job);
+    }
 }
 
 /// Makes the process's environment the test's own, once.
