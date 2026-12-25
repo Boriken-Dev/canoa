@@ -83,10 +83,7 @@ impl MatcherRule {
 /// Where the portal listens when no file says.
 const DEFAULT_SOCKET: &str = "/run/canoa-portal/portal.sock";
 
-/// Where the portal keeps its ledger of people when `[instances.identity] ledger` does not say, and a controller needs one.
-pub const DEFAULT_LEDGER: &str = "/var/lib/canoa-portal/people.jsonl";
-
-/// Where the portal keeps the sessions of signed-in browsers when `database` does not say.
+/// Where the portal keeps the sessions of signed-in browsers and its people when `database` does not say.
 pub const DEFAULT_DATABASE: &str = "/var/lib/canoa-portal/portal.sqlite3";
 
 /// Where a person's key comes from (`[instances.identity] source`).
@@ -142,9 +139,6 @@ pub enum StorageMode {
 pub struct IdentitySettings {
     /// `source`: `sign-in` (default) or `generated`.
     pub source: IdSource,
-    /// `ledger`: the file of people. Unset: none for a controller that reaches hosts over sockets (the person's own account is
-    /// their identity), `DEFAULT_LEDGER` for any other.
-    pub ledger: Option<PathBuf>,
     /// `outer_base`: the first id outside that the portal gives people.
     pub outer_base: u64,
     /// `map_size`: how many ids each person has.
@@ -157,7 +151,6 @@ impl Default for IdentitySettings {
     fn default() -> Self {
         Self {
             source: IdSource::SignIn,
-            ledger: None,
             outer_base: 2_200_000_000,
             map_size: 65_536,
             people: 10_000,
@@ -244,8 +237,9 @@ pub struct Settings {
     /// `site`: the web app's build, the files a signed-in browser is given. Required.
     pub site: Option<PathBuf>,
     /// `database`: the SQLite file, in the portal's state folder, that keeps the sessions of signed-in browsers, so that a
-    /// restart signs nobody out. It holds digests of what browsers carry, never what signs one in; the portal makes it readable
-    /// by its own account alone. A file that cannot be opened stops the portal at its start.
+    /// restart signs nobody out, and the people the portal gave a slot (`canoa portal people`). It holds digests of what browsers
+    /// carry, never what signs one in; the portal makes it readable by its own account alone. A file that cannot be opened stops
+    /// the portal at its start.
     pub database: PathBuf,
     /// `brand`: a `brand.json` (`name`, `icon`, `accent`, `accent_on_dark`; the icon is an SVG, its path relative to this file) whose
     /// name and mark the portal's pages carry; `accent` and `accent_on_dark` colour the mark. Unset: the build's own brand.
@@ -554,15 +548,6 @@ impl Settings {
             .is_some_and(|library| !library.is_absolute())
         {
             return Err("instances: `library` is an absolute path".to_owned());
-        }
-        if self
-            .instances
-            .identity
-            .ledger
-            .as_ref()
-            .is_some_and(|ledger| !ledger.is_absolute())
-        {
-            return Err("instances.identity: `ledger` is an absolute path".to_owned());
         }
         if let Some(problem) = self.instances.identity.range().problem() {
             return Err(format!("instances.identity: {problem}"));

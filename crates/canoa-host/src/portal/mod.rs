@@ -12,7 +12,7 @@ pub mod admin;
 mod brand;
 mod conn;
 mod controller;
-mod database;
+pub(crate) mod database;
 #[cfg(test)]
 mod device;
 mod factor;
@@ -59,9 +59,7 @@ pub use controller::build as build_controller;
 pub(crate) use controller::kinds as controller_kinds;
 pub use instance::{Instances, Lease, SystemSettings, Systemd, ask_link, ask_socket, with_link};
 pub use session::{Session, Sessions};
-pub use settings::{
-    DEFAULT_LEDGER, Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings,
-};
+pub use settings::{Entry, IdentitySettings, InstanceSettings, MatcherRule, Settings};
 pub use signin::{
     Accounts, CertificateStatus, CodeCheck, Enrolment, FactorError, FactorStanding, Held, Kept,
     MAX_PASSWORD, Method, NAME_PATTERN, PasskeyAnswer, PasskeyChallenge, PasskeyError, PasskeyInfo,
@@ -255,7 +253,7 @@ impl Portal {
         let root =
             web::site_root(site, &[]).map_err(|error| PortalError::Site(error.to_string()))?;
         // Before anything listens: a portal that cannot keep sessions does not start.
-        let tables = database::open(&settings.database).map_err(PortalError::Database)?;
+        let (tables, store) = database::open(&settings.database).map_err(PortalError::Database)?;
         let sessions = Sessions::new(
             Arc::new(tables.table::<SessionRecord>(database::SESSIONS)),
             settings.session,
@@ -292,8 +290,11 @@ impl Portal {
         let info = controller
             .describe()
             .map_err(|error| PortalError::Settings(format!("instances: {error}")))?;
-        let people =
-            people::People::new(&settings.instances, &info).map_err(PortalError::Settings)?;
+        let people = people::People::new(&settings.instances, &info, store)
+            .map_err(PortalError::Settings)?;
+        people
+            .check_known(controller.list(&crate::reach::host()).map_or(0, |listed| listed.len()))
+            .map_err(PortalError::Settings)?;
         let instances = Instances::new(
             controller,
             settings.idle,

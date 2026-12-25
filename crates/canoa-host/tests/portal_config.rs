@@ -179,37 +179,50 @@ x = 1
     );
 }
 
-#[test]
-fn the_ledger_of_people_is_listed_and_released_by_the_command_and_its_range_is_checked() {
-    let dir = Folder::new("people");
-    let ledger = dir.0.join("people.jsonl");
-    std::fs::write(
-        &ledger,
-        "{\"key\":\"uid:7\",\"name\":\"alice\",\"slot\":0}\n{\"key\":\"uid:8\",\"name\":\"bob\",\"slot\":3}\n",
-    )
-    .unwrap();
+/// A canoa.cfg whose portal keeps its database in `dir`, with a range of its own and a `list` that names no instance.
+fn people_config(dir: &Folder) -> (PathBuf, String) {
     let file = dir.0.join("canoa.cfg");
-    // `list` is the program that says which instances run; nothing does here, so nobody holds a slot but the ledger.
     std::fs::write(
         &file,
         format!(
-            "[portal.instances.settings]\nlist = \"/bin/true\"\n[portal.instances.identity]\nledger = \"{}\"\nouter_base = 3000000000\nmap_size = 1000\npeople = 100\n",
-            ledger.display()
+            "[portal]\ndatabase = \"{}\"\n[portal.instances.settings]\nlist = \"/bin/true\"\n[portal.instances.identity]\nouter_base = 3000000000\nmap_size = 1000\npeople = 100\n",
+            dir.0.join("portal.sqlite3").display()
         ),
     )
     .unwrap();
     let config = file.display().to_string();
-    let lines = |output: &Output| -> Vec<serde_json::Value> {
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    };
+    (file, config)
+}
+
+fn lines(output: &Output) -> Vec<serde_json::Value> {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+const OLD_PEOPLE: &str = "{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":0}\n{\"key\":\"uid:8\",\"name\":\"person\",\"slot\":3}\n{\"next\":4}\n";
+
+#[test]
+fn the_people_are_imported_listed_and_released_by_the_command_and_its_range_is_checked() {
+    let dir = Folder::new("people");
+    let old = dir.0.join("people.jsonl");
+    std::fs::write(&old, OLD_PEOPLE).unwrap();
+    let (_, config) = people_config(&dir);
+    // Before an import the database is not there, and nobody is listed.
+    assert!(lines(&run(&config, &dir.0, &["people", "list"])).is_empty());
+    assert!(!dir.0.join("portal.sqlite3").exists(), "a list makes nothing");
+    let imported = lines(&run(
+        &config,
+        &dir.0,
+        &["people", "import", old.to_str().unwrap()],
+    ));
+    assert_eq!(imported[0]["imported"], 2);
     let listed = lines(&run(&config, &dir.0, &["people", "list"]));
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert_eq!(listed[0]["key"], "uid:7");
@@ -223,14 +236,83 @@ fn the_ledger_of_people_is_listed_and_released_by_the_command_and_its_range_is_c
     let after = lines(&run(&config, &dir.0, &["people", "list"]));
     assert_eq!(after.len(), 1);
     assert_eq!(after[0]["key"], "uid:8");
-    // The slot is not given again: the counter is past both.
-    assert!(
-        std::fs::read_to_string(&ledger)
-            .unwrap()
-            .contains("{\"next\":4}")
-    );
     let again = lines(&run(&config, &dir.0, &["people", "release", "uid:7"]));
     assert_eq!(again[0]["found"], false);
+    // The old file is read and left where it was.
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), OLD_PEOPLE);
+}
+
+#[test]
+fn an_import_that_cannot_be_made_whole_changes_nothing_and_says_why() {
+    let dir = Folder::new("import-refused");
+    let (_, config) = people_config(&dir);
+    let import = |text: &str| {
+        let old = dir.0.join("old.jsonl");
+        std::fs::write(&old, text).unwrap();
+        run(&config, &dir.0, &["people", "import", old.to_str().unwrap()])
+    };
+    let refused = |output: &Output, word: &str| {
+        assert!(!output.status.success(), "{output:?}");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(said.contains(word), "{word}: {said}");
+    };
+    refused(
+        &import("{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":0}\nnot json\n"),
+        "line 2",
+    );
+    refused(
+        &import("{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":0}\n{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":1}\n"),
+        "uid:7",
+    );
+    refused(
+        &import("{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":2}\n{\"key\":\"uid:8\",\"name\":\"person\",\"slot\":2}\n"),
+        "slot 2",
+    );
+    let missing = run(&config, &dir.0, &["people", "import", "/no/such/file"]);
+    refused(&missing, "/no/such/file");
+    assert!(lines(&run(&config, &dir.0, &["people", "list"])).is_empty());
+    // Into a table that holds people, nothing more comes in.
+    assert!(import(OLD_PEOPLE).status.success());
+    let again = import("{\"key\":\"uid:9\",\"name\":\"other\",\"slot\":0}\n");
+    refused(&again, "already holds 2 people");
+    assert_eq!(lines(&run(&config, &dir.0, &["people", "list"])).len(), 2);
+}
+
+#[test]
+fn the_people_commands_are_refused_with_status_2_for_a_database_another_account_owns() {
+    use std::os::unix::fs::MetadataExt as _;
+    let dir = Folder::new("people-owner");
+    let mine = dir.0.join("mine");
+    std::fs::write(&mine, "").unwrap();
+    // A file the system owns: only a user who is not root can be refused it.
+    let theirs = Path::new("/etc/passwd");
+    if std::fs::metadata(theirs).unwrap().uid() == std::fs::metadata(&mine).unwrap().uid() {
+        eprintln!("skipped: this user owns /etc/passwd");
+        return;
+    }
+    let file = dir.0.join("canoa.cfg");
+    std::fs::write(
+        &file,
+        "[portal]\ndatabase = \"/etc/passwd\"\n[portal.instances.settings]\nlist = \"/bin/true\"\n",
+    )
+    .unwrap();
+    let config = file.display().to_string();
+    let old = dir.0.join("old.jsonl");
+    std::fs::write(&old, OLD_PEOPLE).unwrap();
+    for args in [
+        vec!["people", "list"],
+        vec!["people", "release", "uid:7"],
+        vec!["people", "import", old.to_str().unwrap()],
+    ] {
+        let refused = run(&config, &dir.0, &args);
+        assert_eq!(refused.status.code(), Some(2), "{args:?}: {refused:?}");
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains("belongs to another account"),
+            "{}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+    }
+    assert!(std::fs::read(theirs).unwrap().starts_with(b"root:"), "the file is as it was");
 }
 
 #[test]
@@ -243,10 +325,6 @@ fn the_identity_keys_of_the_instances_are_read_and_a_range_that_cannot_be_used_i
     for (key, value) in [
         ("instances.identity.people", "50"),
         ("instances.identity.source", "generated"),
-        (
-            "instances.identity.ledger",
-            "/var/lib/canoa-portal/people.jsonl",
-        ),
         ("instances.map", "when_possible"),
         ("instances.rights", "sudo"),
         ("instances.storage", "instance"),
@@ -266,7 +344,7 @@ fn the_identity_keys_of_the_instances_are_read_and_a_range_that_cannot_be_used_i
         ("instances.identity.people", "0", "range"),
         ("instances.identity.outer_base", "4294967000", "4294967295"),
         ("instances.identity.map_size", "0", "range"),
-        ("instances.identity.ledger", "people.jsonl", "ledger"),
+        ("instances.identity.ledger", "/var/lib/canoa-portal/people.jsonl", "ledger"),
         ("instances.identity.source", "invented", "source"),
         ("instances.identity.extra", "1", "extra"),
         ("instances.map", "sometimes", "map"),

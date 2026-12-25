@@ -250,7 +250,6 @@ crates/canoa-host/src/panel_tabs.rs json_macro 2
 crates/canoa-host/src/panel_tabs.rs value_sig 1
 crates/canoa-host/src/portal/brand.rs json_parse 3
 crates/canoa-host/src/portal/device.rs json_parse 2
-crates/canoa-host/src/portal/ledger.rs json_macro 2
 crates/canoa-host/src/portal/ledger.rs json_parse 1
 crates/canoa-host/src/portal/mod.rs json_parse 1
 crates/canoa-host/src/portal/office.rs json_parse 1

@@ -65,8 +65,8 @@ enum PortalAction {
         #[command(subcommand)]
         action: InstanceAction,
     },
-    /// The ledger of people the portal gives a slot, which names their instance and storage and is the slice of ids outside a
-    /// container that is theirs.
+    /// The people the portal gives a slot, which names their instance and storage and is the slice of ids outside a container that
+    /// is theirs, kept in the portal's database.
     People {
         #[command(subcommand)]
         action: PeopleAction,
@@ -76,16 +76,23 @@ enum PortalAction {
 /// `canoa portal people`.
 #[derive(clap::Subcommand, Debug)]
 enum PeopleAction {
-    /// Print one line for each person in the ledger: their key, name, slot and the first id outside that is theirs.
+    /// Print one line for each person: their key, name, slot and the first id outside that is theirs.
     List,
     /// Print what of this machine's own accounts and sub-id ranges lies inside the ids the portal gives people. Nothing printed
     /// means nothing overlaps.
     Check,
-    /// Take the person KEY (`uid:N` or `name:NAME`, as `list` shows it) out of the ledger, so they are a new person at their next
+    /// Take the person KEY (`uid:N` or `name:NAME`, as `list` shows it) out of the people, so they are a new person at their next
     /// sign-in. Refused while they have an instance or storage; their slot is never given again.
     Release {
         /// The person's key.
         key: String,
+    },
+    /// Read FILE, the file of people an earlier portal kept (`people.jsonl`), once, into an empty database: each person with their
+    /// slot, and a counter past every slot and the file's own. It changes nothing when the file cannot be read (the line is named),
+    /// names a key or a slot twice, or the database already holds people; run it as the portal's account, before the portal starts.
+    Import {
+        /// The old file of people.
+        file: std::path::PathBuf,
     },
 }
 
@@ -534,16 +541,14 @@ fn portal_people(
     action: &PeopleAction,
     front: &dyn Front,
 ) -> Result<(), Failed> {
-    use crate::portal::ledger::{people, release};
     let identity = &settings.instances.identity;
-    let path = identity
-        .ledger
-        .clone()
-        .unwrap_or_else(|| std::path::PathBuf::from(crate::portal::DEFAULT_LEDGER));
     let range = identity.range();
     match action {
         PeopleAction::List => {
-            for each in people(&path).map_err(Failed::run)? {
+            let Some(ledger) = open_people(settings, false)? else {
+                return Ok(());
+            };
+            for each in ledger.list().map_err(Failed::run)? {
                 let line = serde_json::json!({
                     "key": each.key,
                     "name": each.name,
@@ -586,13 +591,67 @@ fn portal_people(
                     each.slot
                 )));
             }
-            let found = release(&path, key).map_err(Failed::run)?;
+            let found = match open_people(settings, false)? {
+                Some(ledger) => ledger.release(key).map_err(Failed::run)?,
+                None => false,
+            };
             print(
                 front,
                 &serde_json::json!({"released": key, "found": found}).to_string(),
             )
         }
+        PeopleAction::Import { file } => {
+            let text = std::fs::read_to_string(file)
+                .map_err(|error| Failed::run(format!("{} cannot be read: {error}", file.display())))?;
+            let ledger = open_people(settings, true)?
+                .ok_or_else(|| Failed::run("the portal's database cannot be made"))?;
+            let imported = ledger
+                .import(&text)
+                .map_err(|error| Failed::run(format!("{}: {error}", file.display())))?;
+            #[derive(serde::Serialize)]
+            struct Imported {
+                imported: usize,
+                from: String,
+            }
+            let said = serde_json::to_string(&Imported {
+                imported,
+                from: file.display().to_string(),
+            })
+            .map_err(Failed::run)?;
+            print(front, &said)
+        }
     }
+}
+
+/// The people of the portal's database, for a command run as the portal's account: status 2 when the file belongs to another
+/// account, which the portal could not open once the command had written to it. With `make` false a file that is not there yet
+/// holds nobody and is not made.
+fn open_people(
+    settings: &crate::portal::Settings,
+    make: bool,
+) -> Result<Option<crate::portal::ledger::Ledger>, Failed> {
+    use std::os::unix::fs::MetadataExt as _;
+    let path = &settings.database;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.uid() != rustix::process::geteuid().as_raw() => {
+            return Err(Failed::usage(format!(
+                "{} belongs to another account (user id {}): run this command as the portal's account",
+                path.display(),
+                meta.uid()
+            )));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !make => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(Failed::run(format!("{}: {error}", path.display())));
+        }
+    }
+    let (_, store) = crate::portal::database::open(path).map_err(Failed::run)?;
+    Ok(Some(crate::portal::ledger::Ledger::new(
+        store,
+        settings.instances.identity.people,
+    )))
 }
 
 /// `canoa portal passkeys`: an administrator's way to list and remove passkeys, in the files the portal reads.

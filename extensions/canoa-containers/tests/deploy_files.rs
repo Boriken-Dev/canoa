@@ -105,11 +105,25 @@ fn the_composes_portal_settings_are_ones_the_docker_provider_accepts_and_name_wh
         "the engine's socket is mounted at {socket}"
     );
     assert!(mounted("/etc/canoa/canoa.cfg"));
-    assert!(mounted("/var/lib/canoa-portal"), "the ledger's volume");
-    let ledger = config["portal"]["instances"]["identity"]["ledger"]
-        .as_str()
-        .expect("ledger");
-    assert!(ledger.starts_with("/var/lib/canoa-portal/"));
+    assert!(
+        mounted("/var/lib/canoa-portal"),
+        "the volume of the portal's database, where its default lies"
+    );
+    // The people are in the portal's database, which is in that volume unless the file says otherwise.
+    if let Some(database) = config["portal"].get("database") {
+        assert!(
+            database
+                .as_str()
+                .expect("a path")
+                .starts_with("/var/lib/canoa-portal/")
+        );
+    }
+    assert!(
+        config["portal"]["instances"]
+            .get("identity")
+            .is_none_or(|identity| identity.get("ledger").is_none()),
+        "the old file of people is not named"
+    );
     let socket_dir =
         std::path::Path::new(config["portal"]["socket"].as_str().expect("portal socket"))
             .parent()

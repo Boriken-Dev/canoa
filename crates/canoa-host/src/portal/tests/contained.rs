@@ -257,23 +257,23 @@ fn folder(tag: &str) -> std::path::PathBuf {
 fn instances(
     controller: &Arc<Contained>,
     configure: impl FnOnce(&mut InstanceSettings),
-    ledger: &std::path::Path,
+    database: &std::path::Path,
 ) -> Arc<Instances> {
-    idle_after(controller, Duration::from_secs(60), configure, ledger)
+    idle_after(controller, Duration::from_secs(60), configure, database)
 }
 
 fn idle_after(
     controller: &Arc<Contained>,
     idle: Duration,
     configure: impl FnOnce(&mut InstanceSettings),
-    ledger: &std::path::Path,
+    database: &std::path::Path,
 ) -> Arc<Instances> {
     let mut settings = InstanceSettings::default();
-    settings.identity.ledger = Some(ledger.to_path_buf());
     configure(&mut settings);
     let controller: Arc<dyn InstanceController> = controller.clone();
     let info = controller.describe().expect("described");
-    let people = People::new(&settings, &info).expect("people");
+    let (_, store) = crate::portal::database::open(database).expect("the portal's database");
+    let people = People::new(&settings, &info, store).expect("people");
     Instances::new(controller, idle, Duration::from_secs(5), 4, 10, people)
 }
 
@@ -284,7 +284,7 @@ fn a_host_over_tcp_is_started_with_a_slot_a_slice_of_ids_and_a_key_and_is_reache
     let people = instances(
         &controller,
         |settings| settings.rights = crate::portal::settings::RightsMode::Sudo,
-        &dir.join("people.jsonl"),
+        &dir.join("portal.sqlite3"),
     );
     let _alice = people.acquire("alice", 5000).expect("alice's host");
     let _bob = people.acquire("bob", 70_000).expect("bob's host");
@@ -335,7 +335,7 @@ fn a_host_over_tcp_is_started_with_a_slot_a_slice_of_ids_and_a_key_and_is_reache
 fn an_address_that_does_not_hold_the_key_is_not_the_persons_host() {
     let dir = folder("impostor");
     let controller = Contained::new();
-    let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
+    let people = instances(&controller, |_| {}, &dir.join("portal.sqlite3"));
     let _lease = people.acquire("alice", 5000).expect("alice's host");
     let real = controller.running.lock().expect("lock")["alice"].address;
     let secret = controller.running.lock().expect("lock")["alice"]
@@ -403,12 +403,12 @@ fn an_address_that_does_not_hold_the_key_is_not_the_persons_host() {
 fn a_portal_that_started_anew_finds_the_host_and_its_key_from_the_controller() {
     let dir = folder("adopt");
     let controller = Contained::new();
-    let ledger = dir.join("people.jsonl");
-    let first = instances(&controller, |_| {}, &ledger);
+    let database = dir.join("portal.sqlite3");
+    let first = instances(&controller, |_| {}, &database);
     drop(first.acquire("alice", 5000).expect("alice's host"));
     drop(first);
     // A new portal knows nothing of the host but what the controller and the ledger say.
-    let second = instances(&controller, |_| {}, &ledger);
+    let second = instances(&controller, |_| {}, &database);
     second.adopt();
     let answer = second
         .ask("alice", 5000, &IntroductionRequest::Index)
@@ -432,13 +432,44 @@ fn a_portal_that_started_anew_finds_the_host_and_its_key_from_the_controller() {
 }
 
 #[test]
+fn a_portal_with_an_empty_database_will_not_bind_while_the_controller_lists_instances() {
+    let dir = folder("unknown");
+    let controller = Contained::new();
+    let known = dir.join("portal.sqlite3");
+    drop(
+        instances(&controller, |_| {}, &known)
+            .acquire("ana", 5000)
+            .expect("ana's host"),
+    );
+    let listed = |controller: &Arc<Contained>| {
+        let controller: Arc<dyn InstanceController> = controller.clone();
+        controller.list(&crate::reach::host()).expect("listed").len()
+    };
+    assert_eq!(listed(&controller), 1);
+    let people = |database: &std::path::Path| {
+        let controller: Arc<dyn InstanceController> = controller.clone();
+        let info = controller.describe().expect("described");
+        let (_, store) = crate::portal::database::open(database).expect("the portal's database");
+        People::new(&InstanceSettings::default(), &info, store).expect("people")
+    };
+    // The database that made the host knows its person: the portal binds.
+    people(&known).check_known(1).expect("a known person");
+    // A new, empty database cannot tell whose the host is: the bind stops and says what to do.
+    let why = people(&dir.join("empty.sqlite3"))
+        .check_known(1)
+        .expect_err("an empty database");
+    assert!(why.contains("canoa portal people import"), "{why}");
+    std::fs::remove_dir_all(&dir).expect("cleaned");
+}
+
+#[test]
 fn a_ledger_with_no_slot_left_refuses_the_start_and_starts_nothing() {
     let dir = folder("full");
     let controller = Contained::new();
     let people = instances(
         &controller,
         |settings| settings.identity.people = 1,
-        &dir.join("people.jsonl"),
+        &dir.join("portal.sqlite3"),
     );
     drop(people.acquire("alice", 1).expect("the only slot"));
     let refused = people.acquire("bob", 2).expect_err("no room");
@@ -469,7 +500,7 @@ fn squat(address: core::net::SocketAddr) -> Arc<AtomicBool> {
 fn a_name_the_directory_gives_to_another_account_does_not_reach_the_first_persons_host() {
     let dir = folder("renamed");
     let controller = Contained::new();
-    let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
+    let people = instances(&controller, |_| {}, &dir.join("portal.sqlite3"));
     drop(people.acquire("alice", 5000).expect("the first alice"));
     let reach = |uid| people.with_target("alice", uid, &Target::Control, 1 << 20, |_| ());
     assert!(reach(5000).is_ok());
@@ -497,7 +528,7 @@ fn what_the_portal_knew_of_a_stopped_host_is_forgotten_so_a_squatter_at_its_addr
         &controller,
         Duration::ZERO,
         |_| {},
-        &dir.join("people.jsonl"),
+        &dir.join("portal.sqlite3"),
     );
     drop(people.acquire("alice", 5000).expect("alice's host"));
     let address = controller.running.lock().expect("lock")["alice"].address;
@@ -521,7 +552,7 @@ fn what_the_portal_knew_of_a_stopped_host_is_forgotten_so_a_squatter_at_its_addr
 fn a_host_that_is_gone_and_whose_address_something_else_took_is_started_again() {
     let dir = folder("squatted");
     let controller = Contained::new();
-    let people = instances(&controller, |_| {}, &dir.join("people.jsonl"));
+    let people = instances(&controller, |_| {}, &dir.join("portal.sqlite3"));
     drop(people.acquire("alice", 5000).expect("alice's host"));
     // The host is lost without the portal being told: the controller no longer has it, and another process holds its address.
     let lost = controller

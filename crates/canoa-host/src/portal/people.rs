@@ -2,17 +2,17 @@
 //! rest of what a start says about them. A controller that reaches hosts only over sockets has no use for a ledger: the person's own
 //! account is their identity, and their slot is their account's id.
 
+use alloc::sync::Arc;
 use std::io;
-use std::path::PathBuf;
+
+use coqui_db::records::Store;
 
 use canoa::instance_controller::{
     ControllerInfo, IdMap, Limits, LinkKind, LinkSecret, Person, Rights, Start, Storage,
 };
 
 use super::ledger::{Ledger, LedgerError, Range};
-use super::settings::{
-    DEFAULT_LEDGER, IdSource, InstanceSettings, MapMode, RightsMode, StorageMode,
-};
+use super::settings::{IdSource, InstanceSettings, MapMode, RightsMode, StorageMode};
 use crate::portal_link::LinkKey;
 
 /// What a start says of the person and of what their instance may have.
@@ -33,28 +33,20 @@ pub struct People {
 }
 
 impl People {
-    /// What `settings` say of the people of a controller that `info` describes, with the ledger opened when the controller needs
-    /// one: it offers no link over sockets, or `[instances.identity] ledger` names one.
+    /// What `settings` say of the people of a controller that `info` describes, with the ledger over `store`, the portal's
+    /// database, when the controller needs one: it offers no link over sockets.
     ///
     /// # Errors
     ///
-    /// A message naming `[instances]` when the ledger cannot be read, or a ledger is wanted for a controller that gives no storage
-    /// the settings ask for.
-    pub fn new(settings: &InstanceSettings, info: &ControllerInfo) -> Result<Self, String> {
+    /// A message naming `[instances]`.
+    pub fn new(
+        settings: &InstanceSettings,
+        info: &ControllerInfo,
+        store: Arc<Store>,
+    ) -> Result<Self, String> {
         let identity = &settings.identity;
-        let ledgered = identity.ledger.is_some() || !info.links.contains(&LinkKind::Socket);
-        let ledger = if ledgered {
-            let path = identity
-                .ledger
-                .clone()
-                .unwrap_or_else(|| PathBuf::from(DEFAULT_LEDGER));
-            Some(
-                Ledger::open(&path, identity.people)
-                    .map_err(|error| format!("instances.identity: {}: {error}", path.display()))?,
-            )
-        } else {
-            None
-        };
+        let ledgered = !info.links.contains(&LinkKind::Socket);
+        let ledger = ledgered.then(|| Ledger::new(store, identity.people));
         let range = identity.range();
         if ledgered && settings.map != MapMode::Never {
             let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
@@ -183,6 +175,30 @@ impl People {
             .is_none_or(|ledger| ledger.holds(key, slot))
     }
 
+    /// Refuses to start when the people are none and the controller lists `instances`: they were made for people this portal does
+    /// not remember, and an empty table would give each of them a new slot, so a new person's storage and ids. The sentence says
+    /// what an administrator does: import the old file of people.
+    ///
+    /// # Errors
+    ///
+    /// A sentence naming the import, or the database that cannot be read.
+    pub fn check_known(&self, instances: usize) -> Result<(), String> {
+        let Some(ledger) = &self.ledger else {
+            return Ok(());
+        };
+        if instances == 0 {
+            return Ok(());
+        }
+        match ledger.is_empty() {
+            Ok(true) => Err(format!(
+                "instances: the controller lists {instances} instance{}, and the portal's database holds no people: if they were made by a portal that kept its people in a file, run `canoa portal people import FILE` (as the portal's account) with that file, once, before the portal starts; their slots are lost otherwise",
+                if instances == 1 { "" } else { "s" }
+            )),
+            Ok(false) => Ok(()),
+            Err(error) => Err(format!("instances: {error}")),
+        }
+    }
+
     /// Whether a ledger is kept.
     #[must_use]
     pub fn has_ledger(&self) -> bool {
@@ -210,19 +226,28 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("canoa-people-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("made");
-        let mut settings = InstanceSettings::default();
-        settings.identity.ledger = Some(dir.join("people.jsonl"));
-        (settings, dir)
+        (InstanceSettings::default(), dir)
+    }
+
+    /// The portal's database in `dir`, as a portal opens it.
+    fn store(dir: &std::path::Path) -> Arc<Store> {
+        crate::portal::database::open(&dir.join("portal.sqlite3"))
+            .expect("opened")
+            .1
     }
 
     #[test]
     fn a_controller_reached_over_sockets_has_no_ledger_and_the_persons_own_id_is_their_slot() {
+        let (_, dir) = settings("sockets");
         let people = People::new(
             &InstanceSettings::default(),
             &info(vec![LinkKind::Socket], false),
+            store(&dir),
         )
         .expect("people");
         assert!(!people.has_ledger());
+        people.check_known(3).expect("nothing to remember");
+        std::fs::remove_dir_all(&dir).expect("cleaned");
         let start = people.start_for("alice", 1001).expect("a start");
         assert_eq!(
             (start.person.key.as_str(), start.person.slot),
@@ -239,7 +264,7 @@ mod tests {
         settings.rights = RightsMode::Sudo;
         settings.storage = StorageMode::Instance;
         settings.storage_bytes = Some(1 << 30);
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect("people");
+        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         assert!(people.has_ledger());
         let alice = people.start_for("alice", 5000).expect("a start");
         let bob = people.start_for("bob", 70_000).expect("a start");
@@ -277,7 +302,7 @@ mod tests {
     #[test]
     fn an_instance_is_a_persons_only_when_the_ledger_gave_that_person_that_slot() {
         let (settings, dir) = settings("agree");
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect("people");
+        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         people.start_for("alice", 5).expect("slot 0");
         people.start_for("bob", 6).expect("slot 1");
         assert!(people.agrees("uid:5", 0));
@@ -290,6 +315,7 @@ mod tests {
         let none = People::new(
             &InstanceSettings::default(),
             &info(vec![LinkKind::Socket], false),
+            store(&dir),
         )
         .expect("people");
         assert!(none.agrees("name:anyone", 0));
@@ -300,7 +326,7 @@ mod tests {
     fn the_map_setting_decides_whether_a_start_asks_for_ids() {
         let (mut settings, dir) = settings("map");
         let start = |settings: &InstanceSettings, per_person| {
-            People::new(settings, &info(vec![LinkKind::Tcp], per_person))
+            People::new(settings, &info(vec![LinkKind::Tcp], per_person), store(&dir))
                 .expect("people")
                 .start_for("alice", 7)
                 .expect("a start")
@@ -319,7 +345,7 @@ mod tests {
     fn a_generated_identity_keys_a_person_by_name_whatever_id_the_sign_in_gave() {
         let (mut settings, dir) = settings("generated");
         settings.identity.source = IdSource::Generated;
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect("people");
+        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         let first = people.start_for("alice", 11).expect("a start");
         let renumbered = people.start_for("alice", 12).expect("a start");
         assert_eq!(first.person.key, "name:alice");
@@ -328,22 +354,32 @@ mod tests {
     }
 
     #[test]
-    fn a_ledger_that_cannot_give_a_slot_refuses_the_start_and_one_that_cannot_be_read_stops_the_portal()
-     {
+    fn a_ledger_that_cannot_give_a_slot_refuses_the_start() {
         let (mut settings, dir) = settings("full");
         settings.identity.people = 1;
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect("people");
+        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         people.start_for("alice", 1).expect("the only slot");
         let full = people.start_for("bob", 2).expect_err("no room");
         assert!(full.to_string().contains("full"), "{full}");
         // The same person again is not a second slot.
         people.start_for("alice", 1).expect("kept");
-        std::fs::write(dir.join("people.jsonl"), "garbage\n").expect("written");
-        let why = People::new(&settings, &info(vec![LinkKind::Tcp], true)).expect_err("corrupt");
+        std::fs::remove_dir_all(&dir).expect("cleaned");
+    }
+
+    #[test]
+    fn an_empty_database_with_running_instances_stops_the_bind_and_names_the_import() {
+        let (settings, dir) = settings("empty");
+        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
+        // No instance listed: a new portal, nothing to remember.
+        people.check_known(0).expect("a new portal starts");
+        let why = people.check_known(2).expect_err("instances nobody remembers");
         assert!(
-            why.contains("instances.identity") && why.contains("line 1"),
+            why.contains("canoa portal people import") && why.contains("2 instances"),
             "{why}"
         );
+        // Once somebody is known, the listed instances are the adoption's to judge.
+        people.start_for("ana", 1).expect("a slot");
+        people.check_known(2).expect("known people");
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 }

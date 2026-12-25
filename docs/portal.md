@@ -799,7 +799,6 @@ controller = "system"                  # the provider's id: `system`, `docker` (
 
 [instances.identity]                   # who a person is to a container controller, and the ids outside that are theirs
 # source = "sign-in"                   # `sign-in`: the key is the id the sign-in gave (uid:N); `generated`: the name (name:NAME)
-# ledger = "/var/lib/{{ program }}-portal/people.jsonl"   # the file of people; default for a controller with no socket link, none otherwise
 # outer_base = 2200000000              # the first id outside the portal gives, then map_size = 65536 for each person,
 # people = 10000                       # for at most this many; outer_base + people * map_size stays below 4294967295
 
@@ -822,6 +821,25 @@ be read or written later answers `503` and signs nobody in or out until it can. 
 `sessions.sqlite3` or `history.sqlite3`. Waiting sign-ins and the Office dialog's hand-offs are not in it: they live in memory and a
 restart starts them over.
 
+The people a container controller gives slots to (`{{ program }} portal people`, above) are in the same file, in two tables. A portal of
+an earlier version kept them in a file of JSON lines, `people.jsonl` (the `[portal.instances.identity] ledger` setting, by default in
+the same folder, `/var/lib/{{ program }}-portal/people.jsonl`). **Updating a portal that has instances running** takes one step more,
+once, because a database with no people would give each person a new slot, and so a new person's storage and ids:
+
+1. Stop the portal. Take the `ledger` line out of `[portal.instances.identity]` of its {{ config_file }} (the key is gone, and a
+   {{ config_file }} that still names it stops the portal at its start); `database` is where the people are now.
+2. Install the new version. Do not start the portal yet.
+3. As the portal's account, import the old file: `{{ program }} portal people import /var/lib/{{ program }}-portal/people.jsonl`
+   (the path your `ledger` named). It reads the file whole and writes every person, with their slot, in one write, and a counter at
+   least one past the highest slot and the file's own `next`, so no slot is given twice. It prints how many people it imported.
+4. Check them with `{{ program }} portal people list`, then start the portal.
+
+The import changes nothing, and says why, when the file cannot be read (the message names the line), names a key or a slot twice, or
+the database already holds people: it is made once, into an empty table. The file is read by this command and by nothing else, and
+it is not deleted; keep it until the list is as you expect, then remove it. A portal started on an empty database while its
+controller lists instances **refuses to start** and names `{{ program }} portal people import`: those instances belong to people it
+would not remember. A portal that never had instances (a new one) starts as it did.
+
 ### The instance controller
 
 The portal does not start a host itself: it asks the provider `[portal.instances] controller` names, of the `instance_controller` kind,
@@ -839,16 +857,17 @@ for a person the portal serves, whose host answers none of it. A change is writt
 `{{ program }} portal config set` writes it, after the portal has been asked whether it would take the whole table; the running
 portal reads its settings when it starts, so it takes the change at its next start.
 
-A controller that runs each host in a container has no account of the person's to name them by, so the portal keeps a ledger of
-people (`[portal.instances.identity] ledger`): the first time a person is started they are given the next slot of a counter, and
+A controller that runs each host in a container has no account of the person's to name them by, so the portal keeps its people in
+its own database (`database`, below): the first time a person is started they are given the next slot of a counter, and
 the slot names their instance and storage and is the slice of ids outside that the controller maps their root to
 (`outer_base + slot * map_size`). A slot is never given twice, not even after `{{ program }} portal people release KEY`, so no one
 inherits another's files. A person is known by the id the sign-in gave them (`uid:N`), or by their name (`source = "generated"`); a
-second name for one id is refused, and a name that comes back under another id is a new person. The ledger is a file of one JSON
-line a person, written only by the portal and by `{{ program }} portal people`; one that cannot be read stops the portal at start
-and is never begun again from nothing. `portal people list` shows it, and `portal people check` prints the accounts and sub-id
-ranges of the machine that lie inside the range, which the portal also logs when it starts. The system controller, which runs
-a person as their own account, keeps no ledger unless `ledger` is set.
+second name for one id is refused, and a name that comes back under another id is a new person. The people are two tables of that
+database, written only by the portal and by `{{ program }} portal people`, in one write each, so portals and the command agree;
+a database that cannot be read stops the portal at start and is never begun again from nothing. `portal people list` shows them, and
+`portal people check` prints the accounts and sub-id ranges of the machine that lie inside the range, which the portal also logs when
+it starts. The commands are run as the portal's account (status 2 when the database belongs to another). The system controller, which
+runs a person as their own account, keeps no people.
 
 `docker` runs each host in a container of a Docker or Podman engine, reached over the engine's own HTTP API (the engine's Unix
 socket, a Windows named pipe, or an address) and never its command line. Its settings, under `[portal.instances.settings]`:

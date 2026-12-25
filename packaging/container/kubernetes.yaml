@@ -132,9 +132,6 @@ data:
     controller = "kubernetes"
     id = "default"
 
-    [portal.instances.identity]
-    ledger = "/var/lib/canoa-portal/people.jsonl"
-
     [portal.instances.settings]
     namespace = "canoa-people"
     image = "registry.example/canoa@sha256:REPLACE"
