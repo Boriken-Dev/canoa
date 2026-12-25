@@ -119,7 +119,7 @@ const _needs = {'Claude': ['claude'], 'Codex': ['codex'], 'Antigravity': ['agy']
 /// The app on [store] at [size], each outside service the test's. Answers what canoa.cfg was written as.
 Future<List<CanoaConfig>> pumpApp(
   WidgetTester tester,
-  SessionStore store, {
+  SessionStore? store, {
   CanoaConfig config = const CanoaConfig(agents: [scripted], density: ChatDensity.verbose),
   Set<String> missing = const {},
   Size size = const Size(1280, 800),

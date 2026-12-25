@@ -6,7 +6,10 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:caney/window_files.dart' show PickedFiles;
+import 'package:canoa/acp/client.dart';
 import 'package:canoa/acp/served_host.dart';
 import 'package:canoa/auth/peer_proof.dart';
 import 'package:canoa/desktop/host_control.dart';
@@ -16,6 +19,7 @@ import 'package:canoa/served/served_app.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/workspace/site.dart';
 import 'package:canoa/workspace/site_meta.dart';
+import 'package:coqui_transport_web/coqui_transport_web.dart' show WebEndpoints;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -23,10 +27,16 @@ import 'package:http/testing.dart';
 
 import 'fixtures/app_fixture.dart';
 import 'fixtures/host_list.dart';
+import 'fixtures/options_agent.dart';
+import 'fixtures/window_file.dart';
 
-/// A control channel that grants the ledger and nothing else.
+/// A control channel that grants the ledger and optionally answers upload/read/scratch calls.
 final class _Control implements HostLink {
+  _Control({this.onRequest});
+
+  final FutureOr<Object?> Function(String method, Map<String, Object?> params)? onRequest;
   final _out = StreamController<String>();
+  final asked = <(String, Map<String, Object?>)>[];
 
   @override
   Stream<String> get messages => _out.stream;
@@ -34,7 +44,11 @@ final class _Control implements HostLink {
   @override
   Future<void> send(String message) async {
     final request = jsonDecode(message) as Map<String, Object?>;
-    final result = switch (request['method']) {
+    final method = request['method']! as String;
+    final params = (request['params'] as Map<Object?, Object?>?)?.cast<String, Object?>() ?? const <String, Object?>{};
+    asked.add((method, params));
+    final custom = await onRequest?.call(method, params);
+    final result = custom ?? switch (method) {
       'host/grants' => {'grants': ['ledger.read', 'ledger.write']},
       'ledger/list' => {'records': <Object?>[]},
       _ => null,
@@ -112,5 +126,77 @@ void main() {
     expect(madeFolder({'_meta': {siteMeta: {'site': servedSite, 'id': 'abc', 'folder': '/docs/Canoa/scratch/app/abc'}}}),
         (id: 'abc', folder: '/docs/Canoa/scratch/app/abc'));
     expect(madeFolder({'_meta': {siteMeta: {'site': servedSite}}}), isNull, reason: 'a host that made none is an error, not a guess');
+  });
+
+  testWidgets('a served page reads an uploaded text attachment from the host when sending a prompt', (tester) async {
+    final uploaded = <int>[];
+    final control = _Control(onRequest: (method, params) {
+      return switch (method) {
+        'host/grants' => {'grants': ['ledger.read', 'ledger.write', 'files']},
+        'fs/scratch' => {'path': '/host/scratch/o1', 'made': true},
+        'upload/put' => () {
+          uploaded.addAll(base64Decode(params['data']! as String));
+          return {'id': 'u1', 'path': '/host/uploads/u1-notes.txt', 'name': 'notes.txt', 'size': uploaded.length};
+        }(),
+        'fs/read' when params['path'] == '/host/uploads/u1-notes.txt' => {
+          'path': '/host/uploads/u1-notes.txt',
+          'name': 'notes.txt',
+          'size': uploaded.length,
+          'kind': 'text',
+          'mime': 'text/plain',
+          'truncated': false,
+          'offset': 0,
+          'data': base64Encode(uploaded),
+        },
+        _ => null,
+      };
+    });
+    final host = ServedHost(
+      peer: 'sha256:${'a' * 64}',
+      method: PeerMethod.noise,
+      entries: const [ServedEntry(name: 'Agent', kind: 'agent', url: 'ws://127.0.0.1:1/agent')],
+      control: const ServedEntry(name: '@control', kind: 'control', url: 'ws://127.0.0.1:1/control'),
+    );
+    final agent = OptionsAgent();
+    const noteText = 'hello from uploaded host file\nline 2';
+    await pumpApp(
+      tester,
+      null,
+      host: ServedSupervisor(host),
+      served: ServedApp.over(host, HostControl.dialing(() async => control)),
+      pickFiles: (_) async => PickedFiles([TextWindowFile('notes.txt', noteText)]),
+      connectEndpoint: (WebEndpoints endpoints, {required String pinnedPeerId, required PeerMethod method,
+          Duration timeout = const Duration(seconds: 10), AgentDecider? decider, AgentElicitor? elicitor,
+          AgentSecrets? secrets, Map<String, Object?> initializeMeta = const {}}) async {
+        final link = agent.openLink('over the endpoint');
+        final client = VerifiedAgent.fromChild(
+          label: 'Agent', messages: link.messages, send: link.send, close: link.close,
+          decider: decider, elicitor: elicitor, initializeMeta: initializeMeta,
+        );
+        await client.initialize();
+        return client;
+      },
+    );
+    await newSession(tester);
+    await chooseWorkspace(tester);
+    await openFolder(tester);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('composer-plus')));
+    await frames(tester);
+    await tester.tap(find.text('Add files or images…'));
+    await settle(tester, 150);
+    expect(find.text('notes.txt'), findsOneWidget);
+
+    await send(tester, 'Look at notes');
+    await settle(tester, 200);
+
+    expect(control.asked.map((call) => call.$1), containsAll(['upload/put', 'fs/read']));
+    final readCall = control.asked.firstWhere((call) => call.$1 == 'fs/read');
+    expect(readCall.$2['path'], '/host/uploads/u1-notes.txt');
+    expect(readCall.$2['raw'], isTrue);
+    final prompt = agent.requests.where((req) => req['method'] == 'session/prompt').single;
+    final blocks = (prompt['params'] as Map)['prompt'] as List;
+    expect(blocks.any((block) => block is Map && block['type'] == 'resource' && (block['resource'] as Map?)?['text'] == noteText), isTrue);
+    await finish(tester);
   });
 }

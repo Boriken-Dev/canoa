@@ -420,4 +420,37 @@ void main() {
       expect(problems.single, contains('not text'));
     });
   });
+
+  group('reading raw bytes from the host', () {
+    test('joins multiple fs/read pages with raw enabled and caps at maxBytes', () async {
+      final payload = Uint8List.fromList([for (var i = 0; i < 10; i++) 0x80 + i]);
+      final link = _Link((method, params) {
+        expect(method, 'fs/read');
+        expect(params['raw'], isTrue);
+        final offset = (params['offset'] as num?)?.toInt() ?? 0;
+        final asked = (params['max_bytes'] as num?)?.toInt() ?? 10;
+        final end = (offset + 4).clamp(0, offset + asked).clamp(0, payload.length);
+        final slice = payload.sublist(offset, end);
+        return {
+          'path': '/host/file.bin',
+          'name': 'file.bin',
+          'size': payload.length,
+          'kind': 'binary',
+          'truncated': end < payload.length,
+          'offset': offset,
+          if (end < payload.length) 'next': end,
+          'data': base64Encode(slice),
+        };
+      });
+      final files = HostFiles(HostControl.dialing(() async => link));
+      final capped = await files.readBytes('/host/file.bin', maxBytes: 7);
+      expect(capped, payload.sublist(0, 7));
+      expect([for (final p in link.params) p['max_bytes']], [7, 3]);
+      link.asked.clear();
+      link.params.clear();
+      final whole = await files.readBytes('/host/file.bin');
+      expect(whole, payload);
+      expect([for (final p in link.params) p['offset']], [null, 4, 8]);
+    });
+  });
 }

@@ -3799,7 +3799,7 @@ class _CanoaAppState extends State<CanoaApp> {
     widget.hostingSignal?.addListener(_requestHosting);
     store = widget.store ??
         SessionStore(recorder: updateRecorderFromEnvironment(), ledger: widget.ledger, rules: widget.rules, defaultMode: config.defaultMode, bypassOnceOnly: config.allowOnceOnly,
-            drafts: widget.drafts, embedLimit: config.embedLimit);
+            drafts: widget.drafts, embedLimit: config.embedLimit, readFile: _readFile);
     store.queueDelivery = config.sessions.queueDelivery;
     scheduleMicrotask(() => unawaited(_decideStartAtLogin()));
     store.starter = _startDraft;
@@ -4075,6 +4075,13 @@ class _CanoaAppState extends State<CanoaApp> {
   Future<({String path, int size})> _upload(String name, List<int> bytes) async {
     final kept = await widget.served!.files.upload(name, bytes);
     return (path: kept.path, size: kept.size);
+  }
+
+  /// Reads an attachment file's bytes from the served or connected host when running in a browser, else local disk.
+  Future<List<int>> _readFile(String path, {int? maxBytes}) {
+    final files = widget.served?.files ?? (!canRunLocalAgents && _viaHost ? _hostFiles : null);
+    if (files != null) return files.readBytes(path, maxBytes: maxBytes);
+    return readLocalFile(path, maxBytes: maxBytes);
   }
 
   /// What the composer offers, from this app's sources, folders, files and clipboard.

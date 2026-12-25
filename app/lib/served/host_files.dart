@@ -167,6 +167,32 @@ final class HostFiles implements WorkspaceFiles, WorkspaceFileWriter, WorkspaceI
   @override
   Future<HostFileRead> readWhole(String path) => _read(path, whole: true);
 
+  /// Reads up to [maxBytes] (or all) raw bytes of [path] across as many `fs/read` pages as needed.
+  Future<Uint8List> readBytes(String path, {int? maxBytes}) async {
+    final parts = BytesBuilder(copy: false);
+    var offset = 0;
+    while (maxBytes == null || parts.length < maxBytes) {
+      final remaining = maxBytes == null ? null : maxBytes - parts.length;
+      final page = await _call('fs/read', {
+        'path': path,
+        if (offset > 0) 'offset': offset,
+        'max_bytes': ?remaining,
+        'raw': true,
+      });
+      final data = page['data'];
+      if (data is! String) break;
+      final chunk = base64Decode(data);
+      if (chunk.isEmpty) break;
+      parts.add(chunk);
+      final next = page['next'];
+      if (next is! num || next.toInt() <= offset) break;
+      offset = next.toInt();
+    }
+    final bytes = parts.takeBytes();
+    if (maxBytes != null && bytes.length > maxBytes) return Uint8List.sublistView(bytes, 0, maxBytes);
+    return bytes;
+  }
+
   Future<HostFileRead> _read(String path, {int? maxBytes, required bool whole}) async {
     final first = await _call('fs/read', {'path': path, 'max_bytes': ?maxBytes});
     final data = first['data'];
