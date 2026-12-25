@@ -29,8 +29,16 @@ Each type has **Installed** and **Discover** tabs and a search box. Open an entr
 
 Each Store type lists its own catalogs, and you add one in that type's settings. Catalogs and what they may install are also settings of the host, which [the host's page](../host.md) describes for people who run one.
 
+## Install, Update and Update all
+
+A press on **Install**, **Update** or **Update all** is the yes: the work starts at once, with no plan to confirm first. What the plan would have shown is said while it runs (what a program changes outside {{ name }}'s folder, what it runs, a file the publisher gives nothing to check, the publisher's notices, an overlay's manifest that changes) and stays readable afterwards: in the program's progress, in the job's page of the tasks bar, or in the summary of **Update all**.
+
+To read the plan first, open the small arrow beside the button (or the item's **…** menu) and choose **See what changes first**. It shows the plan with a button of its own, and nothing changes until you press it.
+
+Only three things still ask before they run: a choice only you can make (the values an MCP server needs, the form of a model's file, a question the host's job asks while it runs), the first install of a file the publisher gives nothing to check it against (an update of what is already installed does not ask again), and removing something. An overlay's preparation, which runs outside any agent, is asked about as before.
+
 ## Update all
 
-When **Installed** lists updates for the current type (such as **Overlays**, skills or programs), **Update all** checks what each update changes, asks once for confirmation across every listed item, and applies them together. While a run is in progress, choose **Minimize** on any Store page (including **Overlays** on a host without program stores) to keep working elsewhere; the tasks bar shows its progress, opens it again on click, and removes the finished run once closed.
+When **Installed** lists updates for the current type (such as **Overlays**, skills or programs), **Update all** starts at once: each item is planned and applied as one step, and the next one is planned while the one before it downloads, so the first change comes after the first plan and not after all of them. You can close the screen and the run goes on; choose **Minimize** on any Store page (including **Overlays** on a host without program stores) to keep working elsewhere; the tasks bar shows its progress, opens it again on click, and removes the finished run once closed.
 
-Any item that becomes updatable as a result of the run is checked and applied in the same run. An item that cannot be updated (or whose planned target changed before it ran) stays listed with its reason instead of failing silently or offering the same update again.
+Any item that becomes updatable as a result of the run is checked and applied in the same run. An item that cannot be updated stays listed with its reason instead of failing silently or offering the same update again.

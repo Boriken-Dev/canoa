@@ -361,6 +361,34 @@ void main() {
       expect(find.text('All 2 are updated.'), findsOneWidget);
     });
 
+    testWidgets('one press on Update all plans and queues each program at once, with no plan to confirm', (tester) async {
+      await openAgents(tester, fakeHost());
+      await tester.tap(find.byKey(const Key('store-update-all')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-all-confirm')), findsNothing);
+      expect(find.textContaining('Nothing is changed yet'), findsNothing);
+      expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store', 'store/queue two_store']);
+      expect(find.text('All 2 are updated.'), findsOneWidget);
+      expect(find.byKey(const Key('update-all-attention-two_store-0')), findsOneWidget, reason: 'what needed an eye is said in the summary, not asked');
+    });
+
+    testWidgets('two quick presses start one run', (tester) async {
+      await openAgents(tester, fakeHost());
+      final gate = Completer<void>();
+      host.onApply = (apply) async {
+        await gate.future;
+        return {'applied': true, 'version': (apply.params['plan'] as Map)['version'], 'dir': '/programs/x'};
+      };
+      final button = find.byKey(const Key('store-update-all'));
+      await tester.tap(button);
+      await tester.tap(button, warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(host.calls.where((call) => call == 'store/plan one_store'), hasLength(1), reason: 'the second press did not plan again');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(host.calls.where((call) => call.startsWith('store/queue')), ['store/queue one_store', 'store/queue two_store']);
+    });
+
     testWidgets('it queues one job for each updatable program, all at once, and the host runs them one after another', (tester) async {
       await openAgents(tester, fakeHost());
       final gate = Completer<void>();
