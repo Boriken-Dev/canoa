@@ -76,6 +76,18 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a healthy agent\'s tile is read once: its tooltip is left out when it says the name', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _draft(tester);
+    await _open(tester);
+    final tile = find.byKey(const Key('source Claude'));
+    expect(tile, findsOneWidget);
+    expect(find.ancestor(of: tile, matching: find.byType(Tooltip)), findsNothing);
+    expect(tester.getSemantics(tile).label, 'Claude');
+    handle.dispose();
+    await finish(tester);
+  });
+
   testWidgets('a model is chosen and the picker stays for its effort, which closes it', (tester) async {
     final (store, _, _) = await _draft(tester);
     await _open(tester);

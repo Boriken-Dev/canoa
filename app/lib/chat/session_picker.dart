@@ -406,7 +406,8 @@ class _SessionPickerState extends State<SessionPicker> {
         ]),
       ),
     );
-    return tooltip == null ? tile : Tooltip(message: tooltip, child: tile);
+    // A tooltip that says what the tile says is left out, so a screen reader reads the name once.
+    return tooltip == null || tooltip == title ? tile : Tooltip(message: tooltip, child: tile);
   }
 
   // ---- the account, the search and the models

@@ -702,6 +702,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **The list to pick an agent from reads each name once to a screen reader.** A healthy agent's tile no longer has a tooltip that repeats its name.
 - **With Enter set to steer, the queue button leaves a waiting request alone.** It declined the request, as sending does; now it only queues the message, and the request, its card and the turn stay until the person answers, when the message goes after the turn. Two requests, and a message with files, are the same. Enter and the bolt still decline the request and stop the turn; the composer tells a screen reader what each does while a request waits, in English and Spanish. With Enter set to queue, Enter and the queue button are one key of the chat package, so the button still declines, and the words say so.
 - **A file attached on a page a host serves reaches the agent with its content.** The page looked for the uploaded file on the browser's own machine; it now reads it from the host it was uploaded to.
 - **A catalog generator reads only below its source, however a `..` is written.** A `..` that was percent-coded, cut by a tab or behind a `?` in a plain path passed the check and reached files beside the source. A name with a space below a plain path is found, and `file://localhost/path` is the same file everywhere.
