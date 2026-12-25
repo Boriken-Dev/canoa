@@ -1,4 +1,3 @@
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'dart:async';
 
@@ -7,11 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../brand.dart';
-import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../ledger/ledger_list.dart';
 import '../ledger/running_sessions.dart';
 import '../ledger/session_ledger.dart';
+import '../popout/popout_window.dart' show windowFailure;
 import '../selectable.dart';
 import '../session_store.dart';
 import '../sources/source_icons.dart';
@@ -104,12 +103,11 @@ class _SessionRailState extends State<SessionRail> {
   }
 
   Future<void> _openWindow(BuildContext context, ChatSession session) async {
-    final notices = ShellNotices.maybeOf(context);
-    final text = AppText.of(context);
+    final failed = windowFailure(context);
     try {
       await widget.onOpenWindow!(session);
     } on Object catch (error) {
-      notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
+      failed(error, tryAgain: () => unawaited(_openWindow(context, session)));
     }
   }
 

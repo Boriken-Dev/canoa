@@ -8,12 +8,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../acp/client.dart' show AcpSessionInfo;
 import '../brand.dart';
-import '../desktop/control_client.dart' show hostWords;
 import '../highlight/highlighted.dart' show highlightRenderers;
 import '../history/session_import.dart' show earlierPage;
 import '../l10n/app_text.dart';
 import '../popout/hub_tabs.dart' show HubTabStrip;
 import '../popout/popout_hub.dart' show PopoutHub;
+import '../popout/popout_window.dart' show windowFailure;
 import '../profile/report.dart';
 import '../rail/session_groups.dart' show rowStateOf;
 import '../selectable.dart';
@@ -392,13 +392,12 @@ class _ConversationViewState extends State<ConversationView> {
   static String _state(ChatSession? session) => session == null ? 'Offline' : rowStateOf(session).word;
 
   Future<void> _popOut(ChatSession session) async {
-    final notices = ShellNotices.maybeOf(context);
-    final text = AppText.of(context);
+    final failed = windowFailure(context);
     try {
       await widget.handle.popout!.moveToNewWindow(session);
       widget.assistant?.onPoppedOut?.call();
     } catch (error) {
-      notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
+      failed(error, tryAgain: () => unawaited(_popOut(session)));
     }
   }
 

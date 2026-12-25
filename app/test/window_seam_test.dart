@@ -145,14 +145,14 @@ void main() {
     expect(none.host(app), same(app));
     expect(none.open(popoutRequest(title: 'T', builder: (_) => const SizedBox())), isNull);
     expect(none.lastRefusal, WindowRefusal.unavailable);
-    expect(() => openWindow(none, popoutRequest(title: 'T', builder: (_) => const SizedBox())), throwsStateError);
+    expect(() => openWindow(none, popoutRequest(title: 'T', builder: (_) => const SizedBox())), throwsA(isA<WindowNotOpened>()));
   });
 
-  test('a window that cannot open says why in words the person reads', () {
+  test('a window that cannot open says why', () {
     final blocked = InlineWindows(reason: WindowRefusal.blocked);
     expect(
       () => openWindow(blocked, popoutRequest(title: 'T', builder: (_) => const SizedBox())),
-      throwsA(isA<StateError>().having((error) => error.message, 'message', contains('allow pop-ups'))),
+      throwsA(isA<WindowNotOpened>().having((error) => error.why, 'why', WindowRefusal.blocked)),
     );
   });
 }

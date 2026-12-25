@@ -62,7 +62,10 @@ final class FakeWindow implements AppWindowHandle {
 
 /// The platform's windows as a test has them: each draws what the app gives it.
 final class FakeWindows extends AppWindowList {
-  FakeWindows({this.available = true, this.draw = false});
+  FakeWindows({this.available = true, this.draw = false, this.refusal});
+
+  /// Why every request is refused, until a test sets it to null.
+  WindowRefusal? refusal;
 
   @override
   final bool available;
@@ -94,6 +97,7 @@ final class FakeWindows extends AppWindowList {
 
   @override
   AppWindowHandle? open(WindowRequest request) {
+    if (refusal != null) return refuse(refusal!);
     if (request.placement == WindowPlacement.inline) return refuse(WindowRefusal.inline);
     if (!available) return refuse(WindowRefusal.unavailable);
     final window = FakeWindow('window-${opened.length}', request, request.builder);

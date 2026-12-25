@@ -1,11 +1,8 @@
 import 'dart:async';
 
-import 'package:caney/caney.dart' show AppWindowHandle, AppWindows;
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/caney.dart' show AppWindowHandle, AppWindows, WindowRefusal;
 import 'package:material_ui/material_ui.dart';
 
-import '../desktop/control_client.dart' show hostWords;
-import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../shell/window_notices.dart';
 import '../theme/look.dart';
@@ -66,7 +63,7 @@ class ItemWindows extends ChangeNotifier {
   }) async {
     final held = _open[key];
     if (held != null) return held.window.activate();
-    if (!available) throw StateError('This platform has no windows of its own for this');
+    if (!available) throw const WindowNotOpened(WindowRefusal.unavailable);
     final window = openWindow(
       windows,
       popoutRequest(kind: 'item', title: windowTitled(title), size: size, builder: (context) => _framed(context, builder)),
@@ -162,11 +159,15 @@ Future<void> showItemWindow(
   String Function()? titleOf,
   VoidCallback? onClosed,
 }) async {
-  final notices = ShellNotices.maybeOf(context);
-  final text = AppText.of(context);
+  final failed = windowFailure(context);
   try {
     await windows.show(key: key, session: session, title: title, builder: builder, changes: changes, titleOf: titleOf, onClosed: onClosed);
   } on Object catch (error) {
-    notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
+    failed(
+      error,
+      tryAgain: () => unawaited(
+        windows.show(key: key, session: session, title: title, builder: builder, changes: changes, titleOf: titleOf, onClosed: onClosed).catchError((Object error) => failed(error)),
+      ),
+    );
   }
 }

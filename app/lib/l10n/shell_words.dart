@@ -1,3 +1,4 @@
+import 'package:caney/caney.dart' show WindowRefusal;
 import 'package:caney/shell.dart' show NoticeKind, PanelPlacement, ShellWords;
 
 import 'app_text.dart';
@@ -73,6 +74,12 @@ final class CanoaShellWords extends ShellWords {
   String get panelRestore => text('shell.panel_restore');
   @override
   String get panelClose => text('shell.panel_close');
+  @override
+  String windowRefused(WindowRefusal? why) => text(why == WindowRefusal.blocked ? 'shell.window_blocked' : 'shell.window_unavailable');
+  @override
+  String get tryAgain => text('shell.try_again');
+  @override
+  String get closeDialog => text('shell.close_dialog');
 
   @override
   bool operator ==(Object other) => other is CanoaShellWords && other.text == text;

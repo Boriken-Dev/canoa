@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 
-import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../tabs/session_tab_strip.dart';
@@ -19,12 +17,12 @@ import 'popout_view.dart';
 /// main window, and closing it. A failure to move says why in the window's notices.
 List<TabAction> tabActions(BuildContext context, PopoutHub hub, String key, ChatSession session, {required bool closable}) {
   final text = AppText.of(context);
-  final notices = ShellNotices.maybeOf(context);
+  final failed = windowFailure(context);
   Future<void> run(Future<void> Function() move) async {
     try {
       await move();
     } on Object catch (error) {
-      notices?.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
+      failed(error, tryAgain: () => unawaited(run(move)));
     }
   }
 

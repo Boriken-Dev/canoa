@@ -21,7 +21,7 @@ import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
-import 'package:canoa/popout/popout_window.dart' show windowTitled;
+import 'package:canoa/popout/popout_window.dart' show WindowNotOpened, windowTitled;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -254,7 +254,7 @@ void main() {
     testWidgets('a platform with no windows cannot show one, and the person is told why', (tester) async {
       final s = _scene(tester, available: false);
       expect(s.items.available, isFalse);
-      await expectLater(s.items.show(key: 'a', session: s.session.id, title: 'x', builder: (_) => const Text('x')), throwsStateError);
+      await expectLater(s.items.show(key: 'a', session: s.session.id, title: 'x', builder: (_) => const Text('x')), throwsA(isA<WindowNotOpened>()));
       expect(s.windows.opened, isEmpty);
 
       await tester.pumpWidget(
@@ -271,7 +271,7 @@ void main() {
       await tester.tap(find.text('go'));
       await tester.pump();
       await tester.pump();
-      expect(find.textContaining('Could not open a window: This platform has no windows'), findsOneWidget);
+      expect(find.text('A window cannot be opened here.'), findsOneWidget);
     });
   });
 

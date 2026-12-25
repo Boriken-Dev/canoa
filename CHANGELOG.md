@@ -703,6 +703,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A window that did not open says why in the shell's own words, once.** Opening a conversation, a file, a terminal or a panel in a window of its own that the browser blocked now says "The browser blocked the window. Allow pop-ups for this page, then try again." with a **Try again** button; where the platform has no windows it says "A window cannot be opened here.", in English and Spanish. The older sentence naming the failure is gone from these cases.
 - **The list to pick an agent from reads each name once to a screen reader.** A healthy agent's tile no longer has a tooltip that repeats its name.
 - **A message written while a permission request waits no longer refuses it.** Enter and the queue button only queue the message: the request stays until you answer it, the message goes when the agent's turn has ended, and the queue says that the agent waits for you. The bolt declines the request, stops the turn and sends the message at once, and says so. It is the same in a conversation's own window, with several requests, with files, and whichever of the two Enter is set to do otherwise.
 - **A file attached on a page a host serves reaches the agent with its content.** The page looked for the uploaded file on the browser's own machine; it now reads it from the host it was uploaded to.

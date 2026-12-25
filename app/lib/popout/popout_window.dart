@@ -1,9 +1,11 @@
 import 'dart:ui' show Size;
 
 import 'package:caney/caney.dart';
-import 'package:flutter/widgets.dart' show VoidCallback, WidgetBuilder;
+import 'package:flutter/widgets.dart' show BuildContext, VoidCallback, WidgetBuilder;
 
 import '../brand.dart';
+import '../desktop/control_client.dart' show hostWords;
+import '../l10n/app_text.dart';
 
 // What Canoa asks of its windows: caney opens them (Flutter's own on the desktop, browser windows that are views of the running app
 // on the web); this says what a conversation, a file's viewer or a terminal asks for. Where a browser cannot show such a view there
@@ -28,16 +30,46 @@ WindowRequest popoutRequest({
   VoidCallback? onClosed,
 }) => WindowRequest(kind: kind, title: title, size: size, builder: builder, onClosed: onClosed);
 
-/// Opens the window [request] asks for, or throws [StateError] saying why it could not. The window is asked for before anything is
-/// awaited, as a browser opens one only inside the click that asked for it.
+/// A window that did not open, and why as [AppWindows.lastRefusal] says it.
+final class WindowNotOpened implements Exception {
+  const WindowNotOpened(this.why);
+
+  final WindowRefusal? why;
+
+  @override
+  String toString() => 'WindowNotOpened(${why?.name})';
+}
+
+/// Opens the window [request] asks for, or throws [WindowNotOpened]. The window is asked for before anything is awaited, as a
+/// browser opens one only inside the click that asked for it.
 AppWindowHandle openWindow(AppWindows windows, WindowRequest request) {
   final window = windows.open(request);
-  if (window == null) {
-    throw StateError(switch (windows.lastRefusal) {
-      WindowRefusal.blocked => 'The browser did not open the window: allow pop-ups for this page',
-      WindowRefusal.inline => 'The window was asked to stay in the page',
-      _ => 'This platform has no windows of its own for this',
-    });
-  }
+  if (window == null) throw WindowNotOpened(windows.lastRefusal);
   return window;
+}
+
+/// What says that a window did not open, taken from [context] now, as the window is asked for before anything is awaited and the
+/// answer may come after the widget is gone. A refusal is said in the shell's own words, with a button to try again where the browser
+/// blocked it and the call has a `tryAgain`; anything else with its reason. It is said once, wherever the window was asked for.
+void Function(Object error, {VoidCallback? tryAgain}) windowFailure(BuildContext context) {
+  final notices = ShellNotices.maybeOf(context);
+  final words = ShellWords.of(context);
+  final text = AppText.of(context);
+  return (error, {tryAgain}) {
+    if (notices == null) return;
+    if (error is! WindowNotOpened) return notices.show(text('window.failed', {'why': hostWords(error)}), kind: NoticeKind.error);
+    notices.show(
+      words.windowRefused(error.why),
+      kind: NoticeKind.warning,
+      action: error.why == WindowRefusal.blocked && tryAgain != null
+          ? NoticeAction(
+              label: words.tryAgain,
+              onPressed: () {
+                notices.dismiss();
+                tryAgain();
+              },
+            )
+          : null,
+    );
+  };
 }
