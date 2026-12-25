@@ -43,7 +43,7 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: aab4a879ac1bcc159cddd58da7ceac4a6d06049b
+      ref: 894fd50d565c2224b0180d31e178fb7b2cfa57c4
   # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
   # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
   guatiao:
