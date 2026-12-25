@@ -338,7 +338,7 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
         final record = await home.overlays.apply(update);
         await c.apply(c.config.withOverlayPin(name, record.digest!));
       });
-      if (manifest && mounted) ShellNotices.maybeOf(context)?.show('$name: ${text('store.update_all_manifest')}');
+      if (manifest && mounted) ShellNotices.maybeOf(context)?.show(text('store.notice_line', {'name': name, 'text': text('store.update_all_manifest')}));
       return;
     }
     // The pin is the digest of what is installed; the newer tree has another, and applying pins it.

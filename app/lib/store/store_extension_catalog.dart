@@ -337,7 +337,7 @@ class ExtensionCatalogs extends ChangeNotifier {
       return;
     }
     navigator.pop();
-    if (notes.isNotEmpty && context.mounted) ShellNotices.maybeOf(context)?.show('${extension.name}: ${notes.join(' ')}');
+    if (notes.isNotEmpty && context.mounted) ShellNotices.maybeOf(context)?.show(AppText.of(context)('store.notice_line', {'name': extension.name, 'text': notes.join(' ')}));
     await load();
     await saved?.call();
     // The host serves what it added at once and says so; only what it could not add waits for it to start again.
