@@ -310,9 +310,7 @@ mod tests {
         let stored = object(json!({"host": "h"}));
         assert_eq!(Doc::default().redact(&stored), Ok(Map::new()));
         assert!(
-            Doc::from_json(&json!("no schema"))
-                .redact(&stored)
-                .is_err(),
+            Doc::from_json(&json!("no schema")).redact(&stored).is_err(),
             "a schema that is not one is still refused"
         );
     }

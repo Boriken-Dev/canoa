@@ -257,9 +257,9 @@ pub(crate) fn edit(
             .clone()
             .or_else(|| old.password_env.clone()),
         // A time the account never named stays unnamed: an edit that changes nothing writes nothing.
-        timeout_secs: new
-            .timeout_secs
-            .or_else(|| (old.timeout_secs != crate::config::DEFAULT_TIMEOUT_SECS).then_some(old.timeout_secs)),
+        timeout_secs: new.timeout_secs.or_else(|| {
+            (old.timeout_secs != crate::config::DEFAULT_TIMEOUT_SECS).then_some(old.timeout_secs)
+        }),
         settings,
     };
     write(host, catalog, name, &kept, Some(old))
