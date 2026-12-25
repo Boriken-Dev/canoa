@@ -51,8 +51,12 @@ program = ${jsonEncode(exampleBinary('stdio_agent'))}
       environment: {'AGENTIC_PEER_HOME': home},
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
-    final lines = process.stdout.transform(utf8.decoder).transform(const LineSplitter());
-    final entry = jsonDecode(await lines.first.timeout(const Duration(seconds: 30))) as Map<String, dynamic>;
+    // Every line is read to the end, not only the first: a host whose standard output is closed fails its next write and ends.
+    final first = Completer<String>();
+    process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      if (!first.isCompleted) first.complete(line);
+    });
+    final entry = jsonDecode(await first.future.timeout(const Duration(seconds: 30))) as Map<String, dynamic>;
     final host = LimitedHost._(
       process,
       dir,
