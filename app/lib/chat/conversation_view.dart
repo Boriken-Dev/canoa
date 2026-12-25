@@ -158,6 +158,7 @@ class _ConversationViewState extends State<ConversationView> {
     if (session != null) _input.text = session.draftText;
     _input.addListener(_keepText);
     widget.store.addListener(_followReplies);
+    widget.store.addListener(_storeChanged);
     _find.addListener(_onFind);
     if (session?.pendingPlace case final place?) _showPlace(session!, place);
     widget.handle
@@ -203,6 +204,11 @@ class _ConversationViewState extends State<ConversationView> {
     });
     // A callback after the next frame waits for one that nothing else may ask for.
     WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// The store told of a change: the view is drawn again unless it was about the content of another conversation.
+  void _storeChanged() {
+    if (mounted && widget.store.noticeReaches(_shown)) setState(() {});
   }
 
   void _followReplies() {
@@ -267,6 +273,7 @@ class _ConversationViewState extends State<ConversationView> {
       ..dispose();
     _input.removeListener(_keepText);
     widget.store.removeListener(_followReplies);
+    widget.store.removeListener(_storeChanged);
     _composerFocus.dispose();
     _scroll.dispose();
     _input.dispose();

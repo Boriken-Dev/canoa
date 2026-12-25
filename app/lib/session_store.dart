@@ -540,6 +540,10 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
 
   /// Told when any session's views come, change or go, which is what the shell lists its view surfaces by.
   final ValueNotifier<int> a2uiChanged = ValueNotifier(0);
+
+  /// Counts the reports of an account's allowances that sessions heard, each a change of [accountUsage]: what a page that lists the
+  /// accounts with their usage follows.
+  final ValueNotifier<int> usageHeard = ValueNotifier(0);
   final _a2uiOpened = StreamController<(ChatSession, A2uiView)>.broadcast(sync: true);
 
   /// A view an agent just drew, with the session it belongs to, for the app to open where its target says.
@@ -610,7 +614,22 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   );
 
 
-  void _notify() => notifyListeners();
+  /// Tells everyone who listens. [about] is the one conversation the notice concerns when what changed is that conversation's own
+  /// content and nothing a listener of another conversation shows; null for any other change, which may concern all of them.
+  void _notify({ChatSession? about}) {
+    _noticeAbout = about;
+    try {
+      notifyListeners();
+    } finally {
+      _noticeAbout = null;
+    }
+  }
+
+  ChatSession? _noticeAbout;
+
+  /// Whether the notice being sent can have changed what a view of [session] shows: every notice but one about another
+  /// conversation's own content. A view of one conversation reads this in its listener, to leave the notices of the others alone.
+  bool noticeReaches(ChatSession? session) => _noticeAbout == null || identical(_noticeAbout, session);
 
   /// The title a draft has until its first message names it.
   static const draftTitle = 'New session';
@@ -915,6 +934,7 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
     }
     _a2ui.clear();
     a2uiChanged.dispose();
+    usageHeard.dispose();
     unawaited(_a2uiOpened.close());
     for (final subscription in [
       ..._eventSubscriptions.values,

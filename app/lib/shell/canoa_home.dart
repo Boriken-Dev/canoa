@@ -32,6 +32,7 @@ import 'hosts/hosts_controller.dart';
 import 'canoa_layout.dart';
 import 'rail_foot.dart';
 import 'shell.dart';
+import 'selected_builder.dart';
 import 'surface.dart' show WorkSurfaces;
 
 /// The top-level app shell hosting Conversations and the Settings, Store, Loadouts, Usage, Secrets, Terminal and Hosts sections.
@@ -278,23 +279,28 @@ class CanoaHome extends StatelessWidget {
         ownsLayoutToggles: true,
         right: panels?.panel(context, PanelSlot.right),
         bottom: panels?.panel(context, PanelSlot.bottom),
-        ConversationView(
-          key: ValueKey(store.selectedId ?? 'empty'),
-          store: store,
-          narrow: narrow,
-          handle: conversation,
-          layout: layout,
-          surfaces: surfaces,
-          kit: kit,
-          renderers: renderers,
-          welcome: welcome,
-          noAgent: noAgent,
-          sessionSpend: sessionSpend,
-          sessionWatches: sessionWatches,
-          chatOnly: chatOnly,
-          onOpenFullApp: onOpenFullApp,
-          onShowFullPage: onShowFullPage,
-          panels: panels,
+        // The selection is what the conversation in front is keyed by; its own changes it follows itself.
+        SelectedBuilder<String?>(
+          listenable: store,
+          select: () => store.selectedId,
+          builder: (context, selectedId) => ConversationView(
+            key: ValueKey(selectedId ?? 'empty'),
+            store: store,
+            narrow: narrow,
+            handle: conversation,
+            layout: layout,
+            surfaces: surfaces,
+            kit: kit,
+            renderers: renderers,
+            welcome: welcome,
+            noAgent: noAgent,
+            sessionSpend: sessionSpend,
+            sessionWatches: sessionWatches,
+            chatOnly: chatOnly,
+            onOpenFullApp: onOpenFullApp,
+            onShowFullPage: onShowFullPage,
+            panels: panels,
+          ),
         ),
       ),
       if (!chatOnly) ...[

@@ -71,15 +71,15 @@ void main() {
   testWidgets('each update of a streamed message of a long conversation is counted', (tester) async {
     final (seen, notices) = await _measure(tester, 'in front');
     _hold(seen, notices, {
-      'widgets rebuilt': 4646.5,
+      'widgets rebuilt': 4174.5,
       'store notices': 1,
       'transcript folds': 1,
       'entries folded': 502,
       'markdown parses': 1,
-      'home builds': 1,
+      'home builds': 0,
       'app builds': 0,
       'deferred pages built': 0,
-      'rail builds': 1,
+      'rail builds': 0,
       'conversation builds': 1,
     });
   }, timeout: timeout);
@@ -87,15 +87,15 @@ void main() {
   testWidgets('and after the person has looked at the other sections, which the frame keeps built', (tester) async {
     final (seen, notices) = await _measure(tester, 'visited', visited: ['hosts', 'terminal', 'store', 'settings']);
     _hold(seen, notices, {
-      'widgets rebuilt': 7885.5,
+      'widgets rebuilt': 4174.5,
       'store notices': 1,
       'transcript folds': 1,
       'entries folded': 502,
       'markdown parses': 1,
-      'home builds': 1,
+      'home builds': 0,
       'app builds': 0,
-      'deferred pages built': 3,
-      'rail builds': 1,
+      'deferred pages built': 0,
+      'rail builds': 0,
       'conversation builds': 1,
     });
   }, timeout: timeout);

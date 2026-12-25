@@ -49,14 +49,18 @@ extension SessionDrafts on SessionStore {
       _strand(session);
     }
     final report = session.usageReport, account = report?.account;
+    var heard = false;
     if (report != null &&
         account != null &&
         (accountUsage[account]?.revision ?? -1) <= report.revision) {
+      heard = !identical(accountUsage[account], report);
       accountUsage[account] = report;
     }
     _watchExhaustion(session);
     _watchRefusals(session);
-    _notify();
+    // What the report says of the account is what the sessions on it show, so a new one concerns them all.
+    if (heard) usageHeard.value++;
+    _notify(about: heard ? null : session);
   }
 
   ChatSession createPreviewSession({

@@ -22,10 +22,20 @@ class AccountsController extends ChangeNotifier {
     required this.change,
     this.restart,
     this.usage,
+    this.usageHeard,
     this.holder,
     this.hostIsHere = true,
     this.roles,
-  });
+  }) {
+    usageHeard?.addListener(_heardUsage);
+  }
+
+  /// Tells when what [usage] answers has changed, which a page that shows it draws again for.
+  final Listenable? usageHeard;
+
+  void _heardUsage() {
+    if (!_disposed) notifyListeners();
+  }
 
   final AccountsHost host;
 
@@ -370,6 +380,7 @@ class AccountsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    usageHeard?.removeListener(_heardUsage);
     super.dispose();
   }
 }

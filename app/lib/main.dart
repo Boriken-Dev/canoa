@@ -2345,6 +2345,7 @@ class _CanoaAppState extends State<CanoaApp> {
       restart: _poolsChanged,
       holder: _accountHolder,
       usage: (id) => store.accountUsage[id],
+      usageHeard: store.usageHeard,
       // A page a host served is not on the host's machine as far as its browser's loopback goes.
       hostIsHere: widget.served == null,
       roles: _rolesHeld,
@@ -4284,7 +4285,7 @@ class _CanoaAppState extends State<CanoaApp> {
         onSignIn: _setupSignIn,
         onRoute: _setupRoute,
         child: AnimatedBuilder(
-        animation: Listenable.merge([store, _popout]),
+        animation: _popout,
         builder: (context, _) => CanoaHome(
           store: store, onNewSession: _newSession, onSettings: _showSettings, onZoom: _zoom,
           onHosts: () => _showSection(HostsController.section), onLoadout: _showLoadout, onLoadouts: _showLoadouts, onReopen: _reopen, running: _running, onAttach: _attachRunning,
