@@ -255,6 +255,7 @@ class NotificationsController extends ChangeNotifier {
     try {
       await host.save(name, provider, settings, secrets);
     } finally {
+      _tests.remove(name);
       await refresh();
     }
   }

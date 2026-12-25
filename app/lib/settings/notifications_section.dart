@@ -89,6 +89,12 @@ class _NotificationsSectionState extends State<NotificationsSection> {
     await showDialog<void>(context: context, builder: (_) => AddNotifierDialog(controller: host));
   }
 
+  Future<void> _edit(NotifierRow row) async {
+    final host = _host;
+    if (host == null) return;
+    await showDialog<void>(context: context, builder: (_) => AddNotifierDialog(controller: host, editing: row));
+  }
+
   Future<void> _remove(NotifierRow row) async {
     final host = _host;
     if (host == null) return;
@@ -237,13 +243,20 @@ class _NotificationsSectionState extends State<NotificationsSection> {
           onPressed: testing ? null : () => unawaited(_test(row)),
           child: Text(context.t('notifications.test')),
         ),
-        if (row.removable)
+        if (row.removable) ...[
+          IconButton(
+            key: Key('notifier-edit ${row.name}'),
+            tooltip: context.t('notifications.edit'),
+            icon: const Icon(Icons.edit_outlined, size: 20),
+            onPressed: testing ? null : () => unawaited(_edit(row)),
+          ),
           IconButton(
             key: Key('notifier-remove ${row.name}'),
             tooltip: context.t('notifications.remove'),
             icon: Icon(Icons.delete_outline, size: 20, color: scheme.error),
             onPressed: testing ? null : () => unawaited(_remove(row)),
           ),
+        ],
       ]),
     );
   }
@@ -255,11 +268,12 @@ Set<String> _secretKeys(Map<String, Object?> schema) => {
     if (value is Map && (value['writeOnly'] == true || value['x-sensitive'] == true)) key,
 };
 
-/// Adds one notifier from a provider the host offers: its name, the kind and the form that kind's schema describes.
+/// Adds or edits one notifier from a provider the host offers: its name, the kind and the form that kind's schema describes.
 class AddNotifierDialog extends StatefulWidget {
-  const AddNotifierDialog({super.key, required this.controller});
+  const AddNotifierDialog({super.key, required this.controller, this.editing});
 
   final NotificationsController controller;
+  final NotifierRow? editing;
 
   @override
   State<AddNotifierDialog> createState() => _AddNotifierDialogState();
@@ -277,6 +291,17 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
   bool _saving = false;
 
   @override
+  void initState() {
+    super.initState();
+    final editing = widget.editing;
+    if (editing != null) {
+      _name.text = editing.name;
+      _providerId = editing.provider;
+      _values[editing.provider] = Map.of(editing.settings);
+    }
+  }
+
+  @override
   void dispose() {
     _name.dispose();
     for (final controller in _forms.values) {
@@ -287,14 +312,29 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
 
   NotifierProvider? get _provider {
     final all = widget.controller.providers;
-    return all.where((each) => each.id == _providerId).firstOrNull ?? all.firstOrNull;
+    final found = all.where((each) => each.id == _providerId).firstOrNull;
+    if (found != null) return found;
+    final editing = widget.editing;
+    if (editing != null) {
+      return NotifierProvider(
+        id: editing.provider,
+        title: editing.title,
+        help: editing.help,
+        schema: editing.schema,
+        form: editing.form,
+      );
+    }
+    return all.firstOrNull;
   }
 
   Future<void> _submit() async {
-    final name = _name.text.trim();
-    if (name.isEmpty) return setState(() => _problem = context.t('notifications.name_missing'));
-    if (!RegExp(r'^[a-z0-9_-]{1,32}$').hasMatch(name)) return setState(() => _problem = context.t('notifications.name_bad'));
-    if (name == 'desktop' || widget.controller.named(name) != null) return setState(() => _problem = context.t('notifications.name_taken'));
+    final editing = widget.editing;
+    final name = editing?.name ?? _name.text.trim();
+    if (editing == null) {
+      if (name.isEmpty) return setState(() => _problem = context.t('notifications.name_missing'));
+      if (!RegExp(r'^[a-z0-9_-]{1,32}$').hasMatch(name)) return setState(() => _problem = context.t('notifications.name_bad'));
+      if (name == 'desktop' || widget.controller.named(name) != null) return setState(() => _problem = context.t('notifications.name_taken'));
+    }
     final provider = _provider;
     if (provider == null) return setState(() => _problem = context.t('notifications.no_kind'));
     final schema = provider.schema ?? const <String, Object?>{};
@@ -326,13 +366,18 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final editing = widget.editing;
     final providers = widget.controller.providers;
     final provider = _provider;
+    final choices = [
+      if (provider != null && !providers.any((each) => each.id == provider.id)) provider,
+      ...providers,
+    ];
     final schema = provider?.schema ?? const <String, Object?>{};
     final form = provider?.form ?? const <String, Object?>{};
     return AlertDialog(
       key: const Key('add-notifier-dialog'),
-      title: Text(context.t('notifications.add_title')),
+      title: Text(editing == null ? context.t('notifications.add_title') : context.t('notifications.edit_title', {'name': editing.name})),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -342,7 +387,11 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
             TextField(
               key: const Key('notifier-name'),
               controller: _name,
-              decoration: InputDecoration(labelText: context.t('notifications.name'), helperText: context.t('notifications.name_help')),
+              readOnly: _saving || editing != null,
+              decoration: InputDecoration(
+                labelText: context.t('notifications.name'),
+                helperText: editing != null ? null : context.t('notifications.name_help'),
+              ),
               textInputAction: TextInputAction.next,
             ),
             const SizedBox(height: 12),
@@ -351,8 +400,8 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
               isExpanded: true,
               initialValue: provider?.id,
               decoration: InputDecoration(labelText: context.t('notifications.kind')),
-              items: [for (final each in providers) DropdownMenuItem<String>(value: each.id, child: Text(providerTitle(context, each.id, each.title)))],
-              onChanged: _saving
+              items: [for (final each in choices) DropdownMenuItem<String>(value: each.id, child: Text(providerTitle(context, each.id, each.title)))],
+              onChanged: _saving || editing != null
                   ? null
                   : (id) => setState(() {
                         _providerId = id;
@@ -388,7 +437,11 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
         FilledButton(
           key: const Key('add-notifier-submit'),
           onPressed: _saving || provider == null ? null : _submit,
-          child: Text(_saving ? context.t('notifications.adding') : context.t('notifications.add_submit')),
+          child: Text(
+            editing == null
+                ? (_saving ? context.t('notifications.adding') : context.t('notifications.add_submit'))
+                : (_saving ? context.t('notifications.saving') : context.t('notifications.save')),
+          ),
         ),
       ],
     );

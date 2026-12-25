@@ -92,11 +92,12 @@ final class _Host implements NotificationsHost {
       for (final MapEntry(:key, :value) in entries.entries)
         NotifierRow(
           name: key,
-          provider: 'ntfy',
-          title: 'Phone push',
+          provider: value['provider'] as String? ?? 'ntfy',
+          title: value['provider'] == 'mail' ? 'Mail' : 'Phone push',
           state: 'ready',
           origin: value['layer'] as String?,
           removable: value['layer'] == null,
+          settings: (value['settings'] as Map?)?.cast<String, Object?>() ?? const {},
         ),
     ],
     providers: providers,
@@ -108,7 +109,14 @@ final class _Host implements NotificationsHost {
   @override
   Future<void> save(String name, String provider, Map<String, Object?> settings, Map<String, Object?> secrets) async {
     saved.add((name: name, provider: provider, settings: settings, secrets: secrets));
-    entries[name] = {};
+    entries[name] = {
+      'provider': provider,
+      'settings': {
+        ...settings,
+        for (final MapEntry(:key, :value) in secrets.entries)
+          key: value == secretPlaceholder ? secretPlaceholder : secretPlaceholder,
+      },
+    };
   }
 
   @override
@@ -240,11 +248,58 @@ void main() {
     expect(find.byKey(const Key('notifier phone')), findsNothing);
   });
 
-  testWidgets('a notifier a lower layer defines says so and has no Remove', (tester) async {
+  testWidgets('a notifier a lower layer defines says so and has no Remove or Edit', (tester) async {
     final host = _Host()..entries['team'] = {'layer': 'the system\'s canoa.cfg'};
     await _open(tester, host: host);
     expect(find.textContaining('Set in the system\'s canoa.cfg'), findsOneWidget);
+    expect(find.byKey(const Key('notifier-edit team')), findsNothing);
     expect(find.byKey(const Key('notifier-remove team')), findsNothing);
+  });
+
+  testForm('a removable notifier can be edited with fixed name and untouched secret kept', (tester) async {
+    final host = _Host()
+      ..entries['phone'] = {
+        'provider': 'ntfy',
+        'settings': {'topic': 'mine', 'token': secretPlaceholder},
+      };
+    await _open(tester, host: host);
+    expect(find.byKey(const Key('notifier-edit desktop')), findsNothing);
+    await tester.tap(find.byKey(const Key('notifier-edit phone')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('add-notifier-dialog')), findsOneWidget);
+    final nameField = tester.widget<TextField>(find.byKey(const Key('notifier-name')));
+    expect(nameField.controller?.text, 'phone');
+    expect(nameField.readOnly, isTrue);
+    final picker = tester.widget<DropdownButtonFormField<String>>(find.byKey(const Key('notifier-kind-picker')));
+    expect(picker.onChanged, isNull);
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-topic'))).controller?.text, 'mine');
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-token'))).controller?.text, '');
+    expect(find.byKey(const Key('form-clear-token')), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('form-field-topic')), 'alerts');
+    await tester.tap(find.byKey(const Key('add-notifier-submit')));
+    await tester.pumpAndSettle();
+    expect(host.saved.last.name, 'phone');
+    expect(host.saved.last.provider, 'ntfy');
+    expect(host.saved.last.settings, {'topic': 'alerts'});
+    expect(host.saved.last.secrets, {'token': secretPlaceholder});
+    expect(find.byKey(const Key('add-notifier-dialog')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('notifier-edit phone')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('form-field-token')), 'fresh');
+    await tester.tap(find.byKey(const Key('add-notifier-submit')));
+    await tester.pumpAndSettle();
+    expect(host.saved.last.secrets, {'token': 'fresh'});
+
+    await tester.tap(find.byKey(const Key('notifier-edit phone')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('form-clear-token')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-notifier-submit')));
+    await tester.pumpAndSettle();
+    expect(host.saved.last.secrets, isEmpty);
   });
 
   testWidgets('a page with no host says so, and the Allow button is still there where the device asks', (tester) async {
