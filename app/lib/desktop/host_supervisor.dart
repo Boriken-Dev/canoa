@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../brand.dart';
 import '../config/canoa_config_file.dart' show hostConfigArgs;
 import 'host_tool.dart';
+import 'registration.dart';
 
 enum HostPhase {
   /// This build carries no host.
@@ -155,11 +156,6 @@ class HostSupervisor extends ChangeNotifier {
   /// The program the browser extension's Start button runs, when this app should let the extension use it: the app registers
   /// itself as the extension's native messaging host, once, when it first applies canoa.cfg. Null registers nothing.
   final String? browserLaunch;
-
-  /// Whether the app tells the browsers of this computer where it is. A test that runs the built app turns it off: the registration is the
-  /// person's, one for each browser, and the test's would take its place.
-  @visibleForTesting
-  static bool registersForBrowser = true;
   bool _registered = false;
 
   /// The pause after the first unplanned end, doubled for each one after, up to [longestPause].
@@ -433,7 +429,7 @@ class HostSupervisor extends ChangeNotifier {
   Future<void> _registerForBrowser() async {
     final launch = browserLaunch;
     final tool = this.tool;
-    if (launch == null || tool == null || _registered || !registersForBrowser) return;
+    if (launch == null || tool == null || _registered || !registersWithComputer) return;
     _registered = true;
     try {
       await tool.run(['native', 'install', '--launch', launch]);

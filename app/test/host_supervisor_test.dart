@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:canoa/desktop/host_supervisor.dart';
+import 'package:canoa/desktop/registration.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -353,8 +354,8 @@ void main() {
   });
 
   test('a test that runs the built app leaves the browsers to the app the person installed', () async {
-    HostSupervisor.registersForBrowser = false;
-    addTearDown(() => HostSupervisor.registersForBrowser = true);
+    registersWithComputer = false;
+    addTearDown(() => registersWithComputer = true);
     final tool = FakeTool();
     await HostSupervisor(tool, browserLaunch: '/app/CanoaUI').apply(configPath: '/c/canoa.cfg');
     expect(tool.ran.where((args) => args.first == 'native'), isEmpty);

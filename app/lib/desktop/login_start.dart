@@ -1,5 +1,6 @@
 import 'login_start_stub.dart'
     if (dart.library.io) 'login_start_io.dart' as platform;
+import 'registration.dart';
 
 /// Whether the app starts when this person signs in to the computer. Per user, never for the machine.
 abstract interface class LoginStart {
@@ -16,4 +17,4 @@ const backgroundFlag = '--background';
 
 /// This computer's own place for it: the Run key of the user's registry hive on Windows, the user's XDG autostart folder on Linux,
 /// a launch agent of the user on macOS. Null where the app has no such thing (a page).
-LoginStart? systemLoginStart() => platform.systemLoginStart();
+LoginStart? systemLoginStart() => registersWithComputer ? platform.systemLoginStart() : null;

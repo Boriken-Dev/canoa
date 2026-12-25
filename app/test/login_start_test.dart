@@ -4,8 +4,9 @@ import 'dart:io';
 
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell.dart';
+import 'package:canoa/desktop/registration.dart';
 import 'package:canoa/desktop/login_start.dart';
-import 'package:canoa/desktop/login_start_io.dart';
+import 'package:canoa/desktop/login_start_io.dart' hide systemLoginStart;
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,6 +55,12 @@ final class _Shell implements DesktopShell {
 }
 
 void main() {
+  test('a test that runs the built app has no place to register a start at sign-in', () {
+    registersWithComputer = false;
+    addTearDown(() => registersWithComputer = true);
+    expect(systemLoginStart(), isNull);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Windows Run key', () {
