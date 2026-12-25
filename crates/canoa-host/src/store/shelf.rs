@@ -261,7 +261,7 @@ impl Shelf {
             .truncate(false)
             .open(self.root.join("apply.lock"))?;
         match file.try_lock() {
-            Ok(()) => Ok(ApplyLock { _file: file }),
+            Ok(()) => Ok(ApplyLock { file }),
             Err(TryLockError::WouldBlock) => Err(ShelfError::Held),
             Err(TryLockError::Error(error)) => Err(error.into()),
         }
@@ -292,7 +292,22 @@ impl Shelf {
 /// The lock of the shelf's installs, released when dropped.
 #[derive(Debug)]
 pub struct ApplyLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for ApplyLock {
+    fn drop(&mut self) {
+        release(&self.file);
+    }
+}
+
+/// Gives the lock up now. Closing the file would do it only once no copy of the descriptor is left: a program another thread is
+/// starting holds one between its `fork` and its `exec`, and Windows frees the lock of a closed handle when it gets to it. Either
+/// would leave the next operation refused as held after this one has answered.
+fn release(file: &File) {
+    if let Err(error) = file.unlock() {
+        tracing::debug!("a shelf lock could not be released by name, closing its file will: {error}");
+    }
 }
 
 /// One program's folder.
@@ -437,7 +452,7 @@ impl ProgramDir {
         }
         let locked = Locked {
             program: self,
-            _file: file,
+            file,
         };
         locked.sweep()?;
         Ok(locked)
@@ -448,7 +463,13 @@ impl ProgramDir {
 #[derive(Debug)]
 pub struct Locked<'a> {
     program: &'a ProgramDir,
-    _file: File,
+    file: File,
+}
+
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        release(&self.file);
+    }
 }
 
 impl Locked<'_> {
