@@ -705,6 +705,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Reset layout puts back a panel or the section index that was just dragged.** A panel or the index dragged wider stayed at the dragged size on the screen when the layout was reset right after, though it was saved as reset.
 - **A copy the platform refuses says so.** Copying a link, an address, a code, a peer ID or a conversation as Markdown, and Copy in a terminal, no longer leave the person believing the text was copied when the browser or the system would not take it: a notice says it could not be, and a paste that gets no answer in the browser says to use the keyboard.
 - **A window that did not open says why in the shell's own words, once.** Opening a conversation, a file, a terminal or a panel in a window of its own that the browser blocked now says "The browser blocked the window. Allow pop-ups for this page, then try again." with a **Try again** button; where the platform has no windows it says "A window cannot be opened here.", in English and Spanish. The older sentence naming the failure is gone from these cases.
 - **The list to pick an agent from reads each name once to a screen reader.** A healthy agent's tile no longer has a tooltip that repeats its name.
