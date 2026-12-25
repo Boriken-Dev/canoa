@@ -180,11 +180,39 @@ void main() {
     _saidOnce(_blocked);
     expect(find.text('Try again'), findsOneWidget);
   });
+
+  testWidgets('a panel: unavailable, once and in Spanish, with nothing to try again', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 800);
+    addTearDown(tester.view.reset);
+    final windows = FakeWindows(refusal: WindowRefusal.unavailable);
+    final layout = ShellLayout()..setPanelOpen(PanelSlot.right, true);
+    addTearDown(layout.dispose);
+    await tester.pumpWidget(
+      AppWindowsScope(
+        windows: windows,
+        child: _frameApp(
+          ShellFrame(
+            sections: [AppSection(id: 'a', label: 'A', icon: Icons.home, main: (_) => const Text('main'))],
+            layout: layout,
+            right: ShellPanel(title: 'Right panel', size: 320, windowTitle: 'Window', body: (_) => const Text('body')),
+          ),
+          language: 'es',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byWidgetPredicate((w) => w is IconButton && (w.tooltip?.contains(RegExp('window|ventana', caseSensitive: false)) ?? false)).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Aquí no se puede abrir una ventana.'), findsOneWidget);
+    expect(find.textContaining('Could not open a window'), findsNothing);
+    expect(find.text('Volver a intentarlo'), findsNothing);
+  });
 }
 
-Widget _frameApp(Widget frame) => MaterialApp(
+Widget _frameApp(Widget frame, {String? language}) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: themeFor(LookId.canoa, Brightness.dark),
-  builder: (context, home) => AppTextHost(language: null, child: home!),
+  builder: (context, home) => AppTextHost(language: language, child: home!),
   home: frame,
 );

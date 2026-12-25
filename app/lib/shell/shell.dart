@@ -14,11 +14,19 @@ import 'layout_controls.dart';
 String shortcutLabel(String key) => defaultTargetPlatform == TargetPlatform.macOS ? '⌘$key' : 'Ctrl+$key';
 
 /// Where the frame changes form: the icon rail from 730 logical pixels, the drawer below; never labels beside the icons and never a
-/// phone bar. Panels lie beside the main view from the same width and fill the window below it.
-const canoaBreakpoints = ShellBreakpoints(phone: 0, compact: 730, wide: double.infinity, panelBeside: 730);
+/// phone bar. Panels lie beside the main view from the same width and fill the window below it. `short` is 0: the rail is the icon
+/// rail at every height, as there is no labelled one to narrow.
+const canoaBreakpoints = ShellBreakpoints(phone: 0, compact: 730, wide: double.infinity, short: 0, panelBeside: 730);
 
-/// The extension's side panel, which is narrow whatever its width.
-const panelViewBreakpoints = ShellBreakpoints(phone: 0, compact: double.infinity, wide: double.infinity, panelBeside: double.infinity, panelSheet: double.infinity);
+/// The extension's side panel, which is narrow whatever its width or height: `short` is 0, a low panel is no phone on its side.
+const panelViewBreakpoints = ShellBreakpoints(
+  phone: 0,
+  compact: double.infinity,
+  wide: double.infinity,
+  short: 0,
+  panelBeside: double.infinity,
+  panelSheet: double.infinity,
+);
 
 /// A section of Canoa's: its index between 200 and 480 pixels wide, and, when [main] has no header of its own to hold it, the
 /// toggle of the index at the main view's top end.
