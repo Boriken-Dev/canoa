@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../roles/roles_section.dart';
+import '../forms/form_dialog.dart';
 import '../l10n/app_text.dart';
 import '../settings/network_routes.dart';
 import '../settings/settings_row.dart';
@@ -59,9 +60,9 @@ class _AccountsSectionState extends State<AccountsSection> {
   }
 
   Future<void> _add(String provider) async {
-    await showDialog<AccountInfo>(
-      context: context,
-      builder: (_) => AddAccountDialog(accounts: _accounts, provider: provider),
+    await showFormDialog<AccountInfo>(
+      context,
+      builder: (_, guard) => AddAccountDialog(accounts: _accounts, provider: provider, guard: guard),
     );
     if (mounted) unawaited(_accounts.refresh());
   }

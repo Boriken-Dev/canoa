@@ -4,6 +4,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ComposerPill;
 import 'package:material_ui/material_ui.dart';
 
 import '../accounts/accounts_controller.dart';
+import '../forms/form_dialog.dart';
 import '../accounts/add_account_dialog.dart';
 import '../l10n/app_text.dart';
 import '../providers/provider_catalog.dart';
@@ -98,9 +99,9 @@ Future<void> actOnTrouble(BuildContext context, SessionStore store, ComposerKit 
     case TroubleKind.signIn:
       final accounts = kit.accountsFor(session);
       if (accounts == null || !context.mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (_) => AddAccountDialog(accounts: accounts, provider: accounts.providers.where((each) => each.agent == trouble.source.harness).firstOrNull?.id),
+      await showFormDialog<Object>(
+        context,
+        builder: (_, guard) => AddAccountDialog(accounts: accounts, provider: accounts.providers.where((each) => each.agent == trouble.source.harness).firstOrNull?.id, guard: guard),
       );
       unawaited(accounts.refresh());
     case TroubleKind.failed:

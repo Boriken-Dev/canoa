@@ -1076,4 +1076,53 @@ void main() {
       isNull,
     );
   });
+
+  for (final width in [390.0, 1200.0]) {
+    testWidgets('the add dialog at $width wide with text at 200% fits, asks before a name written is thrown away, and a running sign-in is not closed from outside', (tester) async {
+      final host = FakeAccountsHost();
+      await _show(tester, _controller(host));
+      tester.view.physicalSize = Size(width, 900);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      tester.takeException();
+      await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('add-account')), findsOneWidget);
+      expect(find.byKey(const Key('add-account-start')).hitTestable(), findsOneWidget, reason: 'the actions stay in view');
+      expect(tester.takeException(), isNull, reason: 'no overflow');
+
+      // Nothing written: Escape closes it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('add-account')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('add-account-name')), 'metered');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Discard what you wrote?'), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('add-account')), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('add-account-name'))).controller!.text, 'metered');
+
+      await tester.ensureVisible(find.byKey(const Key('login-method api-key')));
+      await tester.tap(find.byKey(const Key('login-method api-key')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.pump();
+      expect(host.signIns.single.running, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // The spinner never settles.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('add-account')), findsOneWidget, reason: 'a sign-in at work is closed by Cancel, not by a key');
+      expect(find.text('Discard what you wrote?'), findsNothing);
+      await tester.tap(find.byKey(const Key('add-account-cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('add-account')), findsNothing);
+    });
+  }
 }

@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:caney/window_files.dart' show openLink;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
+import 'package:caney/shell.dart' show ShellDialog;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../forms/form_dialog.dart';
 import '../copy_notice.dart';
 import '../providers/provider_catalog.dart';
 import '../sources/source_icons.dart';
@@ -21,12 +23,15 @@ String harnessTitle(String harness) => providerCatalog.titleOf(harness);
 /// Adds an account: the provider and a name, then one of the provider's own ways to sign in, then what that way asks. A key or
 /// a code is typed into the sealed form the host asks for, which goes to the host and is never held here.
 class AddAccountDialog extends StatefulWidget {
-  const AddAccountDialog({super.key, required this.accounts, this.provider});
+  const AddAccountDialog({super.key, required this.accounts, this.provider, this.guard});
 
   final AccountsController accounts;
 
   /// The account provider to add through (an id `accounts/providers` lists); the first the host has when null.
   final String? provider;
+
+  /// Told whether something is written, and whether a sign-in is running.
+  final DialogGuard? guard;
 
   @override
   State<AddAccountDialog> createState() => _AddAccountDialogState();
@@ -41,11 +46,16 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
   String? _method;
   String? _problem;
   SignIn? _run;
+  late String _suggested, _initialProvider;
 
   @override
   void initState() {
     super.initState();
-    _name.text = _suggest();
+    _name.text = _suggested = _suggest();
+    _initialProvider = _provider;
+    widget.guard
+      ?..dirty = (() => _run == null && (_name.text != _suggested || _provider != _initialProvider))
+      ..busy = (() => _run?.running ?? false);
     _load();
   }
 
@@ -113,10 +123,10 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
   @override
   Widget build(BuildContext context) {
     final run = _run;
-    return AlertDialog(
+    return ShellDialog(
       key: const Key('add-account'),
-      title: const Text('Add account'),
-      content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: SizedBox(width: double.maxFinite, child: run == null ? _choose(context) : SignInPanel(run: run))),
+      title: 'Add account',
+      body: run == null ? _choose(context) : SignInPanel(run: run),
       actions: run == null ? _chooseActions() : _runActions(run),
     );
   }
@@ -124,8 +134,7 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
   Widget _choose(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final providers = widget.accounts.providers;
-    return SingleChildScrollView(
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (providers.length > 1)
           DropdownButtonFormField<String>(
             key: const Key('add-account-harness'),
@@ -134,7 +143,7 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
             items: [for (final each in providers) DropdownMenuItem(value: each.id, child: Row(children: [SourceMark.provider(each.groupId, size: 18), const SizedBox(width: 8), Text(each.label)]))],
             onChanged: (value) => setState(() {
               _provider = value ?? _provider;
-              _name.text = _suggest();
+              _name.text = _suggested = _suggest();
               _load();
             }),
           ),
@@ -179,8 +188,7 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
           },
         ),
         if (_problem != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_problem!, style: TextStyle(color: scheme.error))),
-      ]),
-    );
+    ]);
   }
 
   List<Widget> _chooseActions() => [
