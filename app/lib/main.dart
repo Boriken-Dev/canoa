@@ -1017,7 +1017,7 @@ class _CanoaAppState extends State<CanoaApp> {
       portal: widget.served?.portal,
       shells: _shellSettings,
       schedules: _services.schedulesHeld,
-      scheduleFolders: [
+      scheduleFolders: () => [
         for (final folder in {for (final session in store.sessions) if (session.kind == SessionKind.workspace && session.cwd != null) session.cwd!}) folder,
       ],
       usageSection: _usage != null,

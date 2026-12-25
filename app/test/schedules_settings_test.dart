@@ -61,13 +61,16 @@ Future<(_Host, ScheduledTasks)> _page(WidgetTester tester, {String language = 'e
   await tester.pumpWidget(
     MaterialApp(
       builder: (context, child) => AppTextHost(language: language, child: child!),
-      home: Scaffold(body: SingleChildScrollView(child: SchedulesSection(tasks: tasks, folders: const ['/work']))),
+      home: Scaffold(body: SingleChildScrollView(child: SchedulesSection(tasks: tasks, folders: () => _folders))),
     ),
   );
   await tester.pump();
   await tester.pump();
   return (host, tasks);
 }
+
+/// The folders sessions are open in while a test runs.
+List<String> _folders = ['/work'];
 
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/schedules_settings_test.dart')));
@@ -80,6 +83,15 @@ void main() {
     expect(find.textContaining('Next run: '), findsOneWidget);
     expect(find.textContaining('Last run, finished, '), findsOneWidget);
     expect(find.textContaining(': All 12 tests pass'), findsOneWidget);
+  });
+
+  testWidgets('a task added is offered the folder of a session opened after the page was', (tester) async {
+    addTearDown(() => _folders = ['/work']);
+    await _page(tester);
+    _folders = ['/later', '/work'];
+    await tester.tap(find.byKey(const Key('schedule-add')));
+    await tester.pumpAndSettle();
+    expect(find.text('/later'), findsOneWidget);
   });
 
   testWidgets('draws at desktop width', (tester) async {

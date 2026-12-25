@@ -219,12 +219,12 @@ class ScheduledTasks extends ChangeNotifier {
 
 /// Settings' Scheduled tasks page: the host's prompts that run on a schedule, with the next run and the last result of each.
 class SchedulesSection extends StatefulWidget {
-  const SchedulesSection({super.key, required this.tasks, this.folders = const []});
+  const SchedulesSection({super.key, required this.tasks, this.folders});
 
   final ScheduledTasks tasks;
 
-  /// Folders to offer when a task is added, such as the ones sessions were opened in.
-  final List<String> folders;
+  /// Folders to offer, such as the ones sessions were opened in; read when a task is added, since they change while the page is open.
+  final List<String> Function()? folders;
 
   @override
   State<SchedulesSection> createState() => _SchedulesSectionState();
@@ -262,7 +262,7 @@ class _SchedulesSectionState extends State<SchedulesSection> {
   Future<void> _add() async {
     final made = await showDialog<_NewTask>(
       context: context,
-      builder: (context) => _AddTaskDialog(entries: tasks.entries, folders: widget.folders),
+      builder: (context) => _AddTaskDialog(entries: tasks.entries, folders: widget.folders?.call() ?? const []),
     );
     if (made == null) return;
     _tell(await tasks.save(tasks.idFor(made.name), made.table));

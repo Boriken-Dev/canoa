@@ -100,7 +100,7 @@ class SettingsPage extends StatefulWidget {
     this.networkRoutes,
     this.shells,
     this.schedules,
-    this.scheduleFolders = const [],
+    this.scheduleFolders,
     this.usageSection = false,
     this.voiceBackends = const [],
     this.hostSpeech,
@@ -190,8 +190,8 @@ class SettingsPage extends StatefulWidget {
   /// The host's scheduled tasks; null where this app has no host to run them or may not set them.
   final ScheduledTasks? schedules;
 
-  /// The folders a task may be offered to run in.
-  final List<String> scheduleFolders;
+  /// The folders a task may be offered to run in, as they are when one is added.
+  final List<String> Function()? scheduleFolders;
 
   /// Whether the app has a Usage section of its own, which then holds the usage warning.
   final bool usageSection;

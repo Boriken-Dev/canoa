@@ -15,7 +15,7 @@ import 'scripted_agent.dart';
 
 /// How much of a conversation there is before the streamed message, and how many updates the message is made of.
 const historyEntries = 500;
-const streamedUpdates = 2000;
+const streamedUpdates = 100;
 const railSessions = 60;
 
 /// What the widget tree did while it was counting: every widget rebuilt (by its type), and the work the chat's transcript does

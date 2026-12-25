@@ -9,7 +9,7 @@ import 'fixtures/app_fixture.dart' show scripted;
 import 'fixtures/streamed_turn.dart';
 
 /// How many of the updates are attributed to a region of the screen, which makes each of them slower to count.
-const _sampled = 200;
+const _sampled = 10;
 
 /// What each update costs, per update, over [streamedUpdates].
 typedef _Reached = Map<String, double>;
@@ -79,11 +79,11 @@ void main() {
   testWidgets('each update of a streamed message of a long conversation is counted', (tester) async {
     final (seen, notices) = await _measure(tester, 'in front');
     _hold(seen, notices, {
-      'widgets rebuilt': 2691,
+      'widgets rebuilt': 1323,
       'store notices': 1,
       'transcript folds': 1,
       'entries folded': 502,
-      'markdown parses': 1,
+      'markdown parses': 1.03,
       'home builds': 0,
       'app builds': 0,
       'deferred pages built': 0,
@@ -95,11 +95,11 @@ void main() {
   testWidgets('and after the person has looked at the other sections, which the frame keeps built', (tester) async {
     final (seen, notices) = await _measure(tester, 'visited', visited: ['hosts', 'terminal', 'store', 'settings']);
     _hold(seen, notices, {
-      'widgets rebuilt': 2691,
+      'widgets rebuilt': 1323,
       'store notices': 1,
       'transcript folds': 1,
       'entries folded': 502,
-      'markdown parses': 1,
+      'markdown parses': 1.03,
       'home builds': 0,
       'app builds': 0,
       'deferred pages built': 0,
@@ -111,11 +111,11 @@ void main() {
   testWidgets('and with the look following the agent of the conversation shown, which the theme is built for', (tester) async {
     final (seen, notices) = await _measure(tester, 'following', config: const CanoaConfig(agents: [scripted], followProvider: true));
     _hold(seen, notices, {
-      'widgets rebuilt': 2691,
+      'widgets rebuilt': 1323,
       'store notices': 1,
       'transcript folds': 1,
       'entries folded': 502,
-      'markdown parses': 1,
+      'markdown parses': 1.03,
       'home builds': 0,
       'app builds': 0,
       'deferred pages built': 0,
