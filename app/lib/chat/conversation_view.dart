@@ -356,7 +356,7 @@ class _ConversationViewState extends State<ConversationView> {
   void _openSide(ChatSession session, [String question = '']) =>
       unawaited(showSideChat(context, store: widget.store, parent: session, question: question, renderers: _renderersFor(session)));
 
-  void _send({bool steer = false, bool queueOnly = false}) {
+  void _send({bool steer = false}) {
     final text = _input.text;
     final session = _shown;
     // `/btw` and a question is a side chat, whichever agent the conversation is with: nothing of it reaches the conversation.
@@ -371,7 +371,7 @@ class _ConversationViewState extends State<ConversationView> {
     final starting = session != null && session.isDraft;
     try {
       _input.clear();
-      unawaited(widget.store.sendText(text, steer: steer, queueOnly: queueOnly, to: session).catchError((Object error) {
+      unawaited(widget.store.sendText(text, steer: steer, to: session).catchError((Object error) {
         if (!mounted) return;
         if (session != null && !identical(_shown, session)) {
           widget.store.keepDraftText(session, text);
@@ -638,7 +638,6 @@ class _ConversationViewState extends State<ConversationView> {
             session.status == SessionStatus.working),
     onSend: _send,
     onSteer: () => _send(steer: true),
-    onQueue: () => _send(queueOnly: true),
     working: session.status == SessionStatus.working,
     onStop: () {
       final notices = ShellNotices.maybeOf(context);

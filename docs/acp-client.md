@@ -43,10 +43,10 @@ nothing of it and cannot undo it. A request offering no option {{ name }} can re
 an id is answered cancelled without being shown, since the agent could take that id for either. A conversation holds at most 64
 questions waiting; the agent's further ones are answered cancelled, and the conversation says so.
 
-While a card waits, the composer's placeholder reads "Send a message to decline and redirect the agent": sending refuses that one
-request with the agent's `reject_once` option (any other refusal, else a plain one) and sends the text, which goes at once or, while
-the turn is still open, when it ends. A refusal chosen on the card itself stops the turn with `session/cancel`; a subagent's request
-is refused alone.
+While a card waits, a message answers nothing: Enter and the queue button put it in the queue, the request stays until you answer it, and
+the message goes when the turn has ended, which the queue says. The bolt (Alt+Enter) declines the request once with the agent's
+`reject_once` option (any other refusal, else a plain one), stops the turn and sends the message first. A refusal chosen on the card
+itself stops the turn with `session/cancel`; a subagent's request is refused alone.
 
 **The composer** is one box: `+` at the left (files and images, a folder reference, paste, slash commands, a mention, dictation, voice mode), the text, the attachments as picture or file cards above it, and at the right the microphone while the message is empty and Send once it holds text or an attachment (Queue, Steer and Stop while a turn runs). Under the box a quiet line holds the choices: model and effort, mode, account, then for a new session its source, Local or Worktree, profile, cache and overlays, the usage and, while a turn runs, a spinner. The placeholder names the agent and the keys that send.
 

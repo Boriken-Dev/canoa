@@ -26,8 +26,7 @@ abstract interface class PopoutConversation {
   ChatSession get canoa;
 
   /// Sends [text] and the conversation's attachments, queued while a turn runs, or first when [steer]; throws when it could not.
-  /// With [queueOnly] a request that waits is left as it is, as [SessionStore.sendText] says.
-  Future<void> send(String text, {bool steer = false, bool queueOnly = false});
+  Future<void> send(String text, {bool steer = false});
 
   /// Ends the running turn.
   void cancel();
@@ -73,9 +72,9 @@ final class LiveConversation implements PopoutConversation {
   }
 
   @override
-  Future<void> send(String text, {bool steer = false, bool queueOnly = false}) {
+  Future<void> send(String text, {bool steer = false}) {
     _require();
-    return store.sendText(text, steer: steer, queueOnly: queueOnly, to: canoa, from: clientId);
+    return store.sendText(text, steer: steer, to: canoa, from: clientId);
   }
 
   @override

@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
-const _redirectHint = 'Send a message to decline and redirect the agent';
+const _waitingHint = 'Message for after this turn \u00b7 a request waits';
 
 /// An agent in memory, speaking v1: a prompt is never answered, so the turn stays open while the request waits.
 final class _Agent {
@@ -105,10 +105,10 @@ String? _hintOf(WidgetTester tester) => tester.widget<TextField>(_field).decorat
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/refuse_redirect_test.dart')));
 
-  testWidgets('while a card waits the composer says a message declines and redirects', (tester) async {
+  testWidgets('while a card waits the composer says a message is for after the turn', (tester) async {
     final (_, session, _) = await _waiting(tester);
     expect(session.pendingPermissions, hasLength(1));
-    expect(_hintOf(tester), _redirectHint);
+    expect(_hintOf(tester), _waitingHint);
   });
 
   testWidgets('the placeholder is the usual one again once the card is answered', (tester) async {
@@ -116,7 +116,7 @@ void main() {
     await tester.tap(find.byKey(const Key('permission-primary')));
     await _settle(tester);
     expect(session.pendingPermissions, isEmpty);
-    expect(_hintOf(tester), isNot(_redirectHint));
+    expect(_hintOf(tester), isNot(_waitingHint));
     expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
   });
 
@@ -141,41 +141,37 @@ void main() {
     await _settle(tester);
   }
 
-  testWidgets('Enter refuses once, with the agent\'s own refusal, and the text goes to the agent', (tester) async {
-    final (agent, session, store) = await _waiting(tester);
-    await enter(tester, 'Edit calc.ts instead');
-    expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'reject'}});
-    expect(session.pendingPermissions, isEmpty);
-    expect(agent.calls('session/cancel'), isEmpty, reason: 'a redirect does not stop the turn');
-    expect(session.queue.map((message) => message.text), ['Edit calc.ts instead'], reason: 'the turn is still open, so it waits its end');
-    await endTurn(tester, agent);
-    final prompts = agent.calls('session/prompt');
-    expect(prompts, hasLength(2));
-    expect(jsonEncode(prompts.last['params']), contains('Edit calc.ts instead'));
-    expect(store.selected!.queue, isEmpty);
-  });
+  /// The request stays as it was, and [text] waits in the queue under words that say so.
+  void keptWaiting(_Agent agent, ChatSession session, String text) {
+    expect(session.pendingPermissions, hasLength(1), reason: 'the request stays');
+    expect(find.byKey(const Key('permission-primary')), findsOneWidget, reason: 'and so does its card');
+    expect(agent.answerTo(7), isNull);
+    expect(agent.calls('session/cancel'), isEmpty);
+    expect(session.queue.map((message) => message.text), [text]);
+    expect(find.byKey(const Key('queue-request-waits')), findsOneWidget);
+  }
 
-  group('with Enter set to steer, the queue button only queues', () {
-    testWidgets('it answers nothing and the message waits for the turn to end', (tester) async {
-      final (agent, session, store) = await _waiting(tester, whileWorking: WhileWorking.steer);
-      await queueButton(tester, 'Edit calc.ts instead');
-      expect(session.pendingPermissions, hasLength(1), reason: 'the request stays');
-      expect(find.byKey(const Key('permission-primary')), findsOneWidget, reason: 'and so does its card');
-      expect(agent.answerTo(7), isNull);
-      expect(agent.calls('session/cancel'), isEmpty);
-      expect(session.queue.map((message) => message.text), ['Edit calc.ts instead']);
-      // The person answers, the turn ends, and the message goes once.
-      await tester.tap(find.byKey(const Key('permission-primary')));
-      await _settle(tester);
-      expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
-      await endTurn(tester, agent);
-      final prompts = agent.calls('session/prompt');
-      expect(prompts, hasLength(2));
-      expect(jsonEncode(prompts.last['params']), contains('Edit calc.ts instead'));
-      expect(store.selected!.queue, isEmpty);
-    });
+  for (final (setting, name) in [(WhileWorking.queue, 'queue'), (WhileWorking.steer, 'steer')]) {
+    for (final (press, how) in [(enter, 'Enter'), (queueButton, 'the queue button')]) {
+      testWidgets('with Enter set to $name, $how answers nothing and the message goes when the turn has ended', (tester) async {
+        final (agent, session, store) = await _waiting(tester, whileWorking: setting);
+        await press(tester, 'Edit calc.ts instead');
+        keptWaiting(agent, session, 'Edit calc.ts instead');
+        await tester.tap(find.byKey(const Key('permission-primary')));
+        await _settle(tester);
+        expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
+        expect(find.byKey(const Key('queue-request-waits')), findsNothing, reason: 'nothing waits for the person now');
+        await endTurn(tester, agent);
+        final prompts = agent.calls('session/prompt');
+        expect(prompts, hasLength(2));
+        expect(jsonEncode(prompts.last['params']), contains('Edit calc.ts instead'));
+        expect(store.selected!.queue, isEmpty);
+      });
+    }
+  }
 
-    testWidgets('two requests waiting both stay', (tester) async {
+  group('a queued message', () {
+    testWidgets('leaves two waiting requests both', (tester) async {
       final (agent, session, _) = await _waiting(tester, whileWorking: WhileWorking.steer);
       agent.ask(8);
       await _settle(tester);
@@ -187,7 +183,7 @@ void main() {
       expect(session.queue.map((message) => message.text), ['Later']);
     });
 
-    testWidgets('what is attached goes with the queued message', (tester) async {
+    testWidgets('takes what is attached with it', (tester) async {
       final (agent, session, store) = await _waiting(tester, whileWorking: WhileWorking.steer);
       expect(store.addAttachment(session, 'notes.txt', utf8.encode('remember the sums')), isNull);
       await queueButton(tester, 'Read the notes');
@@ -198,14 +194,6 @@ void main() {
       final sent = jsonEncode(agent.calls('session/prompt').last['params']);
       expect(sent, contains('Read the notes'));
       expect(sent, contains('notes.txt'));
-    });
-
-    testWidgets('Enter declines and stops the turn, as the bolt does', (tester) async {
-      final (agent, session, _) = await _waiting(tester, whileWorking: WhileWorking.steer);
-      await enter(tester, 'Edit calc.ts instead');
-      expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'reject'}});
-      expect(agent.calls('session/cancel'), hasLength(1));
-      expect(session.pendingPermissions, isEmpty);
     });
   });
 
@@ -220,24 +208,16 @@ void main() {
     expect(session.pendingPermissions, isEmpty);
   });
 
-  group('the words a screen reader is given', () {
-    testWidgets('say what a waiting request changes, by what Enter does', (tester) async {
-      final handle = tester.ensureSemantics();
-      final (agent, _, _) = await _waiting(tester);
-      expect(find.bySemanticsLabel(RegExp('Enter and the queue button decline it and queue this message; the bolt declines it and stops the turn')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('permission-primary')));
-      await _settle(tester);
-      expect(agent.answerTo(7), isNotNull);
-      expect(find.bySemanticsLabel(RegExp('A request is waiting')), findsNothing, reason: 'with no request nothing is said');
-      handle.dispose();
-    });
-
-    testWidgets('say the queue button only queues where Enter steers', (tester) async {
-      final handle = tester.ensureSemantics();
-      await _waiting(tester, whileWorking: WhileWorking.steer);
-      expect(find.bySemanticsLabel(RegExp('Enter and the bolt decline it and stop the turn; the queue button only queues this message')), findsOneWidget);
-      handle.dispose();
-    });
+  testWidgets('the two buttons say what they do to the request while it waits, and nothing of it once it is answered', (tester) async {
+    await _waiting(tester);
+    await tester.enterText(_field, 'next');
+    await tester.pump();
+    expect(find.byTooltip('Queue: send this when the turn ends; the request still waits for your answer (Enter)'), findsOneWidget);
+    expect(find.byTooltip('Decline the request, stop the turn and send this first (Alt+Enter)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('permission-primary')));
+    await _settle(tester);
+    expect(find.byTooltip('Queue: send this when the turn ends (Enter)'), findsOneWidget);
+    expect(find.byTooltip('Steer: stop the turn and send this first (Alt+Enter)'), findsOneWidget);
   });
 
   testWidgets('a plain Deny answers the refusal and stops the turn', (tester) async {
@@ -260,11 +240,11 @@ void main() {
   });
 
   for (final (label, size) in [('phone', const Size(390, 844)), ('desktop', const Size(1280, 800))]) {
-    testWidgets('the waiting card and the redirect placeholder draw at $label width', (tester) async {
+    testWidgets('the waiting card and its placeholder draw at $label width', (tester) async {
       await _waiting(tester, size: size);
       expect(tester.takeException(), isNull);
       final hint = _hintOf(tester)!;
-      expect(hint, label == 'phone' ? 'Message to decline and redirect' : _redirectHint);
+      expect(hint, label == 'phone' ? 'Message for after this turn' : _waitingHint);
       expect(tester.getSize(find.text(hint)).height, lessThan(30), reason: 'one line of placeholder at $label width');
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/refuse_redirect_$label.png'));
     });

@@ -35,11 +35,11 @@ import 'mentions.dart';
 import 'session_options.dart';
 import 'session_views.dart' show appName;
 
-/// What the composer says while a permission card waits: a message refuses it once and goes to the agent.
-const String redirectHint = 'Send a message to decline and redirect the agent';
+/// What the composer says while a permission card waits: a message answers nothing and goes once the turn has ended.
+const String waitingHint = 'Message for after this turn \u00b7 a request waits';
 
-/// [redirectHint] as it reads on a phone, where the placeholder is one line.
-const String narrowRedirectHint = 'Message to decline and redirect';
+/// [waitingHint] as it reads on a phone, where the placeholder is one line.
+const String narrowWaitingHint = 'Message for after this turn';
 
 /// What the composer offers beyond the session itself, from the app: where an agent can come from, folders, files and the
 /// clipboard, and the overlays a session can start with.
@@ -496,7 +496,6 @@ class SessionComposer extends StatelessWidget {
     this.working = false,
     this.onStop,
     this.onSteer,
-    this.onQueue,
     this.commands = const [],
     this.centred = false,
     this.assistant = false,
@@ -532,11 +531,6 @@ class SessionComposer extends StatelessWidget {
 
   /// Stops the turn that runs and sends the message first; null offers no Steer.
   final VoidCallback? onSteer;
-
-  /// Queues the message and answers nothing that waits, as [onSend] does not while a request waits (it declines it). It stands in
-  /// for [onSend] only where the package's own queue button and Alt+Enter are the only ways to [onSend]: while a turn runs, a
-  /// request waits, and Enter steers ([ComposerKit.enterSteers]). Otherwise Enter and the queue button are the one callback.
-  final VoidCallback? onQueue;
   final List<AgentCommandInfo> commands;
 
   /// Whether it is the middle of a new session's empty view rather than docked under a conversation.
@@ -612,18 +606,20 @@ class SessionComposer extends StatelessWidget {
     final dictation = kit.dictation;
     final voice = speaker ?? kit.reader;
     final voiceChanged = speaker != null ? (_) {} : kit.onVoiceMode ?? (_) {};
-    final waiting = session.pendingPermissions.isNotEmpty && working && onSteer != null;
-    final queueApart = waiting && kit.enterSteers && onQueue != null;
-    final composer = Composer(
+    final waiting = session.pendingPermissions.isNotEmpty && working;
+    return Composer(
       controller: controller,
       focusNode: focusNode,
-      onSend: queueApart ? onQueue! : onSend,
+      onSend: onSend,
       enabled: enabled,
       working: working,
       starting: store.isStarting(session),
       onStop: onStop,
       onSteer: onSteer,
-      enterSteers: kit.enterSteers,
+      // While a request waits Enter answers nothing, whatever it does otherwise: declining is a press of its own.
+      enterSteers: kit.enterSteers && !waiting,
+      queueTooltip: waiting ? context.t('composer.queue_waiting') : null,
+      steerTooltip: waiting ? context.t('composer.steer_waiting') : null,
       commands: commands,
       actions: actions,
       actionsTitle: '$appName actions',
@@ -726,19 +722,12 @@ class SessionComposer extends StatelessWidget {
         if (working) const _Busy(),
       ],
     );
-    // Said to a screen reader and nowhere else: the package's own buttons carry its words, which do not say what a waiting request
-    // changes. The wrapper is there with or without a request, so the composer's state outlives the request's coming and going.
-    return Semantics(
-      container: waiting,
-      label: waiting ? context.t(queueApart ? 'composer.waiting_keys_steer' : 'composer.waiting_keys') : null,
-      child: composer,
-    );
   }
 
   /// What the message field says while it is empty: who it goes to and the keys that send it.
   String _hint({required bool narrow}) {
     if (!enabled) return store.isStarting(session) ? 'Starting ${session.agent}…' : 'Connect to a host to chat';
-    if (session.pendingPermissions.isNotEmpty) return narrow ? narrowRedirectHint : redirectHint;
+    if (session.pendingPermissions.isNotEmpty) return narrow ? narrowWaitingHint : waitingHint;
     final name = session.isDraft ? (session.source?.displayName ?? 'an agent') : (shortLine(session.agent) ?? 'the agent');
     if (narrow) return 'Message $name';
     final keys = !working

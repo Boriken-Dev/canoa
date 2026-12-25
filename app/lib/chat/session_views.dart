@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../l10n/app_text.dart';
 import '../highlight/highlighted.dart';
 import '../selectable.dart';
 import '../session_store.dart';
@@ -355,7 +356,17 @@ class SessionQueuePanel extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => QueuePanel(
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _panel(context),
+    if (session.pendingPermissions.isNotEmpty && session.queue.isNotEmpty)
+      Padding(
+        key: const Key('queue-request-waits'),
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+        child: Text(context.t('queue.request_waits'), style: TextStyle(color: context.chatLook.muted, fontSize: 12)),
+      ),
+  ]);
+
+  Widget _panel(BuildContext context) => QueuePanel(
     lines: [for (final message in session.queue) QueuedLine(message, message.text, attachments: [for (final item in message.attachments) item.name])],
     held: session.queueHeld,
     working: session.status == SessionStatus.working,
