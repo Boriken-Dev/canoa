@@ -33,7 +33,6 @@ pub(super) struct Door {
     served: Vec<Arc<Served>>,
     /// `@control` and `@tools`.
     control: Doors,
-    home: PathBuf,
     /// Whether `@office-tools` is taken: `[host.web]` with `office` and `office_local`.
     office_tools: bool,
 }
@@ -44,7 +43,6 @@ impl Door {
         hello: Value,
         served: Vec<Arc<Served>>,
         control: Doors,
-        home: PathBuf,
         office_tools: bool,
     ) -> Self {
         Self {
@@ -52,7 +50,6 @@ impl Door {
             hello: Arc::new(Mutex::new(hello)),
             served,
             control,
-            home,
             office_tools,
         }
     }
@@ -89,7 +86,6 @@ impl Door {
                 .clone();
             let served = self.served.clone();
             let control = self.control.clone();
-            let home = self.home.clone();
             let office_tools = self.office_tools;
             let spawned = thread::Builder::new()
                 .name("canoa-door".to_owned())
@@ -97,7 +93,6 @@ impl Door {
                     meet(
                         &shared,
                         (&hello, &served, &control, office_tools),
-                        &home,
                         &channel,
                         entered,
                     );
@@ -117,7 +112,6 @@ fn reply(channel: &pipe::PipeChannel, value: &Value) -> bool {
 fn meet(
     shared: &Arc<Shared>,
     (hello, served, (control, tools), office_tools): (&Value, &[Arc<Served>], &Doors, bool),
-    home: &Path,
     channel: &Arc<pipe::PipeChannel>,
     entered: Entered,
 ) {
@@ -156,23 +150,16 @@ fn meet(
         origin = wanted.origin,
         "a browser reached the door"
     );
-    // A key bound to the extension that paired it is not served to another origin.
+    // Only a key bound to the extension that paired it is served, and to that extension alone.
     let origin = wanted.origin;
-    // What offers tools to the host's sessions is the browser's own key, the one the extension's PIN pairing bound to its
-    // origin: a program paired another way cannot pose as the browser there.
-    let browser_only = wanted.open == native::TOOLS;
     let admit = |peer: &coqui_peer_webcrypto::PeerId| {
-        let peer = peer.to_string();
-        if browser_only {
-            native::bound_to(home, &peer, &origin)
-        } else {
-            native::origin_allows(home, &peer, &origin)
-        }
+        native::origin_allows_in(&shared.state_db, &peer.to_string(), &origin)
     };
     // Only a key the extension's PIN pairing bound to this origin speaks for the extension: what it says of a page's session
     // (which Office tools its pane holds) is taken from it and from no other key.
-    let extension =
-        |peer: &coqui_peer_webcrypto::PeerId| native::bound_to(home, &peer.to_string(), &origin);
+    let extension = |peer: &coqui_peer_webcrypto::PeerId| {
+        native::origin_allows_in(&shared.state_db, &peer.to_string(), &origin)
+    };
     connection(
         shared,
         target,

@@ -155,7 +155,7 @@ pub(crate) fn revoke(store: &TrustStore, own: Option<&OwnKeys>, params: &Value) 
     let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
     let removed = peers::revoke(store, id).map_err(|error| peer_failure(&error))?;
     if let Some(own) = own {
-        let _ = own.set(id.trim(), false);
+        let _ = own.revoked(id.trim());
     }
     Ok(json!({ "removed": removed }))
 }

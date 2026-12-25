@@ -547,7 +547,7 @@ impl Control {
             .remove(&peer)
             .map_err(|_| (REFUSED, "the key could not be removed".to_owned()))?;
         if let Some(own) = self.own_keys() {
-            let _ = own.set(id, false);
+            let _ = own.revoked(id);
         }
         Ok(json!({ "removed": removed }))
     }

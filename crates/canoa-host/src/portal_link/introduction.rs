@@ -207,7 +207,7 @@ impl Introduction {
         match crate::peers::revoke(&self.store, peer) {
             Ok(found) => {
                 if let Some(own) = &self.own {
-                    let _ = own.set(peer.trim(), false);
+                    let _ = own.revoked(peer.trim());
                 }
                 IntroductionAnswer::Revoked { found }
             }

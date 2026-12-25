@@ -25,11 +25,13 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use canoa::config_store::{Changes, ConfigStore as _, Key, Op, json_of, value_of};
+use coqui_db::Value as Cell;
 
 use crate::config::Layers;
 use crate::config_store::FileStore;
 use crate::control::discover;
 use crate::home::{Home, LockError};
+use crate::host_db::{DoorOrigin, HostDb};
 use crate::pipe::{self, PipeName, Stream};
 
 /// The name the extension passes to `connectNative`.
@@ -208,55 +210,93 @@ fn door_error(home: &Path) -> Option<String> {
         .map(|text| text.chars().filter(|c| !c.is_control()).take(200).collect())
 }
 
-fn origins_file(home: &Path) -> PathBuf {
-    home.join("native").join("origins.json")
-}
-
-/// The record of which extension paired which key. A record that is not there is empty; one that is there and cannot be read
-/// whole is an error, and nothing is allowed on it.
-fn origins(home: &Path) -> io::Result<serde_json::Map<String, Value>> {
-    let text = match fs::read_to_string(origins_file(home)) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(serde_json::Map::new()),
-        Err(error) => return Err(error),
-    };
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(map)) => Ok(map),
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the record of which extension paired which key is not readable",
-        )),
-    }
-}
-
 /// Binds a key paired through the door to the origin the browser gave the relay: the key is that extension's, and no other
-/// origin may use it over the door.
+/// origin may use it over the door. A key paired again replaces its row, so nothing of an earlier pairing is left.
 ///
 /// # Errors
-/// When the record cannot be written.
+/// When the home's state database cannot be opened or written.
 pub fn record_origin(home: &Path, peer: &str, origin: &str) -> io::Result<()> {
-    let mut map = origins(home)?;
-    map.insert(peer.to_owned(), origin.into());
-    let file = origins_file(home);
-    let text = serde_json::to_string_pretty(&Value::Object(map)).map_err(io::Error::other)?;
-    crate::replace::write_file(&file, text.as_bytes(), crate::replace::SHARED)
+    let db = HostDb::open(Some(home)).map_err(|error| io::Error::other(error.to_string()))?;
+    record_origin_in(&db, peer, origin)
 }
 
-/// Whether `peer` was paired through the door by the extension at `origin`. A key paired another way is bound to none.
-#[must_use]
-pub fn bound_to(home: &Path, peer: &str, origin: &str) -> bool {
-    origins(home).is_ok_and(|map| map.get(peer).and_then(Value::as_str) == Some(origin))
+/// [`record_origin`] in a database already open.
+pub(crate) fn record_origin_in(db: &HostDb, peer: &str, origin: &str) -> io::Result<()> {
+    let row = DoorOrigin {
+        peer: peer.to_owned(),
+        origin: origin.to_owned(),
+        paired_at: crate::host_db::seconds(),
+    };
+    db.store()
+        .write(|tx| tx.put(&db.tables().door_origins, &row).map(|_| ()))
+        .map_err(|error| io::Error::other(error.to_string()))
 }
 
-/// Whether `peer` may use the door from `origin`: a key bound to an origin only from that one; a key paired another way (by
-/// `canoa accept`) is bound to none and keeps the access its pairing gave it.
+/// Takes the origin of the key `peer` away, when it has one; a key revoked is bound to no extension. Whether there was one.
+pub(crate) fn forget_origin(db: &HostDb, peer: &str) -> Result<bool, coqui_db::Error> {
+    db.store()
+        .write(|tx| tx.delete(&db.tables().door_origins, &[Cell::from(peer)]))
+}
+
+/// What a key is told when the door turns it away for having no extension recorded: the words a person reads where the extension
+/// shows a refusal, in English and in Spanish.
+fn pair_again_words() -> (String, String) {
+    let name = canoa::brand::NAME;
+    (
+        format!(
+            "This browser was paired with {name} before the pairing recorded which extension it belongs to, so it is turned away. Pair it once more: ask {name} on this computer for a PIN (Hosting, then Pair the browser extension) and type it in the extension."
+        ),
+        format!(
+            "Este navegador se emparejó con {name} antes de que el emparejamiento guardara a qué extensión pertenece, así que se rechaza. Vuelve a emparejarlo: pide un PIN a {name} en este equipo (Alojamiento, luego Emparejar la extensión del navegador) y escríbelo en la extensión."
+        ),
+    )
+}
+
+/// The refusal of a key the door turns away for having no extension recorded, as an answer to what it sent first: a program that
+/// speaks the tools' wire (`{"type": ...}`) is told `{"type": "refused", "why"}`; any other first message is answered as a
+/// JSON-RPC request is, with an error whose `message` says English and then Spanish and whose `data` has each apart.
+pub(crate) fn pair_again(first: Option<&Value>) -> Vec<u8> {
+    let (en, es) = pair_again_words();
+    if first.is_some_and(|first| first.get("type").is_some()) {
+        return json!({ "type": "refused", "why": format!("{en}\n{es}") })
+            .to_string()
+            .into_bytes();
+    }
+    json!({
+        "jsonrpc": "2.0",
+        "id": first.and_then(|first| first.get("id")).unwrap_or(&Value::Null),
+        "error": {
+            "code": -32001,
+            "message": format!("{en}\n{es}"),
+            "data": { "reason": "pair_again", "en": en, "es": es },
+        },
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// Whether `peer` may use the door from `origin`: only a key paired through the door by the extension at that origin. A key
+/// with no row (paired before the host kept origins, or another way) is refused, so is every key while the home's database cannot
+/// be read, and the refusal says to pair the extension again ([`PAIR_AGAIN`]).
 #[must_use]
 pub fn origin_allows(home: &Path, peer: &str, origin: &str) -> bool {
-    origins(home).is_ok_and(|map| {
-        map.get(peer)
-            .and_then(Value::as_str)
-            .is_none_or(|bound| bound == origin)
-    })
+    HostDb::open(Some(home)).is_ok_and(|db| origin_allows_in(&db, peer, origin))
+}
+
+/// [`origin_allows`] in a database already open.
+pub(crate) fn origin_allows_in(db: &HostDb, peer: &str, origin: &str) -> bool {
+    let row = db
+        .store()
+        .read(|tx| tx.get(&db.tables().door_origins, &[Cell::from(peer)]));
+    match row {
+        Ok(row) => row.is_some_and(|stored| stored.row.origin == origin),
+        Err(error) => {
+            tracing::warn!(
+                "the extensions' origins could not be read, so no key is let in: {error}"
+            );
+            false
+        }
+    }
 }
 
 /// Whether the other end of a stream is the user this process runs as.
@@ -910,52 +950,84 @@ mod tests {
         assert!(same_user(&identity).expect("answers"));
     }
 
+    const EXTENSION: &str = "chrome-extension://x/";
+
     #[test]
-    fn a_record_of_origins_that_cannot_be_read_allows_nothing_and_is_not_written_over() {
+    fn a_key_with_no_origin_row_is_refused_at_the_door_and_one_with_a_row_only_from_its_origin() {
+        let db = crate::host_db::HostDb::open(None).expect("a database in memory");
+        assert!(
+            !origin_allows_in(&db, "sha256:a", EXTENSION),
+            "a key paired before the host kept origins, or another way, has none"
+        );
+        record_origin_in(&db, "sha256:a", EXTENSION).expect("recorded");
+        assert!(origin_allows_in(&db, "sha256:a", EXTENSION));
+        assert!(!origin_allows_in(&db, "sha256:a", "chrome-extension://y/"));
+        assert!(!origin_allows_in(&db, "sha256:b", EXTENSION));
+        // Paired again by another extension: the row is replaced, and nothing of the first pairing stays.
+        record_origin_in(&db, "sha256:a", "chrome-extension://y/").expect("recorded");
+        assert!(!origin_allows_in(&db, "sha256:a", EXTENSION));
+        assert!(origin_allows_in(&db, "sha256:a", "chrome-extension://y/"));
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_read_admits_no_key_at_the_door_and_is_not_written_over() {
         let dir = std::env::temp_dir().join(format!("canoa-origins-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("native")).expect("a folder");
-        assert!(
-            origin_allows(&dir, "sha256:a", "chrome-extension://x/"),
-            "no record, no binding"
-        );
-        fs::write(dir.join("native").join("origins.json"), "[1]").expect("a file");
-        assert!(!origin_allows(&dir, "sha256:a", "chrome-extension://x/"));
-        assert!(record_origin(&dir, "sha256:a", "chrome-extension://x/").is_err());
+        fs::create_dir_all(&dir).expect("a folder");
+        let file = dir.join(crate::host_db::FILE);
+        fs::write(&file, "this is not a database").expect("a file");
+        assert!(!origin_allows(&dir, "sha256:a", EXTENSION));
+        assert!(record_origin(&dir, "sha256:a", EXTENSION).is_err());
         assert_eq!(
-            fs::read_to_string(dir.join("native").join("origins.json")).expect("kept"),
-            "[1]"
+            fs::read_to_string(&file).expect("kept"),
+            "this is not a database"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_revoked_key_loses_its_origin_and_its_mark() {
+        let dir = std::env::temp_dir().join(format!("canoa-revoked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("a folder");
+        let own = crate::own::OwnKeys::at(&dir);
+        record_origin(&dir, "sha256:a", EXTENSION).expect("recorded");
+        record_origin(&dir, "sha256:b", EXTENSION).expect("recorded");
+        own.set("sha256:a", true).expect("marked");
+        own.revoked("sha256:a").expect("revoked");
+        assert!(!origin_allows(&dir, "sha256:a", EXTENSION));
+        assert!(!own.contains("sha256:a"));
+        assert!(
+            origin_allows(&dir, "sha256:b", EXTENSION),
+            "another key keeps its own"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_refusal_for_a_key_with_no_origin_is_said_in_english_and_spanish_and_answers_the_request() {
+        let refusal: Value =
+            serde_json::from_slice(&pair_again(Some(&json!({"id": 7, "method": "initialize"}))))
+                .expect("json");
+        assert_eq!(refusal["id"], 7);
+        assert_eq!(refusal["error"]["data"]["reason"], "pair_again");
+        let (en, es) = (
+            refusal["error"]["data"]["en"].as_str().expect("English"),
+            refusal["error"]["data"]["es"].as_str().expect("Spanish"),
+        );
+        assert!(en.contains("Pair it once more") && es.contains("Vuelve a emparejarlo"));
+        let said = refusal["error"]["message"].as_str().expect("words");
+        assert!(said.contains(en) && said.contains(es));
+        // A program on the tools' wire is told in that wire's words.
+        let told: Value =
+            serde_json::from_slice(&pair_again(Some(&json!({"type": "register"})))).expect("json");
+        assert_eq!(told["type"], "refused");
+        assert!(told["why"].as_str().is_some_and(|why| why.contains(es)));
     }
 
     #[test]
     fn a_piece_and_its_message_fit_what_a_browser_takes() {
         let piece = json!({ "d": BASE64.encode(&vec![0xff_u8; MAX_PIECE]) }).to_string();
         assert!(piece.len() <= companion::MAX_REPLY, "{}", piece.len());
-    }
-}
-
-#[cfg(test)]
-mod write_tests {
-    use super::*;
-    use crate::replace::proof;
-
-    #[test]
-    fn the_record_of_origins_is_whole_with_nothing_beside_it_and_keeps_its_mode() {
-        let home = proof::folder("origins");
-        record_origin(&home, "peer-a", "chrome-extension://a/").expect("recorded");
-        record_origin(&home, "peer-b", "chrome-extension://b/").expect("recorded");
-        assert!(bound_to(&home, "peer-a", "chrome-extension://a/"));
-        assert!(bound_to(&home, "peer-b", "chrome-extension://b/"));
-        assert_eq!(proof::names(&home.join("native")), ["origins.json"]);
-        #[cfg(unix)]
-        {
-            let file = origins_file(&home);
-            proof::set_mode(&file, 0o640);
-            record_origin(&home, "peer-c", "chrome-extension://c/").expect("recorded");
-            assert_eq!(proof::mode(&file), 0o640);
-        }
-        let _ = fs::remove_dir_all(&home);
     }
 }

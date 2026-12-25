@@ -1688,7 +1688,7 @@ impl Serving {
                 own_keys: options
                     .state_dir
                     .as_ref()
-                    .map(|dir| crate::own::OwnKeys::at(dir)),
+                    .map(|_| crate::own::OwnKeys::of(Arc::clone(&state_db))),
                 office_dir,
                 state_db: Arc::clone(&state_db),
                 method,
@@ -1858,7 +1858,6 @@ impl Serving {
             hello,
             self.local().served,
             (control, tools),
-            home.clone(),
             config
                 .web
                 .as_ref()

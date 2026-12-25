@@ -230,6 +230,13 @@ fn host() -> Host {
     Host::start(&agent_entry(), 1)
 }
 
+/// Pairs `client` as the extension's PIN pairing does: its key accepted, and the extension at [`ORIGIN`] recorded for it.
+fn pair_for_the_extension(host: &Host, client: &cabuya::auth::Identity) {
+    host.pair(client);
+    canoa_host::native::record_origin(&host.home(), &client.peer_id().to_string(), ORIGIN)
+        .expect("the origin is recorded");
+}
+
 fn turn(rpc: &support::Rpc<'_, Link<'_>>, dir: &str, text: &str) -> Result<String, Value> {
     rpc.initialize()?;
     let session = rpc.request("session/new", json!({"cwd": dir, "mcpServers": []}))?;
@@ -335,7 +342,7 @@ fn a_paired_key_runs_a_turn_through_the_relay_and_an_unpaired_one_is_refused() {
     };
     assert!(none, "an unpaired key gets nothing: {refused:?}");
 
-    host.pair(&client);
+    pair_for_the_extension(&host, &client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
     let dir = cwd(&host.scratch);
@@ -349,7 +356,7 @@ fn a_paired_key_runs_a_turn_through_the_relay_and_an_unpaired_one_is_refused() {
 fn a_record_of_three_mebibytes_arrives_whole_in_pieces_under_the_limit() {
     let host = host();
     let client = support::key();
-    host.pair(&client);
+    pair_for_the_extension(&host, &client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
     let dir = cwd(&host.scratch);
@@ -806,7 +813,7 @@ fn on_control<R>(
 fn control_through_the_door_refuses_what_installs_restarts_or_belongs_to_the_owner() {
     let host = host();
     let client = support::key();
-    host.pair(&client);
+    pair_for_the_extension(&host, &client);
     let refused = on_control(&host, &client, |rpc| {
         let listed = rpc.request("ledger/list", json!({}));
         let denied: Vec<(&str, Option<i64>)> = [
@@ -843,7 +850,7 @@ fn control_through_the_door_refuses_what_installs_restarts_or_belongs_to_the_own
 fn a_key_forgets_itself_over_the_door_and_is_refused_after() {
     let host = host();
     let client = support::key();
-    host.pair(&client);
+    pair_for_the_extension(&host, &client);
     let said = on_control(&host, &client, |rpc| rpc.request("peer/forget", json!({})))
         .expect("a paired key reaches the control channel");
     assert_eq!(said.expect("it is forgotten")["removed"], true);
@@ -860,17 +867,23 @@ fn a_key_forgets_itself_over_the_door_and_is_refused_after() {
     assert!(!matches!(again, Ok(Ok(_))), "{again:?}");
 }
 
-#[test]
-fn an_unreadable_record_of_origins_closes_the_door_to_every_key() {
-    let host = host();
-    let client = support::key();
-    host.pair(&client);
-    std::fs::create_dir_all(host.home().join("native")).expect("a folder");
+/// A host whose home holds a state database that is no database, which the host cannot read.
+fn host_with_an_unreadable_database() -> Host {
+    let scratch = Scratch::new();
+    std::fs::create_dir_all(scratch.0.join("home")).expect("a folder");
     std::fs::write(
-        host.home().join("native").join("origins.json"),
-        "{ not json",
+        scratch.0.join("home").join("state.sqlite3"),
+        "{ this is not a database",
     )
     .expect("a corrupt file");
+    Host::start_in(scratch, &agent_entry(), 1, &[])
+}
+
+#[test]
+fn a_database_that_cannot_be_read_admits_no_key_at_the_door() {
+    let host = host_with_an_unreadable_database();
+    let client = support::key();
+    host.pair(&client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
     let served = support::with_channel(link, &client, host.peer, |rpc| rpc.initialize());
@@ -881,14 +894,42 @@ fn an_unreadable_record_of_origins_closes_the_door_to_every_key() {
 }
 
 #[test]
+fn a_key_with_no_origin_is_refused_in_words_and_served_once_it_is_paired_again() {
+    let host = host();
+    let client = support::key();
+    // Accepted the way a key was before the host kept origins: nothing says which extension it belongs to.
+    host.pair(&client);
+    let relay = Relay::start(&host.home(), ORIGIN);
+    let link = Link::open(&relay, "fixture").expect("the door opens the entry");
+    let refused = support::with_channel(link, &client, host.peer, |rpc| rpc.initialize());
+    let Ok(Err(refusal)) = refused else {
+        panic!("a key with no origin was not refused in words: {refused:?}");
+    };
+    let said = refusal.to_string();
+    assert!(
+        said.contains("Pair it once more") && said.contains("Vuelve a emparejarlo"),
+        "{said}"
+    );
+    assert!(said.contains("pair_again"), "{said}");
+
+    // Paired once more: the row is written, and the same key is served.
+    canoa_host::native::record_origin(&host.home(), &client.peer_id().to_string(), ORIGIN)
+        .expect("recorded");
+    let relay = Relay::start(&host.home(), ORIGIN);
+    let link = Link::open(&relay, "fixture").expect("the door opens the entry");
+    let dir = cwd(&host.scratch);
+    let text = support::with_channel(link, &client, host.peer, |rpc| turn(rpc, &dir, "again"))
+        .expect("the key is served")
+        .expect("the turn ends");
+    assert_eq!(text, "echo: again");
+}
+
+#[test]
 fn pairing_that_cannot_record_its_origin_leaves_no_accepted_key() {
     use cabuya::pairing;
     use coqui_peer_webcrypto::pair::{CodeAlphabet, Pin};
 
-    let host = host();
-    // A folder where the record belongs: it can be neither read nor replaced.
-    std::fs::create_dir_all(host.home().join("native").join("origins.json"))
-        .expect("a folder in its place");
+    let host = host_with_an_unreadable_database();
     let (mut pair, shown) = pairing_door(&host.home());
     let pin =
         Pin::parse(&CodeAlphabet::pin(), shown["pin"].as_str().expect("a PIN")).expect("a PIN");
@@ -1007,7 +1048,7 @@ fn discover_nearby_over_the_door_lists_the_agents_this_machine_advertises() {
         &[("COQUI_ACP_DESCRIPTORS", &nearby.path().to_string_lossy())],
     );
     let client = support::key();
-    host.pair(&client);
+    pair_for_the_extension(&host, &client);
     let result = on_control(&host, &client, |rpc| {
         rpc.request("discover/nearby", json!({ "seconds": 1 }))
     })
@@ -1067,7 +1108,7 @@ fn discover_nearby_reports_a_descriptor_folder_another_user_owns_as_shared() {
         &[("COQUI_ACP_DESCRIPTORS", &nearby.path().to_string_lossy())],
     );
     let client = support::key();
-    host.pair(&client);
+    pair_for_the_extension(&host, &client);
     let result = on_control(&host, &client, |rpc| {
         rpc.request("discover/nearby", json!({ "seconds": 1 }))
     })
@@ -1095,7 +1136,7 @@ fn discover_nearby_is_refused_to_a_key_without_the_grant_and_a_seconds_that_is_n
         &[("COQUI_ACP_DESCRIPTORS", &nearby.path().to_string_lossy())],
     );
     let client = support::key();
-    host.pair(&client);
+    pair_for_the_extension(&host, &client);
     let refused = on_control(&host, &client, |rpc| {
         rpc.request("discover/nearby", json!({ "seconds": 1 }))
     })
@@ -1109,7 +1150,7 @@ fn discover_nearby_is_refused_to_a_key_without_the_grant_and_a_seconds_that_is_n
         &[],
         &[("COQUI_ACP_DESCRIPTORS", &nearby.path().to_string_lossy())],
     );
-    allowed.pair(&client);
+    pair_for_the_extension(&allowed, &client);
     let bad = on_control(&allowed, &client, |rpc| {
         rpc.request("discover/nearby", json!({ "seconds": "soon" }))
     })
@@ -1318,9 +1359,10 @@ fn a_browser_key_whose_door_gives_it_no_tools_provide_is_refused() {
 }
 
 #[test]
-fn a_key_paired_another_way_cannot_pose_as_the_browser_at_the_tools_door() {
+fn a_key_paired_another_way_is_turned_away_at_the_tools_door_and_at_every_entry() {
     let host = host();
     let client = support::key();
+    // `canoa accept`: the key is paired, and no extension is recorded for it.
     host.pair(&client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@tools").expect("the door opens @tools");
@@ -1333,12 +1375,12 @@ fn a_key_paired_another_way_cannot_pose_as_the_browser_at_the_tools_door() {
         !matches!(&answered, Ok(Some(message)) if message["type"] == "registered"),
         "a key no extension's PIN bound is turned away: {answered:?}"
     );
-    // The same key is still served an entry, as `canoa accept` meant.
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
     let dir = cwd(&host.scratch);
-    let text = support::with_channel(link, &client, host.peer, |rpc| turn(rpc, &dir, "still"))
-        .expect("served")
-        .expect("a turn");
-    assert_eq!(text, "echo: still");
+    let served = support::with_channel(link, &client, host.peer, |rpc| turn(rpc, &dir, "no"));
+    assert!(
+        !matches!(served, Ok(Ok(_))),
+        "the door serves no key it has no origin for: {served:?}"
+    );
 }

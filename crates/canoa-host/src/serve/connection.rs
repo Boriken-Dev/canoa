@@ -253,7 +253,17 @@ pub(super) fn connection<C: Channel + 'static>(
     if let Some(admit) = admit
         && !admit(&peer)
     {
-        return tracing::info!(entry = served.name, %peer, "a browser's key was turned away: it was paired by another extension");
+        tracing::info!(entry = served.name, %peer, "a browser's key was turned away: no extension is recorded for it, or it was paired by another");
+        // Said to the key, sealed, in words: the first thing it sends is answered with the refusal, and the link ends.
+        let sealed = Sealed::new(&**channel, established.session);
+        let first = sealed
+            .receive(Some(core::time::Duration::from_secs(5)))
+            .ok()
+            .flatten()
+            .and_then(|first| serde_json::from_slice::<serde_json::Value>(&first).ok());
+        let _ = sealed.send(&crate::native::pair_again(first.as_ref()));
+        sealed.close();
+        return;
     }
     let store = Arc::clone(&shared.store);
     let stopped = Arc::clone(&shared.stopped);

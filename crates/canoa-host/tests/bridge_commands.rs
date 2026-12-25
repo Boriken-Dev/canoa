@@ -569,12 +569,16 @@ fn pair_origin_records_the_origin_beside_the_key_it_paired() {
     assert!(joined.status.success(), "{}", text(&joined.stderr));
     waiting.until("paired");
     let joiner_peer = text(&run(canoa(&joiner.0).arg("id")).stdout);
-    let recorded =
-        std::fs::read_to_string(host.0.join("native").join("origins.json")).expect("origins");
+    let joiner_peer = joiner_peer.trim();
     assert!(
-        recorded.contains(&joiner_peer) && recorded.contains(origin),
-        "{recorded}"
+        canoa_host::native::origin_allows(&host.0, joiner_peer, origin),
+        "the origin is a row of the host's state database beside the key"
     );
+    assert!(!canoa_host::native::origin_allows(
+        &host.0,
+        joiner_peer,
+        "https://elsewhere.example"
+    ));
 }
 
 #[test]

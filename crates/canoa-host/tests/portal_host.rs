@@ -881,9 +881,8 @@ fn a_key_the_portal_introduces_is_the_persons_own_device_on_that_persons_host_on
         assert_ne!(served["error"]["code"], -32001, "{method}: {served}");
     }
     assert!(
-        std::fs::read_to_string(alice.home().join("own_keys.json"))
-            .expect("the mark is a record in the home")
-            .contains(&id)
+        canoa_host::own::OwnKeys::at(&alice.home()).contains(&id),
+        "the mark is a row of the home's state database"
     );
 
     // Another person's host has not accepted that key, which is the only way to be served there, and holds no mark of it.
@@ -894,12 +893,8 @@ fn a_key_the_portal_introduces_is_the_persons_own_device_on_that_persons_host_on
         |rpc| rpc.request("history/stores", json!({})),
     );
     assert!(!matches!(elsewhere, Ok(Ok(_))), "{elsewhere:?}");
-    assert!(!bob.home().join("own_keys.json").exists());
     // Even where the key waits, introducing it to one host marks nothing on the other.
-    assert!(
-        !std::fs::read_to_string(bob.home().join("own_keys.json"))
-            .is_ok_and(|text| text.contains(&id))
-    );
+    assert!(!canoa_host::own::OwnKeys::at(&bob.home()).contains(&id));
 
     // Removing the key removes the mark.
     let revoked = ask(
@@ -908,11 +903,7 @@ fn a_key_the_portal_introduces_is_the_persons_own_device_on_that_persons_host_on
     )
     .expect("answered");
     assert_eq!(revoked, IntroductionAnswer::Revoked { found: true });
-    assert!(
-        !std::fs::read_to_string(alice.home().join("own_keys.json"))
-            .unwrap_or_default()
-            .contains(&id)
-    );
+    assert!(!canoa_host::own::OwnKeys::at(&alice.home()).contains(&id));
 }
 
 #[test]

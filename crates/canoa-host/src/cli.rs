@@ -300,7 +300,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         }
         Command::Revoke { peer } => {
             let home = home_of(front)?;
-            let _ = crate::own::OwnKeys::at(home.dir()).set(peer.trim(), false);
+            let _ = crate::own::OwnKeys::at(home.dir()).revoked(peer.trim());
             if peers::revoke(&store(&home)?, &peer).map_err(commands::peers_failure)? {
                 commands::print(front, "removed")
             } else {

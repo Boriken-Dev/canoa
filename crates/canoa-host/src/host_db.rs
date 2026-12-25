@@ -11,7 +11,8 @@
 //! What a person sees when the file cannot be used: the host starts all the same and remembers this run in memory only, with one
 //! warning naming the file and why ([`HostDb::kept`]); a home that cannot be written, a file that is damaged and a file a newer
 //! build made are each a reason. The file is never moved or deleted by the host, so a newer build finds its own again. What must
-//! fail closed (the door's origins, the owner's keys) is not kept here yet.
+//! fail closed is kept here and read so: the door's origins admit nobody while they cannot be read, and the keys marked as the
+//! person's own are none then, so a key keeps only what `[host.control]` grants it.
 //!
 //! The file is this user's alone, and so are its `-wal` and `-shm` files, which SQLite makes with the mode of the database file.
 //! A copy of the home made while a host runs is a database that opens: the main file and its `-wal` copied together are the state
@@ -35,7 +36,7 @@ pub(crate) const FILE: &str = "state.sqlite3";
 /// The schema's name, where its version is kept.
 const SCHEMA: &str = "canoa_host";
 /// The newest version of the schema.
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 /// How long a write waits for another process's before it says it could not.
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -166,6 +167,28 @@ pub(crate) struct DoorStatus {
     pub(crate) error: Option<String>,
 }
 
+/// A paired key the person marked as one of their own devices.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct OwnKey {
+    /// The key's id.
+    pub(crate) peer: String,
+    /// When it was marked, in Unix seconds.
+    pub(crate) marked_at: i64,
+}
+
+/// The browser extension a key was paired for through the native door: the door serves the key to that origin and to no other.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct DoorOrigin {
+    /// The key's id.
+    pub(crate) peer: String,
+    /// The extension's origin, as the browser reported it.
+    pub(crate) origin: String,
+    /// When the key was paired, in Unix seconds.
+    pub(crate) paired_at: i64,
+}
+
 /// The tables, each the one place its rows are declared.
 #[derive(Clone, Debug)]
 pub(crate) struct Tables {
@@ -187,6 +210,10 @@ pub(crate) struct Tables {
     pub(crate) account_allowances: Table<AccountAllowance>,
     /// One row, slot 0 (version 3).
     pub(crate) door_status: Table<DoorStatus>,
+    /// One row for each key marked as the person's own (version 4).
+    pub(crate) own_keys: Table<OwnKey>,
+    /// One row for each key paired through the native door (version 4).
+    pub(crate) door_origins: Table<DoorOrigin>,
 }
 
 impl Tables {
@@ -208,6 +235,8 @@ impl Tables {
                 .key(&["account"]),
             door_status: Table::new::<DoorStatus>("door_status")
                 .key_column("slot", ColumnKind::Int),
+            own_keys: Table::new::<OwnKey>("own_keys").key(&["peer"]),
+            door_origins: Table::new::<DoorOrigin>("door_origins").key(&["peer"]),
         }
     }
 
@@ -222,6 +251,8 @@ impl Tables {
             .table(&self.usage_seen)
             .table(&self.account_allowances)
             .table(&self.door_status)
+            .table(&self.own_keys)
+            .table(&self.door_origins)
             .step(2, Step::add_table("assistant_session"))
             .step(2, Step::add_table("limit_announcements"))
             .step(3, Step::add_table("admitted_pages"))
@@ -230,6 +261,8 @@ impl Tables {
             .step(3, Step::add_table("usage_seen"))
             .step(3, Step::add_table("account_allowances"))
             .step(3, Step::add_table("door_status"))
+            .step(4, Step::add_table("own_keys"))
+            .step(4, Step::add_table("door_origins"))
             .build()
     }
 }
@@ -319,6 +352,15 @@ impl HostDb {
     pub(crate) const fn tables(&self) -> &Tables {
         &self.tables
     }
+}
+
+/// Now, in Unix seconds, as the rows' times are kept.
+pub(crate) fn seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
 }
 
 /// The key of a table that holds one row.
