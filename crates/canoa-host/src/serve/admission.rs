@@ -6,11 +6,11 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::Ordering;
-use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use cabuya::auth::{Proof, Trust};
+use coqui_db::records::{Filter, Order};
 use coqui_peer_webcrypto::{PeerId, TrustStore};
 use coqui_transport::Channel;
 
@@ -20,6 +20,7 @@ use crate::client_tools;
 use crate::config::Config;
 use crate::control;
 use crate::delegate::{self, Principal};
+use crate::host_db::{AdmittedPage, HostDb};
 use crate::local::{self, Link};
 
 /// What a page this host's own web server admitted holds besides what its key was given: what `[host.native] control` gives a
@@ -55,8 +56,8 @@ pub(crate) enum NotAdmitted {
 pub(crate) struct Admission {
     store: Arc<TrustStore>,
     admitted: Arc<Mutex<BTreeSet<PeerId>>>,
-    /// The file the admitted keys are kept in, and whether a secret was asked for when they were admitted.
-    record: Option<(PathBuf, bool)>,
+    /// The database the admitted keys are kept in, and whether a secret was asked for when they were admitted.
+    record: Option<(Arc<HostDb>, bool)>,
 }
 
 impl Admission {
@@ -72,10 +73,10 @@ impl Admission {
         }
     }
 
-    /// Keeps the keys it admits in `file`, so that a host that starts again holds them as it did. `secret` is whether a request
-    /// has to carry the add-in's secret: keys admitted without one are not held again once it is asked for.
-    pub(crate) fn remembering(mut self, file: PathBuf, secret: bool) -> Self {
-        self.record = Some((file, secret));
+    /// Keeps the keys it admits in `db`, a row for each, so that a host that starts again holds them as it did. `secret` is whether
+    /// a request has to carry the add-in's secret: keys admitted without one are not held again once it is asked for.
+    pub(crate) fn remembering(mut self, db: Arc<HostDb>, secret: bool) -> Self {
+        self.record = Some((db, secret));
         self
     }
 
@@ -99,14 +100,13 @@ impl Admission {
             }
             store.accept(id).map_err(|_| NotAdmitted::Store)?;
         }
-        let all: Vec<String> = {
-            let mut admitted = self.admitted.lock().unwrap_or_else(PoisonError::into_inner);
-            admitted.insert(*id);
-            admitted.iter().map(ToString::to_string).collect()
-        };
+        self.admitted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(*id);
         tracing::info!(%id, "the page this host serves was admitted: its key is accepted");
-        if let Some((file, secret)) = &self.record
-            && let Err(error) = write_admitted(file, *secret, &all)
+        if let Some((db, secret)) = &self.record
+            && let Err(error) = write_admitted(db, *secret, id)
         {
             // The key is held for this run; after a restart the page asks again.
             tracing::warn!("the admitted keys could not be kept: {error}");
@@ -115,42 +115,55 @@ impl Admission {
     }
 }
 
-/// Keeps `keys` in `file`, replacing what it held.
+/// Keeps the key `id` as admitted in `db`, the row of that key alone, with whether a secret was asked for when it was.
 pub(super) fn write_admitted(
-    file: &std::path::Path,
+    db: &HostDb,
     secret: bool,
-    keys: &[String],
-) -> std::io::Result<()> {
-    let text = serde_json::json!({ "secret": secret, "keys": keys }).to_string();
-    crate::replace::write_file(file, text.as_bytes(), crate::replace::SHARED)
+    id: &PeerId,
+) -> Result<(), coqui_db::Error> {
+    let row = AdmittedPage {
+        peer: id.to_string(),
+        secret,
+    };
+    db.store().write(|tx| {
+        tx.put(&db.tables().admitted_pages, &row)?;
+        Ok(())
+    })
 }
 
-/// The keys `file` holds that the add-in's page may still hold: those the trust store still accepts (a key taken away with `revoke`
-/// is not held again), and, when a request now has to carry the secret, only those admitted when it had to. A file that is not
-/// there or cannot be read holds none.
+/// The keys `db` holds that the add-in's page may still hold: those the trust store still accepts (a key taken away with `revoke`
+/// is not held again), and, when a request now has to carry the secret, only those admitted when it had to. A database that cannot
+/// be read holds none.
 pub(super) fn read_admitted(
-    file: &std::path::Path,
+    db: &HostDb,
     secret: bool,
     store: &TrustStore,
 ) -> BTreeSet<PeerId> {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return BTreeSet::new();
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return BTreeSet::new();
-    };
-    if secret && value["secret"] != serde_json::Value::Bool(true) {
-        return BTreeSet::new();
+    let rows = db.store().read(|tx| {
+        Ok::<_, coqui_db::Error>(tx.find(
+            &db.tables().admitted_pages,
+            &Filter::all(),
+            &Order::by_key(),
+            MAX_ADMITTED,
+        )?)
+    });
+    match rows {
+        Ok(rows) => rows
+            .into_iter()
+            .map(|stored| stored.row)
+            .filter(|row| row.secret || !secret)
+            .filter_map(|row| row.peer.parse::<PeerId>().ok())
+            .filter(|key| store.is_accepted(key))
+            .collect(),
+        Err(error) => {
+            tracing::warn!("the admitted keys could not be read: {error}");
+            BTreeSet::new()
+        }
     }
-    value["keys"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(serde_json::Value::as_str)
-        .filter_map(|key| key.parse::<PeerId>().ok())
-        .filter(|key| store.is_accepted(key))
-        .collect()
 }
+
+/// The most keys read: a page's key is one a person's browser made.
+const MAX_ADMITTED: usize = 10_000;
 
 /// Why [`Local::open`] gave no link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -559,29 +572,5 @@ impl Served {
                     .join(", ")
             )),
         }
-    }
-}
-
-#[cfg(test)]
-mod write_tests {
-    use crate::replace::proof;
-
-    #[test]
-    fn the_admitted_keys_are_whole_with_nothing_beside_them_and_keep_their_mode() {
-        let dir = proof::folder("admitted");
-        let file = dir.join("deeper").join("admitted.json");
-        super::write_admitted(&file, false, &["a".to_owned()]).expect("kept");
-        super::write_admitted(&file, true, &["a".to_owned(), "b".to_owned()]).expect("kept");
-        let held: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&file).expect("read")).expect("JSON");
-        assert_eq!(held["keys"].as_array().map(Vec::len), Some(2));
-        assert_eq!(proof::names(&dir.join("deeper")), ["admitted.json"]);
-        #[cfg(unix)]
-        {
-            proof::set_mode(&file, 0o640);
-            super::write_admitted(&file, true, &["c".to_owned()]).expect("kept");
-            assert_eq!(proof::mode(&file), 0o640);
-        }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

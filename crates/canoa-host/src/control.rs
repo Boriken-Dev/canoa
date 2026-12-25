@@ -209,7 +209,6 @@ pub(crate) struct Control {
     stop: Option<Arc<AtomicBool>>,
     /// A restart was asked and its answer is not yet sent; [`serve`] raises `stop` once it is.
     restart_due: AtomicBool,
-    path: Option<PathBuf>,
     max_records: usize,
     max_record_bytes: usize,
     /// The store the session list is kept in: the host's own when it has one, else one in memory.
@@ -244,14 +243,13 @@ impl core::fmt::Display for ControlError {
 impl core::error::Error for ControlError {}
 
 impl Control {
-    /// A ledger kept in `dir/ledger.json`, or in memory only when `dir` is `None`.
+    /// A ledger in memory until the history store takes it over (`with_history`); `dir`, when given, is made this user's alone.
     pub(crate) fn open(
         dir: Option<&Path>,
         max_records: usize,
         max_record_bytes: usize,
         entries: Vec<EntryRoots>,
     ) -> Result<Self, ControlError> {
-        let path = dir.map(|dir| dir.join("ledger.json"));
         let memory = canoa::history_store::memory::MemoryDb::new();
         canoa::history_store::HistoryDb::migrate(&memory, canoa::history_store::schema::v1())
             .map_err(|error| ControlError {
@@ -259,12 +257,9 @@ impl Control {
                 what: error.message.to_string(),
             })?;
         let ledger = crate::history::Db::new(memory);
-        if let Some(path) = &path {
-            Self::move_old_ledger(&ledger, path);
-        }
-        if let Some(parent) = path.as_ref().and_then(|path| path.parent()) {
+        if let Some(dir) = dir {
             // Whoever made it before this host did may have made it open; it is this user's alone.
-            let _ = restrict(parent, 0o700);
+            let _ = restrict(dir, 0o700);
         }
         Ok(Self {
             sessions: None,
@@ -305,7 +300,6 @@ impl Control {
             restart: Arc::new(AtomicBool::new(false)),
             stop: None,
             restart_due: AtomicBool::new(false),
-            path,
             max_records,
             max_record_bytes,
             ledger: Mutex::new(ledger),
@@ -491,9 +485,6 @@ impl Control {
     pub(crate) fn with_history(mut self, history: Moves) -> Self {
         // The session list lives in the same store as the histories, so one file holds what the person has done.
         if let Some(db) = history.store.db() {
-            if let Some(path) = &self.path {
-                Self::move_old_ledger(db, path);
-            }
             *self
                 .ledger
                 .get_mut()

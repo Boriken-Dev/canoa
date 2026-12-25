@@ -35,6 +35,22 @@ fn config(secret: bool) -> impl FnOnce(&Path) -> String {
     }
 }
 
+/// The ids of the page keys the home's state database holds as admitted, read as another program would read the file.
+fn admitted_keys(home: &Path) -> Vec<String> {
+    let file = home.join("state.sqlite3");
+    let database = coqui_db::Database::builder(coqui_db::Location::file(&file))
+        .read_only(true)
+        .open()
+        .expect("the state database opens");
+    database
+        .read_statement("SELECT peer FROM admitted_pages", &[])
+        .expect("the table is read")
+        .rows
+        .iter()
+        .map(|row| row.text(0).expect("a key"))
+        .collect()
+}
+
 /// The address of the web server, once `serve` has printed it.
 fn authority(host: &Hosted) -> String {
     let until = Instant::now() + Duration::from_secs(20);
@@ -150,16 +166,10 @@ fn a_pages_key_stays_admitted_across_a_restart_with_its_grants() {
     );
     assert_eq!(status, 200);
     assert!(works(ledger(&first, &guest)));
-    let kept = first
-        .scratch
-        .0
-        .join("home")
-        .join("office")
-        .join("admitted.json");
+    let kept = admitted_keys(&first.scratch.0.join("home"));
     assert!(
-        std::fs::read_to_string(&kept)
-            .expect("the admitted keys are kept in the home")
-            .contains(&guest.peer_id().to_string())
+        kept.contains(&guest.peer_id().to_string()),
+        "the admitted keys are kept in the home's state database: {kept:?}"
     );
     first.stop();
     first

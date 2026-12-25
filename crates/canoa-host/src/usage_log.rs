@@ -1,13 +1,15 @@
 //! What the agents spent, kept: each turn's usage by account, harness and model, in the host's home.
 //!
 //! An agent that reports spend reports running totals for a session. The log keeps the last total it saw for each account,
-//! session and model (`usage/seen.json`) and appends only the difference, one line a model to `usage/YYYY-MM.jsonl`, so a
+//! session and model (the `usage_seen` table of the host's state database) and appends only the difference, one line a model to `usage/YYYY-MM.jsonl`, so a
 //! client that reconnects, a session that is loaded again and a host that restarts never count a turn twice. A counter the
 //! agent never moved stays out of the line, and an agent that reports no spend leaves no line: nothing is written as 0 for
 //! unknown. A total that goes down is a counter the agent restarted, and what it now shows is what it spent since.
 //!
-//! The allowances an agent reports are not history: the log keeps the latest of them for each account (`usage/limits.json`),
-//! with when the host read them.
+//! The allowances an agent reports are not history: the log keeps the latest of them for each account (the `account_allowances`
+//! table of the same database), with when the host read them. A turn writes the rows of the models it moved, and a report the row of
+//! its account, never the whole of either: several processes of one home may record at once, each turn is judged against the row the
+//! database holds, and two that record one session's total count it once.
 //!
 //! The control channel answers `usage/summary` (the lines between two times, grouped) and `usage/limits` from it, to the keys
 //! that hold the `usage` grant. Files older than `[host.usage] keep_days` are removed when the host starts.
@@ -25,10 +27,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use coqui_acp_api::guatiao::FromValue;
 use coqui_acp_api::{Spend, UsageReport};
+use coqui_db::records::{Filter, Order};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{Date, Month, OffsetDateTime};
 
+use crate::host_db::{AccountAllowance, HostDb, UsageSeen};
 use crate::limits::Limits;
 
 /// How many days of lines the host keeps unless `[host.usage] keep_days` says otherwise.
@@ -37,8 +41,6 @@ pub const DEFAULT_KEEP_DAYS: u32 = 400;
 const SECONDS_A_DAY: i64 = 86_400;
 /// Sessions and models the seen totals remember; past it the oldest are let go, which at worst counts one turn again.
 const MAX_SEEN: usize = 50_000;
-const SEEN_FILE: &str = "seen.json";
-const LIMITS_FILE: &str = "limits.json";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -101,16 +103,38 @@ struct Totals {
     cost_micro_usd: Option<u64>,
 }
 
-/// What the log remembers of a session's model: its last totals, and when they were read.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct Seen {
-    account: String,
-    session: String,
-    /// Empty for a report that names no model.
-    model: String,
-    time: i64,
-    #[serde(flatten)]
-    totals: Totals,
+/// A count as a column holds it.
+fn column(count: u64) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+impl Totals {
+    /// The totals a row of the database holds.
+    fn of(row: &UsageSeen) -> Self {
+        let count = |column: i64| u64::try_from(column).unwrap_or(0);
+        Self {
+            input: count(row.input),
+            output: count(row.output),
+            cache_read: count(row.cache_read),
+            cache_write: count(row.cache_write),
+            cost_micro_usd: row.cost_micro_usd.map(count),
+        }
+    }
+
+    /// The row that keeps these totals for the account's session's model, read at `time`.
+    fn row(&self, (account, session, model): (&str, &str, &str), time: i64) -> UsageSeen {
+        UsageSeen {
+            account: account.to_owned(),
+            session: session.to_owned(),
+            model: model.to_owned(),
+            time,
+            input: column(self.input),
+            output: column(self.output),
+            cache_read: column(self.cache_read),
+            cache_write: column(self.cache_write),
+            cost_micro_usd: self.cost_micro_usd.map(column),
+        }
+    }
 }
 
 /// The allowances last reported for an account.
@@ -127,6 +151,35 @@ struct Snapshot {
     limit: Option<Value>,
 }
 
+impl Snapshot {
+    /// The row that keeps these allowances; what is nested in them is kept as the JSON text it is.
+    fn row(&self) -> AccountAllowance {
+        AccountAllowance {
+            account: self.account.clone(),
+            provider: self.provider.clone(),
+            updated_at: self.updated_at,
+            observed_at: self.observed_at,
+            buckets: self.buckets.to_string(),
+            limit: self.limit.as_ref().map(Value::to_string),
+        }
+    }
+
+    /// What a row says; none for one whose text is not JSON.
+    fn of(row: AccountAllowance) -> Option<Self> {
+        Some(Self {
+            buckets: serde_json::from_str(&row.buckets).ok()?,
+            limit: match row.limit {
+                Some(text) => Some(serde_json::from_str(&text).ok()?),
+                None => None,
+            },
+            account: row.account,
+            provider: row.provider,
+            updated_at: row.updated_at,
+            observed_at: row.observed_at,
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 struct State {
     seen: BTreeMap<(String, String, String), (Totals, i64)>,
@@ -137,6 +190,7 @@ struct State {
 #[derive(Debug)]
 pub(crate) struct UsageLog {
     dir: PathBuf,
+    db: Arc<HostDb>,
     state: Mutex<State>,
     /// The limits that read this log, once the host has any to keep.
     rules: Mutex<Option<Arc<Limits>>>,
@@ -185,20 +239,28 @@ fn month_end(name: &str) -> Option<i64> {
 }
 
 impl UsageLog {
-    /// The log in `dir`, made if it is not there: lines older than `keep_days` days before `now` are removed, and the totals
-    /// and allowances a former run kept are read.
-    pub(crate) fn open(dir: PathBuf, keep_days: u32, now: i64) -> Self {
+    /// The log in `dir`, made if it is not there, whose totals and allowances are kept in `db`: lines older than `keep_days` days
+    /// before `now` are removed, and the totals and allowances a former run kept are read.
+    pub(crate) fn open_in(dir: PathBuf, keep_days: u32, now: i64, db: Arc<HostDb>) -> Self {
         if let Err(error) = crate::control::private_dir(&dir) {
             tracing::warn!("the usage log {} could not be made: {error}", dir.display());
         }
         let log = Self {
             dir,
+            db,
             state: Mutex::new(State::default()),
             rules: Mutex::new(None),
         };
         log.retire(keep_days, now);
         log.load(keep_days, now);
         log
+    }
+
+    /// The log in `dir` with a state database of its own in the same folder, as a test makes one.
+    #[cfg(test)]
+    pub(crate) fn open(dir: PathBuf, keep_days: u32, now: i64) -> Self {
+        let db = HostDb::open(Some(&dir)).expect("the state database opens");
+        Self::open_in(dir, keep_days, now, db)
     }
 
     /// Removes the months that ended more than `keep_days` before `now`.
@@ -215,23 +277,40 @@ impl UsageLog {
 
     fn load(&self, keep_days: u32, now: i64) {
         let cutoff = now.saturating_sub(i64::from(keep_days).saturating_mul(SECONDS_A_DAY));
-        let mut state = lock(&self.state);
-        if let Some(seen) = fs::read(self.dir.join(SEEN_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Vec<Seen>>(&bytes).ok())
-        {
-            for entry in seen.into_iter().filter(|entry| entry.time >= cutoff) {
-                state.seen.insert(
-                    (entry.account, entry.session, entry.model),
-                    (entry.totals, entry.time),
-                );
+        let read = self.db.store().write(|tx| {
+            // What is older than the log keeps goes, as the lines do.
+            tx.delete_where(&self.db.tables().usage_seen, &Filter::lt("time", cutoff))?;
+            let seen = tx.find(
+                &self.db.tables().usage_seen,
+                &Filter::all(),
+                &Order::by_key(),
+                MAX_SEEN,
+            )?;
+            let limits = tx.find(
+                &self.db.tables().account_allowances,
+                &Filter::all(),
+                &Order::by_key(),
+                MAX_SEEN,
+            )?;
+            Ok::<_, coqui_db::Error>((seen, limits))
+        });
+        let (seen, limits) = match read {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!("the usage totals could not be read: {error}");
+                return;
             }
+        };
+        let mut state = lock(&self.state);
+        for stored in seen {
+            let row = stored.row;
+            state.seen.insert(
+                (row.account.clone(), row.session.clone(), row.model.clone()),
+                (Totals::of(&row), row.time),
+            );
         }
-        if let Some(limits) = fs::read(self.dir.join(LIMITS_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Vec<Snapshot>>(&bytes).ok())
-        {
-            for snapshot in limits {
+        for stored in limits {
+            if let Some(snapshot) = Snapshot::of(stored.row) {
                 state.limits.insert(snapshot.account.clone(), snapshot);
             }
         }
@@ -268,15 +347,6 @@ impl UsageLog {
         names
     }
 
-    /// Writes `bytes` over `name`, whole or not at all.
-    fn replace(&self, name: &str, bytes: &[u8]) {
-        let written =
-            crate::replace::write_file(&self.dir.join(name), bytes, crate::replace::SHARED);
-        if let Err(error) = written {
-            tracing::warn!("the usage file {name} could not be written: {error}");
-        }
-    }
-
     /// Records what `spend` adds to what this account's session was already known to have spent, one line for each model.
     /// A report with nothing new writes nothing.
     pub(crate) fn record(&self, turn: &Turn<'_>, spend: &Spend, now: i64) {
@@ -308,17 +378,22 @@ impl UsageLog {
                 },
             ));
         }
-        let mut rows = Vec::new();
-        let seen_bytes = {
-            let mut state = lock(&self.state);
-            for (model, after) in totals {
-                let key = (
-                    turn.account.to_owned(),
-                    turn.session.to_owned(),
-                    model.clone().unwrap_or_default(),
-                );
-                let before = state.seen.get(&key).map(|(totals, _)| *totals);
-                let was = before.unwrap_or_default();
+        // Each turn is judged against the row the database holds, in one write with the rows it changes, so two processes that
+        // report one session's total count it once; and only the rows of the models it moved are written.
+        let written = self.db.store().write(|tx| {
+            let mut rows = Vec::new();
+            let mut touched = Vec::new();
+            for (model, after) in &totals {
+                let name = model.clone().unwrap_or_default();
+                let key = [
+                    coqui_db::Value::from(turn.account),
+                    coqui_db::Value::from(turn.session),
+                    coqui_db::Value::from(name.as_str()),
+                ];
+                let was = tx
+                    .get(&self.db.tables().usage_seen, &key)?
+                    .map(|stored| Totals::of(&stored.row))
+                    .unwrap_or_default();
                 let delta = Totals {
                     input: step(was.input, after.input),
                     output: step(was.output, after.output),
@@ -328,7 +403,11 @@ impl UsageLog {
                         .cost_micro_usd
                         .map(|cost| step(was.cost_micro_usd.unwrap_or(0), cost)),
                 };
-                state.seen.insert(key, (after, now));
+                tx.put(
+                    &self.db.tables().usage_seen,
+                    &after.row((turn.account, turn.session, name.as_str()), now),
+                )?;
+                touched.push((name, *after));
                 let moved = delta.input
                     + delta.output
                     + delta.cache_read
@@ -343,7 +422,7 @@ impl UsageLog {
                     time: now,
                     account: turn.account.to_owned(),
                     harness: turn.harness.to_owned(),
-                    model,
+                    model: model.clone(),
                     session_id: turn.session.to_owned(),
                     parent_session_id: turn.parent.map(str::to_owned),
                     profile: turn.profile.map(str::to_owned),
@@ -355,21 +434,51 @@ impl UsageLog {
                     cost_micro_usd: delta.cost_micro_usd,
                 });
             }
-            if state.seen.len() > MAX_SEEN {
-                let mut by_age: Vec<_> = state
-                    .seen
-                    .iter()
-                    .map(|(key, (_, time))| (*time, key.clone()))
-                    .collect();
-                by_age.sort();
-                for (_, key) in by_age.into_iter().take(state.seen.len() - MAX_SEEN) {
-                    state.seen.remove(&key);
+            // Past the most the log remembers, the oldest are let go: at worst one turn is counted again.
+            let held = tx.count(&self.db.tables().usage_seen, &Filter::all())?;
+            let mut forgotten = Vec::new();
+            if let Some(excess) = usize::try_from(held)
+                .ok()
+                .and_then(|held| held.checked_sub(MAX_SEEN))
+                .filter(|excess| *excess > 0)
+            {
+                let oldest = tx.find(
+                    &self.db.tables().usage_seen,
+                    &Filter::all(),
+                    &Order::asc("time"),
+                    excess,
+                )?;
+                for stored in oldest {
+                    tx.delete(&self.db.tables().usage_seen, &stored.key)?;
+                    forgotten.push((
+                        stored.row.account,
+                        stored.row.session,
+                        stored.row.model,
+                    ));
                 }
             }
-            seen_json(&state)
-        };
+            Ok::<_, coqui_db::Error>((rows, touched, forgotten))
+        });
         // The totals first: a stop between the two loses a turn and never counts one twice.
-        self.replace(SEEN_FILE, &seen_bytes);
+        let (rows, touched, forgotten) = match written {
+            Ok(written) => written,
+            Err(error) => {
+                tracing::warn!("the usage totals could not be written: {error}");
+                return;
+            }
+        };
+        {
+            let mut state = lock(&self.state);
+            for (model, after) in touched {
+                state.seen.insert(
+                    (turn.account.to_owned(), turn.session.to_owned(), model),
+                    (after, now),
+                );
+            }
+            for key in forgotten {
+                state.seen.remove(&key);
+            }
+        }
         if rows.is_empty() {
             return;
         }
@@ -418,7 +527,7 @@ impl UsageLog {
             .as_ref()
             .and_then(|limit| serde_json::to_value(limit).ok());
         let provider = provider.filter(|p| !p.is_empty()).map(str::to_owned);
-        let bytes = {
+        let snapshot = {
             let mut state = lock(&self.state);
             if state.limits.get(account).is_some_and(|kept| {
                 kept.buckets == buckets
@@ -434,20 +543,26 @@ impl UsageLog {
                     .get(account)
                     .and_then(|kept| kept.provider.clone())
             });
-            state.limits.insert(
-                account.to_owned(),
-                Snapshot {
-                    account: account.to_owned(),
-                    provider: kept_provider,
-                    updated_at: now,
-                    observed_at: report.observed_at,
-                    buckets,
-                    limit,
-                },
-            );
-            serde_json::to_vec(&state.limits.values().collect::<Vec<_>>()).unwrap_or_default()
+            let snapshot = Snapshot {
+                account: account.to_owned(),
+                provider: kept_provider,
+                updated_at: now,
+                observed_at: report.observed_at,
+                buckets,
+                limit,
+            };
+            state.limits.insert(account.to_owned(), snapshot.clone());
+            snapshot
         };
-        self.replace(LIMITS_FILE, &bytes);
+        // The account's row alone.
+        let row = snapshot.row();
+        let written = self.db.store().write(|tx| {
+            tx.put(&self.db.tables().account_allowances, &row)?;
+            Ok::<_, coqui_db::Error>(())
+        });
+        if let Err(error) = written {
+            tracing::warn!("the usage allowances could not be written: {error}");
+        }
         self.changed();
     }
 
@@ -672,21 +787,6 @@ impl UsageLog {
                 .collect(),
         })
     }
-}
-
-fn seen_json(state: &State) -> Vec<u8> {
-    let seen: Vec<Seen> = state
-        .seen
-        .iter()
-        .map(|((account, session, model), (totals, time))| Seen {
-            account: account.clone(),
-            session: session.clone(),
-            model: model.clone(),
-            time: *time,
-            totals: *totals,
-        })
-        .collect();
-    serde_json::to_vec(&seen).unwrap_or_default()
 }
 
 /// What `usage/summary` takes.

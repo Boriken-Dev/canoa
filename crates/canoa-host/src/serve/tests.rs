@@ -23,41 +23,40 @@ fn the_admitted_keys_that_are_kept_are_those_the_store_still_accepts_and_the_sec
     let key = |tag: u8| KeyMaterial::new("noise", "PUBLIC KEY", vec![tag; 32]).expect("a key");
     let (kept, taken_away) = (key(1), key(2));
     store.accept_key(&kept).expect("accepted");
-    let file = dir.join("office").join("admitted.json");
-    let keys = vec![
-        kept.id().to_string(),
-        taken_away.id().to_string(),
-        "not an id".to_owned(),
-    ];
+    let db = crate::host_db::HostDb::open(Some(&dir)).expect("the state database");
+    let keys = [kept.id(), taken_away.id()];
 
     assert!(
-        read_admitted(&file, false, &store).is_empty(),
-        "no file holds none"
+        read_admitted(&db, false, &store).is_empty(),
+        "no row holds none"
     );
-    write_admitted(&file, false, &keys).expect("written");
+    for key in &keys {
+        write_admitted(&db, false, key).expect("written");
+    }
     assert_eq!(
-        read_admitted(&file, false, &store),
+        read_admitted(&db, false, &store),
         BTreeSet::from([kept.id()]),
-        "a key the trust store no longer accepts, and a line that is no key, are not held again"
+        "a key the trust store no longer accepts is not held again"
     );
     assert!(
-        read_admitted(&file, true, &store).is_empty(),
+        read_admitted(&db, true, &store).is_empty(),
         "keys admitted when no secret was asked for are not held once one is"
     );
-    write_admitted(&file, true, &keys).expect("written");
+    write_admitted(&db, true, &kept.id()).expect("written");
     assert_eq!(
-        read_admitted(&file, true, &store),
+        read_admitted(&db, true, &store),
         BTreeSet::from([kept.id()])
     );
     assert_eq!(
-        read_admitted(&file, false, &store),
+        read_admitted(&db, false, &store),
         BTreeSet::from([kept.id()]),
         "a secret asked for then is more than is asked for now"
     );
-    std::fs::write(&file, "{ not json").expect("written");
-    assert!(
-        read_admitted(&file, false, &store).is_empty(),
-        "a file that cannot be read holds none"
+    // A second handle on the same file, as another process of the home holds it, reads the same.
+    let beside = crate::host_db::HostDb::open(Some(&dir)).expect("opened beside");
+    assert_eq!(
+        read_admitted(&beside, true, &store),
+        BTreeSet::from([kept.id()])
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

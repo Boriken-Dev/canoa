@@ -16,15 +16,16 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde_json::{Map, Value, json};
+use coqui_db::records::{Filter, Order};
+use serde_json::{Value, json};
 
 use crate::config::{Config, Layers, Repeat, ScheduleConfig};
+use crate::host_db::{HostDb, ScheduleRun};
 use crate::local::{Link, LinkError};
 use crate::serve::Local;
 
@@ -39,6 +40,8 @@ const SETUP: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(200);
 /// Characters of a run's reply kept in its note.
 const NOTE_CHARS: usize = 240;
+/// The most tasks whose last run is read at start.
+const MAX_TASKS: usize = 10_000;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -71,20 +74,25 @@ impl Last {
         json!({"at": self.at, "result": self.result, "note": self.note, "session": self.session})
     }
 
-    fn of(value: &Value) -> Option<Self> {
-        Some(Self {
-            at: value.get("at")?.as_u64()?,
-            result: value.get("result")?.as_str()?.to_owned(),
-            note: value
-                .get("note")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            session: value
-                .get("session")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        })
+    /// The row the database keeps of the task `id`'s last run.
+    fn row(&self, id: &str) -> ScheduleRun {
+        ScheduleRun {
+            task: id.to_owned(),
+            at: i64::try_from(self.at).unwrap_or(i64::MAX),
+            result: self.result.clone(),
+            note: self.note.clone(),
+            session: self.session.clone(),
+        }
+    }
+
+    /// What a row of the database says.
+    fn of(row: ScheduleRun) -> Self {
+        Self {
+            at: u64::try_from(row.at).unwrap_or(0),
+            result: row.result,
+            note: row.note,
+            session: row.session,
+        }
     }
 }
 
@@ -194,7 +202,7 @@ pub(crate) enum Refused {
 /// The scheduled tasks of a host: the runner that starts them, what became of each, and the requests that change them.
 pub(crate) struct Schedules {
     layers: Layers,
-    state_file: Option<PathBuf>,
+    db: Arc<HostDb>,
     inner: Mutex<Inner>,
 }
 
@@ -215,24 +223,31 @@ impl core::fmt::Debug for Schedules {
 }
 
 impl Schedules {
-    /// The tasks of the configuration `layers` name, with what became of them kept in `dir/schedules.json` when there is a home.
-    pub(crate) fn new(layers: Layers, dir: Option<&std::path::Path>) -> Arc<Self> {
-        let state_file = dir.map(|dir| dir.join("schedules.json"));
-        let last = state_file
-            .as_ref()
-            .and_then(|file| std::fs::read(file).ok())
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|value| {
-                value.as_object().map(|map| {
-                    map.iter()
-                        .filter_map(|(id, last)| Some((id.clone(), Last::of(last)?)))
-                        .collect()
-                })
+    /// The tasks of the configuration `layers` name, with what became of them kept in the host's state database `db`, a row for
+    /// each task.
+    pub(crate) fn new(layers: Layers, db: Arc<HostDb>) -> Arc<Self> {
+        let last = db
+            .store()
+            .read(|tx| {
+                Ok::<_, coqui_db::Error>(tx.find(
+                    &db.tables().schedule_runs,
+                    &Filter::all(),
+                    &Order::by_key(),
+                    MAX_TASKS,
+                )?)
             })
-            .unwrap_or_default();
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|stored| (stored.row.task.clone(), Last::of(stored.row)))
+                    .collect()
+            })
+            .unwrap_or_else(|error| {
+                tracing::warn!("what became of the scheduled tasks could not be read: {error}");
+                BTreeMap::new()
+            });
         Arc::new(Self {
             layers,
-            state_file,
+            db,
             inner: Mutex::new(Inner {
                 last,
                 ..Inner::default()
@@ -358,18 +373,15 @@ impl Schedules {
         );
         let mut inner = lock(&self.inner);
         inner.running.remove(id);
+        let row = last.row(id);
         inner.last.insert(id.to_owned(), last);
-        let Some(file) = &self.state_file else { return };
-        let state: Map<String, Value> = inner
-            .last
-            .iter()
-            .map(|(id, last)| (id.clone(), last.json()))
-            .collect();
-        let text = Value::Object(state).to_string();
-        // Written before the lock is let go, so a task that `schedules/list` reports as finished is already in the file.
-        if let Err(error) =
-            crate::replace::write_file(file, text.as_bytes(), crate::replace::PRIVATE)
-        {
+        // Written before the lock is let go, so a task that `schedules/list` reports as finished is already in the database, and
+        // only the row of this task is written.
+        let written = self.db.store().write(|tx| {
+            tx.put(&self.db.tables().schedule_runs, &row)?;
+            Ok::<_, coqui_db::Error>(())
+        });
+        if let Err(error) = written {
             tracing::warn!("what became of the scheduled tasks was not kept: {error}");
         }
         drop(inner);

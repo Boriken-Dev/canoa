@@ -245,7 +245,8 @@ fn a_note_is_one_line_cut_to_what_it_holds() {
 fn a_home_with_no_configuration_file_has_no_tasks_and_nothing_to_complain_of() {
     let dir = std::env::temp_dir().join(format!("canoa-schedules-absent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let schedules = super::Schedules::new(crate::config::Layers::only(dir.join("canoa.cfg")), None);
+    let db = crate::host_db::HostDb::open(None).unwrap();
+    let schedules = super::Schedules::new(crate::config::Layers::only(dir.join("canoa.cfg")), db);
     assert!(schedules.read_tasks().unwrap().is_none());
 
     std::fs::write(
@@ -256,4 +257,34 @@ fn a_home_with_no_configuration_file_has_no_tasks_and_nothing_to_complain_of() {
     .unwrap();
     assert!(schedules.read_tasks().is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn what_became_of_a_task_is_kept_and_read_back_by_the_next_host_on_the_home() {
+    let dir = std::env::temp_dir().join(format!("canoa-schedules-kept-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    let layers = || crate::config::Layers::only(dir.join("canoa.cfg"));
+    let first = super::Schedules::new(layers(), crate::host_db::HostDb::open(Some(&dir)).unwrap());
+    assert!(first.inner.lock().unwrap().last.is_empty());
+    first.finish(
+        "nightly",
+        Last {
+            at: 1_700_000_000_000,
+            result: "needs_you".to_owned(),
+            note: "it asked".to_owned(),
+            session: Some("s-1".to_owned()),
+        },
+    );
+    first.finish("other", last(5));
+    // A host over the same file, started while the first still holds it, says the same of each task.
+    let next = super::Schedules::new(layers(), crate::host_db::HostDb::open(Some(&dir)).unwrap());
+    let held = next.inner.lock().unwrap().last.clone();
+    assert_eq!(held.len(), 2);
+    assert_eq!(held["nightly"].result, "needs_you");
+    assert_eq!(held["nightly"].session.as_deref(), Some("s-1"));
+    assert_eq!(held["nightly"].at, 1_700_000_000_000);
+    assert_eq!(held["other"], last(5));
+    drop((first, next));
+    drop(std::fs::remove_dir_all(&dir));
 }

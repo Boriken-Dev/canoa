@@ -328,67 +328,6 @@ fn the_ledger_is_kept_in_the_store_across_a_reopen() {
 }
 
 #[test]
-fn an_old_ledger_file_is_moved_into_the_store_once_and_left_as_it_is() {
-    let root = std::env::temp_dir().join(format!("canoa-control-old-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    let (home, old) = (root.join("home"), root.join("control"));
-    fs::create_dir_all(&old).expect("a folder");
-    let file = old.join("ledger.json");
-    let text = r#"{"records":{
-        "s/one":{"owner":"local","updated":5,"record":{"entry":"Claude","sessionId":"a","title":"First","pinned":true}},
-        "s/two":{"owner":"local","updated":9,"record":{"entry":"Codex","sessionId":"b"}}}}"#;
-    fs::write(&file, text).expect("a ledger");
-    {
-        let control = kept_in(&home, Some(&old));
-        let listed = ask(&control, &Caller::Owner, "ledger/list", json!({}));
-        assert_eq!(ids(&listed), ["s/two", "s/one"], "newest first");
-        assert_eq!(listed["result"]["records"][1]["record"]["title"], "First");
-        let removed = ask(
-            &control,
-            &Caller::Owner,
-            "ledger/remove",
-            json!({"id": "s/one"}),
-        );
-        assert_eq!(removed["result"]["removed"], true);
-    }
-    assert_eq!(
-        fs::read_to_string(&file).expect("kept"),
-        text,
-        "the old file is untouched"
-    );
-    // A record the person removed since is not brought back by the next start.
-    let again = kept_in(&home, Some(&old));
-    let listed = ask(&again, &Caller::Owner, "ledger/list", json!({}));
-    assert_eq!(ids(&listed), ["s/two"]);
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_file_that_is_not_an_old_ledger_does_not_stop_the_host_and_is_left_alone() {
-    let root = std::env::temp_dir().join(format!("canoa-control-bad-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    let (home, old) = (root.join("home"), root.join("control"));
-    fs::create_dir_all(&old).expect("a folder");
-    fs::write(old.join("ledger.json"), "[1, 2]").expect("written");
-    let control = kept_in(&home, Some(&old));
-    assert!(
-        ids(&ask(
-            &control,
-            &Caller::Owner,
-            "ledger/list",
-            json!({"all": true})
-        ))
-        .is_empty()
-    );
-    put(&control, &Caller::Owner, "after");
-    assert_eq!(
-        fs::read_to_string(old.join("ledger.json")).expect("kept"),
-        "[1, 2]"
-    );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
 fn a_connection_is_answered_until_it_closes() {
     let control = memory();
     let stopped = alloc::sync::Arc::new(core::sync::atomic::AtomicBool::new(false));
@@ -763,12 +702,11 @@ fn a_key_may_not_run_a_program_through_store_report() {
 
 #[cfg(unix)]
 #[test]
-fn the_folder_of_an_old_ledger_is_made_private_whenever_the_host_opens_it() {
+fn the_folder_of_the_ledger_is_made_private_whenever_the_host_opens_it() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = std::env::temp_dir().join(format!("canoa-control-mode-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("a folder");
-    fs::write(dir.join("ledger.json"), r#"{"records":{}}"#).expect("a ledger");
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("open");
     let _control = Control::open(Some(&dir), 10, 1024, Vec::new()).expect("opens");
     let mode = |path: &Path| fs::metadata(path).expect("there").permissions().mode() & 0o777;

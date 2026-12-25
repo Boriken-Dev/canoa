@@ -209,7 +209,7 @@ fn a_link_to_a_protected_place_is_the_protected_place() {
 fn canoa_cfg_and_the_state_folder_need_the_dedicated_grant() {
     let host = host("kept", Some(Vec::new()));
     fs::create_dir_all(host.state.join("control")).expect("folder");
-    let records = host.state.join("ledger.json");
+    let records = host.state.join("records.json");
     fs::write(&records, "{}").expect("file");
     let fresh = host.state.join("control").join("new.json");
     for target in [&host.cfg, &records, &fresh] {

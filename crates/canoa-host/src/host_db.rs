@@ -35,7 +35,7 @@ pub(crate) const FILE: &str = "state.sqlite3";
 /// The schema's name, where its version is kept.
 const SCHEMA: &str = "canoa_host";
 /// The newest version of the schema.
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 /// How long a write waits for another process's before it says it could not.
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -79,6 +79,93 @@ pub(crate) struct LimitAnnounced {
     pub(crate) stopped: bool,
 }
 
+/// A page's key this host's own web server admitted, and whether a secret was asked for when it was.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct AdmittedPage {
+    /// The key's id.
+    pub(crate) peer: String,
+    /// Whether the add-in's secret was asked for when the key was admitted.
+    pub(crate) secret: bool,
+}
+
+/// What became of a scheduled task's last run.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct ScheduleRun {
+    /// The task's id in canoa.cfg.
+    pub(crate) task: String,
+    /// When it started, in milliseconds since the Unix epoch.
+    pub(crate) at: i64,
+    /// `completed`, `needs_you`, `failed`, `stopped` or `missed`.
+    pub(crate) result: String,
+    /// One line the person reads.
+    pub(crate) note: String,
+    /// The agent's id for the session, when there was one.
+    pub(crate) session: Option<String>,
+}
+
+/// A source a session has been exposed to.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct SessionExposure {
+    /// The session's id.
+    pub(crate) session: String,
+    /// The source, as a service names it.
+    pub(crate) source: String,
+}
+
+/// The last total the usage log saw for an account's session and model; counts are what the agent reported.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct UsageSeen {
+    /// The host's id for the account.
+    pub(crate) account: String,
+    /// The session's id.
+    pub(crate) session: String,
+    /// The model, empty for a report that names none.
+    pub(crate) model: String,
+    /// When the total was read, in Unix seconds.
+    pub(crate) time: i64,
+    /// Input tokens.
+    pub(crate) input: i64,
+    /// Output tokens.
+    pub(crate) output: i64,
+    /// Tokens read from the cache.
+    pub(crate) cache_read: i64,
+    /// Tokens written to the cache.
+    pub(crate) cache_write: i64,
+    /// Cost, in millionths of a dollar, when the agent said.
+    pub(crate) cost_micro_usd: Option<i64>,
+}
+
+/// The allowances last reported for an account. The buckets and the limit are what the agent reported, kept as the JSON text they
+/// are on the control channel.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct AccountAllowance {
+    /// The host's id for the account.
+    pub(crate) account: String,
+    /// The provider that reported them.
+    pub(crate) provider: Option<String>,
+    /// When the host read them, in Unix seconds.
+    pub(crate) updated_at: i64,
+    /// When the agent observed them, in Unix seconds.
+    pub(crate) observed_at: i64,
+    /// The buckets, as JSON text.
+    pub(crate) buckets: String,
+    /// The account's own limit, as JSON text.
+    pub(crate) limit: Option<String>,
+}
+
+/// Why the native door is shut, when it is.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, Default, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct DoorStatus {
+    /// The reason, in words; none when the door is open.
+    pub(crate) error: Option<String>,
+}
+
 /// The tables, each the one place its rows are declared.
 #[derive(Clone, Debug)]
 pub(crate) struct Tables {
@@ -88,6 +175,18 @@ pub(crate) struct Tables {
     pub(crate) assistant_session: Table<AssistantSession>,
     /// One row for each limit, by its name (version 2).
     pub(crate) limit_announcements: Table<LimitAnnounced>,
+    /// One row for each page key admitted (version 3).
+    pub(crate) admitted_pages: Table<AdmittedPage>,
+    /// One row for each task, by its id (version 3).
+    pub(crate) schedule_runs: Table<ScheduleRun>,
+    /// One row for each session and source (version 3).
+    pub(crate) session_exposure: Table<SessionExposure>,
+    /// One row for each account, session and model (version 3).
+    pub(crate) usage_seen: Table<UsageSeen>,
+    /// One row for each account (version 3).
+    pub(crate) account_allowances: Table<AccountAllowance>,
+    /// One row, slot 0 (version 3).
+    pub(crate) door_status: Table<DoorStatus>,
 }
 
 impl Tables {
@@ -98,6 +197,17 @@ impl Tables {
                 .key_column("slot", ColumnKind::Int),
             limit_announcements: Table::new::<LimitAnnounced>("limit_announcements")
                 .key(&["limit"]),
+            admitted_pages: Table::new::<AdmittedPage>("admitted_pages").key(&["peer"]),
+            schedule_runs: Table::new::<ScheduleRun>("schedule_runs").key(&["task"]),
+            session_exposure: Table::new::<SessionExposure>("session_exposure")
+                .key(&["session", "source"]),
+            usage_seen: Table::new::<UsageSeen>("usage_seen")
+                .key(&["account", "session", "model"])
+                .index(&["time"]),
+            account_allowances: Table::new::<AccountAllowance>("account_allowances")
+                .key(&["account"]),
+            door_status: Table::new::<DoorStatus>("door_status")
+                .key_column("slot", ColumnKind::Int),
         }
     }
 
@@ -106,8 +216,20 @@ impl Tables {
             .table(&self.last_run)
             .table(&self.assistant_session)
             .table(&self.limit_announcements)
+            .table(&self.admitted_pages)
+            .table(&self.schedule_runs)
+            .table(&self.session_exposure)
+            .table(&self.usage_seen)
+            .table(&self.account_allowances)
+            .table(&self.door_status)
             .step(2, Step::add_table("assistant_session"))
             .step(2, Step::add_table("limit_announcements"))
+            .step(3, Step::add_table("admitted_pages"))
+            .step(3, Step::add_table("schedule_runs"))
+            .step(3, Step::add_table("session_exposure"))
+            .step(3, Step::add_table("usage_seen"))
+            .step(3, Step::add_table("account_allowances"))
+            .step(3, Step::add_table("door_status"))
             .build()
     }
 }

@@ -204,6 +204,9 @@ fn an_old_home(name: &str) -> (PathBuf, Document) {
     fs::create_dir_all(home.join("history")).expect("history");
     fs::create_dir_all(home.join("control")).expect("control");
     let mut document = Document::new(Header::new(OLD_ID, Origin::new("claude")));
+    document.header.meta = Some(serde_json::json!({
+        crate::control::IMPORT_KEY: {"entry": "Claude", "session": "old-session"}
+    }));
     document.lines = vec![
         Line::text_prompt("an old question"),
         Line::turn_end(Stop::Acp(coqui_acp_history::StopReason::EndTurn)),
@@ -214,16 +217,11 @@ fn an_old_home(name: &str) -> (PathBuf, Document) {
         document.to_string().expect("text"),
     )
     .expect("a file");
-    fs::write(
-        home.join("control").join("ledger.json"),
-        r#"{"records":{"s/x":{"owner":"local","updated":1,"record":{"entry":"Claude","sessionId":"old-session"}}}}"#,
-    )
-    .expect("a ledger");
     (home, document)
 }
 
 #[test]
-fn the_old_history_files_are_moved_into_the_store_under_the_entry_the_ledger_names_and_left_as_they_are()
+fn the_old_history_files_are_moved_into_the_store_under_the_entry_they_name_and_left_as_they_are()
  {
     let (home, document) = an_old_home("old");
     let file = home
@@ -233,7 +231,7 @@ fn the_old_history_files_are_moved_into_the_store_under_the_entry_the_ledger_nam
     let store = Store::open(Some(home.clone()), limits());
     assert!(
         store.has("Claude", "old-session"),
-        "found by the entry the ledger gave"
+        "found by the entry the file names"
     );
     assert_eq!(store.load("Claude", "old-session").expect("kept"), document);
     assert_eq!(

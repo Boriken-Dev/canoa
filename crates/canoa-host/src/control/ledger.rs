@@ -17,7 +17,6 @@ use std::sync::{MutexGuard, PoisonError};
 use canoa::history_store::{
     AggFn, Aggregate, Cell, Change, Cond, Figure, Op, Order, Select, Write, all_of,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -28,24 +27,6 @@ use crate::history::Db;
 
 /// The table the records are kept in.
 const TABLE: &str = "listings";
-
-/// What an earlier version kept: every record in one file.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(super) struct Stored {
-    pub(super) owner: String,
-    pub(super) updated: u64,
-    pub(super) record: Value,
-    #[serde(default)]
-    pub(super) size: usize,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-pub(super) struct File {
-    pub(super) records: BTreeMap<String, Stored>,
-}
-
-/// What the `meta` table says once the old `ledger.json` has been read.
-const MOVED: &str = "ledger_json_moved";
 
 fn text_of(record: &Value, key: &str) -> Cell {
     Cell::opt_text(record.get(key).and_then(Value::as_str))
@@ -127,63 +108,6 @@ fn holders(db: &Db, id: &str) -> Result<Vec<(String, usize)>, (i32, String)> {
 impl Control {
     pub(super) fn lock(&self) -> MutexGuard<'_, Db> {
         self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Reads the file an earlier version kept the records in, once, into the store: a record the store already holds is left as it
-    /// is, and the file is never changed or removed.
-    pub(super) fn move_old_ledger(db: &Db, path: &Path) {
-        if crate::history::moved(db, MOVED) {
-            return;
-        }
-        let Ok(bytes) = fs::read(path) else {
-            crate::history::mark_moved(db, MOVED);
-            return;
-        };
-        let file = match serde_json::from_slice::<File>(&bytes) {
-            Ok(file) => file,
-            Err(error) => {
-                tracing::warn!(
-                    "the old session ledger {} is not one this version reads ({error}); it is left as it is and not moved",
-                    path.display()
-                );
-                crate::history::mark_moved(db, MOVED);
-                return;
-            }
-        };
-        let mut moved = 0_usize;
-        for (id, stored) in file.records {
-            let held = db
-                .count(Select::new(TABLE, 1).filtered(all_of(vec![
-                    Cond::eq("owner", Cell::text(&stored.owner)),
-                    Cond::eq("id", Cell::text(&id)),
-                ])))
-                .is_ok_and(|n| n > 0);
-            if held {
-                continue;
-            }
-            let size = if stored.size == 0 {
-                serde_json::to_vec(&stored.record).map_or(0, |b| b.len())
-            } else {
-                stored.size
-            };
-            let row = row_of(&stored.owner, &id, stored.updated, size, &stored.record);
-            if db
-                .write(Write {
-                    ops: vec![Change::Insert {
-                        table: TABLE.to_owned(),
-                        row,
-                    }],
-                })
-                .is_ok()
-            {
-                moved += 1;
-            }
-        }
-        crate::history::mark_moved(db, MOVED);
-        tracing::info!(
-            "moved {moved} session records from {} into the store; the old file is untouched and can be deleted",
-            path.display()
-        );
     }
 
     pub(super) fn list(&self, caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {

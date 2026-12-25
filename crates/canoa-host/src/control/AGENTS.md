@@ -305,13 +305,12 @@ in `overlays/.cache/<name>.git` (a catalog's in `overlays/.catalogs/<label>.git`
 
 **The ledger** is the list of the person's sessions, kept by the host in its history store (the `listings` table: one row per record,
 with the columns a list is filtered by taken out of the record and the whole record beside them) as JSON objects the host never reads
-into: it keeps an `id`, the record, who put it and when. The first start of a version that has the store reads an earlier version's
-`control/ledger.json` into it once (a record the store holds is kept; the file is never changed or removed, and a record the person
-removes later is not brought back by the next start).
+into: it keeps an `id`, the record, who put it and when. An earlier version's `control/ledger.json` is no longer read; the file is
+left where it is for the person to delete.
 
 - Every record has an **owner**: `"local"` for the app, else the peer's id. A peer sees and changes only the records it owns, and
   `put` makes it the owner whatever the request says; the owner (the app) sees and changes all.
-- **Quotas.** `max_records` and 64 MiB of records are each owner's own (the app's, and each key's), the whole ledger holds 256 MiB, and the last 64 MiB are the app's alone, so a full ledger never refuses the app. A file that is not an old ledger is left where it is and not read (logged at `warn`); `control/` is `0700` on Unix. A key's connection silent for 15 minutes is ended.
+- **Quotas.** `max_records` and 64 MiB of records are each owner's own (the app's, and each key's), the whole ledger holds 256 MiB, and the last 64 MiB are the app's alone, so a full ledger never refuses the app. `control/` is `0700` on Unix. A key's connection silent for 15 minutes is ended.
 - `ledger/list` returns the caller's own records only; the owner (the app) asks for every owner's with `"all": true`, which a key's request cannot do. The app reads only its own, so nothing a key put is ever taken for a session. `{"after"?: id, "limit"?: 1..=500, default 100}` -> `{"records": [{"id", "updated", "owner", "record"}], "next"?: id}`,
   newest `updated` first; `next` is the `after` of the following page.
 - `ledger/put` `{"id": text of 1 to 128 characters with no control character, "record": object}` -> `{"id", "updated"}`; replaces the
@@ -324,13 +323,13 @@ removes later is not brought back by the next start).
 **Usage records.** The host keeps what its agents spend in its home, `usage/` (files only this user reads): one line a turn and
 model appended to `YYYY-MM.jsonl` with `time` (Unix seconds), `account`, `harness`, `model`?, `session_id`, `parent_session_id`?,
 `input`?, `output`?, `cache_read`?, `cache_write`?, `cost_micro_usd`?. An agent reports running totals for a session; the host
-keeps the last total it saw for each account, session and model (`seen.json`) and writes the difference when the turn ends (a
+keeps the last total it saw for each account, session and model (the `usage_seen` table of `state.sqlite3`) and writes the difference when the turn ends (a
 report with no turn open, at once), so a reconnect, a session loaded again or a restart counts nothing twice. A total that falls
 is a counter that started over. A counter the agent never moved, a cost it never gave and an agent that reports no spend leave no
 field and no line. The model is the report's own per-model split, else the model the session opened or was set to. Only what
 reaches the host from an agent that reports usage is seen, whether or not the client asked notices (the host asks the agent for them whenever it keeps the log and hides them from a client that did not ask). `parent_session_id` is
 set on what a delegated task's own session spends: the id of the session that started it, so a parent and its children are each their own lines and a sum over the log counts each once (the parent's figures never hold a Canoa child's).
-The allowances an agent reports are kept as the latest for each account (`limits.json`), not appended. Answered by
+The allowances an agent reports are kept as the latest for each account (the `account_allowances` table of `state.sqlite3`), not appended. Answered by
 the `usage` grant (above).
 
 ```toml

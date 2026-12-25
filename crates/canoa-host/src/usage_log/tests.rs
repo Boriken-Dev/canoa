@@ -320,6 +320,7 @@ fn files_older_than_keep_days_are_removed_at_start_and_newer_ones_stay() {
         .expect("read")
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| !name.starts_with("state.sqlite3"))
         .collect();
     left.sort();
     assert_eq!(left, ["2026-10.jsonl", "2026-11.jsonl", "notes.txt"]);
@@ -451,24 +452,6 @@ fn recorded_buckets_count_a_keys_tokens_today_in_thirty_days_and_by_model() {
             && bucket.unit == coqui_acp_api::usage::Unit::Tokens),
         "{buckets:?}"
     );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_usage_file_is_replaced_whole_with_nothing_beside_it_and_keeps_its_mode() {
-    use crate::replace::proof;
-    let dir = proof::folder("usage-replace");
-    let log = UsageLog::open(dir.clone(), 30, NOW);
-    log.replace("totals.json", b"one");
-    log.replace("totals.json", b"two");
-    assert_eq!(fs::read(dir.join("totals.json")).expect("read"), b"two");
-    assert_eq!(proof::names(&dir), ["totals.json"]);
-    #[cfg(unix)]
-    {
-        proof::set_mode(&dir.join("totals.json"), 0o640);
-        log.replace("totals.json", b"three");
-        assert_eq!(proof::mode(&dir.join("totals.json")), 0o640);
-    }
     let _ = fs::remove_dir_all(&dir);
 }
 

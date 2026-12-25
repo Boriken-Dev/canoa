@@ -699,7 +699,8 @@ pub(super) fn service(args: ServiceArgs, front: &dyn Front) -> Result<(), Failed
         Some(layers),
         Some(env.home.dir().to_path_buf()),
     ));
-    let services = crate::services::Services::new(host);
+    let state = crate::host_db::HostDb::kept(Some(env.home.dir()));
+    let services = crate::services::Services::new_in(host, state);
     let answer = services
         .control(&format!("{id}/{method}"), &params)
         .map_err(|(why, message)| match why {

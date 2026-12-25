@@ -17,6 +17,22 @@ use linked::{Hosted, ask, entry};
 use serde_json::{Value, json};
 use support::{Scratch, cwd, quoted};
 
+/// What the home's state database holds of each task's last run, as `(task, result)`, read as another program would read the file.
+fn kept_runs(home: &std::path::Path) -> Vec<(String, String)> {
+    let file = home.join("state.sqlite3");
+    let database = coqui_db::Database::builder(coqui_db::Location::file(&file))
+        .read_only(true)
+        .open()
+        .expect("the state database opens");
+    database
+        .read_statement("SELECT task, result FROM schedule_runs", &[])
+        .expect("the table is read")
+        .rows
+        .iter()
+        .map(|row| (row.text(0).expect("a task"), row.text(1).expect("a result")))
+        .collect()
+}
+
 /// The configuration: the fixture entry (`extra` lines in it) and a task `id` that runs `prompt` on it every day at 03:00.
 fn host(extra: &str, tasks: &[(&str, &str)]) -> Hosted {
     let scratch = Scratch::new();
@@ -112,11 +128,11 @@ fn a_task_runs_with_no_application_and_says_what_became_of_it() {
     );
 
     // What became of it is kept in the host's home, so a restart still says it.
-    let kept =
-        std::fs::read_to_string(host.scratch.0.join("home").join("schedules.json")).expect("kept");
+    let kept = kept_runs(&host.scratch.0.join("home"));
     assert!(
-        kept.contains("\"nightly\"") && kept.contains("completed"),
-        "{kept}"
+        kept.iter()
+            .any(|(task, result)| task == "nightly" && result == "completed"),
+        "{kept:?}"
     );
     host.stop();
 }

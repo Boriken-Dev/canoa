@@ -18,6 +18,7 @@ use canoa::session_service::{
     SessionService, ToolCall,
 };
 use coqui_acp_api::guatiao::library::Registry;
+use coqui_db::records::{Filter, Order};
 use coqui_acp_api::jsonrpc::Carried;
 use coqui_acp_api::mcp::{ToolCall as McpCall, ToolInfo, ToolList, ToolResult};
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,7 @@ use crate::accounts::{Accounts, Record};
 use crate::config::{Config, Layers};
 use crate::control::Grant;
 use crate::generation::Generations;
+use crate::host_db::{HostDb, SessionExposure};
 use crate::store::mcp::{Access, Approval, Card, Extra};
 
 /// Where the host's services read and write their tables of canoa.cfg.
@@ -318,26 +320,37 @@ fn set_in(root: &mut Table, path: &[&str], table: Option<Table>) {
 
 /// What each session has been exposed to, by the session's id: the sources the host marked it with for having had an answer from a
 /// tool whose answers hold text others wrote, and those a service named ([`Outcome::exposes`]). A service reads them as
-/// [`ToolCall::exposed`] and marks what it keeps with them. Kept in the service's folder `exposure`, so a session that is loaded again
-/// after a restart is as exposed as it was.
+/// [`ToolCall::exposed`] and marks what it keeps with them. Kept in the host's state database, a row for each session and source,
+/// so a session that is loaded again after a restart is as exposed as it was.
 struct Exposures {
-    file: Option<PathBuf>,
+    db: Arc<HostDb>,
     by_session: Mutex<BTreeMap<String, BTreeSet<String>>>,
 }
 
 impl Exposures {
-    fn open(host: &dyn ServiceHost) -> Self {
-        let file = host
-            .state_dir("exposure")
-            .ok()
-            .map(|dir| dir.join("sessions.json"));
-        let by_session = file
-            .as_ref()
-            .and_then(|file| std::fs::read_to_string(file).ok())
-            .and_then(|text| serde_json::from_str::<BTreeMap<String, BTreeSet<String>>>(&text).ok())
-            .unwrap_or_default();
+    fn open(db: Arc<HostDb>) -> Self {
+        let mut by_session = BTreeMap::<String, BTreeSet<String>>::new();
+        let rows = db.store().read(|tx| {
+            Ok::<_, coqui_db::Error>(tx.find(
+                &db.tables().session_exposure,
+                &Filter::all(),
+                &Order::by_key(),
+                MAX_EXPOSURES,
+            )?)
+        });
+        match rows {
+            Ok(rows) => {
+                for stored in rows {
+                    by_session
+                        .entry(stored.row.session)
+                        .or_default()
+                        .insert(stored.row.source);
+                }
+            }
+            Err(error) => tracing::warn!("the sessions' exposure could not be read: {error}"),
+        }
         Self {
-            file,
+            db,
             by_session: Mutex::new(by_session),
         }
     }
@@ -361,25 +374,26 @@ impl Exposures {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let held = all.entry(session.to_owned()).or_default();
-        let before = held.len();
-        held.extend(sources.iter().cloned());
-        if held.len() == before {
+        let fresh: Vec<SessionExposure> = sources
+            .iter()
+            .filter(|source| held.insert((*source).clone()))
+            .map(|source| SessionExposure {
+                session: session.to_owned(),
+                source: source.clone(),
+            })
+            .collect();
+        if fresh.is_empty() {
             return;
         }
-        if let Some(file) = &self.file
-            && let Ok(text) = serde_json::to_string(&*all)
-        {
-            let written = file
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| {
-                    let temporary = file.with_extension("tmp");
-                    std::fs::write(&temporary, text)?;
-                    std::fs::rename(&temporary, file)
-                });
-            if let Err(error) = written {
-                tracing::warn!("the sessions' exposure could not be kept: {error}");
+        // Only the rows that are new are written.
+        let written = self.db.store().write(|tx| {
+            for row in &fresh {
+                tx.put(&self.db.tables().session_exposure, row)?;
             }
+            Ok::<_, coqui_db::Error>(())
+        });
+        if let Err(error) = written {
+            tracing::warn!("the sessions' exposure could not be kept: {error}");
         }
     }
 }
@@ -417,6 +431,15 @@ impl ServiceEntry {
         self.with(|service| service.offered(self.context.clone(), &crate::reach::host(), assistant))
             .unwrap_or(false)
     }
+}
+
+/// The most rows of exposure read at start: a row is a session and a source it was exposed to.
+const MAX_EXPOSURES: usize = 1_000_000;
+
+/// A database of its own in memory, for services a test makes with no home.
+#[cfg(test)]
+fn memory_db() -> Arc<HostDb> {
+    HostDb::open(None).expect("a database in memory")
 }
 
 /// The id of the memory service, whose starting summaries the assistant's first turn carries.
@@ -464,17 +487,32 @@ impl core::fmt::Debug for Services {
 }
 
 impl Services {
-    /// The services `host`'s registries offer, valid and unique by id, in the order the registries are.
+    /// The services `host`'s registries offer, valid and unique by id, in the order the registries are, remembering what each session
+    /// was exposed to in the database `db`.
+    pub(crate) fn new_in(host: Arc<dyn ServiceHost>, db: Arc<HostDb>) -> Self {
+        Self::made(host, None, db)
+    }
+
+    /// The same, remembering in a database of its own in memory.
+    #[cfg(test)]
     pub(crate) fn new(host: Arc<dyn ServiceHost>) -> Self {
-        Self::made(host, None)
+        Self::made(host, None, memory_db())
     }
 
     /// The services of whatever generation is in force; `host` answers `registries` from the same generations.
-    pub(crate) fn following(host: Arc<dyn ServiceHost>, generations: Arc<Generations>) -> Self {
-        Self::made(host, Some(generations))
+    pub(crate) fn following(
+        host: Arc<dyn ServiceHost>,
+        generations: Arc<Generations>,
+        db: Arc<HostDb>,
+    ) -> Self {
+        Self::made(host, Some(generations), db)
     }
 
-    fn made(host: Arc<dyn ServiceHost>, generations: Option<Arc<Generations>>) -> Self {
+    fn made(
+        host: Arc<dyn ServiceHost>,
+        generations: Option<Arc<Generations>>,
+        db: Arc<HostDb>,
+    ) -> Self {
         let (epoch, registries) = match &generations {
             Some(generations) => {
                 let current = generations.current();
@@ -482,7 +520,7 @@ impl Services {
             }
             None => (0, host.registries()),
         };
-        let exposures = Arc::new(Exposures::open(&*host));
+        let exposures = Arc::new(Exposures::open(db));
         let registration = Arc::new(canoa::session_service::register(host));
         Self {
             set: RwLock::new(Arc::new(ServiceSet {
@@ -953,7 +991,8 @@ pub(crate) mod standin {
         config_text: &str,
         secrets: &[(&str, &str)],
     ) -> Services {
-        Services::new(TestHost::kept_in(config_text, secrets, home))
+        let db = HostDb::open(Some(&home)).expect("the state database opens");
+        Services::new_in(TestHost::kept_in(config_text, secrets, home), db)
     }
 
     /// The mail service over `accounts` (name, address of an Exchange stand-in, password), each signed in as `EXAMPLE\me`.

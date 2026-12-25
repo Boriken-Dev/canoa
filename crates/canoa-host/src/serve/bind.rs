@@ -1332,7 +1332,7 @@ fn build_control_hub(
     let kept = match &options.account_layers {
         Some(layers) => kept.with_schedules(crate::schedules::Schedules::new(
             layers.clone(),
-            options.state_dir.as_deref(),
+            Arc::clone(state_db),
         )),
         None => kept,
     };
@@ -1463,17 +1463,19 @@ impl Serving {
         };
         ground.watching(&daemons);
         let setup = crate::setup::Setup::new(ground);
+        // The host's own state: in the home, or in memory for a run that keeps none or a file that cannot be used.
+        let state_db = crate::host_db::HostDb::kept(options.state_dir.as_deref());
         let services = Arc::new(crate::services::Services::following(
             host_services,
             Arc::clone(&generations),
+            Arc::clone(&state_db),
         ));
-        // The host's own state: in the home, or in memory for a run that keeps none or a file that cannot be used.
-        let state_db = crate::host_db::HostDb::kept(options.state_dir.as_deref());
         let usage_log = options.state_dir.as_ref().map(|home| {
-            Arc::new(crate::usage_log::UsageLog::open(
+            Arc::new(crate::usage_log::UsageLog::open_in(
                 crate::usage_log::dir_of(home),
                 config.usage.keep_days,
                 crate::usage_splice::unix_now(),
+                Arc::clone(&state_db),
             ))
         });
         if let (Some(log), Some(_)) = (&usage_log, &options.state_dir) {
@@ -1671,8 +1673,8 @@ impl Serving {
                         .collect()
                 }),
                 admitted: Arc::new(Mutex::new(match (&office_dir, &config.web) {
-                    (Some(dir), Some(web)) if web.office && web.office_local => {
-                        read_admitted(&dir.join("admitted.json"), web.office_secret, &store)
+                    (Some(_), Some(web)) if web.office && web.office_local => {
+                        read_admitted(&state_db, web.office_secret, &store)
                     }
                     _ => BTreeSet::new(),
                 })),
@@ -1682,6 +1684,7 @@ impl Serving {
                     .as_ref()
                     .map(|dir| crate::own::OwnKeys::at(dir)),
                 office_dir,
+                state_db: Arc::clone(&state_db),
                 method,
                 store,
                 registry: state.registry,
@@ -1761,7 +1764,7 @@ impl Serving {
                     "the native door has no name, so a browser cannot reach this host: {error}"
                 );
                 crate::native::note_door(
-                    home,
+                    &self.shared.state_db,
                     Some(&format!("the door for browsers has no name: {error}")),
                 );
                 return None;
@@ -1774,7 +1777,7 @@ impl Serving {
                     "the native door could not be opened, so a browser cannot reach this host: {error}"
                 );
                 crate::native::note_door(
-                    home,
+                    &self.shared.state_db,
                     Some(&format!(
                         "the door for browsers could not be opened: {error}"
                     )),
@@ -1782,7 +1785,7 @@ impl Serving {
                 return None;
             }
         };
-        crate::native::note_door(home, None);
+        crate::native::note_door(&self.shared.state_db, None);
         let entries: Vec<serde_json::Value> = self
             .listening
             .iter()

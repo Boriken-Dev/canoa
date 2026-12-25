@@ -259,6 +259,8 @@ struct Shared {
     own_keys: Option<crate::own::OwnKeys>,
     /// Where the add-in on this computer keeps what it needs between runs (its secret, the keys it admitted); none without a home.
     office_dir: Option<PathBuf>,
+    /// The host's state database: what it remembers between runs that no person typed.
+    state_db: Arc<crate::host_db::HostDb>,
     /// The sessions kept for more than one connection.
     hosted: Arc<sessions::Hosted>,
     /// The longest ACP message, as one line, either way (`[host] max_message_bytes`).
@@ -655,7 +657,7 @@ impl Serving {
             Arc::clone(&self.shared.admitted),
         );
         match &self.shared.office_dir {
-            Some(dir) => admission.remembering(dir.join("admitted.json"), secret),
+            Some(_) => admission.remembering(Arc::clone(&self.shared.state_db), secret),
             None => admission,
         }
     }

@@ -429,17 +429,13 @@ A setting is a key of canoa.cfg, read and written through the configuration stor
 | `index.json` | a Store source's catalog of what it offers | content of a source, not the person's choice |
 | `apply.lock`, `canoa-store-check-registry.lock` | which process is applying a Store change | runtime lock |
 | `host.lock`, `holder.json` | which process runs this home | runtime |
-| `state.sqlite3` (and its `-wal`, `-shm`) | what the host remembers between runs that no person typed, a table each (`host_db`: the last run, and below the assistant's session and the limits announced): one row a thing, written a row at a time through coqui-db, by the host and by every command that opens the home; this user's alone; a secret never goes in, only its reference | data in columns; kept in memory for the run, with one warning, when the file cannot be used (not writable, damaged, a newer build's), and never moved or deleted by the host |
-| `ledger.json` | the session list of an older version, read once when it is brought in | history |
-| `sessions.json` (in `exposure/`) | the sources each session has been exposed to, so a session loaded again after a restart is as exposed as it was | a record the host made of what happened, read back at start |
+| `state.sqlite3` (and its `-wal`, `-shm`) | what the host remembers between runs that no person typed, a table each (`host_db`: the last run, the assistant's session, the limits announced, the page keys the Office add-in admitted, what became of each scheduled task, the sources each session was exposed to, the usage totals last seen and the latest allowance of each account, and the door's last error): one row a thing, written a row at a time through coqui-db, by the host and by every command that opens the home; this user's alone; a secret never goes in, only its reference | data in columns; kept in memory for the run, with one warning, when the file cannot be used (not writable, damaged, a newer build's), and never moved or deleted by the host |
 | `audit.jsonl` (in `memory/`) | one line for each memory a session or the person wrote, forgot or cleared of its mark | an append-only log |
 | `origins.json` | the extension origins the native host admitted | a record of pairing, read back at start |
-| `admitted.json` | the page keys the Office add-in admitted | a record of pairing, read back at start |
 | `own_keys.json` | the paired keys the person marked as their own devices (`canoa own`, `--own`, `host/own`, and each key a portal's introduction accepts), which the control channel serves as the app in this process; each connection reads it, so a mark applies at once | a record of pairing the person made |
 | `ca.pem`, `client.pem`, `session-ca.pem`, `session-roots.pem` | what one session's proxy made | per session, removed with it |
 | `session-proxy.url` | the address and credentials of the proxy one session runs, beside its CA files, for tools outside the session | per session, removed with it |
 | `daemon.json` | Foundry Local's own record of its service | another program's file |
-| `schedules.json` | when each scheduled task last ran and what came of it | a record of runs, read back at start |
 | `settings.json`, `settings.local.json` | Claude Code's own settings, read for the person's deny and ask rules | another program's files, never written |
 | `config.json`, `tokenizer.json` | a speech model's files as its publisher ships them | content of the model, checked by digest |
 | `package.json`, `package-lock.json` | a profile's npm install of its tools | made by npm |

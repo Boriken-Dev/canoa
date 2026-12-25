@@ -178,28 +178,35 @@ pub fn accept_pairing(channel: &pipe::PipeChannel) -> Option<String> {
     Some(wanted.origin)
 }
 
-fn door_error_file(home: &Path) -> PathBuf {
-    home.join("native").join("door-error.txt")
-}
-
-/// Records why the door could not be opened, or that it is open: what `hello` and `status` say when a browser finds the host
-/// running with no door.
-pub(crate) fn note_door(home: &Path, error: Option<&str>) {
-    let file = door_error_file(home);
-    match error {
-        Some(text) => {
-            let _ = fs::create_dir_all(file.parent().unwrap_or(home));
-            let _ = fs::write(&file, text);
-        }
-        None => {
-            let _ = fs::remove_file(&file);
-        }
+/// Records why the door could not be opened, or that it is open, in the host's state database: what `hello` and `status` say when
+/// a browser finds the host running with no door. The row is the one place that says it, so a host that starts again and finds its
+/// door open takes the old reason away.
+pub(crate) fn note_door(db: &crate::host_db::HostDb, error: Option<&str>) {
+    let row = crate::host_db::DoorStatus {
+        error: error.map(str::to_owned),
+    };
+    let written = db.store().write(|tx| {
+        tx.put_at(&db.tables().door_status, &crate::host_db::only(), &row)?;
+        Ok::<_, coqui_db::Error>(())
+    });
+    if let Err(error) = written {
+        tracing::warn!("why the native door is shut could not be kept: {error}");
     }
 }
 
+/// Why the host that holds `home` has no door, in the words it noted; none when it says the door is open, says nothing, or the
+/// database cannot be read.
 fn door_error(home: &Path) -> Option<String> {
-    fs::read_to_string(door_error_file(home))
-        .ok()
+    let db = crate::host_db::HostDb::open(Some(home)).ok()?;
+    let status = db
+        .store()
+        .read(|tx| {
+            Ok::<_, coqui_db::Error>(tx.get(&db.tables().door_status, &crate::host_db::only())?)
+        })
+        .ok()??;
+    status
+        .row
+        .error
         .map(|text| text.chars().filter(|c| !c.is_control()).take(200).collect())
 }
 

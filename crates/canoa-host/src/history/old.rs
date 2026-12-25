@@ -1,5 +1,5 @@
 //! The one-time move of what earlier versions kept in the home folder into the store: `history/*.jsonl` (a file per session, named by
-//! a hash of the entry and the session id) and, for the entry each of those belongs to, `control/ledger.json`.
+//! a hash of the entry and the session id).
 //!
 //! Nothing here changes or removes an old file: the person deletes them when they choose. A session the store already holds is
 //! skipped, so the move runs again harmlessly.
@@ -10,7 +10,6 @@
     reason = "files are std's"
 )]
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -20,7 +19,6 @@ use coqui_acp_history::Document;
 use serde_json::Value;
 
 use super::choose::Db;
-use super::file_name;
 
 /// The id the moved sessions are marked as coming from.
 const FROM: &str = "history_files";
@@ -48,36 +46,6 @@ pub(crate) fn mark_moved(db: &Db, key: &str) {
     });
 }
 
-/// The entry and the agent's session id of each old file, by file name, as the old ledger names them.
-fn names_in_ledger(home: &Path) -> BTreeMap<String, (String, String)> {
-    let mut known = BTreeMap::new();
-    let Ok(bytes) = fs::read(home.join("control").join("ledger.json")) else {
-        return known;
-    };
-    let Ok(file) = serde_json::from_slice::<Value>(&bytes) else {
-        return known;
-    };
-    let Some(records) = file.get("records").and_then(Value::as_object) else {
-        return known;
-    };
-    for stored in records.values() {
-        let record = stored.get("record");
-        let text = |key: &str| {
-            record
-                .and_then(|r| r.get(key))
-                .and_then(Value::as_str)
-                .filter(|v| !v.is_empty())
-        };
-        if let (Some(entry), Some(session)) = (text("entry"), text("sessionId")) {
-            known.insert(
-                file_name(entry, session),
-                (entry.to_owned(), session.to_owned()),
-            );
-        }
-    }
-    known
-}
-
 fn held(db: &Db, column: &str, value: &str) -> bool {
     db.count(Select::new("sessions", 1).filtered(all_of(vec![Cond::eq(column, Cell::text(value))])))
         .is_ok_and(|n| n > 0)
@@ -93,7 +61,6 @@ pub(super) fn move_histories(db: &Db, home: &Path) -> usize {
         mark_moved(db, MOVED);
         return 0;
     };
-    let names = names_in_ledger(home);
     let mut moved = 0;
     let mut skipped = 0;
     for each in listing.flatten() {
@@ -117,19 +84,17 @@ pub(super) fn move_histories(db: &Db, home: &Path) -> usize {
             .meta
             .as_ref()
             .and_then(|meta| meta.get(crate::control::IMPORT_KEY));
-        let (entry, session) = names.get(&name).cloned().unwrap_or_else(|| {
-            let from_mark = |key: &str| {
-                mark.and_then(|m| m.get(key))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            };
-            (
-                from_mark("entry").unwrap_or_default(),
-                from_mark("session")
-                    .or_else(|| document.header.origin.session_id.clone())
-                    .unwrap_or_else(|| document.header.id.clone()),
-            )
-        });
+        let from_mark = |key: &str| {
+            mark.and_then(|m| m.get(key))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        let (entry, session) = (
+            from_mark("entry").unwrap_or_default(),
+            from_mark("session")
+                .or_else(|| document.header.origin.session_id.clone())
+                .unwrap_or_else(|| document.header.id.clone()),
+        );
         let source = Source {
             entry,
             agent_session: session,

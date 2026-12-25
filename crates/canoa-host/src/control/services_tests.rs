@@ -132,7 +132,11 @@ fn a_service_answers_in_the_language_a_call_names_and_keeps_the_values_it_names(
 fn a_service_a_library_brings_later_answers_its_namespace_and_is_given_to_connections_opened_after_it()
  {
     let generations = crate::generation::Generations::over(Vec::new());
-    let services = Services::following(TestHost::over("", &[]), Arc::clone(&generations));
+    let services = Services::following(
+        TestHost::over("", &[]),
+        Arc::clone(&generations),
+        crate::host_db::HostDb::open(None).expect("a database"),
+    );
     assert!(!services.has_namespace("mail/accounts"));
     assert!(services.extras().is_empty());
     let held = services.extras();
