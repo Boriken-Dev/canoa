@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/attach_drop.dart';
 import '../chat/composer.dart';
+import '../chat/kept_terminals.dart';
 import '../chat/side_chat.dart';
 import '../chat/session_views.dart' show appName;
 import '../session_store.dart';
@@ -40,6 +41,7 @@ class PopoutChat extends StatefulWidget {
 class _PopoutChatState extends State<PopoutChat> {
   final _input = TextEditingController();
   final _focus = FocusNode();
+  final _terminals = KeptTerminals();
   StreamSubscription<model.ChatEvent>? _events;
   String? _problem;
 
@@ -165,7 +167,7 @@ class _PopoutChatState extends State<PopoutChat> {
             child: SelectionContainer.disabled(
               child: chat.ChatTranscript(
                 entries: [for (final message in session.messages) chat.ModelEntry(message)],
-                terminals: session.terminals,
+                terminals: _terminals.of(session.terminals),
                 plan: session.plan,
                 working: working,
                 renderers: widget.renderers,

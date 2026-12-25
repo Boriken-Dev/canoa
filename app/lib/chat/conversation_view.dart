@@ -42,6 +42,7 @@ import 'side_chat.dart';
 import 'delegation_view.dart';
 import 'file_links.dart';
 import 'inspector.dart' show changeTotals;
+import 'kept_terminals.dart';
 import 'inspector_surfaces.dart' show DetailsSurface;
 import 'new_session_view.dart';
 import 'presence.dart';
@@ -217,18 +218,55 @@ class _ConversationViewState extends State<ConversationView> {
     followReplies(reader, session.id, session.messages, working: session.status == SessionStatus.working);
   }
 
+  /// What the renderers of the last [_renderersFor] were made of; the renderers are made again only when one of these is another.
+  Object? _renderersOf;
+  chat.ChatRenderers _renderers = chat.ChatRenderers.none;
+
+  /// The map of [_terminalsOf]'s terminals, which stays the same while nothing in them changes.
+  final _terminals = KeptTerminals();
+
+  /// The renderers of [session]'s transcript: one object, so that the transcript draws an item again only when its entry changed or
+  /// the renderers did. What a renderer reads when it draws is in the record below, and the renderers are made again when any of it
+  /// changes; what else they read (the theme, the language, the reader's state) they listen to themselves.
   chat.ChatRenderers _renderersFor(ChatSession session) {
     final reader = widget.kit.reader;
-    final openFile = _filesSurface(session) == null ? null : (String path) => _openInFiles(session, path);
-    var renderers = highlightRenderers.merge(filePathRenderers(root: FilesSurface.workspaceOf(session), onOpenFile: openFile, reader: reader))
-        .merge(delegationRenderers)
-        .merge(terminalRenderers(offered: () => _terminalSurface(session) != null, run: (command) => unawaited(_runInTerminal(session, command))));
-    if (reader != null) renderers = renderers.merge(replyRenderers(reader));
     final handle = widget.handle;
-    if (handle.rewind != null && handle.resend != null && (handle.canRewind?.call(session) ?? false)) {
-      renderers = renderers.merge(turnRenderers(session, TurnActions(rewind: handle.rewind!, resend: handle.resend!)));
+    final hasFiles = _filesSurface(session) != null;
+    final hasTerminal = _terminalSurface(session) != null;
+    final rewind = handle.rewind != null && handle.resend != null && (handle.canRewind?.call(session) ?? false);
+    final made = (
+      session,
+      reader,
+      reader?.available,
+      FilesSurface.workspaceOf(session),
+      hasFiles,
+      hasTerminal,
+      rewind ? (handle.rewind, handle.resend, _turnsOf(session)) : null,
+      widget.renderers,
+    );
+    if (_renderersOf != made) {
+      final openFile = hasFiles ? (String path) => _openInFiles(session, path) : null;
+      var renderers = highlightRenderers.merge(filePathRenderers(root: FilesSurface.workspaceOf(session), onOpenFile: openFile, reader: reader))
+          .merge(delegationRenderers)
+          .merge(terminalRenderers(offered: () => hasTerminal, run: (command) => unawaited(_runInTerminal(session, command))));
+      if (reader != null) renderers = renderers.merge(replyRenderers(reader));
+      if (rewind) renderers = renderers.merge(turnRenderers(session, TurnActions(rewind: handle.rewind!, resend: handle.resend!)));
+      _renderers = renderers.merge(widget.renderers);
+      _renderersOf = made;
     }
-    return _find.decorate(renderers.merge(widget.renderers), session);
+    return _find.decorate(_renderers, session);
+  }
+
+  /// Where the person's messages of [session] stand, which a message's number among them depends on: how many there are and the first.
+  (int, Object?) _turnsOf(ChatSession session) {
+    var count = 0;
+    Object? first;
+    for (final message in session.messages) {
+      if (message.role != MessageRole.user) continue;
+      first ??= message;
+      count++;
+    }
+    return (count, first == null ? null : identityHashCode(first));
   }
 
   void _addToComposer(String text) {
@@ -510,7 +548,7 @@ class _ConversationViewState extends State<ConversationView> {
                 key: _transcript,
                 controller: _scroll,
                 entries: delegationEntries(session, onOpen: (id) => widget.store.openChild(session, id), now: widget.store.clock),
-                terminals: session.terminals,
+                terminals: _terminals.of(session.terminals),
                 plan: session.plan,
                 working: session.status == SessionStatus.working || widget.store.isStarting(session),
                 agentName: session.agent,

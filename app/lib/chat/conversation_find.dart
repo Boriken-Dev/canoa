@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ChatMessage, ToolCall, ToolDiff, ToolPatch, ToolText;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 
 import '../session_store.dart';
@@ -76,15 +77,31 @@ final class ConversationFinder extends ChangeNotifier {
     );
   }
 
-  /// [base] with the matching entries of [session] outlined, the one the person is on in the accent.
+  /// What the last [decorate] made its renderers from, so that the same renderers go to the transcript while it is all the same.
+  ChatRenderers? _decoratedFrom;
+  ChatRenderers? _decorated;
+  List<int> _decoratedMatches = const [];
+  int _decoratedActive = -1;
+  List<(int, String)> _decoratedWords = const [];
+
+  /// [base] with the matching entries of [session] outlined, the one the person is on in the accent. The same object as before while
+  /// [base], the matches, the one the person is on and what each matching message says are what they were; a message that matches
+  /// and is still arriving makes it again at each word.
   ChatRenderers decorate(ChatRenderers base, ChatSession session) {
     final matches = this.matches(session);
     if (matches.isEmpty) return base;
     final activeMessage = matches[active(matches)];
-    final byAtAndText = <(int, String), int>{
-      for (final idx in matches) (session.messages[idx].at.microsecondsSinceEpoch, session.messages[idx].text): idx,
-    };
-    return ChatRenderers(
+    final words = [for (final idx in matches) (session.messages[idx].at.microsecondsSinceEpoch, session.messages[idx].text)];
+    final kept = _decorated;
+    if (kept != null &&
+        identical(_decoratedFrom, base) &&
+        _decoratedActive == activeMessage &&
+        listEquals(_decoratedMatches, matches) &&
+        listEquals(_decoratedWords, words)) {
+      return kept;
+    }
+    final byAtAndText = <(int, String), int>{for (var i = 0; i < matches.length; i++) words[i]: matches[i]};
+    final made = ChatRenderers(
       entry: [
         (context, entry) {
           final message = byAtAndText[(entry.at.microsecondsSinceEpoch, entry.text)];
@@ -111,6 +128,12 @@ final class ConversationFinder extends ChangeNotifier {
       plan: base.plan,
       wide: base.wide,
     );
+    _decoratedFrom = base;
+    _decorated = made;
+    _decoratedMatches = matches;
+    _decoratedActive = activeMessage;
+    _decoratedWords = words;
+    return made;
   }
 
   @override

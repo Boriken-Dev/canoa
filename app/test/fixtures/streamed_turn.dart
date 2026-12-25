@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/session_store.dart';
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatTranscript;
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatTranscript, ChatTranscriptState;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart' show MarkdownBody;
 import 'package:flutter_test/flutter_test.dart';
@@ -27,8 +27,9 @@ final class WorkCounts {
   /// Widgets rebuilt, whatever their type.
   int rebuilt = 0;
 
-  /// Times the transcript folded its entries again, and how many entries those folds went over in all.
-  int folds = 0, foldedEntries = 0;
+  /// What the transcript's own fold counted: the turns it folded again, the turns it handed out as they were, and the entries its
+  /// folds went over in all. Read with [RebuildCounter.readFold], as the fold keeps them.
+  int folds = 0, keptTurns = 0, foldedEntries = 0;
 
   /// Times a markdown text was parsed: a text shown for the first time, or one whose words or style changed.
   int markdownParses = 0;
@@ -47,6 +48,7 @@ final class WorkCounts {
     ..byType.addAll(byType)
     ..rebuilt = rebuilt
     ..folds = folds
+    ..keptTurns = keptTurns
     ..foldedEntries = foldedEntries
     ..markdownParses = markdownParses
     ..notices = notices
@@ -57,6 +59,7 @@ final class WorkCounts {
     final out = WorkCounts()
       ..rebuilt = rebuilt - before.rebuilt
       ..folds = folds - before.folds
+      ..keptTurns = keptTurns - before.keptTurns
       ..foldedEntries = foldedEntries - before.foldedEntries
       ..markdownParses = markdownParses - before.markdownParses
       ..notices = notices - before.notices;
@@ -114,10 +117,6 @@ final class RebuildCounter {
         });
         counts.byRegion[region] = (counts.byRegion[region] ?? 0) + 1;
       }
-      if (widget is ChatTranscript) {
-        counts.folds++;
-        counts.foldedEntries += widget.entries.length;
-      }
       if (widget is MarkdownBody) {
         // The markdown widget parses in its first build, and again when its words or its style sheet differ from the last build's.
         final known = _parsed[element];
@@ -125,6 +124,16 @@ final class RebuildCounter {
         _parsed[element] = (widget.data, widget.styleSheet ?? Object());
       }
     };
+  }
+
+  /// Reads the counters of the shown transcript's fold into [counts], which are the fold's own and add up from the transcript's first
+  /// build; a count is the difference of two reads.
+  void readFold(WidgetTester tester) {
+    final fold = tester.state<ChatTranscriptState>(find.byType(ChatTranscript)).fold;
+    counts
+      ..folds = fold.foldedTurns
+      ..keptTurns = fold.keptTurns
+      ..foldedEntries = fold.visited;
   }
 
   void uninstall() {

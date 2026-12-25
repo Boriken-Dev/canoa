@@ -1,5 +1,6 @@
-// What one update of a streaming message costs the whole app: widgets rebuilt, the home and its pages built, the transcript folded,
-// markdown parsed. Counts do not depend on the machine, so they are the measure; `integration_test/streamed_turn_test.dart` times it.
+// What one update of a streaming message costs the whole app: widgets rebuilt, the home and its pages built, the turns of the transcript folded
+// again and kept (the fold's own counters), markdown parsed. Counts do not depend on the machine, so they are the measure;
+// `integration_test/streamed_turn_test.dart` times it.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,19 +29,21 @@ Future<(WorkCounts, int)> _measure(
   void heard() => notices++;
   scene.store.addListener(heard);
 
+  counter.readFold(tester);
   final before = counter.counts.copy();
   for (var i = 2; i < 2 + streamedUpdates; i++) {
     counter.attribute = i < 2 + _sampled;
     await scene.stream(i);
   }
+  counter.readFold(tester);
   final seen = counter.counts.since(before);
   scene.store.removeListener(heard);
   expect(scene.session.messages.last.text, contains('word${streamedUpdates + 1}'), reason: 'every update arrived');
 
   String each(int total, [int of = streamedUpdates]) => (total / of).toStringAsFixed(2);
   debugPrint('COUNTS [$label] per update over $streamedUpdates updates: '
-      'widgets rebuilt ${each(seen.rebuilt)}, store notices ${each(notices)}, folds ${each(seen.folds)}, '
-      'entries folded ${each(seen.foldedEntries)}, markdown parses ${each(seen.markdownParses)}');
+      'widgets rebuilt ${each(seen.rebuilt)}, store notices ${each(notices)}, turns folded ${each(seen.folds)}, '
+      'turns kept ${each(seen.keptTurns)}, entries folded ${each(seen.foldedEntries)}, markdown parses ${each(seen.markdownParses)}');
   debugPrint('COUNTS [$label] home ${each(seen.of('CanoaHome'))}, app ${each(seen.of('MaterialApp'))}, '
       'deferred pages ${each(seen.of('DeferredPage'))}, rail ${each(seen.of('SessionRail'))}, '
       'conversation ${each(seen.of('ConversationView'))}');
@@ -59,7 +62,8 @@ void _hold(WorkCounts seen, int notices, _Reached reached) {
   final measured = <String, int>{
     'widgets rebuilt': seen.rebuilt,
     'store notices': notices,
-    'transcript folds': seen.folds,
+    'turns folded': seen.folds,
+    'turns kept': seen.keptTurns,
     'entries folded': seen.foldedEntries,
     'markdown parses': seen.markdownParses,
     'home builds': seen.of('CanoaHome'),
@@ -79,11 +83,12 @@ void main() {
   testWidgets('each update of a streamed message of a long conversation is counted', (tester) async {
     final (seen, notices) = await _measure(tester, 'in front');
     _hold(seen, notices, {
-      'widgets rebuilt': 1323,
+      'widgets rebuilt': 1066,
       'store notices': 1,
-      'transcript folds': 1,
-      'entries folded': 502,
-      'markdown parses': 1.03,
+      'turns folded': 1,
+      'turns kept': 100,
+      'entries folded': 2,
+      'markdown parses': 1,
       'home builds': 0,
       'app builds': 0,
       'deferred pages built': 0,
@@ -95,11 +100,12 @@ void main() {
   testWidgets('and after the person has looked at the other sections, which the frame keeps built', (tester) async {
     final (seen, notices) = await _measure(tester, 'visited', visited: ['hosts', 'terminal', 'store', 'settings']);
     _hold(seen, notices, {
-      'widgets rebuilt': 1323,
+      'widgets rebuilt': 1066,
       'store notices': 1,
-      'transcript folds': 1,
-      'entries folded': 502,
-      'markdown parses': 1.03,
+      'turns folded': 1,
+      'turns kept': 100,
+      'entries folded': 2,
+      'markdown parses': 1,
       'home builds': 0,
       'app builds': 0,
       'deferred pages built': 0,
@@ -111,11 +117,12 @@ void main() {
   testWidgets('and with the look following the agent of the conversation shown, which the theme is built for', (tester) async {
     final (seen, notices) = await _measure(tester, 'following', config: const CanoaConfig(agents: [scripted], followProvider: true));
     _hold(seen, notices, {
-      'widgets rebuilt': 1323,
+      'widgets rebuilt': 1066,
       'store notices': 1,
-      'transcript folds': 1,
-      'entries folded': 502,
-      'markdown parses': 1.03,
+      'turns folded': 1,
+      'turns kept': 100,
+      'entries folded': 2,
+      'markdown parses': 1,
       'home builds': 0,
       'app builds': 0,
       'deferred pages built': 0,
