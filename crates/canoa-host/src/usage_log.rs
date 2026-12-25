@@ -165,6 +165,7 @@ impl Snapshot {
     }
 
     /// What a row says; none for one whose text is not JSON.
+    // typed-boundary: free-form the buckets and limit are what an agent reported, nested values the host passes through
     fn of(row: AccountAllowance) -> Option<Self> {
         Some(Self {
             buckets: serde_json::from_str(&row.buckets).ok()?,

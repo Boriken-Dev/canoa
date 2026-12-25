@@ -208,8 +208,7 @@ crates/canoa-host/src/file_viewers.rs value_sig 1
 crates/canoa-host/src/history.rs json_parse 2
 crates/canoa-host/src/history.rs key_read 7
 crates/canoa-host/src/history/choose.rs json_parse 1
-crates/canoa-host/src/history/old.rs json_parse 1
-crates/canoa-host/src/history/old.rs key_read 2
+crates/canoa-host/src/history/old.rs key_read 1
 crates/canoa-host/src/history/stores.rs json_macro 8
 crates/canoa-host/src/history/stores.rs json_parse 1
 crates/canoa-host/src/history/stores.rs value_sig 10
@@ -239,8 +238,6 @@ crates/canoa-host/src/notify/hub.rs value_sig 1
 crates/canoa-host/src/notify/observer.rs json_parse 2
 crates/canoa-host/src/notify/observer.rs key_read 2
 crates/canoa-host/src/notify/observer.rs value_sig 1
-crates/canoa-host/src/notify/run.rs json_macro 1
-crates/canoa-host/src/notify/run.rs json_parse 1
 crates/canoa-host/src/options.rs json_macro 15
 crates/canoa-host/src/options/probe.rs json_macro 5
 crates/canoa-host/src/options/probe.rs json_parse 1
@@ -304,8 +301,8 @@ crates/canoa-host/src/roles/hub.rs json_macro 8
 crates/canoa-host/src/roles/hub.rs json_parse 1
 crates/canoa-host/src/roles/switch.rs json_macro 1
 crates/canoa-host/src/schedules.rs json_macro 16
-crates/canoa-host/src/schedules.rs json_parse 2
-crates/canoa-host/src/schedules.rs key_read 4
+crates/canoa-host/src/schedules.rs json_parse 1
+crates/canoa-host/src/schedules.rs key_read 2
 crates/canoa-host/src/scope.rs json_macro 4
 crates/canoa-host/src/scope.rs json_parse 6
 crates/canoa-host/src/scope.rs key_read 7
@@ -322,8 +319,6 @@ crates/canoa-host/src/secrets/vault.rs value_sig 3
 crates/canoa-host/src/secrets/vault/unlock.rs json_macro 1
 crates/canoa-host/src/secrets/vault/unlock.rs value_sig 1
 crates/canoa-host/src/serve.rs json_macro 1
-crates/canoa-host/src/serve/admission.rs json_macro 1
-crates/canoa-host/src/serve/admission.rs json_parse 1
 crates/canoa-host/src/serve/bind.rs json_macro 2
 crates/canoa-host/src/serve/door.rs json_macro 3
 crates/canoa-host/src/serve/kept.rs json_macro 1
