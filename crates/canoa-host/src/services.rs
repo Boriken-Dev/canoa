@@ -360,12 +360,41 @@ impl Exposures {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(session)
-            .map(|sources| sources.iter().cloned().collect())
+            .map(|sources| {
+                sources
+                    .iter()
+                    .filter(|source| source.as_str() != MADE)
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
-    /// Adds `sources` to the session's, and keeps them on disk when that changed something.
+    /// A session was opened on a connection of this host. One this host made starts clean, and the database keeps that it made it;
+    /// one that is loaded again and that the database knows nothing of (made before the host kept this, or the file was lost) may
+    /// have read anything, so it counts as exposed, to [`EARLIER`], like any other source.
+    fn opened(&self, session: &str, loaded: bool) {
+        let known = self
+            .by_session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(session);
+        if !known {
+            self.put(session, &[(if loaded { EARLIER } else { MADE }).to_owned()]);
+        }
+    }
+
+    /// Adds `sources` a service or the host named to the session's, and keeps them when that changed something.
     fn add(&self, session: &str, sources: &[String]) {
+        let named: Vec<String> = sources
+            .iter()
+            .filter(|source| source.as_str() != MADE)
+            .cloned()
+            .collect();
+        self.put(session, &named);
+    }
+
+    fn put(&self, session: &str, sources: &[String]) {
         if sources.is_empty() {
             return;
         }
@@ -432,6 +461,11 @@ impl ServiceEntry {
             .unwrap_or(false)
     }
 }
+
+/// The source of the row that says this host made the session: no service names it, and a service is never told of it.
+const MADE: &str = "";
+/// What a session this host did not make, and knows nothing of, is exposed to; shown to the person as it is written.
+const EARLIER: &str = "an earlier conversation";
 
 /// The most rows of exposure read at start: a row is a session and a source it was exposed to.
 const MAX_EXPOSURES: usize = 1_000_000;
@@ -793,6 +827,10 @@ impl Extra for ServiceExtra {
 
     fn offered(&self, grants: &BTreeSet<Grant>, assistant: bool) -> bool {
         grants.contains(&Grant::Services) && self.0.offered(assistant)
+    }
+
+    fn opened(&self, session: &str, loaded: bool) {
+        self.0.exposures.opened(session, loaded);
     }
 
     fn list(&self) -> ToolList {

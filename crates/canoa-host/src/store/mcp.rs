@@ -112,6 +112,8 @@ pub(crate) trait Extra: Send + Sync {
     fn list(&self) -> ToolList;
     /// Runs the tool `call` names and answers as `tools/call` does.
     fn call(&self, access: &Access, call: &ToolCall) -> ToolResult;
+    /// A session was opened with this server: `loaded` when the client named an existing one, not made it.
+    fn opened(&self, _session: &str, _loaded: bool) {}
 }
 
 /// What is installed on the host, by name.
@@ -662,6 +664,7 @@ impl Link {
                 state.stdio = if stdio { version } else { 0 };
             }
             (Some(Pending::Open { digests, known, .. }), Some(result)) => {
+                let loaded = known.is_some();
                 let named = known.or_else(|| {
                     result
                         .get("sessionId")
@@ -669,7 +672,7 @@ impl Link {
                         .map(str::to_owned)
                 });
                 match named {
-                    Some(named) => self.bind(&digests, &named, modes_of(result)),
+                    Some(named) => self.bind(&digests, &named, loaded, modes_of(result)),
                     None => digests.iter().for_each(|digest| self.revoke(digest)),
                 }
             }
@@ -749,12 +752,15 @@ impl Link {
     }
 
     /// The session the agent has named is given its bearer's name. A session named twice keeps the newer bearer only.
-    fn bind(&self, digests: &[[u8; 32]], session: &str, modes: Modes) {
+    fn bind(&self, digests: &[[u8; 32]], session: &str, loaded: bool, modes: Modes) {
         self.end(session);
         let mut bound = Vec::new();
         for digest in digests {
             if let Some(access) = self.hub.tokens.find(digest) {
                 *lock(&access.session) = Some(session.to_owned());
+                if let Some(extra) = &access.extra {
+                    extra.opened(session, loaded);
+                }
                 bound.push(*digest);
             }
         }

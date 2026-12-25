@@ -328,7 +328,7 @@ not. A launcher that stops (logout) leaves a running host alone.
 
 ## Restarts
 
-The host keeps the keys it admitted in `<home>/office/admitted.json` (their ids only, which the trust store already holds). After a
+The host keeps the keys it admitted in its state database, `<home>/state.sqlite3` (their ids only, which the trust store already holds). After a
 restart a key the trust store still accepts is held as the page's key again at once, with the control grants it had, so the chat
 reconnects with no reload and no new request. `canoa revoke` takes the key out of the trust store and so out of what is held at the
 next start. The pane, for its part, looks at the host every five seconds and loads the chat again when it answers after being away,

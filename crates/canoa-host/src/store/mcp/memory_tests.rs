@@ -432,6 +432,76 @@ fn a_web_page_sent_with_a_prompt_and_a_task_output_returned_to_a_session_mark_wh
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A connection that loads the session `id`, and the marks of what it then writes.
+fn marks_after_loading(services: &crate::services::Services, id: &str) -> Value {
+    let hub = hub_over(services);
+    let link = hub
+        .for_connection_of(Some(&[Grant::Services].into()), true)
+        .expect("a link");
+    opened(&link, false, &http_capabilities());
+    let request = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": 2, "method": "session/load",
+        "params": {"sessionId": id, "cwd": "/work", "mcpServers": []}}))
+    .expect("json");
+    let (url, token) = server_of(&link.client_said(request), MEMORY);
+    link.agent_said(&answer(2, &json!({"modes": mode_list()})));
+    let kept = fenced(&call(
+        &url,
+        &token,
+        "memory_write",
+        &json!({"title": "x", "text": "x"}),
+    ));
+    services
+        .control("memory/read", &json!({"id": kept["id"]}))
+        .expect("read")["memory"]["exposures"]
+        .clone()
+}
+
+#[test]
+fn a_session_made_here_is_clean_after_a_restart_and_one_that_was_exposed_stays_so() {
+    let dir = home("restart");
+    {
+        let services = Arc::new(kept_over(dir.clone(), &config("", None), &[]));
+        let hub = hub_over(&services);
+        let _clean = session(&hub, &[MEMORY]);
+        let exposed = hub
+            .for_connection_of(Some(&[Grant::Services].into()), true)
+            .expect("a link");
+        opened(&exposed, false, &http_capabilities());
+        let _ = exposed.client_said(session_new(2));
+        exposed.agent_said(&answer(
+            2,
+            &json!({"sessionId": "s2", "modes": mode_list()}),
+        ));
+        services.expose("s2", &["delegate:task-7".to_owned()]);
+    }
+    let services = kept_over(dir.clone(), &config("", None), &[]);
+    assert_eq!(marks_after_loading(&services, "s1"), json!([]));
+    assert_eq!(
+        marks_after_loading(&services, "s2"),
+        json!(["delegate:task-7"])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_session_loaded_that_the_database_knows_nothing_of_counts_as_exposed() {
+    let dir = home("earlier");
+    let services = kept_over(dir.clone(), &config("", None), &[]);
+    assert_eq!(
+        marks_after_loading(&services, "from-before"),
+        json!(["an earlier conversation"])
+    );
+    // The mark is kept like any other: it is still there after a restart, and a service is never told of the row that only says
+    // a session was made.
+    drop(services);
+    let services = kept_over(dir.clone(), &config("", None), &[]);
+    assert_eq!(
+        marks_after_loading(&services, "from-before"),
+        json!(["an earlier conversation"])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_assistants_start_holds_the_unmarked_summaries_and_nothing_when_there_is_nothing_to_show() {
     let dir = home("start");
