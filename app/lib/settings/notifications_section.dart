@@ -336,6 +336,8 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
+          // Room for the label over the first box, which the scroll would cut.
+          padding: const EdgeInsets.only(top: 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             TextField(
               key: const Key('notifier-name'),

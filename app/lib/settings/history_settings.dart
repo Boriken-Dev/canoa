@@ -710,6 +710,8 @@ class _ChangePlaceDialogState extends State<_ChangePlaceDialog> {
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
+          // Room for the label over the first box, which the scroll would cut.
+          padding: const EdgeInsets.only(top: 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             DropdownButtonFormField<HistoryProvider>(
               key: const Key('history-new-provider'),

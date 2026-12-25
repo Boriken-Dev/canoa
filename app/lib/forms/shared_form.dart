@@ -10,6 +10,8 @@
 /// draws once they are.
 library;
 
+import 'dart:async';
+
 import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -302,7 +304,7 @@ class _SharedFormState extends State<SharedForm> {
               if (wide) control,
               if (problem != null)
                 ExcludeSemantics(
-                  child: Text(problem, key: Key('form-problem-${slot.path}'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+                  child: _Problem(problem, path: slot.path, first: widget.controller.problems.keys.firstOrNull == slot.path),
                 ),
               if (said != null)
                 ExcludeSemantics(
@@ -321,7 +323,7 @@ class _SharedFormState extends State<SharedForm> {
               control,
               if (problem != null)
                 ExcludeSemantics(
-                  child: Text(problem, key: Key('form-problem-${slot.path}'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+                  child: _Problem(problem, path: slot.path, first: widget.controller.problems.keys.firstOrNull == slot.path),
                 ),
             ]);
       if (slot.help.isEmpty) return drawn;
@@ -416,6 +418,34 @@ class _SharedFormState extends State<SharedForm> {
         );
       },
     );
+  }
+}
+
+/// What is wrong with a member. The first of a form's is scrolled into view as it appears: on a phone it is often under the fold.
+class _Problem extends StatefulWidget {
+  const _Problem(this.text, {required this.path, required this.first});
+
+  final String text, path;
+  final bool first;
+
+  @override
+  State<_Problem> createState() => _ProblemState();
+}
+
+class _ProblemState extends State<_Problem> {
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.first) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 150)));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(widget.text, key: Key('form-problem-${widget.path}'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error));
   }
 }
 

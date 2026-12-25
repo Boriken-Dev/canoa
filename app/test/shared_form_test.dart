@@ -177,6 +177,25 @@ void main() {
     expect(controller.values().containsKey('key'), isFalse);
   });
 
+  testForm('the first problem is scrolled into view', (tester) async {
+    final controller = SharedFormController();
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'last': {'type': 'string', 'title': 'Last', 'x-order': 99},
+        for (var i = 0; i < 12; i++) 'm$i': {'type': 'string', 'title': 'M$i', 'x-order': i},
+      },
+      'required': ['last'],
+    };
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: schema)));
+    await tester.pumpAndSettle();
+    expect(controller.check(), isFalse);
+    await tester.pumpAndSettle();
+    final at = tester.getRect(find.byKey(const Key('form-problem-last')));
+    expect(at.bottom, lessThanOrEqualTo(600));
+    expect(at.top, greaterThanOrEqualTo(0));
+  });
+
   testForm('a value outside its limits is told the limits', (tester) async {
     final controller = SharedFormController();
     const schema = {

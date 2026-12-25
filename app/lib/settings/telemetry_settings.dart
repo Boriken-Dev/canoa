@@ -564,6 +564,8 @@ class _AddExporterDialogState extends State<_AddExporterDialog> {
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
+          // Room for the label over the first box, which the scroll would cut.
+          padding: const EdgeInsets.only(top: 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             TextField(key: const Key('telemetry-new-name'), controller: _name, decoration: InputDecoration(labelText: text('telemetry.name'))),
             const SizedBox(height: 12),

@@ -480,6 +480,8 @@ class _CatalogEntryDialogState extends State<CatalogEntryDialog> {
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
+          // Room for the label over the first box, which the scroll would cut.
+          padding: const EdgeInsets.only(top: 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             TextField(
               key: const Key('catalog-entry-label'),

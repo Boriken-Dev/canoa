@@ -93,6 +93,8 @@ class _EnvironmentDialogState extends State<EnvironmentDialog> {
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
+          // Room for the label over the first box, which the scroll would cut.
+          padding: const EdgeInsets.only(top: 8),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             TextField(
               key: const Key('environment-name'),
