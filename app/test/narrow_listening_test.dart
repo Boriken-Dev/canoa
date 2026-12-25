@@ -81,7 +81,7 @@ void main() {
     expect(find.textContaining('0.75'), findsWidgets);
   });
 
-  testWidgets('a report of an account\'s allowances reaches the account list, and a conversation behind does not redraw the one in front', (tester) async {
+  testWidgets('a report of an account\'s allowances reaches the list of accounts', (tester) async {
     final agent = OptionsAgent()
       ..usage = {
         'supported': true,
@@ -132,5 +132,22 @@ void main() {
     one.chat.note('A note in the first conversation');
     expect(reached.last, (true, false), reason: 'content of the first concerns the view of the first');
     expect(store.noticeReaches(two), isTrue, reason: 'outside a notice nothing is held back');
+  });
+
+  testWidgets('a language chosen in Settings words the page at once, and the home built above it follows', (tester) async {
+    final store = SessionStore();
+    final written = await pumpApp(tester, store, size: const Size(1500, 900));
+    await tester.tap(find.byKey(const ValueKey('section settings')));
+    await frames(tester);
+    await tester.tap(find.byKey(const Key('settings-nav-appearance')));
+    await frames(tester);
+    expect(find.text('Language'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('settings-language')));
+    await frames(tester);
+    await tester.tap(find.text('Español').last);
+    await frames(tester);
+    expect(written.last.language, 'es');
+    expect(find.text('Idioma'), findsOneWidget, reason: 'the page chosen in');
+    expect(find.text('Language'), findsNothing);
   });
 }
