@@ -462,7 +462,7 @@ class _SessionPickerState extends State<SessionPicker> {
                           style: TextStyle(color: look.muted),
                         ),
                       )
-                    : ListView(children: [for (var i = 0; i < rows.length; i++) _modelRow(context, rows[i], i == _highlight)]),
+                    : ListView.builder(itemCount: rows.length, itemBuilder: (context, i) => _modelRow(context, rows[i], i == _highlight)),
       ),
     ]);
   }
