@@ -306,7 +306,9 @@ impl Drop for ApplyLock {
 /// would leave the next operation refused as held after this one has answered.
 fn release(file: &File) {
     if let Err(error) = file.unlock() {
-        tracing::debug!("a shelf lock could not be released by name, closing its file will: {error}");
+        tracing::debug!(
+            "a shelf lock could not be released by name, closing its file will: {error}"
+        );
     }
 }
 

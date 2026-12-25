@@ -247,7 +247,8 @@ mod tests {
 
     #[test]
     fn the_running_service_is_read_from_its_daemon_file() {
-        let home = std::env::temp_dir().join(format!("canoa-foundry-daemon-file-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("canoa-foundry-daemon-file-{}", std::process::id()));
         std::fs::create_dir_all(home.join(".foundry")).expect("makes it");
         std::fs::write(
             home.join(".foundry").join("daemon.json"),

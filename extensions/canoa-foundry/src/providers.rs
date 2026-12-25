@@ -805,7 +805,8 @@ mod tests {
 
     #[test]
     fn the_gateways_files_are_kept_in_the_hosts_home() {
-        let home = std::env::temp_dir().join(format!("canoa-foundry-gateway-home-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("canoa-foundry-gateway-home-{}", std::process::id()));
         std::fs::create_dir_all(&home).expect("a folder");
         let gateway = stand_in();
         let mut asked = request("a", "local-model");
