@@ -130,7 +130,7 @@ export class Network extends NetworkProfileItem {
           ]
         },
         "title": "Hosts that get a client certificate",
-        "description": "Each entry is a pattern for hosts (a host name, *.name for a name and what is under it, an address, or any regular expression matched against the whole host: .* is every host) and the certificate to present to them: system (what your keystores choose by the authorities the server names, as a browser would) or one of the certificates this computer lists. The first entry that matches a host decides. For these hosts alone the host's proxy for the session ends the program's TLS with a certificate made on demand by an authority this host process makes in memory (never written to disk; limited to exactly these hosts when every pattern is a plain host, *.name or address) that the session's programs alone are told to trust, and makes its own TLS to the host, presenting the certificate. A program that pins the certificates it trusts, or reads no CA file variable (Windows' own tools), fails for them. Empty ends no TLS.",
+        "description": "Each entry pairs a host pattern (host name, `*.name`, address, or regular expression; `.*` matches all) with the certificate to present (`system` or one from this computer); the first matching entry wins. Only matching hosts have TLS terminated by the session's proxy with an in-memory CA that session programs trust. Programs that pin certificates or ignore CA environment variables fail for those hosts. Empty leaves TLS untouched.",
         "default": []
       }
     },

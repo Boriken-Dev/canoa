@@ -306,6 +306,9 @@ void main() {
   });
 
   testForm('the network item\'s rows, drawn from the host\'s own answer', (tester) async {
+    final schema = (((_networkAnswer()! as Map)['items']! as List).first as Map)['schema']! as Map;
+    final help = (((schema['properties']! as Map)[hostsPath]! as Map)['description']! as String).trim();
+    expect(RegExp(r'\.(?:\s|$)').allMatches(help).length, inInclusiveRange(1, 4));
     await _pump(
       tester,
       _held([
