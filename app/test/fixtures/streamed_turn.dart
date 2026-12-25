@@ -171,6 +171,7 @@ Future<StreamedTurn> pumpStreamedTurn(
   int entries = historyEntries,
   int rail = railSessions,
   List<String> visited = const [],
+  CanoaConfig config = const CanoaConfig(agents: [scripted]),
 }) async {
   final store = SessionStore();
   addTearDown(store.dispose);
@@ -178,7 +179,7 @@ Future<StreamedTurn> pumpStreamedTurn(
     store.addProviderSession(title: 'Earlier $i', agent: 'Scripted', peerId: 'peer', remoteSessionId: 'earlier-$i');
   }
   final layout = CanoaLayout(store: MemoryLayoutStore());
-  await pumpApp(tester, store, config: const CanoaConfig(agents: [scripted]), size: const Size(1500, 900), layout: layout);
+  await pumpApp(tester, store, config: config, size: const Size(1500, 900), layout: layout);
   for (final section in visited) {
     layout.select(section);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));

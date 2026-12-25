@@ -148,6 +148,7 @@ import 'settings/extension_settings.dart';
 import 'settings/provider_switches.dart';
 import 'settings/host_sections.dart';
 import 'shell/panel_tabs.dart';
+import 'shell/selected_builder.dart';
 import 'shell/provider_panel_surface.dart';
 import 'settings/shell_settings.dart';
 import 'settings/history_settings.dart';
@@ -1283,10 +1284,12 @@ class _CanoaAppState extends State<CanoaApp> {
   /// [home] under the main window's own theme and words, as a window of this engine draws it: the same look, brightness, density
   /// and language, followed as they change.
   Widget _windowFrame(BuildContext context, Widget home) => ListenableBuilder(
-    listenable: Listenable.merge([_windowStyle, vendorLooks, providerCatalog, store, _layout]),
-    builder: (_, _) {
-      final family = config.followProvider ? _familyShown() : config.look;
-      return MaterialApp(
+    listenable: Listenable.merge([_windowStyle, vendorLooks, providerCatalog]),
+    // The theme follows the family the look is in; the notices of the store and the layout matter only to which that is.
+    builder: (_, _) => SelectedBuilder<LookId>(
+      listenable: Listenable.merge([store, _layout]),
+      select: () => config.followProvider ? _familyShown() : config.look,
+      builder: (_, family) => MaterialApp(
         title: Brand.name,
         debugShowCheckedModeBanner: false,
         builder: (context, child) => UsageWarn(
@@ -1300,8 +1303,8 @@ class _CanoaAppState extends State<CanoaApp> {
         darkTheme: _theme(family, Brightness.dark),
         themeMode: config.themeModeIn(embedded: _mode.chatOnly),
         home: home,
-      );
-    },
+      ),
+    ),
   );
 
   /// This state sits above the app's Navigator, so its dialogs open in the Navigator's context.
@@ -4255,7 +4258,8 @@ class _CanoaAppState extends State<CanoaApp> {
     return ListenableBuilder(
       listenable: Listenable.merge([vendorLooks, providerCatalog]),
       builder: (_, _) => config.followProvider
-          ? ListenableBuilder(listenable: Listenable.merge([store, _layout]), builder: (_, _) => _app(_familyShown()))
+          // The app is built again for another family, not for each notice of the store or the layout.
+          ? SelectedBuilder<LookId>(listenable: Listenable.merge([store, _layout]), select: _familyShown, builder: (_, family) => _app(family))
           : _app(config.look),
     );
   }
