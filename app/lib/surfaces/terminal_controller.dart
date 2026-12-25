@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show FocusNode;
+import 'package:flutter/widgets.dart' show BuildContext, FocusNode;
 import 'package:xterm2/xterm.dart';
 
 import '../desktop/control_client.dart';
@@ -144,9 +144,9 @@ class TerminalPane extends ChangeNotifier {
   /// What was typed while the shell was starting, sent once it is up.
   final _pending = StringBuffer();
 
-  /// The browser document the pane is drawn in, which its panel keeps up to date, so that a copy or a paste reaches the window it is
-  /// in; null before it is drawn and off the web.
-  Object? document;
+  /// The view the pane is drawn in, which its panel keeps up to date, so that a copy or a paste reaches the window it is in; null
+  /// before it is drawn and after it is gone.
+  BuildContext? viewContext;
 
   /// The text selected on the screen, or null.
   String? get selectedText {
@@ -170,7 +170,9 @@ class TerminalPane extends ChangeNotifier {
     final text = selection;
     if (text == null) return false;
     if (clear) view.clearSelection();
-    await clipboard.write(text, document: document);
+    final context = viewContext;
+    if (context == null) throw const ClipboardRefused('The terminal is not on screen.');
+    await clipboard.write(context, text);
     return true;
   }
 
@@ -203,7 +205,9 @@ class TerminalPane extends ChangeNotifier {
   /// Pastes the clipboard's text; the problem in words when it could not, or null.
   Future<String?> pasteClipboard() async {
     try {
-      final text = await clipboard.read(document: document);
+      final context = viewContext;
+      if (context == null) return 'The terminal is not on screen.';
+      final text = await clipboard.read(context);
       if (text == null) return 'The clipboard holds no text.';
       paste(text);
       return null;

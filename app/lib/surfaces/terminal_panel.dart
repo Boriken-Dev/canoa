@@ -306,7 +306,7 @@ class _ScreenState extends State<_Screen> {
     // A paste the platform delivers itself (a browser's paste event) goes to the shell that has the keyboard, and only to it. It comes
     // to the window the view is in, so the listening follows the view: a terminal moved to another window listens there instead.
     final document = viewDocument(context);
-    pane.document = document;
+    pane.viewContext = context;
     if (_stopListening != null && identical(_listeningIn, document)) return;
     _stopListening?.call();
     _listeningIn = document;
@@ -321,6 +321,7 @@ class _ScreenState extends State<_Screen> {
   @override
   void dispose() {
     _stopListening?.call();
+    if (pane.viewContext == context) pane.viewContext = null;
     super.dispose();
   }
 

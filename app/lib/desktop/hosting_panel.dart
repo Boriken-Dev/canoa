@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
 import '../acp/agent_commands.dart';
 import '../acp/share_path.dart';
 import '../brand.dart';
+import '../copy_notice.dart';
 import '../config/canoa_config.dart';
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
@@ -449,7 +449,7 @@ class _HostingPanelState extends State<HostingPanel> {
             IconButton(
               tooltip: 'Copy its address',
               icon: const Icon(Icons.copy),
-              onPressed: () => Clipboard.setData(ClipboardData(text: url!)),
+              onPressed: () => unawaited(copyWithNotice(context, url!)),
             ),
           IconButton(
             tooltip: 'Stop hosting ${entry.name}',
@@ -612,7 +612,7 @@ class _Status extends StatelessWidget {
               IconButton(
                 tooltip: 'Copy the host id',
                 icon: const Icon(Icons.copy),
-                onPressed: () => Clipboard.setData(ClipboardData(text: peer)),
+                onPressed: () => unawaited(copyWithNotice(context, peer)),
               ),
             ],
           ),

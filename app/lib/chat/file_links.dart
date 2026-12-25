@@ -1,10 +1,11 @@
-import 'package:caney/shell.dart' show ShellNotices;
+import 'dart:async';
+
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../copy_notice.dart';
 import '../highlight/highlighted.dart';
 import '../highlight/syntax.dart' show languageForPath;
 import '../voice/reply_speaker.dart';
@@ -91,8 +92,7 @@ ChatRenderers filePathRenderers({
       open(resolved);
       return;
     }
-    Clipboard.setData(ClipboardData(text: href));
-    ShellNotices.maybeOf(context)?.show('Address copied: $href');
+    unawaited(copyWithNotice(context, href, done: 'Address copied: $href'));
   }
 
   Widget drawAgent(BuildContext context, ChatEntryData entry) {

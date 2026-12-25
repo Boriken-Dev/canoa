@@ -72,23 +72,23 @@ final class _Clip implements TerminalClipboard {
   var reads = 0;
   final _handlers = <bool Function(String)>[];
 
-  /// The document each call named: where a browser would have looked for the key, the copy or the paste event.
-  final writtenIn = <Object?>[];
-  final readIn = <Object?>[];
+  /// The view each copy and read was made from, and the document the paste listening named: where a browser would have looked.
+  final writtenIn = <BuildContext>[];
+  final readIn = <BuildContext>[];
   final listenedIn = <Object?>[];
 
   @override
-  Future<void> write(String value, {Object? document}) async {
+  Future<void> write(BuildContext context, String value) async {
     if (refuse case final why?) throw ClipboardRefused(why);
     written.add(value);
-    writtenIn.add(document);
+    writtenIn.add(context);
     text = value;
   }
 
   @override
-  Future<String?> read({Object? document}) async {
+  Future<String?> read(BuildContext context) async {
     reads++;
-    readIn.add(document);
+    readIn.add(context);
     if (refuse case final why?) throw ClipboardRefused(why);
     return text;
   }
@@ -407,8 +407,9 @@ void main() {
     _on('the terminal listens, copies and pastes in the view it is drawn in, so a window of its own gets its own paste', TargetPlatform.windows, (tester, os) async {
       final clip = _Clip(text: 'from the menu', byEvent: true);
       final rig = await _rig(tester, clip);
-      final view = rig.pane.document;
-      expect(clip.listenedIn, [view], reason: 'one listener, in the document the panel is in');
+      final view = rig.pane.viewContext;
+      expect(view, isNotNull, reason: 'the panel tells the pane where it is drawn');
+      expect(clip.listenedIn, hasLength(1), reason: 'one listener, in the document the panel is in');
 
       await _select(tester, rig, 'build ok\r\n', 8);
       await _chord(tester, os, [_ctrl, _shift], LogicalKeyboardKey.keyC);

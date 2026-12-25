@@ -1,6 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
 import 'package:coqui_acp/page.dart';
 
@@ -11,6 +12,7 @@ import 'l10n/app_text.dart';
 import 'served/portal_server_sign_in.dart';
 import 'served/portal_session.dart' show PortalPairingFailed, PortalSignedOut;
 import 'brand.dart';
+import 'copy_notice.dart';
 import 'selectable.dart';
 import 'shell/hosts/hosts_controller.dart' show NearbyCandidate, NearbyResult, NearbySearch;
 
@@ -530,7 +532,7 @@ class _AddConnectionDialogState extends State<_AddConnectionDialog> {
                     IconButton(
                       tooltip: 'Copy your peer ID for pairing',
                       icon: const Icon(Icons.copy),
-                      onPressed: () => Clipboard.setData(ClipboardData(text: peer)),
+                      onPressed: () => unawaited(copyWithNotice(context, peer)),
                     ),
                   ]);
                 },

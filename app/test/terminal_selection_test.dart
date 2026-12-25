@@ -61,9 +61,9 @@ final class _Clip implements TerminalClipboard {
   final written = <String>[];
 
   @override
-  Future<void> write(String value, {Object? document}) async => written.add(value);
+  Future<void> write(BuildContext context, String value) async => written.add(value);
   @override
-  Future<String?> read({Object? document}) async => null;
+  Future<String?> read(BuildContext context) async => null;
   @override
   VoidCallback onPaste(bool Function(String text) handler, {Object? document}) => () {};
   @override

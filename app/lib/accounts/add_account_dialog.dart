@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:caney/window_files.dart' show openLink;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
 import '../brand.dart';
+import '../copy_notice.dart';
 import '../providers/provider_catalog.dart';
 import '../sources/source_icons.dart';
 import '../store/links.dart';
@@ -309,7 +309,7 @@ class _PageStep extends StatelessWidget {
             key: const Key('sign-in-copy-url'),
             tooltip: 'Copy the link',
             icon: const Icon(Icons.copy, size: 18),
-            onPressed: () => Clipboard.setData(ClipboardData(text: page.url)),
+            onPressed: () => unawaited(copyWithNotice(context, page.url)),
           ),
         ]),
         if (webLink(page.url) == null)
@@ -323,7 +323,7 @@ class _PageStep extends StatelessWidget {
               key: const Key('sign-in-copy-code'),
               tooltip: 'Copy the code',
               icon: const Icon(Icons.copy, size: 18),
-              onPressed: () => Clipboard.setData(ClipboardData(text: code)),
+              onPressed: () => unawaited(copyWithNotice(context, code)),
             ),
           ]),
         ],

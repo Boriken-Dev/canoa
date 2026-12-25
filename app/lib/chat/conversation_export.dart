@@ -4,8 +4,8 @@ import 'dart:convert';
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show Saved, saveFile;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
+import '../copy_notice.dart';
 import '../session_store.dart';
 
 /// Takes a conversation's Markdown under a suggested file name; answers whether it was saved.
@@ -55,9 +55,7 @@ String safeMarkdownFilename(String title) {
 
 /// Copies [session] as Markdown to the clipboard and shows a confirmation notice.
 Future<void> copyConversationMarkdown(BuildContext context, ChatSession session) async {
-  await Clipboard.setData(ClipboardData(text: conversationMarkdown(session)));
-  if (!context.mounted) return;
-  ShellNotices.maybeOf(context)?.show('Conversation copied as Markdown', kind: NoticeKind.success);
+  await copyWithNotice(context, conversationMarkdown(session), done: 'Conversation copied as Markdown');
 }
 
 /// Saves [session] as a `.md` file from the window it was asked in: the system's save dialog on a desktop, a download in a browser

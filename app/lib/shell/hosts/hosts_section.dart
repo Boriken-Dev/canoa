@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices, SidePane, SideRow;
 import 'package:coqui_acp/page.dart' show AcpPage;
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../../brand.dart';
+import '../../copy_notice.dart';
 import '../../config/connection.dart';
 import '../../connect_dialog.dart' show showAddConnectionDialog;
 import '../../desktop/control_client.dart' show hostWords;
@@ -423,7 +423,7 @@ class HostsOverview extends StatelessWidget {
             key: const ValueKey('host-approve-copy'),
             tooltip: text('hosts.env.approve.copy'),
             icon: const Icon(Icons.copy),
-            onPressed: () => unawaited(Clipboard.setData(ClipboardData(text: approval.command))),
+            onPressed: () => unawaited(copyWithNotice(context, approval.command)),
           ),
         ]),
       ]),
