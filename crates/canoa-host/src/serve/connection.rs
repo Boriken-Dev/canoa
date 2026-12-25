@@ -259,9 +259,8 @@ pub(super) fn connection<C: Channel + 'static>(
         let first = sealed
             .receive(Some(core::time::Duration::from_secs(5)))
             .ok()
-            .flatten()
-            .and_then(|first| serde_json::from_slice::<serde_json::Value>(&first).ok());
-        let _ = sealed.send(&crate::native::pair_again(first.as_ref()));
+            .flatten();
+        let _ = sealed.send(&crate::native::pair_again(first.as_deref()));
         sealed.close();
         return;
     }

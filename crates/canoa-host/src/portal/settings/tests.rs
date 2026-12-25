@@ -282,7 +282,6 @@ image = "registry.example/canoa"
 count = 2
 [instances.identity]
 source = "generated"
-ledger = "/var/lib/canoa/people.jsonl"
 outer_base = 3000000000
 map_size = 1000
 people = 100

@@ -252,27 +252,75 @@ fn pair_again_words() -> (String, String) {
     )
 }
 
-/// The refusal of a key the door turns away for having no extension recorded, as an answer to what it sent first: a program that
-/// speaks the tools' wire (`{"type": ...}`) is told `{"type": "refused", "why"}`; any other first message is answered as a
-/// JSON-RPC request is, with an error whose `message` says English and then Spanish and whose `data` has each apart.
-pub(crate) fn pair_again(first: Option<&Value>) -> Vec<u8> {
+/// What the first message of a key turned away says of itself: a program on the tools' wire names a `type`, a request an `id`.
+#[derive(Default, Deserialize)]
+struct FirstMessage {
+    #[serde(rename = "type")]
+    kind: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    id: Value,
+}
+
+/// The refusal in the words of the tools' wire.
+#[derive(Serialize)]
+struct ToolsRefusal {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    why: String,
+}
+
+/// The refusal as the answer to a JSON-RPC request.
+#[derive(Serialize)]
+struct RequestRefusal {
+    jsonrpc: &'static str,
+    id: Value,
+    error: RefusalError,
+}
+
+#[derive(Serialize)]
+struct RefusalError {
+    code: i32,
+    message: String,
+    data: RefusalWords,
+}
+
+#[derive(Serialize)]
+struct RefusalWords {
+    reason: &'static str,
+    en: String,
+    es: String,
+}
+
+/// The refusal of a key the door turns away for having no extension recorded, as an answer to `first`, what it sent first: a
+/// program that speaks the tools' wire (`{"type": ...}`) is told `{"type": "refused", "why"}`; any other first message is answered
+/// as a JSON-RPC request is, with an error whose `message` says English and then Spanish and whose `data` has each apart.
+pub(crate) fn pair_again(first: Option<&[u8]>) -> Vec<u8> {
+    let first: FirstMessage = first
+        .and_then(|first| serde_json::from_slice(first).ok())
+        .unwrap_or_default();
     let (en, es) = pair_again_words();
-    if first.is_some_and(|first| first.get("type").is_some()) {
-        return json!({ "type": "refused", "why": format!("{en}\n{es}") })
-            .to_string()
-            .into_bytes();
-    }
-    json!({
-        "jsonrpc": "2.0",
-        "id": first.and_then(|first| first.get("id")).unwrap_or(&Value::Null),
-        "error": {
-            "code": -32001,
-            "message": format!("{en}\n{es}"),
-            "data": { "reason": "pair_again", "en": en, "es": es },
-        },
-    })
-    .to_string()
-    .into_bytes()
+    let message = format!("{en}\n{es}");
+    let said = if first.kind.is_some() {
+        serde_json::to_vec(&ToolsRefusal {
+            kind: "refused",
+            why: message,
+        })
+    } else {
+        serde_json::to_vec(&RequestRefusal {
+            jsonrpc: "2.0",
+            id: first.id,
+            error: RefusalError {
+                code: -32001,
+                message,
+                data: RefusalWords {
+                    reason: "pair_again",
+                    en,
+                    es,
+                },
+            },
+        })
+    };
+    said.unwrap_or_default()
 }
 
 /// Whether `peer` may use the door from `origin`: only a key paired through the door by the extension at that origin. A key
@@ -1007,7 +1055,7 @@ mod tests {
     #[test]
     fn a_refusal_for_a_key_with_no_origin_is_said_in_english_and_spanish_and_answers_the_request() {
         let refusal: Value =
-            serde_json::from_slice(&pair_again(Some(&json!({"id": 7, "method": "initialize"}))))
+            serde_json::from_slice(&pair_again(Some(br#"{"id": 7, "method": "initialize"}"#)))
                 .expect("json");
         assert_eq!(refusal["id"], 7);
         assert_eq!(refusal["error"]["data"]["reason"], "pair_again");
@@ -1020,7 +1068,7 @@ mod tests {
         assert!(said.contains(en) && said.contains(es));
         // A program on the tools' wire is told in that wire's words.
         let told: Value =
-            serde_json::from_slice(&pair_again(Some(&json!({"type": "register"})))).expect("json");
+            serde_json::from_slice(&pair_again(Some(br#"{"type": "register"}"#))).expect("json");
         assert_eq!(told["type"], "refused");
         assert!(told["why"].as_str().is_some_and(|why| why.contains(es)));
     }
