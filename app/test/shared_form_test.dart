@@ -210,7 +210,7 @@ void main() {
     await tester.pumpWidget(_page(SharedForm(controller: controller, schema: schema, values: const {'code': 'ana', 'port': 0})));
     await tester.pumpAndSettle();
     expect(controller.check(), isFalse);
-    expect(controller.problems, {'code': 'Between 4 and 8 characters.', 'port': 'A number of at least 1.'});
+    expect(controller.problems, {'code': 'Between 4 and 8 characters.', 'port': 'At least 1.'});
   });
 
   test('FormWords.invalid names the single broken limit when keyword and limit are given, and keeps all declared limits when null', () {
@@ -230,11 +230,11 @@ void main() {
     );
     expect(
       en.invalid(boundedPort, const FormRefusal(keyword: 'minimum', limit: 1, expected: 'a number between 1 and 65535', message: 'too small')),
-      'A number of at least 1.',
+      'At least 1.',
     );
     expect(
       es.invalid(boundedPort, const FormRefusal(keyword: 'maximum', limit: 65535, expected: 'a number between 1 and 65535', message: 'too big')),
-      'Un número de como máximo 65535.',
+      'Como máximo 65535.',
     );
     expect(
       en.invalid(boundedItems, const FormRefusal(keyword: 'minItems', limit: 2, expected: 'between 2 and 5 items', message: 'too few')),

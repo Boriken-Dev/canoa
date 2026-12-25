@@ -111,10 +111,6 @@ final class CanoaFormWords extends FormWords {
   @override
   String get notBase64 => text('form.not_base64');
   @override
-  String atLeast(Object bound) => text('form.at_least', {'bound': bound});
-  @override
-  String atMost(Object bound) => text('form.at_most', {'bound': bound});
-  @override
   String needed(FieldSchema field) => text('form.needed');
   @override
   String keyTaken(String key) => text('form.key_taken', {'key': key});
