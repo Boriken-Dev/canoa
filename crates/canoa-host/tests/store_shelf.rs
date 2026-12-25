@@ -156,6 +156,64 @@ fn a_second_lock_on_one_program_is_refused_while_the_first_is_held() {
     assert!(matches!(program.lock(), Err(ShelfError::Held)));
 }
 
+/// Another thread starting programs while the lock is taken and given up. A child made between its parent's `fork` and its `exec`
+/// holds a copy of every descriptor the parent had open, a lock file's among them, so a lock that is only released by closing its
+/// file stays held until that child has exec'd. The lock is released by the call that ends the operation, not when the last copy
+/// of the file goes away.
+#[test]
+fn a_lock_is_free_the_moment_it_is_dropped_whatever_other_threads_start() {
+    use std::process::{Command, Stdio};
+
+    let dir = Dir::new("free");
+    let shelf = Shelf::unchecked(dir.0.join("programs"));
+    let program = shelf.program("echo").expect("p");
+    let stop = Arc::new(AtomicBool::new(false));
+    let starter = {
+        let stop = Arc::clone(&stop);
+        thread::spawn(move || {
+            let mut started = 0u32;
+            while !stop.load(Ordering::Relaxed) {
+                let mut command = if cfg!(windows) {
+                    let mut command = Command::new("cmd");
+                    command.args(["/c", "exit", "0"]);
+                    command
+                } else {
+                    Command::new("true")
+                };
+                if command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok()
+                {
+                    started += 1;
+                }
+            }
+            started
+        })
+    };
+    let mut refused = 0u32;
+    for _ in 0..400 {
+        let first = shelf.apply_lock().expect("the lock of an idle shelf");
+        let lock = program.lock().expect("the lock of an idle program");
+        drop(lock);
+        drop(first);
+        if matches!(shelf.apply_lock(), Err(ShelfError::Held))
+            || matches!(program.lock(), Err(ShelfError::Held))
+        {
+            refused += 1;
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    let started = starter.join().expect("the thread that starts programs");
+    assert!(started > 0, "no program was started beside the locks");
+    assert_eq!(
+        refused, 0,
+        "a lock still held after it was dropped, {refused} times in 400, with {started} programs started beside"
+    );
+}
+
 #[test]
 fn current_json_is_always_whole_for_a_reader_while_versions_switch() {
     use std::sync::atomic::AtomicU32;
