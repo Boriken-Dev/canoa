@@ -1761,8 +1761,11 @@ fn a_pi_session_runs_on_an_anthropic_key_that_coqui_acp_anthropic_made() {
     let fixture = pi_on_a_claude_key("");
     let scratch = fixture.scratch.0.clone();
     let log = scratch.join("pi.log");
-    let config = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
-    // The key's models are asked of its vendor's own address, which Pi cannot be moved from: the host's proxy is a loopback address nothing listens on, so the list is not read and the session goes on.
+    // The key's models are asked of its vendor's own address, which Pi cannot be moved from: the host's proxy is a loopback address nothing listens on, so the list is not read and the session goes on. It is the host's setting, not a variable, which the test guard would not follow.
+    let config = format!(
+        "{}\n[host.network]\nproxy = \"http://127.0.0.1:9\"\n",
+        std::fs::read_to_string(&fixture.config).expect("canoa.cfg")
+    );
     let env = vec![
         ("COQUI_ACP_FAKE_PI_LOG", log.clone().into_os_string()),
         ("HTTPS_PROXY", "http://127.0.0.1:9".into()),
