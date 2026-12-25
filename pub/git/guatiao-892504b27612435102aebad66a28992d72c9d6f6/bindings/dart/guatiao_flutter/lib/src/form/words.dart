@@ -185,23 +185,65 @@ class FormWords {
   /// Text that is not the base64 its field holds bytes in.
   String get notBase64 => 'Not base64.';
 
-  /// A number below the field's `minimum`, [bound].
-  String atLeast(Object bound) => 'At least $bound.';
-
-  /// A number above the field's `maximum`, [bound].
-  String atMost(Object bound) => 'At most $bound.';
-
   /// A `required` field, whose schema is [field], holding nothing.
   String needed(FieldSchema field) => 'This is needed.';
 
   /// A key the map holds already.
   String keyTaken(String key) => '$key is there already.';
 
-  /// What the library refuses in a field whose schema is [field]:
-  /// [expected] is what it expects (`text of at least 4 characters`) when
-  /// the refusal is of the field itself, `null` when it is of an entry or
-  /// a member in it, and [message] the library's own English sentence,
-  /// which names that entry or member and never quotes the value.
-  String invalid(FieldSchema field, String? expected, String message) =>
-      expected != null && expected.isNotEmpty ? 'Expects $expected.' : message;
+  /// What is refused in a field whose schema is [field], by the library or
+  /// by the form's own check of a number against its bounds, as
+  /// [refusal] says: the keyword that refused and its limit, to be worded
+  /// in another language, and the library's own English.
+  String invalid(FieldSchema field, FormRefusal refusal) {
+    final expected = refusal.expected;
+    return expected != null && expected.isNotEmpty
+        ? 'Expects $expected.'
+        : refusal.message;
+  }
+}
+
+/// Why the library refused what a field holds, as [FormWords.invalid] is
+/// given it.
+class FormRefusal {
+  const FormRefusal({
+    this.keyword,
+    this.limit,
+    this.expected,
+    required this.message,
+  });
+
+  /// A typed number below [limit], the field's `minimum`.
+  const FormRefusal.atLeast(Object this.limit)
+    : keyword = 'minimum',
+      expected = null,
+      message = 'At least $limit.';
+
+  /// A typed number above [limit], the field's `maximum`.
+  const FormRefusal.atMost(Object this.limit)
+    : keyword = 'maximum',
+      expected = null,
+      message = 'At most $limit.';
+
+  /// The JSON Schema keyword that refused, as the schema spells it
+  /// (`minLength`, `maximum`, `pattern`, `enum`, `required`,
+  /// `x-variant-tag`...), or `null` when none did: a tree too deep, or a
+  /// library that does not say.
+  final String? keyword;
+
+  /// The keyword's own value, copied from the schema (`4` for
+  /// `minLength: 4`, the pattern's text, the list of an `enum`), the
+  /// missing member's name for `required` and the arms' names for
+  /// `x-variant-tag`; `null` for a keyword whose limit is a subschema
+  /// (`anyOf`, `oneOf`, `items`, `not`) and when [keyword] is.
+  final Object? limit;
+
+  /// What the field expects (`text of at least 4 characters`) when the
+  /// refusal is of the field itself; `null` when it is of an entry or a
+  /// member in it, whose [keyword] and [limit] are then that one's.
+  final String? expected;
+
+  /// The library's own English sentence, which names the entry or member
+  /// refused and never quotes the value.
+  final String message;
 }

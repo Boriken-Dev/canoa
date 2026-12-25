@@ -16,7 +16,7 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 ### `IntakeFormView`
 
 `IntakeFormView({required model, choicesFor, problems = {}, notes = {},
-enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
+prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
 onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
 false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
 
@@ -61,6 +61,17 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
   its border) and the frame draws them from the slot. A screen reader hears
   the title, help, problem and note from the control: put what the frame
   draws of them in an `ExcludeSemantics`, or they are heard twice.
+- `prose(context, text, style)` draws the helps (a section's too), notes and
+  reasons, dialogs included, in place of `FormProse`, which draws the code
+  between backticks as code (`` The `bw` program ``) and tells a screen
+  reader the text without them. The code has the font around it on a tint: a page
+  has no other font than the app brings, and an app that brings one draws
+  `FormProse(text, style: style, codeStyle: ...)`. `FormProse(text, {style,
+  codeStyle, maxLines, overflow})` is also there for an app's own `frame`, whose `slot.help` and
+  `slot.note` keep the backticks; `FormProse.plain(text)` leaves them out,
+  `FormProse.partsOf(text)` splits. Only code spans are read, no other
+  mark-up. A problem is drawn as it is written, since a backtick may be part
+  of what it names, and so are titles.
 - `unsetChoice: true` draws an optional boolean as a choice of not set, on
   and off (`FormWords.notSet`, `trueChoice`, `falseChoice`), for when a
   value not given means something of its own.
@@ -100,7 +111,7 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
 - A number-or-word field holding `null` shows the word chosen where the
   schema's `default` is that word, and otherwise an empty box with the
   default; nothing is written until it is touched.
-- Typedefs `ChoicesFor`, `EntryBuilder`, `FieldBuilder`, `FieldFrame`,
+- Typedefs `FormProseBuilder`, `ChoicesFor`, `EntryBuilder`, `FieldBuilder`, `FieldFrame`,
   `FieldSubmitted`, `NewEntry`, `PickBytes`, `SaveBytes`.
 
 ### `FormWords`
@@ -120,9 +131,17 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   bytes (`empty`), a read-only secret holding nothing, and the hint of an
   empty box with a default, in place of the default's text (`Default: 5`).
   `null` keeps the form's words.
-- `invalid(field, expected, message)` words what the library refused,
-  given the field's schema; `needed(field)` a required field with no
-  value.
+- `invalid(field, refusal)` words what is refused, by the library or by the
+  form's own check of a typed number against `minimum` and `maximum`, given the
+  field's schema and a `FormRefusal({keyword, limit, expected,
+  message})`: the JSON Schema keyword that refused as the schema spells it
+  and its limit copied from the schema (the missing member's name for
+  `required`, the arms' names for `x-variant-tag`, `null` for a keyword
+  whose limit is a subschema; both `null` where no keyword refused), what
+  the field expects when the refusal is of the field itself (`null` for an
+  entry or a member in it), and the library's English sentence, which
+  never quotes the value. English answers `Expects <expected>.`, else the
+  sentence. `needed(field)` words a required field with no value.
 - The rest: `requiredTitle`, `defaultIs`, `switchedOn`, `switchedOff`,
   `number`, `several`, `notSet`, `trueChoice`, `falseChoice`,
   `notOffered`, `none`, `byDefault`, `custom`, `moreSettings`,
@@ -130,7 +149,7 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   `empty`, `held`, `bytes`, `choose`, `save`, `clear`, `edit`, `view`,
   `close`, `entry`, `addTo`, `add`, `remove`, `removeEntry`, `moveUp`,
   `moveDown`, `newKey`, `valueOf`, `notBoolean`, `notWhole`, `notNumber`,
-  `notBase64`, `atLeast`, `atMost`, `keyTaken`, `partPending`.
+  `notBase64`, `keyTaken`, `partPending`.
 
 ### `FormModel` (a `ChangeNotifier`)
 

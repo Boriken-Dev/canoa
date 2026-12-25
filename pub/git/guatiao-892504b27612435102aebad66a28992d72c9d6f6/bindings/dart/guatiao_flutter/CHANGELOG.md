@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Code between backticks in a help, a note or a reason is drawn as code, and
+  told to a screen reader without them: `FormProse`, or the app's own with
+  `IntakeFormView(prose:)`.
 - `IntakeFormView(entryBuilder:)` draws each entry of a list or a map of
   groups from a `FormEntrySlot`: its shown members' controls by key (those
   folded behind "more settings" in `advanced`), its reason and lock, its
@@ -23,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A typed number past its `minimum` or `maximum` is worded by
+  `FormWords.invalid`, with the field and the limit, as every other refusal
+  is. `FormWords.atLeast` and `atMost` are gone: word the keywords `minimum`
+  and `maximum` there.
+- `FormWords.invalid(field, refusal)` takes a `FormRefusal` in place of
+  `expected` and `message`: the keyword that refused (`minLength`,
+  `maximum`, `pattern`...) and its limit, copied from the schema, beside
+  the library's `expected` and `message`, so another language can word
+  each refusal by its keyword. The English words are unchanged.
 - A widget key naming a path (`form-field-<path>` and the others) is still
   found by `find.byKey(Key(...))`, but is not a `ValueKey`: a `ValueKey`
   compared with it is not equal to it.
@@ -87,6 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A held secret is seen to be held before its box is touched: the label
+  stands over the box and `FormWords.secretHeld` in it, which a screen
+  reader hears too. It looked empty until it was focused.
 - `FormFieldSlot.holder` is the record for a member of the record, not
   `null`.
 - A part beside its field is drawn inside an entry of a map of groups too,

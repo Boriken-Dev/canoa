@@ -781,10 +781,10 @@ class FormModel extends ChangeNotifier {
     final low = at.minimum;
     final high = at.maximum;
     if (low != null && number < FieldSchema.boundToDouble(low)) {
-      return words.atLeast(low);
+      return words.invalid(at, FormRefusal.atLeast(low));
     }
     if (high != null && number > FieldSchema.boundToDouble(high)) {
-      return words.atMost(high);
+      return words.invalid(at, FormRefusal.atMost(high));
     }
     return null;
   }
@@ -795,8 +795,12 @@ class FormModel extends ChangeNotifier {
     final high = at.maximum;
     final floor = at.minimumWhole;
     final ceiling = at.maximumWhole;
-    if (floor != null && number < floor) return words.atLeast(low!);
-    if (ceiling != null && number > ceiling) return words.atMost(high!);
+    if (floor != null && number < floor) {
+      return words.invalid(at, FormRefusal.atLeast(low!));
+    }
+    if (ceiling != null && number > ceiling) {
+      return words.invalid(at, FormRefusal.atMost(high!));
+    }
     return null;
   }
 
@@ -1505,8 +1509,12 @@ class FormModel extends ChangeNotifier {
     // member in it names that one in its message.
     return words.invalid(
       field,
-      key.isEmpty ? problem['expected'] as String? : null,
-      problem['message'] as String? ?? '',
+      FormRefusal(
+        keyword: problem['keyword'] as String?,
+        limit: problem['limit'],
+        expected: key.isEmpty ? problem['expected'] as String? : null,
+        message: problem['message'] as String? ?? '',
+      ),
     );
   }
 

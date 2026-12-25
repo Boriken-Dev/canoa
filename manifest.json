@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 2,
         "example": 144,
-        "test": 311
+        "test": 314
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4441,21 +4441,21 @@
         "mode": "checkout",
         "package": "guatiao",
         "path": "bindings/dart/guatiao",
-        "ref": "b1637b8c87e414ea134d390dc96e2eed4663ceb8",
+        "ref": "892504b27612435102aebad66a28992d72c9d6f6",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
         "mode": "checkout",
         "package": "guatiao_flutter",
         "path": "bindings/dart/guatiao_flutter",
-        "ref": "b1637b8c87e414ea134d390dc96e2eed4663ceb8",
+        "ref": "892504b27612435102aebad66a28992d72c9d6f6",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
         "mode": "checkout",
         "package": "guatiao_intake",
         "path": "bindings/dart/guatiao_intake",
-        "ref": "b1637b8c87e414ea134d390dc96e2eed4663ceb8",
+        "ref": "892504b27612435102aebad66a28992d72c9d6f6",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
@@ -4646,7 +4646,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "59ce67c987dd802fe664164b4cdba58f507994f7",
+  "sourceCommit": "0d25c4e54335547234d4149fc8d08f7bdb778025",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
