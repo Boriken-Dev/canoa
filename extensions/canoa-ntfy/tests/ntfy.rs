@@ -278,3 +278,46 @@ fn it_describes_itself_as_a_notifier_that_takes_replies() {
     assert_eq!(info.problem(), None);
     assert!(info.schema.is_some() && info.form.is_some());
 }
+
+#[test]
+fn timeout_seconds_schema_requires_at_least_one_and_zero_is_refused() {
+    use guatiao::{
+        FromValue as _, Map, ToValue as _, TryAsRef,
+        schema::{SchemaRef, validate_map},
+    };
+
+    let info = Ntfy.describe().expect("described");
+    let schema = info.schema.expect("schema");
+    let timeout = TryAsRef::<Map>::try_as_ref(&schema)
+        .and_then(|map| map.get("properties"))
+        .and_then(TryAsRef::<Map>::try_as_ref)
+        .and_then(|props| props.get("timeout_seconds"))
+        .and_then(TryAsRef::<Map>::try_as_ref)
+        .expect("timeout_seconds schema");
+    assert_eq!(
+        timeout.get("minimum").and_then(|v| u64::from_value(v).ok()),
+        Some(1),
+        "{timeout:?}"
+    );
+    let mut bad = Map::new();
+    bad.set("topic", "boat".to_value().expect("topic"));
+    bad.set("timeout_seconds", 0u64.to_value().expect("zero"));
+    let bad = guatiao::Value::from(bad);
+    let schema_ref = SchemaRef::new(&schema).expect("object schema");
+    assert!(
+        validate_map(schema_ref, &bad).is_err(),
+        "schema must refuse timeout_seconds = 0"
+    );
+
+    let server = Standin::start();
+    let zero = json!({"server": server.url(), "topic": "boat", "timeout_seconds": 0});
+    let error = error_of(Ntfy.send(
+        SendRequest::new(zero.to_string(), notice()),
+        &canoa::reach::NoReach,
+    ));
+    assert!(
+        matches!(&error, NotifierError::Bad(why) if why.contains("timeout_seconds")),
+        "{error:?}"
+    );
+    assert!(server.published().is_empty());
+}

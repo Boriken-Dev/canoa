@@ -12,6 +12,7 @@
 extern crate alloc;
 
 use canoa::reach::HostReach;
+use core::num::NonZeroU32;
 use core::time::Duration;
 use std::io::BufRead as _;
 use std::time::Instant;
@@ -45,7 +46,7 @@ pub const REPLY_INFIX: &str = "-r-";
 const LONGEST_TOPIC: usize = 64;
 
 /// How long a call may take when the entry says nothing.
-const TIMEOUT_SECONDS: u64 = 10;
+const TIMEOUT_SECONDS: u32 = 10;
 
 /// What a notifier entry of this provider is set up with.
 #[derive(ToValue, FromValue, Schema, Form)]
@@ -68,7 +69,7 @@ struct NtfySettings {
     /// How long the server may take to answer, in seconds; 10 when empty.
     #[schema(advanced, section = "ntfy", title = "Time to answer")]
     #[form(unit = "s")]
-    timeout_seconds: Option<u64>,
+    timeout_seconds: Option<NonZeroU32>,
 }
 
 /// The phone push notifier.
@@ -128,11 +129,11 @@ impl Settings {
         {
             return Err(bad("token holds a space or a control character"));
         }
-        let seconds = match given.timeout_seconds {
-            None => TIMEOUT_SECONDS,
-            Some(seconds) if seconds >= 1 => seconds,
-            Some(_) => return Err(bad("timeout_seconds is a whole number of at least 1")),
-        };
+        let seconds = u64::from(
+            given
+                .timeout_seconds
+                .map_or(TIMEOUT_SECONDS, NonZeroU32::get),
+        );
         Ok(Self {
             server: parsed.as_str().trim_end_matches('/').to_owned(),
             topic,
@@ -440,3 +441,23 @@ coqui_acp_api::guatiao::local_providers!(
     version = env!("CARGO_PKG_VERSION"),
     providers = [Ntfy]
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeout_seconds_defaults_to_ten_and_refuses_zero() {
+        let default = Settings::of(r#"{"topic": "boat"}"#).expect("default timeout");
+        assert_eq!(default.timeout, Duration::from_secs(10));
+
+        let custom =
+            Settings::of(r#"{"topic": "boat", "timeout_seconds": 1}"#).expect("one second");
+        assert_eq!(custom.timeout, Duration::from_secs(1));
+
+        let Err(error) = Settings::of(r#"{"topic": "boat", "timeout_seconds": 0}"#) else {
+            panic!("zero timeout_seconds must be refused");
+        };
+        assert!(error.to_string().contains("timeout_seconds"), "{error}");
+    }
+}
