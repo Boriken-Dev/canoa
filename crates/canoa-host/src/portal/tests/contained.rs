@@ -443,7 +443,10 @@ fn a_portal_with_an_empty_database_will_not_bind_while_the_controller_lists_inst
     );
     let listed = |controller: &Arc<Contained>| {
         let controller: Arc<dyn InstanceController> = controller.clone();
-        controller.list(&crate::reach::host()).expect("listed").len()
+        controller
+            .list(&crate::reach::host())
+            .expect("listed")
+            .len()
     };
     assert_eq!(listed(&controller), 1);
     let people = |database: &std::path::Path| {

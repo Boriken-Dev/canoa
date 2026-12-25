@@ -3,10 +3,10 @@
 //! the digests of the tokens browsers carry, never a token.
 
 use alloc::sync::Arc;
+use core::time::Duration;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-use core::time::Duration;
 use std::path::Path;
 
 use coqui_access_kit::db::{AccessTables, TableNames};
@@ -155,7 +155,11 @@ mod tests {
     fn a_damaged_file_and_one_a_newer_portal_made_stop_the_portal_and_are_left_as_they_were() {
         let dir = folder("damaged");
         let damaged = dir.join("damaged.sqlite3");
-        fs::write(&damaged, b"this is not a database, and it is long enough to be read as a header").unwrap();
+        fs::write(
+            &damaged,
+            b"this is not a database, and it is long enough to be read as a header",
+        )
+        .unwrap();
         fs::set_permissions(&damaged, fs::Permissions::from_mode(0o600)).unwrap();
         let before = fs::read(&damaged).unwrap();
         let error = open(&damaged).unwrap_err();
@@ -166,6 +170,10 @@ mod tests {
         let before = fs::read(&newer).unwrap();
         let error = open(&newer).unwrap_err();
         assert!(error.contains(&newer.display().to_string()), "{error}");
-        assert_eq!(fs::read(&newer).unwrap(), before, "a newer file is not written over");
+        assert_eq!(
+            fs::read(&newer).unwrap(),
+            before,
+            "a newer file is not written over"
+        );
     }
 }

@@ -293,7 +293,11 @@ impl Portal {
         let people = people::People::new(&settings.instances, &info, store)
             .map_err(PortalError::Settings)?;
         people
-            .check_known(controller.list(&crate::reach::host()).map_or(0, |listed| listed.len()))
+            .check_known(
+                controller
+                    .list(&crate::reach::host())
+                    .map_or(0, |listed| listed.len()),
+            )
             .map_err(PortalError::Settings)?;
         let instances = Instances::new(
             controller,

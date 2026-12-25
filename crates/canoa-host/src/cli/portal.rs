@@ -601,8 +601,9 @@ fn portal_people(
             )
         }
         PeopleAction::Import { file } => {
-            let text = std::fs::read_to_string(file)
-                .map_err(|error| Failed::run(format!("{} cannot be read: {error}", file.display())))?;
+            let text = std::fs::read_to_string(file).map_err(|error| {
+                Failed::run(format!("{} cannot be read: {error}", file.display()))
+            })?;
             let ledger = open_people(settings, true)?
                 .ok_or_else(|| Failed::run("the portal's database cannot be made"))?;
             let imported = ledger

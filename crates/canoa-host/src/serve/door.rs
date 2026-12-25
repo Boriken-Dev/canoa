@@ -5,7 +5,6 @@
 use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
 use core::time::Duration;
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 

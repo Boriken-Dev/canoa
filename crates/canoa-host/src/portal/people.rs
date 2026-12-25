@@ -264,7 +264,8 @@ mod tests {
         settings.rights = RightsMode::Sudo;
         settings.storage = StorageMode::Instance;
         settings.storage_bytes = Some(1 << 30);
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
+        let people =
+            People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         assert!(people.has_ledger());
         let alice = people.start_for("alice", 5000).expect("a start");
         let bob = people.start_for("bob", 70_000).expect("a start");
@@ -302,7 +303,8 @@ mod tests {
     #[test]
     fn an_instance_is_a_persons_only_when_the_ledger_gave_that_person_that_slot() {
         let (settings, dir) = settings("agree");
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
+        let people =
+            People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         people.start_for("alice", 5).expect("slot 0");
         people.start_for("bob", 6).expect("slot 1");
         assert!(people.agrees("uid:5", 0));
@@ -326,10 +328,14 @@ mod tests {
     fn the_map_setting_decides_whether_a_start_asks_for_ids() {
         let (mut settings, dir) = settings("map");
         let start = |settings: &InstanceSettings, per_person| {
-            People::new(settings, &info(vec![LinkKind::Tcp], per_person), store(&dir))
-                .expect("people")
-                .start_for("alice", 7)
-                .expect("a start")
+            People::new(
+                settings,
+                &info(vec![LinkKind::Tcp], per_person),
+                store(&dir),
+            )
+            .expect("people")
+            .start_for("alice", 7)
+            .expect("a start")
         };
         // Required asks even of a controller that says it cannot: it is the controller that refuses.
         assert!(start(&settings, false).id_map.is_some());
@@ -345,7 +351,8 @@ mod tests {
     fn a_generated_identity_keys_a_person_by_name_whatever_id_the_sign_in_gave() {
         let (mut settings, dir) = settings("generated");
         settings.identity.source = IdSource::Generated;
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
+        let people =
+            People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         let first = people.start_for("alice", 11).expect("a start");
         let renumbered = people.start_for("alice", 12).expect("a start");
         assert_eq!(first.person.key, "name:alice");
@@ -357,7 +364,8 @@ mod tests {
     fn a_ledger_that_cannot_give_a_slot_refuses_the_start() {
         let (mut settings, dir) = settings("full");
         settings.identity.people = 1;
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
+        let people =
+            People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         people.start_for("alice", 1).expect("the only slot");
         let full = people.start_for("bob", 2).expect_err("no room");
         assert!(full.to_string().contains("full"), "{full}");
@@ -369,10 +377,13 @@ mod tests {
     #[test]
     fn an_empty_database_with_running_instances_stops_the_bind_and_names_the_import() {
         let (settings, dir) = settings("empty");
-        let people = People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
+        let people =
+            People::new(&settings, &info(vec![LinkKind::Tcp], true), store(&dir)).expect("people");
         // No instance listed: a new portal, nothing to remember.
         people.check_known(0).expect("a new portal starts");
-        let why = people.check_known(2).expect_err("instances nobody remembers");
+        let why = people
+            .check_known(2)
+            .expect_err("instances nobody remembers");
         assert!(
             why.contains("canoa portal people import") && why.contains("2 instances"),
             "{why}"

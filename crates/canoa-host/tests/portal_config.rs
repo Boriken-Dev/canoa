@@ -216,7 +216,10 @@ fn the_people_are_imported_listed_and_released_by_the_command_and_its_range_is_c
     let (_, config) = people_config(&dir);
     // Before an import the database is not there, and nobody is listed.
     assert!(lines(&run(&config, &dir.0, &["people", "list"])).is_empty());
-    assert!(!dir.0.join("portal.sqlite3").exists(), "a list makes nothing");
+    assert!(
+        !dir.0.join("portal.sqlite3").exists(),
+        "a list makes nothing"
+    );
     let imported = lines(&run(
         &config,
         &dir.0,
@@ -249,7 +252,11 @@ fn an_import_that_cannot_be_made_whole_changes_nothing_and_says_why() {
     let import = |text: &str| {
         let old = dir.0.join("old.jsonl");
         std::fs::write(&old, text).unwrap();
-        run(&config, &dir.0, &["people", "import", old.to_str().unwrap()])
+        run(
+            &config,
+            &dir.0,
+            &["people", "import", old.to_str().unwrap()],
+        )
     };
     let refused = |output: &Output, word: &str| {
         assert!(!output.status.success(), "{output:?}");
@@ -261,11 +268,15 @@ fn an_import_that_cannot_be_made_whole_changes_nothing_and_says_why() {
         "line 2",
     );
     refused(
-        &import("{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":0}\n{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":1}\n"),
+        &import(
+            "{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":0}\n{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":1}\n",
+        ),
         "uid:7",
     );
     refused(
-        &import("{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":2}\n{\"key\":\"uid:8\",\"name\":\"person\",\"slot\":2}\n"),
+        &import(
+            "{\"key\":\"uid:7\",\"name\":\"ana\",\"slot\":2}\n{\"key\":\"uid:8\",\"name\":\"person\",\"slot\":2}\n",
+        ),
         "slot 2",
     );
     let missing = run(&config, &dir.0, &["people", "import", "/no/such/file"]);
@@ -312,7 +323,10 @@ fn the_people_commands_are_refused_with_status_2_for_a_database_another_account_
             String::from_utf8_lossy(&refused.stderr)
         );
     }
-    assert!(std::fs::read(theirs).unwrap().starts_with(b"root:"), "the file is as it was");
+    assert!(
+        std::fs::read(theirs).unwrap().starts_with(b"root:"),
+        "the file is as it was"
+    );
 }
 
 #[test]
@@ -344,7 +358,11 @@ fn the_identity_keys_of_the_instances_are_read_and_a_range_that_cannot_be_used_i
         ("instances.identity.people", "0", "range"),
         ("instances.identity.outer_base", "4294967000", "4294967295"),
         ("instances.identity.map_size", "0", "range"),
-        ("instances.identity.ledger", "/var/lib/canoa-portal/people.jsonl", "ledger"),
+        (
+            "instances.identity.ledger",
+            "/var/lib/canoa-portal/people.jsonl",
+            "ledger",
+        ),
         ("instances.identity.source", "invented", "source"),
         ("instances.identity.extra", "1", "extra"),
         ("instances.map", "sometimes", "map"),

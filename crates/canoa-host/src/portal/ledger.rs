@@ -128,9 +128,14 @@ pub enum LedgerError {
 impl core::fmt::Display for LedgerError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Database(error) => write!(f, "the portal's database of people cannot be used: {error}"),
+            Self::Database(error) => {
+                write!(f, "the portal's database of people cannot be used: {error}")
+            }
             Self::Corrupt { line, why } => {
-                write!(f, "the file of people is not readable at line {line}: {why}")
+                write!(
+                    f,
+                    "the file of people is not readable at line {line}: {why}"
+                )
             }
             Self::Full { people } => write!(
                 f,
@@ -149,7 +154,10 @@ impl core::fmt::Display for LedgerError {
                 f,
                 "the file of people names {what} twice: nothing was imported"
             ),
-            Self::Stored(why) => write!(f, "the portal's database of people holds a row that cannot be used: {why}"),
+            Self::Stored(why) => write!(
+                f,
+                "the portal's database of people holds a row that cannot be used: {why}"
+            ),
         }
     }
 }
@@ -389,10 +397,10 @@ impl Ledger {
     ///
     /// When the database cannot be written; it is then as it was.
     pub fn release(&self, key: &str) -> Result<bool, LedgerError> {
-        Ok(self.store.write(|tx| {
+        self.store.write(|tx| {
             tx.delete(&self.tables.people, &[Value::from(key)])
                 .map_err(LedgerError::from)
-        })?)
+        })
     }
 
     /// Takes in the old file of people, `text`, whole or not at all, in one write: each person with their slot, and a counter
@@ -644,8 +652,9 @@ mod tests {
                     })
                     .collect::<Vec<_>>()
             };
-            let a = scope.spawn(|| give(&first, "a"));
-            let b = scope.spawn(|| give(&second, "b"));
+            let (first, second) = (&first, &second);
+            let a = scope.spawn(move || give(first, "a"));
+            let b = scope.spawn(move || give(second, "b"));
             (a.join().expect("joined"), b.join().expect("joined"))
         });
         let mut all: Vec<u32> = a.into_iter().chain(b).collect();
@@ -691,7 +700,11 @@ mod tests {
             .into_iter()
             .map(|tag| {
                 std::process::Command::new(&exe)
-                    .args(["--exact", "portal::ledger::tests::a_process_that_gives_slots", "--nocapture"])
+                    .args([
+                        "--exact",
+                        "portal::ledger::tests::a_process_that_gives_slots",
+                        "--nocapture",
+                    ])
                     .env("CANOA_LEDGER_CHILD", &path)
                     .env("CANOA_LEDGER_TAG", tag)
                     .stdout(std::process::Stdio::piped())
@@ -708,7 +721,10 @@ mod tests {
                 .lines()
                 .find_map(|line| line.strip_prefix("SLOTS "))
                 .unwrap_or_else(|| panic!("no slots said: {text}"));
-            all.extend(line.split(' ').map(|slot| slot.parse::<u32>().expect("a slot")));
+            all.extend(
+                line.split(' ')
+                    .map(|slot| slot.parse::<u32>().expect("a slot")),
+            );
         }
         all.sort_unstable();
         assert_eq!(all, (0..45).collect::<Vec<u32>>());
@@ -760,7 +776,10 @@ mod tests {
             ),
             ("{\"key\":\"uid:1\",\"name\":\"ana\"}\n", "line 1"),
             ("{\"next\":\"many\"}\n", "line 1"),
-            ("{\"key\":\"uid:1\",\"name\":\"ana\",\"slot\":-1}\n", "line 1"),
+            (
+                "{\"key\":\"uid:1\",\"name\":\"ana\",\"slot\":-1}\n",
+                "line 1",
+            ),
             (
                 "{\"key\":\"uid:1\",\"name\":\"ana\",\"slot\":0}\n{\"key\":\"uid:1\",\"name\":\"ana\",\"slot\":1}\n",
                 "uid:1",
@@ -779,7 +798,10 @@ mod tests {
         let error = ledger
             .import("{\"key\":\"uid:1\",\"name\":\"person\",\"slot\":0}\n")
             .expect_err("not empty");
-        assert!(matches!(error, LedgerError::NotEmpty { people: 1 }), "{error}");
+        assert!(
+            matches!(error, LedgerError::NotEmpty { people: 1 }),
+            "{error}"
+        );
         assert_eq!(ledger.list().expect("read").len(), 1);
         std::fs::remove_dir_all(&dir).expect("cleaned");
     }
