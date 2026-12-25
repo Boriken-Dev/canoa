@@ -189,39 +189,61 @@ class ProgramButtons extends StatelessWidget {
   }
 }
 
-/// Plans [action] (`install`, `update` or `uninstall`), shows the plan for the person to confirm, runs it with its progress
-/// shown, and shows how it ended. A refusal is shown as the host words it.
+/// Plans [action] (`install`, `update` or `uninstall`) and runs it at once with its progress shown, from the press to how it ended. With
+/// [review], for a removal and for the first install of a file nothing checks, the plan is shown for the person to confirm first. A
+/// refusal is shown as the host words it.
 ///
 /// [also] is what the person is told is done once the program is: the plan's one confirmation covers it. [channel] names the release channel the plan is made for, and the result says whether the person confirmed and the program was
 /// applied without failing, so a caller that goes on to use the program knows it is there.
 Future<bool> runProgramAction(BuildContext context, ProgramStores programs, ProgramStatus status, String action, {String? channel, String? also, bool review = false}) async {
   final title = status.info.title;
-  final ProgramPlan plan;
-  try {
-    plan = await programs.plan(status.info.provider, action, channel: channel);
-  } on Object catch (error) {
+  final words = AppText.of(context);
+  ProgramPlan? toAsk;
+  ProgramRun? run;
+  Object? refusal;
+  // The dialog is there with the press, so that a host that takes long to plan is seen to work and a second press starts nothing.
+  await showSelectableDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PreparingDialog(
+      title: _verb(action, title),
+      line: words(review ? 'store.checking_changes' : 'store.preparing'),
+      prepare: () => programs.plan(status.info.provider, action, channel: channel),
+      // The press is the yes. The plan is shown first only when it is asked for, for a removal, and for the first install of a file
+      // the publisher gives nothing to check; what it says otherwise is said in the progress.
+      ready: (plan) {
+        if (review || planNeedsYes(plan)) {
+          toAsk = plan;
+          return null;
+        }
+        return run = programs.apply(plan, notes: planNotes(words, plan));
+      },
+      refused: (error) => refusal = error,
+    ),
+  );
+  if (refusal case final error?) {
     if (context.mounted) await _showError(context, _verb(action, title), hostWords(error));
     return false;
   }
-  if (!context.mounted) return false;
-  // The press is the yes. The plan is shown first only when it is asked for, for a removal, and for the first install of a file the
-  // publisher gives nothing to check; what it says otherwise is said in the progress.
-  final asks = review || planNeedsYes(plan);
-  if (asks) {
+  if (toAsk case final plan?) {
+    if (!context.mounted) return false;
     final confirmed = await showSelectableDialog<bool>(
       context: context,
       builder: (_) => PlanDialog(plan: plan, title: title, also: also),
     );
     if (confirmed != true || !context.mounted) return false;
+    final started = run = programs.apply(plan);
+    await showSelectableDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ProgressDialog(run: started, title: _verb(action, title)),
+    );
   }
-  final run = programs.apply(plan, notes: asks ? const [] : planNotes(AppText.of(context), plan));
-  await showSelectableDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => ProgressDialog(run: run, title: _verb(action, title)),
-  );
+  final started = run;
+  // The person took it back before there was a plan.
+  if (started == null) return false;
   try {
-    await run.done;
+    await started.done;
     return true;
   } on Object {
     return false;
@@ -388,6 +410,62 @@ class PlanDialog extends StatelessWidget {
           child: Text(switch (plan.action) { 'install' => 'Install', 'update' => 'Update', _ => 'Remove' }),
         ),
       ],
+    );
+  }
+}
+
+/// The dialog of an action from the press on: it says [line] while [prepare] asks the host for the plan, and then follows the run
+/// [ready] started, in place. It closes when [ready] starts none (the person is asked first), when the host refuses ([refused] is
+/// given why), and on Cancel, after which the plan is dropped and nothing is applied.
+class PreparingDialog extends StatefulWidget {
+  const PreparingDialog({super.key, required this.title, required this.line, required this.prepare, required this.ready, required this.refused});
+
+  final String title, line;
+  final Future<ProgramPlan> Function() prepare;
+  final ProgramRun? Function(ProgramPlan plan) ready;
+  final void Function(Object error) refused;
+
+  @override
+  State<PreparingDialog> createState() => _PreparingDialogState();
+}
+
+class _PreparingDialogState extends State<PreparingDialog> {
+  ProgramRun? _run;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_prepare());
+  }
+
+  Future<void> _prepare() async {
+    try {
+      final plan = await widget.prepare();
+      if (!mounted) return;
+      final run = widget.ready(plan);
+      if (run != null) return setState(() => _run = run);
+    } on Object catch (error) {
+      if (!mounted) return;
+      widget.refused(error);
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_run case final run?) return ProgressDialog(run: run, title: widget.title);
+    return AlertDialog(
+      key: const Key('program-preparing'),
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 480,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          const LinearProgressIndicator(),
+          const SizedBox(height: 8),
+          Semantics(liveRegion: true, child: Text(widget.line)),
+        ]),
+      ),
+      actions: [TextButton(key: const Key('program-preparing-cancel'), onPressed: () => Navigator.pop(context), child: Text(context.t('store.job_cancel')))],
     );
   }
 }

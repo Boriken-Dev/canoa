@@ -1,6 +1,8 @@
 // The Store's Extensions type: the extensions the catalogs list, read from the host's index, installed through the host's plan and
 // confirm, removed, and managed in Settings afterwards. The host is scripted (test/fixtures/store_link.dart): its refusals and its
 // writes of canoa.cfg are what a real host answers. Names, URLs and digests are made up.
+import 'dart:async';
+
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/l10n/app_text.dart';
@@ -202,6 +204,32 @@ void main() {
 
     expect(find.byKey(const Key('store-entry-remove-team-speech')), findsOneWidget, reason: 'it is named in canoa.cfg now');
     expect(find.byKey(const Key('store-entry-remove-team-lib')), findsNothing);
+    extensions.dispose();
+  });
+
+  testWidgets('something is on screen with the press, before the host has a plan, and what the plan says is said while it installs', (tester) async {
+    final host = FakeStoreHost([])
+      ..catalogIndex = _index()
+      ..planGate = Completer<void>();
+    final extensions = _store(host);
+    final type = extensions.types.firstWhere((each) => each.id == extensionsTypeId);
+    await tester.binding.setSurfaceSize(const Size(900, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ExtensionBody(type: type, view: StoreView(extensionsTypeId)))));
+    await _settle(tester);
+    final at = tester.getCenter(find.byKey(const Key('store-entry-install-team-speech')));
+    await tester.tapAt(at);
+    await _settle(tester);
+    expect(find.byKey(const Key('extension-store-working')), findsOneWidget);
+    await tester.tapAt(at);
+    await _settle(tester);
+    expect(host.params['extension/apply'], isNull);
+    host.planGate!.complete();
+    await _settle(tester);
+    expect(find.byKey(const Key('plan-dialog')), findsNothing);
+    expect(find.byKey(const Key('extension-store-working')), findsNothing, reason: 'it closes once it is installed');
+    expect(host.params['extension/plan'], hasLength(1));
+    expect(host.params['extension/apply'], hasLength(1));
     extensions.dispose();
   });
 

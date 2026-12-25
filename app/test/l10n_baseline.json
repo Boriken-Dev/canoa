@@ -79,7 +79,7 @@
   "lib/store/store_banner.dart": 4,
   "lib/store/store_catalogs.dart": 18,
   "lib/store/store_extension.dart": 1,
-  "lib/store/store_extension_catalog.dart": 7,
+  "lib/store/store_extension_catalog.dart": 5,
   "lib/store/store_index_view.dart": 1,
   "lib/store/store_mcps.dart": 21,
   "lib/store/store_models.dart": 10,

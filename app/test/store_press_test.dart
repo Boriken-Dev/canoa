@@ -113,6 +113,38 @@ void main() {
       expect(_count(host, 'store/apply'), 1);
     });
 
+    testWidgets('something is on screen with the press, before the host has a plan, and a second press starts nothing', (tester) async {
+      final host = FakeStoreHost([claudeLike(latest: '2.0.0', plan: {'install': planOf('install', '2.0.0', bytes: 1024)})])..planGate = Completer<void>();
+      await _page(tester, host);
+      final at = tester.getCenter(find.byKey(const Key('program-install-one_store')));
+      await tester.tapAt(at);
+      await tester.pump();
+      expect(find.byKey(const Key('program-preparing')), findsOneWidget);
+      expect(find.text('Getting it ready…'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tapAt(at);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const Key('program-preparing')), findsOneWidget, reason: 'a press beside the dialog does not close it');
+      host.planGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('program-done')), findsOneWidget, reason: 'the same dialog follows the install');
+      expect(_count(host, 'store/plan'), 1);
+      expect(_count(host, 'store/apply'), 1);
+    });
+
+    testWidgets('Cancel before there is a plan drops it: nothing is installed when it comes', (tester) async {
+      final host = FakeStoreHost([claudeLike(latest: '2.0.0', plan: {'install': planOf('install', '2.0.0', bytes: 1024)})])..planGate = Completer<void>();
+      await _page(tester, host);
+      await tester.tap(find.byKey(const Key('program-install-one_store')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.byKey(const Key('program-preparing-cancel')));
+      await tester.pump(const Duration(seconds: 1));
+      host.planGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(_count(host, 'store/apply'), 0);
+    });
+
     testWidgets('a removal still asks', (tester) async {
       final host = FakeStoreHost([claudeLike(copies: [copyOf('1.0.0')], latest: '1.0.0', plan: {'uninstall': planOf('uninstall', '1.0.0')})]);
       await _page(tester, host);

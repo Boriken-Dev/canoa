@@ -281,9 +281,26 @@ class ExtensionCatalogs extends ChangeNotifier {
     CatalogExtension extension, {
     bool review = false,
   }) async {
-    final client = await _control();
+    final words = AppText.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final notes = ValueNotifier<List<String>>(const []);
+    // Shown with the press, before the host has a plan, so that a slow one is seen to work and a second press starts nothing.
+    void showWorking({required bool checking}) => unawaited(
+      showSelectableDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _Working(
+          title: checking ? extension.name : words('store.installing', {'name': extension.name}),
+          checking: checking,
+          notes: notes,
+        ),
+      ),
+    );
+    showWorking(checking: review);
+    final ControlClient client;
     final ProgramPlan plan;
     try {
+      client = await _control();
       plan = ProgramPlan.parse(
         extension.name,
         await client.call('extension/plan', {
@@ -292,6 +309,7 @@ class ExtensionCatalogs extends ChangeNotifier {
         }),
       );
     } on Object catch (error) {
+      navigator.pop();
       if (context.mounted) {
         await _showProblem(
           context,
@@ -301,26 +319,24 @@ class ExtensionCatalogs extends ChangeNotifier {
       }
       return;
     }
-    if (!context.mounted) return;
+    if (!context.mounted) {
+      navigator.pop();
+      return;
+    }
     // The press is the yes: the plan is shown first when it is asked for and when a file the publisher gives nothing to check is
     // fetched, which an extension's first install is the only time it can be; what it says otherwise is said while it installs.
     final asks = review || plan.hasUnverified;
     if (asks) {
+      navigator.pop();
       final confirmed = await showSelectableDialog<bool>(
         context: context,
         builder: (_) => PlanDialog(plan: plan, title: extension.name),
       );
       if (confirmed != true || !context.mounted) return;
+      showWorking(checking: false);
+    } else {
+      notes.value = planNotes(words, plan);
     }
-    final notes = asks ? const <String>[] : planNotes(AppText.of(context), plan);
-    final navigator = Navigator.of(context, rootNavigator: true);
-    unawaited(
-      showSelectableDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _Working(title: 'Installing ${extension.name}', notes: notes),
-      ),
-    );
     Object? applied;
     try {
       applied = await client.call('extension/apply', {'plan': plan.raw}, null, applyWait);
@@ -337,7 +353,9 @@ class ExtensionCatalogs extends ChangeNotifier {
       return;
     }
     navigator.pop();
-    if (notes.isNotEmpty && context.mounted) ShellNotices.maybeOf(context)?.show(AppText.of(context)('store.notice_line', {'name': extension.name, 'text': notes.join(' ')}));
+    if (notes.value.isNotEmpty && context.mounted) {
+      ShellNotices.maybeOf(context)?.show(words('store.notice_line', {'name': extension.name, 'text': notes.value.join(' ')}));
+    }
     await load();
     await saved?.call();
     // The host serves what it added at once and says so; only what it could not add waits for it to start again.
@@ -427,12 +445,15 @@ class ExtensionCatalogs extends ChangeNotifier {
 }
 
 class _Working extends StatelessWidget {
-  const _Working({required this.title, this.notes = const []});
+  const _Working({required this.title, required this.checking, required this.notes});
 
   final String title;
 
-  /// What the plan said that was not asked first.
-  final List<String> notes;
+  /// Whether the host only plans, for a person who asked to see the changes first.
+  final bool checking;
+
+  /// What the plan said that was not asked first, once there is one.
+  final ValueNotifier<List<String>> notes;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -444,11 +465,19 @@ class _Working extends StatelessWidget {
       children: [
         const LinearProgressIndicator(),
         const SizedBox(height: 8),
-        const Text(
-          'The host fetches it and checks it against the digest before it keeps any of it.',
+        Text(
+          context.t(checking ? 'store.checking_changes' : 'store.extension_fetching'),
         ),
-        for (final (at, note) in notes.indexed)
-          Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, key: Key('extension-store-note-$at'))),
+        ValueListenableBuilder(
+          valueListenable: notes,
+          builder: (context, said, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (at, note) in said.indexed)
+                Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, key: Key('extension-store-note-$at'))),
+            ],
+          ),
+        ),
       ],
     ),
   );

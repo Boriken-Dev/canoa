@@ -241,6 +241,9 @@ final class FakeStoreHost {
   /// The params of each request, by method, in the order they came.
   final params = <String, List<Map<String, Object?>>>{};
 
+  /// When set, a plan (`store/plan`, `extension/plan`) is answered only once this completes, as a host that has to ask the publisher does.
+  Completer<void>? planGate;
+
   /// How many links were opened.
   int links = 0;
 
@@ -579,6 +582,7 @@ final class _FakeLink implements HostLink, HostLinkBinding {
         } else {
           if (method == 'store/latest') await _host.stores.where((each) => each.provider == given['provider']).firstOrNull?.latestHolds?.future;
           result = _host._answer(method as String, given);
+          if (method == 'store/plan' || method == 'extension/plan') await _host.planGate?.future;
         }
         _emit({'jsonrpc': '2.0', 'id': id, 'result': result});
       } on ControlFailed catch (failure) {
