@@ -23,7 +23,30 @@ const REPORTED_FOR: i64 = 60;
 /// Process-wide short-lived cache of pool account model listings keyed by `(provider, kind, account_id)`.
 static LISTED: SharedCache<Choices> = SharedCache::new(LISTED_FOR);
 /// Process-wide short-lived cache of pool account usage reports keyed by `(provider, kind, account_id)`.
+#[cfg(not(test))]
 static REPORTED: SharedCache<Option<UsageReport>> = SharedCache::new(REPORTED_FOR);
+// A test counts the reports its provider is asked for, which a cache the whole test process shares cannot let it: another test
+// forgetting or filling it between two reads changes the count. Each test's thread has its own, as each has its own provider.
+#[cfg(test)]
+thread_local! {
+    static REPORTED: SharedCache<Option<UsageReport>> = const { SharedCache::new(REPORTED_FOR) };
+}
+
+/// What was last read of the allowances kept under `key` and still stands.
+fn report_kept(key: &str) -> Option<Option<UsageReport>> {
+    #[cfg(not(test))]
+    return REPORTED.get(key, unix_now());
+    #[cfg(test)]
+    return REPORTED.with(|kept| kept.get(key, unix_now()));
+}
+
+/// Keeps what was read of the allowances under `key`.
+fn keep_report(key: String, report: Option<UsageReport>) {
+    #[cfg(not(test))]
+    REPORTED.put(key, report, unix_now());
+    #[cfg(test)]
+    REPORTED.with(|kept| kept.put(key, report, unix_now()));
+}
 
 /// What `name` (an account `info` of the kind of `account`) lists, kept for two minutes when the provider could list.
 fn listed(
@@ -60,16 +83,16 @@ fn reported(
     // serves, and a new one is kept for the others.
     if !stand_in && let Some(book) = crate::run::readings::current() {
         let report = read_through(&book, config, (name, account), store);
-        REPORTED.put(key, report.clone(), unix_now());
+        keep_report(key, report.clone());
         return report;
     }
-    if !stand_in && let Some(held) = REPORTED.get(&key, unix_now()) {
+    if !stand_in && let Some(held) = report_kept(&key) {
         return held;
     }
     let row = options::usage_for(config, (name, account), store, endpoints).ok();
     let report = row.and_then(|row| serde_json::from_value::<UsageReport>(row).ok());
     if !stand_in {
-        REPORTED.put(key, report.clone(), unix_now());
+        keep_report(key, report.clone());
     }
     report
 }
@@ -100,7 +123,7 @@ pub(crate) fn read_through(
 /// Forgets what was read of the allowances, for a test that changes what its provider reports.
 #[cfg(test)]
 pub(crate) fn forget_reports() -> usize {
-    REPORTED.forget()
+    REPORTED.with(SharedCache::forget)
 }
 
 /// What a client heard of an account: a turn a limit refused, and when its limit lets go, when it said.
