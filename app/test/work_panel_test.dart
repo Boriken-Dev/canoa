@@ -244,6 +244,23 @@ void main() {
       expect((rig.layout.panelSize(PanelSlot.right), rig.layout.panelSize(PanelSlot.bottom)), (null, null));
     });
 
+    testWidgets('Reset layout puts a panel back at its first size after a drag', (tester) async {
+      final rig = await _show(tester, _both);
+      rig.layout.setPanelOpen(PanelSlot.right, true);
+      await tester.pump();
+      final firstRight = _rightWidth(tester);
+      await tester.drag(_divider('Resize the right panel'), const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(_rightWidth(tester), firstRight + 100);
+      // The menu's command and the panel opened again before a frame is drawn: the panel stays, its size is cleared.
+      rig.layout
+        ..reset()
+        ..setPanelOpen(PanelSlot.right, true);
+      await tester.pumpAndSettle();
+      expect(rig.layout.panelSize(PanelSlot.right), isNull);
+      expect(_rightWidth(tester), firstRight, reason: 'the panel is drawn at its first size, not the dragged one');
+    });
+
     testWidgets('a toggle pressed while the main view is alone ends that and shows its panel', (tester) async {
       final rig = await _show(tester, _both);
       rig.layout.setPanelOpen(PanelSlot.right, true);

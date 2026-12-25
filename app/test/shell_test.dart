@@ -174,6 +174,17 @@ void main() {
       await tester.pump();
       expect(_indexWidth(tester), 260, reason: "Home goes back to the look's own width");
     });
+
+    testWidgets('Reset layout puts the index back at its first width right after a drag', (tester) async {
+      final layout = CanoaLayout();
+      await _show(tester, layout);
+      await tester.drag(_divider, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      expect(_indexWidth(tester), 320);
+      layout.reset();
+      await tester.pumpAndSettle();
+      expect(_indexWidth(tester), 260, reason: 'drawn at its first width, not the dragged one');
+    });
   });
   group('kept across runs', () {
     testWidgets('the section, each width, the hidden index, the item and the scroll come back', (tester) async {
