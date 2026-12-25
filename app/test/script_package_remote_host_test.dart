@@ -31,7 +31,7 @@ import 'package:canoa/store/store_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fixtures/app_fixture.dart' show finish, settle, until;
+import 'fixtures/app_fixture.dart' show finish, settle;
 import 'fixtures/examples.dart';
 import 'fixtures/served_process.dart';
 import 'fixtures/store_fixtures.dart' show Repo, hasGit;
@@ -54,8 +54,19 @@ const _grants = [
   'store.read',
 ];
 
-/// The modules of the SDK the package imports, copied beside it so the package is the whole of what is shipped.
-const _sdk = ['store.js', 'profile.js', 'kinds.js', 'model.js'];
+/// The modules of the SDK the package imports, copied beside it so the package is the whole of what is shipped: the base classes,
+/// and the modules `slots.js` (which every base class extends) imports to keep the call's reach.
+const _sdk = [
+  'store.js',
+  'profile.js',
+  'kinds.js',
+  'model.js',
+  'slots.js',
+  'reach.js',
+  'errors.js',
+  'timers.js',
+  'wait.js',
+];
 
 const _module = '''
 import { StoreExtension } from './sdk/store.js';
@@ -83,6 +94,17 @@ const _package =
 /// The address git takes for a repository on this disk.
 String _url(String location) =>
     location.startsWith('/') ? 'file://$location' : 'file:///$location';
+
+/// Settles until [done], and fails saying [what] only when it never comes: a host installing from a repository, hashing what it got
+/// and starting again takes as long as the machine lets it, so this waits for the event and a minute and a half only ends one that
+/// does not happen.
+Future<void> until(WidgetTester tester, bool Function() done, String what) async {
+  final end = DateTime.now().add(const Duration(seconds: 90));
+  while (!done() && DateTime.now().isBefore(end)) {
+    await settle(tester, 30);
+  }
+  if (!done()) fail('timed out waiting for $what');
+}
 
 void main() {
   final skip = _hostBinary == null
@@ -258,24 +280,8 @@ team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
         );
 
         await tester.tap(find.byKey(const Key('plan-confirm')));
-        await until(
-          tester,
-          () => find
-              .byKey(const Key('extension-store-restart-dialog'))
-              .evaluate()
-              .isNotEmpty,
-          'the install to end',
-        );
-        expect(find.byKey(const Key('extension-store-error')), findsNothing);
-        expect(
-          saved,
-          1,
-          reason: 'canoa.cfg changed through the host: the app reads it again',
-        );
-        await tester.tap(
-          find.byKey(const Key('extension-store-restart-later')),
-        );
-        await settle(tester);
+        // A package of scripts is served at once, so the host answers the install with no restart to offer: the page goes from the
+        // plan to the package named in canoa.cfg, and asks for none.
         await until(
           tester,
           () => find
@@ -283,6 +289,17 @@ team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
               .evaluate()
               .isNotEmpty,
           'the package to be named in canoa.cfg',
+        );
+        expect(find.byKey(const Key('extension-store-error')), findsNothing);
+        expect(
+          find.byKey(const Key('extension-store-restart-dialog')),
+          findsNothing,
+          reason: 'what the host serves at once needs no restart',
+        );
+        expect(
+          saved,
+          1,
+          reason: 'canoa.cfg changed through the host: the app reads it again',
         );
 
         // The remote host kept the package, in its own folder, as the files and the digest the catalog named; the near one was
