@@ -109,7 +109,7 @@ try {
       if (state?.shown && !state.app) {
         seen.splash = true;
         seen.text = state.text;
-        if (shot && !seen.shot) {
+        if (shots && shot && !seen.shot) {
           seen.shot = true;
           const { data } = await page.call("Page.captureScreenshot", { format: "png" });
           writeFileSync(path.join(shots, `${shot}.png`), Buffer.from(data, "base64"));
@@ -121,7 +121,7 @@ try {
     const gone = await waitFor("the loading screen to go", () => page.run(`!document.getElementById("caney-splash")`).catch(() => false), 10_000).then(() => Date.now() - started);
     seen.goneAt = gone;
     await sleep(1500);
-    if (shot) {
+    if (shots && shot) {
       const { data } = await page.call("Page.captureScreenshot", { format: "png" });
       writeFileSync(path.join(shots, `${shot}_app.png`), Buffer.from(data, "base64"));
     }
