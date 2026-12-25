@@ -33,6 +33,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart' show finish, settle;
 import 'fixtures/examples.dart';
+import 'fixtures/see_first.dart';
 import 'fixtures/served_process.dart';
 import 'fixtures/store_fixtures.dart' show Repo, hasGit;
 import 'fixtures/web_peer_bridge.dart';
@@ -261,8 +262,8 @@ team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
           reason: 'nothing is installed yet',
         );
 
-        // The host's own plan, to confirm; nothing is fetched before the person does.
-        await tester.tap(install);
+        // The host's own plan, for who wants to see it first: nothing is fetched while it is only looked at.
+        await seeFirstOf(tester, install);
         await until(
           tester,
           () => find.byKey(const Key('plan-dialog')).evaluate().isNotEmpty,
@@ -276,12 +277,19 @@ team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
         expect(
           Directory('${remote.state}/extensions/team_notes').existsSync(),
           isFalse,
-          reason: 'nothing is kept before the person confirms',
+          reason: 'nothing is kept of a plan that is only looked at',
+        );
+        await tester.tap(find.byKey(const Key('plan-cancel')));
+        await until(
+          tester,
+          () => find.byKey(const Key('plan-dialog')).evaluate().isEmpty,
+          'the plan to close',
         );
 
-        await tester.tap(find.byKey(const Key('plan-confirm')));
+        // The press on Install is the yes: the host plans and installs, with nothing to confirm.
+        await tester.tap(install);
         // A package of scripts is served at once, so the host answers the install with no restart to offer: the page goes from the
-        // plan to the package named in canoa.cfg, and asks for none.
+        // press to the package named in canoa.cfg, and asks for none.
         await until(
           tester,
           () => find
