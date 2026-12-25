@@ -2,7 +2,7 @@
 // session of two turns goes back to before the second, the new session holds the first and not the second, and the one it came
 // from is as it was.
 //
-//   CANOA_TEST_LIBRARY=<canoa_ffi> CANOA_TEST_HOST=<canoa> CLAUDE_CONFIG_DIR=<empty dir> \
+//   CANOA_TEST_LIBRARY=<canoa_ffi> CANOA_TEST_HOST=<canoa> CLAUDE_CONFIG_DIR=<empty temporary dir> \
 //     flutter test test/session_rewind_test.dart
 //
 // The directory keeps the stand-in's session files away from the person's own.
@@ -17,16 +17,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/embedded_host.dart';
 import 'fixtures/examples.dart';
+import 'fixtures/own_folder.dart';
 
 void main() {
-  // The stand-in is given a login of its own in the folder the test is pointed at; with none named the person's own would be read.
+  // The stand-in is given a login of its own in the folder the test is pointed at.
   final home = Platform.environment['CLAUDE_CONFIG_DIR'];
   final missing =
       embeddedHostMissing() ??
       exampleMissing('harness_standin') ??
-      (home == null || home.isEmpty
-          ? 'CLAUDE_CONFIG_DIR names a folder of its own'
-          : null);
+      ownFolderMissing('CLAUDE_CONFIG_DIR');
   test(
     'a session goes back to before its second message, in a new session of the same agent',
     () async {

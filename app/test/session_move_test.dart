@@ -2,7 +2,7 @@
 // sentences, a history shows as a conversation, and, against the real host library with Claude's and Codex's command lines
 // stood in for, a session of Claude moves to Codex and shows what was said and what did not carry.
 //
-//   CANOA_TEST_LIBRARY=<canoa_ffi> CANOA_TEST_HOST=<canoa> CLAUDE_CONFIG_DIR=<empty dir> CODEX_HOME=<empty dir> \
+//   CANOA_TEST_LIBRARY=<canoa_ffi> CANOA_TEST_HOST=<canoa> CLAUDE_CONFIG_DIR=<empty temporary dir> CODEX_HOME=<another> \
 //     flutter test test/session_move_test.dart
 //
 // The two directories keep the stand-ins' session files away from the person's own.
@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/embedded_host.dart';
 import 'fixtures/examples.dart';
+import 'fixtures/own_folder.dart';
 
 const _history = '{"format":"coqui-acp-history","version":1,"id":"0f8fad5b-d9cb-469f-a165-70867728950e","origin":{"harness":"claude"}}\n'
     '{"method":"session/prompt","params":{"prompt":[{"type":"text","text":"write it"}]}}\n'
@@ -69,7 +70,10 @@ void main() {
     expect(historyMessages(_history, limit: 1), hasLength(1), reason: 'bounded');
   });
 
-  final missing = embeddedHostMissing() ?? exampleMissing('harness_standin');
+  final missing = embeddedHostMissing() ??
+      exampleMissing('harness_standin') ??
+      ownFolderMissing('CLAUDE_CONFIG_DIR') ??
+      ownFolderMissing('CODEX_HOME');
   test('a session of Claude moves to Codex and shows what was said and what did not carry', () async {
     final dir = Directory.systemTemp.createTempSync('canoa-move-');
     addTearDown(() => dir.deleteSync(recursive: true));
