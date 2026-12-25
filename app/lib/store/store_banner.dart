@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config/canoa_config.dart';
 import 'overlay_page.dart' show oneLine;
 import 'store.dart';
+import 'split_action.dart';
 import 'store_icon.dart';
 import 'store_selection.dart' show StoreMarkImage;
 
@@ -256,7 +257,7 @@ class _EnginePill extends StatelessWidget {
 /// right that installs it, which is a check once it is here. The card opens the item's page.
 class StoreTile extends StatelessWidget {
   const StoreTile({super.key, required this.leading, required this.title, required this.by, required this.installed,
-      required this.onOpen, required this.onInstall, this.summary, this.needs, this.busy = false, this.installKey, this.onRemove,
+      required this.onOpen, required this.onInstall, this.onReview, this.summary, this.needs, this.busy = false, this.installKey, this.onRemove,
       this.removeKey, this.onUpdate, this.updateKey, this.verified, this.engines = const []});
 
   final Widget leading;
@@ -276,6 +277,9 @@ class StoreTile extends StatelessWidget {
   final Key? installKey, removeKey;
   final VoidCallback onOpen;
   final VoidCallback? onInstall;
+
+  /// Shows what installing (or updating) would change first, from the arrow beside the button; null leaves the arrow out.
+  final VoidCallback? onReview;
 
   /// Takes an installed item away, shown beside the check; null for an item that has no copy of the host's to remove.
   final VoidCallback? onRemove;
@@ -358,6 +362,8 @@ class StoreTile extends StatelessWidget {
                       icon: Icon(installed ? (onUpdate != null ? Icons.arrow_circle_up : Icons.check) : Icons.add, size: 20),
                     ),
             ),
+            if (!busy && onReview != null && (installed ? onUpdate != null : onInstall != null))
+              SeeFirstArrow(key: Key('${(installed ? updateKey : installKey)?.toString() ?? title}-see-first'), name: title, onReview: onReview),
           ]),
         ),
       ),

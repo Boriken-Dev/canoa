@@ -10,6 +10,7 @@ import 'overlay_page.dart' show oneLine;
 import 'programs.dart';
 import 'programs_view.dart';
 import 'runtime_mark.dart';
+import 'split_action.dart';
 import 'store_runtimes.dart';
 
 /// One runtime's page, laid out as an overlay's: the runtime's icon and name, what its store says it is, its version installed and
@@ -91,16 +92,22 @@ class RuntimePage extends StatelessWidget {
         ],
         action: Wrap(spacing: 8, runSpacing: 8, children: [
           if (!item.managed)
-            FilledButton(
-              key: const Key('runtime-install'),
+            SplitButton(
+              key: const Key('runtime-install-split'),
+              buttonKey: const Key('runtime-install'),
+              name: item.name,
               onPressed: () => unawaited(runProgramAction(context, programs, status, 'install')),
-              child: Text(item.installed ? 'Install a copy for ${Brand.name}' : 'Install'),
+              onReview: () => unawaited(runProgramAction(context, programs, status, 'install', review: true)),
+              label: Text(item.installed ? 'Install a copy for ${Brand.name}' : 'Install'),
             ),
           if (item.managed && item.updateAvailable)
-            FilledButton(
-              key: const Key('runtime-update'),
+            SplitButton(
+              key: const Key('runtime-update-split'),
+              buttonKey: const Key('runtime-update'),
+              name: item.name,
               onPressed: () => unawaited(runProgramAction(context, programs, status, 'update')),
-              child: const Text('Update'),
+              onReview: () => unawaited(runProgramAction(context, programs, status, 'update', review: true)),
+              label: const Text('Update'),
             ),
           if (item.managed)
             OutlinedButton(

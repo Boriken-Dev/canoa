@@ -373,28 +373,38 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
     null => _extension(id)?.updates?.call(text) ?? const [],
   };
 
-  /// Plans the updates of the type [id], or of every type when null, and shows them for the person to confirm.
-  Future<void> _updateAll(String? id) async {
+  /// Whether an Update all is under way, so a second press while it is does not start another run beside it.
+  bool _updatingAll = false;
+
+  /// Updates what the type [id] holds, or every type when null, at once. With [review] the plans are shown for the person to confirm
+  /// first.
+  Future<void> _updateAll(String? id, {bool review = false}) async {
+    if (_updatingAll) return;
     final text = AppText.of(context);
     List<UpdateCandidate> collect() => id == null
         ? [for (final each in types) ..._candidates(each, text).map((candidate) => candidate.inGroup(_labelOf(each)))]
         : _candidates(id, text);
     final candidates = collect();
     if (candidates.isEmpty) return;
+    _updatingAll = true;
     final jobs = widget.jobs ?? widget.programs?.jobs ?? ShellScope.maybeOf(context)?.tasks;
-    await showUpdateAll(
+    final run = await showUpdateAll(
       context,
       candidates,
       jobs: jobs,
+      review: review,
       moreUpdates: () async {
         if (id == null || id == StoreType.overlays.id) await controller.readUpdates();
         if (id == null || id == StoreType.agents.id || id == programsTypeId) await widget.programs?.refresh(latest: true);
         return collect();
       },
       onEnded: () {
+        _updatingAll = false;
         if (mounted) unawaited(controller.readUpdates());
       },
     );
+    // A run that was closed before it began (the plans of the menu's entry, cancelled) is not one that goes on.
+    _updatingAll = run.phase == UpdatePhase.running;
     if (mounted) await controller.readUpdates();
   }
 
@@ -651,6 +661,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
             count: _candidates(current, AppText.base).length,
             reason: _updateAllReason(context, current),
             onPressed: () => unawaited(_updateAll(current)),
+            onReview: () => unawaited(_updateAll(current, review: true)),
           ),
           IconButton(
             key: const Key('store-refresh'),

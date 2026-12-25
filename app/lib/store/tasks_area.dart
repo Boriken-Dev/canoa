@@ -326,7 +326,7 @@ class _JobDialogState extends State<JobDialog> {
                   key: const Key('job-lines'),
                   controller: _scroll,
                   shrinkWrap: true,
-                  children: [for (final line in job.lines) Text(line, style: text.bodySmall?.copyWith(fontFamily: 'monospace'))],
+                  children: [for (final line in [...widget.jobs.notes(job.id), ...job.lines]) Text(line, style: text.bodySmall?.copyWith(fontFamily: 'monospace'))],
                 ),
               ),
               if (job.question case final question?)

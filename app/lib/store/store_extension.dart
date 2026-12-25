@@ -15,7 +15,7 @@ import 'store_view.dart';
 /// One item of a store type an extension adds: what its tile shows, the catalog that lists it and what + does.
 final class ExtensionStoreItem {
   const ExtensionStoreItem({required this.catalog, required this.name, required this.by, this.summary, this.tags = const [],
-      this.installed = false, this.verified, this.engines = const [], this.install, this.remove, this.leading, this.details});
+      this.installed = false, this.verified, this.engines = const [], this.install, this.review, this.remove, this.leading, this.details});
 
   final String catalog, name, by;
   final String? summary;
@@ -31,6 +31,9 @@ final class ExtensionStoreItem {
 
   /// What + does, given the context a confirmation dialog is shown in; null leaves the tile without one that works.
   final Future<void> Function(BuildContext context)? install;
+
+  /// What the arrow beside + does: [install] with the plan shown first. Null leaves the arrow out.
+  final Future<void> Function(BuildContext context)? review;
 
   /// What the tile's remove button does, once the person confirms the host's plan; null when the host holds no copy of its own to
   /// take away.
@@ -251,6 +254,7 @@ class _ExtensionBodyState extends State<ExtensionBody> with AutomaticKeepAliveCl
                 ? () {}
                 : () => unawaited(Navigator.of(context).push<void>(selectablePage(builder: (page) => item.details!(page, widget.config)))),
             onInstall: item.install == null ? null : () => unawaited(_install(item)),
+            onReview: item.review == null || item.install == null ? null : () => unawaited(_run(item, item.review!)),
             removeKey: Key('store-entry-remove-${item.catalog}-${item.name}'),
             onRemove: item.remove == null ? null : () => unawaited(_run(item, item.remove!)),
           ),

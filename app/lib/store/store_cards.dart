@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../selectable.dart';
 import 'overlay_page.dart' show oneLine;
+import 'split_action.dart';
 import 'store_icon.dart';
 
 /// The width of the Store's body from which cards sit two to a row.
@@ -207,7 +208,7 @@ class LoadoutCard extends StatelessWidget {
 /// action. The card opens the entry's details; the action goes on from there, or straight to the review.
 class StoreCard extends StatelessWidget {
   const StoreCard({super.key, required this.leading, required this.title, required this.source, required this.actionLabel,
-      required this.onAction, this.onOpen, this.summary, this.compatibility, this.state, this.actionKey});
+      required this.onAction, this.onReview, this.onOpen, this.summary, this.compatibility, this.state, this.actionKey});
 
   final Widget leading;
   final String title;
@@ -224,6 +225,9 @@ class StoreCard extends StatelessWidget {
   final String actionLabel;
   final Key? actionKey;
   final VoidCallback? onAction;
+
+  /// Shows what the action would change first, from the arrow beside its button; null leaves the arrow out.
+  final VoidCallback? onReview;
   final VoidCallback? onOpen;
 
   @override
@@ -251,7 +255,7 @@ class StoreCard extends StatelessWidget {
               ]),
             ),
             const SizedBox(width: 8),
-            FilledButton.tonal(key: actionKey, onPressed: onAction, child: Text(actionLabel)),
+            SplitButton(buttonKey: actionKey, name: title, tonal: true, onPressed: onAction, onReview: onReview, label: Text(actionLabel)),
           ]),
         ),
       ),

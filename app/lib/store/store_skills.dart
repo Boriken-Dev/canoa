@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:coqui_aos/coqui_aos.dart' as aos;
 import 'package:material_ui/material_ui.dart';
 
+import 'package:caney/shell.dart' show ShellNotices;
+
 import '../brand.dart';
 import '../l10n/app_text.dart';
 
@@ -426,13 +428,14 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
       by: '${skill.source ?? 'no source'}${skill.path.isEmpty ? '' : ' · ${skill.path}'}',
       installed: here != null,
       installKey: Key('store-source-skill-install-$label-${skill.name}'),
-      onOpen: () => unawaited(_installListed(skill)),
+      onOpen: () => unawaited(_installListed(skill, ask: true)),
       onInstall: skill.problem != null || c.busy != null || c.resolvingHit != null ? null : () => unawaited(_installListed(skill)),
+      onReview: skill.problem != null || c.busy != null || c.resolvingHit != null ? null : () => unawaited(_installListed(skill, ask: true)),
     );
   }
 
-  /// Reads the source a listing names for [skill], finds the skill in it and reviews it for install.
-  Future<void> _installListed(ScannedSkill skill) async {
+  /// Reads the source a listing names for [skill], finds the skill in it and installs it at once, or reviews it first with [ask].
+  Future<void> _installListed(ScannedSkill skill, {bool ask = false}) async {
     if (skill.problem != null) return;
     final found = await c.resolveListedSkill(skill);
     if (found == null || !mounted) return;
@@ -441,7 +444,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
       c.notifyListeners();
       return;
     }
-    await _reviewScanned(found.source, found.scan, found.skill, false);
+    await _reviewScanned(found.source, found.scan, found.skill, false, ask: ask);
   }
 
   Widget _scannedTile(String label, SkillSource source, SkillScan scan, ScannedSkill skill, bool own) {
@@ -454,13 +457,14 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
       by: '${skill.path.isEmpty ? 'the whole source' : skill.path} · ${source.spec}',
       installed: here != null,
       installKey: Key('store-source-skill-install-$label-${skill.name}'),
-      onOpen: () => unawaited(_reviewScanned(source, scan, skill, own)),
+      onOpen: () => unawaited(_reviewScanned(source, scan, skill, own, ask: true)),
       onInstall: skill.problem != null || c.busy != null ? null : () => unawaited(_reviewScanned(source, scan, skill, own)),
+      onReview: skill.problem != null || c.busy != null ? null : () => unawaited(_reviewScanned(source, scan, skill, own, ask: true)),
     );
   }
 
   /// A skill of a source is installed from the commit that was read, so that what is fetched is what was listed.
-  Future<void> _reviewScanned(SkillSource source, SkillScan scan, ScannedSkill skill, bool own) async {
+  Future<void> _reviewScanned(SkillSource source, SkillScan scan, ScannedSkill skill, bool own, {bool ask = false}) async {
     if (skill.problem != null) return;
     await _review(
       null,
@@ -472,6 +476,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
         about: null,
       ),
       own: own,
+      ask: ask,
     );
   }
 
@@ -535,14 +540,15 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
     by: '${_installs(hit.installs)} · ${hit.source}',
     installed: c.skills.containsKey(skillKey(hit.skillId)),
     installKey: Key('store-search-skill-install-${hit.source}/${hit.skillId}'),
-    onOpen: () => unawaited(_installHit(hit)),
+    onOpen: () => unawaited(_installHit(hit, ask: true)),
     onInstall: c.busy != null || c.resolvingHit != null ? null : () => unawaited(_installHit(hit)),
+    onReview: c.busy != null || c.resolvingHit != null ? null : () => unawaited(_installHit(hit, ask: true)),
   );
 
   static String _installs(int installs) => installs == 1 ? '1 install' : '$installs installs';
 
-  /// Reads the hit's repository as any source is read, finds the skill in it, and reviews it for install.
-  Future<void> _installHit(SkillHit hit) async {
+  /// Reads the hit's repository as any source is read, finds the skill in it, and installs it, after the review when [ask] says so.
+  Future<void> _installHit(SkillHit hit, {bool ask = false}) async {
     final found = await c.resolveSkillHit(hit);
     if (found == null || !mounted) return;
     if (found.skill.problem != null) {
@@ -550,7 +556,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
       c.notifyListeners();
       return;
     }
-    await _reviewScanned(found.source, found.scan, found.skill, false);
+    await _reviewScanned(found.source, found.scan, found.skill, false, ask: ask);
   }
 
   Widget _discover(BuildContext context, List<Widget> head) {
@@ -623,13 +629,14 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
       return;
     }
     c.problem = null;
-    await _review(null, name, aos.CatalogEntry(source: aos.Source('git', source.repo, source.reference, source.path), pin: null, description: null, about: null));
+    await _review(null, name, aos.CatalogEntry(source: aos.Source('git', source.repo, source.reference, source.path), pin: null, description: null, about: null), ask: true);
   }
 
-  /// Shows where the skill comes from and what it is pinned to, and fetches it only on a yes.
-  Future<void> _review(String? label, String name, aos.CatalogEntry offer, {bool own = false}) async {
+  /// Installs the skill at once, and says in a notice when it is fetched unpinned; with [ask] (or when it cannot be fetched) it shows
+  /// where the skill comes from and what it is pinned to first, and fetches it only on a yes.
+  Future<void> _review(String? label, String name, aos.CatalogEntry offer, {bool own = false, bool ask = false}) async {
     final item = reviewChosenSkill(c.home!.overlays, c.skills, label, name, offer, pins: c.config.skillPins, own: own);
-    final yes = await showSelectableDialog<bool>(
+    final yes = !ask && item.fetch != null ? true : await showSelectableDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Install the skill ${oneLine(name)}?'),
@@ -647,6 +654,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
     if (yes != true) return;
     await c.installSkill(item);
     if (!mounted) return;
+    if (!ask && item.pin == null) ShellNotices.maybeOf(context)?.show(context.t('store.skill_installed_unpinned', {'name': oneLine(name)}));
     view.discover = false;
   }
 }

@@ -416,6 +416,10 @@ final class ProgramRun extends ChangeNotifier {
   final String provider;
   final ProgramPlan plan;
 
+  /// What the plan said that the person did not have to answer first (what it changes outside the folder, what it runs, a file nothing
+  /// checks, the publisher's notices): said before the first line of the install and kept after it ends.
+  final notes = <String>[];
+
   /// What the install said, line by line (progress with a fraction replaces the last line that had one).
   final lines = <String>[];
 
@@ -739,8 +743,8 @@ class ProgramStores extends ChangeNotifier {
 
   /// Carries [plan] out on a link of its own. The run reports as it goes; [ProgramRun.done] ends it. The statuses are read
   /// again once it ends, whatever way.
-  ProgramRun apply(ProgramPlan plan) {
-    final run = ProgramRun._(plan.provider, plan);
+  ProgramRun apply(ProgramPlan plan, {List<String> notes = const []}) {
+    final run = ProgramRun._(plan.provider, plan)..notes.addAll(notes);
     var changed = false;
     run._stopJob = (id) async {
       await (await _control()).call('store/job_cancel', {'id': id});
@@ -748,7 +752,10 @@ class ProgramStores extends ChangeNotifier {
     run._answerJob = (id, answer) async {
       await (await _control()).call('store/job_answer', {'id': id, 'answer': answer});
     };
-    run._known = (each, id) => jobs?.follow(each, id);
+    run._known = (each, id) {
+      jobs?.follow(each, id);
+      if (each.notes.isNotEmpty) jobs?.keepNotes(id, each.notes);
+    };
     run.done = (() async {
       try {
         final client = run._client = await _open();
@@ -785,9 +792,11 @@ class ProgramStores extends ChangeNotifier {
 
   /// Puts [plan] at the end of the host's queue and answers with the id of the job it became, without following it: the host carries
   /// it out whether or not this app stays, and [jobs] lists it. Throws [ControlFailed].
-  Future<String> queue(ProgramPlan plan) async {
+  Future<String> queue(ProgramPlan plan, {List<String> notes = const []}) async {
     final answer = _map(await (await _control()).call('store/queue', {'provider': plan.provider, 'plan': plan.raw}));
-    return _text(_map(answer['job'])['id']) ?? '';
+    final id = _text(_map(answer['job'])['id']) ?? '';
+    if (notes.isNotEmpty && id.isNotEmpty) jobs?.keepNotes(id, notes);
+    return id;
   }
 
   /// Puts the host's copy back to the version before. Throws [ControlFailed].

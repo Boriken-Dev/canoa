@@ -131,6 +131,7 @@ class StoreJobs extends ChangeNotifier {
   final _jobs = <String, StoreJob>{};
   final _runs = <String, ProgramRun>{};
   final _hidden = <String>{};
+  final _notes = <String, List<String>>{};
   final _endedListeners = <void Function(StoreJob job)>[];
   ControlClient? _client;
   StreamSubscription<ControlPush>? _pushes;
@@ -231,6 +232,15 @@ class StoreJobs extends ChangeNotifier {
     final job = _jobs[id];
     if (job != null) run.setState(job.state);
   }
+
+  /// Keeps what a plan said of the job [id] that nobody had to answer, so the job's page still says it once the job is over.
+  void keepNotes(String id, List<String> notes) {
+    _notes[id] = List.of(notes);
+    notifyListeners();
+  }
+
+  /// What the plan of the job [id] said, when this app made it.
+  List<String> notes(String id) => _notes[id] ?? const [];
 
   /// The install of this app that is the job [id], while the job lasts: it holds the link a question is asked on.
   ProgramRun? runOf(String id) => _runs[id];

@@ -8,9 +8,10 @@ import '../profile/overlays.dart' show OverlayException, isPlanGoneMessage;
 import 'store_jobs.dart';
 
 // "Update all" without the screen: what one update is, planned and run through the same per-item paths the Store's single Update
-// buttons take. The host has no batch method, and none is needed: each item is planned (nothing written), the person confirms all the
-// plans at once, and the items then go on. A program's update is queued with the host, which keeps one job for each and runs them one
-// after another whether or not this dialog stays; any other item runs here, in order.
+// buttons take. The host has no batch method, and none is needed: the press is the yes, so each item is planned and applied as one
+// step, the next one planned while the one before works. A program's update is queued with the host the moment its plan is there; the
+// host keeps one job for each and runs them one after another whether or not this dialog stays; any other item runs here, in order.
+// A run that shows the plans first (the menu beside the button) plans all of them, waits for the person, and then applies.
 
 /// What one planned update does, in the words the plan dialog shows: nothing here has been applied.
 final class UpdateItem {
@@ -87,8 +88,9 @@ final class UpdateEntry {
   /// Whether the host stopped listing its job, which it does when it restarts.
   bool lost = false;
 
-  /// Whether a re-plan after confirmation saw a different target version, so [retry] checks it fresh.
-  bool changed = false;
+  /// Whether the person confirmed this plan before it ran (the run that shows the plans first), so a plan the host dropped is made
+  /// again only when it still leads to the same version. A run that starts at the press has nothing confirmed.
+  bool confirmed = false;
 
   String? get from => item?.from ?? candidate.from;
   String? get to => item?.to ?? candidate.to;
@@ -135,8 +137,19 @@ class UpdateAllRun extends ChangeNotifier {
   UpdatePhase _phase = UpdatePhase.planning;
   UpdatePhase get phase => _phase;
 
-  /// The item being applied now.
-  UpdateEntry? current;
+  /// The local item being applied now (one the host does not queue).
+  UpdateEntry? _saying;
+
+  /// The item being applied now: the local one, else the first whose job the host runs.
+  UpdateEntry? get current {
+    if (_saying != null) return _saying;
+    for (final entry in entries) {
+      final job = entry.job;
+      if (entry.status == UpdateStatus.running && job != null && (job.running || job.waiting)) return entry;
+    }
+    return null;
+  }
+
   bool _stop = false;
   int _passTotal = 0, _passDone = 0;
   bool _disposed = false;
@@ -153,7 +166,12 @@ class UpdateAllRun extends ChangeNotifier {
   int get updated => entries.where((each) => each.status == UpdateStatus.done).length;
   int get notRun => entries.where((each) => each.status == UpdateStatus.notRun).length;
 
-  /// Plans every candidate, one after another; one that cannot be planned is marked failed with the reason and the rest go on.
+  /// Plans every candidate and applies each one as its plan is there, with nothing asked and nothing shown first: the press that
+  /// started it is the yes. The next item is planned while the one before it downloads. Ends when every item has.
+  Future<void> go() => _pass(entries);
+
+  /// For the run that shows the plans first: plans every candidate, one after another; one that cannot be planned is marked failed
+  /// with the reason and the rest go on. [start] applies what was planned once the person says so.
   Future<void> plan() async {
     for (final entry in entries) {
       if (_disposed) return;
@@ -161,6 +179,7 @@ class UpdateAllRun extends ChangeNotifier {
       notifyListeners();
       try {
         entry.item = await _whileLinked(entry.candidate.plan);
+        entry.confirmed = true;
       } on Object catch (error) {
         entry.status = UpdateStatus.failed;
         entry.reason = hostWords(error);
@@ -181,13 +200,12 @@ class UpdateAllRun extends ChangeNotifier {
       entry.status = UpdateStatus.pending;
       entry.reason = null;
       entry.lines = [];
-      // The host took the plan of a queued item when it queued it, and a changed item needs a fresh plan.
-      if (entry.item?.queue != null || entry.changed) {
-        entry.item = null;
-        entry.changed = false;
-        entry.jobId = null;
-        entry.job = null;
-      }
+      // The host took the plan of a queued item when it queued it, and a plan made before is not the newest: every one is made again.
+      entry.item = null;
+      entry.confirmed = false;
+      entry.jobId = null;
+      entry.job = null;
+      entry.lost = false;
     }
     return _pass(again);
   }
@@ -198,7 +216,11 @@ class UpdateAllRun extends ChangeNotifier {
     if (_phase != UpdatePhase.running || _stop) return;
     _stop = true;
     for (final entry in entries) {
-      if (entry != current && entry.status == UpdateStatus.pending && entry.jobId != null) unawaited(_stopJob(entry));
+      final job = entry.job;
+      final started = job != null && (job.running || job.waiting);
+      if (!started && entry != _saying && entry.jobId != null && (entry.status == UpdateStatus.pending || entry.status == UpdateStatus.running)) {
+        unawaited(_stopJob(entry));
+      }
     }
     notifyListeners();
   }
@@ -242,7 +264,7 @@ class UpdateAllRun extends ChangeNotifier {
     _passDone = 0;
     _phase = UpdatePhase.running;
     notifyListeners();
-    // What the host queues is handed over now, in order, so that it has every one and runs them one after another on its own.
+    // What the host queues is handed over as its plan is there, in order, so that it has every one and runs them one after another on its own.
     jobs?.addListener(_jobsChanged);
     // The host is not to restart for what an item changed until every one is done: it would end the jobs it has not run.
     final release = jobs?.hold();
@@ -252,30 +274,12 @@ class UpdateAllRun extends ChangeNotifier {
       if (_stop || _disposed || moreUpdates == null || round == maxFollowUpPasses) break;
       final added = await _discoverMore();
       if (added.isEmpty || _stop || _disposed) break;
-      final toRun = <UpdateEntry>[];
       for (final entry in added) {
-        if (_stop || _disposed) {
-          entry.status = UpdateStatus.notRun;
-          entries.add(entry);
-          continue;
-        }
         entries.add(entry);
-        entry.planning = true;
-        notifyListeners();
-        try {
-          entry.item = await _whileLinked(entry.candidate.plan);
-        } on Object catch (error) {
-          entry.status = UpdateStatus.failed;
-          entry.reason = hostWords(error);
-        }
-        entry.planning = false;
-        notifyListeners();
-        if (entry.status == UpdateStatus.pending && entry.item != null) toRun.add(entry);
       }
-      if (toRun.isEmpty) break;
-      _passTotal += toRun.length;
+      _passTotal += added.length;
       notifyListeners();
-      list = toRun;
+      list = added;
     }
     jobs?.removeListener(_jobsChanged);
     _phase = UpdatePhase.ended;
@@ -283,9 +287,29 @@ class UpdateAllRun extends ChangeNotifier {
     release?.call();
   }
 
+  /// Plans each item in turn and gives it to where it runs the moment its plan is there: what the host queues is queued, and what
+  /// runs here is chained behind the local items before it, so that the next item is planned while the one before it works.
   Future<void> _runPass(List<UpdateEntry> list) async {
+    final ends = <Future<void>>[];
+    var local = Future<void>.value();
+    var staged = 0;
+    // A plan made before the person confirmed it is made again right before it runs, when so many were planned that the host may
+    // have let the first ones go.
+    final bigLocal = batchSize > 0 && list.where((each) => each.item != null && each.item!.queue == null).length > batchSize;
     for (final entry in list) {
-      if (_stop) break;
+      if (_stop || _disposed) {
+        if (entry.status == UpdateStatus.pending) entry.status = UpdateStatus.notRun;
+        await _stopJob(entry);
+        continue;
+      }
+      if (entry.status == UpdateStatus.failed) continue;
+      // The host keeps only so many plans of overlays at once: the ones planned wait until those before them have run.
+      if (batchSize > 0 && staged >= batchSize) {
+        await local;
+        staged = 0;
+      }
+      entry.planning = true;
+      notifyListeners();
       try {
         var tried = false;
         entry.jobId = await _whileLinked(() async {
@@ -301,90 +325,87 @@ class UpdateAllRun extends ChangeNotifier {
         });
         if (entry.jobId case final id?) _ending[id] = Completer<void>();
       } on Object catch (error) {
+        entry.planning = false;
         entry.status = UpdateStatus.failed;
         entry.reason = hostWords(error);
         _passDone++;
         notifyListeners();
-      }
-    }
-    _jobsChanged();
-    final localEntries = [
-      for (final entry in list)
-        if (entry.status != UpdateStatus.failed && entry.item?.queue == null) entry,
-    ];
-    final batchReplan = batchSize > 0 && localEntries.length > batchSize;
-    final batchPlanned = <UpdateEntry>{};
-    for (final entry in list) {
-      if (entry.status == UpdateStatus.failed) continue;
-      if (_stop) {
-        entry.status = UpdateStatus.notRun;
-        await _stopJob(entry);
         continue;
       }
-      if (batchReplan && entry.item?.queue == null && !batchPlanned.contains(entry)) {
-        final startAt = localEntries.indexOf(entry);
-        final batch = localEntries.skip(startAt).take(batchSize).toList();
-        for (final each in batch) {
-          batchPlanned.add(each);
-          if (_stop || _disposed) break;
-          if (each.status == UpdateStatus.failed) continue;
-          final confirmed = each.item;
-          each.planning = true;
-          notifyListeners();
-          try {
-            final fresh = await _whileLinked(each.candidate.plan);
-            if (confirmed != null && !_sameUpdate(confirmed, fresh)) {
-              each.status = UpdateStatus.failed;
-              each.changed = true;
-              each.reason = _changedReason(confirmed, fresh);
-              _passDone++;
-            } else {
-              each.item = fresh;
-            }
-          } on Object catch (error) {
-            each.status = UpdateStatus.failed;
-            each.reason = hostWords(error);
-            _passDone++;
-          } finally {
-            each.planning = false;
-            notifyListeners();
-          }
-        }
-        if (_stop) {
-          if (entry.status == UpdateStatus.pending) entry.status = UpdateStatus.notRun;
-          continue;
-        }
-        if (entry.status == UpdateStatus.failed) continue;
-      }
-      current = entry;
+      entry.planning = false;
       entry.status = UpdateStatus.running;
       notifyListeners();
-      try {
-        entry.item ??= await _whileLinked(entry.candidate.plan);
-        if (entry.jobId case final id?) {
-          await _ending[id]!.future;
-          final job = entry.job;
-          if (entry.lost) {
-            // The host restarted and does not list the job any more: where the program is now says how it ended.
-            final why = await _whileLinked(() async => await entry.item!.settle?.call() ?? (entry.item!.settle == null ? 'the host restarted before the update ended' : null));
-            if (why != null) throw StateError(why);
-            entry.status = UpdateStatus.done;
-            continue;
-          }
-          if (job?.state == 'failed') throw StateError(job?.error ?? 'it failed');
-          entry.status = job?.state == 'cancelled' ? UpdateStatus.notRun : UpdateStatus.done;
-        } else {
-          await _runWithPlanRetry(entry);
-          entry.status = UpdateStatus.done;
-        }
-      } on Object catch (error) {
-        entry.status = UpdateStatus.failed;
-        entry.reason = hostWords(error);
-      } finally {
-        current = null;
-        _passDone++;
-        notifyListeners();
+      if (entry.jobId != null) {
+        _jobsChanged();
+        ends.add(_follow(entry));
+      } else {
+        staged++;
+        local = local.then((_) => _applyLocal(entry, replan: bigLocal && entry.confirmed));
+        ends.add(local);
       }
+    }
+    await Future.wait(ends);
+  }
+
+  /// Waits for the host's job of [entry] to end, and takes how it ended.
+  Future<void> _follow(UpdateEntry entry) async {
+    try {
+      await _ending[entry.jobId!]!.future;
+      final job = entry.job;
+      if (entry.lost) {
+        // The host restarted and does not list the job any more: where the program is now says how it ended.
+        final why = await _whileLinked(() async => await entry.item!.settle?.call() ?? (entry.item!.settle == null ? 'the host restarted before the update ended' : null));
+        if (why != null) throw StateError(why);
+        entry.status = UpdateStatus.done;
+        return;
+      }
+      if (job?.state == 'failed') throw StateError(job?.error ?? 'it failed');
+      entry.status = job?.state == 'cancelled' ? UpdateStatus.notRun : UpdateStatus.done;
+    } on Object catch (error) {
+      entry.status = UpdateStatus.failed;
+      entry.reason = hostWords(error);
+    } finally {
+      _passDone++;
+      notifyListeners();
+    }
+  }
+
+  /// Runs the item the host does not queue, here. It never throws: what went wrong is the item's reason.
+  Future<void> _applyLocal(UpdateEntry entry, {required bool replan}) async {
+    if (_stop || _disposed) {
+      entry.status = UpdateStatus.notRun;
+      notifyListeners();
+      return;
+    }
+    _saying = entry;
+    notifyListeners();
+    try {
+      if (replan) {
+        entry.planning = true;
+        notifyListeners();
+        try {
+          final confirmed = entry.item;
+          final fresh = await _whileLinked(entry.candidate.plan);
+          if (confirmed != null && !_sameUpdate(confirmed, fresh)) {
+            entry.planning = false;
+            entry.status = UpdateStatus.failed;
+            entry.reason = _changedReason(confirmed, fresh);
+            return;
+          }
+          entry.item = fresh;
+        } finally {
+          entry.planning = false;
+        }
+      }
+      await _runWithPlanRetry(entry);
+      entry.status = UpdateStatus.done;
+    } on Object catch (error) {
+      entry.status = UpdateStatus.failed;
+      entry.reason = hostWords(error);
+    } finally {
+      _saying = null;
+      _passDone++;
+      notifyListeners();
     }
   }
 
@@ -395,10 +416,8 @@ class UpdateAllRun extends ChangeNotifier {
     } on Object catch (error) {
       if (!_isPlanGone(error)) rethrow;
       final fresh = await _whileLinked(entry.candidate.plan);
-      if (!_sameUpdate(confirmed, fresh)) {
-        entry.changed = true;
-        throw StateError(_changedReason(confirmed, fresh));
-      }
+      // What was confirmed is held to the version the person saw; a run that began at the press takes the newest.
+      if (entry.confirmed && !_sameUpdate(confirmed, fresh)) throw StateError(_changedReason(confirmed, fresh));
       entry.item = fresh;
       await fresh.run!(this);
     }
@@ -485,7 +504,7 @@ class UpdateAllRun extends ChangeNotifier {
 
   /// Said by the item being applied: one line of what it is doing.
   void say(String line) {
-    current?.lines.add(line);
+    _saying?.lines.add(line);
     notifyListeners();
   }
 

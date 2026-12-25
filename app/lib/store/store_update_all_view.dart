@@ -5,19 +5,21 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_text.dart';
 import '../selectable.dart';
 import 'job_question.dart';
+import 'split_action.dart';
 import 'store_jobs.dart';
 import 'store_update_all.dart';
 
-/// Plans [candidates] together and shows every plan at once; on the person's yes the items are applied one after another, with
-/// the count and each item's progress, and a summary that names each failure and offers to run only those again. Closes when the
-/// person does; nothing is applied before they confirm. While it runs, Minimize puts it in the tasks area (when the page has one)
-/// and the run goes on: the host carries the jobs out whether or not the screen is open, and the tasks panel opens it again.
-Future<void> showUpdateAll(
+/// Updates [candidates] at once: each is planned and applied as one step, the next planned while the one before works, with the
+/// count and each item's progress, and a summary that names each failure and offers to run only those again. With [review] the
+/// plans are made and shown first, and nothing is applied until the person confirms them. The screen may be closed while it runs:
+/// the run goes on, in the tasks area when the page has one, and the tasks panel opens it again.
+Future<UpdateAllRun> showUpdateAll(
   BuildContext context,
   List<UpdateCandidate> candidates, {
   StoreJobs? jobs,
   Future<List<UpdateCandidate>> Function()? moreUpdates,
   VoidCallback? onEnded,
+  bool review = false,
 }) async {
   jobs?.start();
   final run = UpdateAllRun(candidates, jobs: jobs, moreUpdates: moreUpdates, text: AppText.of(context));
@@ -32,30 +34,33 @@ Future<void> showUpdateAll(
     }
     run.addListener(watch);
   }
-  unawaited(run.plan());
+  // The press is the yes: the run starts now, and its list is on screen as it does. Only the menu's entry plans first and waits.
+  unawaited(review ? run.plan() : run.go());
   await openUpdateAll(context, run, jobs);
+  return run;
 }
 
 /// Shows [run] and, when it is minimized while it still works, keeps it in [jobs] for the tasks panel to open again; otherwise
 /// the run is finished with when the screen closes.
 Future<void> openUpdateAll(BuildContext context, UpdateAllRun run, StoreJobs? jobs) async {
   jobs?.releaseUpdateAll(run);
-  var minimized = false;
   await showSelectableDialog<void>(
     context: context,
-    barrierDismissible: false,
-    builder: (dialog) => UpdateAllDialog(
-      run: run,
-      onMinimize: jobs == null
-          ? null
-          : () {
-              minimized = true;
-              Navigator.pop(dialog);
-            },
-    ),
+    // Closing the screen while the run works leaves the run going; before the plans are confirmed it ends them.
+    barrierDismissible: true,
+    builder: (dialog) => UpdateAllDialog(run: run, onMinimize: () => Navigator.pop(dialog)),
   );
-  if (minimized && jobs != null) {
-    jobs.minimizeUpdateAll(run);
+  if (run.phase == UpdatePhase.running) {
+    if (jobs != null) {
+      jobs.minimizeUpdateAll(run);
+    } else {
+      void finish() {
+        if (run.phase != UpdatePhase.ended) return;
+        run.removeListener(finish);
+        scheduleMicrotask(run.dispose);
+      }
+      run.addListener(finish);
+    }
     return;
   }
   run.dispose();
@@ -65,10 +70,13 @@ Future<void> openUpdateAll(BuildContext context, UpdateAllRun run, StoreJobs? jo
 /// disabled with the reason in its tooltip and for a screen reader ([reason] says why, [count] zero). [busy] holds it while the
 /// page is still reading.
 class UpdateAllButton extends StatelessWidget {
-  const UpdateAllButton({super.key, required this.count, required this.onPressed, this.reason});
+  const UpdateAllButton({super.key, required this.count, required this.onPressed, this.onReview, this.reason});
 
   final int count;
   final VoidCallback onPressed;
+
+  /// Shows every plan first, from the menu beside the button; null leaves the menu out.
+  final VoidCallback? onReview;
 
   /// Why nothing can be updated now; null when the button works.
   final String? reason;
@@ -76,9 +84,13 @@ class UpdateAllButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = reason == null && count > 0;
-    final button = FilledButton.tonalIcon(
-      key: const Key('store-update-all'),
+    final button = SplitButton(
+      key: const Key('store-update-all-split'),
+      buttonKey: const Key('store-update-all'),
+      name: context.t('store.update_all'),
+      tonal: true,
       onPressed: enabled ? onPressed : null,
+      onReview: onReview,
       icon: const Icon(Icons.arrow_circle_up, size: 18),
       label: Text(context.t(count > 0 ? 'store.update_all_count' : 'store.update_all', {'count': count})),
     );
@@ -229,6 +241,7 @@ class _EntryRow extends StatelessWidget {
     final versions = to == null ? null : from == null ? '→ $to' : text('store.update_all_versions', {'from': from, 'to': to});
     final small = theme.textTheme.bodySmall;
     final planned = phase == UpdatePhase.review || phase == UpdatePhase.planning;
+    final state = _stateLine(run, text, entry, phase);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -238,7 +251,8 @@ class _EntryRow extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(entry.candidate.title, key: Key('update-all-title-$id'), style: theme.textTheme.titleSmall),
             if (versions != null) Text(versions, key: Key('update-all-versions-$id'), style: small),
-            if (item != null && planned) ...[
+            if (state != null) Text(state, key: Key('update-all-state-$id'), style: small),
+            if (item != null) ...[
               for (final (at, line) in item.changes.indexed) Text(line, key: Key('update-all-change-$id-$at'), style: small),
               for (final (at, line) in item.attention.indexed)
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -246,7 +260,7 @@ class _EntryRow extends StatelessWidget {
                   const SizedBox(width: 4),
                   Expanded(child: Text(line, key: Key('update-all-attention-$id-$at'), style: small?.copyWith(color: scheme.error))),
                 ]),
-              if (item.details.isNotEmpty)
+              if (item.details.isNotEmpty && (planned || phase == UpdatePhase.ended))
                 Theme(
                   data: theme.copyWith(dividerColor: Colors.transparent),
                   child: ExpansionTile(
@@ -271,6 +285,17 @@ class _EntryRow extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Where the item stands in a run that started at the press: waiting its turn, or updating (planned and applied as one step).
+String? _stateLine(UpdateAllRun run, AppText text, UpdateEntry entry, UpdatePhase phase) {
+  if (phase != UpdatePhase.running) return null;
+  return switch (entry.status) {
+    UpdateStatus.pending => text('store.update_all_waiting'),
+    UpdateStatus.running when entry.job?.queued == true || (entry.job == null && !entry.planning && !identical(run.current, entry)) => text('store.update_all_waiting'),
+    UpdateStatus.running => text('store.update_all_updating', {'name': entry.candidate.title}),
+    _ => null,
+  };
 }
 
 class _Mark extends StatelessWidget {

@@ -55,8 +55,17 @@ const Map<String, IconData> extensionIcons = {
   'dns': Icons.dns_outlined,
 };
 
+/// Installs (or updates, when the host's own copy is there) the program of [status] at once, or shows its plan first with [review].
+Future<void> _installProgram(BuildContext context, ProgramStores programs, ProgramStatus status,
+    Future<void> Function(BuildContext context, String type)? afterInstall, {required bool review}) async {
+  final done = await runProgramAction(context, programs, status, status.hasManaged ? 'update' : 'install', review: review);
+  // What a program was installed for may need setting up next, as a secret provider's does.
+  final type = status.info.type;
+  if (done && afterInstall != null && type != null && context.mounted) await afterInstall(context, type);
+}
+
 /// The store type made of the programs the host lists in [programs]: each store is an item, grouped under the library that offers
-/// it, and + plans its install (or its update, when the host's own copy is there), shows the plan for the person to confirm and runs it.
+/// it, and + installs it (or updates it, when the host's own copy is there) at once; the arrow beside + shows the plan first.
 ExtensionStoreType programsStoreType({
   required String id,
   required String label,
@@ -85,12 +94,8 @@ ExtensionStoreType programsStoreType({
             ? 'Installed${status.version == null ? '' : ' ${status.version!}'}${status.hasManaged ? '' : ' (found on this computer)'}'
             : 'Not installed',
         installed: status.installed,
-        install: (context) async {
-          final done = await runProgramAction(context, programs, status, status.hasManaged ? 'update' : 'install');
-          // What a program was installed for may need setting up next, as a secret provider's does.
-          final type = status.info.type;
-          if (done && afterInstall != null && type != null && context.mounted) await afterInstall(context, type);
-        },
+        install: (context) => _installProgram(context, programs, status, afterInstall, review: false),
+        review: (context) => _installProgram(context, programs, status, afterInstall, review: true),
         remove: status.hasManaged ? (context) => runProgramAction(context, programs, status, 'uninstall') : null,
       ),
   ],

@@ -11,6 +11,7 @@ import '../selectable.dart';
 import '../sources/source_icons.dart';
 import 'job_question.dart';
 import 'programs.dart';
+import 'split_action.dart';
 import 'store_update_all.dart';
 import 'store_cards.dart';
 import 'store_view.dart';
@@ -155,16 +156,22 @@ class ProgramButtons extends StatelessWidget {
     final copy = status.copy;
     return Wrap(spacing: 8, runSpacing: 8, children: [
       if (copy == null && status.reported && status.problem == null)
-        FilledButton(
-          key: Key('program-install-$id'),
+        SplitButton(
+          key: Key('program-install-split-$id'),
+          buttonKey: Key('program-install-$id'),
+          name: status.info.title,
           onPressed: () => runProgramAction(context, programs, status, 'install'),
-          child: const Text('Install'),
+          onReview: () => runProgramAction(context, programs, status, 'install', review: true),
+          label: const Text('Install'),
         ),
       if (copy != null && copy.managed && status.updateAvailable)
-        FilledButton(
-          key: Key('program-update-$id'),
+        SplitButton(
+          key: Key('program-update-split-$id'),
+          buttonKey: Key('program-update-$id'),
+          name: status.info.title,
           onPressed: () => runProgramAction(context, programs, status, 'update'),
-          child: const Text('Update'),
+          onReview: () => runProgramAction(context, programs, status, 'update', review: true),
+          label: const Text('Update'),
         ),
       if (status.hasManaged)
         OutlinedButton(
@@ -187,7 +194,7 @@ class ProgramButtons extends StatelessWidget {
 ///
 /// [also] is what the person is told is done once the program is: the plan's one confirmation covers it. [channel] names the release channel the plan is made for, and the result says whether the person confirmed and the program was
 /// applied without failing, so a caller that goes on to use the program knows it is there.
-Future<bool> runProgramAction(BuildContext context, ProgramStores programs, ProgramStatus status, String action, {String? channel, String? also}) async {
+Future<bool> runProgramAction(BuildContext context, ProgramStores programs, ProgramStatus status, String action, {String? channel, String? also, bool review = false}) async {
   final title = status.info.title;
   final ProgramPlan plan;
   try {
@@ -197,12 +204,17 @@ Future<bool> runProgramAction(BuildContext context, ProgramStores programs, Prog
     return false;
   }
   if (!context.mounted) return false;
-  final confirmed = await showSelectableDialog<bool>(
-    context: context,
-    builder: (_) => PlanDialog(plan: plan, title: title, also: also),
-  );
-  if (confirmed != true || !context.mounted) return false;
-  final run = programs.apply(plan);
+  // The press is the yes. The plan is shown first only when it is asked for, for a removal, and for the first install of a file the
+  // publisher gives nothing to check; what it says otherwise is said in the progress.
+  final asks = review || planNeedsYes(plan);
+  if (asks) {
+    final confirmed = await showSelectableDialog<bool>(
+      context: context,
+      builder: (_) => PlanDialog(plan: plan, title: title, also: also),
+    );
+    if (confirmed != true || !context.mounted) return false;
+  }
+  final run = programs.apply(plan, notes: asks ? const [] : planNotes(AppText.of(context), plan));
   await showSelectableDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -216,10 +228,24 @@ Future<bool> runProgramAction(BuildContext context, ProgramStores programs, Prog
   }
 }
 
-/// Installs the runtime [provider] that the host's Store lists for a program an overlay needs: the host's plan is shown for the
-/// person to confirm, then run with its progress. Says so when the host lists no such runtime now. The result is whether it was
+/// Whether a plan waits for the person's yes before it runs: a removal, and the first install of a file the publisher gives nothing
+/// to check. An update of what is installed does not ask again.
+bool planNeedsYes(ProgramPlan plan) => plan.action == 'uninstall' || (plan.action == 'install' && plan.hasUnverified);
+
+/// What a plan says that nobody had to answer, one line each: what it changes outside Canoa's folder, what it runs, a file nothing
+/// checks, and the publisher's notices. Said in the progress and kept in the summary, so none is lost.
+List<String> planNotes(AppText text, ProgramPlan plan) => [
+  for (final change in plan.changes) text('store.said_change', {'kind': change.kind, 'target': change.target, 'detail': change.detail}),
+  for (final step in plan.steps) text('store.said_step', {'step': step}),
+  for (final each in plan.downloads)
+    if (!each.verified) text('store.said_unverified', {'uri': each.uri}),
+  ...plan.notices,
+];
+
+/// Installs the runtime [provider] that the host's Store lists for a program an overlay needs: run at once with its progress, as the
+/// Install button does, or with the plan shown first when [review] is set. Says so when the host lists no such runtime now. The result is whether it was
 /// installed, so a caller that asks the host what the overlay needs again knows to.
-Future<bool> installRuntime(BuildContext context, ProgramStores programs, String provider) async {
+Future<bool> installRuntime(BuildContext context, ProgramStores programs, String provider, {bool review = false}) async {
   try {
     await programs.ensure();
   } on Object catch (error) {
@@ -232,7 +258,7 @@ Future<bool> installRuntime(BuildContext context, ProgramStores programs, String
     return false;
   }
   if (!context.mounted) return false;
-  return runProgramAction(context, programs, status, status.hasManaged ? 'update' : 'install');
+  return runProgramAction(context, programs, status, status.hasManaged ? 'update' : 'install', review: review);
 }
 
 /// Puts the host's copy of [status]'s program back to the version before, after the person confirms.
@@ -428,6 +454,9 @@ class _ProgressDialogState extends State<ProgressDialog> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(context.t('store.job_waiting'), key: const Key('program-queued'), style: text.bodyMedium),
             ),
+          // What the plan said that was not asked first stays above the install's lines, and after it ends.
+          for (final (at, note) in run.notes.indexed)
+            Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(note, key: Key('program-note-$at'), style: text.bodySmall)),
           if (!ended) LinearProgressIndicator(key: const Key('program-bar'), value: run.queued ? 0 : run.fraction),
           const SizedBox(height: 8),
           ConstrainedBox(
@@ -638,7 +667,7 @@ List<UpdateCandidate> programUpdates(ProgramStores programs, AppText text) => [
                 if (!each.verified) text('store.update_all_unverified', {'uri': each.uri}),
               ...plan.notices,
             ],
-            queue: () => programs.queue(plan),
+            queue: () => programs.queue(plan, notes: planNotes(text, plan)),
             settle: () async => await programs.isAt(status.info.provider, plan.version ?? status.latest?.version) ? null : text('store.update_all_lost'),
           );
         },

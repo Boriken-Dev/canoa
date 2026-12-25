@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:caney/shell.dart' show ShellNotices;
+
 import '../brand.dart';
 import '../config/canoa_config.dart';
 import '../l10n/app_text.dart';
@@ -16,6 +18,7 @@ import 'overlay_needs.dart' show NeedLine;
 import 'overlay_page.dart' show AllowOverlayExtension, OverlayPage, oneLine;
 import 'programs.dart' show ProgramStores;
 import 'programs_view.dart' show installRuntime;
+import 'split_action.dart';
 import 'store.dart';
 import 'store_banner.dart';
 import 'store_cards.dart';
@@ -263,11 +266,14 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
           ),
         Wrap(spacing: 8, children: [
           for (final offer in {for (final line in unmet) ?line.offer})
-            TextButton(
-              key: Key('overlay-needs-install-$name-$offer'),
-              onPressed: widget.runtimes == null && widget.showType == null ? null : () => unawaited(_installRuntime(offer)),
-              child: const Text('Install from the Store'),
-            ),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(
+                key: Key('overlay-needs-install-$name-$offer'),
+                onPressed: widget.runtimes == null && widget.showType == null ? null : () => unawaited(_installRuntime(offer)),
+                child: const Text('Install from the Store'),
+              ),
+              if (widget.runtimes != null) SeeFirstArrow(name: offer, onReview: () => unawaited(_installRuntime(offer, review: true))),
+            ]),
           if (unmet.any((line) => line.runs != null) && c.home != null)
             TextButton(
               key: Key('overlay-prepare-$name'),
@@ -276,16 +282,19 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
             ),
           if (source is GitOverlay && c.home != null)
             if (hasUpdate)
-              FilledButton.icon(
-                key: Key('overlay-update-$name'),
+              SplitButton(
+                key: Key('overlay-update-split-$name'),
+                buttonKey: Key('overlay-update-$name'),
+                name: name,
                 onPressed: c.busy != null ? null : () => unawaited(_update(name, source)),
+                onReview: c.busy != null ? null : () => unawaited(_update(name, source, review: true)),
                 icon: const Icon(Icons.arrow_circle_up, size: 18),
                 label: Text(context.t('overlays.update')),
               )
             else
               TextButton(
                 key: Key('overlay-update-$name'),
-                onPressed: c.busy != null ? null : () => unawaited(_update(name, source)),
+                onPressed: c.busy != null ? null : () => unawaited(_update(name, source, review: true)),
                 child: Text(context.t('overlays.check_updates')),
               ),
           if (source is GitOverlay && fromStore && c.home != null)
@@ -299,22 +308,39 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
     );
   }
 
-  /// Shows the host's plan for the runtime [offer] and installs it on the yes, then asks the host what the overlays need again. With
+  /// Installs the runtime [offer] with the host's plan, at once or after the plan is shown, then asks the host what the overlays need again. With
   /// no programs to install from, shows the Programs type.
-  Future<void> _installRuntime(String offer) async {
+  Future<void> _installRuntime(String offer, {bool review = false}) async {
     final runtimes = widget.runtimes;
     if (runtimes == null) {
       widget.showType?.call(programsTypeId);
       return;
     }
-    if (!await installRuntime(context, runtimes, offer)) return;
+    if (!await installRuntime(context, runtimes, offer, review: review)) return;
     await c.refresh();
   }
 
   static String _short(String digest) => digest.length > 19 ? '${digest.substring(0, 19)}…' : digest;
 
-  Future<void> _update(String name, GitOverlay source) async {
+  /// Brings the overlay [name] to what its source holds now, at once: it is checked and applied as one step, and what the plan would
+  /// have asked about (a manifest that changes) is said in a notice. With [review] the check comes first, and the files it would change
+  /// are shown for the person to apply or not; that is also what the check button does, which asks only what changed.
+  Future<void> _update(String name, GitOverlay source, {bool review = false}) async {
     final home = c.home!;
+    if (!review) {
+      final text = AppText.of(context);
+      var manifest = false;
+      await c.run(text('store.update_all_updating', {'name': name}), () async {
+        // The pin is the digest of what is installed; the newer tree has another, and applying pins it.
+        final update = await home.overlays.check(name, source.pinnedTo(null), catalog: home.overlays.installed(name)?.catalog);
+        manifest = [...update.added, ...update.changed].any((path) => path == 'overlay.cfg' || path == 'OVERLAY.md');
+        if (update.changesNothing) return;
+        final record = await home.overlays.apply(update);
+        await c.apply(c.config.withOverlayPin(name, record.digest!));
+      });
+      if (manifest && mounted) ShellNotices.maybeOf(context)?.show('$name: ${text('store.update_all_manifest')}');
+      return;
+    }
     // The pin is the digest of what is installed; the newer tree has another, and applying pins it.
     final update = await c.run('Checking $name', () => home.overlays.check(name, source.pinnedTo(null), catalog: home.overlays.installed(name)?.catalog));
     if (update == null || !mounted) return;
@@ -473,6 +499,8 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
       onUpdate: updating == null || c.busy != null ? null : () => unawaited(_update(updating.$1, updating.$2)),
       onOpen: () => unawaited(_open(listed)),
       onInstall: c.home == null || c.busy != null ? null : () => unawaited(_quickInstall(listed)),
+      // What the arrow shows first is the page: what the overlay holds, its pin and what it needs, with an Install of its own.
+      onReview: c.home == null || c.busy != null ? null : () => unawaited(_open(listed)),
     );
   }
 

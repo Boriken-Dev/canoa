@@ -477,8 +477,9 @@ List<ExtensionStoreItem> _itemsOf(TypeModels models) {
         installed: model.on,
         verified: model.verified,
         engines: [for (final engine in model.engines) StoreEngine(id: engine.id, label: engine.label, installed: engine.installed)],
-        install: model.installAction == null ? null : (context) => _choose(context, models, model.id, model.installAction!, model.engines),
-        remove: model.removeAction == null ? null : (context) => _choose(context, models, model.id, model.removeAction!, model.engines),
+        install: model.installAction == null ? null : (context) => _choose(context, models, model.id, model.installAction!, engines: model.engines),
+        review: model.installAction == null ? null : (context) => _choose(context, models, model.id, model.installAction!, engines: model.engines, review: true),
+        remove: model.removeAction == null ? null : (context) => _choose(context, models, model.id, model.removeAction!, engines: model.engines),
         details: (context, config) => ModelPage(models: models, id: model.id),
       ),
   ];
@@ -548,9 +549,10 @@ Future<void> _failed(BuildContext context, String title, Object error) => showSe
   ),
 );
 
-/// What + does for the model or build [id]: [action], once the person has read what it takes, one step at a time. A model that is downloaded
-/// for a program that is not on the host asks for that program first, in the one confirmation that shows the program's plan.
-Future<void> _choose(BuildContext context, TypeModels models, String id, ModelAction action, [List<ModelEngine> engines = const []]) async {
+/// What + does for the model or build [id]: [action], one step at a time, at once. It asks first only for what the person alone can
+/// choose (the form an engine's file is written in), for a removal, and when [review] shows what it takes first. A model that is
+/// downloaded for a program that is not on the host installs that program first, as its Install button would.
+Future<void> _choose(BuildContext context, TypeModels models, String id, ModelAction action, {List<ModelEngine> engines = const [], bool review = false}) async {
   final program = models.program;
   final programs = models.programs;
   final needs = program != null && !program.installed && action.steps.contains(fetchFilesStep);
@@ -564,7 +566,7 @@ Future<void> _choose(BuildContext context, TypeModels models, String id, ModelAc
     final status = programs.status(program.provider);
     if (status != null) {
       if (!context.mounted) return;
-      final installed = await runProgramAction(context, programs, status, 'install', also: '${action.title}. ${action.confirm}');
+      final installed = await runProgramAction(context, programs, status, 'install', review: review, also: '${action.title}. ${action.confirm}');
       if (!installed || !context.mounted) return;
       await _run(context, models, id, action, const {});
       return;
@@ -573,8 +575,13 @@ Future<void> _choose(BuildContext context, TypeModels models, String id, ModelAc
   if (!context.mounted) return;
   // A removal asks nothing of the engines: only what + installs is written in a form.
   final installs = !action.takesAway;
-  final picks = await _confirm(context, title: action.title, text: action.confirm, action: action.label, engines: installs ? [for (final engine in engines) if (!engine.installed) engine] : const []);
-  if (picks == null || !context.mounted) return;
+  final choices = installs ? [for (final engine in engines) if (!engine.installed && engine.variants.isNotEmpty) engine] : const <ModelEngine>[];
+  var picks = const <String, String>{};
+  if (review || !installs || choices.isNotEmpty) {
+    final answered = await _confirm(context, title: action.title, text: action.confirm, action: action.label, engines: installs ? [for (final engine in engines) if (!engine.installed) engine] : const []);
+    if (answered == null || !context.mounted) return;
+    picks = answered;
+  }
   await _run(context, models, id, action, picks);
 }
 
@@ -756,7 +763,7 @@ class _ModelPageState extends State<ModelPage> {
                     alignment: Alignment.centerLeft,
                     child: FilledButton.tonal(
                       key: Key('model-add-engine-$at'),
-                      onPressed: () => unawaited(_choose(context, widget.models, model.id, action, model.engines)),
+                      onPressed: () => unawaited(_choose(context, widget.models, model.id, action, engines: model.engines)),
                       child: Text(action.title),
                     ),
                   ),

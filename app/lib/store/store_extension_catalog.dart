@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../desktop/control_client.dart';
+import '../l10n/app_text.dart';
 import '../selectable.dart';
+import 'package:caney/shell.dart' show ShellNotices;
 import '../shell/confirm_remove.dart';
 import 'programs.dart';
-import 'programs_view.dart' show PlanDialog;
+import 'programs_view.dart' show PlanDialog, planNotes;
 import 'store_extension.dart';
 
 /// One extension an extensions catalog lists, as the host's `extension/catalogs` gives it: the catalog's claim, shown before
@@ -263,6 +265,9 @@ class ExtensionCatalogs extends ChangeNotifier {
             install: may
                 ? (context) => _install(context, loaded.label, extension)
                 : null,
+            review: may
+                ? (context) => _install(context, loaded.label, extension, review: true)
+                : null,
             remove: may && _installed.contains(extension.name)
                 ? (context) => _remove(context, extension.name)
                 : null,
@@ -273,8 +278,9 @@ class ExtensionCatalogs extends ChangeNotifier {
   Future<void> _install(
     BuildContext context,
     String catalog,
-    CatalogExtension extension,
-  ) async {
+    CatalogExtension extension, {
+    bool review = false,
+  }) async {
     final client = await _control();
     final ProgramPlan plan;
     try {
@@ -296,17 +302,23 @@ class ExtensionCatalogs extends ChangeNotifier {
       return;
     }
     if (!context.mounted) return;
-    final confirmed = await showSelectableDialog<bool>(
-      context: context,
-      builder: (_) => PlanDialog(plan: plan, title: extension.name),
-    );
-    if (confirmed != true || !context.mounted) return;
+    // The press is the yes: the plan is shown first when it is asked for and when a file the publisher gives nothing to check is
+    // fetched, which an extension's first install is the only time it can be; what it says otherwise is said while it installs.
+    final asks = review || plan.hasUnverified;
+    if (asks) {
+      final confirmed = await showSelectableDialog<bool>(
+        context: context,
+        builder: (_) => PlanDialog(plan: plan, title: extension.name),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+    final notes = asks ? const <String>[] : planNotes(AppText.of(context), plan);
     final navigator = Navigator.of(context, rootNavigator: true);
     unawaited(
       showSelectableDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _Working(title: 'Installing ${extension.name}'),
+        builder: (_) => _Working(title: 'Installing ${extension.name}', notes: notes),
       ),
     );
     Object? applied;
@@ -325,6 +337,7 @@ class ExtensionCatalogs extends ChangeNotifier {
       return;
     }
     navigator.pop();
+    if (notes.isNotEmpty && context.mounted) ShellNotices.maybeOf(context)?.show('${extension.name}: ${notes.join(' ')}');
     await load();
     await saved?.call();
     // The host serves what it added at once and says so; only what it could not add waits for it to start again.
@@ -414,23 +427,28 @@ class ExtensionCatalogs extends ChangeNotifier {
 }
 
 class _Working extends StatelessWidget {
-  const _Working({required this.title});
+  const _Working({required this.title, this.notes = const []});
 
   final String title;
+
+  /// What the plan said that was not asked first.
+  final List<String> notes;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
     key: const Key('extension-store-working'),
     title: Text(title),
-    content: const Column(
+    content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LinearProgressIndicator(),
-        SizedBox(height: 8),
-        Text(
+        const LinearProgressIndicator(),
+        const SizedBox(height: 8),
+        const Text(
           'The host fetches it and checks it against the digest before it keeps any of it.',
         ),
+        for (final (at, note) in notes.indexed)
+          Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, key: Key('extension-store-note-$at'))),
       ],
     ),
   );

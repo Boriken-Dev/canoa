@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -276,9 +277,10 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
       source: 'from the registry $host · ${entry.name} ${entry.version}${entry.repositoryUrl == null ? '' : ' · ${entry.repositoryUrl}'}',
       compatibility: runtimes.isEmpty ? null : 'Needs ${(runtimes.toList()..sort()).join(' or ')}',
       state: installed ? 'Installed' : null,
-      actionLabel: 'Install…',
+      actionLabel: 'Install',
       actionKey: Key('mcp-install-${entry.name}'),
       onAction: () => unawaited(_review(entry)),
+      onReview: () => unawaited(_review(entry, ask: true)),
       onOpen: () => unawaited(_details(entry, host, installed)),
     );
   }
@@ -302,15 +304,17 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
         technical: {'server.json digest': entry.digest},
         action: FilledButton.tonal(
           key: const Key('entry-details-action'),
-          onPressed: () => unawaited(_review(entry, fromDetails: true)),
+          onPressed: () => unawaited(_review(entry, fromDetails: true, ask: true)),
           child: const Text('Review and install…'),
         ),
       ),
     ));
   }
 
-  /// Shows what installing would write, from the `server.json` fetched, and writes it only on a yes.
-  Future<void> _review(McpRegistryEntry entry, {bool fromDetails = false}) async {
+  /// Installs the server at once when nothing is left for the person to choose: one way to run it that this computer can, no value
+  /// it needs, and a name that is free. Otherwise, and with [ask], shows what installing would write, from the `server.json`
+  /// fetched, and writes it only on a yes.
+  Future<void> _review(McpRegistryEntry entry, {bool fromDetails = false, bool ask = false}) async {
     final options = optionsOf(entry.server);
     final found = <String, bool>{};
     for (final option in options) {
@@ -318,7 +322,12 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
       if (runtime != null && !found.containsKey(runtime)) found[runtime] = await c.findProgram?.call(runtime) != null;
     }
     if (!mounted) return;
-    final picked = await showSelectableDialog<(McpOption, String)>(
+    final usable = [for (final option in options) if (option.refusal == null && (option.runtime == null || found[option.runtime] == true)) option];
+    final name = entry.installName;
+    final (McpOption, String)? plain = !ask && usable.length == 1 && usable.single.needs.isEmpty && isEntryName(name) && !c.config.profile.mcp.containsKey(name)
+        ? (usable.single, name)
+        : null;
+    final picked = plain ?? await showSelectableDialog<(McpOption, String)>(
       context: context,
       builder: (_) => McpInstallDialog(
         entry: entry,
@@ -334,6 +343,7 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
       await c.installMcp(entry, picked.$1, picked.$2);
     });
     if (!mounted) return;
+    if (plain != null && c.problem == null) ShellNotices.maybeOf(context)?.show(context.t('store.mcp_installed_off', {'name': picked.$2}));
     if (fromDetails) Navigator.of(context).pop();
     view.discover = false;
   }
