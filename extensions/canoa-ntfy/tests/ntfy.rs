@@ -280,6 +280,25 @@ fn it_describes_itself_as_a_notifier_that_takes_replies() {
 }
 
 #[test]
+fn redact_schema_defaults_to_false() {
+    use guatiao::{FromValue as _, Map, TryAsRef};
+
+    let info = Ntfy.describe().expect("described");
+    let schema = info.schema.expect("schema");
+    let redact = TryAsRef::<Map>::try_as_ref(&schema)
+        .and_then(|map| map.get("properties"))
+        .and_then(TryAsRef::<Map>::try_as_ref)
+        .and_then(|props| props.get("redact"))
+        .and_then(TryAsRef::<Map>::try_as_ref)
+        .expect("redact schema");
+    assert_eq!(
+        redact.get("default").and_then(|v| bool::from_value(v).ok()),
+        Some(false),
+        "{redact:?}"
+    );
+}
+
+#[test]
 fn timeout_seconds_schema_requires_at_least_one_and_zero_is_refused() {
     use guatiao::{
         FromValue as _, Map, ToValue as _, TryAsRef,

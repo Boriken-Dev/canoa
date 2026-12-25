@@ -305,7 +305,6 @@ try {
     await typing(first, "Server", "http://127.0.0.1:9", [640, 450]);
     await typing(first, "Token", "tk_ana_secret", [640, 450]);
     await pressing(first, "Redact", [640, 450]);
-    await pressing(first, "Yes");
     await pressing(first, "Advanced", [640, 450]);
     await typing(first, "Time to answer", "12", [640, 450]);
     await pressing(first, "Add");

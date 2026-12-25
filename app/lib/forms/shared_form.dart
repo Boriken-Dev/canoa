@@ -114,6 +114,7 @@ class SharedForm extends StatefulWidget {
     this.choices = const {},
     this.notes = const {},
     this.unsetChoice = false,
+    this.unsetWithDefault = false,
     this.onSubmitted,
     this.textPrefix,
     this.enabled = true,
@@ -141,6 +142,10 @@ class SharedForm extends StatefulWidget {
 
   /// Draws an optional boolean as a choice of not set, yes and no, for when a value not given means something of its own.
   final bool unsetChoice;
+
+  /// When [unsetChoice] is true, draws a defaulted optional boolean as a choice too (not set, yes, no) rather than a switch
+  /// showing its default, for forms where leaving a flag unset passes a layer below or the command's own choice.
+  final bool unsetWithDefault;
 
   /// Hears Enter in a one-line box, with the member's path.
   final ValueChanged<String>? onSubmitted;
@@ -355,6 +360,9 @@ class _SharedFormState extends State<SharedForm> {
 
   Widget _field(BuildContext context, FormFieldSlot slot, Widget standard) {
     if (_linesOf(slot)) return _row(context, slot, _LinesField(key: Key('form-field-${slot.path}'), slot: slot, enabled: widget.enabled), sideBySide: true);
+    if (widget.unsetChoice && !widget.unsetWithDefault && slot.schema.isBool && !slot.required && slot.schema.hasDefault) {
+      return _defaultedSwitch(context, slot);
+    }
     if (slot.schema.node['x-from-secret'] != true) return standard;
     final key = slot.path;
     return _row(
@@ -370,6 +378,41 @@ class _SharedFormState extends State<SharedForm> {
           widget.controller._source(key, source);
           widget.onSource?.call(key, source);
         },
+      ),
+    );
+  }
+
+  /// Draws an optional boolean with a schema default as a switch showing the default, used when [unsetChoice] is on and "not set"
+  /// means nothing of its own ([unsetWithDefault] is false).
+  Widget _defaultedSwitch(BuildContext context, FormFieldSlot slot) {
+    final held = slot.value;
+    final on = held is bool ? held : slot.schema.defaultValue == true;
+    final editable = slot.enabled && !slot.schema.readOnly;
+    void set(bool? value) => slot.setValue(value == true);
+    final words = CanoaFormWords(AppText.of(context), textPrefix: widget.textPrefix, unsetOf: _unsetOf);
+    final title = slot.required ? words.requiredTitle(slot.title) : slot.title;
+    final said = [
+      FormProse.plain(slot.help),
+      ?slot.problem,
+      if (slot.note case final note?) FormProse.plain(note),
+    ].where((text) => text.isNotEmpty).join('\n');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: _row(
+        context,
+        slot,
+        Semantics(
+          container: true,
+          label: title,
+          hint: said.isEmpty ? null : said,
+          child: Align(
+            key: Key('form-field-${slot.path}'),
+            alignment: AlignmentDirectional.centerStart,
+            child: slot.widget == 'checkbox'
+                ? Checkbox(value: on, onChanged: editable ? set : null)
+                : Switch(value: on, onChanged: editable ? set : null),
+          ),
+        ),
       ),
     );
   }

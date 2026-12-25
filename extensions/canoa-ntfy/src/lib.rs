@@ -64,7 +64,7 @@ struct NtfySettings {
     #[form(widget = "password")]
     token: Option<Secret<String>>,
     /// Send only the event's name and no session title or agent: the notice passes through the server.
-    #[schema(section = "ntfy", title = "Redact")]
+    #[schema(section = "ntfy", title = "Redact", default = Some(false))]
     redact: Option<bool>,
     /// How long the server may take to answer, in seconds; 10 when empty.
     #[schema(advanced, section = "ntfy", title = "Time to answer")]

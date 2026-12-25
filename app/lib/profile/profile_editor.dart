@@ -454,6 +454,7 @@ class _ItemSectionState extends State<_ItemSection> {
             form: item.form,
             values: widget.values,
             unsetChoice: true,
+            unsetWithDefault: true,
             choices: widget.choices,
             onChanged: (_) => widget.onChanged(_form.values()),
           ),

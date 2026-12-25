@@ -62,6 +62,7 @@ final class _Host implements NotificationsHost {
         'properties': {
           'topic': {'type': 'string', 'title': 'Topic'},
           'token': {'type': 'string', 'title': 'Token', 'writeOnly': true},
+          'redact': {'type': 'boolean', 'title': 'Redact', 'default': false},
         },
       },
       form: {},
@@ -300,6 +301,29 @@ void main() {
     await tester.tap(find.byKey(const Key('add-notifier-submit')));
     await tester.pumpAndSettle();
     expect(host.saved.last.secrets, isEmpty);
+  });
+
+  testForm('ntfy redact is a switch showing its false default', (tester) async {
+    final (host, _) = await _open(tester);
+    await tester.tap(find.byKey(const Key('add-notifier')));
+    await tester.pumpAndSettle();
+
+    final redactSwitch = find.descendant(of: find.byKey(const Key('form-field-redact')), matching: find.byType(Switch));
+    expect(redactSwitch, findsOneWidget);
+    expect(tester.widget<Switch>(redactSwitch).value, isFalse);
+
+    await tester.enterText(find.byKey(const Key('notifier-name')), 'phone');
+    await tester.enterText(find.byKey(const Key('form-field-topic')), 'mine');
+    await tester.tap(redactSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(redactSwitch).value, isTrue);
+    await tester.tap(find.byKey(const Key('add-notifier-submit')));
+    await tester.pumpAndSettle();
+    expect(host.saved.last.settings, {'topic': 'mine', 'redact': true});
+
+    await tester.tap(find.byKey(const Key('notifier-edit phone')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(redactSwitch).value, isTrue);
   });
 
   testWidgets('a page with no host says so, and the Allow button is still there where the device asks', (tester) async {

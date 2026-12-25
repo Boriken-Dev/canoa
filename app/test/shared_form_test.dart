@@ -309,6 +309,37 @@ void main() {
     expect(find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'Read docs.'), findsOneWidget);
   });
 
+  testForm('under unsetChoice, a defaulted flag is a switch unless unsetWithDefault is set', (tester) async {
+    const schema = {
+      'type': 'object',
+      'properties': {
+        'redact': {'type': 'boolean', 'title': 'Redact', 'default': false},
+        'verify': {'type': 'boolean', 'title': 'Verify', 'default': true},
+        'plain': {'type': 'boolean', 'title': 'Plain'},
+      },
+    };
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: schema, unsetChoice: true)));
+    await tester.pumpAndSettle();
+
+    Switch switchAt(String name) => tester.widget<Switch>(find.descendant(of: find.byKey(Key('form-field-$name')), matching: find.byType(Switch)));
+    expect(switchAt('redact').value, isFalse);
+    expect(switchAt('verify').value, isTrue);
+    expect(tester.widget(find.byKey(const Key('form-field-plain'))), isA<DropdownButtonFormField<int>>());
+    expect(controller.values(), isEmpty);
+
+    await tester.tap(find.descendant(of: find.byKey(const Key('form-field-redact')), matching: find.byType(Switch)));
+    await tester.pumpAndSettle();
+    expect(switchAt('redact').value, isTrue);
+    expect(controller.values(), {'redact': true});
+
+    final layered = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(controller: layered, schema: schema, unsetChoice: true, unsetWithDefault: true)));
+    await tester.pumpAndSettle();
+    expect(tester.widget(find.byKey(const Key('form-field-redact'))), isA<DropdownButtonFormField<int>>());
+    expect(find.byType(Switch), findsNothing);
+  });
+
   testForm('a member of an entry of a list is one short row, its help shown when it is pointed at', (tester) async {
     const schema = {
       'type': 'object',
