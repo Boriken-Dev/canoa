@@ -1664,7 +1664,8 @@ stop_permille = 1000
             &Config::from_str_in(&format!("{ACCOUNTS}{config}"), std::path::Path::new("."))
                 .expect("the configuration"),
         );
-        Limits::open(&log, Some(dir.clone()), table, Box::new(|| None));
+        let db = crate::host_db::HostDb::open(Some(&dir)).expect("the state database");
+        Limits::open(&log, Some(db), table, Box::new(|| None));
         (under(&log, "default"), log, dir)
     }
 

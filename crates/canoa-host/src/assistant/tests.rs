@@ -6,8 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Assistant, Failure, Info, Record, folder_in};
+use alloc::sync::Arc;
+
+use super::{Assistant, Failure, Info, Record, folder_in, kept_session};
 use crate::config::{AssistantSource, Config};
+use crate::host_db::HostDb;
 
 const AGENTS: &str = "[host.agents.a]\nprogram = \"x\"\nshared = true\n[host.agents.plain]\nprogram = \"x\"\n[profiles.calm]\nmodel = \"small\"\n[host.roles.r]\nmembers = [{ agent = \"a\" }]\n[host.roles.mixed]\nmembers = [{ agent = \"a\" }, { agent = \"plain\" }]\n";
 
@@ -101,37 +104,46 @@ fn a_relative_folder_is_under_the_documents_folder_and_an_absolute_one_is_kept()
 }
 
 #[test]
-fn the_kept_session_is_read_back_and_an_unreadable_file_is_none() {
+fn the_kept_session_is_read_back_by_the_next_host_on_the_same_home() {
     let home = std::env::temp_dir().join(format!("canoa-assistant-home-{}", std::process::id()));
+    drop(std::fs::remove_dir_all(&home));
     std::fs::create_dir_all(&home).expect("home");
     let record = Record {
         session: "s-1".to_owned(),
         entry: "a".to_owned(),
         source: "r".to_owned(),
     };
-    std::fs::write(
-        home.join("assistant.json"),
-        serde_json::to_vec(&record).expect("written"),
-    )
-    .expect("kept");
+    let first = HostDb::open(Some(&home)).expect("opened");
+    assert_eq!(kept_session(&first), None);
+    Assistant::new(Arc::clone(&first)).keep(record.clone());
     assert_eq!(
-        Assistant::new(Some(&home))
-            .inner
-            .lock()
-            .expect("lock")
-            .record,
-        Some(record)
+        kept_session(&first),
+        Some(("a".to_owned(), "s-1".to_owned()))
     );
-    std::fs::write(home.join("assistant.json"), b"not json").expect("garbled");
+    // A host started again over the same file finds it, and so does one that holds the file beside it.
+    for db in [first, HostDb::open(Some(&home)).expect("opened again")] {
+        assert_eq!(
+            Assistant::new(db).inner.lock().expect("lock").record,
+            Some(record.clone())
+        );
+    }
+    drop(std::fs::remove_dir_all(&home));
+}
+
+#[test]
+fn a_session_kept_in_memory_is_the_one_assistants_alone() {
+    let db = HostDb::open(None).expect("a database");
+    let assistant = Assistant::new(Arc::clone(&db));
+    assistant.keep(Record {
+        session: "s-2".to_owned(),
+        entry: "a".to_owned(),
+        source: "r".to_owned(),
+    });
     assert_eq!(
-        Assistant::new(Some(&home))
-            .inner
-            .lock()
-            .expect("lock")
-            .record,
-        None
+        kept_session(&db),
+        Some(("a".to_owned(), "s-2".to_owned()))
     );
-    let _ = std::fs::remove_dir_all(&home);
+    assert_eq!(kept_session(&HostDb::open(None).expect("another")), None);
 }
 
 #[test]

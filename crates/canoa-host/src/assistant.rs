@@ -1,5 +1,5 @@
 //! The assistant's session: the one lasting conversation of the person (`[host.assistant]`). The host keeps its id in
-//! `assistant.json` of its home, finds that session again when it is running or its log was kept (`shared_keep_log`), and makes a
+//! `assistant_session` table of its state database, finds that session again when it is running or its log was kept (`shared_keep_log`), and makes a
 //! new one on the entry (or the member a role gives) when it is neither.
 //!
 //! A session is made as the person's own link makes one: `initialize` naming the preset, the member's account and profile, then
@@ -13,6 +13,7 @@
     reason = "threads, locks, files and the clock are std's"
 )]
 
+use alloc::sync::Arc;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -22,6 +23,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AssistantConfig, AssistantSource};
+use crate::host_db::{HostDb, only};
 use crate::local::{Link, LinkError};
 use crate::serve::Local;
 
@@ -36,14 +38,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What `assistant.json` holds: the session, the entry that runs it and the name `[host.assistant]` gave its source when it was
-/// made, so a configuration that now names another source makes a new session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Record {
-    session: String,
-    entry: String,
-    source: String,
-}
+// What the host's state database keeps of the session: the session, the entry that runs it and the name `[host.assistant]` gave
+// its source when it was made, so a configuration that now names another source makes a new session.
+use crate::host_db::AssistantSession as Record;
 
 /// What `assistant/open` answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -94,16 +91,26 @@ pub(crate) struct Seat {
     pub(crate) effort: Option<String>,
 }
 
-/// The entry and session `assistant.json` of the home `dir` keeps, which the host never lets go idle.
-pub(crate) fn kept_session(dir: &Path) -> Option<(String, String)> {
-    let bytes = std::fs::read(dir.join("assistant.json")).ok()?;
-    let record = serde_json::from_slice::<Record>(&bytes).ok()?;
-    Some((record.entry, record.session))
+/// The session the database `db` holds, if it holds one it can read.
+fn stored(db: &HostDb) -> Option<Record> {
+    db.store()
+        .read(|tx| {
+            Ok::<_, coqui_db::Error>(tx.get(&db.tables().assistant_session, &only())?)
+        })
+        .map_err(|error| tracing::warn!("the assistant's session could not be read: {error}"))
+        .ok()
+        .flatten()
+        .map(|stored| stored.row)
+}
+
+/// The entry and session the database `db` keeps, which the host never lets go idle.
+pub(crate) fn kept_session(db: &HostDb) -> Option<(String, String)> {
+    stored(db).map(|record| (record.entry, record.session))
 }
 
 /// The assistant's session of a host.
 pub(crate) struct Assistant {
-    state_file: Option<PathBuf>,
+    db: Arc<HostDb>,
     /// Held for a whole `open`, so two requests never make two sessions.
     opening: Mutex<()>,
     inner: Mutex<Inner>,
@@ -123,16 +130,12 @@ impl core::fmt::Debug for Assistant {
 }
 
 impl Assistant {
-    /// The assistant of a host whose home is `dir`, with the session it kept in `dir/assistant.json`; with no home it is
-    /// remembered while the host runs.
-    pub(crate) fn new(dir: Option<&Path>) -> Self {
-        let state_file = dir.map(|dir| dir.join("assistant.json"));
-        let record = state_file
-            .as_ref()
-            .and_then(|file| std::fs::read(file).ok())
-            .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok());
+    /// The assistant of a host whose state is `db`, with the session it kept there; a database in memory remembers it while the
+    /// host runs.
+    pub(crate) fn new(db: Arc<HostDb>) -> Self {
+        let record = stored(&db);
         Self {
-            state_file,
+            db,
             opening: Mutex::new(()),
             inner: Mutex::new(Inner {
                 record,
@@ -244,13 +247,14 @@ impl Assistant {
         Ok(opened(session, true))
     }
 
-    /// Remembers the session in memory and, with a home, in `assistant.json`.
+    /// Remembers the session in memory and in the state database.
     fn keep(&self, record: Record) {
         let mut inner = lock(&self.inner);
-        if let Some(file) = &self.state_file
-            && let Ok(bytes) = serde_json::to_vec(&record)
-            && let Err(error) = crate::replace::write_file(file, &bytes, crate::replace::PRIVATE)
-        {
+        let written = self.db.store().write(|tx| {
+            tx.put_at(&self.db.tables().assistant_session, &only(), &record)?;
+            Ok::<_, coqui_db::Error>(())
+        });
+        if let Err(error) = written {
             tracing::warn!("the assistant's session was not kept: {error}");
         }
         inner.record = Some(record);

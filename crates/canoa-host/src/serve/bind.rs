@@ -374,6 +374,7 @@ fn bind_notices(
     services: String,
     telemetry: &Arc<crate::telemetry::Telemetry>,
     generations: &Arc<crate::generation::Generations>,
+    state_db: &Arc<crate::host_db::HostDb>,
 ) -> (Arc<crate::notify::Hub>, Option<crate::notify::run::Record>) {
     let store: Option<Arc<dyn canoa::config_store::ConfigStore>> =
         match (&options.account_layers, &options.config_file) {
@@ -389,8 +390,9 @@ fn bind_notices(
     };
     let hub = crate::notify::Hub::new(source, Some(services));
     hub.telling(Arc::clone(telemetry));
-    let record = options.state_dir.as_ref().map(|home| {
-        let (record, start) = crate::notify::run::Record::begin(home, env!("CARGO_PKG_VERSION"));
+    let record = options.state_dir.as_ref().map(|_home| {
+        let (record, start) =
+            crate::notify::run::Record::begin(state_db, env!("CARGO_PKG_VERSION"));
         let event = match start {
             crate::notify::run::Start::First => None,
             crate::notify::run::Start::Restarted => Some("host_restarted"),
@@ -1149,6 +1151,7 @@ fn build_control_hub(
     services: Arc<crate::services::Services>,
     environments: &Arc<crate::environments::Environments>,
     (assist, roles): (Arc<crate::assist::Assist>, &Arc<crate::roles::Hub>),
+    state_db: &Arc<crate::host_db::HostDb>,
 ) -> Result<control::Control, ServeError> {
     // What `[host.disabled]` leaves off is read once, as the rest of `[host]` is; what it names that no library offers is only said.
     crate::disabled::install(config.disabled.clone());
@@ -1333,9 +1336,9 @@ fn build_control_hub(
         )),
         None => kept,
     };
-    let kept = kept.with_assistant(Arc::new(crate::assistant::Assistant::new(
-        options.state_dir.as_deref(),
-    )));
+    let kept = kept.with_assistant(Arc::new(crate::assistant::Assistant::new(Arc::clone(
+        state_db,
+    ))));
     // The stores are given or built without extensions: the ones of the generation in force are added to them as it changes.
     let kept = kept
         .with_services(services)
@@ -1464,6 +1467,8 @@ impl Serving {
             host_services,
             Arc::clone(&generations),
         ));
+        // The host's own state: in the home, or in memory for a run that keeps none or a file that cannot be used.
+        let state_db = crate::host_db::HostDb::kept(options.state_dir.as_deref());
         let usage_log = options.state_dir.as_ref().map(|home| {
             Arc::new(crate::usage_log::UsageLog::open(
                 crate::usage_log::dir_of(home),
@@ -1471,12 +1476,12 @@ impl Serving {
                 crate::usage_splice::unix_now(),
             ))
         });
-        if let (Some(log), Some(home)) = (&usage_log, &options.state_dir) {
+        if let (Some(log), Some(_)) = (&usage_log, &options.state_dir) {
             // The limits follow canoa.cfg as it changes, so a limit made in Settings reaches the next turn.
             let layers = options.account_layers.clone();
             crate::limits::Limits::open(
                 log,
-                Some(crate::usage_log::dir_of(home)),
+                Some(Arc::clone(&state_db)),
                 crate::limits::Table::of(config),
                 Box::new(move || {
                     let config = crate::config::Config::load_layers(layers.as_ref()?).ok()?;
@@ -1545,11 +1550,7 @@ impl Serving {
             .as_ref()
             .map(|dir| Arc::new(kept::Kept::new(dir.join("shared_sessions"))));
         let lasting = Arc::new(kept::Lasting::default());
-        if let Some((entry, session)) = options
-            .state_dir
-            .as_deref()
-            .and_then(crate::assistant::kept_session)
-        {
+        if let Some((entry, session)) = crate::assistant::kept_session(&state_db) {
             lasting.hold(&entry, &session);
         }
         if let Some(kept) = &kept {
@@ -1587,7 +1588,7 @@ impl Serving {
             crate::environments::Environments::following(config, Arc::clone(&generations));
         crate::reach::install(Arc::clone(&environments), config.reach);
         let (notices, run_record) =
-            bind_notices(config, options, services.handle(), &telemetry, &generations);
+            bind_notices(config, options, services.handle(), &telemetry, &generations, &state_db);
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }
@@ -1610,6 +1611,7 @@ impl Serving {
             Arc::clone(&services),
             &environments,
             (Arc::clone(&assist), &state.roles),
+            &state_db,
         )?
         .with_notices(Arc::clone(&notices))
         .with_setup(Arc::clone(&setup))

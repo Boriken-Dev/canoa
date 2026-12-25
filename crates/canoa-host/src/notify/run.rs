@@ -1,17 +1,15 @@
-//! What the host's home remembers of its last run (`run.json`: `version`, `started_at`, `ended`), so the next start can say whether
-//! the host restarted or was updated. A home with no file is a first run and fires nothing.
+//! What the host's home remembers of its last run (the `last_run` row of its state database: `version`, `started_at`, `ended`), so
+//! the next start can say whether the host restarted or was updated. A home with no row is a first run and fires nothing, and so
+//! is one whose database cannot be read: the start is then told as a first one, which is all a person can notice.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
-    reason = "files are std's"
+    reason = "the clock is std's"
 )]
 
-use std::path::Path;
+use alloc::sync::Arc;
 
-use serde_json::{Value, json};
-
-/// The file in the host's home.
-pub(crate) const FILE: &str = "run.json";
+use crate::host_db::{HostDb, LastRun, only};
 
 /// How this start compares with the last run in the same home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,62 +22,54 @@ pub(crate) enum Start {
     Updated,
 }
 
-fn seconds() -> u64 {
+fn seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
+        .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
 }
 
-fn write(home: &Path, version: &str, started: u64, ended: bool) {
-    let text = json!({"version": version, "started_at": started, "ended": ended}).to_string();
-    if let Err(error) =
-        std::fs::create_dir_all(home).and_then(|()| std::fs::write(home.join(FILE), text))
-    {
-        tracing::warn!("the run record could not be written: {error}");
-    }
-}
-
-/// Records this start in `home` and says how it compares with the last one.
-pub(crate) fn begin(home: &Path, version: &str) -> Start {
-    let last = std::fs::read(home.join(FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|value| {
-            value
-                .get("version")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
-    write(home, version, seconds(), false);
-    match last {
-        None => Start::First,
-        Some(last) if last == version => Start::Restarted,
-        Some(_) => Start::Updated,
-    }
-}
-
-/// Records that the run that began at `started` ended in order.
-pub(crate) fn end(home: &Path, version: &str, started: u64) {
-    write(home, version, started, true);
+/// Writes the row that says a run of `version` began at `started` and `ended` or not, and answers the version the row held.
+fn write(db: &HostDb, run: &LastRun) -> Result<Option<String>, coqui_db::Error> {
+    db.store().write(|tx| {
+        let last = tx
+            .get(&db.tables().last_run, &only())?
+            .map(|stored| stored.row.version);
+        tx.put_at(&db.tables().last_run, &only(), run)?;
+        Ok(last)
+    })
 }
 
 /// The run this host is: recorded as ended in order when it is dropped.
 #[derive(Debug)]
 pub(crate) struct Record {
-    home: std::path::PathBuf,
+    db: Arc<HostDb>,
     version: String,
-    started: u64,
+    started: i64,
 }
 
 impl Record {
-    /// Records the start of a run in `home`, and says how it compares with the last one.
-    pub(crate) fn begin(home: &Path, version: &str) -> (Self, Start) {
-        let start = begin(home, version);
+    /// Records the start of a run in `db`, and says how it compares with the last one.
+    pub(crate) fn begin(db: &Arc<HostDb>, version: &str) -> (Self, Start) {
+        let started = seconds();
+        let run = LastRun {
+            version: version.to_owned(),
+            started_at: started,
+            ended: false,
+        };
+        let start = match write(db, &run) {
+            Ok(None) => Start::First,
+            Ok(Some(last)) if last == version => Start::Restarted,
+            Ok(Some(_)) => Start::Updated,
+            Err(error) => {
+                tracing::warn!("the run record could not be written: {error}");
+                Start::First
+            }
+        };
         (
             Self {
-                home: home.to_owned(),
+                db: Arc::clone(db),
                 version: version.to_owned(),
-                started: now(),
+                started,
             },
             start,
         )
@@ -88,39 +78,47 @@ impl Record {
 
 impl Drop for Record {
     fn drop(&mut self) {
-        end(&self.home, &self.version, self.started);
+        let run = LastRun {
+            version: self.version.clone(),
+            started_at: self.started,
+            ended: true,
+        };
+        if let Err(error) = write(&self.db, &run) {
+            tracing::warn!("the run record could not be written: {error}");
+        }
     }
-}
-
-/// The time a run begun now is recorded with.
-pub(crate) fn now() -> u64 {
-    seconds()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    struct Home(std::path::PathBuf);
-
-    impl Drop for Home {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+    #[test]
+    fn a_first_start_a_restart_and_an_update_are_told_apart() {
+        let db = HostDb::open(None).expect("a database");
+        assert_eq!(Record::begin(&db, "1.0.0").1, Start::First);
+        assert_eq!(Record::begin(&db, "1.0.0").1, Start::Restarted);
+        let (record, _) = Record::begin(&db, "1.0.0");
+        drop(record);
+        assert_eq!(Record::begin(&db, "1.0.0").1, Start::Restarted);
+        assert_eq!(Record::begin(&db, "1.1.0").1, Start::Updated);
     }
 
     #[test]
-    fn a_first_start_a_restart_and_an_update_are_told_apart() {
-        let folder = std::env::temp_dir().join(format!("canoa-run-record-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("a folder");
-        let home = Home(folder);
-        assert_eq!(begin(home.0.as_path(), "1.0.0"), Start::First);
-        assert_eq!(begin(home.0.as_path(), "1.0.0"), Start::Restarted);
-        end(home.0.as_path(), "1.0.0", now());
-        assert_eq!(begin(home.0.as_path(), "1.0.0"), Start::Restarted);
-        assert_eq!(begin(home.0.as_path(), "1.1.0"), Start::Updated);
-        std::fs::write(home.0.as_path().join(FILE), "not json").expect("written");
-        assert_eq!(begin(home.0.as_path(), "1.1.0"), Start::First);
+    fn the_last_run_is_marked_ended_when_the_record_is_dropped() {
+        let db = HostDb::open(None).expect("a database");
+        let (record, _) = Record::begin(&db, "1.0.0");
+        let read = || {
+            db.store()
+                .read(|tx| Ok::<_, coqui_db::Error>(tx.get(&db.tables().last_run, &only())?))
+                .expect("read")
+                .expect("a row")
+                .row
+        };
+        assert!(!read().ended);
+        drop(record);
+        let after = read();
+        assert!(after.ended);
+        assert_eq!(after.version, "1.0.0");
     }
 }

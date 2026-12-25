@@ -132,6 +132,25 @@ fn host_with(scratch: Scratch, shared: &str, table: &str, more: &str) -> Hosted 
     )
 }
 
+/// The ids of the assistant's sessions the home's state database holds, read as another program would read the file.
+fn kept_sessions(home: &Path) -> Vec<String> {
+    let file = home.join("state.sqlite3");
+    if !file.exists() {
+        return Vec::new();
+    }
+    let database = coqui_db::Database::builder(coqui_db::Location::file(&file))
+        .read_only(true)
+        .open()
+        .expect("the state database opens");
+    database
+        .read_statement("SELECT session FROM assistant_session", &[])
+        .expect("the table is read")
+        .rows
+        .iter()
+        .map(|row| row.text(0).expect("a session id"))
+        .collect()
+}
+
 fn host(table: &str, more: &str) -> Hosted {
     host_in(Scratch::new(), table, more)
 }
@@ -298,9 +317,8 @@ fn the_session_is_made_once_and_answered_again_while_it_runs() {
     assert_eq!(again["session_id"], session, "{again}");
     assert_eq!(again["cwd"], first["cwd"], "{again}");
 
-    let kept = std::fs::read_to_string(host.scratch.0.join("home").join("assistant.json"))
-        .expect("assistant.json is kept in the home");
-    assert!(kept.contains(&session), "{kept}");
+    let kept = kept_sessions(&host.scratch.0.join("home"));
+    assert_eq!(kept, [session.clone()], "the session is kept in the host's state database");
     host.stop();
 }
 
@@ -537,7 +555,7 @@ fn a_source_that_cannot_be_held_to_it_is_refused_by_name_and_never_started() {
         "its program was never started"
     );
     assert!(
-        !host.scratch.0.join("home").join("assistant.json").exists(),
+        kept_sessions(&host.scratch.0.join("home")).is_empty(),
         "no session was kept"
     );
     host.stop();

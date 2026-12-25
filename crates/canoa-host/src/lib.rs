@@ -37,6 +37,7 @@ mod generation;
 mod harness;
 mod history;
 pub mod home;
+mod host_db;
 pub mod host_log;
 mod inproc;
 mod kb_providers;

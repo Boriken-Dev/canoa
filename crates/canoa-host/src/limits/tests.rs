@@ -35,7 +35,8 @@ fn config(limits: &str) -> Config {
 
 fn limits_of(log: &Arc<UsageLog>, dir: &Path, text: &str) -> Arc<Limits> {
     let table = Table::of(&config(text));
-    Limits::open(log, Some(dir.to_owned()), table, Box::new(|| None))
+    let db = crate::host_db::HostDb::open(Some(dir)).expect("the state database");
+    Limits::open(log, Some(db), table, Box::new(|| None))
 }
 
 fn turn<'a>(account: &'a str, session: &'a str, profile: Option<&'a str>) -> Turn<'a> {

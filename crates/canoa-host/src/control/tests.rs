@@ -1119,7 +1119,7 @@ fn limits_are_read_with_the_usage_grant_and_one_turn_is_let_through_by_the_owner
     .expect("parses");
     Limits::open(
         &log,
-        Some(dir.clone()),
+        Some(crate::host_db::HostDb::open(Some(&dir)).expect("the state database")),
         Table::of(&config),
         Box::new(|| None),
     );

@@ -15,22 +15,23 @@
 mod evaluate;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub(crate) use evaluate::{Context, Reading, State, Table, evaluate};
 
+use coqui_db::records::{Filter, Order};
+
 use crate::config::{LimitScope, LimitWindow};
+use crate::host_db::HostDb;
 use crate::usage_log::UsageLog;
 
-/// The file in the log's folder that remembers which limits were announced in which window.
-const STATE_FILE: &str = "limits_state.json";
 /// How long the table read from canoa.cfg stands before it is read again.
 const TABLE_TTL: Duration = Duration::from_secs(2);
+/// The most rows of announcements read: a limit is a row, and a person sets a few.
+const MAX_ROWS: usize = 10_000;
 /// The least time between two looks the usage log's changes ask for.
 const RECHECK_EVERY: Duration = Duration::from_secs(1);
 /// The `_meta` key a refused turn's answer carries the limit under.
@@ -104,14 +105,8 @@ impl Announce for Notices {
 /// Where the host reads the limits from when canoa.cfg may have changed.
 pub(crate) type Source = Box<dyn Fn() -> Option<Table> + Send + Sync>;
 
-/// What was announced for a limit, and in which window.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-struct Announced {
-    limit: String,
-    window_start: i64,
-    warned: bool,
-    stopped: bool,
-}
+// What was announced for a limit, and in which window: a row of the host's state database.
+use crate::host_db::LimitAnnounced as Announced;
 
 /// One turn the person let through a stop.
 #[derive(Clone, Debug)]
@@ -134,7 +129,7 @@ struct Held {
 pub(crate) struct Limits {
     log: Weak<UsageLog>,
     source: Source,
-    file: Option<PathBuf>,
+    db: Option<Arc<HostDb>>,
     held: Mutex<Held>,
     sink: Mutex<Option<Arc<dyn Announce>>>,
 }
@@ -142,6 +137,50 @@ pub(crate) struct Limits {
 impl core::fmt::Debug for Limits {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Limits").finish_non_exhaustive()
+    }
+}
+
+/// What the database `db` holds of the limits' announcements: none when it cannot be read, which announces a limit once more.
+fn announced_in(db: &HostDb) -> Vec<Announced> {
+    db.store()
+        .read(|tx| {
+            Ok::<_, coqui_db::Error>(tx.find(
+                &db.tables().limit_announcements,
+                &Filter::all(),
+                &Order::by_key(),
+                MAX_ROWS,
+            )?)
+        })
+        .map(|rows| rows.into_iter().map(|stored| stored.row).collect())
+        .unwrap_or_else(|error| {
+            tracing::warn!("the limits' state could not be read: {error}");
+            Vec::new()
+        })
+}
+
+/// Writes the rows `rows` of the limits that changed, and only those.
+fn keep(db: &HostDb, rows: &[Announced]) {
+    let written = db.store().write(|tx| {
+        for row in rows {
+            tx.put(&db.tables().limit_announcements, row)?;
+        }
+        Ok::<_, coqui_db::Error>(())
+    });
+    if let Err(error) = written {
+        tracing::warn!("the limits' state could not be written: {error}");
+    }
+}
+
+/// Takes the rows of the limits `names` away: they are no longer in canoa.cfg.
+fn forget(db: &HostDb, names: &[String]) {
+    let removed = db.store().write(|tx| {
+        for name in names {
+            tx.delete(&db.tables().limit_announcements, &[coqui_db::Value::from(name.as_str())])?;
+        }
+        Ok::<_, coqui_db::Error>(())
+    });
+    if let Err(error) = removed {
+        tracing::warn!("the limits' state could not be written: {error}");
     }
 }
 
@@ -177,19 +216,17 @@ pub(crate) struct Gate {
 }
 
 impl Limits {
-    /// The limits of `table`, read again through `source` as canoa.cfg changes, kept over `log`: what was announced is remembered in
-    /// the log's folder (`dir`) when there is one.
+    /// The limits of `table`, read again through `source` as canoa.cfg changes, kept over `log`: what was announced is remembered
+    /// in the host's state database (`db`) when there is one, a row for each limit that changed.
     pub(crate) fn open(
         log: &Arc<UsageLog>,
-        dir: Option<PathBuf>,
+        db: Option<Arc<HostDb>>,
         table: Table,
         source: Source,
     ) -> Arc<Self> {
-        let file = dir.map(|dir| dir.join(STATE_FILE));
-        let announced = file
-            .as_ref()
-            .and_then(|file| std::fs::read(file).ok())
-            .and_then(|bytes| serde_json::from_slice::<Vec<Announced>>(&bytes).ok())
+        let announced = db
+            .as_deref()
+            .map(announced_in)
             .unwrap_or_default()
             .into_iter()
             .map(|each| (each.limit.clone(), each))
@@ -197,7 +234,7 @@ impl Limits {
         let limits = Arc::new(Self {
             log: Arc::downgrade(log),
             source,
-            file,
+            db,
             held: Mutex::new(Held {
                 table: Arc::new(table),
                 read_at: Instant::now(),
@@ -225,9 +262,21 @@ impl Limits {
             let fresh = (self.source)();
             held = lock(&self.held);
             if let Some(fresh) = fresh {
-                held.announced
-                    .retain(|name, _| fresh.limits.iter().any(|(each, _)| each == name));
+                let gone: Vec<String> = held
+                    .announced
+                    .keys()
+                    .filter(|name| !fresh.limits.iter().any(|(each, _)| each == *name))
+                    .cloned()
+                    .collect();
+                for name in &gone {
+                    held.announced.remove(name);
+                }
                 held.table = Arc::new(fresh);
+                if let Some(db) = &self.db
+                    && !gone.is_empty()
+                {
+                    forget(db, &gone);
+                }
             }
         }
         Arc::clone(&held.table)
@@ -284,9 +333,9 @@ impl Limits {
     /// Raises the event of each limit that reached a threshold it has not announced in its window.
     fn announce(&self, readings: &[Reading]) {
         let mut events = Vec::new();
-        let bytes = {
+        let rows = {
             let mut held = lock(&self.held);
-            let mut changed = false;
+            let mut changed = std::collections::BTreeSet::new();
             for reading in readings {
                 let key = reading.window_key();
                 let entry = held
@@ -303,7 +352,7 @@ impl Limits {
                         window_start: key,
                         ..Announced::default()
                     };
-                    changed = true;
+                    changed.insert(reading.name.clone());
                 }
                 let percent = reading.permille.map(|permille| permille / 10);
                 let mut raise = |kind: EventKind| {
@@ -326,32 +375,32 @@ impl Limits {
                     State::Stop if !entry.stopped => {
                         entry.stopped = true;
                         entry.warned = true;
-                        changed = true;
+                        changed.insert(reading.name.clone());
                         raise(EventKind::Stop);
                     }
                     State::Warn if !entry.warned => {
                         entry.warned = true;
-                        changed = true;
+                        changed.insert(reading.name.clone());
                         raise(EventKind::Warn);
                     }
                     // A figure with no window of its own that fell back may be announced again.
                     State::Ok if key == 0 && (entry.warned || entry.stopped) => {
                         entry.warned = false;
                         entry.stopped = false;
-                        changed = true;
+                        changed.insert(reading.name.clone());
                     }
                     _ => {}
                 }
             }
-            changed.then(|| {
-                let all: Vec<&Announced> = held.announced.values().collect();
-                serde_json::to_vec(&all).unwrap_or_default()
-            })
+            changed
+                .iter()
+                .filter_map(|name| held.announced.get(name).cloned())
+                .collect::<Vec<Announced>>()
         };
-        if let (Some(bytes), Some(file)) = (bytes, &self.file)
-            && let Err(error) = crate::replace::write_file(file, &bytes, crate::replace::SHARED)
+        if !rows.is_empty()
+            && let Some(db) = &self.db
         {
-            tracing::warn!("the limits' state could not be written: {error}");
+            keep(db, &rows);
         }
         let sink = lock(&self.sink).clone();
         for event in &events {

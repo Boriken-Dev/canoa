@@ -209,7 +209,8 @@ fn a_member_whose_account_a_spending_limit_stops_is_held_out_with_the_limit_as_i
     let now = crate::usage_splice::unix_now();
     let dir = world._dir.0.join("usage");
     let log = Arc::new(UsageLog::open(dir.clone(), 400, now));
-    let limits = Limits::open(&log, Some(dir), Table::of(&world.config), Box::new(|| None));
+    let db = crate::host_db::HostDb::open(Some(&dir)).expect("the state database");
+    let limits = Limits::open(&log, Some(db), Table::of(&world.config), Box::new(|| None));
     let role = &world.config.roles["planner"];
     let pool = pool_of(&world.config, "planner", role);
     let starter = Mover::new(&Idle, "", &[]);

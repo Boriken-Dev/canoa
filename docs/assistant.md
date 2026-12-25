@@ -84,7 +84,7 @@ check-ins. Without the table there is no assistant, and nothing in the app offer
 What the host reads today: exactly one of `role` and `entry` (the entry, or every member's entry of the role,
 needs `shared = true`), `preset` (a `[profiles.NAME]` the file holds) and `folder` (`assistant`, under
 `<Documents>/{{ folder }}/` unless absolute). Any other key, `checkins` among them, is refused by name until it
-is built. `assistant/open` answers the session the host kept in `assistant.json` of its home while that session
+is built. `assistant/open` answers the session the host kept in its state database while that session
 is running; one the host stopped on, or whose agent ended, is loaded again from its kept log (`shared_keep_log`),
 and a new one is made in the folder only when that log is gone or the load is refused. The host never ends this
 session for being idle and never takes its log for old, whatever `shared_idle_seconds` says of the entry's others.
