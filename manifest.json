@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 2,
         "example": 144,
-        "test": 226
+        "test": 311
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4436,6 +4436,27 @@
         "path": "bindings/dart/coqui_transport_web",
         "ref": "229434c420a9a55282c6b2e413cff905eb8721d8",
         "url": "https://github.com/Boriken-Dev/coqui-transport-web.git"
+      },
+      {
+        "mode": "checkout",
+        "package": "guatiao",
+        "path": "bindings/dart/guatiao",
+        "ref": "b1637b8c87e414ea134d390dc96e2eed4663ceb8",
+        "url": "https://github.com/Boriken-Dev/guatiao.git"
+      },
+      {
+        "mode": "checkout",
+        "package": "guatiao_flutter",
+        "path": "bindings/dart/guatiao_flutter",
+        "ref": "b1637b8c87e414ea134d390dc96e2eed4663ceb8",
+        "url": "https://github.com/Boriken-Dev/guatiao.git"
+      },
+      {
+        "mode": "checkout",
+        "package": "guatiao_intake",
+        "path": "bindings/dart/guatiao_intake",
+        "ref": "b1637b8c87e414ea134d390dc96e2eed4663ceb8",
+        "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
         "mode": "checkout",
@@ -4625,7 +4646,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "dcae7d3924c270d409d562e3b57f435761879c14",
+  "sourceCommit": "59ce67c987dd802fe664164b4cdba58f507994f7",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8500,13 +8521,19 @@
       "crates": 835,
       "gitSources": 27,
       "lock": "Cargo.lock",
-      "lockSha256": "8ecdcd51851b3bcf7dde6bb2f285caced7d873165067cc58e31086188278da7a"
+      "lockSha256": "e5624b04db159af9db3fbefe0aa71d0098f02062b35b83caddf8c564b6cb5756"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
       "gitSources": 0,
       "item": "app wasm-bindgen-cli",
       "lockSha256": "653f29ed961fa8ea7264a9e28bc096e4badf258e86d1764e35c1ddf3cdd63f8a"
+    },
+    "crates-web_guatiao": {
+      "crates": 0,
+      "gitSources": 1,
+      "lock": "app/tool/guatiao_wasm.lock",
+      "lockSha256": "c4111bb6299334b818805ca94a1cd080572ce313aae5c8fe40d5ece7543aae95"
     },
     "crates-web_noise": {
       "crates": 67,
