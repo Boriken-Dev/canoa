@@ -71,7 +71,7 @@ void main() {
   testWidgets('each update of a streamed message of a long conversation is counted', (tester) async {
     final (seen, notices) = await _measure(tester, 'in front');
     _hold(seen, notices, {
-      'widgets rebuilt': 4174.5,
+      'widgets rebuilt': 2691,
       'store notices': 1,
       'transcript folds': 1,
       'entries folded': 502,
@@ -87,7 +87,7 @@ void main() {
   testWidgets('and after the person has looked at the other sections, which the frame keeps built', (tester) async {
     final (seen, notices) = await _measure(tester, 'visited', visited: ['hosts', 'terminal', 'store', 'settings']);
     _hold(seen, notices, {
-      'widgets rebuilt': 4174.5,
+      'widgets rebuilt': 2691,
       'store notices': 1,
       'transcript folds': 1,
       'entries folded': 502,

@@ -15,7 +15,9 @@ import '../ledger/session_ledger.dart';
 import '../selectable.dart';
 import '../session_store.dart';
 import '../sources/source_icons.dart';
+import '../sources/sources.dart' show AgentSource;
 import '../theme/canoa_mark.dart';
+import '../shell/selected_builder.dart';
 import '../theme/look.dart';
 import 'session_groups.dart';
 
@@ -154,8 +156,10 @@ class _SessionRailState extends State<SessionRail> {
         const SizedBox(height: 6),
         const Divider(height: 1),
         Expanded(
-          child: ListenableBuilder(
+          // The list is drawn again when its shape changes (who is in it, where, which is open); a row follows its own session.
+          child: SelectedBuilder<List<Object?>>(
             listenable: Listenable.merge([store, _grouping]),
+            select: _shape,
             builder: (context, _) => _list(context),
           ),
         ),
@@ -163,22 +167,37 @@ class _SessionRailState extends State<SessionRail> {
     );
   }
 
+  /// The groups to show, each with its key, label, sessions and whether it folds.
+  List<({String key, String label, List<ChatSession> sessions, bool folds, String header})> _groups() => switch (_grouping.value) {
+    SessionGrouping.status => [
+      for (final MapEntry(key: group, value: sessions) in groupSessions(widget.store.listed).entries)
+        (key: group.name, label: group.label, sessions: sessions, folds: group.folds, header: 'group ${group.name}'),
+    ],
+    SessionGrouping.workspace => [
+      for (final group in groupByWorkspace(widget.store.listed))
+        (key: group.key, label: group.label, sessions: group.sessions, folds: group.folds, header: 'workspace ${group.key}'),
+    ],
+  };
+
+  /// What the list is made of, apart from what each row says of its own session: the groups and who is in each, the session shown,
+  /// the minute the ages are counted at, and which conversations are open, which the earlier ones are the rest of.
+  List<Object?> _shape() {
+    final store = widget.store;
+    return [
+      _grouping.value,
+      store.selectedId,
+      store.ledger,
+      widget.now().millisecondsSinceEpoch ~/ 60000,
+      for (final group in _groups()) ...[group.key, group.label, group.folds, group.header, group.sessions.length, for (final session in group.sessions) session.id],
+      for (final session in store.sessions) ...[session.peerId, session.remoteSessionId, session.status == SessionStatus.disconnected],
+    ];
+  }
+
   Widget _list(BuildContext context) {
     final store = widget.store;
-    final grouping = _grouping.value;
     final selected = store.selected;
     final now = widget.now();
-    // The groups to show, each with its key, label, sessions and whether it folds.
-    final groups = switch (grouping) {
-      SessionGrouping.status => [
-        for (final MapEntry(key: group, value: sessions) in groupSessions(store.listed).entries)
-          (key: group.name, label: group.label, sessions: sessions, folds: group.folds, header: 'group ${group.name}'),
-      ],
-      SessionGrouping.workspace => [
-        for (final group in groupByWorkspace(store.listed))
-          (key: group.key, label: group.label, sessions: group.sessions, folds: group.folds, header: 'workspace ${group.key}'),
-      ],
-    };
+    final groups = _groups();
     return NotificationListener<ScrollEndNotification>(
       onNotification: (_) {
         if (_scroll.hasClients) widget.onScroll?.call(_scroll.offset, end: true);
@@ -368,9 +387,41 @@ class _SessionRow extends StatefulWidget {
   State<_SessionRow> createState() => _SessionRowState();
 }
 
+/// What a row says of its session, and so what it follows: it is drawn again when one of these changes and not otherwise.
+typedef _RowView = ({
+  String title,
+  String agent,
+  AgentSource? source,
+  bool pinned,
+  bool archived,
+  SessionKind kind,
+  String? cwd,
+  RowState state,
+  bool bypass,
+  String? location,
+  String age,
+});
+
 class _SessionRowState extends State<_SessionRow> {
   final MenuController _menu = MenuController();
   bool _hover = false, _menuOpen = false;
+
+  _RowView _view() {
+    final session = widget.session;
+    return (
+      title: session.title,
+      agent: session.agent,
+      source: session.source,
+      pinned: session.pinned,
+      archived: session.archived,
+      kind: session.kind,
+      cwd: session.cwd,
+      state: rowStateOf(session),
+      bypass: widget.store.inBypass(session),
+      location: locationOf(session),
+      age: ageLabel(widget.now, session.lastActivity),
+    );
+  }
 
 
   /// Closes the menu, then runs an item of it once the menu is gone from the tree.
@@ -380,15 +431,15 @@ class _SessionRowState extends State<_SessionRow> {
     WidgetsBinding.instance.ensureVisualUpdate();
   };
 
-  List<Widget> _items() {
+  List<Widget> _items(_RowView view) {
     final session = widget.session;
     final actions = <(String, IconData, SingleActivator?, VoidCallback)>[
-      (session.pinned ? 'Unpin' : 'Pin', session.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+      (view.pinned ? 'Unpin' : 'Pin', view.pinned ? Icons.push_pin : Icons.push_pin_outlined,
         const SingleActivator(LogicalKeyboardKey.keyP), () => widget.store.setPinned(session, !session.pinned)),
       ('Rename', Icons.edit_outlined, const SingleActivator(LogicalKeyboardKey.keyR), widget.onRename),
       ('New session like this', Icons.call_split, const SingleActivator(LogicalKeyboardKey.keyF), widget.onFork),
       if (widget.onOpenWindow != null) (context.t('window.open'), Icons.open_in_new, const SingleActivator(LogicalKeyboardKey.keyW), widget.onOpenWindow!),
-      (session.archived ? 'Unarchive' : 'Archive', Icons.inventory_2_outlined,
+      (view.archived ? 'Unarchive' : 'Archive', Icons.inventory_2_outlined,
         const SingleActivator(LogicalKeyboardKey.keyA), () => widget.store.setArchived(session, !session.archived)),
       ('Close', Icons.close, const SingleActivator(LogicalKeyboardKey.keyC), widget.onClose),
     ];
@@ -404,9 +455,9 @@ class _SessionRowState extends State<_SessionRow> {
               },
           },
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (session.kind == SessionKind.chat)
+            if (view.kind == SessionKind.chat)
               const _MenuFact(label: 'Kind', value: 'Chat')
-            else if (session.cwd case final cwd? when cwd.isNotEmpty)
+            else if (view.cwd case final cwd? when cwd.isNotEmpty)
               _MenuFact(label: 'Workspace', value: cwd),
             for (final (label, icon, key, action) in actions)
               MenuItemButton(
@@ -440,27 +491,27 @@ class _SessionRowState extends State<_SessionRow> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final session = widget.session;
-    final store = widget.store;
+  Widget build(BuildContext context) => SelectedBuilder<_RowView>(listenable: widget.store, select: _view, builder: _content);
+
+  Widget _content(BuildContext context, _RowView view) {
     final chat = context.chatLook;
-    final state = rowStateOf(session);
+    final state = view.state;
     final stateColor = switch (state) {
       RowState.needsYou || RowState.failed => Theme.of(context).colorScheme.error,
       RowState.done => Theme.of(context).colorScheme.primary,
       _ => chat.muted,
     };
     final where = [
-      if (store.inBypass(session)) 'Bypass',
-      locationOf(session),
-      session.agent,
+      if (view.bypass) 'Bypass',
+      view.location,
+      view.agent,
     ].nonNulls.join(' · ');
     final showMenu = _hover || widget.active || _menuOpen || widget.touch;
     return MenuAnchor(
       controller: _menu,
       onOpen: () => setState(() => _menuOpen = true),
       onClose: () => setState(() => _menuOpen = false),
-      menuChildren: _items(),
+      menuChildren: _items(view),
       child: MouseRegion(
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
@@ -476,9 +527,9 @@ class _SessionRowState extends State<_SessionRow> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               contentPadding: const EdgeInsets.only(left: 12, right: 2),
               title: Row(children: [
-                if (session.source != null) ...[SourceMark.of(session.source, size: 14), const SizedBox(width: 6)],
-                Expanded(child: Text(session.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                if (session.pinned) Icon(Icons.push_pin, size: 12, color: chat.muted),
+                if (view.source != null) ...[SourceMark.of(view.source, size: 14), const SizedBox(width: 6)],
+                Expanded(child: Text(view.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                if (view.pinned) Icon(Icons.push_pin, size: 12, color: chat.muted),
               ]),
               subtitle: Row(children: [
                 _stateMark(context, state),
@@ -488,7 +539,7 @@ class _SessionRowState extends State<_SessionRow> {
                   child: Text(' · $where', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: chat.muted, fontSize: 12)),
                 ),
                 // The age stays whole: the agent's name is what gives way when the column is narrow.
-                Text(' · ${ageLabel(widget.now, session.lastActivity)}', maxLines: 1, style: TextStyle(color: chat.muted, fontSize: 12)),
+                Text(' · ${view.age}', maxLines: 1, style: TextStyle(color: chat.muted, fontSize: 12)),
               ]),
               trailing: showMenu
                   ? IconButton(

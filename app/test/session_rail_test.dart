@@ -366,6 +366,8 @@ void main() {
       first.asking();
       store.setArchived(first, true);
       await tester.pump();
+      // The request is put in the conversation after the notice of the change, which the list follows with a frame of its own.
+      await tester.pump();
       expect(find.textContaining('Archived'), findsNothing);
       expect(find.text('First'), findsOneWidget);
       expect(find.descendant(of: _row('First'), matching: find.text('Needs you')), findsOneWidget);
