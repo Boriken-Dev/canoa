@@ -397,6 +397,13 @@ impl Control {
         self
     }
 
+    /// Holds `models` as what the key of the offer `SERVICE:ACCOUNT` lists for speech, in place of the vendor's server.
+    #[cfg(test)]
+    pub(crate) fn with_account_models(self, offer: &str, models: &[&str]) -> Self {
+        self.say.with_account_models(offer, models);
+        self
+    }
+
     /// The terminals this host runs.
     #[cfg(test)]
     pub(crate) fn terminals(&self) -> &Terminals {

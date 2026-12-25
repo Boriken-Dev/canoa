@@ -452,6 +452,21 @@ impl Say {
             .unwrap_or_else(PoisonError::into_inner) = Some(services);
     }
 
+    /// Holds `models` as what the key of `offer` (`SERVICE:ACCOUNT`) lists, so a test asks no vendor's server.
+    #[cfg(test)]
+    pub(crate) fn with_account_models(&self, offer: &str, models: &[&str]) {
+        self.models
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                offer.to_owned(),
+                ModelsKept {
+                    at: Instant::now(),
+                    answer: Ok(models.iter().map(|model| (*model).to_owned()).collect()),
+                },
+            );
+    }
+
     pub(crate) fn call(
         &self,
         caller: &Caller,

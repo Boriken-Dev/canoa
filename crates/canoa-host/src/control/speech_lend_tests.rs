@@ -1192,13 +1192,15 @@ fn ask_control(control: &super::Control, method: &str, params: Value) -> Value {
 #[test]
 fn openai_key_account_lists_openai_voices_while_moved_or_other_standard_offers_none() {
     let home = home("say-openai", &ACCOUNTS, Some("sk-secret-key"), "");
-    let control = say_control(&home).with_stores(super::say_tests::stores_over(
-        &home.root,
-        Arc::new(super::say_tests::Description {
-            answer: Ok(canoa_openai::testing::OPENAPI),
-            asked: Arc::default(),
-        }),
-    ));
+    let control = say_control(&home)
+        .with_stores(super::say_tests::stores_over(
+            &home.root,
+            Arc::new(super::say_tests::Description {
+                answer: Ok(canoa_openai::testing::OPENAPI),
+                asked: Arc::default(),
+            }),
+        ))
+        .with_account_models("openai:work", &["tts-1"]);
     let listed = ask_control(&control, "speech/voices", json!({}));
     let providers = listed["result"]["providers"].as_array().expect("providers");
     let offered = providers
@@ -1211,6 +1213,7 @@ fn openai_key_account_lists_openai_voices_while_moved_or_other_standard_offers_n
     assert_eq!(offered["provider"], "speech_say_openai");
     assert!(offered.get("secrets_set").is_none(), "{offered}");
     assert!(offered.get("problem").is_none(), "{offered}");
+    assert!(offered.get("models_problem").is_none(), "{offered}");
     assert_eq!(offered["voices"].as_array().expect("voices").len(), 13);
     for excluded in ["openai:proxied", "openai:login", "openai:claude"] {
         assert!(
