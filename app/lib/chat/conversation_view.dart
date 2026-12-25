@@ -465,7 +465,7 @@ class _ConversationViewState extends State<ConversationView> {
     // The start screen of a new session is no conversation yet: no title, state or close button over it, and no tab.
     final start = session != null && session.isDraft && !widget.store.isStarting(session);
     final conversation = Column(children: [
-      if (tabs != null) HubTabStrip(hub: tabs, windowKey: PopoutHub.mainKey, narrow: widget.narrow),
+      if (tabs != null) HubTabStrip(hub: tabs, windowKey: PopoutHub.mainKey),
       Material(
         color: context.shellLook.bar,
         child: Padding(

@@ -374,6 +374,9 @@ ThemeData _components(ThemeData base, LookTokens look, ShellLook shell, ColorSch
 
 ThemeData themeFor(LookId id, Brightness brightness, {ChatDensity density = ChatDensity.normal}) {
   final (:canoa, :tokens, :shell) = lookFor(id, brightness);
+  // Material's widgets keep the density the look names; caney's tabs, buttons and bars follow the platform's where the look names none: a
+  // pointer's, which is lower, on a desktop, and a finger's on a phone.
+  final pieces = tokens.density == VisualDensity.standard ? tokens.copyWith(density: VisualDensity.adaptivePlatformDensity) : tokens;
   final scheme = _schemeFor(tokens, shell, brightness);
   final chat = chatLookFor(id, brightness, scheme, density: density);
   final base = ThemeData(
@@ -383,7 +386,7 @@ ThemeData themeFor(LookId id, Brightness brightness, {ChatDensity density = Chat
     scaffoldBackgroundColor: chat.bg,
     fontFamily: chat.monospace ? CanoaLook.monospaceFont : null,
     visualDensity: tokens.density,
-    extensions: [canoa, tokens, shell, chat],
+    extensions: [canoa, pieces, shell, chat],
   );
   return _components(base, tokens, shell, scheme);
 }

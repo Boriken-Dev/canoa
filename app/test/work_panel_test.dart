@@ -12,6 +12,8 @@ import 'package:canoa/shell/work_panel.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/work_panel_fixture.dart';
+
 import 'fixtures/conversation_frame.dart';
 import 'fixtures/popout_windows.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
@@ -282,15 +284,15 @@ void main() {
       await tester.pump();
       expect(find.text('Open a surface'), findsOneWidget);
       expect(_key('launch files'), findsOneWidget);
-      expect(_key('panel-add'), findsNothing, reason: 'the launcher is the menu while there is nothing open');
+      expect(stripAdd, findsNothing, reason: 'the launcher is the menu while there is nothing open');
       await tester.tap(_key('launch files'));
       await tester.pump();
       expect(find.text('Open a surface'), findsNothing);
-      expect(_key('tab files'), findsOneWidget);
+      expect(stripTab('files'), findsOneWidget);
       expect(find.byTooltip('New tab'), findsOneWidget);
-      await tester.tap(_key('panel-add'));
+      await tester.tap(stripAdd);
       await tester.pumpAndSettle();
-      await tester.tap(_key('open terminal'));
+      await tester.tap(find.text('Terminal'));
       await tester.pumpAndSettle();
       expect(rig.surfaces.of(rig.first.id).inSlot(SurfaceSlot.right).map((each) => each.surface.id), ['files', 'terminal']);
       expect(rig.surfaces.of(rig.first.id).activeIn(SurfaceSlot.right)!.surface.id, 'terminal');
@@ -308,17 +310,17 @@ void main() {
       await tester.tap(_key('probe Terminal'));
       await tester.pump();
       expect(find.text('Terminal 1'), findsOneWidget);
-      await tester.tap(_key('tab files'));
+      await tester.tap(stripTab('files'));
       await tester.pump();
       expect(find.text('Terminal 1').hitTestable(), findsNothing, reason: 'it is out of sight');
       expect(_made, hasLength(2), reason: 'neither was built again');
-      await tester.tap(_key('tab terminal'));
+      await tester.tap(stripTab('terminal'));
       await tester.pump();
       expect(find.text('Terminal 1'), findsOneWidget);
-      await tester.tap(_key('close terminal'));
+      await tester.tap(stripClose('terminal'));
       await tester.pump();
       expect(mine.find('terminal'), isNull);
-      expect(_key('tab terminal'), findsNothing);
+      expect(stripTab('terminal'), findsNothing);
       expect(mine.activeIn(SurfaceSlot.right)!.surface.id, 'files');
     });
 
@@ -407,7 +409,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('conversation of One'), findsOneWidget);
       expect(_key('probe Files'), findsOneWidget);
-      await tester.tap(_key('tab broken'));
+      await tester.tap(stripTab('broken'));
       await tester.pump();
       expect(find.textContaining('Broken could not be shown'), findsOneWidget);
     });
@@ -425,7 +427,7 @@ void main() {
       await tester.pump();
       final state = _made.single;
       expect(state.taps, 2);
-      await tester.tap(_key('panel-more'));
+      await tester.tap(frameMenu);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Move to the bottom panel'));
       await tester.pumpAndSettle();
@@ -437,7 +439,7 @@ void main() {
       expect(identical(mine.find('terminal')!.controller, opened.controller), isTrue);
       expect(mine.inSlot(SurfaceSlot.right), isEmpty);
       // And back, from the bottom panel's menu.
-      await tester.tap(find.descendant(of: find.byWidgetPredicate((widget) => widget is WorkPanelBar && widget.slot == SurfaceSlot.bottom), matching: _key('panel-more')));
+      await tester.tap(find.descendant(of: find.byWidgetPredicate((widget) => widget is WorkPanelBar && widget.slot == SurfaceSlot.bottom), matching: frameMenu));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Move to the right panel'));
       await tester.pumpAndSettle();
@@ -465,14 +467,16 @@ void main() {
       rig.layout.setPanelOpen(PanelSlot.right, true);
       await tester.pump();
       expect(find.text('a window of its own'), findsOneWidget, reason: 'in the main window a file or a terminal can go to one');
-      await tester.tap(find.byTooltip('Abrir en una ventana'));
+      await tester.tap(frameMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Abrir en una ventana'));
       await tester.pumpAndSettle();
       expect(windows.opened.single.title, 'Panel derecho');
       expect(rig.layout.panelPlacement(PanelSlot.right), PanelPlacement.window);
       final window = _key('window-0');
       expect(find.descendant(of: window, matching: find.text('no window of its own')), findsOneWidget,
           reason: 'it is in a window already: one way out for a person, the whole panel');
-      expect(find.descendant(of: window, matching: _key('tab own')), findsOneWidget, reason: 'Canoa\'s tabs in its bar');
+      expect(find.descendant(of: window, matching: stripTab('own')), findsOneWidget, reason: 'Canoa\'s tabs in its bar');
       expect(find.descendant(of: window, matching: find.byTooltip('Pestaña nueva')), findsOneWidget, reason: 'the bar in the app\'s language');
       expect(find.text('a window of its own'), findsNothing, reason: 'not in the main window too');
       await tester.tap(find.descendant(of: window, matching: find.byTooltip('Volver a la ventana principal')));
@@ -516,15 +520,15 @@ void main() {
       rig.layout.setPanelOpen(PanelSlot.right, true);
       rig.surfaces.of(rig.first.id).openSurface(_both[0]);
       await tester.pump();
-      expect(_key('tab files'), findsOneWidget);
+      expect(stripTab('files'), findsOneWidget);
       rig.show(rig.second);
       await tester.pump();
-      expect(_key('tab files'), findsNothing);
+      expect(stripTab('files'), findsNothing);
       expect(find.text('Open a surface'), findsOneWidget, reason: 'the second session has opened nothing');
       expect(find.text('conversation of Two'), findsOneWidget);
       rig.show(rig.first);
       await tester.pump();
-      expect(_key('tab files'), findsOneWidget);
+      expect(stripTab('files'), findsOneWidget);
       expect(rig.surfaces.of(rig.first.id).open.single.controller, isNotNull);
     });
   });

@@ -2,16 +2,20 @@
 // session is a tab of one window at a time. The windows are the fake seam's, drawn beside the app as the platform's root does.
 import 'dart:async';
 
+import 'package:caney/shell.dart' show TabStrip;
 import 'package:canoa/popout/hub_tabs.dart';
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/popout/popout_view.dart' show PopoutChat;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/tabs/session_tab_strip.dart';
 import 'package:canoa/theme/look.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton, kTertiaryButton;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/popout_windows.dart';
+import 'fixtures/work_panel_fixture.dart' show closeByHover, stripClose;
 import 'fixtures/scripted_agent.dart';
 
 Future<void> _settle(WidgetTester tester) async {
@@ -44,7 +48,7 @@ Future<_Scene> _scene(WidgetTester tester, {int count = 3, bool narrow = false})
     windows.host(
       MaterialApp(
         theme: themeFor(LookId.canoa, Brightness.light),
-        home: Scaffold(body: Column(children: [HubTabStrip(hub: hub, windowKey: PopoutHub.mainKey, narrow: narrow), const Expanded(child: SizedBox())])),
+        home: Scaffold(body: Column(children: [HubTabStrip(hub: hub, windowKey: PopoutHub.mainKey), const Expanded(child: SizedBox())])),
       ),
     ),
   );
@@ -52,8 +56,13 @@ Future<_Scene> _scene(WidgetTester tester, {int count = 3, bool narrow = false})
   return (store: store, hub: hub, windows: windows, sessions: sessions, agents: agents);
 }
 
-Finder _tab(ChatSession session) => find.byKey(Key('tab-open-${session.id}'));
-Finder _menuOf(ChatSession session) => find.byKey(Key('tab-menu-${session.id}'));
+Finder _tab(ChatSession session) => find.descendant(of: find.byType(SessionTabStrip), matching: find.byKey(ValueKey(session.id)));
+
+/// Opens the menu of [session]'s tab, which the right button does.
+Future<void> _openMenu(WidgetTester tester, Finder tab) async {
+  await tester.tap(tab, buttons: kSecondaryButton);
+  await tester.pumpAndSettle();
+}
 
 /// The strip of a window of its own, not the main window's.
 Finder get _inWindow => find.descendant(of: find.byType(TabbedWindow), matching: find.byType(HubTabStrip));
@@ -91,7 +100,7 @@ void main() {
     final other = await tester.runAsync(() => second.start(store)) as ChatSession;
     await tester.pump();
     expect(_tab(other), findsOneWidget);
-    expect(find.byKey(Key('tab-close-${other.id}')), findsOneWidget);
+    expect(stripClose(other.id), findsOneWidget);
     hub.closeTab(PopoutHub.mainKey, other);
     await tester.pump();
     expect(hub.mainTabs.sessions, [sessions[0].id]);
@@ -130,7 +139,7 @@ void main() {
     store.createDraft();
     await tester.pump();
     expect(_tab(sessions[0]), findsOneWidget);
-    await tester.tap(find.byKey(Key('tab-close-${sessions[0].id}')));
+    await closeByHover(tester, sessions[0].id);
     await tester.pump();
     expect(find.byType(SessionTabStrip), findsNothing, reason: 'no session is open: the start screen alone');
     expect(hub.mainTabs.isEmpty, isTrue);
@@ -157,7 +166,7 @@ void main() {
     final (:store, :hub, :windows, :sessions, :agents) = await _scene(tester);
     store.select(sessions[1].id);
     await tester.pump();
-    await tester.tap(find.byKey(Key('tab-close-${sessions[1].id}')));
+    await tester.tap(stripClose(sessions[1].id));
     await tester.pump();
     expect(hub.mainTabs.sessions, [sessions[0].id, sessions[2].id]);
     expect(store.selectedId, sessions[2].id, reason: 'the tab that followed is shown');
@@ -193,9 +202,8 @@ void main() {
     final (:store, :hub, :windows, :sessions, :agents) = await _scene(tester);
     store.select(sessions[1].id);
     await tester.pump();
-    await tester.tap(_menuOf(sessions[1]));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tab-move-new')));
+    await _openMenu(tester, _tab(sessions[1]));
+    await tester.tap(find.text('Move to new window'));
     await _settle(tester);
 
     expect(windows.opened, hasLength(1));
@@ -219,9 +227,8 @@ void main() {
     final (first, second) = (windows.opened[0], windows.opened[1]);
 
     // The third session's tab, in the main window, offers the two windows.
-    await tester.tap(_menuOf(sessions[2]));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tab-move-to')));
+    await _openMenu(tester, _tab(sessions[2]));
+    await tester.tap(find.text('Move to window…'));
     await tester.pumpAndSettle();
     expect(find.byKey(Key('tab-window-${first.id}')), findsOneWidget);
     expect(find.byKey(Key('tab-window-${second.id}')), findsOneWidget);
@@ -258,10 +265,9 @@ void main() {
 
     // The window's own strip, with two tabs, offers it.
     expect(_inWindow, findsOneWidget);
-    await tester.tap(find.descendant(of: _inWindow, matching: find.byKey(Key('tab-menu-${sessions[2].id}'))));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('tab-move-back')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('tab-move-back')));
+    await _openMenu(tester, find.descendant(of: _inWindow, matching: _tab(sessions[2])));
+    expect(find.text('Move back to the main window'), findsOneWidget);
+    await tester.tap(find.text('Move back to the main window'));
     await _settle(tester);
 
     expect(hub.placeOf(sessions[2]), PopoutHub.mainKey);
@@ -319,37 +325,42 @@ void main() {
   });
 
   testWidgets('a tab says what its session is doing: working, and waiting for an answer', (tester) async {
+    final semantics = tester.ensureSemantics();
     final (:store, :hub, :windows, :sessions, :agents) = await _scene(tester);
-    expect(find.byKey(const Key('tab-state-working')), findsNothing);
+    String said(Finder tab) => tester.getSemantics(tab).label;
+    expect(said(_tab(sessions[2])), isNot(contains('Working')));
 
     unawaited(store.sendText('go'));
     await _settle(tester);
-    expect(find.descendant(of: _tab(sessions[2]), matching: find.byKey(const Key('tab-state-working'))), findsOneWidget);
-    expect(find.descendant(of: _tab(sessions[0]), matching: find.byKey(const Key('tab-state-working'))), findsNothing);
+    expect(said(_tab(sessions[2])), contains('Working'));
+    expect(said(_tab(sessions[0])), isNot(contains('Working')));
 
     agents[2].ask(5, 'Edit a.txt');
     await _settle(tester);
-    expect(find.descendant(of: _tab(sessions[2]), matching: find.byKey(const Key('tab-state-needsYou'))), findsOneWidget);
-    expect(find.byTooltip('Needs you'), findsOneWidget);
+    expect(said(_tab(sessions[2])), contains('Needs you'));
 
     // The same marks are in a window of its own.
     await tester.runAsync(() => hub.moveToNewWindow(sessions[2]));
     await tester.runAsync(() => hub.moveToWindow(sessions[0], windows.opened.single.id));
     await _settle(tester);
-    expect(find.descendant(of: _inWindow, matching: find.byKey(const Key('tab-state-needsYou'))), findsOneWidget);
+    expect(said(find.descendant(of: _inWindow, matching: _tab(sessions[2]))), contains('Needs you'));
+    semantics.dispose();
   });
 
-  testWidgets('on a narrow screen the strip scrolls, and only the tab shown carries its buttons', (tester) async {
+  testWidgets('on a narrow screen the strip never scrolls: the tab shown keeps its label, and the rest are in the +N menu', (tester) async {
     final (:store, :hub, :windows, :sessions, :agents) = await _scene(tester, count: 6, narrow: true);
     expect(tester.takeException(), isNull, reason: 'six tabs do not overflow a phone');
-    expect(find.byKey(Key('tab-menu-${sessions[5].id}')), findsOneWidget);
-    expect(find.byKey(Key('tab-menu-${sessions[4].id}')), findsNothing);
-    expect(_tab(sessions[0]).evaluate(), isEmpty, reason: 'the first tabs are scrolled out; the current one is in view');
+    expect(find.descendant(of: find.byType(TabStrip), matching: find.byType(Scrollable)), findsNothing);
+    expect(find.text('Session F'), findsOneWidget, reason: 'the tab shown is there with its whole label');
+    expect(stripClose(sessions[5].id), findsOneWidget, reason: 'and carries its close button');
+    expect(find.textContaining('+'), findsOneWidget, reason: 'the tabs there is no room for are in a menu');
 
-    await tester.tap(_tab(sessions[4]));
+    await tester.tap(find.textContaining('+'));
     await tester.pumpAndSettle();
-    expect(store.selectedId, sessions[4].id);
-    expect(find.byKey(Key('tab-menu-${sessions[4].id}')), findsOneWidget);
+    await tester.tap(find.text('Session A'));
+    await tester.pumpAndSettle();
+    expect(store.selectedId, sessions[0].id);
+    expect(find.text('Session A'), findsOneWidget);
   });
 
   testWidgets('a tab in the window of a stand-in without windows has no move entries', (tester) async {
@@ -370,10 +381,94 @@ void main() {
       ),
     );
     expect(_tab(sessions[0]), findsOneWidget, reason: 'tabs work where windows do not');
-    expect(_menuOf(sessions[0]), findsOneWidget, reason: 'close is in the menu');
-    await tester.tap(_menuOf(sessions[0]));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('tab-move-new')), findsNothing);
-    expect(find.byKey(const Key('tab-close-item')), findsOneWidget);
+    await _openMenu(tester, _tab(sessions[0]));
+    expect(find.text('Move to new window'), findsNothing);
+    expect(find.text('Close'), findsOneWidget, reason: 'close is in the menu');
+    expect(find.text('Rename'), findsOneWidget);
+  });
+
+  group('the keyboard', () {
+    String? focused() => FocusManager.instance.primaryFocus?.debugLabel;
+
+    testWidgets('one Tab stop, the arrows between tabs, Enter chooses, Delete closes, Ctrl+Shift+Arrow moves, F2 renames, the menu key opens the menu', (tester) async {
+      final (:store, :hub, :windows, :sessions, :agents) = await _scene(tester);
+      // One stop: the shown tab. Tab does not go on to the other tabs; there is nothing else here to go to.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focused(), 'tab ${sessions[2].id}');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(focused(), 'tab ${sessions[2].id}', reason: 'the tabs are one stop, not three');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(focused(), 'tab ${sessions[2].id}');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(focused(), 'tab ${sessions[1].id}');
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pump();
+      expect(focused(), 'tab ${sessions[0].id}');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(store.selectedId, sessions[0].id);
+
+      // Moving: Ctrl+Shift with the arrows.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(hub.mainTabs.sessions, [sessions[1].id, sessions[0].id, sessions[2].id]);
+
+      // Renaming: F2 puts a field on the tab, and a name typed there is the session's.
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), 'Release notes');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(sessions[0].title, 'Release notes');
+      expect(sessions[0].namedByPerson, isTrue);
+
+      // The menu key opens the tab's menu.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Move to new window'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // Delete closes the tab the keyboard is at.
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(hub.mainTabs.sessions, hasLength(2));
+      expect(hub.mainTabs.contains(sessions[0].id), isFalse);
+    });
+
+    testWidgets('the middle button closes a tab, and the conversation goes on', (tester) async {
+      final (:store, :hub, :windows, :sessions, :agents) = await _scene(tester);
+      await tester.tap(_tab(sessions[1]), buttons: kTertiaryButton);
+      await tester.pumpAndSettle();
+      expect(hub.mainTabs.sessions, [sessions[0].id, sessions[2].id]);
+      expect(store.sessions.map((s) => s.id), contains(sessions[1].id), reason: 'closing a tab does not end the conversation');
+    });
+  });
+
+  testWidgets('a session that needs the person is the mark of the +N menu while its tab is in it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final (:store, :hub, :windows, :sessions, :agents) = await _scene(tester, count: 14, narrow: true);
+    unawaited(store.sendText('go'));
+    await _settle(tester);
+    agents[13].ask(5, 'Edit a.txt');
+    await _settle(tester);
+    store.select(sessions[0].id);
+    await _settle(tester);
+    expect(_tab(sessions[13]), findsNothing, reason: 'its tab has no room');
+    expect(find.bySemanticsLabel(RegExp(r'more tabs.*Needs you')), findsOneWidget);
+    semantics.dispose();
   });
 }

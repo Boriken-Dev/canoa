@@ -114,7 +114,7 @@ Future<({SessionSurfaces open, TerminalSurface surface, ChatSession session})> _
       store: store,
       onComment: (_) {},
       onOpenChild: () {},
-      child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
+      child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom)),
     ),
   );
   await _settle(tester);
@@ -224,9 +224,9 @@ void _tests() {
     final store = SessionStore();
     addTearDown(store.dispose);
     await _panel(tester, host, store);
-    await tester.tap(_key('panel-add'));
+    await tester.tap(stripAdd);
     await tester.pumpAndSettle();
-    await tester.tap(_key('open terminal'));
+    await tester.tap(find.text('Terminal'));
     await _settle(tester);
     expect(host.opened, hasLength(2));
 
@@ -235,7 +235,7 @@ void _tests() {
     expect(host.opened.map((shell) => shell.writes.join()), ['', 'two'], reason: 'the shown shell is the second');
     expect(host.opened[0].writes, isEmpty, reason: 'nothing typed went to the shell that is hidden');
 
-    await tester.tap(_key('tab terminal:1'));
+    await tester.tap(stripTab('terminal:1'));
     await tester.pumpAndSettle();
     await _click(tester);
     await tester.pump();

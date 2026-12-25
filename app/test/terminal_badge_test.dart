@@ -8,7 +8,6 @@ import 'dart:convert';
 
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
@@ -121,7 +120,6 @@ void main() {
             session: session,
             surfaces: open,
             offered: registry.availableFor(session, SurfaceSlot.bottom),
-            layout: CanoaLayout(),
           ),
         ),
       ),
@@ -129,7 +127,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await _settle(tester);
 
-    final tab = find.byKey(const ValueKey('tab terminal:1'));
+    final tab = find.byKey(const ValueKey('terminal:1'));
     expect(tab, findsOneWidget);
     expect(find.descendant(of: tab, matching: find.text('1')), findsOneWidget);
     final controller = open.open.single.controller;

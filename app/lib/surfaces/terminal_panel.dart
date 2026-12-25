@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show KeptAlive, NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show KeptAlive, NoticeKind, ShellNotices, ShellTab, TabStrip, ToolButton;
 import 'package:caney/web.dart' show viewDocument;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -85,132 +85,80 @@ class _TerminalPanelState extends State<TerminalPanel> {
     if (mounted) workspace.focused?.focusNode.requestFocus();
   });
 
-  Future<void> _rename(BuildContext context, TerminalTab tab) => renameTerminalTab(context, workspace, tab);
-
   Widget _toolbar(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final active = workspace.active;
     final pane = workspace.focused;
+    TerminalTab? tabOf(String id) => workspace.tabs.where((tab) => '${tab.id}' == id).firstOrNull;
     return Material(
       color: context.shellLook.bar,
-      child: SizedBox(
-        height: 38,
-        child: Row(children: [
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              children: [
-                for (final tab in workspace.tabs)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: Semantics(
-                      button: true,
-                      selected: identical(tab, active),
-                      label: tab.name,
-                      child: Material(
-                        color: identical(tab, active) ? context.shellLook.selected : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        child: InkWell(
-                          key: ValueKey('terminal tab ${tab.id}'),
-                          borderRadius: BorderRadius.circular(6),
-                          onTap: () => workspace.activate(tab),
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 10),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Text(tab.name, style: TextStyle(fontSize: 12.5, fontWeight: identical(tab, active) ? FontWeight.w600 : FontWeight.w400)),
-                              if (tab.panes.length > 1) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.vertical_split_outlined, size: 13, color: scheme.onSurfaceVariant)),
-                              IconButton(
-                                key: ValueKey('terminal close tab ${tab.id}'),
-                                tooltip: 'Close ${tab.name}',
-                                visualDensity: VisualDensity.compact,
-                                iconSize: 13,
-                                icon: const Icon(Icons.close),
-                                onPressed: () => workspace.closeTab(tab),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+      // A drag across the bar selects no tab's words.
+      child: SelectionContainer.disabled(child: TabStrip(
+      key: const ValueKey('terminal tabs'),
+      label: 'Shells',
+      tabs: [
+        for (final tab in workspace.tabs) ShellTab(id: '${tab.id}', label: tab.name, icon: tab.panes.length > 1 ? Icons.vertical_split_outlined : Icons.terminal),
+      ],
+      selected: active == null ? null : '${active.id}',
+      onSelect: (id) => switch (tabOf(id)) {
+        final tab? => workspace.activate(tab),
+        null => null,
+      },
+      onClose: (id) => switch (tabOf(id)) {
+        final tab? => workspace.closeTab(tab),
+        null => null,
+      },
+      onRename: (id, name) => switch (tabOf(id)) {
+        final tab? => workspace.rename(tab, name),
+        null => null,
+      },
+      onAdd: workspace.full ? null : workspace.newTab,
+      addTooltip: workspace.full ? 'The host holds ${TerminalWorkspace.limit} shells at most' : 'New shell',
+      trailing: [
+        ToolButton(
+          key: const ValueKey('terminal split'),
+          icon: Icons.vertical_split_outlined,
+          tooltip: 'Split: a second shell beside this one',
+          onPressed: active == null || active.panes.length >= 2 || workspace.full ? null : () => workspace.split(active),
+        ),
+        if (pane != null) ...[
+          ListenableBuilder(
+            listenable: pane.view,
+            builder: (context, _) => ToolButton(
+              key: const ValueKey('terminal copy'),
+              icon: Icons.content_copy_outlined,
+              tooltip: 'Copy the selected text',
+              onPressed: pane.selection == null ? null : () => unawaited(copyFromTerminal(context, pane)),
             ),
           ),
-          IconButton(
-            key: const ValueKey('terminal new'),
-            tooltip: workspace.full ? 'The host holds ${TerminalWorkspace.limit} shells at most' : 'New shell',
-            visualDensity: VisualDensity.compact,
-            iconSize: 18,
-            icon: const Icon(Icons.add),
-            onPressed: workspace.full ? null : workspace.newTab,
+          ToolButton(
+            key: const ValueKey('terminal paste'),
+            icon: Icons.content_paste_outlined,
+            tooltip: 'Paste into the shell',
+            onPressed: () => unawaited(pasteIntoTerminal(context, pane)),
           ),
-          IconButton(
-            key: const ValueKey('terminal split'),
-            tooltip: 'Split: a second shell beside this one',
-            visualDensity: VisualDensity.compact,
-            iconSize: 18,
-            icon: const Icon(Icons.vertical_split_outlined),
-            onPressed: active == null || active.panes.length >= 2 || workspace.full ? null : () => workspace.split(active),
+        ],
+        if (widget.onAttachText != null && pane != null) ...[
+          ListenableBuilder(
+            listenable: pane.view,
+            builder: (context, _) => ToolButton(
+              key: const ValueKey('terminal attach selection'),
+              icon: Icons.content_cut,
+              tooltip: 'Attach the selected text to your message',
+              onPressed: pane.selectedText == null ? null : () => widget.onAttachText!('terminal selection.txt', pane.selectedText!),
+            ),
           ),
-          if (active != null)
-            PopupMenuButton<String>(
-              key: const ValueKey('terminal menu'),
-              tooltip: 'Tab actions',
-              iconSize: 18,
-              padding: EdgeInsets.zero,
-              onSelected: (_) => unawaited(_rename(context, active)),
-              itemBuilder: (_) => const [PopupMenuItem(key: ValueKey('terminal rename'), value: 'rename', child: Text('Rename the tab'))],
-            ),
-          if (pane != null) ...[
-            ListenableBuilder(
-              listenable: pane.view,
-              builder: (context, _) => IconButton(
-                key: const ValueKey('terminal copy'),
-                tooltip: 'Copy the selected text',
-                visualDensity: VisualDensity.compact,
-                iconSize: 18,
-                icon: const Icon(Icons.content_copy_outlined),
-                onPressed: pane.selection == null ? null : () => unawaited(copyFromTerminal(context, pane)),
-              ),
-            ),
-            IconButton(
-              key: const ValueKey('terminal paste'),
-              tooltip: 'Paste into the shell',
-              visualDensity: VisualDensity.compact,
-              iconSize: 18,
-              icon: const Icon(Icons.content_paste_outlined),
-              onPressed: () => unawaited(pasteIntoTerminal(context, pane)),
-            ),
-          ],
-          if (widget.onAttachText != null && pane != null) ...[
-            ListenableBuilder(
-              listenable: pane.view,
-              builder: (context, _) => IconButton(
-                key: const ValueKey('terminal attach selection'),
-                tooltip: 'Attach the selected text to your message',
-                visualDensity: VisualDensity.compact,
-                iconSize: 18,
-                icon: const Icon(Icons.content_cut),
-                onPressed: pane.selectedText == null ? null : () => widget.onAttachText!('terminal selection.txt', pane.selectedText!),
-              ),
-            ),
-            IconButton(
-              key: const ValueKey('terminal attach output'),
-              tooltip: 'Attach the last output to your message',
-              visualDensity: VisualDensity.compact,
-              iconSize: 18,
-              icon: const Icon(Icons.attach_file),
-              onPressed: () {
-                final text = pane.lastOutput();
-                if (text != null) widget.onAttachText!('terminal output.txt', text);
-              },
-            ),
-          ],
-          const SizedBox(width: 4),
-        ]),
-      ),
-    );
+          ToolButton(
+            key: const ValueKey('terminal attach output'),
+            icon: Icons.attach_file,
+            tooltip: 'Attach the last output to your message',
+            onPressed: () {
+              final text = pane.lastOutput();
+              if (text != null) widget.onAttachText!('terminal output.txt', text);
+            },
+          ),
+        ],
+      ],
+    )));
   }
 
   Widget _elsewhere(BuildContext context) => Center(
@@ -256,12 +204,6 @@ class _TerminalPanelState extends State<TerminalPanel> {
       ]);
     },
   );
-}
-
-/// Asks for a new name for [tab] and renames it.
-Future<void> renameTerminalTab(BuildContext context, TerminalWorkspace workspace, TerminalTab tab) async {
-  final name = await showDialog<String>(context: context, builder: (context) => _RenameDialog(name: tab.name));
-  if (name != null) workspace.rename(tab, name);
 }
 
 /// Says [text] where the person looks, when there is somewhere to say it.
@@ -404,31 +346,3 @@ class _ScreenState extends State<_Screen> {
   );
 }
 
-class _RenameDialog extends StatefulWidget {
-  const _RenameDialog({required this.name});
-
-  final String name;
-
-  @override
-  State<_RenameDialog> createState() => _RenameDialogState();
-}
-
-class _RenameDialogState extends State<_RenameDialog> {
-  late final TextEditingController _field = TextEditingController(text: widget.name);
-
-  @override
-  void dispose() {
-    _field.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Rename the tab'),
-    content: TextField(key: const ValueKey('terminal rename field'), controller: _field, autofocus: true, onSubmitted: (value) => Navigator.pop(context, value)),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(key: const ValueKey('terminal rename ok'), onPressed: () => Navigator.pop(context, _field.text), child: const Text('Rename')),
-    ],
-  );
-}

@@ -52,7 +52,7 @@ void main() {
         _app(
           Builder(
             builder: (context) {
-              actions = tabActions(context, hub, PopoutHub.mainKey, session, closable: true);
+              actions = tabActions(context, hub, PopoutHub.mainKey, session);
               return const SizedBox();
             },
           ),
@@ -85,7 +85,7 @@ void main() {
         _app(
           Builder(
             builder: (context) {
-              actions = tabActions(context, hub, PopoutHub.mainKey, session, closable: true);
+              actions = tabActions(context, hub, PopoutHub.mainKey, session);
               return const SizedBox();
             },
           ),
@@ -110,7 +110,7 @@ void main() {
           language: 'es',
           Builder(
             builder: (context) {
-              actions = tabActions(context, hub, PopoutHub.mainKey, session, closable: true);
+              actions = tabActions(context, hub, PopoutHub.mainKey, session);
               return const SizedBox();
             },
           ),
@@ -175,7 +175,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open in a window'));
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open in a window'));
     await tester.pumpAndSettle();
     _saidOnce(_blocked);
     expect(find.text('Try again'), findsOneWidget);
@@ -202,7 +204,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byWidgetPredicate((w) => w is IconButton && (w.tooltip?.contains(RegExp('window|ventana', caseSensitive: false)) ?? false)).first);
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abrir en una ventana'));
     await tester.pumpAndSettle();
     expect(find.text('Aquí no se puede abrir una ventana.'), findsOneWidget);
     expect(find.textContaining('Could not open a window'), findsNothing);

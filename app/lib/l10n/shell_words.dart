@@ -79,6 +79,30 @@ final class CanoaShellWords extends ShellWords {
   @override
   String get tryAgain => text('shell.try_again');
   @override
+  String get panelMenu => text('shell.panel_menu');
+  @override
+  String tabPlace(int place, int count) => text('shell.tab_place', {'place': place, 'count': count});
+  @override
+  String tabMoved(String label, int place, int count) => text('shell.tab_moved', {'label': label, 'place': place, 'count': count});
+  @override
+  String tabsMore(int count) => count == 1 ? text('shell.tabs_more_one') : text('shell.tabs_more', {'count': count});
+  @override
+  String get tabAdd => text('shell.tab_add');
+  @override
+  String get tabRename => text('shell.tab_rename');
+  @override
+  String get tabClose => text('shell.tab_close');
+  @override
+  String tabMove({required bool right}) => text(right ? 'shell.tab_move_right' : 'shell.tab_move_left');
+  @override
+  String get tabName => text('shell.tab_name');
+  @override
+  String get menuLoading => text('shell.menu_loading');
+  @override
+  String get menuFailed => text('shell.menu_failed');
+  @override
+  String get menuEmpty => text('shell.menu_empty');
+  @override
   String get closeDialog => text('shell.close_dialog');
 
   @override

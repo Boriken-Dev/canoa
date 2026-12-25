@@ -3,6 +3,7 @@
 import 'package:canoa/popout/popout_view.dart' show PopoutChat;
 import 'package:canoa/session_store.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
 
@@ -33,9 +34,9 @@ void main() {
     await settle(tester);
     expect(_typed(tester, field), 'half a thought');
 
-    await tester.tap(find.byKey(Key('tab-menu-${first.id}')));
+    await tester.tap(find.byKey(ValueKey(first.id)), buttons: kSecondaryButton);
     await settle(tester);
-    await tester.tap(find.byKey(const Key('tab-move-new')));
+    await tester.tap(find.text('Move to new window'));
     await until(tester, () => find.byType(PopoutChat).evaluate().isNotEmpty, 'the window');
     final inWindow = find.descendant(of: find.byType(PopoutChat), matching: find.byType(TextField));
     expect(_typed(tester, inWindow), 'half a thought');

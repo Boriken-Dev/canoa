@@ -182,8 +182,7 @@ class TerminalSurface extends WorkSurface {
     final TerminalOnHost(:host) = accessFor(session)! as TerminalOnHost;
     final open = surfaces.find(id);
     final full = open == null ? false : openWorkspace(open.controller)?.full ?? false;
-    NewTab entry(String key, String label, IconData icon, String? shell) => NewTab(
-      key: key,
+    NewTab entry(String label, IconData icon, String? shell) => NewTab(
       label: label,
       icon: icon,
       enabled: !full,
@@ -215,10 +214,10 @@ class TerminalSurface extends WorkSurface {
     final shells = await host.shells();
     final label = own?.title ?? title;
     return [
-      entry('open $id', label, own?.iconData ?? icon, own?.shell),
-      for (final shell in shells) entry('open $id shell ${shell.id}', '$label: ${shell.label}', own?.iconData ?? icon, shell.id),
+      entry(label, own?.iconData ?? icon, own?.shell),
+      for (final shell in shells) entry('$label: ${shell.label}', own?.iconData ?? icon, shell.id),
       for (final each in listed)
-        if (each.id != surfaceId) entry('open $id kind ${each.id}', each.title, each.iconData, each.shell),
+        if (each.id != surfaceId) entry(each.title, each.iconData, each.shell),
     ];
   }
 

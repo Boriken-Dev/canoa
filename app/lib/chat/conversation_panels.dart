@@ -124,6 +124,10 @@ final class ConversationPanels {
       minSize: right ? CanoaLayout.rightMin : CanoaLayout.bottomMin,
       maxShare: right ? CanoaLayout.rightShare : CanoaLayout.bottomShare,
       underMain: !right,
+      menu: () => switch (session) {
+        final session? when context.mounted => workPanelMenu(context, slot: slotOf(slot), session: session, surfaces: surfaces.of(session.id), layout: layout),
+        _ => const [],
+      },
       header: (context, controls) => _Shown(
         panels: this,
         slot: slot,
@@ -135,7 +139,6 @@ final class ConversationPanels {
             session: session,
             surfaces: surfaces.of(session.id),
             offered: offered,
-            layout: layout,
             controls: whole ? null : controls,
             onBack: whole ? () => frame?.closePanel(slot) : null,
           );

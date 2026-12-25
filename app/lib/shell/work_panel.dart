@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show KeptAlive, PanelSlot;
+import 'package:caney/shell.dart' show KeptAlive, PanelSlot, ShellMenuItem, ShellTab, TabStrip, ToolButton;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
@@ -10,8 +10,9 @@ import '../theme/look.dart';
 import 'canoa_layout.dart';
 import 'surface.dart';
 
-/// The bar of a panel of surfaces: a tab for each surface open in it, a + menu that opens another, the panel's own menu (the
-/// surface's actions, a move to the other panel) and the frame's [controls]; [onBack] first where the panel covers the window.
+/// The bar of a panel of surfaces: caney's tab strip with a tab for each surface open in it (each of a surface's own tabs, a
+/// terminal's shells, where it has them), a + menu that opens another, and the frame's [controls] at its end; [onBack] first where
+/// the panel covers the window. The surface's actions and the move to the other panel are the panel's menu: [workPanelMenu].
 class WorkPanelBar extends StatelessWidget {
   const WorkPanelBar({
     super.key,
@@ -19,7 +20,6 @@ class WorkPanelBar extends StatelessWidget {
     required this.session,
     required this.surfaces,
     required this.offered,
-    required this.layout,
     this.controls,
     this.onBack,
   });
@@ -30,145 +30,85 @@ class WorkPanelBar extends StatelessWidget {
 
   /// What the panel could open for this session.
   final List<WorkSurface> offered;
-  final CanoaLayout layout;
 
-  /// The frame's buttons for the panel: a window, its placement, fill the work area, close.
+  /// The frame's buttons for the panel: its menu, fill the work area, close.
   final Widget? controls;
 
   /// Back to the conversation, where the panel covers it.
   final VoidCallback? onBack;
 
-  bool get _right => slot == SurfaceSlot.right;
-
   Widget _bar(BuildContext context, List<OpenSurface> here, OpenSurface? active) {
-    final other = _right ? SurfaceSlot.bottom : SurfaceSlot.right;
-    final canMove = active != null && active.surface.placements.contains(other);
-    // Read when the menu opens, so what depends on a selection is as it is then.
-    List<SurfaceAction> actionsNow() => active == null ? const <SurfaceAction>[] : active.surface.actions(context, session, active.controller);
-    return Material(
-      color: context.shellLook.bar,
-      child: SizedBox(
-        height: 44,
-        child: Row(children: [
-          if (onBack case final back?)
-            IconButton(
-              key: const ValueKey('panel-back'),
-              tooltip: context.t('panel.back'),
-              icon: const Icon(Icons.arrow_back),
-              onPressed: back,
-            ),
-          Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              children: [
-                for (final each in here)
-                  if (each.surface.tabs(session, each.controller) case final inside when inside.isNotEmpty)
-                    for (final tab in inside)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 4),
-                        child: _Tab(
-                          key: ValueKey('tab ${each.surface.id}:${tab.id}'),
-                          title: tab.title,
-                          icon: each.surface.icon,
-                          badge: tab.badge,
-                          closeKey: ValueKey('close ${each.surface.id}:${tab.id}'),
-                          selected: identical(each, active) && tab.selected,
-                          onSelect: () {
-                            tab.select();
-                            surfaces.activate(each.surface.id);
-                          },
-                          onClose: tab.close ?? () => surfaces.close(each.surface.id),
-                        ),
-                      )
-                  else
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 4),
-                      child: _Tab(
-                        key: ValueKey('tab ${each.surface.id}'),
-                        title: each.title,
-                        icon: each.surface.icon,
-                        badge: each.surface.badge(session, each.controller),
-                        closeKey: ValueKey('close ${each.surface.id}'),
-                        selected: identical(each, active),
-                        onSelect: () => surfaces.activate(each.surface.id),
-                        onClose: () => surfaces.close(each.surface.id),
-                      ),
-                    ),
-              ],
-            ),
-          ),
-          if (here.isNotEmpty)
-            Builder(
-              builder: (button) => IconButton(
-                key: const ValueKey('panel-add'),
-                tooltip: context.t('panel.new_tab'),
-                icon: const Icon(Icons.add, size: 20),
-                padding: EdgeInsets.zero,
-                onPressed: () => unawaited(_chooseNew(button)),
-              ),
-            ),
-          if (actionsNow().isNotEmpty || canMove)
-            PopupMenuButton<String>(
-              key: const ValueKey('panel-more'),
-              tooltip: context.t('panel.actions'),
-              icon: const Icon(Icons.more_horiz, size: 20),
-              padding: EdgeInsets.zero,
-              onSelected: (value) {
-                if (value.startsWith('action:')) {
-                  for (final each in actionsNow()) {
-                    if (value == 'action:${each.id}') each.run(context);
-                  }
-                  return;
-                }
-                if (value == 'move') {
-                  surfaces.move(active!.surface.id, other);
-                  // The panel it went to is the one to see it in.
-                  layout.showPanel(_right ? PanelSlot.bottom : PanelSlot.right);
-                }
-              },
-              itemBuilder: (_) => [
-                for (final each in actionsNow())
-                  PopupMenuItem(key: ValueKey('action ${active!.surface.id} ${each.id}'), value: 'action:${each.id}', enabled: each.enabled, child: Text(each.label)),
-                if (actionsNow().isNotEmpty && canMove) const PopupMenuDivider(),
-                if (canMove) PopupMenuItem(value: 'move', child: Text(context.t(_right ? 'panel.move_bottom' : 'panel.move_right'))),
-              ],
-            ),
-          ?controls,
-        ]),
-      ),
-    );
+    // What each tab is, by the id the strip knows it by: a surface's own tabs where it has them, else the surface.
+    final tabs = <ShellTab>[];
+    final of = <String, (OpenSurface, SurfaceTab?)>{};
+    String? selected;
+    for (final each in here) {
+      final inside = each.surface.tabs(session, each.controller);
+      if (inside.isEmpty) {
+        final id = each.surface.id;
+        of[id] = (each, null);
+        tabs.add(_tab(id, each.title, each.surface.icon, each.surface.badge(session, each.controller)));
+        if (identical(each, active)) selected = id;
+        continue;
+      }
+      for (final tab in inside) {
+        final id = '${each.surface.id}:${tab.id}';
+        of[id] = (each, tab);
+        tabs.add(_tab(id, tab.title, each.surface.icon, tab.badge));
+        if (identical(each, active) && tab.selected) selected = id;
+      }
+    }
+    // A drag across the bar, from the text beside it, selects no tab's words.
+    return SelectionContainer.disabled(
+      child: TabStrip(
+      key: ValueKey('panel-tabs ${slot.name}'),
+      label: context.t('panel.tabs'),
+      tabs: tabs,
+      selected: selected,
+      onSelect: (id) {
+        final (surface, tab) = of[id]!;
+        tab?.select();
+        surfaces.activate(surface.surface.id);
+      },
+      onClose: (id) {
+        final (surface, tab) = of[id]!;
+        (tab?.close ?? () => surfaces.close(surface.surface.id))();
+      },
+      onRename: of.values.any((each) => each.$2?.rename != null)
+          ? (id, name) => of[id]?.$2?.rename?.call(name)
+          : null,
+      addItems: here.isEmpty ? null : () => _newTabs(context),
+      addTooltip: context.t('panel.new_tab'),
+      leading: onBack == null
+          ? null
+          : ToolButton(key: const ValueKey('panel-back'), icon: Icons.arrow_back, tooltip: context.t('panel.back'), onPressed: onBack),
+      trailing: [?controls],
+    ));
   }
 
+  /// A count the surface gives as words, which is a number of things.
+  ShellTab _tab(String id, String title, IconData icon, String? count) => ShellTab(id: id, label: title, icon: icon, badge: int.tryParse(count ?? '') ?? 0);
+
   /// The kinds of tab the + menu offers (each surface says its own), asked when it is opened so that what a host lists since shows.
-  Future<void> _chooseNew(BuildContext button) async {
-    final box = button.findRenderObject()! as RenderBox;
-    final overlay = Overlay.of(button).context.findRenderObject()! as RenderBox;
-    final corner = RelativeRect.fromRect(
-      Rect.fromPoints(box.localToGlobal(Offset.zero, ancestor: overlay), box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay)),
-      Offset.zero & overlay.size,
-    );
+  /// An entry runs in the press itself, so one that opens a window is still the person's click.
+  Future<List<ShellMenuItem>> _newTabs(BuildContext context) async {
     final entries = [for (final each in await Future.wait([for (final surface in offered) surface.newTabs(session, surfaces)])) ...each];
-    if (entries.isEmpty || !button.mounted) return;
-    final chosen = await showMenu<NewTab>(
-      context: button,
-      position: corner,
-      items: [
-        for (final each in entries)
-          PopupMenuItem(
-            key: ValueKey(each.key),
-            value: each,
-            enabled: each.enabled,
-            child: Text.rich(TextSpan(children: [WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(each.icon, size: 18)), TextSpan(text: '  ${each.label}')])),
-          ),
-      ],
-    );
-    if (chosen == null) return;
-    chosen.open(slot);
-    final show = chosen.openWindow;
-    if (show == null || !button.mounted) return;
-    final windows = SurfaceEnvironment.maybeOf(button)?.windows;
-    if (windows != null && windows.available && windows.openInNewWindows) unawaited(show(button));
+    return [
+      for (final each in entries)
+        ShellMenuItem(
+          label: each.label,
+          icon: each.icon,
+          onPressed: !each.enabled
+              ? null
+              : () {
+                  each.open(slot);
+                  final show = each.openWindow;
+                  if (show == null || !context.mounted) return;
+                  final windows = SurfaceEnvironment.maybeOf(context)?.windows;
+                  if (windows != null && windows.available && windows.openInNewWindows) unawaited(show(context));
+                },
+        ),
+    ];
   }
 
   @override
@@ -182,6 +122,29 @@ class WorkPanelBar extends StatelessWidget {
     ]),
     builder: (context, _) => _bar(context, surfaces.inSlot(slot), surfaces.activeIn(slot)),
   );
+}
+
+/// The entries of the panel [slot]'s menu for [session]: what the chosen surface does for its chosen tab, then a move to the other
+/// panel. Read at each press, so what depends on a selection is as it is then.
+List<ShellMenuItem> workPanelMenu(BuildContext context, {required SurfaceSlot slot, required ChatSession session, required SessionSurfaces surfaces, required CanoaLayout layout}) {
+  final right = slot == SurfaceSlot.right;
+  final other = right ? SurfaceSlot.bottom : SurfaceSlot.right;
+  final active = surfaces.activeIn(slot);
+  if (active == null) return const [];
+  final actions = active.surface.actions(context, session, active.controller);
+  final canMove = active.surface.placements.contains(other);
+  return [
+    for (final each in actions) ShellMenuItem(label: each.label, onPressed: each.enabled ? () => each.run(context) : null),
+    if (canMove)
+      ShellMenuItem(
+        label: context.t(right ? 'panel.move_bottom' : 'panel.move_right'),
+        onPressed: () {
+          surfaces.move(active.surface.id, other);
+          // The panel it went to is the one to see it in.
+          layout.showPanel(right ? PanelSlot.bottom : PanelSlot.right);
+        },
+      ),
+  ];
 }
 
 /// What a panel of surfaces shows: the chosen surface, or a launcher while none is open. Every open surface stays built while
@@ -252,66 +215,4 @@ class WorkPanelBody extends StatelessWidget {
       child: _body(context, surfaces.inSlot(slot), surfaces.activeIn(slot)),
     ),
   );
-}
-
-class _Tab extends StatelessWidget {
-  const _Tab({super.key, required this.title, required this.icon, this.badge, required this.closeKey, required this.selected, required this.onSelect, required this.onClose});
-
-  final String title;
-  final IconData icon;
-  final String? badge;
-  final Key closeKey;
-  final bool selected;
-  final VoidCallback onSelect, onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: badge == null ? title : '$title ($badge)',
-      child: Material(
-        color: selected ? context.shellLook.selected : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onSelect,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 10),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 16, color: selected ? scheme.primary : scheme.onSurfaceVariant),
-              const SizedBox(width: 6),
-              Text(title, style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w600 : FontWeight.w400)),
-              if (badge != null) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Text(
-                    badge!,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: scheme.primary),
-                  ),
-                ),
-              ],
-              if (selected)
-                IconButton(
-                  key: closeKey,
-                  tooltip: context.t('panel.close_tab', {'title': title}),
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 14,
-                  icon: const Icon(Icons.close),
-                  onPressed: onClose,
-                )
-              else
-                const SizedBox(width: 10),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
 }

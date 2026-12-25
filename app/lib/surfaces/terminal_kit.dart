@@ -35,7 +35,6 @@ final class _Impl implements TerminalImpl {
     final attach = env?.onAttachText;
     return [
       SurfaceAction(id: 'split', label: 'Split: a second shell beside this one', enabled: tab.panes.length < 2 && !workspace.full, run: (_) => workspace.split(tab)),
-      SurfaceAction(id: 'rename', label: 'Rename the tab', run: (context) => unawaited(renameTerminalTab(context, workspace, tab))),
       if (env?.windows case final windows? when windows.available)
         if (workspace.inWindow)
           SurfaceAction(id: 'window', label: context.t('window.terminal_back'), run: (_) => unawaited(windows.close(TerminalSurface.windowKey(session))))

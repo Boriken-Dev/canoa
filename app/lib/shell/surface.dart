@@ -44,7 +44,7 @@ class SurfaceController extends ChangeNotifier {
 
 /// A tab a surface puts in the panel's one tab bar, in place of its own single tab: a terminal's shells, each its own tab.
 class SurfaceTab {
-  const SurfaceTab({required this.id, required this.title, required this.selected, required this.select, this.close, this.badge});
+  const SurfaceTab({required this.id, required this.title, required this.selected, required this.select, this.close, this.rename, this.badge});
 
   /// Unique among the surface's tabs; the tab's key is `tab <surface id>:<id>`.
   final String id;
@@ -56,6 +56,9 @@ class SurfaceTab {
 
   /// Closes just this tab; null for one that closes with its surface.
   final VoidCallback? close;
+
+  /// Names just this tab as the person typed; null for one that keeps its name.
+  final ValueChanged<String>? rename;
 
   /// A short count shown beside the title, such as how many of the tab's shells are running; null for none.
   final String? badge;
@@ -74,10 +77,8 @@ class SurfaceAction {
 
 /// One thing the panel's + menu can open: a kind of tab, made new each time it is chosen.
 class NewTab {
-  const NewTab({required this.key, required this.label, required this.icon, required this.open, this.enabled = true, this.openWindow});
+  const NewTab({required this.label, required this.icon, required this.open, this.enabled = true, this.openWindow});
 
-  /// The menu entry's key.
-  final String key;
   final String label;
   final IconData icon;
   final bool enabled;
@@ -124,7 +125,7 @@ abstract class WorkSurface {
   /// whose tabs are made new each time (a shell) offers its kinds of tab whether it is open or not.
   Future<List<NewTab>> newTabs(ChatSession session, SessionSurfaces surfaces) async => surfaces.find(id) != null
       ? const []
-      : [NewTab(key: 'open $id', label: title, icon: icon, open: (slot) => surfaces.openSurface(this, slot))];
+      : [NewTab(label: title, icon: icon, open: (slot) => surfaces.openSurface(this, slot))];
 
   /// The surface's view. It is built under a [SurfaceEnvironment], and keeps its state in [controller] or in its own State, which
   /// moving it between panels preserves.

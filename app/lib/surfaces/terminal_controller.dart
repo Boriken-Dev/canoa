@@ -318,6 +318,7 @@ class TerminalWorkspace extends ChangeNotifier implements TerminalWorkspaceHandl
         selected: identical(tab, active),
         select: () => activate(tab),
         close: () => closeTab(tab),
+        rename: (name) => rename(tab, name),
       ),
   ];
 

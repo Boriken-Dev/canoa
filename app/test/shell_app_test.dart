@@ -11,6 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/work_panel_fixture.dart';
+
 import 'fixtures/app_fixture.dart';
 import 'fixtures/session_setup.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
@@ -157,13 +159,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('launch details')));
       await frames(tester);
       expect(find.text('Environment'), findsOneWidget);
-      expect(find.byKey(const ValueKey('tab details')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('panel-add')));
+      expect(find.byKey(const ValueKey('details')), findsOneWidget);
+      await tester.tap(stripAdd);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Changes').last);
       await frames(tester);
-      await tester.tap(find.byKey(const ValueKey('open changes')));
-      await frames(tester);
-      expect(find.byKey(const ValueKey('tab changes')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('tab details')));
+      expect(find.byKey(const ValueKey('changes')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('details')));
       await frames(tester);
       expect(find.text('Environment'), findsOneWidget);
     });
@@ -197,13 +199,13 @@ void main() {
       await tester.tap(find.byTooltip('Session details'));
       await frames(tester);
       expect(find.text('Environment'), findsOneWidget);
-      expect(find.byKey(const ValueKey('tab details')), findsOneWidget, reason: 'the same surface, not a second one');
+      expect(find.byKey(const ValueKey('details')), findsOneWidget, reason: 'the same surface, not a second one');
       store.select(store.sessions.first.id);
       await frames(tester);
       expect(find.text('Open a surface').hitTestable(), findsOneWidget, reason: 'the other conversation has opened nothing');
       store.select(store.sessions.last.id);
       await frames(tester);
-      expect(find.byKey(const ValueKey('tab details')), findsOneWidget);
+      expect(find.byKey(const ValueKey('details')), findsOneWidget);
     });
   });
 

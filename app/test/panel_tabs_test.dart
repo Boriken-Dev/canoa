@@ -166,7 +166,7 @@ void main() {
 
       await tester.pumpWidget(MaterialApp(
         theme: themeFor(LookId.canoa, Brightness.dark),
-        home: Scaffold(body: workPanel(slot: slot, session: session, surfaces: open, offered: registry.availableFor(session, slot), layout: layout)),
+        home: Scaffold(body: workPanel(slot: slot, session: session, surfaces: open, offered: registry.availableFor(session, slot))),
       ));
       await tester.tap(_key('launch surface:summary'));
       await tester.pumpAndSettle();
@@ -252,28 +252,28 @@ void main() {
     await tester.pumpWidget(panel());
     await tester.pump();
 
-    await tester.tap(_key('panel-add'));
+    await tester.tap(stripAdd);
     await tester.pumpAndSettle();
-    for (final key in ['open terminal', 'open terminal shell git-bash', 'open terminal kind devshell', 'open log:logs', 'open log:buildlog']) {
-      expect(_key(key), findsOneWidget, reason: key);
+    for (final label in ['Terminal', 'Terminal: Git Bash', 'Dev shell', 'Logs', 'Build log']) {
+      expect(find.text(label), findsOneWidget, reason: label);
     }
-    expect(_key('open probe'), findsNothing, reason: 'Details is open already');
+    expect(find.text('Details'), findsOneWidget, reason: 'Details is open already: only its tab, not an entry');
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/panel_new_tab_menu.png'));
-    await tester.tap(_key('open log:buildlog'));
+    await tester.tap(find.text('Build log'));
     await tester.pumpAndSettle();
-    expect(_key('tab log:buildlog'), findsOneWidget);
+    expect(stripTab('log:buildlog'), findsOneWidget);
     expect(find.text('step 1\nstep 2\n'), findsOneWidget);
 
     // The extension is taken away: its kinds leave the menu, and a log already open stays until it is closed.
     host.listed = [_terminal, _logs];
     await kinds.load();
     await tester.pumpAndSettle();
-    await tester.tap(_key('panel-add'));
+    await tester.tap(stripAdd);
     await tester.pumpAndSettle();
-    expect(_key('open log:logs'), findsOneWidget);
-    expect(_key('open log:buildlog'), findsNothing);
-    expect(_key('open terminal kind devshell'), findsNothing);
-    expect(_key('open terminal'), findsOneWidget);
+    expect(find.text('Logs'), findsOneWidget);
+    expect(find.text('Build log'), findsNothing);
+    expect(find.text('Dev shell'), findsNothing);
+    expect(find.text('Terminal'), findsOneWidget);
     await tester.tapAt(const Offset(2, 2));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
@@ -326,18 +326,18 @@ void main() {
           onOpenChild: () {},
           child: ListenableBuilder(
             listenable: registry,
-            builder: (context, _) => workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
+            builder: (context, _) => workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom)),
           ),
         ),
       ),
     ));
     await tester.pump();
-    await tester.tap(_key('panel-add'));
+    await tester.tap(stripAdd);
     await tester.pumpAndSettle();
-    expect(_key('open page:docs'), findsOneWidget);
-    await tester.tap(_key('open page:docs'));
+    expect(find.text('Docs'), findsOneWidget);
+    await tester.tap(find.text('Docs'));
     await tester.pumpAndSettle();
-    expect(_key('tab page:docs'), findsOneWidget);
+    expect(stripTab('page:docs'), findsOneWidget);
     expect(find.text('http://127.0.0.1:8123/docs'), findsOneWidget);
     expect(find.text('The extension\'s documentation.'), findsOneWidget);
     expect(opened, isEmpty, reason: 'nothing opens until the person asks');
@@ -419,7 +419,7 @@ void main() {
           store: store,
           onComment: (_) {},
           onOpenChild: () {},
-          child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: CanoaLayout()),
+          child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom)),
         ),
       ),
     ));

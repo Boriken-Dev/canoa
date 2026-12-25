@@ -14,7 +14,6 @@ import 'package:canoa/popout/item_windows.dart';
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/surfaces/files_surface.dart';
@@ -398,7 +397,6 @@ void main() {
               session: s.session,
               surfaces: open,
               offered: registry.availableFor(s.session, SurfaceSlot.bottom),
-              layout: CanoaLayout(),
             ),
           ),
         ),
@@ -407,10 +405,11 @@ void main() {
       return (scene: s, host: host, open: open, surface: surface);
     }
 
-    Future<void> openWindow(WidgetTester tester) async {
+    /// Chooses the panel's menu entry that opens the shells in a window or, once they are in one, brings them back.
+    Future<void> openWindow(WidgetTester tester, [String entry = 'Open in new window']) async {
       await tester.tap(_key('panel-more'));
       await tester.pumpAndSettle();
-      await tester.tap(_key('action terminal window'));
+      await tester.tap(find.text(entry));
       await _settle(tester);
     }
 
@@ -430,17 +429,17 @@ void main() {
     testWidgets('a new shell from the + menu opens in the panel, or in the terminal window when the setting says new windows', (tester) async {
       final p = await panel(tester);
       final workspace = p.surface.shellsFor(p.open.find('terminal')!.controller, p.scene.session)!;
-      await tester.tap(_key('panel-add'));
+      await tester.tap(stripAdd);
       await tester.pumpAndSettle();
-      await tester.tap(_key('open terminal'));
+      await tester.tap(find.text('Terminal'));
       await _settle(tester);
       expect(workspace.shells, 2);
       expect(p.scene.windows.opened, isEmpty, reason: 'this window: the shell is in the panel');
 
       p.scene.items.openInNewWindows = true;
-      await tester.tap(_key('panel-add'));
+      await tester.tap(stripAdd);
       await tester.pumpAndSettle();
-      await tester.tap(_key('open terminal'));
+      await tester.tap(find.text('Terminal'));
       await _settle(tester);
       expect(workspace.shells, 3);
       expect(p.scene.windows.opened, hasLength(1), reason: 'new windows: the terminal opens in its window');
@@ -534,7 +533,6 @@ void main() {
               session: session,
               surfaces: open,
               offered: registry.availableFor(session, SurfaceSlot.bottom),
-              layout: CanoaLayout(),
             ),
           ),
         ),
@@ -542,8 +540,8 @@ void main() {
       await _settle(tester);
       await tester.tap(_key('panel-more'));
       await tester.pumpAndSettle();
-      expect(_key('action terminal window'), findsNothing);
-      expect(_key('action terminal split'), findsOneWidget);
+      expect(find.text('Open in new window'), findsNothing);
+      expect(find.text('Split: a second shell beside this one'), findsOneWidget);
     });
   });
 }

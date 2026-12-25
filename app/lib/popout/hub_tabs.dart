@@ -15,7 +15,7 @@ import 'popout_view.dart';
 
 /// What a tab's menu offers for [session] in the window [key]: moving it to a window of its own, to another window or back to the
 /// main window, and closing it. A failure to move says why in the window's notices.
-List<TabAction> tabActions(BuildContext context, PopoutHub hub, String key, ChatSession session, {required bool closable}) {
+List<TabAction> tabActions(BuildContext context, PopoutHub hub, String key, ChatSession session) {
   final text = AppText.of(context);
   final failed = windowFailure(context);
   Future<void> run(Future<void> Function() move) async {
@@ -52,18 +52,16 @@ List<TabAction> tabActions(BuildContext context, PopoutHub hub, String key, Chat
       if (hub.otherWindows(except: key).isNotEmpty) TabAction(const Key('tab-move-to'), text('tab.move_to'), Icons.drive_file_move_outlined, () => unawaited(pick())),
       if (key != PopoutHub.mainKey) TabAction(const Key('tab-move-back'), text('tab.move_back'), Icons.close_fullscreen, () => unawaited(run(() => hub.moveBack(session)))),
     ],
-    if (closable) TabAction(const Key('tab-close-item'), text('tab.close'), Icons.close, () => hub.closeTab(key, session)),
   ];
 }
 
 /// The strip of the window [windowKey]: its tabs, which of them is shown, and what each can do. Draws nothing for a window that
 /// has no use for one.
 class HubTabStrip extends StatelessWidget {
-  const HubTabStrip({super.key, required this.hub, required this.windowKey, this.narrow = false});
+  const HubTabStrip({super.key, required this.hub, required this.windowKey});
 
   final PopoutHub hub;
   final String windowKey;
-  final bool narrow;
 
   @override
   Widget build(BuildContext context) {
@@ -75,11 +73,11 @@ class HubTabStrip extends StatelessWidget {
         return SessionTabStrip(
           sessions: sessions,
           current: hub.currentIn(windowKey),
-          narrow: narrow,
           onSelect: (session) => hub.selectTab(windowKey, session),
           onReorder: (from, to) => hub.reorder(windowKey, from, to),
-          actions: (session) => tabActions(context, hub, windowKey, session, closable: true),
+          actions: (session) => tabActions(context, hub, windowKey, session),
           onClose: (session) => hub.closeTab(windowKey, session),
+          onRename: hub.store.rename,
         );
       },
     );
@@ -119,10 +117,9 @@ class _Body extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
       body: Column(children: [
-        HubTabStrip(hub: hub, windowKey: windowId, narrow: narrow),
+        HubTabStrip(hub: hub, windowKey: windowId),
         Expanded(
           child: ListenableBuilder(
             listenable: Listenable.merge([hub, hub.store]),

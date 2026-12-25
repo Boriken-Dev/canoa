@@ -19,6 +19,7 @@ import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/sample_render.dart' show loadTerminalFont;
@@ -110,7 +111,6 @@ Future<({WorkSurfaces registry, SessionSurfaces open, TerminalSurface surface})>
   addTearDown(registry.dispose);
   final open = registry.of(session.id)..openSurface(terminal, SurfaceSlot.bottom);
   addTearDown(() => tester.runAsync(() => Future.wait([for (final each in open.open) each.controller.release()])));
-  final layout = CanoaLayout();
   await _show(
     tester,
     SurfaceEnvironment(
@@ -118,7 +118,7 @@ Future<({WorkSurfaces registry, SessionSurfaces open, TerminalSurface surface})>
       onComment: (_) {},
       onOpenChild: () {},
       onAttachText: onAttachText,
-      child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom), layout: layout),
+      child: workPanel(slot: SurfaceSlot.bottom, session: session, surfaces: open, offered: registry.availableFor(session, SurfaceSlot.bottom)),
     ),
     size: size,
   );
@@ -126,19 +126,19 @@ Future<({WorkSurfaces registry, SessionSurfaces open, TerminalSurface surface})>
   return (registry: registry, open: open, surface: terminal);
 }
 
-/// Opens the + menu and gives its entries' keys, then chooses [key].
-Future<void> _addTab(WidgetTester tester, String key) async {
-  await tester.tap(_key('panel-add'));
+/// Opens the + menu and chooses the entry [label].
+Future<void> _addTab(WidgetTester tester, String label) async {
+  await tester.tap(stripAdd);
   await tester.pumpAndSettle();
-  await tester.tap(_key(key));
+  await tester.tap(find.text(label));
   await _settle(tester);
 }
 
-/// Chooses an entry of the panel's actions menu.
-Future<void> _action(WidgetTester tester, String key) async {
+/// Chooses an entry of the panel's menu.
+Future<void> _action(WidgetTester tester, String label) async {
   await tester.tap(_key('panel-more'));
   await tester.pumpAndSettle();
-  await tester.tap(_key(key));
+  await tester.tap(find.text(label));
   await tester.pumpAndSettle();
 }
 
@@ -212,7 +212,7 @@ void main() {
     addTearDown(store.dispose);
     final session = _session(store, '/work/app');
     final shown = await _panel(tester, host, store, session);
-    await _addTab(tester, 'open terminal');
+    await _addTab(tester, 'Terminal');
     final workspace = shown.surface.shellsFor(shown.open.find('terminal')!.controller, session)!;
     workspace.split(workspace.active!);
     await _settle(tester);
@@ -270,45 +270,48 @@ void main() {
     final workspace = shown.surface.shellsFor(shown.open.find('terminal')!.controller, session)!;
 
     // The first shell is the panel's tab; there is no tab of "Terminal" with another bar of shells under it.
-    expect(_key('tab terminal:1'), findsOneWidget);
-    expect(_key('tab terminal'), findsNothing);
+    expect(stripTab('terminal:1'), findsOneWidget);
+    expect(stripTab('terminal'), findsNothing);
     expect(_key('terminal new'), findsNothing, reason: 'the shells have no bar of their own');
     expect(_key('terminal tab 1'), findsNothing);
     expect(find.byType(TabBar), findsNothing);
 
-    await _addTab(tester, 'open terminal');
+    await _addTab(tester, 'Terminal');
     expect(workspace.tabs.map((tab) => tab.name), ['Shell 1', 'Shell 2']);
     expect(host.opened, hasLength(2));
-    expect(_key('tab terminal:2'), findsOneWidget);
+    expect(stripTab('terminal:2'), findsOneWidget);
 
-    await _action(tester, 'action terminal split');
+    await _action(tester, 'Split: a second shell beside this one');
     expect(workspace.active!.panes, hasLength(2));
     expect(host.opened, hasLength(3));
     await tester.tap(_key('panel-more'));
     await tester.pumpAndSettle();
-    expect(tester.widget<PopupMenuItem<String>>(_key('action terminal split')).enabled, isFalse, reason: 'a tab splits in two, no more');
+    expect(tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Split: a second shell beside this one'), matching: find.bySubtype<ButtonStyleButton>())).enabled, isFalse, reason: 'a tab splits in two, no more');
     await tester.tapAt(const Offset(2, 2));
     await tester.pumpAndSettle();
 
     // The second tab is the one shown, so the menu renames it.
-    await _action(tester, 'action terminal rename');
-    await tester.enterText(_key('terminal rename field'), 'Build');
-    await tester.tap(_key('terminal rename ok'));
+    await tester.tap(stripTab('terminal:2'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'Build');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(workspace.tabs.map((tab) => tab.name), ['Shell 1', 'Build']);
     expect(find.text('Build'), findsOneWidget);
 
     // Choosing the first tab shows its shell; closing the second ends only the shells of that tab.
-    await tester.tap(_key('tab terminal:1'));
+    await tester.tap(stripTab('terminal:1'));
     await tester.pumpAndSettle();
     expect(workspace.active!.name, 'Shell 1');
-    await tester.tap(_key('tab terminal:2'));
+    await tester.tap(stripTab('terminal:2'));
     await tester.pumpAndSettle();
-    await tester.tap(_key('close terminal:2'));
+    await tester.tap(stripClose('terminal:2'));
     await _settle(tester);
     expect(workspace.tabs.map((tab) => tab.name), ['Shell 1']);
     expect(host.opened.map((shell) => shell.closed), [false, true, true], reason: 'both shells of the closed tab ended, the first stayed');
-    expect(_key('tab terminal:2'), findsNothing);
+    expect(stripTab('terminal:2'), findsNothing);
   });
 
   testWidgets('the new-tab menu offers Terminal with the host\'s shells, and a kind an extension names a shell for', (tester) async {
@@ -329,23 +332,23 @@ void main() {
       ],
     );
     await _panel(tester, host, store, session, surface: surface);
-    await tester.tap(_key('panel-add'));
+    await tester.tap(stripAdd);
     await tester.pumpAndSettle();
-    for (final key in ['open terminal', 'open terminal shell git-bash', 'open terminal shell pwsh', 'open terminal kind devshell']) {
-      expect(_key(key), findsOneWidget, reason: key);
+    for (final label in ['Terminal', 'Terminal: Git Bash', 'Terminal: PowerShell 7', 'Dev shell']) {
+      expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.textContaining('Terminal: Git Bash', findRichText: true), findsOneWidget);
     expect(find.textContaining('Dev shell', findRichText: true), findsOneWidget);
-    expect(_key('open terminal kind logs'), findsNothing, reason: 'a log is not a shell');
+    expect(find.text('Logs'), findsNothing, reason: 'a log is not a shell');
 
-    await tester.tap(_key('open terminal shell pwsh'));
+    await tester.tap(find.text('Terminal: PowerShell 7'));
     await _settle(tester);
-    await tester.tap(_key('panel-add'));
+    await tester.tap(stripAdd);
     await tester.pumpAndSettle();
-    await tester.tap(_key('open terminal kind devshell'));
+    await tester.tap(find.text('Dev shell'));
     await _settle(tester);
     expect(host.shellsAsked, [null, 'pwsh', 'git-bash'], reason: 'the first shell had the host\'s choice, the others the shell each entry names');
-    expect(_key('tab terminal:3'), findsOneWidget);
+    expect(stripTab('terminal:3'), findsOneWidget);
   });
 
   testWidgets('the selection and the last output go to the message as text files; nothing else does', (tester) async {
@@ -360,8 +363,8 @@ void main() {
 
     await tester.tap(_key('panel-more'));
     await tester.pumpAndSettle();
-    expect(tester.widget<PopupMenuItem<String>>(_key('action terminal attach selection')).enabled, isFalse, reason: 'nothing is selected');
-    await tester.tap(_key('action terminal attach output'));
+    expect(tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Attach the selected text to your message'), matching: find.bySubtype<ButtonStyleButton>())).enabled, isFalse, reason: 'nothing is selected');
+    await tester.tap(find.text('Attach the last output to your message'));
     await tester.pumpAndSettle();
     expect(attached, [('terminal output.txt', 'build ok\n3 tests passed')]);
     expect(host.opened.single.writes, isEmpty, reason: 'attaching types nothing into the shell');
@@ -371,7 +374,7 @@ void main() {
     pane.view.setSelection(buffer.createAnchor(0, 0), buffer.createAnchor(8, 0));
     await tester.pump();
     expect(pane.selectedText, 'build ok');
-    await _action(tester, 'action terminal attach selection');
+    await _action(tester, 'Attach the selected text to your message');
     expect(attached.last, ('terminal selection.txt', 'build ok'));
   });
 

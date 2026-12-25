@@ -52,7 +52,7 @@ void main() {
     expect(strip.sessions.map((s) => s.id), [sessions[2].id, sessions[0].id, sessions[1].id], reason: 'the one shown when the app opened, then each in the order it was chosen');
     expect(strip.current, sessions[2].id);
 
-    await tester.tap(find.byKey(Key('tab-open-${sessions[0].id}')));
+    await tester.tap(find.byKey(ValueKey(sessions[0].id)));
     await _settle(tester);
     expect(store.selectedId, sessions[0].id, reason: 'a tab selects the session as the list does');
 
@@ -65,6 +65,8 @@ void main() {
 
   for (final (label, size) in [('phone', const Size(390, 844)), ('desktop', const Size(1280, 800))]) {
     testWidgets('the strip draws at $label width, with a working session and one that waits for an answer', (tester) async {
+      final semantics = tester.ensureSemantics();
+      addTearDown(semantics.dispose);
       final (store, sessions, agents) = await _scene(tester, size);
       store.select(sessions[0].id);
       unawaited(store.sendText('Fix addNumbers'));
@@ -76,8 +78,10 @@ void main() {
       store.select(sessions[2].id);
       await _settle(tester);
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('tab-state-working')), findsWidgets);
-      expect(find.byKey(const Key('tab-state-needsYou')), findsWidgets);
+      // Where the tabs all fit each says its state; where they do not, the menu of the rest says the most urgent.
+      final strip = find.byType(SessionTabStrip);
+      expect(find.descendant(of: strip, matching: find.bySemanticsLabel(RegExp('Needs you'))), findsWidgets);
+      if (size.width > 600) expect(find.descendant(of: strip, matching: find.bySemanticsLabel(RegExp('Working'))), findsWidgets);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tabs_$label.png'));
     });
   }

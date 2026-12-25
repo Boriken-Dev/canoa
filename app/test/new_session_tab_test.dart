@@ -7,8 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/app_fixture.dart';
 import 'fixtures/options_agent.dart';
+import 'fixtures/work_panel_fixture.dart' show closeByHover, stripClose;
 
-Finder get _tabs => find.byWidgetPredicate((widget) => widget.key is ValueKey<String> && (widget.key! as ValueKey<String>).value.startsWith('tab-open-'));
+List<ChatSession> _tabs(WidgetTester tester) => tester.widget<SessionTabStrip>(find.byType(SessionTabStrip)).sessions;
 
 void main() {
   for (final (label, size) in [('phone', const Size(390, 844)), ('desktop', const Size(1280, 800))]) {
@@ -33,9 +34,9 @@ void main() {
       final start = store.selected!;
       expect(start.isDraft, isTrue);
       expect(find.byType(SessionTabStrip), findsOneWidget, reason: 'the open session stays one tap away');
-      expect(_tabs, findsOneWidget);
-      expect(find.byKey(Key('tab-open-${first.id}')), findsOneWidget);
-      expect(find.byKey(Key('tab-open-${start.id}')), findsNothing);
+      expect(_tabs(tester), hasLength(1));
+      expect(find.descendant(of: find.byType(SessionTabStrip), matching: find.byKey(ValueKey(first.id))), findsOneWidget);
+      expect(find.descendant(of: find.byType(SessionTabStrip), matching: find.byKey(ValueKey(start.id))), findsNothing);
       expect(find.byTooltip('Close conversation'), findsNothing);
       expect(tester.widget<SessionTabStrip>(find.byType(SessionTabStrip)).current, isNull);
 
@@ -43,18 +44,18 @@ void main() {
       await chooseSource(tester, 'Scripted');
       await send(tester, 'Second');
       await until(tester, () => !start.isDraft, 'the second session to start');
-      expect(find.byKey(Key('tab-open-${start.id}')), findsOneWidget);
-      expect(_tabs, findsNWidgets(2));
+      expect(find.descendant(of: find.byType(SessionTabStrip), matching: find.byKey(ValueKey(start.id))), findsOneWidget);
+      expect(_tabs(tester), hasLength(2));
       expect(tester.widget<SessionTabStrip>(find.byType(SessionTabStrip)).current, start.id);
 
       // Closing the tabs leaves the start screen, with no strip.
-      await tester.tap(find.byKey(Key('tab-close-${start.id}')));
+      await tester.tap(stripClose(start.id));
       await frames(tester);
       expect(store.selectedId, first.id);
       expect(find.byType(SessionTabStrip), findsNothing, reason: 'the one tab left draws no strip');
       await newSession(tester);
       if (size.width > 600) {
-        await tester.tap(find.byKey(Key('tab-close-${first.id}')));
+        await closeByHover(tester, first.id);
         await frames(tester);
         expect(find.byType(SessionTabStrip), findsNothing);
         expect(store.selected!.isDraft, isTrue);

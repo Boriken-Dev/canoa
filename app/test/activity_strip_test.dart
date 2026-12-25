@@ -13,6 +13,8 @@ import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/work_panel_fixture.dart';
+
 import 'fixtures/delegate_host.dart';
 import 'fixtures/delegation_scene.dart' show childTitles, delegationCall, sceneAt;
 
@@ -109,8 +111,8 @@ void main() {
     // Tapping the subagents chip opens SubagentsSurface and shows its running count badge.
     await tester.tap(find.byKey(const Key('activity-subagents')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('tab subagents')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('tab subagents')), matching: find.text('1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('subagents')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('subagents')), matching: find.text('1')), findsOneWidget);
 
     // Tapping Stop all cancels the running subagent and clears the strip.
     await tester.tap(find.byKey(const Key('activity-stop-subagents')));
@@ -159,7 +161,7 @@ void main() {
     await tester.tap(find.byKey(const Key('activity-commands')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('tab details')), findsOneWidget);
+    expect(find.byKey(const ValueKey('details')), findsOneWidget);
     expect(find.text('Background tasks · 1 running'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Background tasks · 1 running')).dy,
@@ -179,10 +181,10 @@ void main() {
     expect(env.termHost.opened, hasLength(1));
     expect(find.byKey(const Key('activity-shells')), findsOneWidget);
     expect(find.text('1 shell running'), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('tab terminal:1')), matching: find.text('1')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('terminal:1')), matching: find.text('1')), findsOneWidget);
 
     // Closing the shell closes the tab cleanly.
-    await tester.tap(find.byKey(const ValueKey('close terminal:1')));
+    await tester.tap(stripClose('terminal:1'));
     await _settle(tester);
     expect(find.byKey(const Key('activity-shells')), findsNothing);
     expect(SessionActivityStrip.runningCommandsOf(env.session), 0);

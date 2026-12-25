@@ -30,14 +30,14 @@ class ConversationFrame {
   void show(ChatSession session) => store.select(session.id);
 
   /// The app, with [windows] above it when given: the platform's windows a panel can go out to.
-  Widget app({Widget? main, String language = 'en', AppWindows? windows}) {
-    final app = _app(main: main, language: language);
+  Widget app({Widget? main, String language = 'en', AppWindows? windows, Brightness brightness = Brightness.dark}) {
+    final app = _app(main: main, language: language, brightness: brightness);
     return windows == null ? app : AppWindowsScope(windows: windows, child: windows.host(app));
   }
 
-  Widget _app({Widget? main, required String language}) => MaterialApp(
+  Widget _app({Widget? main, required String language, required Brightness brightness}) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: themeFor(LookId.canoa, brightness),
     builder: (context, child) => AppTextHost(language: language, child: child!),
     home: Builder(
       builder: (context) => CanoaFrame(
