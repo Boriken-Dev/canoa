@@ -125,7 +125,69 @@ test("a session of a local agent is told to run in a folder the host makes, and 
   assert.deepEqual(made.params._meta, { "dev.boriken.canoa/site": { site: "canoa-extension", own: true } });
   assert.equal(made._meta, undefined);
   assert.deepEqual(made.params.additionalDirectories, ["/mine"], "Canoa's own chat adds its own directories");
-  assert.equal(made.params.cwd, "/");
+  assert.equal(made.params.cwd, undefined, "the host puts its own folder there, and nothing the chat or the grant names");
+});
+
+test("a session of Canoa's own chat is reopened in the folder the host made for it, which is all the chat names", async () => {
+  const sent = [];
+  const heard = [];
+  const agents = [{ key: "local:claude", label: "Claude", source: "local", native: { entry: "claude" }, peer: "sha256:c", local: true }];
+  const grants = [{ origin: OWN, agent: "local:claude", lifetime: "always", cwd: "/", site: "canoa-extension", permissions: true, mcpOrigins: [], sessions: [] }];
+  const store = {
+    agents: async () => agents,
+    addAgent: async (agent) => agent,
+    markProven: async () => {},
+    grants: async (origin) => grants.filter((grant) => grant.origin === origin),
+    saveGrant: async (grant) => {
+      grants.splice(0, grants.length, grant);
+    },
+    deleteGrant: async () => {},
+    secret: async () => "secret",
+  };
+  const gateway = createGateway({
+    store,
+    dial: async () => ({ proven: true, send: async (text) => sent.push(JSON.parse(text)), onMessage: (listen) => heard.push(listen), onClose: () => {}, close: () => {} }),
+    askPerson: async () => null,
+    askPermission: async () => null,
+    ownOrigin: OWN,
+  });
+  const received = [];
+  const listeners = [];
+  gateway.attach({
+    postMessage: (message) => received.push(message),
+    onMessage: { addListener: (listen) => listeners.push(listen) },
+    onDisconnect: { addListener: () => {} },
+  }, { origin: OWN, tabId: 1 });
+  const ask = async (id, op, args) => {
+    listeners.forEach((listen) => listen({ id, op, args }));
+    for (let tries = 0; tries < 40 && !received.some((message) => message.id === id); tries += 1) await settle();
+    return received.find((message) => message.id === id);
+  };
+  const [agent] = (await ask(1, "agents", [])).result;
+  const folder = "/docs/Canoa/scratch/canoa-extension/0b9d6f64-5c1e-4a52-9a4e-2f2f7f0a1111";
+  const reopen = async (conn, id, method) => {
+    listeners.forEach((listen) => listen({ conn, msg: JSON.stringify({ jsonrpc: "2.0", id, method, params: { sessionId: "s1", cwd: "/elsewhere", mcpServers: [] } }) }));
+    for (let tries = 0; tries < 40 && !sent.some((message) => message.id === id); tries += 1) await settle();
+    return sent.find((message) => message.id === id);
+  };
+
+  const first = (await ask(2, "connect", { id: agent.id })).result.conn;
+  listeners.forEach((listen) => listen({ conn: first, msg: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "session/new", params: { cwd: "/x", mcpServers: [] } }) }));
+  for (let tries = 0; tries < 40 && !sent.some((message) => message.id === 5); tries += 1) await settle();
+  // The host answers with the folder it made, which the chat is told as it always was.
+  heard[0](JSON.stringify({ jsonrpc: "2.0", id: 5, result: { sessionId: "s1", _meta: { "dev.boriken.canoa/site": { site: "canoa-extension", id: "0b9d6f64-5c1e-4a52-9a4e-2f2f7f0a1111", folder } } } }));
+  for (let tries = 0; tries < 40 && !received.some((message) => message.conn === first && message.msg?.includes("s1")); tries += 1) await settle();
+  const told = received.find((message) => message.conn === first && message.msg?.includes("s1"));
+  assert.equal(JSON.parse(told.msg).result._meta["dev.boriken.canoa/site"].folder, folder, "the chat is told the folder");
+
+  const loaded = await reopen(first, 6, "session/load");
+  assert.equal(loaded.params.cwd, folder, "the host is given the folder it made, not the one the grant names");
+  assert.deepEqual(loaded.params._meta, { "dev.boriken.canoa/site": { site: "canoa-extension", own: true } });
+  assert.equal((await reopen(first, 7, "session/resume")).params.cwd, folder);
+
+  // Another connection of a later page, from the grant as it was saved.
+  const second = (await ask(3, "connect", { id: agent.id })).result.conn;
+  assert.equal((await reopen(second, 8, "session/load")).params.cwd, folder, "kept with the grant, for the next page");
 });
 
 test("an Office pane tab carries its allowed Office tools in site meta without own, while other sites carry none", async () => {

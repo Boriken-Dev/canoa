@@ -344,14 +344,17 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
       if (call?.cancelled) throw NOT_ALLOWED();
       if (channel.proven) await store.markProven(agent.key);
       const sessions = new Set(grant.sessions ?? []);
-      const folders = new Map(placedByHost ? Object.entries(grant.folders ?? {}) : []);
+      // The host makes the folder of a session of Canoa's own chat too, for the site its grant names, so the chat does not name one:
+      // the host is given the folder it made when the session is opened again. Only a page's links are held to its mode rules.
+      const keepsFolders = placedByHost || (origin === ownOrigin && typeof grant.site === "string");
+      const folders = new Map(keepsFolders ? Object.entries(grant.folders ?? {}) : []);
       // Whatever the stored grant says, a site cannot approve for the agents on this computer.
       const { names, peers } = await hereOf(store);
       // Canoa's own pages are the one grant that may pass more than a page does in a session request.
-      const scope = new Scope({ ...grant, folder: placedByHost ? "provider" : undefined, own: origin === ownOrigin, permissions: origin !== ownOrigin && (placedByHost || runsHere(agent, names, peers)) ? false : grant.permissions, sessions }, origin);
+      const scope = new Scope({ ...grant, folder: keepsFolders ? "provider" : undefined, own: origin === ownOrigin, permissions: origin !== ownOrigin && (placedByHost || runsHere(agent, names, peers)) ? false : grant.permissions, sessions }, origin);
       const conn = entry.nextConn++;
       const link = {
-        conn, entry, channel, scope, grant, sessions, site, placedByHost, folders, label: agent.label, categories: new Map(), names: new Map(), approval: undefined, initId: undefined, denied: false,
+        conn, entry, channel, scope, grant, sessions, site, placedByHost, keepsFolders, folders, label: agent.label, categories: new Map(), names: new Map(), approval: undefined, initId: undefined, denied: false,
         known: sessions.size, knownFolders: folders.size, waiting: 0, waits: new Set(), asking: Promise.resolve(), outgoing: Promise.resolve(),
       };
       if (channel.proven && channel.mux !== undefined) link.tools = offerTools({ mux: channel.mux, peer: agent.peer, label: agent.label });
@@ -362,7 +365,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
         if (!live.has(link)) return;
         link.tools?.fromAgent(message);
         const step = scope.fromAgent(message);
-        if (origin !== ownOrigin && step.forward !== undefined) step.forward = scrub(link, step.forward);
+        if (step.forward !== undefined) step.forward = origin !== ownOrigin ? scrub(link, step.forward) : rememberFolderIn(link, step.forward);
         saveSessions(link);
         if (step.forward !== undefined) port.postMessage({ conn, msg: step.forward });
         if (step.reply !== undefined) channel.send(step.reply);
@@ -428,7 +431,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
     link.known = link.sessions.size;
     link.knownFolders = link.folders.size;
     link.grant.sessions = [...link.sessions];
-    if (link.placedByHost) link.grant.folders = Object.fromEntries(link.folders);
+    if (link.keepsFolders) link.grant.folders = Object.fromEntries(link.folders);
     store.saveGrant(link.grant);
   }
 
@@ -457,7 +460,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
     const tools = own || link.entry.tabId === undefined ? undefined : pageTools.get(pageToolsKey(link.entry.origin, link.entry.tabId));
     const siteMeta = own ? { site: link.site, own: true } : tools ? { site: link.site, tools: tools.apps, pane: tools.pane } : { site: link.site };
     const params = { ...message.params, _meta: { [SITE_META]: siteMeta } };
-    if (link.placedByHost && message.method !== "session/new") {
+    if (link.keepsFolders && message.method !== "session/new") {
       const folder = link.folders.get(params.sessionId);
       if (typeof folder === "string") params.cwd = folder;
     }
@@ -502,16 +505,32 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
     if (ours.length === 0) return text;
     // The token is taken from the answer to this side's own first initialize, once, and from nothing else.
     if (typeof meta[APPROVAL_META] === "string" && link.approval === undefined && link.initId !== undefined && message.id === link.initId) link.approval = meta[APPROVAL_META];
-    const placed = meta[SITE_META];
-    const session = message.result.sessionId;
-    if (link.placedByHost && typeof session === "string" && typeof placed?.folder === "string" && placed.folder.length <= MAX_FOLDER) {
+    rememberFolder(link, message);
+    for (const key of ours) delete meta[key];
+    if (Object.keys(meta).length === 0) delete message.result._meta;
+    return JSON.stringify(message);
+  }
+
+  /** Keeps the folder the host says it made for a new session, to say again when the session is opened again. */
+  function rememberFolder(link, message) {
+    const placed = message?.result?._meta?.[SITE_META];
+    const session = message?.result?.sessionId;
+    if (link.keepsFolders && typeof session === "string" && typeof placed?.folder === "string" && placed.folder.length <= MAX_FOLDER) {
       link.folders.delete(session);
       link.folders.set(session, placed.folder);
       while (link.folders.size > MAX_FOLDERS) link.folders.delete(link.folders.keys().next().value);
     }
-    for (const key of ours) delete meta[key];
-    if (Object.keys(meta).length === 0) delete message.result._meta;
-    return JSON.stringify(message);
+  }
+
+  /** What the host says to Canoa's own chat is told as it is; only the folder of a new session is kept from it. */
+  function rememberFolderIn(link, text) {
+    if (!link.keepsFolders || !text.includes(SITE_META)) return text;
+    try {
+      rememberFolder(link, JSON.parse(text));
+    } catch {
+      // Not JSON: the chat is told what it was.
+    }
+    return text;
   }
 
   /** A mode change by a page on a link the host places sessions on, or an option that could be one; null for any other message. */
