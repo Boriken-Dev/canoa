@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 2,
         "example": 144,
-        "test": 314
+        "test": 329
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4399,28 +4399,28 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "aab4a879ac1bcc159cddd58da7ceac4a6d06049b",
+        "ref": "91ff64d6e829460ff165aa6407ea560b3a9ee8b3",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "0aff57a9ae2f3663fd0d830245632296e5bcedd5",
+        "ref": "8a9bccffc01175ad4013d5becfd84bbcbbcf0960",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "0aff57a9ae2f3663fd0d830245632296e5bcedd5",
+        "ref": "8a9bccffc01175ad4013d5becfd84bbcbbcf0960",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "0aff57a9ae2f3663fd0d830245632296e5bcedd5",
+        "ref": "8a9bccffc01175ad4013d5becfd84bbcbbcf0960",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
@@ -4646,7 +4646,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "0d25c4e54335547234d4149fc8d08f7bdb778025",
+  "sourceCommit": "1fd3e2aba35caf12d05072a74ae593dc17856601",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
