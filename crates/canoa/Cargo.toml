@@ -77,6 +77,8 @@ gateway = ["reach", "dep:coqui-acp-api"]
 # through the person's network, the OpenAI model list, the sign-in form of a key.
 # How Canoa reaches the network: the system's proxy, proxy login, certificate verifier and client certificates, with the person's overrides.
 network = ["dep:coqui-syshttp", "dep:data-encoding", "dep:ureq", "dep:rustls", "dep:tracing", "dep:url"]
+# Every network leaves through a refusing proxy on loopback, whichever of the network and the test's own setup comes first: the guard of a test process (`network::guard`). Off, nothing of it is built.
+test-guard = ["network"]
 # The `network_route` kind: how traffic leaves this computer (the system's choice, direct, a typed proxy, a PAC script, a program, or an extension's own), set for the host, an account or a profile's sessions.
 network-route = ["network", "dep:coqui-acp-api", "dep:guatiao"]
 # The policy: coqui-builder rules over the facts about the settings Canoa compares (a plain http address, a download nothing checks), shipped as data.
@@ -132,6 +134,8 @@ coqui-syshttp = { workspace = true, features = ["negotiate"], optional = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# The crate's own tests leave through its guard.
+canoa = { path = ".", features = ["test-guard"] }
 guatiao-serde = { workspace = true }
 coqui-acp-harness = { workspace = true }
 serde_json = { workspace = true }

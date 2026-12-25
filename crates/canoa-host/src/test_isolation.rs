@@ -9,9 +9,11 @@
 //! The same call points every HTTP client that reads the proxy variables (`ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`: ureq, and so
 //! coqui-acp's account readers, and the host's own clients, which take the system's proxy) at a proxy on loopback, with
 //! `NO_PROXY` naming loopback. A request to a loopback address goes straight to it, as before; one to any other address reaches
-//! the proxy, which names the address on standard error and aborts the process, so a test that dials out fails, loudly, instead
-//! of spending a real account's quota or passing on the network. A client that ignores the proxy variables (a raw socket, a
-//! client built with `proxy(None)` or its own proxy setting) is not covered.
+//! the proxy, which names the address (and the test, when it can be known) on standard error and aborts the process, so a test
+//! that dials out fails, loudly, instead of spending a real account's quota or passing on the network. The proxy is
+//! `canoa::network::guard`'s, which also holds for every `canoa::network::Network` whichever of the network and this call came
+//! first: a network does not read these variables. A client that ignores them and does not use a `Network` (a raw socket, a client
+//! built with its own proxy setting) is not covered; see that module.
 //!
 //! This file is also compiled into the integration tests' support module, so it names nothing of the crate.
 //!
@@ -29,8 +31,6 @@
     reason = "a test process's one write to its own environment, shared by the unit and the integration tests"
 )]
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -99,13 +99,10 @@ fn state() -> &'static Isolated {
         }
         // SAFETY: as above.
         unsafe { std::env::set_var("CANOA_CREDENTIAL_STORE", "memory") };
-        let proxy = format!("http://{}", refusing_proxy());
-        for name in ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"] {
+        for (name, value) in canoa::network::guard::variables() {
             // SAFETY: as above.
-            unsafe { std::env::set_var(name, &proxy) };
+            unsafe { std::env::set_var(name, value) };
         }
-        // SAFETY: as above.
-        unsafe { std::env::set_var("NO_PROXY", "localhost,127.0.0.1,::1,[::1]") };
         // Python's install manager answers its `python` alias, in a process whose `LOCALAPPDATA` is empty, by fetching a runtime from
         // python.org; with this set it says none is installed instead, and a test reaches no network.
         // SAFETY: as above.
@@ -147,37 +144,6 @@ pub fn root() -> &'static Path {
 /// The person's home folder as it was before [`ensure`] ran, for a test that proves nothing is read from it.
 pub fn real_home() -> Option<&'static Path> {
     state().real_home.as_deref()
-}
-
-/// A proxy on loopback that every request not meant for loopback reaches: it names the target and aborts the process.
-fn refusing_proxy() -> std::net::SocketAddr {
-    let listener =
-        TcpListener::bind("127.0.0.1:0").expect("a loopback port for the refusing proxy");
-    let address = listener.local_addr().expect("its address");
-    std::thread::Builder::new()
-        .name("refusing-proxy".into())
-        .spawn(move || {
-            loop {
-                let Ok((stream, _)) = listener.accept() else {
-                    continue;
-                };
-                let mut first = String::new();
-                drop(BufReader::new(&stream).read_line(&mut first));
-                // Written to the process's own standard error, which a test's output capture does not hold back.
-                drop(
-                    std::io::stderr().write_all(
-                        format!(
-                            "a test dialled out: {} (a test reaches loopback only; give it a stand-in)\n",
-                            first.trim()
-                        )
-                        .as_bytes(),
-                    ),
-                );
-                std::process::abort();
-            }
-        })
-        .expect("the refusing proxy's thread");
-    address
 }
 
 /// Removes the folders earlier runs made here that nothing has touched for a day, since a run cannot remove its own at its end.

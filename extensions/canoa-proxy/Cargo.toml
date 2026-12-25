@@ -28,6 +28,8 @@ serde_json.workspace = true
 x509-parser.workspace = true
 
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 # The tests make the certificates of the services they stand in for.
 rcgen.workspace = true
 # The tests encrypt a PEM key to read it back.

@@ -52,6 +52,8 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_
 
 # The secret-prompt test plays the application: the link's binding and the sealing, and the scan for the value's forms.
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 coqui-acp = { workspace = true, features = ["secret"] }
 # The peer tests dial a host the way the application does: over a WebSocket, carrying the bytes themselves.
 coqui-transport.workspace = true

@@ -208,6 +208,8 @@ is_elevated.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_Security", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+# Every network of a test leaves through the guard that refuses all but loopback, whichever of the network and the isolation comes first.
+canoa = { workspace = true, features = ["test-guard"] }
 canoa-piper = { workspace = true, features = ["testing"] }
 canoa-openai = { workspace = true, features = ["testing"] }
 canoa-python = { workspace = true, features = ["testing"] }

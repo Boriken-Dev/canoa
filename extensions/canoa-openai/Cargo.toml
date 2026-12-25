@@ -26,6 +26,8 @@ serde_json.workspace = true
 testing = []
 
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 coqui-acp-harness.workspace = true
 
 [lints]

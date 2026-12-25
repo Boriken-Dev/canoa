@@ -26,6 +26,8 @@ half.workspace = true
 memmap2.workspace = true
 
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 coqui-acp-harness.workspace = true
 coqui-acp-api.workspace = true
 guatiao.workspace = true

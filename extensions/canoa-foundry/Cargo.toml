@@ -38,6 +38,8 @@ foundry-local-sdk = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 coqui-acp-harness.workspace = true
 
 [lints]

@@ -1166,6 +1166,7 @@ name = "canoa"
 version = "0.0.0-alpha.0"
 dependencies = [
  "agentic-host",
+ "canoa",
  "coqui-acp",
  "coqui-acp-api",
  "coqui-acp-harness",

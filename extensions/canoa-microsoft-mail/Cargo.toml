@@ -31,6 +31,8 @@ ureq.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 coqui-syshttp.workspace = true
 guatiao-serde.workspace = true
 httparse.workspace = true

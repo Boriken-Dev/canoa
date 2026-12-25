@@ -27,6 +27,8 @@ tracing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 sha2.workspace = true
 
 [lints.rust]

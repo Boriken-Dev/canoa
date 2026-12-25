@@ -21,6 +21,8 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 
 [lints.rust]
