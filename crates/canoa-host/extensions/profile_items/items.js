@@ -130,7 +130,7 @@ export class Network extends NetworkProfileItem {
           ]
         },
         "title": "Hosts that get a client certificate",
-        "description": "Each entry pairs a host pattern (host name, `*.name`, address, or regular expression; `.*` matches all) with the certificate to present (`system` or one from this computer); the first matching entry wins. Only matching hosts have TLS terminated by the session's proxy with an in-memory CA that session programs trust. Programs that pin certificates or ignore CA environment variables fail for those hosts. Empty leaves TLS untouched.",
+        "description": "Each entry pairs hosts (a name, `*.name`, an address, or a regular expression; `.*` is every host) with the certificate to show them: `system`, or one of this computer's. The first entry that matches decides. For these hosts the session's proxy opens the encrypted connection itself, with an authority only the session's programs trust; a program that accepts certain certificates only, or ignores the CA variables, fails for them. Empty changes nothing.",
         "default": []
       }
     },
