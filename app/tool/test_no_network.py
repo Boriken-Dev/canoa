@@ -92,6 +92,7 @@ class OfflineInvariantTests(unittest.TestCase):
             patch("build.finish_web"),
             patch("build.package_ui"),
             patch("build.package_office"),
+            patch("build.office_addin_dlls", return_value=[]),
             patch("build.ensure_runner"),
             patch("build.restore_lock", return_value=False),
             patch("build.built_executable", return_value=Path("CanoaUI.exe")),
