@@ -1,0 +1,8 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - web/**
+    # What `caney create --forms` lays over the rest: it needs packages this app has not.
+    - forms/**
