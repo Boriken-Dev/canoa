@@ -210,7 +210,33 @@ void main() {
     await tester.pumpWidget(_page(SharedForm(controller: controller, schema: schema, values: const {'code': 'ana', 'port': 0})));
     await tester.pumpAndSettle();
     expect(controller.check(), isFalse);
-    expect(controller.problems, {'code': 'Between 4 and 8 characters.', 'port': 'At least 1.'});
+    // The library says which limit was broken: a code of 3 is short, not outside "between 4 and 8".
+    expect(controller.problems, {'code': 'At least 4 characters.', 'port': 'At least 1.'});
+  });
+
+  testForm('a value is told the one limit it broke, in English and in Spanish', (tester) async {
+    const schema = {
+      'type': 'object',
+      'properties': {
+        'code': {'type': 'string', 'title': 'Code', 'minLength': 4, 'maxLength': 8},
+        'port': {'type': 'integer', 'title': 'Port', 'minimum': 1},
+      },
+    };
+    for (final (language, code, expected) in [
+      ('en', 'ana', {'code': 'At least 4 characters.', 'port': 'At least 1.'}),
+      ('en', 'abcdefghi', {'code': 'At most 8 characters.', 'port': 'At least 1.'}),
+      ('es', 'ana', {'code': 'Al menos 4 caracteres.', 'port': 'Al menos 1.'}),
+      ('es', 'abcdefghi', {'code': 'Como máximo 8 caracteres.', 'port': 'Al menos 1.'}),
+    ]) {
+      final controller = SharedFormController();
+      await tester.pumpWidget(_page(
+        SharedForm(key: ValueKey('$language $code'), controller: controller, schema: schema, values: {'code': code, 'port': 0}),
+        language: language,
+      ));
+      await tester.pumpAndSettle();
+      expect(controller.check(), isFalse, reason: language);
+      expect(controller.problems, expected, reason: '$language $code');
+    }
   });
 
   test('FormWords.invalid names the single broken limit when keyword and limit are given, and keeps all declared limits when null', () {

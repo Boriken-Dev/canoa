@@ -24,7 +24,8 @@ const _functions = [
   'guatiao_intake_is_visible',
   'guatiao_intake_for_schema',
   'guatiao_intake_form_for',
-  'guatiao_intake_at',
+  'guatiao_intake_validate_texts',
+  'guatiao_intake_resolve',
 ];
 
 void main() {
