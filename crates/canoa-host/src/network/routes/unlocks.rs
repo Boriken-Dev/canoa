@@ -157,7 +157,7 @@ fn unlock_in(
     if info.unlock.is_none() {
         return Err(format!("route {name} asks for no unlock"));
     }
-    let mut request = super::request_of(state, &scope, &info, &settings);
+    let mut request = super::request_of(&provider, state, &scope, &info, &settings);
     request.unlock = Some(coqui_acp_api::guatiao::Secret::new(String::clone(&answer)));
     let checked = route
         .check(request)
