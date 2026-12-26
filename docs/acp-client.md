@@ -35,9 +35,10 @@ The client negotiates: it requests v2 and accepts v1, whichever the agent select
 
 ## Permission requests in the chat
 
-A `session/request_permission` shows as a card in its conversation with the tool, what it would run or touch, and one button per
-option the agent offered, under the agent's own name for it: refusals first, then kinds {{ name }} does not know, then what allows,
-once before always. An option sent without a name is named by its kind. The answer selects that option's `optionId`. What an
+A `session/request_permission` shows as a card in its conversation with the tool, what it would run or touch, and an answer for each
+option the agent offered, under the agent's own name for it (Allow once and Deny are worded by {{ name }}, the agent's own name being
+their tooltip where it differs): the agent's other answers are rows under More choices, what allows once before always and the refusals
+for good last. An option sent without a name is named by its kind. The answer selects that option's `optionId`. What an
 `allow_always` or `reject_always` answer remembers belongs to the agent, which the card says when it offers one: {{ name }} keeps
 nothing of it and cannot undo it. A request offering no option {{ name }} can read can only be cancelled, and one whose options repeat
 an id is answered cancelled without being shown, since the agent could take that id for either. A conversation holds at most 64
@@ -74,13 +75,19 @@ browser extension's grants for pages, tabs or tools, which stay [their own](acp-
 
 **The card.** A request waiting is a card in the conversation under a "Needs your input" chip. Its title asks the question
 ("Allow Claude to edit calc.js?") with the reason the agent gave under it, and what it would do sits below at the card's full
-width: an edit as a diff, a command or other input as text. **Deny** and a split primary button end it: the primary is the
-agent's "always" answer where it offers one (else its allow-once), and its menu holds the allow-once answer and anything else
-the agent offers. Ctrl+Shift+A allows once and Ctrl+Shift+R denies from anywhere in the window; the hints show on a wide card.
+width: an edit as a diff whose changed lines wrap, a command or other input as text. **Allow once** is the filled answer, beside
+**Deny**; every lasting answer is a row under **More choices**, each with a line of how far it reaches. Where a refusal stops the
+turn the button says **Deny and stop**; a subagent's request is refused alone, and its button says plain **Deny**. Ctrl+Shift+A
+allows once and Ctrl+Shift+R denies from anywhere in the window; the hints show on a wide card. A press switches every answer off
+until the card goes, so two quick presses send one answer; if the agent or the link did not take it the card stays and says so.
+The same card is drawn in the conversation, in a child's thread, in the side chat and in the conversation's own window, in the
+language of the app (English and Spanish), with the answers always in view and what is asked scrolling above them. A plan or a
+question for you keeps its own card.
 
-**Always allow here.** A card for a command, a change to one file or an MCP tool also offers a button that names its scope,
-`Always allow here: <folder>`, beside the agent's own answers (and only when the agent offers an answer that allows once). It
-opens the rule to read before anything is kept:
+**Always allow here.** A card for a command, a change to one file or an MCP tool also offers a row under More choices, `Always
+allow here`, that says what it would allow, the folder, and that you read the rule before it is saved and undo it in Settings,
+Permissions (and only when the agent offers an answer that allows once). It opens the rule to read before anything is kept, in the
+window of the conversation too; a dialog closed without saving answers nothing:
 
 - A command is allowed exactly, that command and no other: there are no prefix rules. Only a command of printable ASCII is
   remembered, so nothing that looks like another character (a curly quote, a typographic dash, a Unicode space, a hidden or tag

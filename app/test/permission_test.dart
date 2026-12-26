@@ -103,8 +103,8 @@ void main() {
       final (agent, session, _) = await _shown(tester);
       agent.ask(5, 'Edit a.txt', _all);
       await _settle(tester);
-      expect(await offered(tester), ['Deny', 'Yes, and don\'t ask again for edits', 'Yes', 'No, never'], reason: 'Deny, the always, then the menu');
-      expect(find.textContaining('remembered by Scripted, not by Canoa'), findsOneWidget);
+      expect(await offered(tester), ['Deny', 'Allow once', 'Yes, and don\'t ask again for edits', 'No, never'], reason: 'Deny, allow once, then the rows: the always, the refusal for good');
+      expect(find.text('Canoa cannot see or undo what Scripted keeps.'), findsNWidgets(2), reason: 'each of the agent\'s lasting answers says it is the agent\'s to keep');
       await answerWith(tester, 'Yes, and don\'t ask again for edits');
       await _settle(tester);
       expect(agent.answerTo(5)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-always'}});
@@ -129,7 +129,7 @@ void main() {
       ]);
       await _settle(tester);
       expect(await offered(tester), ['Deny', 'Allow once', 'Keep planning']);
-      expect(find.textContaining('not by Canoa'), findsNothing, reason: 'nothing here is remembered');
+      expect(find.textContaining('cannot see or undo'), findsOneWidget, reason: 'only the answer of a kind Canoa does not know is the agent\'s to keep');
       await answerWith(tester, 'Keep planning');
       await _settle(tester);
       expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'v'}});

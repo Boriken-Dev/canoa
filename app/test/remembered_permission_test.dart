@@ -15,10 +15,14 @@ import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/permissions/host_paths.dart';
 import 'package:canoa/permissions/permission_rules.dart';
+import 'package:canoa/popout/popout_conversation.dart';
+import 'package:canoa/popout/popout_view.dart' show PopoutChat;
+import 'package:canoa/theme/look.dart' show LookId, themeFor;
 import 'package:canoa/session_store.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fixtures/sample_render.dart' show samplesSkip;
 import 'fixtures/settings_fixture.dart';
 
 /// An agent in memory, speaking v1, whose requests are whatever a test says they are.
@@ -152,7 +156,7 @@ final class _FileHost implements HostLink {
 }
 
 Future<_Shown> _shown(WidgetTester tester,
-    {PermissionRules? rules, MemoryLedgerBackend? backend, String mode = 'manual', bool Function(ChatSession)? pathsOnHost}) async {
+    {PermissionRules? rules, MemoryLedgerBackend? backend, String mode = 'manual', bool Function(ChatSession)? pathsOnHost, CanoaConfig config = const CanoaConfig()}) async {
   await tester.binding.setSurfaceSize(const Size(1100, 900));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final kept = backend ?? MemoryLedgerBackend();
@@ -160,14 +164,52 @@ Future<_Shown> _shown(WidgetTester tester,
   final store = SessionStore(rules: list)..pathsOnHost = pathsOnHost ?? ((session) => session.place == SessionPlace.local);
   final agent = _Agent();
   final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
-  await tester.pumpWidget(CanoaApp(store: store, config: const CanoaConfig()));
+  await tester.pumpWidget(CanoaApp(store: store, config: config));
   await tester.pump();
   agent.setMode(mode);
   await _settle(tester);
   return _Shown(agent, session, store, list, kept);
 }
 
+/// The button that opens the dialog on a page of its own, where the dialog is tested alone.
 final _offer = find.byKey(const Key('always-allow-here'));
+final _lasting = find.byKey(const Key('choice-lasting-0'));
+
+/// A request for `npm test` in the conversation's own window.
+Future<(_Shown, LiveConversation)> _windowOf(WidgetTester tester) async {
+  final s = await _shown(tester);
+  s.agent.run(1, 'npm test');
+  await _settle(tester);
+  final view = LiveConversation(s.store, s.session, clientId: 'window-0');
+  addTearDown(view.end);
+  await tester.pumpWidget(MaterialApp(
+    theme: themeFor(LookId.canoa, tester.platformDispatcher.platformBrightness),
+    builder: (context, home) => AppTextHost(language: null, child: home!),
+    home: PopoutChat(conversation: view),
+  ));
+  await tester.pump();
+  return (s, view);
+}
+
+Future<void> _openChoices(WidgetTester tester) async {
+  if (_lasting.evaluate().isNotEmpty || find.byKey(const Key('permission-more')).evaluate().isEmpty) return;
+  await tester.tap(find.byKey(const Key('permission-more')));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+/// Presses "Always allow here", the row under More choices.
+Future<void> _tapOffer(WidgetTester tester) async {
+  await _openChoices(tester);
+  await tester.ensureVisible(_lasting);
+  await tester.tap(_lasting);
+}
+
+/// Whether the card offers "Always allow here" among its choices.
+Future<void> _expectOffer(WidgetTester tester, bool offered, {String? reason}) async {
+  await _openChoices(tester);
+  expect(_lasting, offered ? findsOneWidget : findsNothing, reason: reason);
+}
 
 /// A rule as the dialog would make it for [s]'s session.
 PermissionRule _add(_Shown s, {String kind = 'execute', required RuleType type, required String value, String toolName = ''}) =>
@@ -376,7 +418,7 @@ void toolRuleTests() {
       s.agent.ask(1, 'mark', kind: 'other', rawInput: {'x': 1}, toolName: 'mcp__marker__get_mark');
       await _settle(tester);
       expect(s.agent.answerTo(1), isNull);
-      expect(_offer, findsNothing);
+      await _expectOffer(tester, false);
     });
 
     testWidgets('it is offered only for a tool that reads, and stands alone in the folder', (tester) async {
@@ -405,16 +447,22 @@ void main() {
   raceTests();
   toolRuleTests();
   group('the card', () {
-    testWidgets('offers Always allow here with the folder on the button and says what it does', (tester) async {
+    testWidgets('offers Always allow here as a row that says what it allows, where, and that the rule is read first', (tester) async {
       final s = await _shown(tester);
       s.agent.run(1, 'npm test');
       await _settle(tester);
-      expect(find.descendant(of: _offer, matching: find.text('Always allow here: calc')), findsOneWidget);
-      expect(find.textContaining('Canoa itself answers allow once'), findsOneWidget);
-      expect(find.textContaining('in /work/calc'), findsWidgets);
-      // The agent's own "always" is still offered beside it, and keeps being the agent's.
-      expect(find.descendant(of: find.byKey(const Key('permission-primary')), matching: find.text('Yes, and do not ask again')), findsOneWidget);
-      expect(find.textContaining('remembered by Scripted, not by Canoa'), findsOneWidget);
+      await _openChoices(tester);
+      expect(find.descendant(of: _lasting, matching: find.text('Always allow here')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _lasting,
+          matching: find.text('Run this command: npm test. Folder: /work/calc. You read the rule before it is saved. Undo it in Settings, Permissions.'),
+        ),
+        findsOneWidget,
+      );
+      // The agent's own "always" is a row beside it, and keeps being the agent's.
+      expect(find.descendant(of: find.byKey(const Key('choice-allow-always')), matching: find.text('Yes, and do not ask again')), findsOneWidget);
+      expect(find.text('Canoa cannot see or undo what Scripted keeps.'), findsOneWidget);
     });
 
     testWidgets('offers it for no request that gives nothing to rule on, or that offers no allow once', (tester) async {
@@ -422,19 +470,19 @@ void main() {
       s.agent.ask(1, 'Read a file', kind: 'read', rawInput: {'file_path': 'a'});
       await _settle(tester);
       expect(find.byKey(const Key('permission-card')), findsOneWidget);
-      expect(_offer, findsNothing, reason: 'a read has nothing a rule states');
+      await _expectOffer(tester, false, reason: 'a read has nothing a rule states');
       await tester.runAsync(() async => s.store.cancelPermission(s.session));
       s.agent.run(2, 'npm test', options: _alwaysOnly);
       await _settle(tester);
-      expect(_offer, findsNothing, reason: 'with no allow once there is nothing Canoa could answer');
+      await _expectOffer(tester, false, reason: 'with no allow once there is nothing Canoa could answer');
       s.store.cancelPermission(s.session);
       s.agent.run(3, 'npm test', options: _noAllow);
       await _settle(tester);
-      expect(_offer, findsNothing);
+      await _expectOffer(tester, false);
       s.store.cancelPermission(s.session);
       s.agent.ask(4, 'Run', rawInput: {'command': 'ls', 'run_in_background': true});
       await _settle(tester);
-      expect(_offer, findsNothing, reason: 'input that says more than a command is never ruled on');
+      await _expectOffer(tester, false, reason: 'input that says more than a command is never ruled on');
       await _settle(tester);
     });
 
@@ -448,16 +496,86 @@ void main() {
       agent.run(1, 'npm test');
       await _settle(tester);
       expect(find.byKey(const Key('permission-card')), findsOneWidget);
-      expect(_offer, findsNothing);
+      await _expectOffer(tester, false);
     });
   });
+
+  group('the conversation\'s own window', () {
+    final window = _windowOf;
+
+    testWidgets('offers Always allow here as the conversation does, and answers by its own name', (tester) async {
+      final (s, _) = await window(tester);
+      await _tapOffer(tester);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('rule-exact')), findsOneWidget);
+      await _confirm(tester);
+      expect(s.agent.chose(1), 'allow-once');
+      final outcome = s.session.chat.settledPermissions.single.outcome!;
+      expect(outcome.by, 'window-0');
+      expect(s.rules.rules.single.value, 'npm test');
+    });
+
+    testWidgets('a dialog closed without saving answers nothing, and the card is as it was', (tester) async {
+      final (s, _) = await window(tester);
+      await _tapOffer(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(s.agent.chose(1), isNull);
+      expect(s.session.pendingPermissions, hasLength(1));
+      expect(s.rules.rules, isEmpty);
+      expect(tester.widget<FilledButton>(find.byKey(const Key('permission-primary'))).onPressed, isNotNull, reason: 'the answers are back on');
+    });
+
+    testWidgets('a window that left the conversation refuses an answer, and says so', (tester) async {
+      final (s, view) = await window(tester);
+      view.end();
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('permission-primary')));
+      await _settle(tester);
+      expect(find.byKey(const Key('permission-refused')), findsOneWidget);
+      expect(s.agent.chose(1), isNull);
+      expect(s.session.pendingPermissions, hasLength(1));
+    });
+  });
+
+  // The card as a person sees it, drawn with real letters when CANOA_SAMPLES_DIR names a folder (the pictures are not compared).
+  group('the pictures with CANOA_SAMPLES_DIR set', () {
+    for (final (name, size, scale, light, open) in [
+      ('canoa_card_desktop_dark', const Size(1280, 800), 1.0, false, false),
+      ('canoa_card_360_light_choices', const Size(360, 780), 1.0, true, true),
+      ('canoa_card_360_dark_text200', const Size(360, 780), 2.0, false, false),
+    ]) {
+      testWidgets(name, (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue = light ? Brightness.light : Brightness.dark;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final s = await _shown(tester, config: CanoaConfig(brightness: light ? 'light' : 'dark'));
+        await tester.binding.setSurfaceSize(size);
+        s.agent.run(1, 'npm test -- --run src/calc.test.js');
+        await _settle(tester);
+        if (open) await _openChoices(tester);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
+      });
+    }
+
+    testWidgets('canoa_card_window_light', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final (_, _) = await _windowOf(tester);
+      await tester.binding.setSurfaceSize(const Size(900, 640));
+      await _openChoices(tester);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/canoa_card_window_light.png'));
+    });
+  }, skip: samplesSkip);
 
   group('a rule for an exact command', () {
     testWidgets('is kept by confirming, answers this request with allow once, and says so', (tester) async {
       final s = await _shown(tester);
       s.agent.run(1, 'npm test');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       expect(find.text('Always allow here: calc'), findsWidgets);
       expect(find.byKey(const Key('rule-exact')), findsOneWidget);
@@ -473,7 +591,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.run(1, 'npm test');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       await _confirm(tester);
       s.agent.run(2, 'npm test');
@@ -538,7 +656,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.run(1, 'npm test');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       await _confirm(tester);
       await tester.runAsync(s.rules.settled);
@@ -561,7 +679,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.run(1, 'npm test -- a.js');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('rule-prefix')), findsNothing);
       expect(find.byKey(const Key('rule-value')), findsNothing);
@@ -584,7 +702,7 @@ void main() {
       await _settle(tester);
       expect(s.agent.answerTo(1), isNull);
       expect(find.byKey(const Key('permission-card')), findsOneWidget);
-      expect(_offer, findsNothing);
+      await _expectOffer(tester, false);
       s.agent.setMode('manual');
       await _settle(tester);
       s.agent.run(2, 'npm test');
@@ -617,7 +735,7 @@ void main() {
       final s = await _shown(tester, mode: 'accept_edits');
       s.agent.editFile(1, '/work/calc/src/a.js');
       await _settle(tester);
-      expect(_offer, findsOneWidget);
+      await _expectOffer(tester, true);
     });
   });
 
@@ -626,7 +744,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.editFile(1, '/work/calc/src/a.js');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('rule-value')), '/work/calc/src');
       await _confirm(tester);
@@ -647,7 +765,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.editFile(1, '/work/calc/src/a.js');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('rule-value')), '/work');
       await tester.tap(find.byKey(const Key('rule-confirm')));
@@ -753,7 +871,7 @@ void main() {
       s.agent.editFile(1, '/work/calc/src/a.js');
       await _settle(tester);
       expect(find.byKey(const Key('permission-card')), findsOneWidget);
-      expect(_offer, findsNothing);
+      await _expectOffer(tester, false);
     });
 
     testWidgets('not where the session folder is home, holds it, or is Canoa\'s settings', (tester) async {
@@ -763,13 +881,13 @@ void main() {
       s.agent.editFile(1, '/work/calc/src/a.js');
       await _settle(tester);
       expect(find.byKey(const Key('permission-card')), findsOneWidget);
-      expect(_offer, findsNothing);
+      await _expectOffer(tester, false);
       s.store.cancelPermission(s.session);
       final above = PermissionRules(MemoryLedgerBackend(), real: _plain, guards: const PermissionGuards(home: '/work/calc/home'));
       final t = await _shown(tester, rules: above);
       t.agent.editFile(1, '/work/calc/src/a.js');
       await _settle(tester);
-      expect(_offer, findsNothing, reason: 'the folder holds home');
+      await _expectOffer(tester, false, reason: 'the folder holds home');
     });
   });
 
@@ -880,7 +998,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.ask(1, 'mark', kind: 'other', rawInput: {'text': 'x'}, toolName: 'mcp__marker__get_mark');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       expect(find.textContaining('Any use of the tool get_mark of marker'), findsOneWidget);
       await _confirm(tester);
@@ -986,7 +1104,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.run(1, 'npm test');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       expect(find.textContaining('runs whatever the files in this workspace make it do'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
@@ -995,7 +1113,7 @@ void main() {
       s.store.cancelPermission(s.session);
       s.agent.editFile(2, '/work/calc/src/a.js');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       expect(find.textContaining('Never a hidden file or folder, build scripts'), findsOneWidget);
     });
@@ -1004,7 +1122,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.editFile(1, '/work/calc/.git/hooks/pre-commit');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       await _confirmKeeping(tester);
       expect(find.byKey(const Key('rule-problem')), findsOneWidget);
@@ -1020,7 +1138,7 @@ void main() {
       for (final path in ['src/a.js', '~/a.js', '/work/calc/a.js:stream', 'C:a.js']) {
         s.agent.editFile(id, path);
         await _settle(tester);
-        expect(_offer, findsNothing, reason: path);
+        await _expectOffer(tester, false, reason: path);
         expect(find.byKey(const Key('permission-card')), findsOneWidget, reason: path);
         s.store.cancelPermission(s.session);
         id++;
@@ -1031,7 +1149,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.editFile(1, r'\\server\share\work\a.js');
       await _settle(tester);
-      expect(_offer, findsOneWidget);
+      await _expectOffer(tester, true);
     });
 
     testWidgets('keeps commands and file changes apart for one source and folder', (tester) async {
@@ -1039,7 +1157,7 @@ void main() {
       _add(s, type: RuleType.command, value: 'npm test');
       s.agent.editFile(1, '/work/calc/src/a.js');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       await _confirmKeeping(tester);
       expect(find.byKey(const Key('rule-problem')), findsOneWidget);
@@ -1052,7 +1170,7 @@ void main() {
       final s = await _shown(tester);
       s.agent.run(1, 'npm test', toolName: 'Bash');
       await _settle(tester);
-      await tester.tap(_offer);
+      await _tapOffer(tester);
       await tester.pumpAndSettle();
       await _confirm(tester);
       expect(s.rules.rules.single.toolName, 'Bash');
@@ -1091,7 +1209,9 @@ void main() {
       await _settle(tester);
       s.agent.editFile(1, '/work/calc/a.js');
       await _settle(tester);
-      await tester.tap(find.byKey(const Key('permission-primary')));
+      await _openChoices(tester);
+      await tester.ensureVisible(find.byKey(const Key('choice-allow-always')));
+      await tester.tap(find.byKey(const Key('choice-allow-always')));
       await _settle(tester);
       expect(s.agent.chose(1), 'allow-always');
       expect(s.rules.rules, isEmpty, reason: 'Canoa adds no rule on top of the agent\'s own');

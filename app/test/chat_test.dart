@@ -676,7 +676,7 @@ void main() {
         await _frames(tester);
         expect(tester.takeException(), isNull);
         expect(find.byTooltip('Stop'), findsOneWidget);
-        expect(find.text('Yes'), findsOneWidget);
+        expect(find.text('Allow once'), findsOneWidget);
         expect(find.text('Fix the failing test'), findsWidgets);
         // At phone width the turn has scrolled past it.
         if (label == 'desktop') expect(find.byTooltip('cancelled'), findsOneWidget);

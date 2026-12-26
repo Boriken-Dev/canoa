@@ -172,21 +172,22 @@ void main() {
     expect(tester.getSize(command).width, greaterThan(tester.getSize(find.byKey(const Key('permission-card'))).width - 40));
   });
 
-  testWidgets('the primary answers always, Deny refuses, the menu\'s entry allows once', (tester) async {
+  testWidgets('Allow once is the filled answer, Deny refuses, the agent\'s always is a row under More choices', (tester) async {
     final (agent, session) = await _waiting(tester);
     await tester.tap(find.byKey(const Key('permission-primary')));
     await _settle(tester);
-    expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-always'}});
+    expect(agent.answerTo(7)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
     expect(session.pendingPermissions, isEmpty);
 
     agent.ask(8, toolCall: _command, options: _options);
     await _settle(tester);
     await _openMore(tester);
-    await tester.tap(find.text('Allow once'));
+    await tester.ensureVisible(find.byKey(const Key('choice-allow-always')));
+    await tester.tap(find.byKey(const Key('choice-allow-always')));
     await _settle(tester);
     await _settle(tester);
     await _settle(tester);
-    expect(agent.answerTo(8)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
+    expect(agent.answerTo(8)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-always'}});
 
     agent.ask(9, toolCall: _command, options: _options);
     await _settle(tester);
@@ -195,11 +196,10 @@ void main() {
     expect(agent.answerTo(9)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'reject'}});
   });
 
-  testWidgets('the key hints name the chords that answer: Deny, and Allow once in the menu', (tester) async {
+  testWidgets('the key hints name the chords that answer: Deny and Allow once, on the card', (tester) async {
     await _waiting(tester);
     expect(find.descendant(of: find.byKey(const Key('permission-deny')), matching: find.text('Ctrl+Shift+R')), findsOneWidget);
-    await _openMore(tester);
-    expect(find.descendant(of: find.byKey(const Key('answer-allow_once')), matching: find.text('Ctrl+Shift+A')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('permission-primary')), matching: find.text('Ctrl+Shift+A')), findsOneWidget);
   });
 
   for (final (label, size) in [('phone', const Size(390, 844)), ('desktop', const Size(1280, 800))]) {
