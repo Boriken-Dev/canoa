@@ -7,7 +7,8 @@ use super::args::{ConfigArgs, Format};
 use super::commands::{layers_of, print};
 use super::{Failed, Front, home_of};
 use crate::config::Config;
-use crate::run::{self as runs, records::Runs, seats::SeatBook, standing};
+use crate::run::seats::{SeatBook, shown_login};
+use crate::run::{self as runs, records::Runs, standing};
 
 /// How many runs `--spent` reads, newest first.
 const SPENT_RUNS: usize = 100_000;
@@ -187,13 +188,18 @@ fn spent(
             let listed: Vec<_> = listed
                 .into_iter()
                 .filter(|row| {
-                    name.as_ref()
-                        .is_none_or(|name| row.login.as_ref() == Some(name))
+                    name.as_ref().is_none_or(|name| {
+                        row.login.as_deref().map(shown_login) == Some(shown_login(name))
+                    })
                 })
                 .collect();
             standing::spent(
                 &listed,
-                |row| row.login.clone(),
+                |row| {
+                    row.login
+                        .as_deref()
+                        .map(|login| shown_login(login).into_owned())
+                },
                 (args.project.as_deref(), since),
             )
         }

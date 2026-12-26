@@ -16,7 +16,7 @@ use coqui_acp_pool::{Ask, NoneLeft, Pool, Reason, Switchboard};
 use serde::Serialize;
 
 use super::readings::Last;
-use super::seats::{Counted, SeatBook};
+use super::seats::{Counted, SeatBook, shown_login};
 use crate::config::{Config, RoleConfig, RoleMember};
 use crate::options::limits::Endpoints;
 use crate::roles::switch::{Idle, Mover};
@@ -312,7 +312,7 @@ fn role_row(
                 model: member.model.clone(),
                 priority: member.priority,
                 max_concurrent: member.max_concurrent,
-                login: login.clone(),
+                login: shown_login(login).into_owned(),
                 runs: room
                     .as_ref()
                     .and_then(|room| room.accounts.get(at))
@@ -403,7 +403,7 @@ pub(crate) fn pools(
                         .as_ref()
                         .and_then(|room| room.accounts.get(at))
                         .map(|each| each.active),
-                    login,
+                    login: shown_login(&login).into_owned(),
                     usage,
                 }
             })

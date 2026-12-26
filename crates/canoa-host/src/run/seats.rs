@@ -82,6 +82,17 @@ pub(crate) fn login_named(name: &str, usage_id: impl FnOnce() -> String) -> Stri
     }
 }
 
+/// `login` as a person is shown it: a login folder in it by its plain path. What is kept names the folder as the file system
+/// does, which on Windows begins `\\?\`, and stays so, since readings and seats are kept under it.
+pub(crate) fn shown_login(login: &str) -> std::borrow::Cow<'_, str> {
+    let Some(at) = login.find(r"\\?\") else {
+        return login.into();
+    };
+    let (named, folder) = login.split_at(at);
+    let folder = crate::share::plain(std::path::Path::new(folder));
+    format!("{named}{}", folder.display()).into()
+}
+
 /// The login of the agent entry `agent` that is no harness: no sign-in is known of it, so its runs count under its name.
 pub(crate) fn agent_login(agent: &str) -> String {
     format!("{AGENT}{agent}")

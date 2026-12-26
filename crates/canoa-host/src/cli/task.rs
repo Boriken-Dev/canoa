@@ -458,6 +458,9 @@ fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
 pub(super) fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
     let mut value = serde_json::to_value(row).map_err(Failed::run)?;
     value["state"] = Value::String(shown.to_owned());
+    if let Some(login) = &row.login {
+        value["login"] = Value::String(crate::run::seats::shown_login(login).into_owned());
+    }
     if let Some(task) = task_of(row) {
         value["from_agent"] = serde_json::to_value(from_agent(&task)).map_err(Failed::run)?;
     }
@@ -492,7 +495,11 @@ fn line_of(row: &Run, shown: &str) -> String {
         .map(|role| format!("role {role}"))
         .into_iter()
         .chain(row.agent.clone())
-        .chain(row.login.clone())
+        .chain(
+            row.login
+                .as_deref()
+                .map(|login| crate::run::seats::shown_login(login).into_owned()),
+        )
         .collect::<Vec<_>>()
         .join(" ");
     // A run that waits on its question holds its seat on the login meanwhile, which a reader counting a role's room needs to see.

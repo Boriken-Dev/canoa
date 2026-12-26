@@ -409,17 +409,19 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
                 .ok()
         })
         .flatten();
-    for row in rows_of(env.cfg(), &accounts) {
+    for mut row in rows_of(env.cfg(), &accounts) {
         let login = crate::run::seats::login_named(&row.name, || row.id.clone());
         let usage = match &book {
             Some(book) => Some(crate::run::standing::kept_reading(book, &login)),
             None if !kept => Some(crate::run::standing::Reading::default()),
             None => None,
         };
+        // A login folder in an id is shown by its plain path; the reading above was looked up by the id as it is kept.
+        row.id = crate::run::seats::shown_login(&row.id).into_owned();
         let line = match format {
             Format::Json => serde_json::to_string(&ListedRow {
                 row: &row,
-                login: &login,
+                login: &crate::run::seats::shown_login(&login),
                 usage: usage.as_ref(),
             })
             .unwrap_or_default(),
@@ -496,6 +498,8 @@ fn login_folder_lines(config: &Config, accounts: &Arc<Accounts>, format: Format)
                 ),
                 Err(why) => (None, Some(why.clone())),
             };
+            let mut folder = folder;
+            folder.folder = crate::share::plain(&folder.folder).into_owned();
             let row = FolderRow {
                 folder,
                 left_permille,

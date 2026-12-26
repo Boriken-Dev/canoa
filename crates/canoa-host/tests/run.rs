@@ -1825,6 +1825,59 @@ fn a_runs_reply_is_what_its_agent_said_after_its_last_tool_call() {
     assert_eq!(row(&id)["from_agent"]["said"], Value::Null);
 }
 
+/// A login folder is shown by its plain path. What the host keeps is the file system's own name of it, which on Windows begins
+/// `\\?\`.
+#[test]
+fn a_login_folder_is_shown_by_its_plain_path() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let folder = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}[host.roles.r]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
+            claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9")
+        ),
+    )
+    .expect("written");
+    let id = place.detached("Say hello", &["--role", "r"]);
+    for args in [
+        &["tasks"][..],
+        &["tasks", "--json", "--all"],
+        &["task", &id],
+        &["roles"],
+        &["roles", "--json"],
+        &["accounts", "list"],
+        &["accounts", "list", "--format", "json"],
+    ] {
+        let output = place.run(args);
+        // `task ID` ends with 5 when the run waits on its agent's question.
+        let asked = args[0] == "task" && output.status.code() == Some(5);
+        assert!(
+            output.status.success() || asked,
+            "{args:?} {}",
+            said(&output)
+        );
+        let shown = String::from_utf8_lossy(&output.stdout);
+        // As text, and as JSON writes it.
+        assert!(
+            !shown.contains(r"\\?\") && !shown.contains(r"\\\\?\\"),
+            "{args:?}: {shown}"
+        );
+        // The login is there to be shown: a narrow listing cuts the folder's end.
+        assert!(
+            shown.contains("local:claude:") || shown.contains(".claude-ana"),
+            "{args:?}: {shown}"
+        );
+    }
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
 /// A role of four Claude logins: the first by priority has nothing left, the next two share a priority, the last is below them.
 fn four_logins(place: &Place, usage: &str) -> String {
     let program = claude_program(place);
