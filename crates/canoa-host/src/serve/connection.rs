@@ -918,7 +918,7 @@ pub(super) fn give_agent_flow<C: Channel>(
             return;
         }
     };
-    let connection = match offer {
+    let mut connection = match offer {
         Some(offer) => match prepare(
             served,
             channel,
@@ -996,8 +996,12 @@ pub(super) fn give_agent_flow<C: Channel>(
         }
     }
     // A run's task adds its depth and, for an agent that takes no MCP server, the task tools' address and bearer, ahead of anything
-    // of the same name.
+    // of the same name: to a profile's environment where the entry has one, which is then all the agent is given, else to the
+    // identity variables.
     for (name, value) in context.map(|context| &context.env.0).into_iter().flatten() {
+        if let Some(connection) = &mut connection {
+            connection.tell(name, value);
+        }
         identity.retain(|(each, _)| !each.eq_ignore_ascii_case(name));
         identity.push((name.clone(), value.clone()));
     }

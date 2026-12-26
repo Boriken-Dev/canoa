@@ -112,6 +112,8 @@ impl Place {
             .env("AGENTIC_PEER_HOME", self.home())
             .env(canoa::brand::CONFIG, self.config())
             .env(TEST_CLOCK, self.scratch.0.join("clock"))
+            // Tests run inside a run too, whose depth is none of theirs.
+            .env_remove(canoa::brand::RUN_DEPTH)
             .stdin(Stdio::null());
         command
     }
@@ -1697,4 +1699,80 @@ fn accounts_list_makes_no_runs_database_in_a_home_that_has_none() {
         !place.home().join("runs").exists(),
         "the listing made the runs' folder"
     );
+}
+
+/// Every agent a run starts is told how deep in runs it is, also one whose entry has a profile, which makes its environment.
+#[test]
+fn a_runs_agent_is_told_how_deep_it_is_with_and_without_a_profile() {
+    let entry = |name: &str, profiles: &str| {
+        format!(
+            "[host.agents.{name}]\nprogram = {}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n{profiles}\n",
+            quoted(&example("stdio_agent", false).to_string_lossy())
+        )
+    };
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let folder = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}{}{}",
+            entry("plain", ""),
+            entry("profiled", "profiles = [\"full-access\"]\n"),
+            claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9"),
+        ),
+    )
+    .expect("written");
+    for agent in ["plain", "profiled"] {
+        let told = place.scratch.0.join(format!("depth-{agent}"));
+        let brief = format!("EnvTo {} {}", canoa::brand::RUN_DEPTH, told.display());
+        let id = place.detached(&brief, &["--agent", agent]);
+        let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert_eq!(
+            std::fs::read_to_string(&told).expect("written"),
+            "1",
+            "{agent}"
+        );
+    }
+    let record = place.scratch.0.join("record.jsonl");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place
+        .command(&[
+            "run",
+            "--agent",
+            "claude-ana",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+            "--detach",
+        ])
+        .env("STANDIN_RECORD", &record)
+        .env("STANDIN_ENV", canoa::brand::RUN_DEPTH)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    // The program that holds the session, which is the one whose shell the agent's commands run in.
+    let session = |line: &Value| {
+        line["env"].is_object()
+            && line["args"].as_array().is_some_and(|args| {
+                args.iter()
+                    .filter_map(Value::as_str)
+                    .any(|arg| arg.starts_with("--session-id"))
+            })
+    };
+    let lines = recorded(&record, |lines| lines.iter().any(session));
+    for started in lines.iter().filter(|line| session(line)) {
+        assert_eq!(started["env"][canoa::brand::RUN_DEPTH], "1", "{started}");
+    }
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }

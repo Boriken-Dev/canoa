@@ -989,6 +989,13 @@ impl Connection {
         &self.env
     }
 
+    /// Gives the agent's process what the host itself tells it, over what the profile set under the same name.
+    pub(crate) fn tell(&mut self, name: &str, value: &str) {
+        self.env
+            .retain(|(each, _)| !each.eq_ignore_ascii_case(name));
+        self.env.push((name.to_owned(), Secret(value.to_owned())));
+    }
+
     /// The arguments a harness provider's program is started with beside the provider's own: those of a harness that takes its
     /// access at start. Another harness's provider also starts its program for other things, so it is given none.
     pub(crate) fn harness_launch_args(&self) -> &[String] {
