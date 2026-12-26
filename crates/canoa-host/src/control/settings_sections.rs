@@ -208,7 +208,6 @@ impl<'a> Keeper<'a> {
 
     /// The secret kept under `name`, or `None` when none is kept.
     pub(crate) fn get_named(&self, name: &str) -> Result<Option<Zeroizing<String>>, String> {
-        let (vault, entry) = self.open()?;
         Ok(self
             .record(name)?
             .map(secret_of)
