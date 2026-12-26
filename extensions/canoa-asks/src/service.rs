@@ -17,7 +17,8 @@ use coqui_acp_api::guatiao::{Provider, Status as Code};
 use coqui_acp_api::mcp::ToolResult;
 
 use crate::config::Config;
-use crate::model::Changed;
+use crate::delivery;
+use crate::model::{Changed, PersonAsk, PersonContinue};
 use crate::store::Asks;
 use crate::tools::{self, Who};
 use crate::workspace;
@@ -59,6 +60,132 @@ fn tell(host: &dyn ServiceHost, moved: &[Changed]) {
     }
 }
 
+/// The hosts a worker already looks after, by handle, the asks of each recovered before anything of this run sends.
+static WORKERS: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Starts the worker of `context`'s host if there is none: it looks at the asks on a timer and hands idle sessions the turn that
+/// carries what the person answered. It ends when the host is gone.
+fn ensure_worker(context: &Context) {
+    let handle = context.host.clone();
+    let mut workers = WORKERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if workers.contains(&handle) {
+        return;
+    }
+    // Done before the lock is let go, so no sending of this run is taken for one the last run left.
+    if let Some(host) = canoa::session_service::host(context)
+        && let Ok((asks, _)) = open(&*host)
+        && asks.recover(crate::now_ms()).is_err()
+    {
+        return;
+    }
+    let looked_after = context.clone();
+    let spawned = std::thread::Builder::new()
+        .name("canoa-asks".to_owned())
+        .spawn(move || {
+            work(&looked_after);
+            WORKERS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&looked_after.host);
+        });
+    match spawned {
+        Ok(_) => {
+            workers.insert(handle);
+        }
+        Err(why) => tracing::debug!("the asks' worker was not started: {why}"),
+    }
+}
+
+/// One look at the asks, on a thread of its own: a turn waits for its agent, and no other session's waits for that. The claim each
+/// sending makes keeps two looks from sending one answer.
+fn look(context: &Context) {
+    let Some(host) = canoa::session_service::host(context) else {
+        return;
+    };
+    let Ok((asks, config)) = open(&*host) else {
+        return;
+    };
+    let moved = delivery::step(&*host, &asks, &config, crate::now_ms());
+    tell(&*host, &moved);
+}
+
+fn work(context: &Context) {
+    loop {
+        let Some(host) = canoa::session_service::host(context) else {
+            return;
+        };
+        let mut tick = 1000;
+        if let Ok((asks, config)) = open(&*host) {
+            tick = config.tick();
+            if asks.to_send().is_ok_and(|waiting| !waiting.is_empty()) {
+                let context = context.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("canoa-asks-look".to_owned())
+                    .spawn(move || look(&context));
+                if let Err(why) = spawned {
+                    tracing::debug!("the asks were not looked at: {why}");
+                }
+            }
+        }
+        drop(host);
+        std::thread::sleep(core::time::Duration::from_millis(tick));
+    }
+}
+
+/// `asks/continue`: opens the session of an ask if it is closed and gives it what waits.
+fn continue_now(
+    host: &dyn ServiceHost,
+    asks: &Asks,
+    config: &Config,
+    call: &ControlCall,
+) -> ControlReply {
+    use canoa::session_service::Refusal as Why;
+    let params = match call.params::<PersonContinue>() {
+        Ok(params) => params,
+        Err(reply) => return reply,
+    };
+    let ask = match asks.get(&params.id) {
+        Ok(Some(ask)) => ask,
+        Ok(None) => return ControlReply::refused(Why::NotFound, "there is no such ask"),
+        Err(why) => {
+            return ControlReply::refused(
+                Why::Refused,
+                format!("the asks could not be read: {why}"),
+            );
+        }
+    };
+    let Some(agent) = ask.agent.clone() else {
+        return ControlReply::refused(
+            Why::Refused,
+            "the agent of this conversation was not recorded, so the host cannot open it",
+        );
+    };
+    let folder = (!ask.workspace.is_empty()).then_some(ask.workspace.as_str());
+    if let Err(why) = host.open_session(&agent, &ask.session, folder) {
+        return ControlReply::refused(Why::Refused, why);
+    }
+    let words = delivery::Words::new(config.spanish());
+    let moved = delivery::send(
+        host,
+        asks,
+        config,
+        &words,
+        &agent,
+        &ask.session,
+        crate::now_ms(),
+    );
+    tell(host, &moved);
+    match asks.get(&params.id) {
+        Ok(Some(now)) => ControlReply::ok_with(&PersonAsk {
+            ask: crate::model::AskView::from(&now),
+        }),
+        _ => ControlReply::refused(Why::Refused, "the ask could not be read again"),
+    }
+}
+
 fn failed(why: &str) -> Outcome {
     Outcome::answered(&ToolResult::refused(why))
 }
@@ -89,6 +216,8 @@ impl SessionService for AsksService {
         let Ok(host) = host_of(&context) else {
             return Ok(false);
         };
+        // A session being opened is what an answer may be waiting for, after a restart of the host too.
+        ensure_worker(&context);
         // A host with no home has nowhere to keep asks, so it has none to give.
         Ok(host.state_dir(SERVICE).is_ok()
             && Config::of(&*host).is_ok_and(|config| config.offers_tools()))
@@ -101,6 +230,7 @@ impl SessionService for AsksService {
         _reach: &dyn HostReach,
     ) -> Result<Outcome, ProviderError> {
         let host = host_of(&context)?;
+        ensure_worker(&context);
         // The answer is given to a session, so a call from none the host knows has nobody to give it to.
         let Some(session) = call.session.clone() else {
             return Ok(failed(
@@ -113,6 +243,7 @@ impl SessionService for AsksService {
         };
         let who = Who {
             session,
+            agent: call.agent.clone(),
             workspace: call
                 .folder
                 .as_deref()
@@ -121,9 +252,10 @@ impl SessionService for AsksService {
         };
         let done = tools::run(&asks, &config, &who, &call, crate::now_ms());
         tell(&*host, &done.moved);
-        Ok(Outcome::answered(&done.result.unwrap_or_else(|| {
-            ToolResult::refused("the service gave no answer")
-        })))
+        let result = done
+            .result
+            .unwrap_or_else(|| ToolResult::refused("the service gave no answer"));
+        Ok(Outcome::answered(&result).with_receipt(done.receipt))
     }
 
     fn resume(
@@ -136,6 +268,21 @@ impl SessionService for AsksService {
         Ok(failed("the question this answers is not one of the asks'"))
     }
 
+    fn written(
+        &self,
+        context: Context,
+        receipt: String,
+        written: bool,
+        _reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        let host = host_of(&context)?;
+        if let Ok((asks, _)) = open(&*host) {
+            let moved = tools::written_to_agent(&asks, &receipt, written, crate::now_ms());
+            tell(&*host, &moved);
+        }
+        Ok(())
+    }
+
     fn control(
         &self,
         context: Context,
@@ -143,7 +290,8 @@ impl SessionService for AsksService {
         _reach: &dyn HostReach,
     ) -> Result<ControlReply, ProviderError> {
         let host = host_of(&context)?;
-        let (asks, _config) = match open(&*host) {
+        ensure_worker(&context);
+        let (asks, config) = match open(&*host) {
             Ok(opened) => opened,
             Err(why) => {
                 return Ok(ControlReply::refused(
@@ -152,6 +300,9 @@ impl SessionService for AsksService {
                 ));
             }
         };
+        if call.method == "continue" {
+            return Ok(continue_now(&*host, &asks, &config, &call));
+        }
         let handled = control::run(&asks, &call, crate::now_ms());
         tell(&*host, handled.moved.as_slice());
         Ok(handled.reply)

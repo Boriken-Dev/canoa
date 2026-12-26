@@ -10,6 +10,7 @@ extern crate alloc;
 
 pub mod config;
 pub mod control;
+pub mod delivery;
 pub mod model;
 mod service;
 pub mod store;

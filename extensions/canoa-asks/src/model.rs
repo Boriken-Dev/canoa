@@ -44,6 +44,36 @@ impl State {
     }
 }
 
+/// Where the sending of the person's word stands, by a turn of the host's or with a tool's result. Nothing is sent twice by itself:
+/// what may or may not have arrived is only sent again when the person says so.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+pub enum Sending {
+    /// Nothing carries it now.
+    #[default]
+    Idle,
+    /// A turn or a tool's result carries it and it is not yet known to have arrived.
+    InFlight,
+    /// It was sent and whether it arrived is not known.
+    NotConfirmed,
+}
+
+/// How the person's last word stands with the agent, as a client shows it.
+#[derive(ToValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+pub enum Delivery {
+    /// The person has said nothing the agent has not been given.
+    Nothing,
+    /// It waits for the agent's next call of these tools, or for a turn of the host's.
+    Waiting,
+    /// A turn of the host's carries it now.
+    Sending,
+    /// A turn carried it and it is not known whether the agent has it; the person may send it again.
+    NotConfirmed,
+    /// The agent was given it.
+    Given,
+}
+
 /// Who wrote a line of an ask's thread.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
@@ -149,6 +179,27 @@ pub struct Ask {
     pub told_ms: Option<i64>,
     /// How many lines of the thread the agent has been given.
     pub told_thread: i64,
+    /// The agent the session runs on, by the host's name for it (which is how the host finds the session again).
+    pub agent: Option<String>,
+    /// When the person's last word came, in milliseconds since the Unix epoch; answers within a few seconds go to the agent together.
+    #[map(default)]
+    pub person_ms: i64,
+    /// Whether a turn of the host's carries the person's word.
+    #[map(default)]
+    pub sending: Sending,
+    /// The `person_rev` that turn carries.
+    #[map(default)]
+    pub sending_rev: i64,
+    /// How many lines of the thread that turn carries.
+    #[map(default)]
+    pub sending_thread: i64,
+    /// Which sending carries it, so the answer to one marks no other's asks.
+    #[map(default)]
+    pub claim: i64,
+    /// Why the host's turn waits, in words for the person; left out when it does not.
+    pub held: Option<String>,
+    /// Not before this time, in milliseconds since the Unix epoch, is a turn tried again after the agent or a limit turned one down.
+    pub held_until_ms: Option<i64>,
 }
 
 impl Ask {
@@ -162,6 +213,18 @@ impl Ask {
     #[must_use]
     pub fn waiting(&self) -> bool {
         self.person_rev > self.told_rev
+    }
+
+    /// How the person's last word stands with the agent.
+    #[must_use]
+    pub fn delivery(&self) -> Delivery {
+        match self.sending {
+            Sending::InFlight => Delivery::Sending,
+            Sending::NotConfirmed => Delivery::NotConfirmed,
+            Sending::Idle if self.waiting() => Delivery::Waiting,
+            Sending::Idle if self.told_ms.is_some() => Delivery::Given,
+            Sending::Idle => Delivery::Nothing,
+        }
     }
 }
 
@@ -234,6 +297,12 @@ pub struct AskView {
     pub waiting: bool,
     /// When the agent was given the person's last word.
     pub told_ms: Option<i64>,
+    /// The agent the session runs on, by the host's name for it.
+    pub agent: Option<String>,
+    /// How the person's last word stands with the agent.
+    pub delivery: Delivery,
+    /// Why the host has not sent the person's word to the agent in a turn of its own, when it has not.
+    pub held: Option<String>,
 }
 
 impl From<&Ask> for AskView {
@@ -260,6 +329,9 @@ impl From<&Ask> for AskView {
             reason: ask.reason.clone(),
             waiting: ask.waiting(),
             told_ms: ask.told_ms,
+            agent: ask.agent.clone(),
+            delivery: ask.delivery(),
+            held: ask.held.clone(),
         }
     }
 }
@@ -693,4 +765,22 @@ pub struct Changed {
     pub state: State,
     /// Who moved it.
     pub by: Author,
+}
+
+/// What `asks/send_again` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub struct PersonSendAgain {
+    /// The ask.
+    pub id: String,
+    /// The revision read.
+    pub revision: u64,
+}
+
+/// What `asks/continue` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub struct PersonContinue {
+    /// An ask of the session to open and give its answers.
+    pub id: String,
 }

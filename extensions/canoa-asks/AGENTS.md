@@ -1,8 +1,8 @@
 # `canoa-asks`
 
-The questions and to-dos an agent leaves for the person while it goes on working, as a Canoa session service: the `asks` provider of the `session_service` kind (`canoa::session_service`), which gives an agent's sessions the `canoa-asks` MCP server and answers the control methods `asks/list`, `asks/read`, `asks/answer`, `asks/reply`, `asks/later`, `asks/dismiss` and `asks/reopen`. The person reads it as "For you".
+The questions and to-dos an agent leaves for the person while it goes on working, as a Canoa session service: the `asks` provider of the `session_service` kind (`canoa::session_service`), which gives an agent's sessions the `canoa-asks` MCP server and answers the control methods `asks/list`, `asks/read`, `asks/answer`, `asks/reply`, `asks/later`, `asks/dismiss`, `asks/reopen`, `asks/send_again` and `asks/continue`. The person reads it as "For you".
 
-An ask never stops the agent: `ask_add` returns at once and the agent goes on. It is not a permission request, an `Outcome::asking` or an ACP elicitation, all of which stop the turn until they are answered. What the person answers is written only by the control methods, and the answer reaches the agent with the result of its next call to any tool of this server.
+An ask never stops the agent: `ask_add` returns at once and the agent goes on. It is not a permission request, an `Outcome::asking` or an ACP elicitation, all of which stop the turn until they are answered. What the person answers is written only by the control methods, and the answer reaches the agent with the result of its next call to any tool of this server, or, when its conversation is idle, in a turn the host hands it (see "Delivery").
 
 `canoa-host` carries it as a bundled library (`bundled::INCLUDED`); a host built without that line has no asks: no server, no `asks/*` methods.
 
@@ -13,8 +13,11 @@ pub struct AsksService;                                 // #[provider(SessionSer
 pub const SERVER_NAME: &str;                            // "canoa-asks" (the brand's program name, then "-asks")
 pub const SERVICE: &str = "asks";                       // the table's key and the methods' namespace
 pub fn workspace::key(folder: &str) -> String;          // the one spelling of a folder
-pub struct store::Asks;                                 // the table; open(dir), add, get, all, of_workspace, of_session, change, take_told
-pub fn tools::run(&Asks, &Config, &Who, &ToolCall, now_ms) -> Done;
+pub struct store::Asks;                                 // the table; open(dir), add, get, all, of_workspace, of_session, change, take_told, to_send, claim, confirm, release, hold, unconfirm, recover
+pub fn tools::run(&Asks, &Config, &Who, &ToolCall, now_ms) -> Done;       // Done { result, moved, receipt }
+pub fn tools::written_to_agent(&Asks, receipt, written, now_ms) -> Vec<Changed>;
+pub fn delivery::step(&dyn ServiceHost, &Asks, &Config, now_ms) -> Vec<Changed>;   // one look: who is handed a turn
+pub fn delivery::send(&dyn ServiceHost, &Asks, &Config, &Words, agent, session, now_ms) -> Vec<Changed>;
 pub fn control::run(&Asks, &ControlCall, now_ms) -> Handled;
 ```
 
@@ -23,6 +26,11 @@ pub fn control::run(&Asks, &ControlCall, now_ms) -> Handled;
 ```toml
 [host.services.asks]
 tools = true                          # false gives no session the tools while the asks stay readable and answerable (left out: every session has them)
+continue = true                       # false: the host starts no turns; an answer goes only with the agent's next tool call
+together_seconds = 5                  # answers this close together go in one turn
+retry_seconds = 300                   # before a refused turn is tried again, when no limit says when it ends
+tick_ms = 1000                        # how often the service looks at the asks
+language = "en"                       # or "es": the fixed words of a turn and of why one waits
 [host.services.asks.limits]           # each size by name; a key left out keeps its default; an unknown key is refused
 name_bytes = 256                      # a title, a choice's label, needed_by
 text_bytes = 262144                   # details, a choice's detail, meanwhile, a reason, a thread line, the person's answer
@@ -42,7 +50,8 @@ One row of the table `asks` in `asks.sqlite3` under `ServiceHost::state_dir("ask
 
 - `n` (the key the database assigns, never twice: AUTOINCREMENT, and nothing is deleted), shown as the id `a<n>`; `title`, `details` (Markdown), `kind` (`question`, `todo` for something only the person can do, `review`), `choices` (`{id, label, detail?, recommended}`, the id is the position, `1`, `2`, ...), `multiple`, `meanwhile` (what the agent assumed and goes on with), `needed_by` (free text), `references` (files, addresses, plan or finding names, as text);
 - `session` (the one that last made or changed it, which is whom an answer is given to) and `workspace` (see below); `state`, `later_until_ms`, `created_ms`, `updated_ms`, `revision` (starts at 1, grows with every change, delivery included), `answer` (`{at_ms, choices, text}`), `thread` (`{at_ms, by: agent | person, text}`), `reason` (the agent's, for a withdrawal);
-- `person_rev` (the revision of the person's last word: an answer, a follow-up, a dismissal), `told_rev` (the last of them the agent was given), `told_ms`, `told_thread` (how many thread lines it was given). `waiting` is `person_rev > told_rev`.
+- `person_rev` (the revision of the person's last word: an answer, a follow-up, a dismissal), `person_ms` (when), `told_rev` (the last of them the agent was given), `told_ms`, `told_thread` (how many thread lines it was given). `waiting` is `person_rev > told_rev`;
+- `agent` (the host's name for the agent the session runs on), `sending` (`idle`, `in_flight`, `not_confirmed`), `sending_rev`, `sending_thread` and `claim` (what the sending under way carries, and its number), `held` (why the host's turn waits) and `held_until_ms`.
 
 **States.** `open`; `answered` (the person answered, the agent has not been told); `delivered` (told); `withdrawn` (by the agent, with a reason); `dismissed` (by the person, told to the agent as "decide for yourself"). "Later" is a time on an open ask. An answer may be changed until it is delivered; after that a change is a follow-up (`asks/reply`), which opens the ask again until the agent has said its part.
 
@@ -65,7 +74,18 @@ Offered to the sessions of a connection whose key holds the host's `services` gr
 - **The person's words are never settable.** A call of `ask_add`, `ask_read`, `ask_update` or `ask_withdraw` that names `answer`, `answers`, `answered`, `state`, `delivered`, `dismissed`, `picked`, `choice`, `told` or `from_the_person` is refused `forbidden` ("Only the person answers an ask, sets its state or marks it delivered: no tool can"), whatever else it holds, and changes nothing.
 - A refusal is a tool error whose text is JSON `{error, message, ask?}`; `error` is `invalid`, `hidden_character`, `not_found`, `stale`, `forbidden`, `settled`, `full` or `failed`.
 
-**Every result of every tool carries what the person said that this session has not been given**, refusals included, as `from_the_person: [{id, title, revision, what, picked, text, follow_ups}]` (`what` is `answered`, `dismissed` or `asked`) and a `note` that says to take it as the person's word on that question and nothing more: it grants no permission, and an action that needs approval still asks. It is read and marked given in one write transaction (`Asks::take_told`: `told_rev = person_rev`, an answered ask becomes `delivered`, the revision moves on), so two calls at once cannot both carry it and each answer comes once. It is marked given when the result is made, not when the host has written it: the service cannot see the host's write, so a link that breaks in between is not told apart from one that held (the host's later phase has the confirmation).
+**Every result of every tool carries what the person said that this session has not been given**, refusals included, as `from_the_person: [{id, title, revision, what, picked, text, follow_ups}]` (`what` is `answered`, `dismissed` or `asked`) and a `note` that says to take it as the person's word on that question and nothing more: it grants no permission, and an action that needs approval still asks. It is claimed in one write transaction (`Asks::take_told`), so two calls at once cannot both carry it.
+
+## Delivery
+
+An answer is **sent once** and is delivered when it is known to have arrived. Each ask shows it as `delivery`: `nothing`, `waiting`, `sending`, `not_confirmed` or `given`.
+
+- **With a tool's result.** The result is `sending` until the host says it was written to the agent (`Outcome::receipt`, `SessionService::written`): written, the ask is `given` (an answered one `delivered`); not written, `not_confirmed`.
+- **With a turn of the host's** (`ServiceHost::start_turn`), when the session is open and free: no turn running, no message of a client queued, no permission question open. It carries every waiting answer of the session, once the newest is `together_seconds` old: the ask's id and title, what was picked and written, follow-ups, and that it is the person's word and no permission. The turn's text block carries `_meta["dev.boriken.canoa/turn"] = {service: "asks", refs: [id...]}`. `accepted` gives the asks; `busy` leaves them waiting; `refused` (a limit's stop, known before anything is shown, among them) holds them with why, until the limit that refused them ends or `retry_seconds` passed; `unknown` (the link broke, or the agent said nothing) makes them `not_confirmed`.
+- **While a turn runs**, nothing is handed: the answer goes with the agent's next tool result, and if the turn ends first, in a turn then.
+- **A session that is closed** (`shared`, not open) holds the answer until it is opened, or `asks/continue`. **A session of an agent that is not `shared`** ends with its connection and can be handed no turn: the answer goes only with its next tool call, and `held` says so.
+- **`not_confirmed` is never sent again by itself**, a restart included (a sending under way when the host stopped is made `not_confirmed` when the service is next first used). `asks/send_again` sends it; a new word of the person's on the ask is sent as any other.
+- The worker that looks starts when the service is first asked anything after the host starts: a session being given its tools, a tool call or an `asks/*` call.
 
 ## The control methods
 
@@ -77,6 +97,8 @@ Answered to a key holding the host's `services.setup` grant. Each reads its para
 - `asks/reply {id, revision, text}`: a follow-up question for the agent, in an open, answered or delivered ask (a delivered one opens again).
 - `asks/later {id, revision, until_ms?}`: an open ask's time to be shown again; left out takes it away. The agent is told nothing of it.
 - `asks/dismiss {id, revision, text?}`: an open or answered ask; state `dismissed`, and the agent is told "decide for yourself" with the person's word if there is one.
+- `asks/send_again {id, revision}`: an ask that is `not_confirmed` waits again and is sent.
+- `asks/continue {id}`: opens the ask's session if it is closed and hands it what waits now, held or not; `{ask}` as it is after.
 - `asks/reopen {id, revision}`: an answered, dismissed or withdrawn ask is open again, its undelivered answer or dismissal taken back so the agent is never given a word that no longer stands.
 
 **The push `asks/changed`** `{id, revision, state, by: agent | person}` goes, after each change, to every window of the host whose key holds `services.setup` (`ServiceHost::publish`): it says what moved, never the data, and the client reads `asks/list` or `asks/read`. A host with no window to tell says so and the change is made all the same.
@@ -84,6 +106,7 @@ Answered to a key holding the host's `services.setup` grant. Each reads its para
 ## The seam this service added to `canoa::session_service`
 
 - `ToolCall::folder` (`ToolCall::in_folder`): the folder the session was opened with, from the `cwd` of the request the host gave its bearer to (`store::mcp::Access::folder`).
+- `ServiceHost::session_status`, `start_turn`, `open_session`; `ToolCall::agent`; `Outcome::receipt` and `SessionService::written` (see `canoa`'s header).
 - `ServiceHost::publish(method, params)`: tells the windows whose key may read services (`notify::Hub::push_to_services`; a window's link is marked when it subscribes with the grant). The default says there is no window.
 
 ## Tests

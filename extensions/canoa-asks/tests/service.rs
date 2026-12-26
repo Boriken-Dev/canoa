@@ -6,15 +6,19 @@
     reason = "files and threads are std's"
 )]
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex, PoisonError};
 
 use canoa::reach::NoReach;
 use canoa::session_service::{
-    Context, ControlCall, Registration, ServiceHost, SessionService, ToolCall, register,
+    Context, ControlCall, Registration, Seat, ServiceHost, SessionService, SessionStatus, ToolCall,
+    Turn, TurnOutcome, register,
 };
-use canoa_asks::AsksService;
+use canoa_asks::config::Config;
+use canoa_asks::store::Asks;
+use canoa_asks::{AsksService, delivery};
 use coqui_acp_api::guatiao::library::Registry;
 use serde_json::Value;
 
@@ -26,6 +30,12 @@ struct TestHost {
     config: Mutex<String>,
     pushed: Mutex<Vec<(String, String)>>,
     windows: bool,
+    /// Where each session is, by its id; one not named is unkept.
+    sessions: Mutex<BTreeMap<String, SessionStatus>>,
+    /// What a turn handed over comes to.
+    outcome: Mutex<TurnOutcome>,
+    turns: Mutex<Vec<(String, String, Turn)>>,
+    opened: Mutex<Vec<(String, String)>>,
 }
 
 impl ServiceHost for TestHost {
@@ -71,7 +81,33 @@ impl ServiceHost for TestHost {
     fn new_id(&self) -> Result<String, String> {
         Ok("id".to_owned())
     }
+    fn session_status(&self, _: Option<&str>, session: &str) -> SessionStatus {
+        locked(&self.sessions)
+            .get(session)
+            .cloned()
+            .unwrap_or_else(|| SessionStatus::at(Seat::Unkept))
+    }
+    fn start_turn(&self, agent: Option<&str>, session: &str, turn: &Turn) -> TurnOutcome {
+        locked(&self.turns).push((
+            agent.unwrap_or_default().to_owned(),
+            session.to_owned(),
+            turn.clone(),
+        ));
+        locked(&self.outcome).clone()
+    }
+    fn open_session(&self, agent: &str, session: &str, _: Option<&str>) -> Result<(), String> {
+        locked(&self.opened).push((agent.to_owned(), session.to_owned()));
+        locked(&self.sessions).insert(session.to_owned(), SessionStatus::at(Seat::Open));
+        Ok(())
+    }
 }
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The settings of a test's host: the worker looks once and then not again for an hour, so each look is the test's own.
+const QUIET: &str = r#"{"tick_ms":3600000}"#;
 
 /// A host, the context that names it and the folders its sessions work in.
 struct Rig {
@@ -99,9 +135,13 @@ impl Rig {
     fn over(base: PathBuf, windows: bool) -> Self {
         let host = Arc::new(TestHost {
             dir: base.join("home"),
-            config: Mutex::new("{}".to_owned()),
+            config: Mutex::new(QUIET.to_owned()),
             pushed: Mutex::new(Vec::new()),
             windows,
+            sessions: Mutex::new(BTreeMap::new()),
+            outcome: Mutex::new(TurnOutcome::accepted()),
+            turns: Mutex::new(Vec::new()),
+            opened: Mutex::new(Vec::new()),
         });
         let registration = register(host.clone());
         Self {
@@ -119,13 +159,80 @@ impl Rig {
     }
 
     fn tool(&self, session: &str, folder: Option<&str>, tool: &str, arguments: &str) -> Reply {
+        let (reply, receipt) = self.unwritten(session, folder, tool, arguments);
+        if let Some(receipt) = receipt {
+            self.written(receipt, true);
+        }
+        reply
+    }
+
+    /// A tool's answer the host has not written yet, with what it is to be told once it has.
+    fn unwritten(
+        &self,
+        session: &str,
+        folder: Option<&str>,
+        tool: &str,
+        arguments: &str,
+    ) -> (Reply, Option<String>) {
         let call = ToolCall::new(tool, arguments)
             .in_session(Some(session.to_owned()), Vec::new())
-            .in_folder(folder.map(str::to_owned));
+            .in_folder(folder.map(str::to_owned))
+            .in_agent(Some("agent".to_owned()));
         let outcome = AsksService
             .call(self.context.clone(), call, &NoReach)
             .unwrap();
-        Reply::of(&outcome.result.expect("an answer"))
+        (
+            Reply::of(&outcome.result.expect("an answer")),
+            outcome.receipt,
+        )
+    }
+
+    fn written(&self, receipt: String, written: bool) {
+        AsksService
+            .written(self.context.clone(), receipt, written, &NoReach)
+            .unwrap();
+    }
+
+    fn seat(&self, session: &str, status: SessionStatus) {
+        locked(&self.host.sessions).insert(session.to_owned(), status);
+    }
+
+    fn turns(&self) -> Vec<(String, String, Turn)> {
+        locked(&self.host.turns).clone()
+    }
+
+    fn outcome(&self, outcome: TurnOutcome) {
+        *locked(&self.host.outcome) = outcome;
+    }
+
+    /// One look at the asks at the time `now_ms`, under `config`.
+    fn step(&self, config: &str, now_ms: i64) {
+        let asks = Asks::open(&self.host.dir.join("asks")).unwrap();
+        let kept = std::mem::replace(&mut *locked(&self.host.config), config.to_owned());
+        let config = Config::of(&*self.host).unwrap();
+        *locked(&self.host.config) = kept;
+        delivery::step(&*self.host, &asks, &config, now_ms);
+    }
+
+    fn ask_now(&self, id: &str) -> Value {
+        self.person("read", &format!(r#"{{"id":"{id}"}}"#)).unwrap()["ask"].clone()
+    }
+
+    /// A session with one ask the person has answered.
+    fn answered(&self, session: &str) -> String {
+        let work = self.folder("work");
+        let id = self.tool(session, Some(&work), "ask_add", ADD).id();
+        self.answer(&id);
+        id
+    }
+
+    fn answer(&self, id: &str) {
+        let revision = self.ask_now(id)["revision"].clone();
+        self.person(
+            "answer",
+            &format!(r#"{{"id":"{id}","revision":{revision},"choices":["1"],"text":"go"}}"#),
+        )
+        .unwrap();
     }
 
     fn person(&self, method: &str, params: &str) -> Result<Value, String> {
@@ -712,13 +819,13 @@ fn an_answer_changes_until_it_is_delivered_and_after_that_a_follow_up_opens_the_
     assert_eq!(told.told()[0]["picked"][0]["label"], "SQLite");
     // Delivered: a change of the answer is refused; a follow-up is the way.
     let refused = rig
-        .person("answer", r#"{"id":"a1","revision":4,"choices":["1"]}"#)
+        .person("answer", r#"{"id":"a1","revision":5,"choices":["1"]}"#)
         .unwrap_err();
     assert!(refused.contains("cannot be answered"), "{refused}");
     let followed = rig
         .person(
             "reply",
-            r#"{"id":"a1","revision":4,"text":"Why not Postgres?"}"#,
+            r#"{"id":"a1","revision":5,"text":"Why not Postgres?"}"#,
         )
         .unwrap();
     assert_eq!(followed["ask"]["state"], "open");
@@ -731,7 +838,7 @@ fn an_answer_changes_until_it_is_delivered_and_after_that_a_follow_up_opens_the_
         "s1",
         Some(&work),
         "ask_update",
-        r#"{"id":"a1","revision":6,"say":"It needs a server."}"#,
+        r#"{"id":"a1","revision":8,"say":"It needs a server."}"#,
     );
     assert!(!said.error, "{:?}", said.body);
     assert!(said.told().is_empty());
@@ -775,10 +882,10 @@ fn the_person_puts_an_ask_off_sets_it_aside_and_reopens_it() {
         "s1",
         Some(&work),
         "ask_update",
-        r#"{"id":"a1","revision":4,"title":"x"}"#,
+        r#"{"id":"a1","revision":5,"title":"x"}"#,
     );
     assert_eq!(refused.body["error"], "settled");
-    let reopened = rig.person("reopen", r#"{"id":"a1","revision":4}"#).unwrap();
+    let reopened = rig.person("reopen", r#"{"id":"a1","revision":5}"#).unwrap();
     assert_eq!(reopened["ask"]["state"], "open");
     assert_eq!(reopened["ask"]["waiting"], false);
 }
@@ -891,7 +998,7 @@ fn a_change_is_pushed_to_the_windows_with_what_moved_and_none_of_the_data() {
         .iter()
         .map(|(_, params)| serde_json::from_str(params).unwrap())
         .collect();
-    assert_eq!(moves.len(), 3, "{moves:?}");
+    assert_eq!(moves.len(), 4, "{moves:?}");
     assert_eq!(
         (moves[0]["by"].as_str(), moves[0]["state"].as_str()),
         (Some("agent"), Some("open"))
@@ -901,7 +1008,7 @@ fn a_change_is_pushed_to_the_windows_with_what_moved_and_none_of_the_data() {
         (Some("person"), Some("answered"))
     );
     assert_eq!(
-        (moves[2]["by"].as_str(), moves[2]["state"].as_str()),
+        (moves[3]["by"].as_str(), moves[3]["state"].as_str()),
         (Some("agent"), Some("delivered"))
     );
     assert!(
@@ -1021,4 +1128,306 @@ fn the_list_finds_by_words_and_says_how_many_there_are() {
             .len(),
         1
     );
+}
+
+/// A time the answers given so far are older than any wait for each other.
+fn later() -> i64 {
+    now() + 60_000
+}
+
+fn now() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn an_idle_session_is_handed_one_turn_with_the_answer_once_the_wait_is_over() {
+    let rig = Rig::new();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    let id = rig.answered("s1");
+
+    rig.step("{}", now());
+    assert!(
+        rig.turns().is_empty(),
+        "the answers still wait for each other"
+    );
+
+    rig.step("{}", later());
+    let turns = rig.turns();
+    assert_eq!(turns.len(), 1);
+    let (agent, session, turn) = &turns[0];
+    assert_eq!((agent.as_str(), session.as_str()), ("agent", "s1"));
+    assert_eq!(turn.refs, std::slice::from_ref(&id));
+    for part in [&id, "Which database?", "\"Postgres\"", "go", "permission"] {
+        assert!(turn.text.contains(part), "{part}: {}", turn.text);
+    }
+    let ask = rig.ask_now(&id);
+    assert_eq!(
+        (ask["delivery"].as_str(), ask["state"].as_str()),
+        (Some("given"), Some("delivered"))
+    );
+    assert_eq!(ask["agent"], "agent");
+
+    rig.step("{}", later());
+    assert_eq!(rig.turns().len(), 1, "never twice");
+}
+
+#[test]
+fn two_answers_close_together_go_in_one_turn_and_two_sessions_get_their_own() {
+    let rig = Rig::new();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    rig.seat("s2", SessionStatus::at(Seat::Open));
+    // Added first: a tool's result would carry an answer that already waited.
+    let work = rig.folder("work");
+    let [first, second, other] =
+        ["s1", "s1", "s2"].map(|session| rig.tool(session, Some(&work), "ask_add", ADD).id());
+    for id in [&first, &second, &other] {
+        rig.answer(id);
+    }
+
+    rig.step(r#"{"together_seconds":30}"#, now() + 20_000);
+    assert!(rig.turns().is_empty());
+    rig.step("{}", later());
+    let mut turns: Vec<(String, Vec<String>)> = rig
+        .turns()
+        .into_iter()
+        .map(|(_, session, turn)| (session, turn.refs))
+        .collect();
+    turns.sort();
+    assert_eq!(
+        turns,
+        [
+            ("s1".to_owned(), vec![first, second]),
+            ("s2".to_owned(), vec![other])
+        ]
+    );
+}
+
+#[test]
+fn a_running_turn_takes_the_answer_with_its_next_tool_and_it_is_given_once_that_is_written() {
+    let rig = Rig::new();
+    let mut running = SessionStatus::at(Seat::Open);
+    running.turn_running = true;
+    rig.seat("s1", running);
+    let id = rig.answered("s1");
+    rig.step("{}", later());
+    assert!(rig.turns().is_empty());
+
+    let (told, receipt) = rig.unwritten("s1", None, "ask_list", "{}");
+    assert_eq!(told.told().len(), 1);
+    assert_eq!(rig.ask_now(&id)["delivery"], "sending");
+    assert_eq!(rig.ask_now(&id)["state"], "answered");
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    rig.step("{}", later());
+    assert!(
+        rig.turns().is_empty(),
+        "what is being sent is not sent again"
+    );
+
+    rig.written(receipt.unwrap(), true);
+    let ask = rig.ask_now(&id);
+    assert_eq!(
+        (ask["delivery"].as_str(), ask["state"].as_str()),
+        (Some("given"), Some("delivered"))
+    );
+}
+
+#[test]
+fn a_result_that_was_not_written_leaves_the_answer_not_confirmed_until_the_person_sends_it_again() {
+    let rig = Rig::new();
+    let id = rig.answered("s1");
+    let (_, receipt) = rig.unwritten("s1", None, "ask_list", "{}");
+    rig.written(receipt.unwrap(), false);
+    assert_eq!(rig.ask_now(&id)["delivery"], "not_confirmed");
+    assert!(rig.tool("s1", None, "ask_list", "{}").told().is_empty());
+
+    let revision = rig.ask_now(&id)["revision"].clone();
+    rig.person(
+        "send_again",
+        &format!(r#"{{"id":"{id}","revision":{revision}}}"#),
+    )
+    .unwrap();
+    assert_eq!(rig.tool("s1", None, "ask_list", "{}").told().len(), 1);
+    assert_eq!(rig.ask_now(&id)["delivery"], "given");
+}
+
+#[test]
+fn a_link_cut_before_the_agent_answered_is_not_confirmed_and_a_restart_sends_nothing() {
+    let rig = Rig::new();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    let id = rig.answered("s1");
+    rig.outcome(TurnOutcome::unknown("the link broke"));
+    rig.step("{}", later());
+    assert_eq!(rig.ask_now(&id)["delivery"], "not_confirmed");
+    rig.step("{}", later() + 3_600_000);
+    assert_eq!(rig.turns().len(), 1);
+
+    let again = Rig::over(rig.base.clone(), true);
+    again.seat("s1", SessionStatus::at(Seat::Open));
+    assert_eq!(again.ask_now(&id)["delivery"], "not_confirmed");
+    again.step("{}", later() + 3_600_000);
+    assert!(again.turns().is_empty());
+}
+
+#[test]
+fn a_restart_between_the_sending_and_the_answer_leaves_it_not_confirmed() {
+    let rig = Rig::new();
+    let id = rig.answered("s1");
+    let (_, receipt) = rig.unwritten("s1", None, "ask_list", "{}");
+    assert!(receipt.is_some());
+
+    let again = Rig::over(rig.base.clone(), true);
+    again.seat("s1", SessionStatus::at(Seat::Open));
+    assert_eq!(again.ask_now(&id)["delivery"], "not_confirmed");
+    again.step("{}", later());
+    assert!(again.turns().is_empty());
+}
+
+#[test]
+fn a_reply_given_while_an_answer_is_on_its_way_is_not_lost() {
+    let rig = Rig::new();
+    let id = rig.answered("s1");
+    let (_, receipt) = rig.unwritten("s1", None, "ask_list", "{}");
+    let revision = rig.ask_now(&id)["revision"].clone();
+    rig.person(
+        "reply",
+        &format!(r#"{{"id":"{id}","revision":{revision},"text":"and the cache?"}}"#),
+    )
+    .unwrap();
+    rig.written(receipt.unwrap(), true);
+    assert_eq!(rig.ask_now(&id)["delivery"], "waiting");
+    let next = rig.tool("s1", None, "ask_list", "{}");
+    assert_eq!(next.told()[0]["follow_ups"][0], "and the cache?");
+}
+
+#[test]
+fn a_session_that_cannot_take_a_turn_says_why_and_is_given_it_when_it_can() {
+    for (status, why) in [
+        (SessionStatus::at(Seat::Closed), "closed"),
+        (SessionStatus::at(Seat::Unkept), "ends with its connection"),
+        (
+            {
+                let mut status = SessionStatus::at(Seat::Open);
+                status.permissions = 1;
+                status
+            },
+            "permission",
+        ),
+        (
+            {
+                let mut status = SessionStatus::at(Seat::Open);
+                status.queued = 1;
+                status
+            },
+            "queued",
+        ),
+    ] {
+        let rig = Rig::new();
+        rig.seat("s1", status);
+        let id = rig.answered("s1");
+        rig.step("{}", later());
+        assert!(rig.turns().is_empty(), "{why}");
+        let held = rig.ask_now(&id);
+        assert!(held["held"].as_str().expect(why).contains(why), "{held}");
+        assert_eq!(held["delivery"], "waiting");
+
+        rig.seat("s1", SessionStatus::at(Seat::Open));
+        rig.step("{}", later());
+        assert_eq!(rig.turns().len(), 1, "{why}");
+        assert_eq!(rig.ask_now(&id)["delivery"], "given");
+    }
+}
+
+#[test]
+fn with_continue_off_no_turn_is_made_and_the_tools_still_carry_the_answer() {
+    let rig = Rig::new();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    let id = rig.answered("s1");
+    rig.step(r#"{"continue":false}"#, later());
+    assert!(rig.turns().is_empty());
+    assert!(
+        rig.ask_now(&id)["held"]
+            .as_str()
+            .unwrap()
+            .contains("continue = false")
+    );
+    assert_eq!(rig.tool("s1", None, "ask_list", "{}").told().len(), 1);
+}
+
+#[test]
+fn a_turn_a_limit_refused_waits_for_the_limit_and_continue_now_tries_at_once() {
+    let rig = Rig::new();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    let id = rig.answered("s1");
+    let resets = later() + 7_200_000;
+    rig.outcome(TurnOutcome::refused("the limit daily stops new turns").not_before(Some(resets)));
+    rig.step("{}", later());
+    let held = rig.ask_now(&id);
+    assert_eq!(held["delivery"], "waiting");
+    assert!(
+        held["held"].as_str().unwrap().contains("limit daily"),
+        "{held}"
+    );
+
+    // Past the retry time of the settings, before the limit's end.
+    rig.step("{}", later() + 3_600_000);
+    assert_eq!(rig.turns().len(), 1);
+
+    rig.outcome(TurnOutcome::accepted());
+    let now = rig
+        .person("continue", &format!(r#"{{"id":"{id}"}}"#))
+        .unwrap();
+    assert_eq!(now["ask"]["delivery"], "given");
+    assert_eq!(locked(&rig.host.opened).len(), 1);
+}
+
+#[test]
+fn a_busy_session_is_tried_again_and_a_refusal_with_no_time_after_the_settings_one() {
+    let rig = Rig::new();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    let id = rig.answered("s1");
+    rig.outcome(TurnOutcome::busy("a turn is running"));
+    rig.step("{}", later());
+    assert!(rig.ask_now(&id)["held"].is_null());
+    rig.outcome(TurnOutcome::refused("no"));
+    let at = later();
+    rig.step("{}", at);
+    rig.step("{}", at + 1000);
+    assert_eq!(rig.turns().len(), 2);
+    rig.outcome(TurnOutcome::accepted());
+    rig.step("{}", at + 301_000);
+    assert_eq!(rig.turns().len(), 3);
+    assert_eq!(rig.ask_now(&id)["delivery"], "given");
+}
+
+#[test]
+fn the_words_of_a_turn_are_spanish_when_the_setting_says_so() {
+    let rig = Rig::new();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    rig.answered("s1");
+    rig.step(r#"{"language":"es-PR"}"#, later());
+    let text = &rig.turns()[0].2.text;
+    assert!(
+        text.contains("permiso") && text.contains("eligió:"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_worker_of_a_host_hands_the_turn_by_itself() {
+    let rig = Rig::new();
+    *locked(&rig.host.config) = r#"{"tick_ms":20,"together_seconds":0}"#.to_owned();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    let id = rig.answered("s1");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while rig.ask_now(&id)["delivery"] != "given" {
+        assert!(std::time::Instant::now() < end);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(rig.turns().len(), 1);
 }

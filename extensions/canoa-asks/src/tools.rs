@@ -56,6 +56,8 @@ pub struct Who {
     pub session: String,
     /// Its workspace ([`crate::workspace::key`]); empty when the session has no folder.
     pub workspace: String,
+    /// The agent the session runs on, by the host's name for it.
+    pub agent: Option<String>,
 }
 
 impl Who {
@@ -73,6 +75,8 @@ pub struct Done {
     pub result: Option<ToolResult>,
     /// What moved.
     pub moved: Vec<Changed>,
+    /// What the host is to say it wrote, when the result carries the person's word.
+    pub receipt: Option<String>,
 }
 
 /// The tools, as the server lists them.
@@ -167,27 +171,23 @@ fn finish<R: ToValue>(
     outcome: Result<R, Refusal>,
     mut moved: Vec<Changed>,
 ) -> Done {
-    let (told, delivered) = match asks.take_told(&who.session, now_ms) {
-        Ok(taken) => {
-            let told: Vec<Told> = taken.iter().map(|(before, _)| told_of(before)).collect();
-            let delivered = taken
-                .iter()
-                .map(|(_, after)| Changed {
-                    id: after.id(),
-                    revision: after.revision,
-                    state: after.state,
-                    by: Author::Agent,
-                })
-                .collect::<Vec<_>>();
-            (told, delivered)
+    let (told, receipt) = match asks.take_told(&who.session, now_ms) {
+        Ok((claim, taken)) => {
+            moved.extend(taken.iter().map(|ask| Changed {
+                id: ask.id(),
+                revision: ask.revision,
+                state: ask.state,
+                by: Author::Agent,
+            }));
+            let receipt = (!taken.is_empty()).then(|| receipt(claim, &who.session));
+            (taken.iter().map(told_of).collect::<Vec<Told>>(), receipt)
         }
-        Err(Fail::Refused(_)) => (Vec::new(), Vec::new()),
+        Err(Fail::Refused(_)) => (Vec::new(), None),
         Err(Fail::Db(why)) => {
             tracing::warn!("the asks waiting for a session could not be read: {why}");
-            (Vec::new(), Vec::new())
+            (Vec::new(), None)
         }
     };
-    moved.extend(delivered);
     let note = (!told.is_empty()).then_some(NOTE);
     let result = match outcome {
         Ok(reply) => written(&Sent {
@@ -210,6 +210,40 @@ fn finish<R: ToValue>(
     Done {
         result: Some(result.unwrap_or_else(ToolResult::refused)),
         moved,
+        receipt,
+    }
+}
+
+/// The name of the sending `claim` of `session`, which the host gives back once it has written the result.
+fn receipt(claim: i64, session: &str) -> String {
+    format!("{claim}:{session}")
+}
+
+/// Records whether the result that carried `receipt` was written to the agent: written, its asks are given; else they are "not
+/// confirmed". Answers what moved.
+pub fn written_to_agent(asks: &Asks, receipt: &str, written: bool, now_ms: i64) -> Vec<Changed> {
+    let Some((claim, session)) = receipt.split_once(':') else {
+        return Vec::new();
+    };
+    let Ok(claim) = claim.parse() else {
+        return Vec::new();
+    };
+    let marked = if written {
+        asks.confirm(session, claim, now_ms)
+    } else {
+        asks.unconfirm(session, claim, now_ms)
+    };
+    match marked {
+        Ok(marked) => marked
+            .iter()
+            .map(|ask| Changed {
+                id: ask.id(),
+                revision: ask.revision,
+                state: ask.state,
+                by: Author::Agent,
+            })
+            .collect(),
+        Err(_) => Vec::new(),
     }
 }
 
@@ -218,7 +252,7 @@ fn written<R: ToValue>(reply: &R) -> Result<String, String> {
 }
 
 /// What the person said of an ask, as the agent is told it.
-fn told_of(ask: &Ask) -> Told {
+pub(crate) fn told_of(ask: &Ask) -> Told {
     let (what, picked, text) = match (ask.state, &ask.answer) {
         (State::Answered, Some(answer)) => (
             Word::Answered,
@@ -388,6 +422,14 @@ fn add(
         told_rev: 0,
         told_ms: None,
         told_thread: 0,
+        agent: who.agent.clone(),
+        person_ms: 0,
+        sending: crate::model::Sending::Idle,
+        sending_rev: 0,
+        sending_thread: 0,
+        claim: 0,
+        held: None,
+        held_until_ms: None,
     };
     let kept = asks.add(&ask, limits.open_entries).map_err(refusal_of)?;
     let moved = vec![moved_by_agent(&kept)];
@@ -628,6 +670,9 @@ fn update(
             }
             // Whoever changes it takes it over: the answer is given to the conversation that is working on it now.
             next.session.clone_from(&who.session);
+            if who.agent.is_some() {
+                next.agent.clone_from(&who.agent);
+            }
             if !who.workspace.is_empty() {
                 next.workspace.clone_from(&who.workspace);
             }
@@ -674,6 +719,9 @@ fn withdraw(
             next.state = State::Withdrawn;
             next.reason = Some(args.reason.trim().to_owned());
             next.session.clone_from(&who.session);
+            if who.agent.is_some() {
+                next.agent.clone_from(&who.agent);
+            }
             next.revision += 1;
             next.updated_ms = now_ms;
             Ok(next)

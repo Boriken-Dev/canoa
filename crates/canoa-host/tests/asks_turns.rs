@@ -1,0 +1,361 @@
+//! A person's answer to an ask reaching an agent with no prompt of theirs: a real host, the scripted agent leaving an ask through
+//! the host's own tool server, and the person answering through the control channel.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "tests name what they use from std"
+)]
+
+mod linked;
+mod support;
+
+use std::time::{Duration, Instant};
+
+use canoa_host::Link;
+use linked::{Hosted, ask, entry, next, open_session, said, send};
+use serde_json::{Value, json};
+use support::{Host, Rpc, cwd, example, quoted, with_link};
+
+const PERSONS: &str = "This is their word";
+
+fn config(shared: &str) -> String {
+    let agent = entry(
+        "agent",
+        &format!("args = [\"--scripted\", \"--mcp-http\"]\n{shared}"),
+    );
+    format!("{agent}\n[host.services.asks]\ntick_ms = 50\ntogether_seconds = 0\n")
+}
+
+fn prompt(link: &Link, id: u64, session: &str, text: &str) {
+    send(
+        link,
+        &json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt",
+            "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]}}),
+    );
+}
+
+/// Runs one turn and returns what the agent said.
+fn turn(link: &Link, id: u64, session: &str, text: &str) -> String {
+    let (_, updates) = ask(
+        link,
+        id,
+        "session/prompt",
+        json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}),
+    )
+    .expect("a turn");
+    said(&updates)
+}
+
+fn leave_ask(link: &Link, session: &str, title: &str) -> String {
+    let told = turn(
+        link,
+        20,
+        session,
+        &format!(
+            "CallOn canoa-asks ask_add {{\"title\":\"{title}\",\"choices\":[{{\"label\":\"Yes\"}},{{\"label\":\"No\"}}]}}"
+        ),
+    );
+    let told: Value = serde_json::from_str(&told).unwrap_or_else(|why| panic!("{why}: {told}"));
+    told["ask"]["id"].as_str().expect("an ask").to_owned()
+}
+
+fn person(control: &Link, id: u64, method: &str, params: Value) -> Value {
+    ask(control, id, method, params)
+        .unwrap_or_else(|why| panic!("{method}: {why}"))
+        .0
+}
+
+fn read(control: &Link, id: &str) -> Value {
+    person(control, 40, "asks/read", json!({"id": id}))["ask"].clone()
+}
+
+fn answer(control: &Link, id: &str, choice: &str) {
+    let revision = read(control, id)["revision"].clone();
+    person(
+        control,
+        41,
+        "asks/answer",
+        json!({"id": id, "revision": revision, "choices": [choice]}),
+    );
+}
+
+/// Waits until the ask reads as `wanted`, and returns it.
+fn until(control: &Link, id: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let ask = read(control, id);
+        if wanted(&ask) {
+            return ask;
+        }
+        assert!(Instant::now() < end, "the ask stayed {ask}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+type Wire<'a> = Rpc<'a, coqui_transport_web::websocket::Channel>;
+
+/// The messages of `link` up to the end of the host's turn as it shows: the person's words, and the first thing the agent does.
+fn shown_turn(link: &Wire<'_>) -> Value {
+    let mut shown = Value::Null;
+    loop {
+        let message = link
+            .next_message(Duration::from_secs(30))
+            .expect("a turn of the host's arrives");
+        let update = &message["params"]["update"];
+        match update["sessionUpdate"].as_str() {
+            Some("user_message_chunk")
+                if update["content"]["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(PERSONS)) =>
+            {
+                shown = update["content"].clone();
+            }
+            Some("agent_message_chunk" | "agent_thought_chunk") if !shown.is_null() => {
+                return shown;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn an_idle_shared_session_is_handed_the_answer_and_every_client_sees_the_turn() {
+    let (opener, other) = (support::key(), support::key());
+    let shared = format!(
+        "[host.agents.agent]\nprogram = {}\nshared = true\nargs = [\"--scripted\", \"--mcp-http\"]\n\
+         [host.services.asks]\ntick_ms = 50\ntogether_seconds = 0\n\
+         [host.control]\nlisten = \"127.0.0.1:0\"\ngrants = {{ \"{}\" = [\"services\", \"services.setup\"], \"{}\" = [\"services\", \"services.setup\"] }}\n",
+        quoted(&example("stdio_agent", false).to_string_lossy()),
+        opener.peer_id(),
+        other.peer_id(),
+    );
+    let host = Host::start(&shared, 2);
+    host.pair(&opener);
+    host.pair(&other);
+    let dir = cwd(&host.scratch);
+    let url = host.url("agent").to_owned();
+    let control = host.url("@control").to_owned();
+    with_link(&url, &opener, host.peer, |a| {
+        a.initialize().expect("initialized");
+        let session = a
+            .request("session/new", json!({"cwd": dir, "mcpServers": []}))
+            .expect("a session")["sessionId"]
+            .as_str()
+            .expect("an id")
+            .to_owned();
+        let load = json!({"sessionId": session, "cwd": dir, "mcpServers": []});
+        with_link(&url, &other, host.peer, |b| {
+            b.initialize().expect("initialized");
+            b.request("session/load", load.clone()).expect("attached");
+            let told = a
+                .prompt(&session, "CallOn canoa-asks ask_add {\"title\":\"Ship it?\",\"choices\":[{\"label\":\"Yes\"}]}")
+                .expect("a turn");
+            let told: Value = serde_json::from_str(&told).unwrap_or_else(|why| panic!("{why}: {told}"));
+            let id = told["ask"]["id"].as_str().expect("an ask").to_owned();
+            let revision = told["ask"]["revision"].clone();
+
+            with_link(&control, &opener, host.peer, |person| {
+                person
+                    .request("asks/answer", json!({"id": id, "revision": revision, "choices": ["1"]}))
+                    .expect("answered");
+                for link in [a, b] {
+                    let content = shown_turn(link);
+                    let text = content["text"].as_str().expect("text");
+                    assert!(text.contains("Ship it?") && text.contains("\"Yes\""), "{text}");
+                    assert!(text.contains(&id), "{text}");
+                    // What a client marks the turn with and links to the ask by.
+                    let turn = &content["_meta"]["dev.boriken.canoa/turn"];
+                    assert_eq!(turn["service"], "asks", "{content}");
+                    assert_eq!(turn["refs"], json!([id]), "{content}");
+                }
+                let end = Instant::now() + Duration::from_secs(30);
+                loop {
+                    let ask = person.request("asks/read", json!({"id": id})).expect("read");
+                    if ask["ask"]["delivery"] == "given" {
+                        assert_eq!(ask["ask"]["state"], "delivered", "{ask}");
+                        break;
+                    }
+                    assert!(Instant::now() < end, "{ask}");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            })
+            .expect("the control link");
+        })
+        .expect("the second client");
+        // What a client that attaches later is replayed holds the turn once: it is recorded, and nothing sent it twice.
+        with_link(&url, &other, host.peer, |late| {
+            late.initialize().expect("initialized");
+            late.updates.borrow_mut().clear();
+            late.request("session/load", load.clone()).expect("attached");
+            let replayed = late
+                .updates
+                .borrow()
+                .iter()
+                .filter(|message| message["params"]["update"]["sessionUpdate"] == "user_message_chunk")
+                .filter_map(|message| message["params"]["update"]["content"]["text"].as_str())
+                .filter(|text| text.contains(PERSONS))
+                .count();
+            assert_eq!(replayed, 1);
+        })
+        .expect("a later client");
+    })
+    .expect("a link");
+}
+
+#[test]
+fn a_person_prompting_at_the_same_time_goes_first_and_the_answer_follows() {
+    let host = Hosted::start(&config("shared = true"));
+    let dir = cwd(&host.scratch);
+    let link = host.local.open("agent").expect("a link");
+    let session = open_session(&link, &dir);
+    let id = leave_ask(&link, &session, "Which one?");
+    let control = host.local.open("@control").expect("the control channel");
+
+    // A turn of the person's runs, a second prompt of theirs waits behind it, and they answer meanwhile.
+    prompt(&link, 30, &session, "Pause 1500");
+    prompt(&link, 31, &session, "Say mine goes first");
+    answer(&control, &id, "2");
+
+    let mut order = Vec::new();
+    let mut ends = Vec::new();
+    while !(ends.len() == 2 && order.contains(&"host")) {
+        let message = next(&link).expect("the turns go on");
+        let update = &message["params"]["update"];
+        let text = update["content"]["text"].as_str().unwrap_or("");
+        if update["sessionUpdate"] == "user_message_chunk" && text.contains(PERSONS) {
+            order.push("host");
+        }
+        if update["sessionUpdate"] == "agent_message_chunk" && text == "mine goes first" {
+            order.push("mine");
+        }
+        if message["id"] == 30 || message["id"] == 31 {
+            assert_eq!(message["result"]["stopReason"], "end_turn", "{message}");
+            ends.push(message["id"].clone());
+        }
+    }
+    assert_eq!(order, ["mine", "host"]);
+    until(&control, &id, |ask| ask["delivery"] == "given");
+    host.stop();
+}
+
+#[test]
+fn a_permission_that_waits_is_not_disturbed() {
+    let host = Hosted::start(&config("shared = true"));
+    let dir = cwd(&host.scratch);
+    let link = host.local.open("agent").expect("a link");
+    let session = open_session(&link, &dir);
+    let id = leave_ask(&link, &session, "Go on?");
+    let control = host.local.open("@control").expect("the control channel");
+
+    prompt(&link, 30, &session, "Permission");
+    let question = loop {
+        let message = next(&link).expect("the question arrives");
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+    };
+    answer(&control, &id, "1");
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(read(&control, &id)["delivery"], "waiting");
+
+    let allow = question["params"]["options"][0]["optionId"].clone();
+    send(
+        &link,
+        &json!({"jsonrpc": "2.0", "id": question["id"],
+            "result": {"outcome": {"outcome": "selected", "optionId": allow}}}),
+    );
+    until(&control, &id, |ask| ask["delivery"] == "given");
+    host.stop();
+}
+
+#[test]
+fn an_unshared_session_is_given_no_turn_and_the_answer_goes_with_its_next_tool() {
+    let host = Hosted::start(&config(""));
+    let dir = cwd(&host.scratch);
+    let link = host.local.open("agent").expect("a link");
+    let session = open_session(&link, &dir);
+    let id = leave_ask(&link, &session, "Still there?");
+    let control = host.local.open("@control").expect("the control channel");
+
+    answer(&control, &id, "1");
+    let held = until(&control, &id, |ask| ask["held"].is_string());
+    assert_eq!(held["delivery"], "waiting", "{held}");
+    assert!(
+        held["held"]
+            .as_str()
+            .expect("why")
+            .contains("ends with its connection"),
+        "{held}"
+    );
+
+    let told = turn(&link, 32, &session, "CallOn canoa-asks ask_list {}");
+    assert!(told.contains("from_the_person"), "{told}");
+    until(&control, &id, |ask| ask["delivery"] == "given");
+    host.stop();
+}
+
+#[test]
+fn a_closed_session_waits_and_continue_now_opens_it() {
+    let host = Hosted::start(&config("shared = true\nshared_idle_seconds = 1"));
+    let dir = cwd(&host.scratch);
+    let link = host.local.open("agent").expect("a link");
+    let session = open_session(&link, &dir);
+    let id = leave_ask(&link, &session, "Later?");
+    link.close();
+    let control = host.local.open("@control").expect("the control channel");
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (running, _) = ask(&control, 60, "sessions/running", json!({})).expect("listed");
+        if !running.to_string().contains(&session) {
+            break;
+        }
+        assert!(Instant::now() < end, "{running}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+
+    answer(&control, &id, "1");
+    let held = until(&control, &id, |ask| ask["held"].is_string());
+    assert!(
+        held["held"].as_str().expect("why").contains("closed"),
+        "{held}"
+    );
+
+    let now = person(&control, 61, "asks/continue", json!({"id": id}));
+    assert_eq!(now["ask"]["delivery"], "given", "{now}");
+    host.stop();
+}
+
+#[test]
+fn a_session_at_a_limit_is_shown_no_turn_and_the_ask_says_which_limit() {
+    let agent = entry(
+        "agent",
+        "args = [\"--scripted\", \"--mcp-http\", \"--usage\"]\nshared = true",
+    );
+    let host = Hosted::start(&format!(
+        "{agent}\n[host.services.asks]\ntick_ms = 50\ntogether_seconds = 0\n\
+         [host.usage.limits.tokens]\ntokens = 1000\nwindow = \"day\"\nstop_permille = 1000\n"
+    ));
+    let dir = cwd(&host.scratch);
+    let link = host.local.open("agent").expect("a link");
+    let session = open_session(&link, &dir);
+    let id = leave_ask(&link, &session, "More?");
+    // The turn that takes the host past the stop ends as the agent ended it.
+    turn(&link, 33, &session, "spend 1500 0");
+    let control = host.local.open("@control").expect("the control channel");
+
+    answer(&control, &id, "1");
+    let held = until(&control, &id, |ask| ask["held"].is_string());
+    assert_eq!(held["delivery"], "waiting", "{held}");
+    assert!(
+        held["held"]
+            .as_str()
+            .expect("why")
+            .contains("Limit tokens stopped"),
+        "{held}"
+    );
+    while let Ok(Some(bytes)) = link.receive(Some(Duration::from_millis(500))) {
+        let message = String::from_utf8_lossy(&bytes);
+        assert!(!message.contains(PERSONS), "a turn was shown: {message}");
+    }
+    host.stop();
+}

@@ -13,8 +13,8 @@ use canoa::session_service::{ControlCall, ControlReply, Refusal as Why};
 
 use crate::model::{
     Ask, AskView, Author, Changed, Code, Counts, Followup, PersonAnswer, PersonAsk, PersonDismiss,
-    PersonLater, PersonList, PersonListReply, PersonRead, PersonReopen, PersonReply, Pick, State,
-    Wanted,
+    PersonLater, PersonList, PersonListReply, PersonRead, PersonReopen, PersonReply,
+    PersonSendAgain, Pick, Sending, State, Wanted,
 };
 use crate::store::{Asks, Fail, Refusal};
 use crate::text::says;
@@ -86,6 +86,9 @@ pub fn run(asks: &Asks, call: &ControlCall, now_ms: i64) -> Handled {
         "dismiss" => call
             .params::<PersonDismiss>()
             .map_or_else(bad, |params| dismiss(asks, &params, now_ms)),
+        "send_again" => call
+            .params::<PersonSendAgain>()
+            .map_or_else(bad, |params| send_again(asks, &params, now_ms)),
         "reopen" => call
             .params::<PersonReopen>()
             .map_or_else(bad, |params| reopen(asks, &params, now_ms)),
@@ -194,6 +197,15 @@ fn person_change(
         next.revision += 1;
         next.updated_ms = now_ms;
         apply(&mut next, now_ms)?;
+        if next.person_rev > ask.person_rev {
+            // A new word of the person's is one to send, whatever became of the one before it.
+            next.person_ms = now_ms;
+            next.held = None;
+            next.held_until_ms = None;
+            if next.sending == Sending::NotConfirmed {
+                next.sending = Sending::Idle;
+            }
+        }
         Ok(next)
     });
     match made {
@@ -314,6 +326,23 @@ fn dismiss(asks: &Asks, params: &PersonDismiss, now_ms: i64) -> Handled {
         ask.state = State::Dismissed;
         ask.later_until_ms = None;
         ask.person_rev = ask.revision;
+        Ok(())
+    })
+}
+
+fn send_again(asks: &Asks, params: &PersonSendAgain, now_ms: i64) -> Handled {
+    person_change(asks, &params.id, params.revision, now_ms, |ask, _| {
+        if ask.sending != Sending::NotConfirmed {
+            return Err(Refusal::new(
+                Code::Settled,
+                format!("the ask {} has nothing that was not confirmed", ask.id()),
+            )
+            .showing(ask));
+        }
+        ask.sending = Sending::Idle;
+        ask.held = None;
+        ask.held_until_ms = None;
+        ask.person_ms = 0;
         Ok(())
     })
 }

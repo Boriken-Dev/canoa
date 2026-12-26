@@ -11,12 +11,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use coqui_db::records::{Filter, Order, RecordSchema, Store as Records, Table};
 use coqui_db::{Database, Location, Value};
 
-use crate::model::{Ask, AskView, Code, State, number_of};
+use crate::model::{Ask, AskView, Code, Sending, State, number_of};
 
 /// The file, in the service's folder.
 pub const FILE: &str = "asks.sqlite3";
@@ -248,14 +249,169 @@ impl Asks {
         })
     }
 
-    /// Gives `session` what the person said that it has not been given: every ask it last made or changed whose person's word is newer
-    /// than the agent's last. Each comes back as it was before and as it is now (an answered one is delivered), and the second is
-    /// written; two calls at once cannot both take one.
+    /// Claims, for the result of a tool's call, what the person said that `session` has not been given: every ask it last made or
+    /// changed whose person's word is newer than the agent's last, not being sent already. They are "being sent" until
+    /// [`Self::confirm`] or [`Self::unconfirm`] is told the claim; two calls at once cannot both take one.
     ///
     /// # Errors
     ///
     /// The database's failure.
-    pub fn take_told(&self, session: &str, now_ms: i64) -> Result<Vec<(Ask, Ask)>, Fail> {
+    pub fn take_told(&self, session: &str, now_ms: i64) -> Result<(i64, Vec<Ask>), Fail> {
+        self.claim(session, now_ms)
+    }
+
+    /// The asks of every session that a turn of the host's could carry: waiting for the agent, not being sent, not held back for a
+    /// time. Oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn to_send(&self) -> Result<Vec<Ask>, coqui_db::Error> {
+        let order = Order::asc("n");
+        self.records.read(|tx| {
+            Ok(tx
+                .find(&self.table, &Filter::all(), &order, usize::MAX)?
+                .into_iter()
+                .map(|stored| stored.row)
+                .filter(|ask| ask.waiting() && ask.sending == Sending::Idle)
+                .collect())
+        })
+    }
+
+    /// Marks as being sent, in one transaction, the waiting asks of `session` that are not being sent, and answers the claim's
+    /// number with them as they were claimed. A second claim of the same asks finds nothing: they are sent once.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn claim(&self, session: &str, now_ms: i64) -> Result<(i64, Vec<Ask>), Fail> {
+        let claim = next_claim(now_ms);
+        let claimed = self.mark(session, now_ms, |ask| {
+            if ask.waiting() && ask.sending == Sending::Idle {
+                ask.sending = Sending::InFlight;
+                ask.sending_rev = ask.person_rev;
+                ask.sending_thread = i64::try_from(ask.thread.len()).unwrap_or(i64::MAX);
+                ask.claim = claim;
+                ask.held = None;
+                ask.held_until_ms = None;
+                true
+            } else {
+                false
+            }
+        })?;
+        Ok((claim, claimed))
+    }
+
+    /// What `claim` carried arrived: each of its asks is given at the revision it carried, and an answered one is delivered unless
+    /// the person has changed it since (it then still waits, for the newer word).
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn confirm(&self, session: &str, claim: i64, now_ms: i64) -> Result<Vec<Ask>, Fail> {
+        self.mark(session, now_ms, |ask| {
+            if !claimed_by(ask, claim) {
+                return false;
+            }
+            ask.told_rev = ask.sending_rev;
+            ask.told_ms = Some(now_ms);
+            ask.told_thread = ask.sending_thread;
+            ask.sending = Sending::Idle;
+            if ask.state == State::Answered && ask.person_rev == ask.sending_rev {
+                ask.state = State::Delivered;
+            }
+            true
+        })
+    }
+
+    /// Nothing of `claim` was sent: its asks wait again, with `held` (why, and until when) when the host is to try later.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn release(
+        &self,
+        session: &str,
+        claim: i64,
+        now_ms: i64,
+        held: Option<(&str, Option<i64>)>,
+    ) -> Result<Vec<Ask>, Fail> {
+        self.mark(session, now_ms, |ask| {
+            if !claimed_by(ask, claim) {
+                return false;
+            }
+            ask.sending = Sending::Idle;
+            ask.held = held.map(|(why, _)| why.to_owned());
+            ask.held_until_ms = held.and_then(|(_, until)| until);
+            true
+        })
+    }
+
+    /// Records why the waiting asks of `session` are not being sent now, without claiming them.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn hold(
+        &self,
+        session: &str,
+        now_ms: i64,
+        why: &str,
+        until_ms: Option<i64>,
+    ) -> Result<Vec<Ask>, Fail> {
+        self.mark(session, now_ms, |ask| {
+            if !(ask.waiting() && ask.sending == Sending::Idle)
+                || (ask.held.as_deref() == Some(why) && ask.held_until_ms == until_ms)
+            {
+                return false;
+            }
+            ask.held = Some(why.to_owned());
+            ask.held_until_ms = until_ms;
+            true
+        })
+    }
+
+    /// What `claim` carried may or may not have arrived: its asks are "not confirmed" and are never sent again by themselves.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn unconfirm(&self, session: &str, claim: i64, now_ms: i64) -> Result<Vec<Ask>, Fail> {
+        self.mark(session, now_ms, |ask| {
+            if !claimed_by(ask, claim) {
+                return false;
+            }
+            ask.sending = Sending::NotConfirmed;
+            true
+        })
+    }
+
+    /// Every ask that was being sent when the host stopped is "not confirmed": a restart never sends it again.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn recover(&self, now_ms: i64) -> Result<usize, Fail> {
+        let sent: Vec<(String, i64)> = self
+            .all()?
+            .into_iter()
+            .filter(|ask| ask.sending == Sending::InFlight)
+            .map(|ask| (ask.session, ask.claim))
+            .collect();
+        let mut count = 0;
+        for (session, claim) in sent {
+            count += self.unconfirm(&session, claim, now_ms)?.len();
+        }
+        Ok(count)
+    }
+
+    /// Applies `edit` to each ask of `session`, writing the ones it changed; answers those.
+    fn mark(
+        &self,
+        session: &str,
+        now_ms: i64,
+        mut edit: impl FnMut(&mut Ask) -> bool,
+    ) -> Result<Vec<Ask>, Fail> {
         self.records.write(|tx| {
             let rows = tx.find(
                 &self.table,
@@ -263,15 +419,11 @@ impl Asks {
                 &Order::asc("n"),
                 usize::MAX,
             )?;
-            let mut taken = Vec::new();
-            for stored in rows.into_iter().filter(|stored| stored.row.waiting()) {
-                let before = stored.row.clone();
+            let mut changed = Vec::new();
+            for stored in rows {
                 let mut after = stored.row;
-                after.told_rev = after.person_rev;
-                after.told_ms = Some(now_ms);
-                after.told_thread = i64::try_from(after.thread.len()).unwrap_or(i64::MAX);
-                if after.state == State::Answered {
-                    after.state = State::Delivered;
+                if !edit(&mut after) {
+                    continue;
                 }
                 after.revision += 1;
                 after.updated_ms = now_ms;
@@ -281,11 +433,23 @@ impl Asks {
                     stored.revision,
                     &after,
                 )?;
-                taken.push((before, after));
+                changed.push(after);
             }
-            Ok::<_, Fail>(taken)
+            Ok::<_, Fail>(changed)
         })
     }
+}
+
+/// Whether the sending numbered `claim` is what carries `ask`.
+fn claimed_by(ask: &Ask, claim: i64) -> bool {
+    ask.sending == Sending::InFlight && ask.claim == claim
+}
+
+/// A number no other sending has: the time in microseconds, or one more than the last given.
+fn next_claim(now_ms: i64) -> i64 {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    LAST.fetch_max(now_ms.saturating_mul(1000), Ordering::SeqCst);
+    LAST.fetch_add(1, Ordering::SeqCst).saturating_add(1)
 }
 
 fn not_found(id: &str) -> Fail {
