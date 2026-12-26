@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/window_notices.dart';
+import 'package:canoa/surfaces/terminal_answers.dart';
 import 'package:canoa/surfaces/terminal_clipboard.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_panel.dart';
@@ -329,6 +330,49 @@ void main() {
       });
     }
 
+    testWidgets('no text of a program comes back at the prompt, while what a program may ask is answered', (tester) async {
+      final rig = await _rig(tester, _Clip());
+      rig.shell.writes.clear();
+      for (final hostile in ['\x1bP0!uy\r\x1b\\\x1b[&u', '\x1bP1!u\r\n\x1b\\\x1b[&u', '\x1b]2;x\ry\x07\x1b[21t', '\x05']) {
+        rig.shell.print(hostile);
+        await _settle(tester);
+        expect(rig.shell.writes, isEmpty, reason: hostile.codeUnits.join(' '));
+      }
+      for (final asked in ['\x1b[c', '\x1b[>c', '\x1b[=c', '\x1b[5n', '\x1b[6n', '\x1b[?2026\$p', '\x1b[18t', '\x1b]11;?\x07', '\x1bP\$qm\x1b\\', '\x1bP+q636f6c6f7273\x1b\\', '\x1b[>q', '\x1b[?u']) {
+        rig.shell.writes.clear();
+        rig.shell.print(asked);
+        await _settle(tester);
+        expect(rig.shell.writes, hasLength(1), reason: 'answered: ${asked.substring(1)}');
+      }
+    });
+
+    testWidgets('a program cannot lock the keyboard, and a count of many digits does not stop the terminal', (tester) async {
+      final rig = await _rig(tester, _Clip());
+      rig.shell.print('\x1b[2h');
+      await _settle(tester);
+      rig.shell.writes.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await _settle(tester);
+      expect(rig.shell.writes, hasLength(1));
+      for (final count in ['L', 'M', 'P', '@', 'b', 'S', 'T']) {
+        rig.shell.print('x\x1b[${'9' * 40}$count');
+      }
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+      rig.shell.print('\x1bcstill here');
+      await _settle(tester);
+      expect(rig.pane.lastOutput(), contains('still here'));
+    });
+
+    test('only answers of a known form pass', () {
+      for (final yes in ['\x1b[?62;4c', '\x1b[12;40R', '\x1b[?2026;2\$y', '\x1bP!|00000000\x1b\\', '\x1bP1\$r0;1m\x1b\\', '\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\']) {
+        expect(isPlainAnswer(yes), isTrue, reason: yes.substring(1));
+      }
+      for (final no in ['\r', 'ls', '\x1b[A\r', '\x1b[6n\n', '\x1bP0!u\r\x1b\\', '\x1b]lname\x1b\\', '\x1b]52;c;aGk=\x1b\\', '\x1bP>|a\rb\x1b\\', 'x\x1b[c', '\x1b[1;1R\x1b[1;1R\r']) {
+        expect(isPlainAnswer(no), isFalse, reason: no.codeUnits.join(' '));
+      }
+    });
+
     testWidgets('another shell starting in the pane takes the request away', (tester) async {
       final rig = await _rig(tester, _Clip());
       rig.shell.print(_osc52('hi'));
@@ -453,6 +497,28 @@ void main() {
       await _settle(tester);
       expect(rig.shell.writes, ['echo one\recho two']);
       expect(_key(_strip), findsNothing);
+    });
+
+    testWidgets('an Enter held on Type it does not go on to the shell', (tester) async {
+      final rig = await _rig(tester, _Clip());
+      rig.pane.type('one\ntwo');
+      await _settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f6);
+      await tester.pump();
+      rig.shell.writes.clear();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      expect(rig.shell.writes.join(), 'one\rtwo');
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(rig.shell.writes.join(), 'one\rtwo', reason: 'the last line waits for the person');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      expect(rig.shell.writes.join(), 'one\rtwo\r', reason: 'the keyboard is back in the shell');
     });
 
     testWidgets('Copy puts the command on the clipboard', (tester) async {

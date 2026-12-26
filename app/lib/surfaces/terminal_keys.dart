@@ -22,6 +22,8 @@ KeyEventResult terminalClipboardKey(
   required void Function(String problem) say,
   TargetPlatform? platform,
 }) {
+  // A key still down from answering the strip is not typed.
+  if (pane.heldFromAnswer(event)) return KeyEventResult.handled;
   if (event is KeyUpEvent) return KeyEventResult.ignored;
   final target = platform ?? defaultTargetPlatform;
   final keyboard = HardwareKeyboard.instance;

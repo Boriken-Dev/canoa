@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart' show BuildContext, FocusNode;
 import 'package:xterm2/xterm.dart';
 
 import '../desktop/control_client.dart';
 import '../session_store.dart' show ChatSession;
 import '../shell/surface.dart' show SurfaceController, SurfaceTab;
+import 'terminal_answers.dart';
 import 'terminal_ask.dart';
 import 'terminal_clipboard.dart';
 import 'terminal_host.dart';
@@ -93,7 +95,7 @@ class TerminalPane extends ChangeNotifier {
         return;
       }
       _remote = remote;
-      _printing = remote.output.transform(const Utf8Decoder(allowMalformed: true)).listen(terminal.write);
+      _printing = remote.output.transform(const Utf8Decoder(allowMalformed: true)).listen(_printed);
       state = PaneState.running;
       notifyListeners();
       final waiting = [..._pending];
@@ -127,7 +129,23 @@ class TerminalPane extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the emulator is reading a program's output, when nothing it sends is the person's typing.
+  bool _reading = false;
+
+  /// Shows what the shell printed. A sequence the emulator cannot take is dropped with the rest of its piece, and the shell goes on.
+  void _printed(String text) {
+    _reading = true;
+    try {
+      terminal.write(text);
+    } on Object {
+      // Numbers no terminal has: there is nothing to show for them.
+    } finally {
+      _reading = false;
+    }
+  }
+
   void _typed(String data) {
+    if (_reading && !isPlainAnswer(data)) return;
     final remote = _remote;
     if (remote == null || state != PaneState.running) return;
     unawaited(remote.write(data).catchError((Object error) {
@@ -192,6 +210,21 @@ class TerminalPane extends ChangeNotifier {
   /// the text that was there does not answer for the one that has just come.
   bool get askReady => _askWait == null;
   Timer? _askWait;
+
+  /// The keys that were down when the strip was answered. Their repeats are not typed: a held Enter would run what was just typed.
+  final _held = <LogicalKeyboardKey>{};
+
+  /// Remembers which keys are down as the strip is answered.
+  void answeredByKey() => _held
+    ..clear()
+    ..addAll(HardwareKeyboard.instance.logicalKeysPressed);
+
+  /// Whether [event] is of a key still down from an answer, which is not the shell's; its release ends that.
+  bool heldFromAnswer(KeyEvent event) {
+    if (event is KeyUpEvent) return _held.remove(event.logicalKey);
+    if (event is KeyDownEvent) _held.remove(event.logicalKey);
+    return _held.contains(event.logicalKey);
+  }
 
   void _ask(TerminalAsk? next) {
     if (_closed) return;
@@ -375,6 +408,24 @@ final class _PaneTerminal extends Terminal {
   /// As the title: a variable's value is what a program set.
   @override
   void reportITerm2Variable(String data) {}
+
+  /// The set's name is the program's own text.
+  @override
+  void sendUserPreferredSupplementalSet() {}
+
+  /// A program does not lock the person's keyboard.
+  @override
+  void setKeyboardActionMode(bool enabled) {}
+
+  /// More than a screen of one character shows nothing more.
+  @override
+  void repeatPreviousCharacter(int count) => super.repeatPreviousCharacter(count.clamp(0, viewWidth * viewHeight));
+
+  @override
+  void insertLines(int amount) => super.insertLines(amount.clamp(0, viewHeight));
+
+  @override
+  void deleteLines(int amount) => super.deleteLines(amount.clamp(0, viewHeight));
 
   /// The panel decides the size, and its view gives the size in pixels too; a program's request has none.
   @override

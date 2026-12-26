@@ -31,9 +31,10 @@ class _TerminalStripState extends State<TerminalStrip> {
     super.dispose();
   }
 
-  /// Whatever the answer, the keyboard goes back to the shell.
+  /// Whatever the answer, the keyboard goes back to the shell; a key that is still down from answering does not go with it.
   void _answer(VoidCallback answer) {
     answer();
+    pane.answeredByKey();
     pane.focusNode.requestFocus();
   }
 
