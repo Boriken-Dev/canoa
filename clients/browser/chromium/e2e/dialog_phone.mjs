@@ -4,7 +4,8 @@
 //  - the dialog is a sheet inside the window, its field and its actions in view;
 //  - Escape with nothing written closes it;
 //  - Escape with a name typed asks before it is thrown away, Escape on that question keeps the form as it was, and Discard closes it
-//    with nothing kept.
+//    with nothing kept;
+//  - with a screen reader's semantics on, the dialog is named by its title.
 //
 //   cd app && flutter build web --release --no-web-resources-cdn -t tool/dialog_page.dart -o <dir>
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PAGE=<dir> node e2e/dialog_phone.mjs
@@ -117,8 +118,6 @@ try {
     expect(now.field && inside(JSON.parse(JSON.stringify(now.field))), `the field is outside the window: ${JSON.stringify(now)}`);
     expect(now.save && inside(now.save), `Save is outside the window: ${JSON.stringify(now)}`);
     expect(now.save[1] > HEIGHT / 2, `a sheet sits in the lower half, and Save is at ${JSON.stringify(now.save)}`);
-    const named = await page.run(`[...document.querySelectorAll('[role=dialog]')].some((n) => (n.getAttribute('aria-label') || '').trim() === 'Add a name') && [...document.querySelectorAll('h2')].some((n) => n.textContent.trim() === 'Add a name')`);
-    expect(named, "the dialog is not named by its title: an aria-label on the dialog and an h2 in it");
   });
 
   await check("Escape with nothing written closes it", async () => {
@@ -146,6 +145,17 @@ try {
     await click(x + width / 2, y + height / 2);
     now = await state();
     expect(!now.form && !now.asks && now.closed === 2 && now.kept === null, `Discard did not close it with nothing kept: ${JSON.stringify(now)}`);
+  });
+
+  // Last, since the page is built with semantics from here on.
+  await check("with a screen reader's semantics on, the dialog is named by its title, which is a heading in it", async () => {
+    // A click on the engine's placeholder is how a screen reader turns semantics on in a browser.
+    await page.run("document.querySelector('flt-semantics-placeholder').click()");
+    await waitFor("the semantics tree", () => page.run("document.querySelectorAll('flt-semantics').length > 0"));
+    await open();
+    const said = await page.run(`JSON.stringify([...document.querySelectorAll('[role=dialog]')].map((n) => ({ name: n.getAttribute('aria-label'), headings: [...n.querySelectorAll('h2')].map((each) => each.textContent.trim()) })))`);
+    const dialogs = JSON.parse(said);
+    expect(dialogs.length === 1 && dialogs[0].name === "Add a name" && dialogs[0].headings.includes("Add a name"), `the page's dialogs are ${said}`);
   });
   exitCode = results.some((line) => line.startsWith("FAIL")) ? 1 : 0;
 } catch (error) {
