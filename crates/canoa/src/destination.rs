@@ -294,7 +294,6 @@ pub fn refusal(secret: &str, setting: &str) -> Refused {
 /// Whether the member `member` of a settings object, holding `value`, names a secret of the host's store rather than holding one.
 /// The rule goes by the member's name (`…_secret`), by `{secret:ID}` in a text and by an `account` a provider is handed the key
 /// of, until the schema of a setting can say it names a secret.
-// typed-boundary: free-form any setting's value
 fn names_a_secret(member: &str, value: &str, of_a_provider: bool) -> bool {
     !value.is_empty()
         && value != SECRET_PLACEHOLDER
