@@ -1465,6 +1465,12 @@ is focused, and the host tells nobody, through any notifier, of an event of that
 `[host.services.mail.accounts]` to the addresses it lists, any addresses; the `canoa-mail` tools an agent is given never send. Settings,
 Notifications edits all of this, and its Test button sends a notice of the words "Test" to one notifier.
 
+### The Files panel
+
+The Files panel is a tree of the conversation's workspace. A folder is read from the host when it is opened (500 entries at a time, with **Show more** for the rest), so a large workspace costs nothing until a person goes into it; a folder the host refuses shows the host's words and **Read this folder again**, and an empty one says so. One press on a file shows it in the panel, or in a window where `[appearance] open_in` says so; a double press, or Enter on the chosen row, opens it in a window of its own where the platform has windows. A folder opens at its arrow and at a press. What is open, the chosen file and the scroll stay for the life of the session, for each workspace, when the panel is hidden, moves to a window and comes back. **Read the folders again** (and F5) shows what changed on disk without closing anything. A file named by a link in the chat, or by a changed file, opens the folders it is in and scrolls to it. A right click, a held finger or the menu key on a row offers Open, Open in a window, Add to the message, Copy the path, Show in the terminal and what the host can start on this computer; a file can also be dragged from the tree into the message box. The field above the tree filters the folders that were read, and Escape empties it. A folder that is a link back into a folder it is in has no children. The files a session loads as instructions are marked wherever they show.
+
+A file of JSON, YAML or TOML is shown as a tree of its own: each key and value is a row, the first levels are open, the field above it filters keys and values (applied a moment after the last key, with the count of what matches), and a row's menu copies its value or its path (`a.b[3].c`).
+
 ### File viewers from extensions
 
 The Files surface shows a file with the viewer the person chose for its type, else the first that suits it. An extension adds viewers: a

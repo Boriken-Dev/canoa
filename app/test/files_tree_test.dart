@@ -334,6 +334,29 @@ void main() {
     expect(windows, ['/w/README.md']);
   });
 
+  testWidgets('a workspace on another computer offers no action that starts something here, and still shows, copies and attaches its files', (tester) async {
+    final host = _Host(_small);
+    final attached = <String>[];
+    await _show(
+      tester,
+      FilesPanel(files: host, root: '/w'),
+      around: (child) => SurfaceEnvironment(store: _store(), onComment: (_) {}, onOpenChild: () {}, onAttachFile: (file) async => attached.add(file.path), child: child),
+    );
+    await tester.tap(_row('README.md'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Show in the terminal'), findsNothing, reason: 'no terminal was given');
+    expect(find.text('Open in a window'), findsNothing, reason: 'no window was given');
+    expect(find.text('Copy the path'), findsOneWidget);
+    expect(find.text('Add to the message'), findsOneWidget);
+    expect(find.text('Reveal'), findsNothing);
+    await tester.tap(find.text('Add to the message'));
+    await tester.pumpAndSettle();
+    expect(attached, ['/w/README.md']);
+    await tester.tap(_row('README.md'));
+    await tester.pumpAndSettle();
+    expect(host.reads, ['/w/README.md'], reason: 'its bytes come from the host that has the file');
+  });
+
   testWidgets('a file dragged out of the tree carries its path and reads from its host; a folder is not dragged', (tester) async {
     final host = _Host(_small);
     WorkspaceFileDrag? dropped;
