@@ -516,6 +516,49 @@ fn an_ended_run_shows_its_reply_and_what_it_attached_and_its_task_is_json() {
     assert!(row["from_agent"]["reply"].is_null(), "{row}");
 }
 
+/// Through `task attach`'s command line and the task tools, into the record, and out of a pipe as UTF-8.
+#[test]
+fn text_outside_ascii_comes_back_as_it_was_given_on_a_pipe() {
+    let place = Place::new(&scripted_with(&["--no-mcp"], ""));
+    let (name, text) = ("Cierre — evidencia", "La sesión — año 2026");
+    let words = [
+        super::support::host_binary(),
+        "task",
+        "attach",
+        "--name",
+        name,
+        "--text",
+        text,
+    ];
+    let brief = steps(&[format!(
+        "Run {}",
+        serde_json::to_string(&words).expect("JSON")
+    )]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    completed(&place, &id);
+
+    let printed = |args: &[&str]| {
+        let output = place.run(args);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        String::from_utf8(output.stdout).expect("UTF-8")
+    };
+    let shown = printed(&["task", &id]);
+    assert!(
+        shown.contains(&format!("--- attached-1: {name}\n{text}\n")),
+        "{shown}"
+    );
+    assert_eq!(
+        printed(&["task", &id, "--artifact", name]).trim_end(),
+        text
+    );
+    let row: Value = serde_json::from_str(&printed(&["task", &id, "--json"])).expect("JSON");
+    let kept = &row["task"]["artifacts"][0];
+    assert_eq!(kept["name"], name, "{row}");
+    assert_eq!(kept["parts"][0]["text"], text, "{row}");
+    let record = every_file(&place.home().join("runs"));
+    assert!(record.contains(name) && record.contains(text));
+}
+
 #[test]
 fn an_agent_that_takes_no_mcp_server_reports_asks_and_attaches_from_its_shell_and_only_it_has_the_bearer()
  {
