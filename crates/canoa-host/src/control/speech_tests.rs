@@ -628,3 +628,37 @@ fn kept_destination_for_dictation() {
 fn kept_destination_for_reading_aloud() {
     saved_endpoint("speech/say_configure", "speech_say_endpoint");
 }
+
+fn saved_account(method: &str, table: &str, provider: &str) {
+    let tmp = dir(&format!("account-{provider}"));
+    let host = control(&tmp);
+    let text = format!(
+        "[{table}.remote]\nprovider = \"{provider}\"\nurl = \"https://one.example.test/api\"\naccount = \"work\"\n"
+    );
+    fs::write(tmp.join("canoa.cfg"), &text).expect("table");
+    let caller = key("sha256:cc", &[Grant::VoiceSetup]);
+    let answer = ask(
+        &host,
+        &caller,
+        method,
+        json!({"name":"remote","provider":provider,"settings":{"url":"https://two.example.test/api"}}),
+    );
+    assert_eq!(
+        answer["error"]["data"]["keyword"], "needsSecrets",
+        "{answer}"
+    );
+    assert_eq!(
+        fs::read_to_string(tmp.join("canoa.cfg")).expect("table"),
+        text
+    );
+}
+
+#[test]
+fn saved_form_keeps_an_account_for_dictation_where_it_was() {
+    saved_account("speech/configure", "speech", "speech_endpoint");
+}
+
+#[test]
+fn saved_form_keeps_an_account_for_reading_aloud_where_it_was() {
+    saved_account("speech/say_configure", "say", "speech_say_endpoint");
+}

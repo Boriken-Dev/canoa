@@ -1258,6 +1258,10 @@ fn saved_form_checks_the_names_given_to_providers() {
             json!({"name":"office","provider":"manual","settings":{"https_proxy":"proxy.test:8080","password_secret":"work"}}),
         ),
         (
+            "secret_shares/set",
+            json!({"id":"work","share_with":["host"]}),
+        ),
+        (
             "environments/set",
             json!({"name":"remote","kind":"ssh","settings":{"host":"one.test","identity_secret":"work"}}),
         ),
@@ -1270,4 +1274,26 @@ fn saved_form_checks_the_names_given_to_providers() {
             "{answer}"
         );
     }
+}
+
+#[test]
+fn saved_form_requires_secret_access_for_a_write_by_path() {
+    let tmp = dir("named-path");
+    let cfg = tmp.join("canoa.cfg");
+    fs::write(&cfg, "").expect("empty file");
+    let host = control(Files::new(
+        Some(tmp.clone()),
+        Vec::new(),
+        Some(cfg.clone()),
+        None,
+        UploadLimits::default(),
+    ));
+    let caller = key("sha256:aa", &[Grant::Hosting]);
+    let request = json!({"ops":[{"path":["ext","proxy"],"value":{"upstream":"proxy.test:8080","upstream_password_secret":"company"}}]});
+    let answer = ask(&host, &caller, "config/change", request);
+    assert_eq!(
+        answer["error"]["data"]["keyword"], "needsSecrets",
+        "{answer}"
+    );
+    assert_eq!(fs::read(cfg).expect("file"), b"");
 }
