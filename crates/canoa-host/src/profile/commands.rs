@@ -114,7 +114,8 @@ fn resolved(
     command: &Declared,
     finder: &Finder,
 ) -> Result<(PathBuf, PathBuf, &'static [&'static str]), String> {
-    let script = root.join(&command.path);
+    // Part by part, so the launcher names the script with this system's separator.
+    let script = root.join(command.path.split('/').collect::<PathBuf>());
     if !script.is_file() {
         return Err(format!("{} is not a file of the overlay", command.path));
     }
@@ -274,6 +275,35 @@ mod tests {
             [("check", "python"), ("tool", "node"), ("win", "powershell")]
         );
         assert!(declared(&Map::new(), "linux").is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_launcher_names_its_script_with_the_systems_separator() {
+        let root = std::env::temp_dir().join(format!("canoa-launchers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("overlay/tools")).expect("a folder");
+        std::fs::create_dir_all(root.join("path")).expect("a folder");
+        std::fs::write(root.join("overlay/tools/check.ps1"), "").expect("a script");
+        std::fs::write(root.join("path/powershell.exe"), "").expect("a stand-in");
+        let path = root.join("path").to_string_lossy().into_owned();
+        let lookup = |name: &str| match name {
+            "PATH" => Some(path.clone()),
+            "PATHEXT" => Some(".EXE".to_owned()),
+            _ => None,
+        };
+        let commands = declared(&manifest(&json!({"check": "tools/check.ps1"})), "windows");
+        let made = expose(
+            &root.join("commands"),
+            &root.join("overlay"),
+            &commands,
+            &Finder::new(&lookup, &[]),
+            true,
+        );
+        let launcher = made[0].1.as_ref().expect("a launcher");
+        let text = std::fs::read_to_string(launcher).expect("read");
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(text.contains(r"overlay\tools\check.ps1"), "{text}");
     }
 
     /// The Python the tests run launchers with (`CANOA_TEST_PYTHON`), or none.
