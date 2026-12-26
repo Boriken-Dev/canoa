@@ -328,6 +328,7 @@ impl Accounts {
     /// `accounts/catalog`, `accounts/list` and `accounts/remove`.
     /// Refuses, for a key that may not read secrets, a method that would name a saved secret anew or change an entry that names
     /// one.
+    // typed-boundary: free-form the params are those of the method named, which reads them itself
     pub(crate) fn check_named(&self, method: &str, params: &Value) -> Result<(), Refusal> {
         match method {
             "routes/set" => super::network_routes::check_named(&self.config()?, params),

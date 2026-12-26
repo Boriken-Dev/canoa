@@ -715,7 +715,7 @@ fn a_provider_kept_section_is_written_with_its_secret_when_the_form_sends_the_pl
         }),
         "a secret inside a list is hidden, and one never set is not shown as set"
     );
-    // The form sends back what it was shown, with another address.
+    // Another address takes the key typed again.
     let mut sent = read["values"].clone();
     sent["address"] = json!("b");
     set(
@@ -724,9 +724,18 @@ fn a_provider_kept_section_is_written_with_its_secret_when_the_form_sends_the_pl
         &keeper,
         &json!({"id": "bridge", "values": sent}),
     )
+    .expect_err("the key goes elsewhere");
+    // The form sends back what it was shown.
+    let sent = read["values"].clone();
+    set(
+        &catalog,
+        &files,
+        &keeper,
+        &json!({"id": "bridge", "values": sent}),
+    )
     .expect("saved");
     let held = crate::settings_sections::standin::bridge_held();
-    assert_eq!(held["address"], "b");
+    assert_eq!(held["address"], "a");
     assert_eq!(held["key"], "k1", "{held}");
     assert_eq!(held["upstreams"][0]["password"], "p1", "{held}");
     assert!(held["upstreams"][1].get("password").is_none(), "{held}");

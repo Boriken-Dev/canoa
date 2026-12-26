@@ -199,7 +199,7 @@ fn above(secret: &str, lost: &str) -> bool {
 // typed-boundary: free-form the provider defines each setting and each row in its schema
 pub fn destination(provider: &str, schema: &Value, values: &Map<String, Value>) -> Destination {
     let mut addresses = Form::read(schema, values).addresses;
-    addresses.insert("$provider".to_owned(), provider.to_owned());
+    addresses.insert("provider".to_owned(), provider.to_owned());
     addresses
 }
 

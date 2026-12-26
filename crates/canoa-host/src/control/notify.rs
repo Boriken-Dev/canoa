@@ -103,6 +103,13 @@ fn no_hub() -> (i32, String) {
     )
 }
 
+/// The secret of a row that is to be entered again, and the setting that caused it.
+#[derive(serde::Serialize)]
+struct EnterAgain<'a> {
+    member: &'a str,
+    setting: &'a str,
+}
+
 /// A notifier as Settings shows it.
 fn row(
     hub: &Hub,
@@ -174,7 +181,11 @@ fn row(
         "form": offered.map_or_else(crate::forms::Form::default, |offered| offered.form()),
     });
     if let Some(refused) = enter_again {
-        row["enter_again"] = json!({"member": refused.secret, "setting": refused.setting});
+        let again = EnterAgain {
+            member: &refused.secret,
+            setting: &refused.setting,
+        };
+        row["enter_again"] = serde_json::to_value(again).unwrap_or_default();
     }
     row
 }

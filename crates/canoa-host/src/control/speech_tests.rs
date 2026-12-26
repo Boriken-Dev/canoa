@@ -658,7 +658,24 @@ fn saved_form_keeps_an_account_for_dictation_where_it_was() {
     saved_account("speech/configure", "speech", "speech_endpoint");
 }
 
+/// Editing a table of reading aloud takes its account out, so no account's key follows the new address.
 #[test]
-fn saved_form_keeps_an_account_for_reading_aloud_where_it_was() {
-    saved_account("speech/say_configure", "say", "speech_say_endpoint");
+fn a_reading_aloud_table_edited_names_no_account() {
+    let tmp = dir("say-account");
+    let host = control(&tmp);
+    fs::write(
+        tmp.join("canoa.cfg"),
+        "[say.remote]\nprovider = \"speech_say_endpoint\"\nurl = \"https://one.example.test/api\"\naccount = \"work\"\n",
+    )
+    .expect("table");
+    let caller = key("sha256:cc", &[Grant::VoiceSetup]);
+    let answer = ask(
+        &host,
+        &caller,
+        "speech/say_configure",
+        json!({"name":"remote","provider":"speech_say_endpoint","settings":{"url":"https://two.example.test/api"}}),
+    );
+    assert_eq!(answer["result"]["saved"], true, "{answer}");
+    let table = fs::read_to_string(tmp.join("canoa.cfg")).expect("table");
+    assert!(!table.contains("account"), "{table}");
 }

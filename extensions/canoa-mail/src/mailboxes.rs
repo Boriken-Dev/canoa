@@ -408,8 +408,13 @@ pub(crate) fn open_account(
             let destination =
                 canoa::destination::destination(&account.backend, &schema, &account.settings);
             if let Some(note) = host.secret(id, "destination").map_err(MailError::Auth)? {
-                let original = serde_json::from_str::<canoa::destination::Destination>(&note)
-                    .map_err(|why| MailError::Auth(why.to_string()))?;
+                // A note that is not one (a save that did not finish) is for no destination.
+                let Ok(original) = serde_json::from_str::<canoa::destination::Destination>(&note)
+                else {
+                    return Err(MailError::Auth(
+                        canoa::destination::refusal(&key, &key).to_string(),
+                    ));
+                };
                 if let Some(setting) = canoa::destination::changed(&original, &destination) {
                     return Err(MailError::Auth(
                         canoa::destination::refusal(&key, setting).to_string(),

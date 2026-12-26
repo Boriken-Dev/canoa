@@ -902,6 +902,15 @@ impl Extra for ServiceExtra {
 pub(crate) mod standin {
     use super::*;
 
+    /// Where the test host keeps `key` of `id`: the note of where a secret goes stands apart from the secret.
+    fn kept_under(id: &str, key: &str) -> String {
+        if key == "destination" {
+            format!("{id} {key}")
+        } else {
+            id.to_owned()
+        }
+    }
+
     /// A [`ServiceHost`] whose tables are the ones `config` was bound with, and whose secrets are kept in memory.
     pub(crate) struct TestHost {
         inner: HostServices,
@@ -942,20 +951,20 @@ pub(crate) mod standin {
             self.inner.set_config(service, path, table)
         }
 
-        fn secret(&self, id: &str, _key: &str) -> Result<Option<String>, String> {
+        fn secret(&self, id: &str, key: &str) -> Result<Option<String>, String> {
             Ok(self
                 .secrets
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .get(id)
+                .get(&kept_under(id, key))
                 .cloned())
         }
 
-        fn put_secret(&self, id: &str, _key: &str, value: &str) -> Result<(), String> {
+        fn put_secret(&self, id: &str, key: &str, value: &str) -> Result<(), String> {
             self.secrets
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(id.to_owned(), value.to_owned());
+                .insert(kept_under(id, key), value.to_owned());
             Ok(())
         }
 
@@ -963,7 +972,7 @@ pub(crate) mod standin {
             self.secrets
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .remove(id);
+                .retain(|held, _| held != id && !held.starts_with(&format!("{id} ")));
             Ok(())
         }
 
@@ -1127,7 +1136,9 @@ mod ext_tests {
         let added = services
             .control(
                 &collection.add,
-                &serde_json::json!({"name": "corp", "kind": "identity", "hosts": ["api.corp.example"]}),
+                // As the host hands it on for the person's own application.
+                &serde_json::json!({"name": "corp", "kind": "identity", "hosts": ["api.corp.example"],
+                    "may_keep_at_destination": true}),
             )
             .expect("the host answers the section's own methods");
         assert_eq!(added["done"], true);

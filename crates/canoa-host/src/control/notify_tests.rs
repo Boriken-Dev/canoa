@@ -447,7 +447,7 @@ fn saved_form_keeps_the_previous_pair_when_a_receipt_cannot_be_written() {
         Some("first")
     );
     let elsewhere =
-        canoa::destination::Destination::from([("$provider".to_owned(), "x".to_owned())]);
+        canoa::destination::Destination::from([("provider".to_owned(), "x".to_owned())]);
     assert!(
         keeper.moved("phone", &elsewhere).expect("read").is_none(),
         "the earlier secret was given no destination by the failed write"

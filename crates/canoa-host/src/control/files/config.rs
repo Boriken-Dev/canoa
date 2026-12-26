@@ -166,6 +166,7 @@ impl Files {
     }
 
     /// Refuses, for a key that may not read secrets, a `config/set` that changes an entry which names a saved secret.
+    // typed-boundary: free-form a table of canoa.cfg, as the method that writes it takes it
     pub(crate) fn check_named_section(
         &self,
         rule: canoa::destination::Keep,
@@ -182,6 +183,7 @@ impl Files {
     }
 
     /// The same for writes by path: the `ops` of `config/change`, or the one `path` and `value` of `config/advanced_set`.
+    // typed-boundary: free-form a table of canoa.cfg, as the method that writes it takes it
     pub(crate) fn check_named_ops(
         &self,
         rule: canoa::destination::Keep,
