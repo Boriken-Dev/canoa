@@ -50,6 +50,9 @@ pub(super) struct LinkDoor {
     identity: Identity,
     client: Identity,
     local: Local,
+    /// The one user a connection is taken from: this process's own.
+    #[cfg(unix)]
+    user: u32,
 }
 
 impl LinkDoor {
@@ -64,7 +67,20 @@ impl LinkDoor {
             identity,
             client,
             local,
+            #[cfg(unix)]
+            user: rustix::process::geteuid().as_raw(),
         })
+    }
+
+    /// Whether the system says `stream` comes from the user the pipe is for.
+    fn admits(&self, stream: &pipe::Stream) -> bool {
+        let Ok(identity) = stream.peer() else {
+            return false;
+        };
+        #[cfg(unix)]
+        return identity.user.and_then(|user| user.parse().ok()) == Some(self.user);
+        #[cfg(not(unix))]
+        crate::native::same_user(&identity).is_ok_and(|same| same)
     }
 
     /// Takes connections until the host stops, and returns once each has ended.
@@ -81,10 +97,7 @@ impl LinkDoor {
                 }
             };
             // The system's access control already keeps others off the name; who is there is asked all the same.
-            let own = stream
-                .peer()
-                .and_then(|identity| crate::native::same_user(&identity));
-            if !own.is_ok_and(|same| same) {
+            if !self.admits(&stream) {
                 tracing::warn!("a connection to the link pipe from another user was closed");
                 continue;
             }
@@ -272,4 +285,47 @@ pub(crate) fn dial<T>(
     sealed.close();
     channel.close();
     Ok(outcome)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::io::Read as _;
+
+    use coqui_peer_webcrypto::TrustStore;
+    use coqui_transport_pipe::ReadTimeout as _;
+
+    use super::*;
+    use crate::{Config, ServeOptions, Serving};
+
+    /// The door is told its user is the one after this one, so this process's connection is another user's.
+    #[test]
+    fn a_connection_from_another_user_is_closed_before_a_byte_is_read() {
+        crate::isolated();
+        let dir = std::env::temp_dir().join(format!("ct-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a home");
+        let config = Config::from_str_in("", &dir).expect("a configuration");
+        let options = ServeOptions::new("canoa")
+            .with_nothing_to_serve(true)
+            .with_state_dir(&dir)
+            .without_listeners();
+        let identity = Identity::generate(Method::Noise).expect("a key");
+        let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+        let mut serving = Serving::bind(&config, identity, store, &options).expect("bound");
+        let mut door = serving.link.take().expect("the link pipe");
+        door.user = door.user.wrapping_add(1);
+        let shared = Arc::clone(&serving.shared);
+        let stopper = serving.stopper();
+        let running = thread::spawn(move || door.run(&shared));
+        let stream = pipe::Stream::connect(&name(&dir).expect("a name")).expect("connected");
+        let mut reader = &stream;
+        reader
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("a timeout");
+        let mut byte = [0_u8; 1];
+        let read = reader.read(&mut byte);
+        stopper.stop();
+        running.join().expect("no panic");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(read, Ok(0)), "another user was kept on: {read:?}");
+    }
 }
