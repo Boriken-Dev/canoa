@@ -175,7 +175,11 @@ impl Files {
         if rule != canoa::destination::Keep::Settings {
             return Ok(());
         }
-        let section = section_of(params)?;
+        // The host's own table is no page's section: its caller has asked for the right to it already.
+        let section = match text_param(params, "section")? {
+            Some(HOST) => HOST,
+            _ => section_of(params)?,
+        };
         let held = self.hidden_section(section)?.unwrap_or(Value::Null);
         let next = params.get("value").unwrap_or(&Value::Null);
         canoa::destination::check_named(&json!({section: held}), &json!({section: next}))
