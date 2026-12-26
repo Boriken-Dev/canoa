@@ -260,6 +260,17 @@ pub(crate) fn ancestors(pid: u32) -> Vec<u32> {
     snapshot().map_or_else(Vec::new, |listing| line_of(&listing, pid))
 }
 
+/// `pid` and then its [`ancestors`], from one reading of the table; `None` when the table cannot be read or does not hold
+/// `pid`, so that nothing can be said of it.
+pub(crate) fn line(pid: u32) -> Option<Vec<u32>> {
+    let listing = snapshot()?;
+    rows(&listing).iter().any(|row| row.pid == pid).then(|| {
+        let mut line = alloc::vec![pid];
+        line.extend(line_of(&listing, pid));
+        line
+    })
+}
+
 /// [`ancestors`] of `pid` among the rows of `listing`.
 fn line_of(listing: &str, pid: u32) -> Vec<u32> {
     let rows: BTreeMap<u32, Row> = rows(listing)

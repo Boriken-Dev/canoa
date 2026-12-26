@@ -606,6 +606,14 @@ impl Child {
         self
     }
 
+    /// Says this process was started for the person, so what it starts is theirs: an editor or the file manager.
+    pub(crate) fn for_the_person(&mut self) {
+        let id = self.id();
+        if let Some(hold) = &mut self.hold {
+            hold.for_person(id);
+        }
+    }
+
     /// Its process id.
     #[must_use]
     pub fn id(&self) -> u32 {

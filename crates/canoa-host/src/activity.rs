@@ -47,6 +47,8 @@ struct State {
     uses: u32,
     /// When the last use ended, or a caller last asked something.
     used_at: Option<Instant>,
+    /// The processes the host started for the person and holds now, by process id.
+    persons: Vec<u32>,
 }
 
 /// Every hold on this host.
@@ -109,11 +111,20 @@ impl ActivityLedger {
             kind,
             name,
             own,
+            person: None,
         }
     }
 
-    fn release(&self, kind: &'static str, name: &Option<String>, own: bool) {
+    /// Whether `pid` is a process the host started for the person: a terminal's shell, an editor.
+    pub(crate) fn is_persons(&self, pid: u32) -> bool {
+        self.lock().persons.contains(&pid)
+    }
+
+    fn release(&self, kind: &'static str, name: &Option<String>, own: bool, person: Option<u32>) {
         let mut state = self.lock();
+        if let Some(at) = person.and_then(|pid| state.persons.iter().position(|one| *one == pid)) {
+            state.persons.swap_remove(at);
+        }
         if !own {
             state.uses = state.uses.saturating_sub(1);
             // The host runs programs of its own now and then: one ending says nothing about when the host was last used.
@@ -189,6 +200,18 @@ pub(crate) struct Hold {
     kind: &'static str,
     name: Option<String>,
     own: bool,
+    person: Option<u32>,
+}
+
+impl Hold {
+    /// Says the process `pid` this holds the host for was started for the person, so what it starts is theirs, until the hold
+    /// is let go.
+    pub(crate) fn for_person(&mut self, pid: u32) {
+        if self.person.is_none() {
+            self.person = Some(pid);
+            self.ledger.lock().persons.push(pid);
+        }
+    }
 }
 
 impl core::fmt::Debug for Hold {
@@ -199,7 +222,8 @@ impl core::fmt::Debug for Hold {
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.ledger.release(self.kind, &self.name, self.own);
+        self.ledger
+            .release(self.kind, &self.name, self.own, self.person);
     }
 }
 

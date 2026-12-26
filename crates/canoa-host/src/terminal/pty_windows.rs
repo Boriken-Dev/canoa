@@ -45,6 +45,8 @@ pub(super) struct Process {
     console: Mutex<Option<HPCON>>,
     /// Every process the shell starts is in it, and closing it ends them.
     job: Mutex<Option<win32job::Job>>,
+    /// The shell's process id.
+    id: u32,
 }
 
 fn coord(size: Size) -> COORD {
@@ -199,6 +201,7 @@ fn start(program: &OsStr, cwd: &Path, console: HPCON) -> io::Result<Process> {
         shell,
         console: Mutex::new(Some(console)),
         job: Mutex::new(Some(job)),
+        id: info.dwProcessId,
     })
 }
 
@@ -232,6 +235,15 @@ impl Output {
 }
 
 impl Process {
+    /// The shell's process id.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the same signature as on Unix, where there may be none"
+    )]
+    pub(super) const fn id(&self) -> Option<u32> {
+        Some(self.id)
+    }
+
     /// Waits for the shell to end, ends what it left running, and closes the console so that the reader finishes. Its exit code.
     /// This is the only place the console is closed while a terminal runs: closing it can wait for its output to be read, which
     /// the reader does for as long as this has not returned.

@@ -291,7 +291,7 @@ fn resolve(name: &std::ffi::OsStr) -> Option<PathBuf> {
 /// One place of the host's `max` terminals, given back when it is dropped, and the hold the terminal has on the host.
 struct Slot {
     live: Arc<AtomicUsize>,
-    _hold: crate::activity::Hold,
+    hold: crate::activity::Hold,
 }
 
 impl Slot {
@@ -306,7 +306,7 @@ impl Slot {
         } else {
             Some(Self {
                 live: Arc::clone(live),
-                _hold: ledger.hold(crate::activity::kind::TERMINAL),
+                hold: ledger.hold(crate::activity::kind::TERMINAL),
             })
         }
     }
@@ -458,7 +458,7 @@ impl<'scope, 'env: 'scope, C: Channel> Link<'scope, 'env, C> {
                 "a link may hold at most 32 terminals, ended ones included: close some".to_owned(),
             ));
         }
-        let slot = Slot::take(&self.host.live, &self.host.ledger).ok_or_else(|| {
+        let mut slot = Slot::take(&self.host.live, &self.host.ledger).ok_or_else(|| {
             Fail::Refused(format!(
                 "this host runs at most {MAX_PER_HOST} terminals at once"
             ))
@@ -478,6 +478,10 @@ impl<'scope, 'env: 'scope, C: Channel> Link<'scope, 'env, C> {
             output,
             process,
         } = started;
+        // What the person runs in their terminal is theirs: it may link, as a program an agent starts may not.
+        if let Some(shell) = process.id() {
+            slot.hold.for_person(shell);
+        }
         let (input, output) = (Feed::Local(input), Drain::Local(output));
         let terminal = Arc::new(Terminal {
             process: Arc::new(Shell::Local(process)),

@@ -56,6 +56,7 @@ pub(super) fn link(args: &LinkArgs, front: &dyn Front) -> Result<(), Failed> {
                 ));
             }
             Ok(Ended::Frames(why)) => return Err(Failed::run(why)),
+            Err(DialError::Refused(why)) => return Err(Failed::run(why)),
             Err(DialError::Failed(why)) => Some(why),
             Err(DialError::NotListening) => None,
         };

@@ -1,14 +1,15 @@
 //! The links of `canoa link`: one cabuya multiplexer carrying a stream for each link, the stream's protocol the link's name
 //! (`@control`, `@tools` or an entry's). A second `canoa` of this user reaches a running host's over a pipe or Unix socket of the
 //! home. The operating system's access control stands first (this user alone); then the caller proves the home's link key, which
-//! the host takes and no other, and the host proves the home's own Noise key, which the caller takes and no other.
+//! the host takes and no other, and the host proves the home's own Noise key, which the caller takes and no other. The host
+//! then says whether it takes the link: a program an agent started is told why not ([`super::caller`]).
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
     reason = "threads, atomics and the clock are std's"
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -18,7 +19,7 @@ use cabuya::auth::{self, Identity, Method, Proof, Sealed, Trust};
 use cabuya::mux::{CloseReason, Limits, LinkStream as _, Mux, Side, Stream, StreamLife};
 use coqui_transport::{Channel, Failure};
 
-use super::{Local, LocalError, Shared};
+use super::{Local, LocalError, Shared, caller};
 use crate::home::Home;
 use crate::local::{Link, LinkError};
 use crate::pipe::{self, PipeChannel, PipeName};
@@ -29,6 +30,8 @@ pub(crate) const KEY_FILE: &str = "links.key";
 pub(crate) const MAX_FRAME: usize = 64 * 1024 + 1024;
 /// How long a peer has to prove its key.
 const PROOF_LIMIT: Duration = Duration::from_secs(15);
+/// What the host says, sealed, to a caller whose link it takes; anything else it says is why it does not.
+const WELCOME: &[u8] = b"welcome";
 /// How often a wait looks whether the host is stopping or the stream has ended.
 const POLL: Duration = Duration::from_millis(100);
 
@@ -47,6 +50,7 @@ pub(super) struct LinkDoor {
     identity: Identity,
     client: Identity,
     local: Local,
+    home: PathBuf,
     /// The one user a connection is taken from: this process's own.
     #[cfg(unix)]
     user: u32,
@@ -64,6 +68,7 @@ impl LinkDoor {
             identity,
             client,
             local,
+            home: dir.to_owned(),
             #[cfg(unix)]
             user: rustix::process::geteuid().as_raw(),
         })
@@ -102,11 +107,14 @@ impl LinkDoor {
                 tracing::warn!("a connection to the link pipe was dropped: too many are unproven");
                 continue;
             };
-            let (identity, client, local) = (
+            let (identity, client, local, home) = (
                 self.identity.clone(),
                 self.client.peer_id(),
                 self.local.clone(),
+                self.home.clone(),
             );
+            // The system's word for which program this is.
+            let process = stream.peer().ok().and_then(|peer| peer.process);
             let spawned = thread::Builder::new()
                 .name("canoa-link".to_owned())
                 .spawn(move || {
@@ -128,7 +136,15 @@ impl LinkDoor {
                     };
                     drop(entered);
                     let sealed = Sealed::new(&channel, established.session);
-                    serve(&sealed, &local);
+                    if let Some(why) = caller::refusal(&home, process) {
+                        tracing::warn!("a link was refused to process {process:?}: {why}");
+                        // The caller reads it and ends the connection, which would otherwise cut it off.
+                        if sealed.send(why.as_bytes()).is_ok() {
+                            let _ = sealed.receive(Some(PROOF_LIMIT));
+                        }
+                    } else if sealed.send(WELCOME).is_ok() {
+                        serve(&sealed, &local);
+                    }
                     sealed.close();
                     channel.close();
                 });
@@ -244,6 +260,8 @@ fn hand_over<C: Channel>(stream: &Stream<'_, C>, message: &[u8]) -> bool {
 pub(crate) enum DialError {
     /// Nothing listens: no host is up yet, or the one running takes no link.
     NotListening,
+    /// The host does not take a link from this program, and why.
+    Refused(String),
     /// Anything else, in words.
     Failed(String),
 }
@@ -282,6 +300,17 @@ pub(crate) fn dial<T>(
         ));
     }
     let sealed = Sealed::new(&channel, established.session);
+    let said = match sealed.receive(Some(PROOF_LIMIT)) {
+        Ok(Some(said)) => said,
+        Ok(None) | Err(_) => return Err(failed(&"the running host did not say it takes the link")),
+    };
+    if said != WELCOME {
+        sealed.close();
+        channel.close();
+        return Err(DialError::Refused(
+            String::from_utf8_lossy(&said).into_owned(),
+        ));
+    }
     let outcome = work(&sealed);
     sealed.close();
     channel.close();
