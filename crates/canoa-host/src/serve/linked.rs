@@ -10,7 +10,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -31,9 +31,6 @@ pub(crate) const MAX_FRAME: usize = 64 * 1024 + 1024;
 const PROOF_LIMIT: Duration = Duration::from_secs(15);
 /// How often a wait looks whether the host is stopping or the stream has ended.
 const POLL: Duration = Duration::from_millis(100);
-
-/// The number of the next linked connection, which keeps each one a client of its own in a shared session.
-static NEXT: AtomicU32 = AtomicU32::new(1);
 
 fn name(home: &Path) -> Result<PipeName, pipe::Error> {
     crate::native::name_in(home, "links.sock", "-links")
@@ -162,7 +159,7 @@ pub(crate) fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
                     Ok(None) | Err(_) => break,
                 };
                 let stream = incoming.stream;
-                let number = NEXT.fetch_add(1, Ordering::Relaxed);
+                let number = shared.linked.fetch_add(1, Ordering::Relaxed);
                 match local.open_linked(&incoming.protocol, number) {
                     Ok(link) => {
                         let spawned = thread::Builder::new()

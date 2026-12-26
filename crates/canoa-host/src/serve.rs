@@ -220,6 +220,8 @@ struct Shared {
     unproven: Gate,
     /// The `canoa link` connections being served, which a stop waits for so that each link is told why it ends.
     linking: core::sync::atomic::AtomicUsize,
+    /// The number of the next link, which keeps each one a client of its own in a shared session.
+    linked: core::sync::atomic::AtomicU32,
     agents: Arc<Mutex<Agents>>,
     /// `[host.warm]`.
     warm: crate::config::WarmConfig,
