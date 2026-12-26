@@ -285,7 +285,7 @@ mod tests {
         std::fs::create_dir_all(root.join("overlay/tools")).expect("a folder");
         std::fs::create_dir_all(root.join("path")).expect("a folder");
         std::fs::write(root.join("overlay/tools/check.ps1"), "").expect("a script");
-        std::fs::write(root.join("path/powershell.exe"), "").expect("a stand-in");
+        std::fs::write(root.join("path/pwsh.exe"), "").expect("a stand-in");
         let path = root.join("path").to_string_lossy().into_owned();
         let lookup = |name: &str| match name {
             "PATH" => Some(path.clone()),
