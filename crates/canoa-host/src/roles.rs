@@ -11,14 +11,15 @@
     reason = "the memory shared between threads and the lookups are std's"
 )]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use coqui_acp_api::LOCAL_ACCOUNT;
 use coqui_acp_pool::{
-    Ask, Availability, Basics, Fit, Hold, Holds, Member, Pool, SharedMemory, Standing, UsageSource,
-    fits,
+    Ask, Availability, Basics, Fit, Hold, Holds, Member, Pool, SharedMemory, Standing, Strategy,
+    UsageSource, fits,
 };
 use serde_json::{Value, json};
 
@@ -60,6 +61,83 @@ pub(crate) fn pool_of(config: &Config, name: &str, role: &RoleConfig) -> Pool<Ro
     role.pool(name, &|agent| group_of(config, agent), settings)
 }
 
+/// The members of `pool` whose usage is read together, best first: those of one priority while priority decides first, since a
+/// lower one is not chosen while a higher one can serve, else all of them.
+pub(crate) fn levels(pool: &Pool<RoleMember>) -> Vec<Vec<usize>> {
+    if !matches!(pool.strategies.first(), None | Some(Strategy::Priority)) {
+        return vec![(0..pool.members.len()).collect()];
+    }
+    let mut levels: BTreeMap<Reverse<i32>, Vec<usize>> = BTreeMap::new();
+    for (at, member) in pool.members.iter().enumerate() {
+        levels.entry(Reverse(member.priority)).or_default().push(at);
+    }
+    levels.into_values().collect()
+}
+
+/// Reads each of `wanted`, a decision's gather and one of its members, and keeps the answer in that gather, the members of
+/// different logins at the same time: a provider may take seconds to say what a login has left. One login's members are read
+/// one after another, so that it is asked once.
+pub(crate) fn read_at_once(wanted: &[(&Gather<'_>, &Member<RoleMember>)], ask: &Ask<'_>) {
+    let mut logins: BTreeMap<String, Vec<(usize, &Member<RoleMember>)>> = BTreeMap::new();
+    for (at, (gather, member)) in wanted.iter().enumerate() {
+        if !gather.kept.borrow().contains_key(&key_of(member, ask)) {
+            let login = gather.login(&member.payload);
+            logins.entry(login).or_default().push((at, *member));
+        }
+    }
+    if logins.len() < 2 {
+        for (at, member) in logins.into_values().flatten() {
+            wanted[at].0.fetch(member, ask);
+        }
+        return;
+    }
+    // The threads read through the same home's readings as this one.
+    let book = crate::run::readings::current();
+    let read: Vec<(usize, BTreeMap<String, Standing>)> = std::thread::scope(|scope| {
+        let threads: Vec<_> = logins
+            .into_values()
+            .map(|members| {
+                let members: Vec<_> = members
+                    .into_iter()
+                    .map(|(at, member)| (at, wanted[at].0.another(), member))
+                    .collect();
+                let book = book.clone();
+                scope.spawn(move || {
+                    let read = move || {
+                        members
+                            .into_iter()
+                            .map(|(at, gather, member)| {
+                                gather.fetch(member, ask);
+                                (at, gather.kept.into_inner())
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    match &book {
+                        Some(book) => crate::run::readings::through(book, read),
+                        None => read(),
+                    }
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    });
+    for (at, kept) in read {
+        wanted[at].0.kept.borrow_mut().extend(kept);
+    }
+}
+
+/// What a gather keeps the standing of `member` under.
+fn key_of(member: &Member<RoleMember>, ask: &Ask<'_>) -> String {
+    format!("{}\0{:?}", member.id, ask.model)
+}
+
 /// What the host knows of each member of a role, asked once for each and kept for the length of one decision.
 pub(crate) struct Gather<'a> {
     pub(crate) config: &'a Config,
@@ -71,6 +149,8 @@ pub(crate) struct Gather<'a> {
     /// The sessions and tasks of roles, which know which members just ran out.
     hub: Option<Arc<Hub>>,
     kept: RefCell<BTreeMap<String, Standing>>,
+    /// Set once a member not read is held out instead of read.
+    frozen: Cell<bool>,
 }
 
 impl<'a> Gather<'a> {
@@ -88,7 +168,37 @@ impl<'a> Gather<'a> {
             limits: None,
             hub: None,
             kept: RefCell::new(BTreeMap::new()),
+            frozen: Cell::new(false),
         }
+    }
+
+    /// A gather of the same things that has read nothing, for another thread.
+    fn another(&self) -> Self {
+        Self::new(self.config, self.store, self.endpoints, self.role)
+            .limited_by(self.limits.clone())
+            .watched_by(self.hub.clone())
+    }
+
+    /// From now on a member is read only by [`Self::read_ahead`], and until then is held out: a decision made inside a write
+    /// reads nothing, and neither does one for a member it has no need to choose.
+    pub(crate) fn hold_unread(&self) {
+        self.frozen.set(true);
+    }
+
+    /// Reads the members of `pool` at `at` that are not read yet, those of different logins at the same time.
+    pub(crate) fn read_ahead(&self, pool: &Pool<RoleMember>, at: &[usize], ask: &Ask<'_>) {
+        let wanted: Vec<_> = at
+            .iter()
+            .filter_map(|&at| pool.members.get(at))
+            .map(|member| (self, member))
+            .collect();
+        read_at_once(&wanted, ask);
+    }
+
+    /// The login `seat` runs on, as seats and readings name it.
+    fn login(&self, seat: &RoleMember) -> String {
+        crate::run::seats::login_of(self.config, &seat.agent, seat.account.as_deref())
+            .unwrap_or_else(|| crate::run::seats::agent_login(&seat.agent))
     }
 
     /// Holds a member out while `hub` remembers that it ran out, in a turn the pool did not see end (a delegated task, a session that
@@ -108,10 +218,17 @@ impl<'a> Gather<'a> {
 
     /// What is known of `member` for the turn `ask` describes.
     pub(crate) fn standing(&self, member: &Member<RoleMember>, ask: &Ask<'_>) -> Standing {
-        let key = format!("{}\0{:?}", member.id, ask.model);
-        if let Some(held) = self.kept.borrow().get(&key) {
+        if let Some(held) = self.kept.borrow().get(&key_of(member, ask)) {
             return held.clone();
         }
+        if self.frozen.get() {
+            return Standing::new().unavailable("its usage was not read");
+        }
+        self.fetch(member, ask)
+    }
+
+    /// Reads `member` and keeps what was read.
+    fn fetch(&self, member: &Member<RoleMember>, ask: &Ask<'_>) -> Standing {
         let mut standing = self.read(member, ask);
         // What ran out where the pool did not see it (a task, a session that moved away) holds whatever the member's agent is.
         if let Some(until) = self
@@ -122,7 +239,9 @@ impl<'a> Gather<'a> {
             let until = standing.limited_until.map_or(until, |had| had.max(until));
             standing = standing.limited_until(until);
         }
-        self.kept.borrow_mut().insert(key, standing.clone());
+        self.kept
+            .borrow_mut()
+            .insert(key_of(member, ask), standing.clone());
         standing
     }
 

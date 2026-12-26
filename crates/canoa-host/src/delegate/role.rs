@@ -12,7 +12,7 @@ use coqui_a2a::model::AgentSkill;
 use serde_json::{Map, Value, json};
 
 use super::agent::DelegationAgent;
-use super::{Engine, Principal, Session};
+use super::{Engine, Host, Principal, Session};
 use crate::config::RoleMember;
 
 /// What a skill's id starts with when it names a role, and a request's `tenant` starts with to ask for one.
@@ -184,8 +184,17 @@ fn principal(session: &Session) -> Result<Principal, A2aError> {
 }
 
 /// The roles `session` may name: a role is offered when every one of its members' agents is a source the session may name, or when
-/// `[host.delegate] roles` lists it. A task from another machine names none.
+/// `[host.delegate] roles` lists it. A task from another machine names none. Which member serves now is not read: see [`listing`].
 pub(super) fn allowed(engine: &Engine, session: &Session) -> Vec<Offer> {
+    offered(engine, session, |host, who| host.role_seats(who))
+}
+
+/// [`allowed`] over the roles as `read` gives them.
+fn offered(
+    engine: &Engine,
+    session: &Session,
+    read: impl FnOnce(&dyn Host, &Principal) -> Vec<Offer>,
+) -> Vec<Offer> {
     let (Some(host), Ok(who)) = (engine.host(), principal(session)) else {
         return Vec::new();
     };
@@ -196,7 +205,7 @@ pub(super) fn allowed(engine: &Engine, session: &Session) -> Vec<Offer> {
         .into_iter()
         .map(|source| source.name)
         .collect();
-    host.roles(&who)
+    read(&**host, &who)
         .into_iter()
         .filter(|offer| match &engine.config.roles {
             Some(listed) => listed.contains(&offer.name),
@@ -231,7 +240,7 @@ pub(super) fn skills(engine: &Engine, session: &Session) -> Vec<AgentSkill> {
 /// The roles as `delegate_targets` answers them: each member with whether it serves now and why not, never a credential.
 pub(super) fn listing(engine: &Engine, session: &Session) -> Value {
     Value::Array(
-        allowed(engine, session)
+        offered(engine, session, |host, who| host.roles(who))
             .into_iter()
             .map(|offer| {
                 let members: Vec<Value> = offer

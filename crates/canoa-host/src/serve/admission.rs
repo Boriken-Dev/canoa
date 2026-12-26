@@ -530,6 +530,13 @@ impl delegate::Host for DelegationHost {
             .delegation_roles(&|member| self.barred(who, member))
     }
 
+    fn role_seats(&self, _who: &Principal) -> Vec<delegate::role::Offer> {
+        let Some(shared) = self.shared.upgrade() else {
+            return Vec::new();
+        };
+        shared.control.delegation_seats()
+    }
+
     fn pick_role(
         &self,
         role: &str,

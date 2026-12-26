@@ -191,6 +191,12 @@ pub(crate) trait Host: Send + Sync {
         Vec::new()
     }
 
+    /// The roles [`Host::roles`] answers, with their names and members and nothing read of which member serves: what says which
+    /// roles a connection may name, which must not wait on any member's usage.
+    fn role_seats(&self, who: &Principal) -> Vec<role::Offer> {
+        self.roles(who)
+    }
+
     /// The member of `role` that takes a task now, leaving out the members in `tried` and those `who` may not use, and taking the
     /// member's turn as a new session would.
     ///

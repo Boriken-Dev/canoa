@@ -192,8 +192,11 @@ pub(crate) fn bind(
     let rule = RunRule::new(approvals(config))
         .with_limits(limits)
         .with_depth(depth);
+    // A run opens one session: a process kept ahead for the next would be started for nothing.
+    let mut config = config.clone();
+    config.warm.ahead = 0;
     let serving =
-        Serving::bind(config, identity, trust, &options).map_err(|error| error.to_string())?;
+        Serving::bind(&config, identity, trust, &options).map_err(|error| error.to_string())?;
     let seat = serving
         .run_seat(id, folder, 0, rule)
         .ok_or("the delegation is off")?;

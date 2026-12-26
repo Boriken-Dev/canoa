@@ -649,12 +649,23 @@ fn a_role_or_an_agent_canoa_cfg_does_not_have_is_refused() {
 /// A usage endpoint on loopback, as Claude Code's provider reads it: each login's token gets the share of its window it has used,
 /// after `delay`.
 fn usage_standin(used: &'static [(&'static str, f64)], delay: Duration) -> String {
+    timed_usage(used, delay).0
+}
+
+/// Each usage reading a stand-in was asked for: the login's token, and when.
+type Asked = std::sync::Arc<std::sync::Mutex<Vec<(String, Instant)>>>;
+
+/// [`usage_standin`], keeping what it was asked and when.
+fn timed_usage(used: &'static [(&'static str, f64)], delay: Duration) -> (String, Asked) {
     use std::io::Read as _;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
     let address = format!("http://{}", listener.local_addr().expect("an address"));
+    let asked = Asked::default();
+    let kept = asked.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { return };
+            let kept = kept.clone();
             std::thread::spawn(move || {
                 let mut head = Vec::new();
                 let mut byte = [0_u8; 1];
@@ -665,10 +676,16 @@ fn usage_standin(used: &'static [(&'static str, f64)], delay: Duration) -> Strin
                     head.push(byte[0]);
                 }
                 let head = String::from_utf8_lossy(&head).into_owned();
+                let token = head
+                    .split_once("Bearer ")
+                    .and_then(|(_, rest)| rest.split_once('\r'))
+                    .map_or_else(String::new, |(token, _)| token.to_owned());
+                let used = used.iter().find(|(each, _)| *each == token);
+                kept.lock()
+                    .expect("not poisoned")
+                    .push((token, Instant::now()));
                 std::thread::sleep(delay);
                 let body = used
-                    .iter()
-                    .find(|(token, _)| head.contains(&format!("Bearer {token}\r\n")))
                     .map_or_else(
                         || serde_json::json!({}),
                         |(_, used)| {
@@ -684,7 +701,7 @@ fn usage_standin(used: &'static [(&'static str, f64)], delay: Duration) -> Strin
             });
         }
     });
-    address
+    (address, asked)
 }
 
 /// A login folder of Claude Code's, `name` under `dir`, holding a login whose token is `token`.
@@ -1775,4 +1792,134 @@ fn a_runs_agent_is_told_how_deep_it_is_with_and_without_a_profile() {
     }
     let output = place.run(&["task", &id, "--stop"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+/// A role of four Claude logins: the first by priority has nothing left, the next two share a priority, the last is below them.
+fn four_logins(place: &Place, usage: &str) -> String {
+    let program = claude_program(place);
+    let logins = place.scratch.0.join("logins");
+    let mut config = FULL_ACCESS.to_owned();
+    for name in ["out", "ana", "person", "low"] {
+        let folder = claude_login(
+            &logins,
+            &format!(".claude-{name}"),
+            &format!("fixture-{name}"),
+        );
+        config.push_str(&claude_entry(
+            &format!("claude-{name}"),
+            &program,
+            &folder,
+            usage,
+        ));
+    }
+    config.push_str(
+        "[host.roles.r]\nmembers = [{ agent = \"claude-out\", priority = 3 }, { agent = \"claude-ana\", priority = 2 }, \
+         { agent = \"claude-person\", priority = 2 }, { agent = \"claude-low\", priority = 1 }]\n",
+    );
+    config
+}
+
+const FOUR: &[(&str, f64)] = &[
+    ("fixture-out", 100.0),
+    ("fixture-ana", 10.0),
+    ("fixture-person", 20.0),
+    ("fixture-low", 5.0),
+];
+
+/// How long each usage reading of these tests takes: two readings that began closer together than this ran at once.
+const READING: Duration = Duration::from_secs(5);
+
+/// When each login's usage was asked for.
+fn asked_for(asked: &Asked, token: &str) -> Vec<Instant> {
+    asked
+        .lock()
+        .expect("not poisoned")
+        .iter()
+        .filter(|(each, _)| each == token)
+        .map(|(_, at)| *at)
+        .collect()
+}
+
+fn apart(first: Instant, second: Instant) -> Duration {
+    first
+        .saturating_duration_since(second)
+        .max(second.saturating_duration_since(first))
+}
+
+#[test]
+fn a_run_reads_at_once_the_members_that_may_serve_and_no_other_and_starts_one() {
+    let (usage, asked) = timed_usage(FOUR, READING);
+    let place = Place::new("");
+    std::fs::write(place.config(), four_logins(&place, &usage)).expect("written");
+    let record = place.scratch.0.join("record.jsonl");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place
+        .command(&[
+            "run",
+            "--role",
+            "r",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+            "--detach",
+        ])
+        .env("STANDIN_RECORD", &record)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let session = |line: &Value| {
+        line["args"].as_array().is_some_and(|args| {
+            args.iter()
+                .filter_map(Value::as_str)
+                .any(|arg| arg.starts_with("--session-id"))
+        })
+    };
+    let lines = recorded(&record, |lines| lines.iter().any(session));
+    // Each that may serve is read once; the one below them is never read.
+    let [out, ana, person, low] = [
+        "fixture-out",
+        "fixture-ana",
+        "fixture-person",
+        "fixture-low",
+    ]
+    .map(|token| asked_for(&asked, token));
+    assert_eq!(
+        [out.len(), ana.len(), person.len(), low.len()],
+        [1, 1, 1, 0]
+    );
+    assert!(
+        apart(ana[0], person[0]) < READING,
+        "read one after the other: {:?}",
+        apart(ana[0], person[0])
+    );
+    let started: Vec<&Value> = lines.iter().filter(|line| session(line)).collect();
+    assert_eq!(started.len(), 1, "{lines:?}");
+    assert_eq!(started[0]["login"], "ana", "{lines:?}");
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+#[test]
+fn a_listing_of_the_roles_reads_each_members_usage_once_and_at_once() {
+    let (usage, asked) = timed_usage(FOUR, READING);
+    let place = Place::new("");
+    std::fs::write(place.config(), four_logins(&place, &usage)).expect("written");
+    let output = place.run(&["roles"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let times: Vec<Vec<Instant>> = FOUR
+        .iter()
+        .map(|(token, _)| asked_for(&asked, token))
+        .collect();
+    assert!(times.iter().all(|each| each.len() == 1), "{times:?}");
+    let first = times.iter().map(|each| each[0]).min().expect("four");
+    let last = times.iter().map(|each| each[0]).max().expect("four");
+    assert!(
+        apart(first, last) < READING,
+        "read one after the other: {:?}",
+        apart(first, last)
+    );
 }

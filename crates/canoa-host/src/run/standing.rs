@@ -12,12 +12,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use coqui_acp_api::{Bucket, Refill, UsageReport};
-use coqui_acp_pool::{Ask, NoneLeft, Reason, Switchboard};
+use coqui_acp_pool::{Ask, NoneLeft, Pool, Reason, Switchboard};
 use serde::Serialize;
 
 use super::readings::Last;
 use super::seats::{Counted, SeatBook};
-use crate::config::{Config, RoleConfig};
+use crate::config::{Config, RoleConfig, RoleMember};
 use crate::options::limits::Endpoints;
 use crate::roles::switch::{Idle, Mover};
 use crate::roles::{self, Gather, MEMORY};
@@ -216,23 +216,38 @@ pub(crate) fn roles(
         return Err(format!("no role called {name}"));
     }
     let store = crate::accounts::Accounts::open(config, home).map_err(|error| error.to_string())?;
-    config
+    let endpoints = Endpoints::default();
+    let listed: Vec<_> = config
         .roles
         .iter()
         .filter(|(name, _)| only.is_none_or(|only| only == name.as_str()))
-        .map(|(name, role)| Ok(role_row(config, &store, book, (name, role))))
-        .collect()
+        .map(|(name, role)| {
+            let gather = Gather::new(config, &store, &endpoints, role);
+            (name, role, roles::pool_of(config, name, role), gather)
+        })
+        .collect();
+    // Every member of every role listed is read before any row is made, those of different logins at the same time.
+    let wanted: Vec<_> = listed
+        .iter()
+        .flat_map(|(.., pool, gather)| pool.members.iter().map(move |member| (gather, member)))
+        .collect();
+    let read = || roles::read_at_once(&wanted, &Ask::new(crate::usage_splice::unix_now()));
+    match book {
+        Some(book) => super::readings::through(book, read),
+        None => read(),
+    }
+    Ok(listed
+        .iter()
+        .map(|(name, role, pool, gather)| role_row(config, book, (name, role), (pool, gather)))
+        .collect())
 }
 
 fn role_row(
     config: &Config,
-    store: &Arc<crate::accounts::Accounts>,
     book: Option<&Arc<SeatBook>>,
     (name, role): (&str, &RoleConfig),
+    (pool, gather): (&Pool<RoleMember>, &Gather<'_>),
 ) -> RoleRow {
-    let endpoints = Endpoints::default();
-    let pool = roles::pool_of(config, name, role);
-    let gather = Gather::new(config, store, &endpoints, role);
     let starter = Mover::new(&Idle, "", &[]);
     let logins: Vec<String> = role
         .members
@@ -251,9 +266,9 @@ fn role_row(
     let room = book.and_then(|book| book.counts(&logins).ok());
     let ask = Ask::new(crate::usage_splice::unix_now()).stick(role.stick);
     let decide = || {
-        let board = Switchboard::new(&pool, &*MEMORY, &gather, &starter)
-            .usage(&gather)
-            .holds(&gather);
+        let board = Switchboard::new(pool, &*MEMORY, gather, &starter)
+            .usage(gather)
+            .holds(gather);
         match &room {
             Some(room) => board
                 .occupancy(&Counted {
@@ -334,12 +349,32 @@ pub(crate) fn pools(
         return Err(format!("no pool called {name}"));
     }
     let store = crate::accounts::Accounts::open(config, home).map_err(|error| error.to_string())?;
-    let mut rows = Vec::new();
-    for (name, pool) in config
+    let listed: Vec<_> = config
         .pools
         .iter()
         .filter(|(name, _)| only.is_none_or(|only| only == name.as_str()))
-    {
+        .collect();
+    if let Some(book) = book {
+        // One account of each login, so that each is asked once.
+        let logins: BTreeMap<String, (&String, &crate::config::AccountConfig)> = listed
+            .iter()
+            .flat_map(|(_, pool)| &pool.accounts)
+            .filter_map(|account| {
+                let held = config.accounts.get(account)?;
+                Some((super::seats::account_login(account, held), (account, held)))
+            })
+            .collect();
+        std::thread::scope(|scope| {
+            for (account, held) in logins.into_values() {
+                let store = &store;
+                scope.spawn(move || {
+                    crate::pools::gather::read_through(book, config, (account, held), store)
+                });
+            }
+        });
+    }
+    let mut rows = Vec::new();
+    for (name, pool) in listed {
         let accounts: Vec<(&String, Option<&crate::config::AccountConfig>, String)> = pool
             .accounts
             .iter()
@@ -359,15 +394,7 @@ pub(crate) fn pools(
             .enumerate()
             .map(|(at, (account, held, login))| {
                 let usage = match (book, held) {
-                    (Some(book), Some(held)) => {
-                        let _ = crate::pools::gather::read_through(
-                            book,
-                            config,
-                            (account, held),
-                            &store,
-                        );
-                        reading_of(book.reading(&login))
-                    }
+                    (Some(book), Some(_)) => reading_of(book.reading(&login)),
                     _ => Reading::default(),
                 };
                 AccountRow {

@@ -72,29 +72,60 @@ impl Control {
         (name, role): (&str, &RoleConfig),
         (model, current): (Option<&str>, Option<&str>),
         endpoints: &Endpoints,
-    ) -> Result<Result<(coqui_acp_pool::Chosen, RoleConfigMember), NoneLeft>, Refused> {
+    ) -> Result<Resolved, Refused> {
+        self.resolved_each(config, &[(name, role)], (model, current), endpoints)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| (REFUSED, format!("role {name} could not be resolved")))
+    }
+
+    /// [`Self::resolved`] for each of `roles`, in order, every member of all of them read first, those of different logins at
+    /// the same time.
+    fn resolved_each(
+        &self,
+        config: &Config,
+        roles: &[(&str, &RoleConfig)],
+        (model, current): (Option<&str>, Option<&str>),
+        endpoints: &Endpoints,
+    ) -> Result<Vec<Resolved>, Refused> {
         let accounts = self.accounts()?;
         let store = crate::accounts::Accounts::open(config, accounts.home_dir())
             .map_err(|error| (REFUSED, error.to_string()))?;
-        let pool = roles::pool_of(config, name, role);
-        let gather = Gather::new(config, &store, endpoints, role)
-            .limited_by(self.spending_limits())
-            .watched_by(self.watching());
-        let starter = Mover::new(&Idle, "", &[]);
-        let board = Switchboard::new(&pool, &*MEMORY, &gather, &starter)
-            .usage(&gather)
-            .holds(&gather);
-        let mut ask = Ask::new(crate::usage_splice::unix_now()).stick(role.stick);
-        if let Some(model) = model {
-            ask = ask.model(model);
-        }
-        if let Some(current) = current {
-            ask = ask.current(current);
-        }
-        Ok(board.resolve(&ask).map(|chosen| {
-            let member = role.members[chosen.index].clone();
-            (chosen, member)
-        }))
+        let pools: Vec<_> = roles
+            .iter()
+            .map(|(name, role)| roles::pool_of(config, name, role))
+            .collect();
+        let gathers: Vec<_> = roles
+            .iter()
+            .map(|(_, role)| {
+                Gather::new(config, &store, endpoints, role)
+                    .limited_by(self.spending_limits())
+                    .watched_by(self.watching())
+            })
+            .collect();
+        let now = crate::usage_splice::unix_now();
+        let wanted: Vec<_> = gathers
+            .iter()
+            .zip(&pools)
+            .flat_map(|(gather, pool)| pool.members.iter().map(move |member| (gather, member)))
+            .collect();
+        roles::read_at_once(&wanted, &asked(now, model, current));
+        Ok(roles
+            .iter()
+            .zip(&pools)
+            .zip(&gathers)
+            .map(|(((_, role), pool), gather)| {
+                let starter = Mover::new(&Idle, "", &[]);
+                Switchboard::new(pool, &*MEMORY, gather, &starter)
+                    .usage(gather)
+                    .holds(gather)
+                    .resolve(&asked(now, model, current).stick(role.stick))
+                    .map(|chosen| {
+                        let member = role.members[chosen.index].clone();
+                        (chosen, member)
+                    })
+            })
+            .collect())
     }
 
     /// `roles/list` `{}`: every role with its members in order and which member serves now, each member left out with its reason.
@@ -222,6 +253,21 @@ impl Control {
 
 type RoleConfigMember = crate::config::RoleMember;
 
+/// The member a role gives, or why it gives none.
+type Resolved = Result<(coqui_acp_pool::Chosen, RoleConfigMember), NoneLeft>;
+
+/// The turn a role is asked about: at `now`, on `model`, by a session the member `current` serves.
+fn asked<'a>(now: i64, model: Option<&'a str>, current: Option<&'a str>) -> Ask<'a> {
+    let mut ask = Ask::new(now);
+    if let Some(model) = model {
+        ask = ask.model(model);
+    }
+    if let Some(current) = current {
+        ask = ask.current(current);
+    }
+    ask
+}
+
 /// How long `roles/continue` looks for the move it answers: the host hears a turn end about when the client does, so a yes that
 /// comes first waits for the move to ask.
 const MOVE_APPEARS: Duration = Duration::from_secs(3);
@@ -338,14 +384,29 @@ impl Control {
         };
         let endpoints = Endpoints::default();
         let mut offers = Vec::new();
-        for (name, role) in &config.roles {
-            let mut usable = role.clone();
-            usable.members.retain(|member| barred(member).is_none());
+        let listed: Vec<_> = config
+            .roles
+            .iter()
+            .map(|(name, role)| {
+                let mut usable = role.clone();
+                usable.members.retain(|member| barred(member).is_none());
+                (name, role, usable)
+            })
+            .collect();
+        let wanted: Vec<_> = listed
+            .iter()
+            .filter(|(.., usable)| !usable.members.is_empty())
+            .map(|(name, _, usable)| (name.as_str(), usable))
+            .collect();
+        let mut answers = self
+            .resolved_each(&config, &wanted, (None, None), &endpoints)
+            .unwrap_or_default()
+            .into_iter();
+        for &(name, role, ref usable) in &listed {
             let answer = if usable.members.is_empty() {
                 None
             } else {
-                self.resolved(&config, (name, &usable), (None, None), &endpoints)
-                    .ok()
+                answers.next()
             };
             let (serving, skipped, nothing_left) = match &answer {
                 Some(Ok((chosen, _))) => {
@@ -381,6 +442,30 @@ impl Control {
             });
         }
         offers
+    }
+
+    /// The roles with their members and nothing read of them: enough to say which of them a connection may name.
+    pub(crate) fn delegation_seats(&self) -> Vec<crate::delegate::role::Offer> {
+        use crate::delegate::role::{Offer, Seat};
+        let Ok(config) = self.accounts().and_then(|accounts| accounts.config()) else {
+            return Vec::new();
+        };
+        config
+            .roles
+            .iter()
+            .map(|(name, role)| Offer {
+                name: name.clone(),
+                title: role.title.clone(),
+                retry_task: role.retry_task,
+                serving: None,
+                members: role
+                    .members
+                    .iter()
+                    .map(|member| (Seat::of(member), None))
+                    .collect(),
+                nothing_left: None,
+            })
+            .collect()
     }
 
     /// The member of the role `name` that takes a task now, the members `barred` and those in `tried` left out, and its turn taken as a
@@ -420,9 +505,14 @@ impl Control {
         let gather = Gather::new(&config, &store, &endpoints, &usable)
             .limited_by(self.spending_limits())
             .watched_by(self.watching());
-        let board = Switchboard::new(&pool, &*MEMORY, &gather, &Lend)
-            .usage(&gather)
-            .holds(&gather);
+        let board = || {
+            Switchboard::new(&pool, &*MEMORY, &gather, &Lend)
+                .usage(&gather)
+                .holds(&gather)
+        };
+        // Usage is read a level at a time, best first, until a member read can serve: one that cannot be chosen is not read.
+        gather.hold_unread();
+        let mut levels = roles::levels(&pool).into_iter();
         let now = crate::usage_splice::unix_now();
         let ask = Ask::new(now).stick(role.stick);
         let pick = |chosen: &coqui_acp_pool::Chosen, ticket| {
@@ -439,14 +529,16 @@ impl Control {
         };
         let Some(book) = self.seats.clone() else {
             // No seats: the runs of this process are all a pick sees, as before they were shared.
-            let assigned = board
+            while board().resolve(&ask).is_err()
+                && let Some(level) = levels.next()
+            {
+                gather.read_ahead(&pool, &level, &ask);
+            }
+            let assigned = board()
                 .assign(&ask, coqui_acp_history::TurnRecord::new(now))
                 .map_err(|none| NoPick::NoRoom(no_room(&none.0)))?;
             return Ok(pick(&assigned.chosen, None));
         };
-        // Each member's usage is read now, outside the write (a reading older than two minutes is read again); the write then
-        // only counts the seats and decides.
-        let _warm = crate::run::readings::through(&book, || board.resolve(&ask));
         let candidates: Vec<String> = usable
             .members
             .iter()
@@ -463,20 +555,45 @@ impl Control {
             .collect();
         let run = format!("task-{}", crate::run::new_id());
         let mut decided = None;
-        let taken = book.take(&run, None, &candidates, |room| {
-            let counted = crate::run::seats::Counted {
-                room,
-                places: &places,
+        // Usage is read outside the write, which then only counts the seats and decides; members found at their cap there send
+        // the pick back to read the next level.
+        let taken = loop {
+            let room = book.counts(&candidates).ok();
+            let serves = match &room {
+                Some(room) => board()
+                    .occupancy(&crate::run::seats::Counted {
+                        room,
+                        places: &places,
+                    })
+                    .resolve(&ask)
+                    .is_ok(),
+                None => board().resolve(&ask).is_ok(),
             };
-            let chosen = Switchboard::new(&pool, &*MEMORY, &gather, &Lend)
-                .usage(&gather)
-                .holds(&gather)
-                .occupancy(&counted)
-                .resolve(&ask)?;
-            let index = chosen.index;
-            decided = Some(chosen);
-            Ok(index)
-        });
+            let read = |level: Vec<usize>| {
+                crate::run::readings::through(&book, || gather.read_ahead(&pool, &level, &ask));
+            };
+            if !serves && let Some(level) = levels.next() {
+                read(level);
+                continue;
+            }
+            let taken = book.take(&run, None, &candidates, |room| {
+                let counted = crate::run::seats::Counted {
+                    room,
+                    places: &places,
+                };
+                let chosen = board().occupancy(&counted).resolve(&ask)?;
+                let index = chosen.index;
+                decided = Some(chosen);
+                Ok(index)
+            });
+            if matches!(taken, Err(crate::run::seats::Refused::Choice(_)))
+                && let Some(level) = levels.next()
+            {
+                read(level);
+                continue;
+            }
+            break taken;
+        };
         match taken {
             Ok(_) => {
                 let chosen =
