@@ -45,6 +45,11 @@ impl core::fmt::Debug for Db {
 struct Opened(Object<dyn HistoryDb>);
 
 impl HistoryDb for Opened {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::history_store::HistoryDbSlot) -> bool {
+        self.0.has_slot(slot)
+    }
+
     fn schema(&self) -> Result<SchemaState, ProviderError> {
         self.0.schema()
     }

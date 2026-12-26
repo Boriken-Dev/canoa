@@ -1103,6 +1103,11 @@ impl Runner<'_> {
 struct ArcPrompter(Arc<SuitePrompter>);
 
 impl InstallPrompter for ArcPrompter {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::store::InstallPrompterSlot) -> bool {
+        self.0.has_slot(slot)
+    }
+
     fn say(&self, line: &str) -> Result<(), ProviderError> {
         self.0.say(line)
     }

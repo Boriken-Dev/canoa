@@ -274,6 +274,11 @@ struct Timed {
 }
 
 impl ProcessSpawner for Timed {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
+        self.inner.has_slot(slot)
+    }
+
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
         self.inner.describe()
     }
@@ -366,6 +371,11 @@ struct TimedProcess {
 }
 
 impl SpawnedProcess for TimedProcess {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::SpawnedProcessSlot) -> bool {
+        self.inner.has_slot(slot)
+    }
+
     fn write(&self, bytes: &[u8]) -> Result<(), ProviderError> {
         self.input.feed(bytes, |line| {
             if let Some(what) = self.trace.classify(

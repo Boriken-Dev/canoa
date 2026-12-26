@@ -26,6 +26,11 @@ fn refused(status: Status, why: impl AsRef<str>) -> ProviderError {
 }
 
 impl ProcessSpawner for Reach {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
+        self.0.has_slot(slot)
+    }
+
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
         self.0.describe()
     }

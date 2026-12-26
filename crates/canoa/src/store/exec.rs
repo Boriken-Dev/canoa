@@ -195,6 +195,11 @@ impl<S: ProcessSpawner> GuardedSpawner<S> {
 }
 
 impl<S: ProcessSpawner> ProcessSpawner for GuardedSpawner<S> {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: crate::environment::spawner::ProcessSpawnerSlot) -> bool {
+        self.inner.has_slot(slot)
+    }
+
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
         self.inner.describe()
     }
@@ -466,6 +471,51 @@ mod tests {
         fn notice(&self, _: HarnessNotice) -> Result<(), ProviderError> {
             Ok(())
         }
+    }
+
+    /// A spawner of a kind that grew after it was built: it offers every slot but the one that removes files.
+    struct WithoutRemove;
+
+    impl ProcessSpawner for WithoutRemove {
+        fn has_slot(&self, slot: crate::environment::spawner::ProcessSpawnerSlot) -> bool {
+            slot.name() != "remove_file"
+        }
+        fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
+            DummySpawner.describe()
+        }
+        fn spawn(&self, spec: SpawnSpec) -> Result<Object<dyn SpawnedProcess>, ProviderError> {
+            DummySpawner.spawn(spec)
+        }
+        fn write_file(
+            &self,
+            path: &str,
+            bytes: Secret<SecretBytes>,
+            private: bool,
+        ) -> Result<(), ProviderError> {
+            DummySpawner.write_file(path, bytes, private)
+        }
+        fn read_file(&self, path: &str, max: u64) -> Result<Secret<SecretBytes>, ProviderError> {
+            DummySpawner.read_file(path, max)
+        }
+        fn file_info(&self, path: &str) -> Result<Option<FileInfo>, ProviderError> {
+            DummySpawner.file_info(path)
+        }
+        fn remove_file(&self, path: &str) -> Result<(), ProviderError> {
+            DummySpawner.remove_file(path)
+        }
+        fn notice(&self, notice: HarnessNotice) -> Result<(), ProviderError> {
+            DummySpawner.notice(notice)
+        }
+    }
+
+    #[test]
+    fn a_guarded_spawner_offers_the_slots_its_inner_one_offers() {
+        use crate::environment::spawner::ProcessSpawnerSlot as Slot;
+        let whole = GuardedSpawner::new(DummySpawner, ".");
+        let short = GuardedSpawner::new(WithoutRemove, ".");
+        assert!(whole.has_slot(Slot::RemoveFile));
+        assert!(short.has_slot(Slot::Spawn));
+        assert!(!short.has_slot(Slot::RemoveFile));
     }
 
     #[test]

@@ -162,6 +162,11 @@ struct InLoginDir {
 }
 
 impl ProcessSpawner for InLoginDir {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
+        self.inner.has_slot(slot)
+    }
+
     fn notice(&self, notice: HarnessNotice) -> Result<(), ProviderError> {
         self.inner.notice(notice)
     }

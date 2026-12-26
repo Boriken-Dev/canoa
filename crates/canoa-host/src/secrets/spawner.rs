@@ -36,6 +36,11 @@ fn resolved_in(program: &str, allowed: &[String]) -> String {
 struct Managed(LocalSpawner);
 
 impl ProcessSpawner for Managed {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
+        self.0.has_slot(slot)
+    }
+
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
         self.0.describe()
     }

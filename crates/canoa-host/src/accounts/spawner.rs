@@ -76,6 +76,11 @@ impl Recording {
 }
 
 impl ProcessSpawner for Recording {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
+        self.inner.has_slot(slot)
+    }
+
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
         self.inner.describe()
     }
@@ -163,6 +168,11 @@ impl Routed {
 }
 
 impl ProcessSpawner for Routed {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
+        self.inner.has_slot(slot)
+    }
+
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
         self.inner.describe()
     }

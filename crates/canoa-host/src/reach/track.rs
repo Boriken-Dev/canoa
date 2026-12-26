@@ -145,6 +145,11 @@ pub(super) fn process(
 }
 
 impl Process for ProcessHandle {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::exec::ProcessSlot) -> bool {
+        self.core.inner.has_slot(slot)
+    }
+
     fn read(&self, stream: u8, dst: &mut [u8], wait_ms: u64) -> Result<i64, ProviderError> {
         self.shared.live()?;
         self.core.inner.read(stream, dst, wait_ms)
@@ -224,6 +229,11 @@ pub(super) fn terminal(
 }
 
 impl Terminal for TerminalHandle {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::terminal::TerminalSlot) -> bool {
+        self.core.inner.has_slot(slot)
+    }
+
     fn read(&self, dst: &mut [u8], wait_ms: u64) -> Result<i64, ProviderError> {
         self.shared.live()?;
         self.core.inner.read(dst, wait_ms)
@@ -277,6 +287,11 @@ pub(super) fn file(shared: &Arc<Shared>, inner: Object<dyn File>, slot: Slot) ->
 }
 
 impl File for FileHandle {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::files::FileSlot) -> bool {
+        self.inner.has_slot(slot)
+    }
+
     fn read_at(&self, offset: u64, dst: &mut [u8]) -> Result<u64, ProviderError> {
         self.shared.live()?;
         self.inner.read_at(offset, dst)
