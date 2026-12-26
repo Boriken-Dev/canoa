@@ -1,8 +1,29 @@
 import 'dart:io';
 import 'package:characters/characters.dart';
+import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
 import 'keys.dart';
 import 'renderer.dart';
+
+// The chat model folds controls in short descriptions into spaces.
+AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
+    AcpPermissionRequest(
+      sessionId: q.sessionId,
+      toolCallId: q.toolCallId,
+      kind: q.kind,
+      title: q.title == null ? null : disclose(q.title!),
+      description: q.description == null ? null : disclose(q.description!),
+      rawInput: switch (q.rawInput) {
+        Map input => {
+          for (final MapEntry(:key, :value) in input.entries)
+            if (key is String)
+              disclose(key): value is String ? disclose(value) : value,
+        },
+        _ => q.rawInput,
+      },
+      toolCall: q.toolCall,
+      options: q.options,
+    );
 
 const words = {
   'usage': (
@@ -11,12 +32,20 @@ const words = {
   ),
   'connecting': ('Connecting…', 'Conectando…'),
   'ready': (
-    'Enter to send · Alt+Enter for a new line · Ctrl+D to exit',
-    'Intro para enviar · Alt+Intro para otra línea · Ctrl+D para salir',
+    '{enter} send · {newline} new line · {exit} exit · {interrupt} clear or exit',
+    '{enter} enviar · {newline} otra línea · {exit} salir · {interrupt} borrar o salir',
   ),
-  'working': ('Working… Esc to stop', 'En curso… Esc para detener'),
+  'working': (
+    'Working… {stop_turn_esc} to stop',
+    'En curso… {stop_turn_esc} para detener',
+  ),
+  'small': (
+    'Window too small · {stop_turn_esc} to stop',
+    'Ventana demasiado pequeña · {stop_turn_esc} para detener',
+  ),
   'stopped': ('Stopped', 'Se detuvo'),
   'failed': ('The agent could not finish', 'El agente no pudo terminar'),
+  'exit_status': ('Exit code {}', 'Código de salida {}'),
   'closed': ('The agent disconnected', 'El agente se desconectó'),
   'error': (
     'Could not talk to the agent',
@@ -25,26 +54,29 @@ const words = {
   'plan': ('Plan', 'Plan'),
   'permission': ('Permission', 'Permiso'),
   'choose': (
-    'Choose a number, then Enter · Esc to stop',
-    'Elige un número y pulsa Intro · Esc para detener',
+    'Choose a number, then {enter} · {stop_turn_esc} to stop',
+    'Elige un número y pulsa {enter} · {stop_turn_esc} para detener',
   ),
   'confirm': (
-    'Enter to confirm · Esc to stop',
-    'Intro para confirmar · Esc para detener',
+    '{enter} to confirm · {stop_turn_esc} to stop',
+    '{enter} para confirmar · {stop_turn_esc} para detener',
   ),
   'allow_once': ('Allow once', 'Permitir una vez'),
   'allow_always': ('Always allow', 'Permitir siempre'),
   'reject_once': ('Reject once', 'Rechazar una vez'),
   'reject_always': ('Always reject', 'Rechazar siempre'),
   'question': (
-    'This agent needs a form. Press Esc to stop.',
-    'El agente necesita un formulario. Pulsa Esc para detener.',
+    'This agent needs a form. Press {stop_turn_esc} to stop.',
+    'El agente necesita un formulario. Pulsa {stop_turn_esc} para detener.',
   ),
 };
 final _spanish = Platform.localeName.toLowerCase().startsWith('es');
 String tr(String key) {
   final pair = words[key]!;
-  return _spanish ? pair.$2 : pair.$1;
+  return (_spanish ? pair.$2 : pair.$1).replaceAllMapped(
+    RegExp(r'\{(\w+)\}'),
+    (m) => shortcuts.firstWhere((spec) => spec.id == m[1]).keys,
+  );
 }
 
 final _inline = RegExp(
@@ -109,6 +141,10 @@ class Conversation {
   final composer = Composer();
   PermissionQuestion? _question;
   Choice _choice = Choice();
+  bool _fits = false;
+  final _quiet = Stopwatch();
+  ChatMessage? _stream;
+  int _committed = 0;
   ChatMessage? _last;
   ChatTurn? _ended;
 
@@ -131,9 +167,7 @@ class Conversation {
   }
 
   Iterable<Line> _prompt(PermissionQuestion q) sync* {
-    yield [Span(tr('permission'), Style.bold), Span(' · ${q.title}')];
-    if (q.detail case final detail?) yield [Span(detail)];
-    if (q.reason case final reason?) yield [Span(reason)];
+    yield [Span(oneRow(disclose(q.title), screen.size.columns), Style.bold)];
     String label(int i) {
       final option = q.options[i];
       final name = switch (option.kind) {
@@ -141,20 +175,45 @@ class Conversation {
         'allow_always' ||
         'reject_once' ||
         'reject_always' => tr(option.kind),
-        _ => option.name,
+        _ => disclose(option.name),
       };
       return '${i + 1}  $name';
     }
 
     for (var i = 0; i < q.options.length; i++) {
       yield [
-        Span(label(i), _choice.selected == i ? Style.cursor : Style.normal),
+        Span(
+          (_choice.selected == i ? '> ' : '  ') + label(i),
+          _choice.selected == i ? Style.cursor : Style.normal,
+        ),
       ];
     }
-    if (_choice.selected case final selected?) {
-      yield [Span(oneRow(label(selected), screen.size.columns), Style.bold)];
-    }
     yield [Span(tr(_choice.selected == null ? 'choose' : 'confirm'))];
+  }
+
+  // A fence takes its contents with it. A list ends at a blank line
+  // or the beginning of the next block.
+  int _boundary(String text, int start) {
+    var end = start, fenced = false, list = false;
+    for (var i = start; i < text.length;) {
+      final newline = text.indexOf('\n', i);
+      if (newline < 0) break;
+      final line = text.substring(i, newline);
+      if (line.startsWith('\x60\x60\x60')) {
+        fenced = !fenced;
+        if (!fenced) end = newline + 1;
+      } else if (!fenced) {
+        if (line.trim().isEmpty) {
+          end = newline + 1;
+          list = false;
+        } else if (RegExp(r'^([-*+] |\d+[.)] )').hasMatch(line)) {
+          if (!list) end = i;
+          list = true;
+        }
+      }
+      i = newline + 1;
+    }
+    return end;
   }
 
   void draw() {
@@ -162,13 +221,55 @@ class Conversation {
     final active = session.currentTurn;
     final fixed = <Line>[], live = <Line>[];
     final start = _last == null ? 0 : messages.lastIndexOf(_last!) + 1;
+    // Only the contiguous, settled prefix can move into history.
+    if (_stream != null &&
+        (start == messages.length || messages[start] != _stream)) {
+      _stream = null;
+      _committed = 0;
+    }
+    var blocked = false;
     for (final m in messages.skip(start)) {
-      if (active != null && m.turn == active.id) {
+      if (blocked) {
         live.addAll(_message(m));
+        continue;
+      }
+      final running = active != null && m.turn == active.id;
+      final status = m.tool?.status;
+      if (running &&
+          (status == ToolStatus.pending || status == ToolStatus.running)) {
+        blocked = true;
+        live.addAll(_message(m));
+        continue;
+      }
+      if (m.role == MessageRole.agent &&
+          m.tool == null &&
+          (identical(m, _stream) || running && identical(m, messages.last))) {
+        _stream = m;
+        final text = m.text;
+        if (_committed > text.length) _committed = text.length;
+        final end = running && identical(m, messages.last)
+            ? _boundary(text, _committed)
+            : text.length;
+        if (end > _committed) {
+          final part = text.substring(_committed, end);
+          fixed.addAll(
+            markdown(
+              part.endsWith('\n') ? part.substring(0, part.length - 1) : part,
+            ),
+          );
+          _committed = end;
+        }
+        if (running && identical(m, messages.last)) {
+          if (end < text.length) live.addAll(markdown(text.substring(end)));
+          blocked = true;
+          continue;
+        }
+        _stream = null;
+        _committed = 0;
       } else {
         fixed.addAll(_message(m));
-        _last = m;
       }
+      _last = m;
     }
     if (session.turns.lastOrNull case final turn?) {
       if (!turn.isRunning && turn != _ended) {
@@ -192,9 +293,30 @@ class Conversation {
     if (_question != pending) {
       _choice = Choice();
       _question = pending;
+      _quiet
+        ..reset()
+        ..start();
+      if (pending != null) {
+        fixed.add([
+          Span(tr('permission'), Style.bold),
+          Span(' · ' + disclose(pending.title)),
+        ]);
+        if (pending.detail case final detail?) {
+          fixed.add([Span(disclose(detail))]);
+        }
+        if (pending.reason case final reason?) {
+          fixed.add([Span(disclose(reason))]);
+        }
+      }
     }
     if (pending != null) {
-      live.addAll(_prompt(pending));
+      final rows = _prompt(pending).toList();
+      _fits = screen.height(rows) <= screen.size.rows;
+      if (_fits) {
+        live.addAll(rows);
+      } else {
+        live.add([Span(oneRow(tr('small'), screen.size.columns))]);
+      }
     } else if (session.pendingQuestions.isNotEmpty) {
       live.add([Span(tr('question'))]);
     } else {
@@ -214,12 +336,28 @@ class Conversation {
     screen.draw(fixed, live);
   }
 
+  bool exits(Key key) =>
+      composer.text.isEmpty &&
+      (key == Key.eof || key == Key.interrupt && session.currentTurn == null);
+
   Future<void> press(Stroke stroke) async {
     if (stroke.key == Key.escape || stroke.key == Key.interrupt) {
-      if (session.currentTurn != null) await session.cancel();
+      if (session.currentTurn != null) {
+        await session.cancel();
+      } else if (stroke.key == Key.interrupt) {
+        composer.clear();
+      }
       return;
     }
     if (_question case final q?) {
+      if (!_fits) return;
+      if (_quiet.elapsedMilliseconds < 700) {
+        _quiet.reset();
+        composer.press(
+          stroke.key == Key.enter ? (key: Key.newline, text: '') : stroke,
+        );
+        return;
+      }
       final answer = _choice.press(stroke, q.options.length);
       if (answer != null &&
           identical(q, session.pendingPermissions.firstOrNull)) {

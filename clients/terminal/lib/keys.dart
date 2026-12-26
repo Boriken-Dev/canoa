@@ -22,6 +22,68 @@ enum Key {
   delete,
 }
 
+typedef ShortcutSpec = ({String id, String what, String keys, bool reserved});
+
+const shortcuts = <ShortcutSpec>[
+  (id: 'enter', what: 'Send or confirm', keys: 'Enter', reserved: true),
+  (
+    id: 'newline',
+    what: 'Insert a line break',
+    keys: 'Alt+Enter',
+    reserved: true,
+  ),
+  (
+    id: 'shift_newline',
+    what: 'Insert a line break',
+    keys: 'Shift+Enter',
+    reserved: true,
+  ),
+  (id: 'stop_turn_esc', what: 'Stop the turn', keys: 'Esc', reserved: true),
+  (
+    id: 'interrupt',
+    what: 'Stop, clear or exit',
+    keys: 'Ctrl+C',
+    reserved: true,
+  ),
+  (
+    id: 'exit',
+    what: 'Exit with an empty message',
+    keys: 'Ctrl+D',
+    reserved: true,
+  ),
+  (
+    id: 'recall_prompt',
+    what: 'Recall a message or select an option',
+    keys: 'Up',
+    reserved: true,
+  ),
+  (
+    id: 'next_prompt',
+    what: 'Next message or option',
+    keys: 'Down',
+    reserved: true,
+  ),
+  (id: 'left', what: 'Move left', keys: 'Left', reserved: true),
+  (id: 'right', what: 'Move right', keys: 'Right', reserved: true),
+  (id: 'home', what: 'Start of message', keys: 'Home', reserved: true),
+  (id: 'end', what: 'End of message', keys: 'End', reserved: true),
+  (id: 'word_left', what: 'Previous word', keys: 'Ctrl+Left', reserved: true),
+  (id: 'word_right', what: 'Next word', keys: 'Ctrl+Right', reserved: true),
+  (
+    id: 'erase',
+    what: 'Erase the previous character',
+    keys: 'Backspace',
+    reserved: true,
+  ),
+  (
+    id: 'delete',
+    what: 'Erase the next character',
+    keys: 'Delete',
+    reserved: true,
+  ),
+  (id: 'select_option', what: 'Select an option', keys: '1…9', reserved: true),
+];
+
 typedef Stroke = ({Key key, String text});
 
 Stream<Stroke> keys(Stream<List<int>> input) {
@@ -166,6 +228,11 @@ class Composer {
   var _draft = '';
   String before = '', after = '';
   String get text => before + after;
+  void clear() {
+    before = after = _draft = '';
+    _position = _history.length;
+  }
+
   String? press(Stroke stroke) {
     switch (stroke.key) {
       case Key.text || Key.paste:
@@ -207,8 +274,7 @@ class Composer {
         final message = text;
         if (message.trim().isEmpty) return null;
         _history.add(message);
-        _position = _history.length;
-        before = after = _draft = '';
+        clear();
         return message;
       default:
         break;

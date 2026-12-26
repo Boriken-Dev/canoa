@@ -28,8 +28,10 @@ Future<void> main(List<String> args) async {
     return;
   }
   final done = Completer<void>();
-  runZonedGuarded(() => run(args, done), (error, stack) {
+  Object? uncaught;
+  runZonedGuarded(() => run(args, done, () => uncaught), (error, stack) {
     if (!done.isCompleted) {
+      uncaught = error;
       exitCode = 1;
       done.complete();
     }
@@ -37,8 +39,18 @@ Future<void> main(List<String> args) async {
   await done.future;
 }
 
-Future<void> run(List<String> args, Completer<void> done) async {
-  final screen = Renderer(stdout.write, measure());
+Future<void> run(
+  List<String> args,
+  Completer<void> done,
+  Object? Function() uncaught,
+) async {
+  final screen = Renderer(
+    stdout.write,
+    measure(),
+    color:
+        !Platform.environment.containsKey('NO_COLOR') &&
+        Platform.environment['TERM'] != 'dumb',
+  );
   final store = ChatStore();
   final signals = <StreamSubscription<ProcessSignal>>[];
   Process? child;
@@ -47,6 +59,10 @@ Future<void> run(List<String> args, Completer<void> done) async {
   Timer? resize;
   void Function()? restore;
   Conversation? conversation;
+  Object? failure;
+  Future<void>? errors;
+  var tail = '';
+  int? status;
   void stop([int code = 0]) {
     if (done.isCompleted) return;
     exitCode = code;
@@ -81,9 +97,15 @@ Future<void> run(List<String> args, Completer<void> done) async {
       agent.kill();
       return;
     }
-    unawaited(agent.stderr.drain<void>());
+    errors = agent.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .forEach((part) {
+          tail += part;
+          if (tail.length > 4096) tail = tail.substring(tail.length - 4096);
+        });
     unawaited(
-      agent.stdin.done.catchError((Object _) {
+      agent.stdin.done.catchError((Object error) {
+        failure = error;
         stop(1);
       }),
     );
@@ -98,7 +120,7 @@ Future<void> run(List<String> args, Completer<void> done) async {
           agent.stdin.writeln(line);
           await agent.stdin.flush();
         },
-        decider: decide,
+        decider: (request) => decide(visibleRequest(request)),
         textFlush: 1,
       ),
     );
@@ -127,9 +149,8 @@ Future<void> run(List<String> args, Completer<void> done) async {
     restore = rawConsole();
     late final Future<void> ready;
     input = keys(consoleBytes()).listen((stroke) async {
-      if (stroke.key == Key.eof ||
-          stroke.key == Key.interrupt &&
-              conversation?.session.currentTurn == null) {
+      if (conversation?.exits(stroke.key) ??
+          (stroke.key == Key.eof || stroke.key == Key.interrupt)) {
         stop();
         return;
       }
@@ -155,10 +176,12 @@ Future<void> run(List<String> args, Completer<void> done) async {
 
     signals.add(
       ProcessSignal.sigint.watch().listen((_) {
-        if (conversation?.session.currentTurn == null) {
+        final chat = conversation;
+        if (chat == null || chat.exits(Key.interrupt)) {
           stop();
         } else {
-          unawaited(conversation!.press((key: Key.interrupt, text: '')));
+          unawaited(chat.press((key: Key.interrupt, text: '')));
+          render();
         }
       }),
     );
@@ -176,7 +199,8 @@ Future<void> run(List<String> args, Completer<void> done) async {
     ready = connect();
     await Future.any([ready, done.future]);
     await done.future;
-  } catch (_) {
+  } catch (error) {
+    failure = error;
     stop(1);
   } finally {
     try {
@@ -187,11 +211,37 @@ Future<void> run(List<String> args, Completer<void> done) async {
       }
       await input?.cancel();
       try {
+        if (child case final agent? when exitCode != 0) {
+          // The standard streams can close before the process handle signals.
+          await Future.wait([
+            agent.exitCode.then((code) {
+              status = code;
+            }),
+            if (errors != null) errors!,
+          ]).timeout(const Duration(milliseconds: 200), onTimeout: () => []);
+        }
+        final cause = failure ?? uncaught();
+        final reason = clean(tail).trim().split(RegExp(r'\s+')).join(' ');
+        final why = reason.isNotEmpty
+            ? reason
+            : switch (cause) {
+                ProcessException e => '${e.executable} · ${e.message}',
+                _ when status != null && (cause == null || status != 0) => tr(
+                  'exit_status',
+                ).replaceFirst('{}', '$status'),
+                _ => cause?.toString().split('\n').first ?? tr('closed'),
+              };
         screen.draw(
           exitCode == 0
               ? []
               : [
-                  [Span(tr(conversation == null ? 'error' : 'closed'))],
+                  [
+                    Span(
+                      tr(conversation == null ? 'error' : 'closed') +
+                          ' · ' +
+                          oneRow(why, 320),
+                    ),
+                  ],
                 ],
           [],
         );

@@ -253,19 +253,36 @@ void main() {
     press(Key.down);
     expect(c.text, 'draft');
   });
-  test('startup failure restores the cursor and paste mode', () async {
-    final model = Screen((columns: 80, rows: 24));
-    final binary = Platform.environment['CANOA_TEST_TUI'];
-    final p = await Process.start(binary ?? Platform.resolvedExecutable, [
-      if (binary == null) 'bin/canoa_tui.dart',
-      './missing-acp-program',
-    ]);
-    final output = p.stdout.transform(utf8.decoder).join();
-    expect(await p.exitCode, 1);
-    model.write(await output);
-    expect(model.lines, contains(tr('error')));
-    expect(model.visible, isTrue);
-    expect(model.paste, isFalse);
+  test(
+    'startup failure in a dumb terminal shows a plain reason and restores modes',
+    () async {
+      final model = Screen((columns: 80, rows: 24));
+      final binary = Platform.environment['CANOA_TEST_TUI'];
+      final p = await Process.start(
+        binary ?? Platform.resolvedExecutable,
+        [if (binary == null) 'bin/canoa_tui.dart', './missing-acp-program'],
+        environment: {'TERM': 'dumb'},
+      );
+      final output = p.stdout.transform(utf8.decoder).join();
+      expect(await p.exitCode, 1);
+      final data = await output;
+      expect(data, isNot(contains(RegExp(r'\x1b\[[1-9]\d*m'))));
+      model.write(data);
+      expect(model.lines.join(), contains('missing-acp-program'));
+      expect(model.visible, isTrue);
+      expect(model.paste, isFalse);
+    },
+  );
+  test('hints use the shared chord spelling', () {
+    expect(tr('ready'), contains('Alt+Enter'));
+    expect(tr('ready'), contains('Ctrl+D'));
+    expect(tr('working'), contains('Esc'));
+    expect(tr('ready'), contains('Ctrl+C'));
+    expect(shortcuts.map((s) => s.id).toSet(), hasLength(shortcuts.length));
+    for (final spec in shortcuts) {
+      expect(spec.what, isNotEmpty);
+      expect(spec.reserved, isTrue);
+    }
   });
   test('Markdown styles headings, lists, code and emphasis', () {
     final rows = markdown(

@@ -3,25 +3,33 @@
 Standalone Dart application. Run `dart run bin/canoa_tui.dart PROGRAM [ARG ...]` here.
 The executable and its arguments are the person's choice. The process inherits the
 current directory and environment. Its standard streams carry one local ACP conversation.
-The program owns the terminal while it runs. Ctrl+D exits, Ctrl+C stops a running
-turn or exits when idle. Alt+Enter and encoded Shift+Enter insert a newline.
-Up and Down recall drafts. A permission starts with no selection. Pick a number
-or use the arrows, then press Enter. Esc stops the turn.
+The program owns the terminal while it runs. Ctrl+D exits with an empty message.
+Ctrl+C stops the active turn, clears an idle draft or exits when both are empty.
+Alt+Enter and encoded Shift+Enter insert a newline.
+Up and Down recall drafts. The full permission goes into history. Its options take
+keys after 700 ms of quiet. Earlier input stays in the draft. If the options do
+not fit, enlarge the window. Pick a number or use the arrows, then press Enter.
+Esc stops the turn.
 
 ## lib/renderer.dart
 
-- `Renderer(void Function(String) write, Size size)` with mutable `size`
+- `Renderer(void Function(String) write, Size size, {bool color = true})` with mutable `size`
   (`(columns: int, rows: int)`, both positive). Call `start()`, then
   `draw(Iterable<Line> finished, Iterable<Line> live)` per frame and `restore()`
   on exit. Supply each finished line once and the whole live area every time.
-  The last screenful of live rows fits. The sink receives synchronized VT output.
+  `height(Iterable<Line>)` counts wrapped rows at this width. The last screenful
+  of live rows fits. The sink receives synchronized VT output.
 - `Line = List<Span>`, `Span(String text, [Style style = Style.normal])`.
   Pass plain text. `clean(String) → String` strips controls, terminal sequences
   and direction marks. LF and tab are layout input. `cells(String) → int`
   takes one grapheme. `oneRow(String, int columns) → String` clips labels.
+- `disclose(String) → String` spells out hidden characters in questions.
+  The program disables colour for `NO_COLOR` or `TERM=dumb`.
 
 ## lib/keys.dart and lib/console.dart
 
+- `shortcuts` lists the `ShortcutSpec` records (`id`, `what`, `keys`, `reserved`)
+  used in the hints.
 - `keys(Stream<List<int>>) → Stream<Stroke>` decodes UTF-8 and VT input.
   A stroke is `(key: Key, text: String)`. Bracketed paste is one stroke.
 - `Composer.press(Stroke) → String?` returns a submitted prompt. `before`
@@ -36,7 +44,9 @@ or use the arrows, then press Enter. Esc stops the turn.
 
 - `Conversation(ChatSession session, Renderer screen)` draws one attached
   session with `draw()`. Call it after changes and resize. `press(Stroke) → Future<void>`
-  sends, stops or chooses through the session. Keep reading input during a turn.
+  sends, stops or chooses through the session. Use `exits(Key)` before dispatch.
+- `visibleRequest(AcpPermissionRequest)` marks controls in question text before
+  the chat session prepares the permission for display.
 - `markdown(String) → Iterable<Line>`, `tr(String key) → String` (Spanish for
   an es locale, English otherwise).
 
