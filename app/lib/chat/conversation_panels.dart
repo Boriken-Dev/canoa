@@ -15,6 +15,7 @@ import '../shell/work_panel.dart';
 import '../surfaces/files_surface.dart';
 import '../surfaces/terminal_surface.dart';
 import '../usage/spend_model.dart' show SpendRow;
+import 'run_in_terminal.dart' show pathForPrompt;
 import 'session_watch.dart' show SessionWatches;
 
 /// The surfaces of the conversation shown, as the conversations section's right and bottom panels: which the frame draws, what
@@ -105,6 +106,13 @@ final class ConversationPanels {
     final opened = surfaces.of(session.id).openSurface(surface);
     layout.showPanel(panelOf(opened.slot));
     surface.workspaceFor(opened.controller, session)?.type(command);
+  }
+
+  /// Puts [path] at the terminal's prompt, or says why not: a file's name is whatever who made it chose.
+  void showPathInTerminal(BuildContext context, ChatSession session, String path) {
+    final typed = pathForPrompt(path);
+    if (typed != null) return unawaited(runInTerminal(session, typed));
+    ShellNotices.maybeOf(context)?.show(context.t('files.terminal_refused'), kind: NoticeKind.error);
   }
 
   void attachText(BuildContext context, ChatSession session, String name, String text) {
@@ -234,7 +242,7 @@ class _Environment extends StatelessWidget {
         onComment: (text) => panels.handle.addText?.call(text),
         onAttachText: panels.store.canAttach(session) ? (name, text) => panels.attachText(context, session, name, text) : null,
         onAttachFile: panels.store.canAttach(session) ? (file) => panels.attachFile(context, session, file) : null,
-        onShowInTerminal: panels.terminalSurface(session) == null ? null : (path) => unawaited(panels.runInTerminal(session, path.contains(' ') ? '"$path"' : path)),
+        onShowInTerminal: panels.terminalSurface(session) == null ? null : (path) => panels.showPathInTerminal(context, session, path),
         onOpenInFiles: panels.filesSurface(session) == null ? null : (path) => panels.openInFiles(session, path),
         onOpenSurface: (id) => panels.openSurface(session, id),
         // In a panel's own window a surface is in a window already: a terminal or a file goes to one of its own from the main window.
