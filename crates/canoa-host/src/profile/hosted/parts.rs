@@ -506,6 +506,22 @@ pub(super) fn ready_mcp(
             })
         }
     };
+    // An overlay's own process gets its overlay's variables beside what its entry says.
+    let acp = acp.map(|mut acp| {
+        if let Some(aos) = overlay.filter(|_| transport == "stdio") {
+            acp.pairs
+                .push(("AOS_OVERLAY_ROOT".to_owned(), aos.root.clone()));
+            acp.pairs.push((
+                "AOS_OVERLAY_NAME".to_owned(),
+                aos::normalize_name(&aos.identity),
+            ));
+            if let Some(state) = &aos.state {
+                acp.pairs
+                    .push(("AOS_OVERLAY_STATE".to_owned(), state.clone()));
+            }
+        }
+        acp
+    });
     let (acp, refused) = match acp {
         Ok(acp) => (Some(acp), None),
         Err(why) => (None, Some(why)),

@@ -643,6 +643,57 @@ fn a_profile_whose_environment_cannot_be_built_starts_no_agent() {
 const SKILL_SOURCE: &str = "https://skills.example.test/tools.git#skills/audit";
 
 /// The tree digest of the directory `path` under `temp`.
+/// The report's item and the server given, for an overlay `team` with one stdio server whose table ends with `entry`,
+/// allowed at the digest the report gives it.
+fn overlay_server(entry: &str) -> (Value, Option<Value>) {
+    let temp = temp_with_skill();
+    temp.write(
+        "overlays/team/overlay.cfg",
+        &format!(
+            "[[mcp.servers]]\nname = \"team\"\ntransport = \"stdio\"\ncommand = \"node\"\n{entry}\n"
+        ),
+    );
+    let digest = digest_of(&temp, "overlays/team");
+    temp.write(
+        "overlays/team.json",
+        &json!({"source": "x", "commit": "y", "digest": digest, "files": {}}).to_string(),
+    );
+    let parts_of = |config: &str| {
+        let offer = offer_of(&temp, &config_with(config));
+        let connection = Connection::prepare(&offer, 0, "a", &lookup).expect("prepared");
+        parts_for(&connection, Some("claude-code"), &claude(), &lookup)
+    };
+    let off = parts_of("overlays = [\"team\"]\n");
+    let mut parts = off;
+    if let Some(digest) = item(&parts.report, "mcp.team")["digest"].as_str() {
+        let allow = format!("overlays = [\"team\"]\nallow_mcp = {{ team = \"{digest}\" }}\n");
+        parts = parts_of(&allow);
+    }
+    let server = parts
+        .servers
+        .iter()
+        .find(|server| server["name"] == "team")
+        .cloned();
+    (item(&parts.report, "mcp.team").clone(), server)
+}
+
+#[test]
+fn an_overlays_mcp_server_gets_its_overlays_own_variables() {
+    let (item, server) = overlay_server("");
+    let server = server.unwrap_or_else(|| panic!("the server is given: {item}"));
+    let env = server["env"].as_array().expect("env");
+    let value = |name: &str| {
+        env.iter()
+            .find(|pair| pair["name"] == name)
+            .and_then(|pair| pair["value"].as_str())
+    };
+    assert_eq!(value("AOS_OVERLAY_NAME"), Some("team"), "{server}");
+    assert!(
+        value("AOS_OVERLAY_ROOT").is_some_and(|root| root.ends_with("team")),
+        "{server}"
+    );
+}
+
 fn digest_of(temp: &Temp, path: &str) -> String {
     aos::read_tree(&aos::StdFs, &temp.0.join(path), &aos::Settings::default())
         .expect("read")
