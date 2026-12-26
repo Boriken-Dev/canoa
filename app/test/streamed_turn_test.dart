@@ -83,7 +83,7 @@ void main() {
   testWidgets('each update of a streamed message of a long conversation is counted', (tester) async {
     final (seen, notices) = await _measure(tester, 'in front');
     _hold(seen, notices, {
-      'widgets rebuilt': 1066,
+      'widgets rebuilt': 925,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
@@ -100,7 +100,7 @@ void main() {
   testWidgets('and after the person has looked at the other sections, which the frame keeps built', (tester) async {
     final (seen, notices) = await _measure(tester, 'visited', visited: ['hosts', 'terminal', 'store', 'settings']);
     _hold(seen, notices, {
-      'widgets rebuilt': 1066,
+      'widgets rebuilt': 925,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
@@ -117,7 +117,7 @@ void main() {
   testWidgets('and with the look following the agent of the conversation shown, which the theme is built for', (tester) async {
     final (seen, notices) = await _measure(tester, 'following', config: const CanoaConfig(agents: [scripted], followProvider: true));
     _hold(seen, notices, {
-      'widgets rebuilt': 1066,
+      'widgets rebuilt': 940,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,

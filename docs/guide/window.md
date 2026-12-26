@@ -39,6 +39,8 @@ Every session is a row in the list, grouped by what needs you:
 
 A session you open becomes a **tab** above the conversation, so you can keep several in view and switch between them without losing your place. A tab and its row in the list choose the same session. Closing the last tab brings back the page for a new session.
 
+The tabs never scroll. When they do not all fit, the ones you are not on get shorter titles, then only their icons or marks, and the last ones are in a **+N** menu at the end, which shows the mark of the one that needs you most. The tab you are on always keeps its title. Right-click a tab (or hold it, or press Shift+F10) for its menu: move it to a window, rename it, close it. Drag a tab, or press Ctrl+Shift with Left or Right, to move it; F2 renames it; the middle button, Delete or the x on it closes it. The tab is a single stop for Tab, and the arrows, Home and End go along the tabs.
+
 ![Three sessions as tabs, one of them waiting for an answer](../assets/screens/window-tabs-dark.png#only-dark)
 ![Three sessions as tabs, one of them waiting for an answer](../assets/screens/window-tabs-light.png#only-light)
 
@@ -73,9 +75,9 @@ The buttons at the right of the conversation's header open panels: **Files** for
 ![The details panel of a session](../assets/screens/window-details-dark.png#only-dark)
 ![The details panel of a session](../assets/screens/window-details-light.png#only-light)
 
-A panel's bar holds its tabs, **+** for another one and the panel's menu, then the panel's own buttons: **Place the panel** (as the width decides, beside, over the page or full screen), **Fill the work area** and **Restore the layout**, **Open in a window** and **Close the panel**. Drag the line between a panel and the conversation to resize it: the right panel takes 320 pixels at least and half the window at most, the bottom panel 140 pixels at least and 60% of the window at most. A panel you close or leave keeps what it showed, and so does each session's own.
+A panel's bar holds its tabs (which never scroll, as above), **+** for another one, and at its end the panel's menu, **Fill the work area** (and **Restore the layout**) and **Close the panel**. The panel's menu holds what the tab you are on can do (for a terminal: split, copy, paste, attach), **Move to the bottom panel** or **Move to the right panel**, **Open in a window** and **Place the panel** (as the width decides, beside, over the page or full screen). Drag the line between a panel and the conversation to resize it: the right panel takes 320 pixels at least and half the window at most, the bottom panel 140 pixels at least and 60% of the window at most. A panel you close or leave keeps what it showed, and so does each session's own.
 
-**Open in a window** moves the whole panel to a window of its own, in a browser too; **Back to the main window** there brings it back. A file or a terminal in that window opens in it. To give a single file or terminal a window of its own, use its own window button in the main window.
+**Open in a window** (in the panel's menu) moves the whole panel to a window of its own, in a browser too; **Back to the main window** there brings it back. A file or a terminal in that window opens in it. To give a single file or terminal a window of its own, use its own window button in the main window.
 
 Messages from the app, such as an action that failed, appear at the bottom of the window they concern. An error stays until you dismiss it; anything else goes after a few seconds, or stays while the pointer is on it.
 

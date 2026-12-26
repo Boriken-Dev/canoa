@@ -94,7 +94,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
       // A drag across the bar selects no tab's words.
       child: SelectionContainer.disabled(child: TabStrip(
       key: const ValueKey('terminal tabs'),
-      label: 'Shells',
+      label: context.t('terminal.shells'),
       tabs: [
         for (final tab in workspace.tabs) ShellTab(id: '${tab.id}', label: tab.name, icon: tab.panes.length > 1 ? Icons.vertical_split_outlined : Icons.terminal),
       ],

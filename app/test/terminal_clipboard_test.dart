@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/shell.dart' show ToolButton;
 import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
@@ -368,7 +369,7 @@ void main() {
     _on('the toolbar has Copy and Paste too', TargetPlatform.linux, (tester, os) async {
       final clip = _Clip(text: 'pwd');
       final rig = await _rig(tester, clip);
-      expect(tester.widget<IconButton>(_key('terminal copy')).onPressed, isNull, reason: 'nothing is selected');
+      expect(tester.widget<ToolButton>(_key('terminal copy')).onPressed, isNull, reason: 'nothing is selected');
       await tester.tap(_key('terminal paste'));
       await _settle(tester);
       expect(rig.shell.writes, ['pwd']);

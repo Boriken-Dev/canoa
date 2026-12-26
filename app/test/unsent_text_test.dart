@@ -2,6 +2,7 @@
 // back, and it goes with the conversation into a window of its own and out of it again.
 import 'package:canoa/popout/popout_view.dart' show PopoutChat;
 import 'package:canoa/session_store.dart';
+import 'package:canoa/tabs/session_tab_strip.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +35,7 @@ void main() {
     await settle(tester);
     expect(_typed(tester, field), 'half a thought');
 
-    await tester.tap(find.byKey(ValueKey(first.id)), buttons: kSecondaryButton);
+    await tester.tap(find.descendant(of: find.byType(SessionTabStrip), matching: find.byKey(ValueKey(first.id))), buttons: kSecondaryButton);
     await settle(tester);
     await tester.tap(find.text('Move to new window'));
     await until(tester, () => find.byType(PopoutChat).evaluate().isNotEmpty, 'the window');

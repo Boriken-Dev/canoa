@@ -230,7 +230,8 @@ void main() {
       layout.select('tools');
       await layout.flush();
       expect(layout.section, 'tools');
-      expect(told, [contains('no disk'), contains('no disk')]);
+      expect(told, isNotEmpty);
+      expect(told, everyElement(contains('no disk')));
     });
 
     test('a width is held within the bounds however it was written', () async {

@@ -493,9 +493,9 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
         child: ListDetail(
         sized: SplitPart.first,
         size: 260,
-        // The list and the section need 760 between them, the bar included: the width the page was a page below.
+        // The list and the section need 760 between them, the 1 px line included: the width the page was a page below.
         listMin: 260,
-        detailMin: 491,
+        detailMin: 499,
         maxSize: 400,
         label: context.t('nav.settings'),
         detailLabel: current == null ? null : _titleOf(context, current),

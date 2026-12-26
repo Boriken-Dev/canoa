@@ -1478,7 +1478,7 @@ The host lists the viewers with `file_viewers/list` and draws a file with `file_
 
 ### Panel tabs from extensions
 
-The bottom panel of a conversation is one bar of tabs. Its + menu offers Terminal (and Terminal in each shell the host lists), the host's
+The bottom panel of a conversation is one bar of tabs, which never scrolls (the ones with no room are in a +N menu at its end). Its + menu offers Terminal (and Terminal in each shell the host lists), the host's
 Logs and what an extension adds: a provider of the `panel_tab` kind says a tab's name, icon and whether it shows a shell (the host's
 own, or one it names), a log whose latest lines the provider answers, or a page the extension serves on this computer's loopback
 (`http` or `https` on `127.0.0.1`, `[::1]` or `localhost`; any other address is refused). The host lists the kinds with `panel_tabs/list`.

@@ -271,7 +271,7 @@ void main() {
     await tester.tap(stripAdd);
     await tester.pumpAndSettle();
     expect(find.text('Logs'), findsOneWidget);
-    expect(find.text('Build log'), findsNothing);
+    expect(find.text('Build log'), findsOneWidget, reason: 'its tab stays; it is no longer an entry');
     expect(find.text('Dev shell'), findsNothing);
     expect(find.text('Terminal'), findsOneWidget);
     await tester.tapAt(const Offset(2, 2));

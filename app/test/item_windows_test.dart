@@ -409,7 +409,7 @@ void main() {
     Future<void> openWindow(WidgetTester tester, [String entry = 'Open in new window']) async {
       await tester.tap(_key('panel-more'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(entry));
+      await tester.tap(find.text(entry).last);
       await _settle(tester);
     }
 
@@ -489,7 +489,7 @@ void main() {
       await openWindow(tester);
       expect(workspace.inWindow, isTrue);
 
-      await openWindow(tester);
+      await openWindow(tester, 'Bring it back here');
       expect(p.scene.windows.opened.single.isClosed, isTrue, reason: 'while it is in a window the same entry brings it back');
       expect(workspace.inWindow, isFalse);
 

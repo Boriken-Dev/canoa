@@ -66,7 +66,6 @@ void main() {
   for (final (label, size) in [('phone', const Size(390, 844)), ('desktop', const Size(1280, 800))]) {
     testWidgets('the strip draws at $label width, with a working session and one that waits for an answer', (tester) async {
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       final (store, sessions, agents) = await _scene(tester, size);
       store.select(sessions[0].id);
       unawaited(store.sendText('Fix addNumbers'));
@@ -83,6 +82,7 @@ void main() {
       expect(find.descendant(of: strip, matching: find.bySemanticsLabel(RegExp('Needs you'))), findsWidgets);
       if (size.width > 600) expect(find.descendant(of: strip, matching: find.bySemanticsLabel(RegExp('Working'))), findsWidgets);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tabs_$label.png'));
+      semantics.dispose();
     });
   }
 }

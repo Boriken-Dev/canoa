@@ -117,7 +117,8 @@ void main() {
       final look = lookFor(claudeLook, Brightness.dark);
       final canoa = lookFor(LookId.canoa, Brightness.dark);
       final theme = themeFor(claudeLook, Brightness.dark);
-      expect(theme.extension<LookTokens>(), same(look.tokens));
+      final drawn = theme.extension<LookTokens>()!;
+      expect((drawn.bg, drawn.gap, drawn.padding, drawn.text), (look.tokens.bg, look.tokens.gap, look.tokens.padding, look.tokens.text), reason: 'the family\'s tokens, with the density the strips take from the platform');
       expect(theme.extension<ShellLook>(), same(look.shell));
       expect((look.tokens.gap, look.tokens.padding, look.tokens.density), (canoa.tokens.gap, canoa.tokens.padding, canoa.tokens.density));
       expect((look.shell.iconRailWidth, look.shell.barHeight), (canoa.shell.iconRailWidth, canoa.shell.barHeight));
