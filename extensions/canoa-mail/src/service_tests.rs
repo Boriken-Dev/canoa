@@ -161,7 +161,9 @@ fn an_account_is_edited_in_place_keeping_its_name_and_the_password_it_rests_unde
     let edited = world
         .control(
             "edit",
-            json!({"name": "work", "backend": "ews", "server": standin.server(), "user": "EXAMPLE\\me", "email": "me@example.test"}),
+            // As the host hands it on for the person's own application.
+            json!({"name": "work", "backend": "ews", "server": standin.server(), "user": "EXAMPLE\\me", "email": "me@example.test",
+                "may_keep_at_destination": true}),
         )
         .expect("edits");
     assert_eq!(edited["account"]["name"], "work", "{edited}");

@@ -24,6 +24,13 @@ fn origin(text: &str) -> Option<String> {
     Some(format!("{}://{host}{port}", url.scheme()))
 }
 
+/// The domain of a mail address, which is what a server is looked up by.
+fn mail_domain(text: &str) -> Option<String> {
+    let (person, domain) = text.trim().rsplit_once('@')?;
+    let named = |part: &str| !part.is_empty() && !part.contains(['/', ':', '@']);
+    (named(person) && named(domain)).then(|| domain.to_ascii_lowercase())
+}
+
 fn child(prefix: &str, key: &str) -> String {
     if prefix.is_empty() {
         key.to_owned()
@@ -35,6 +42,8 @@ fn child(prefix: &str, key: &str) -> String {
 #[derive(Default)]
 struct Form {
     addresses: Destination,
+    /// The domains of the mail addresses, by path: a server is looked up by one where the form names none.
+    mail: Destination,
     settings: BTreeMap<String, Value>,
     secrets: Vec<String>,
     /// The sensitive members that hold something: a value, or the placeholder that stands for one.
@@ -101,6 +110,12 @@ impl Form {
         for (key, value) in values {
             form.visit(&member_shapes(&top, key), key, key, value);
         }
+        for (path, domain) in core::mem::take(&mut form.mail) {
+            // Beside a server it is only whose mail it is.
+            if !form.addresses.keys().any(|at| level(at) == level(&path)) {
+                form.addresses.insert(path, domain);
+            }
+        }
         form
     }
 
@@ -149,18 +164,22 @@ impl Form {
                         .iter()
                         .filter_map(|word| schema[*word].as_str())
                 });
-                let address = core::iter::once(key).chain(words).any(|name| {
-                    name.split(|c: char| !c.is_alphanumeric()).any(|part| {
-                        [
-                            "upstream", "hosts", "host", "hostname", "port", "server", "address",
-                            "endpoint", "provider", "backend", "ipv4", "ipv6",
-                        ]
-                        .iter()
-                        .any(|word| part.eq_ignore_ascii_case(word))
+                let names: Vec<&str> = core::iter::once(key).chain(words).collect();
+                let says = |words: &[&str]| {
+                    names.iter().any(|name| {
+                        name.split(|c: char| !c.is_alphanumeric())
+                            .any(|part| words.iter().any(|word| part.eq_ignore_ascii_case(word)))
                     })
-                });
+                };
+                let address = says(&[
+                    "upstream", "hosts", "host", "hostname", "port", "server", "address",
+                    "endpoint", "provider", "backend", "ipv4", "ipv6",
+                ]);
+                let mail = says(&["email", "mail"]);
                 if let Some(url) = value.as_str().and_then(origin) {
                     self.addresses.insert(path.to_owned(), url);
+                } else if let Some(domain) = value.as_str().filter(|_| mail).and_then(mail_domain) {
+                    self.mail.insert(path.to_owned(), domain);
                 } else if address && something(value) {
                     self.addresses.insert(path.to_owned(), value.to_string());
                 }
@@ -521,6 +540,35 @@ fn check_rows(mut old: &Value, mut new: &Value, secret: &str) -> Result<(), Refu
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_mail_address_is_a_destination_by_its_domain_and_only_where_no_server_is_named() {
+        let schema = json!({"properties": {"password": {"writeOnly": true}, "server": {"title": "Server"},
+            "email": {"title": "Email address"}}});
+        let save = |before: Value, after: Value| {
+            let mut sent = after;
+            sent["password"] = Value::from(SECRET_PLACEHOLDER);
+            check_kept(
+                Keep::Destination,
+                &schema,
+                before.as_object().expect("saved"),
+                sent.as_object().expect("form"),
+            )
+        };
+        let server = |email: &str| json!({"server": "mail.example.test", "email": email});
+        let found = |email: &str| json!({"email": email});
+        // The server named says where the password goes.
+        assert_eq!(save(server("a@one.test"), server("a@two.test")), Ok(()));
+        assert_eq!(
+            save(json!({"server": "mail.example.test"}), server("a@one.test")),
+            Ok(())
+        );
+        // With none, the server is looked up by the domain.
+        assert_eq!(save(found("a@one.test"), found("b@ONE.test")), Ok(()));
+        assert!(save(found("a@one.test"), found("a@two.test")).is_err());
+        assert!(save(server("a@one.test"), found("a@one.test")).is_err());
+        assert!(save(found("a@one.test"), server("a@one.test")).is_err());
+    }
 
     #[test]
     fn kept_destination_compares_settings_for_a_key_and_origins_for_the_person() {
