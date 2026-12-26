@@ -19,3 +19,4 @@ dependencies:
 
 dev_dependencies:
   test: ^1.26.3
+  xterm2_core: ^1.1.0

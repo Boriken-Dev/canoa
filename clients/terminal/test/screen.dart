@@ -10,6 +10,10 @@ class Screen {
   bool synced = false, visible = true, paste = false;
   final _escape = RegExp(r'\x1b\[(\??\d*)([A-Za-z])');
 
+  final _soft = <int>{};
+  bool wrap = true;
+  int wrappedPaints = 0;
+
   void resize(Size value) {
     // Shrinking can discard unused space below the cursor first.
     while (lines.length > row + 1 &&
@@ -17,12 +21,32 @@ class Screen {
         lines.length > value.rows) {
       lines.removeLast();
     }
-    size = value;
+    final hard = <String>[];
+    var cursor = 0;
     for (var i = 0; i < lines.length; i++) {
+      if (_soft.contains(i)) {
+        hard.last += lines[i];
+      } else {
+        hard.add(lines[i]);
+      }
+      if (i == row) cursor = hard.length - 1;
+    }
+    _soft.clear();
+    lines.clear();
+    size = value;
+    for (final (i, text) in hard.indexed) {
+      if (i == cursor) row = lines.length;
+      lines.add('');
       var width = 0;
-      lines[i] = lines[i].characters
-          .takeWhile((c) => (width += cells(c)) <= size.columns)
-          .toString();
+      for (final c in text.characters) {
+        if (width + cells(c) > size.columns) {
+          _soft.add(lines.length);
+          lines.add('');
+          width = 0;
+        }
+        lines.last += c;
+        width += cells(c);
+      }
     }
   }
 
@@ -42,9 +66,11 @@ class Screen {
             row = (row + n).clamp(0, lines.length - 1);
           case 'K':
             if (!synced) throw StateError('erase outside frame');
+            _soft.remove(row);
             if (n == 2) lines[row] = '';
             paints++;
           case 'J':
+            _soft.removeWhere((i) => i >= row);
             if (n == 2) {
               lines.fillRange(0, lines.length, '');
             } else {
@@ -57,6 +83,8 @@ class Screen {
                 if (on && synced) throw StateError('nested frame');
                 synced = on;
                 if (on) frames++;
+              case '?7':
+                wrap = on;
               case '?25':
                 visible = on;
               case '?2004':
@@ -86,6 +114,7 @@ class Screen {
       }
       if (c.codeUnitAt(0) < 32 || !synced)
         throw StateError('unexpected output');
+      if (wrap) wrappedPaints++;
       column += cells(c);
       if (column > size.columns) throw StateError('overflow');
       lines[row] += c;

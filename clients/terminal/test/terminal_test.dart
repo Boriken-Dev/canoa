@@ -5,13 +5,18 @@ import 'package:canoa_terminal/chat.dart';
 import 'package:canoa_terminal/keys.dart';
 import 'package:canoa_terminal/renderer.dart';
 import 'package:test/test.dart';
+import 'package:xterm2_core/xterm2_core.dart' as vt;
 import 'screen.dart';
 
 Line line(String text) => [Span(text)];
 
 void main() {
   final screen = Screen((columns: 30, rows: 6));
-  final renderer = Renderer(screen.write, screen.size);
+  final coreScreen = vt.Terminal()..resize(30, 6);
+  final renderer = Renderer((frame) {
+    screen.write(frame);
+    coreScreen.write(frame);
+  }, screen.size);
   test('200 turns reach scrollback in order, only changed rows repaint', () {
     renderer.start();
     for (var i = 0; i < 200; i++) {
@@ -26,6 +31,15 @@ void main() {
     expect(screen.lines.where((s) => s.isNotEmpty), [
       for (var i = 0; i < 200; i++) 'answer $i',
     ]);
+    expect(
+      [
+        for (var i = 0; i < coreScreen.lines.length; i++)
+          coreScreen.lines[i].getText().trimRight(),
+      ].where((s) => s.isNotEmpty),
+      screen.lines.where((s) => s.isNotEmpty),
+    );
+    expect(coreScreen.cursorVisibleMode, isTrue);
+    expect(coreScreen.autoWrapMode, isTrue);
     expect(screen.frames, greaterThan(200));
     expect(screen.visible, isTrue);
     expect(screen.paste, isFalse);
@@ -38,10 +52,11 @@ void main() {
       r.size = (columns: width, rows: height);
       model.resize(r.size);
       r.draw([], [line(chunk), line('draft')]);
-      expect(
-        model.lines.where((l) => l.isNotEmpty).join(),
-        'past' + chunk + 'draft',
-      );
+      expect(model.lines.where((l) => l.isNotEmpty), [
+        'past',
+        if (width == 6) ...chunk.split(' ') else chunk,
+        'draft',
+      ]);
     }
 
     resize(6, 6, 'stream two');
@@ -50,6 +65,79 @@ void main() {
     r.draw([line('last')], [line('')]);
     expect(model.lines.where((s) => s.isNotEmpty), ['past', 'last']);
   });
+  test('plain output keeps text and drops colour', () {
+    final data = StringBuffer();
+    Renderer(data.write, (columns: 50, rows: 6), color: false).draw([], [
+      [const Span('literal', Style.code), const Span(' choice', Style.cursor)],
+    ]);
+    expect(data.toString(), isNot(contains(RegExp(r'\x1b\[\d+m'))));
+    expect(data.toString(), contains('literal choice'));
+  });
+  test('a hard break survives narrowing and widening', () {
+    final m = Screen((columns: 20, rows: 10));
+    Renderer(m.write, m.size).draw([line('界abcd'), line('ef')], []);
+    m.resize((columns: 4, rows: 10));
+    expect(m.lines, ['界ab', 'cd', 'ef', '']);
+    m.resize((columns: 20, rows: 10));
+    expect(m.lines, ['界abcd', 'ef', '']);
+  });
+  test('a wider glyph cannot start a live row', () {
+    final s = Screen((columns: 10, rows: 4));
+    final r = Renderer(s.write, s.size);
+    r.draw([], [line('wide')]);
+    expect(s.wrappedPaints, 0);
+    expect(s.wrap, isTrue);
+  });
+  test('words and hanging indents survive style changes', () {
+    final s = Screen((columns: 10, rows: 12));
+    Renderer(
+      s.write,
+      s.size,
+    ).draw([], markdown('- one **two** big\n> one two big\n12345678901'));
+    expect(s.lines, [
+      '• one two',
+      '  big',
+      '> one two',
+      '  big',
+      '1234567890',
+      '1',
+    ]);
+  });
+  test('unfinished escape strings keep what follows', () {
+    expect(clean('a\x1b]still here'), 'astill here');
+    expect(clean('b\x90visible'), 'bvisible');
+  });
+  for (final core in [false, true]) {
+    test('reflow across three resizes, core=$core', () {
+      final s = Screen((columns: 20, rows: 12));
+      final t = vt.Terminal()..resize(20, 12);
+      final r = Renderer(core ? t.write : s.write, s.size);
+      r.start();
+      final past = [for (var i = 0; i < 11; i++) 'old $i', 'history'];
+      r.draw(past.map(line), [
+        line('0123456789abc'),
+        line('second row'),
+        line('tail'),
+      ]);
+      for (final w in [7, 16, 9]) {
+        r.size = (columns: w, rows: 12);
+        if (core) {
+          t.resize(w, 12);
+        } else {
+          s.resize(r.size);
+        }
+        r.draw([], [line('next $w'), line('draft')]);
+        final rows = core
+            ? [
+                for (var i = 0; i < t.lines.length; i++)
+                  t.lines[i].getText().trimRight(),
+              ]
+            : s.lines;
+        expect(rows.where((v) => v.isNotEmpty), [...past, 'next $w', 'draft']);
+      }
+      r.restore();
+    });
+  }
   test('wrapping counts graphemes and terminal columns', () {
     final model = Screen((columns: 4, rows: 6));
     Renderer(

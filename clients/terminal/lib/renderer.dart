@@ -5,13 +5,23 @@ typedef Size = ({int columns, int rows});
 
 final _unsafe = RegExp(
   r'(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|'
-  r'(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)|'
+  r'(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)|'
   r'\x1b[ -/]*[0-~]|'
   r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f]',
 );
 
 /// The boundary for all displayed text, including labels and pasted input.
 String clean(String text) => text.replaceAll(_unsafe, '');
+
+final _hidden = RegExp(
+  r'[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]',
+  unicode: true,
+);
+
+String disclose(String text) => text.replaceAllMapped(_hidden, (match) {
+  final code = match[0]!.runes.first;
+  return '<U+${code.toRadixString(16).toUpperCase().padLeft(4, '0')}>';
+});
 
 final _marks = RegExp(r'^[\p{Mn}\p{Me}\p{Cf}]+$', unicode: true);
 final _emoji = RegExp(r'\p{Emoji_Presentation}', unicode: true);
@@ -71,51 +81,125 @@ class Span {
 
 typedef Line = List<Span>;
 
+typedef _Row = ({String text, int width});
+
 class Renderer {
-  Renderer(this.write, this.size);
+  Renderer(this.write, this.size, {this.color = true});
+  final bool color;
   final void Function(String) write;
   Size size;
   Size? _last;
-  List<String> _live = [];
+  List<_Row> _live = [];
   static const _csi = '\x1b[';
 
   void start() => write('${_csi}?2004h${_csi}?25l\r');
-  void restore() => write('${_csi}0m${_csi}?2004l${_csi}?25h${_csi}?2026l');
+  void restore() =>
+      write('${_csi}?7h${_csi}0m${_csi}?2004l${_csi}?25h${_csi}?2026l');
 
-  Iterable<String> _rows(Line line) sync* {
-    var row = StringBuffer();
-    var column = 0;
-    for (final span in line) {
-      final style = span.style;
-      var styled = false;
-      for (final glyph in clean(span.text).characters) {
-        final width = glyph == '\t' ? 4 - column % 4 : cells(glyph);
-        if (glyph == '\n' || column + width > size.columns) {
-          if (styled) row.write('${_csi}0m');
-          styled = false;
-          yield row.toString();
-          row = StringBuffer();
-          column = 0;
-          if (glyph == '\n') continue;
-        }
-        if (width > size.columns) continue;
-        final value = glyph == '\t' ? ' ' * width : glyph;
-        if (style != Style.normal && !styled) {
-          row.write('$_csi${style.value}m');
-          styled = true;
-        }
-        row.write(value);
-        column += width;
+  int _reflow(String text) {
+    var count = 1, width = 0;
+    for (final c in clean(text).characters) {
+      if (width + cells(c) > size.columns) {
+        count++;
+        width = 0;
       }
-      if (styled) row.write('${_csi}0m');
+      width += cells(c);
     }
-    yield row.toString();
+    return count;
+  }
+
+  int height(Iterable<Line> lines) => lines.expand(_rows).length;
+
+  Iterable<_Row> _rows(Line line) sync* {
+    final row = StringBuffer();
+    var column = 0;
+    var current = Style.normal;
+    void style(Style next) {
+      if (!color) next = Style.normal;
+      if (next == current) return;
+      if (current != Style.normal) row.write('${_csi}0m');
+      if (next != Style.normal) row.write('$_csi${next.value}m');
+      current = next;
+    }
+
+    _Row take() {
+      style(Style.normal);
+      final result = (text: row.toString(), width: column);
+      row.clear();
+      column = 0;
+      return result;
+    }
+
+    final prefix = RegExp(
+      r'^( *)(?:[•>+-] |\d+[.)] )',
+    ).firstMatch(line.firstOrNull?.text ?? '');
+    final indent = (prefix?.end ?? 0) + 2 <= size.columns
+        ? prefix?.end ?? 0
+        : 0;
+    final word = <(String, Style)>[];
+    var width = 0, spaces = 0;
+    Iterable<_Row> flush() sync* {
+      if (word.isEmpty) return;
+      if (column > 0 && column + spaces + width > size.columns) {
+        yield take();
+        spaces = indent;
+      }
+      if (spaces > 0) {
+        style(Style.normal);
+        row.write(' ' * spaces);
+        column += spaces;
+        spaces = 0;
+      }
+      for (final (glyph, face) in word) {
+        final n = cells(glyph);
+        if (n > size.columns) continue;
+        if (column + n > size.columns) {
+          yield take();
+          row.write(' ' * indent);
+          column = indent;
+        }
+        style(face);
+        row.write(glyph);
+        column += n;
+      }
+      word.clear();
+      width = 0;
+    }
+
+    for (final span in line) {
+      for (final glyph in clean(span.text).characters) {
+        if (glyph == '\n' || glyph == ' ' || glyph == '\t') {
+          yield* flush();
+          if (glyph == '\n') {
+            row.write(' ' * spaces);
+            column += spaces;
+            yield take();
+            spaces = 0;
+          } else {
+            spaces += glyph == '\t' ? 4 - (column + spaces) % 4 : 1;
+            if (column + spaces > size.columns) {
+              row.write(' ' * (size.columns - column));
+              column = size.columns;
+              yield take();
+              spaces = 0;
+            }
+          }
+        } else {
+          word.add((glyph, span.style));
+          width += cells(glyph);
+        }
+      }
+    }
+    yield* flush();
+    row.write(' ' * spaces);
+    column += spaces;
+    yield take();
   }
 
   /// Between frames the cursor rests at column zero of the last live row.
   void draw(Iterable<Line> finished, Iterable<Line> live) {
     final resized = _last != size;
-    final next = Queue<String>();
+    final next = Queue<_Row>();
     for (final line in live) {
       for (final row in _rows(line)) {
         if (next.length == size.rows) next.removeFirst();
@@ -123,18 +207,27 @@ class Renderer {
       }
     }
     final out = StringBuffer();
-    var y = (_live.length - 1).clamp(0, size.rows - 1);
+    // The cursor is at the start of the last hard line, even after reflow.
+    var y = 0;
+    for (final row in _live.take(_live.length == 0 ? 0 : _live.length - 1)) {
+      y += resized && row.width > size.columns ? _reflow(row.text) : 1;
+    }
+    y = y.clamp(0, size.rows - 1);
     void move(int target) {
       if (target < y) out.write('$_csi${y - target}A');
       if (target > y) out.write('\r\n' * (target - y));
       y = target;
     }
 
+    if (resized && _live.isNotEmpty) {
+      move(0);
+      out.write('${_csi}0J');
+    }
     var index = 0;
-    void paint(String row) {
+    void paint(_Row row) {
       if (resized || index >= _live.length || row != _live[index]) {
         move(index);
-        out.write('${_csi}2K$row\r');
+        out.write('${_csi}2K${row.text}\r');
       }
       index++;
     }
@@ -149,13 +242,14 @@ class Renderer {
       paint(row);
     }
     final bottom = index == 0 ? 0 : index - 1;
-    if (index < _live.length) {
+    if (!resized && index < _live.length) {
       move(index);
       out.write('${_csi}0J');
     }
     move(bottom);
     if (start > 0 && next.isEmpty) out.write('\r\n');
-    if (out.isNotEmpty) write('${_csi}?2026h$out${_csi}?2026l');
+    if (out.isNotEmpty)
+      write('${_csi}?2026h${_csi}?7l$out${_csi}?7h${_csi}?2026l');
     _live = next.toList();
     _last = size;
   }
