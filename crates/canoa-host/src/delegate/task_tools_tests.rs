@@ -14,11 +14,12 @@ fn a_file_inside_the_folder_is_read_whole_and_named_by_its_file() {
     let work = dir.join("work");
     std::fs::create_dir_all(work.join("sub")).expect("made");
     std::fs::write(work.join("sub").join("notes.txt"), "found it").expect("written");
-    let (bytes, name) = read_inside(&work, "sub/notes.txt", 1024).expect("read");
+    let (bytes, name, within) = read_inside(&work, "sub/notes.txt", 1024).expect("read");
+    assert_eq!(within, "sub/notes.txt");
     assert_eq!(bytes, b"found it");
     assert_eq!(name, "notes.txt");
     let absolute = work.join("sub").join("notes.txt");
-    let (again, _) = read_inside(&work, &absolute.to_string_lossy(), 1024).expect("read");
+    let (again, ..) = read_inside(&work, &absolute.to_string_lossy(), 1024).expect("read");
     assert_eq!(again, b"found it");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -72,7 +73,7 @@ fn a_link_inside_the_folder_that_leads_out_of_it_and_a_device_are_refused() {
     let device = read_inside(std::path::Path::new("/dev"), "null", 1024).expect_err("a device");
     assert!(device.contains("device"), "{device}");
     // A link that stays inside is followed, and named by where it leads.
-    let (bytes, name) = read_inside(&work, "alias.txt", 1024).expect("inside");
+    let (bytes, name, _) = read_inside(&work, "alias.txt", 1024).expect("inside");
     assert_eq!(
         (bytes.as_slice(), name.as_str()),
         (b"mine".as_slice(), "mine.txt")

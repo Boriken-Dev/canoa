@@ -479,12 +479,18 @@ fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
     }
 }
 
+/// The metadata key of an attached file's artifact: its path under the task's folder, with `/`, so no key that reads the task
+/// learns where this host keeps it.
+pub(crate) const ATTACHED_PATH: &str = "path";
+
 fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
     grant.live()?;
     let most = grant.limits.attach_bytes;
+    let mut metadata = Map::new();
     let (content, named) = match (args.path, args.text) {
         (Some(path), None) => {
-            let (bytes, named) = read_inside(&grant.folder, &path, most)?;
+            let (bytes, named, within) = read_inside(&grant.folder, &path, most)?;
+            metadata.insert(ATTACHED_PATH.to_owned(), Value::String(within));
             (bytes, named)
         }
         (None, Some(text)) => {
@@ -516,7 +522,7 @@ fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
         artifact_id: id.clone(),
         name: Some(name),
         parts: vec![part],
-        metadata: Some(Map::new()),
+        metadata: Some(metadata),
         ..Artifact::default()
     };
     grant
@@ -527,7 +533,7 @@ fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
     Ok(format!("attached as {id}"))
 }
 
-/// The bytes of the file `path` names inside `folder`, at most `most`, and its name. The path is followed through its links to
+/// The bytes of the file `path` names inside `folder`, at most `most`, its name and its path under `folder`. The path is followed through its links to
 /// where it leads, which must be inside the folder (itself followed) and a regular file, before it is opened (without waiting, on
 /// Unix); then the opened handle must be a regular file and the one the path leads to: a link that leads out, a folder, a named
 /// pipe, a socket, a device, or a path swapped while it was read is refused.
@@ -535,7 +541,7 @@ pub(crate) fn read_inside(
     folder: &Path,
     path: &str,
     most: u64,
-) -> Result<(Vec<u8>, String), String> {
+) -> Result<(Vec<u8>, String, String), String> {
     let root = std::fs::canonicalize(folder)
         .map_err(|error| format!("the task's folder cannot be read: {error}"))?;
     let asked = Path::new(path);
@@ -615,7 +621,13 @@ pub(crate) fn read_inside(
         || "file".to_owned(),
         |name| name.to_string_lossy().into_owned(),
     );
-    Ok((bytes, name))
+    let within: Vec<_> = real
+        .strip_prefix(&root)
+        .map_err(|_| outside())?
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect();
+    Ok((bytes, name, within.join("/")))
 }
 
 #[cfg(test)]

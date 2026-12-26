@@ -1814,7 +1814,7 @@ fn a_runs_reply_is_what_its_agent_said_after_its_last_tool_call() {
         "The file is there."
     );
     let kept = row(&id);
-    assert_eq!(kept["from_agent"]["reply"], "The file is there.", "{kept}");
+    assert_eq!(kept["reply"], "The file is there.", "{kept}");
     assert_eq!(
         kept["from_agent"]["said"], "I will look first.\n\nThe file is there.",
         "{kept}"

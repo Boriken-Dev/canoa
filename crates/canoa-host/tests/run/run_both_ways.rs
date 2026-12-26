@@ -199,10 +199,7 @@ fn a_run_permission_no_one_answers_in_15_minutes_is_a_cancel() {
     place.ahead(15 * 60 + 1);
     // The agent is told its question was cancelled, and its turn ends so.
     let row = reaches(&place, &id, "failed");
-    assert!(
-        row["task"].as_str().unwrap_or("").contains("cancelled"),
-        "{row}"
-    );
+    assert!(row["task"].to_string().contains("cancelled"), "{row}");
 }
 
 #[test]
@@ -441,6 +438,82 @@ fn attach_takes_a_file_inside_the_folder_and_refuses_a_folder_one_past_the_limit
         "{row}"
     );
     assert!(!every_file(&place.home().join("runs")).contains("not the agent's"));
+}
+
+#[test]
+fn an_ended_run_shows_its_reply_and_what_it_attached_and_its_task_is_json() {
+    let place = Place::new(&scripted());
+    let sub = place.work().join("sub");
+    std::fs::create_dir_all(&sub).expect("made");
+    std::fs::write(sub.join("notes.txt"), "kept in the file").expect("written");
+    let long = format!("{}END", "a".repeat(4100));
+    let brief = steps(&[
+        tool(
+            "attach",
+            &serde_json::json!({"text": "Updated 25 records.", "name": "Audit"}),
+        ),
+        tool("attach", &serde_json::json!({"path": "sub/notes.txt"})),
+        tool("attach", &serde_json::json!({"text": long})),
+        tool("attach", &serde_json::json!({"text": "short"})),
+    ]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    completed(&place, &id);
+
+    let printed = |args: &[&str]| {
+        let output = place.run(args);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        String::from_utf8(output.stdout).expect("UTF-8")
+    };
+    let shown = printed(&["task", &id]);
+    assert!(shown.starts_with(&id), "{shown}");
+    assert!(shown.contains("attached as attached-1"), "{shown}");
+    assert!(
+        shown.contains("--- attached-1: Audit\nUpdated 25 records.\n"),
+        "{shown}"
+    );
+    let file = shown
+        .lines()
+        .find_map(|line| line.strip_prefix("--- attached-2: notes.txt (file: "))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("no file in: {shown}"));
+    assert_eq!(
+        std::fs::read_to_string(file).expect("the file named"),
+        "kept in the file"
+    );
+    assert!(!shown.contains("kept in the file"), "{shown}");
+    let rest = format!(
+        "[4000 of 4103 characters; all of it: {} task {id} --artifact attached-3]",
+        canoa::brand::PROGRAM
+    );
+    assert!(shown.contains(&rest) && !shown.contains("END"), "{shown}");
+
+    assert_eq!(
+        printed(&["task", &id, "--artifact", "attached-3"]).trim(),
+        long
+    );
+    assert_eq!(
+        printed(&["task", &id, "--artifact", "Audit"]).trim(),
+        "Updated 25 records."
+    );
+    assert!(printed(&["task", &id, "--artifact", "result"]).starts_with("attached as"));
+    for (wanted, why) in [
+        ("note", "attached-3, attached-4"),
+        ("nothing", "no artifact"),
+    ] {
+        let output = place.run(&["task", &id, "--artifact", wanted]);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(said(&output).contains(why), "{}", said(&output));
+    }
+
+    let row: Value = serde_json::from_str(&printed(&["task", &id, "--json"])).expect("JSON");
+    assert_eq!(row["task"]["artifacts"][0]["name"], "Audit", "{row}");
+    assert_eq!(
+        row["task"]["artifacts"][1]["metadata"]["path"], "sub/notes.txt",
+        "{row}"
+    );
+    let reply = row["reply"].as_str().expect("a reply");
+    assert!(reply.starts_with("attached as"), "{row}");
+    assert!(row["from_agent"]["reply"].is_null(), "{row}");
 }
 
 #[test]
@@ -821,7 +894,7 @@ fn a_report_beside_a_waiting_question_leaves_the_question_waiting_and_reaches_wa
     let until = Instant::now() + Duration::from_secs(60);
     let row = loop {
         let row = place.tasks().remove(&id).unwrap_or_default();
-        if row["task"].as_str().unwrap_or("").contains("still looking") {
+        if row["task"].to_string().contains("still looking") {
             break row;
         }
         assert!(Instant::now() < until, "run {id} never reported: {row}");

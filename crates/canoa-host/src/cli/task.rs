@@ -1,19 +1,20 @@
 //! `canoa tasks` and `canoa task`: the runs `canoa run` started, listed, shown, waited for, watched and stopped. What a run's agent
-//! says (its reports, its questions and their options, its artifacts' names, its reply) is data: text output shows it with every
-//! character a terminal acts on escaped (`run::said`), and `--json` puts it under `from_agent`, apart from what the host says.
+//! says (its reports, its questions and their options, its artifacts, its reply) is data: text output shows it with every
+//! character a terminal acts on escaped (`run::said`), and `--json` puts it under `reply`, `from_agent` and `task`, apart from
+//! what the host says.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
     reason = "files, threads and the clock are std's"
 )]
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
-use coqui_a2a::model::{CancelTaskRequest, StreamResponse, SubscribeToTaskRequest, Task};
+use coqui_a2a::model::{Artifact, CancelTaskRequest, StreamResponse, SubscribeToTaskRequest, Task};
 use coqui_peer_webcrypto::PeerId;
 use serde::Serialize;
 use serde_json::Value;
@@ -21,6 +22,7 @@ use serde_json::Value;
 use super::commands::print;
 use super::run::{POLL, ending, home_key, runs_of};
 use super::{Failed, Front, home_of};
+use crate::delegate::task_tools::ATTACHED_PATH;
 use crate::home::Home;
 use crate::run::records::{Run, Runs, state};
 use crate::run::{self as runs, clock, link, runner, said};
@@ -37,6 +39,8 @@ const LIST: usize = 10_000;
 const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 /// The most runs one `task watch` or `task wait` follows.
 const MAX_IDS: usize = 64;
+/// The most characters of an attachment's text shown with its run; `--artifact` prints all of it.
+const ATTACHED_SHOWN: usize = 4000;
 
 /// `canoa tasks`.
 #[derive(Debug, Args)]
@@ -80,6 +84,9 @@ pub(super) struct TaskArgs {
     /// Print the run as JSON.
     #[arg(long)]
     pub(super) json: bool,
+    /// Print all the text of one artifact of the run: an attachment, by its id or its name, or `result`, its reply.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["wait", "stop", "send", "answer", "json"])]
+    pub(super) artifact: Option<String>,
 }
 
 /// What `canoa task` does to several runs at once.
@@ -313,8 +320,8 @@ pub(super) fn question_of(task: &Task) -> Option<Question> {
     })
 }
 
-/// What the run's agent said, as `--json` gives it apart from the host's own words: its last status message, the question it
-/// waits on, the names of its artifacts, its reply, and all it said in that turn when that is more than the reply.
+/// What the run's agent said, as `--json` gives it apart from the host's own words and beside `reply`: its last status message,
+/// the question it waits on, the names of its artifacts, and all it said in the turn that replied when that is more.
 #[derive(Debug, Default, Serialize)]
 struct FromAgent {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -324,8 +331,6 @@ struct FromAgent {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     artifacts: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    reply: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     said: Option<String>,
 }
 
@@ -333,7 +338,6 @@ fn from_agent(task: &Task) -> FromAgent {
     let question = question_of(task);
     FromAgent {
         status: runner::status_text(task).filter(|_| question.is_none()),
-        reply: runner::result_text(task),
         said: runner::said_text(task),
         question,
         artifacts: task
@@ -453,20 +457,189 @@ fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
     }
 }
 
-/// The row as JSON, with the state a reader shows and what its agent said under `from_agent`, every character a terminal acts on
-/// escaped.
+/// A run as `--json` writes it: its reply first, where a parent finds it, then what else its agent said, the row, and its task
+/// as A2A writes it.
+#[derive(Serialize)]
+struct Printed<'a> {
+    id: &'a str,
+    state: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from_agent: Option<FromAgent>,
+    #[serde(flatten)]
+    row: serde_json::Map<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task: Option<Task>,
+}
+
+/// The row as JSON, with the state a reader shows, every character a terminal acts on escaped.
 pub(super) fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
-    let mut value = serde_json::to_value(row).map_err(Failed::run)?;
-    value["state"] = Value::String(shown.to_owned());
+    let mut fields = match serde_json::to_value(row).map_err(Failed::run)? {
+        Value::Object(fields) => fields,
+        _ => return Err(Failed::run(format!("run {} has no fields", row.id))),
+    };
+    for own in ["id", "state", "task"] {
+        fields.remove(own);
+    }
     if let Some(login) = &row.login {
-        value["login"] = Value::String(crate::run::seats::shown_login(login).into_owned());
+        let login = crate::run::seats::shown_login(login).into_owned();
+        fields.insert("login".to_owned(), Value::String(login));
     }
-    if let Some(task) = task_of(row) {
-        value["from_agent"] = serde_json::to_value(from_agent(&task)).map_err(Failed::run)?;
-    }
+    let task = task_of(row);
+    let printed = Printed {
+        id: &row.id,
+        state: shown,
+        reply: task.as_ref().and_then(runner::result_text),
+        from_agent: task.as_ref().map(from_agent),
+        row: fields,
+        task,
+    };
     Ok(said::json_line(
-        &serde_json::to_string(&value).map_err(Failed::run)?,
+        &serde_json::to_string(&printed).map_err(Failed::run)?,
     ))
+}
+
+/// The text of an artifact; `None` for one that holds none.
+fn text_of(artifact: &Artifact) -> Option<String> {
+    let texts: Vec<&str> = artifact
+        .parts
+        .iter()
+        .filter_map(|part| part.text.as_deref())
+        .collect();
+    (!texts.is_empty()).then(|| texts.concat().replace("\r\n", "\n"))
+}
+
+/// The file an attachment was read from, under the run's folder; none for text, or for a path that would leave the folder.
+fn file_of(row: &Run, artifact: &Artifact) -> Option<String> {
+    let within = Path::new(artifact.metadata.as_ref()?.get(ATTACHED_PATH)?.as_str()?);
+    if !within
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    let mut path = PathBuf::from(&row.folder);
+    path.extend(within.components());
+    Some(path.display().to_string())
+}
+
+/// An attachment's text as its run shows it: all of it, or its first [`ATTACHED_SHOWN`] characters and how to read the rest.
+fn cut(run: &str, artifact: &str, text: &str) -> String {
+    let Some((end, _)) = text.char_indices().nth(ATTACHED_SHOWN) else {
+        return said::shown(text);
+    };
+    // The command is one to copy, so only a name no shell reads anything into goes in it.
+    let plain = artifact
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character));
+    let option = if plain {
+        format!("--artifact {artifact}")
+    } else {
+        "--json".to_owned()
+    };
+    format!(
+        "{}\n[{ATTACHED_SHOWN} of {} characters; all of it: {} task {run} {option}]",
+        said::shown(&text[..end]),
+        text.chars().count(),
+        canoa::brand::PROGRAM
+    )
+}
+
+/// What a run that ended left: its reply, then each attachment under its id and name, with its text or, for a file, its path.
+fn left_by(row: &Run, task: &Task) -> Vec<String> {
+    let mut lines: Vec<String> = runner::result_text(task)
+        .iter()
+        .map(|reply| said::shown(reply))
+        .collect();
+    let attached = task
+        .artifacts
+        .iter()
+        .flatten()
+        .filter(|artifact| artifact.name.as_deref() != Some("result"));
+    for artifact in attached {
+        let name = artifact.name.as_deref().unwrap_or_default();
+        // One line: a name is the agent's and may hold a line break.
+        let head = format!("--- {}: {name}", artifact.artifact_id).replace(['\r', '\n'], " ");
+        if let Some(path) = file_of(row, artifact) {
+            lines.push(said::shown(&format!("{head} (file: {path})")));
+            continue;
+        }
+        lines.push(said::shown(&head));
+        lines.push(text_of(artifact).map_or_else(
+            || "(not text: --json has its bytes)".to_owned(),
+            |text| cut(&row.id, &artifact.artifact_id, &text),
+        ));
+    }
+    lines
+}
+
+/// `task ID --artifact NAME`: all the text of the artifact with that id, else of the one with that name.
+fn print_artifact(front: &dyn Front, row: &Run, wanted: &str) -> Result<(), Failed> {
+    let task = task_of(row);
+    let all: Vec<&Artifact> = task
+        .iter()
+        .flat_map(|task| task.artifacts.iter().flatten())
+        .collect();
+    let named: Vec<&Artifact> = all
+        .iter()
+        .copied()
+        .filter(|artifact| artifact.name.as_deref() == Some(wanted))
+        .collect();
+    let by_id = all
+        .iter()
+        .copied()
+        .find(|artifact| artifact.artifact_id == wanted);
+    let found = match (by_id, named.as_slice()) {
+        (Some(found), _) | (None, &[found]) => found,
+        (None, []) => {
+            return Err(Failed::usage(format!(
+                "run {} has no artifact {wanted:?}",
+                row.id
+            )));
+        }
+        (None, several) => {
+            let ids: Vec<String> = several
+                .iter()
+                .map(|artifact| said::shown(&artifact.artifact_id))
+                .collect();
+            return Err(Failed::usage(format!(
+                "run {} has several artifacts named {wanted:?}: name one by its id ({})",
+                row.id,
+                ids.join(", ")
+            )));
+        }
+    };
+    let Some(text) = text_of(found) else {
+        let kept = file_of(row, found)
+            .map(|path| format!(": the file is {}", said::shown(&path)))
+            .unwrap_or_default();
+        return Err(Failed::usage(format!("{wanted:?} is not text{kept}")));
+    };
+    print(front, &said::shown(&text))
+}
+
+/// Prints a run as `task ID` does: its line, then the question it waits on and, once it ended, what it left; `--json` its row.
+/// Ends with the status the run's state gives.
+fn told(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: &Run,
+    json: bool,
+) -> Result<(), Failed> {
+    show(front, home, row, rows, (json, false))?;
+    let (shown, failure) = standing_of(home, rows, row)?;
+    if !json && let Some(task) = task_of(row) {
+        if let Some(question) = question_of(&task) {
+            print(front, &question_lines(&question))?;
+        }
+        if state::is_final(&shown) {
+            for line in left_by(row, &task) {
+                print(front, &line)?;
+            }
+        }
+    }
+    failure
 }
 
 /// Prints one run's line, or its JSON.
@@ -636,6 +809,9 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
     let home = home_of(front)?;
     let rows = runs_of(&home)?;
     let row = look(&rows, id)?;
+    if let Some(wanted) = &args.artifact {
+        return print_artifact(front, &row, wanted);
+    }
     if args.stop {
         let ended = stopped(&home, &rows, row)?;
         let now = rows.now().map_err(Failed::run)?;
@@ -674,14 +850,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
         let ended = wait_for(&home, &rows, &[id.to_owned()], limits, Until::EndOrQuestion)?;
         return finish(front, &home, &ended, &rows, (args.json, None));
     }
-    show(front, &home, &row, &rows, (args.json, false))?;
-    let (_, failure) = standing_of(&home, &rows, &row)?;
-    if !args.json
-        && let Some(question) = task_of(&row).as_ref().and_then(question_of)
-    {
-        print(front, &question_lines(&question))?;
-    }
-    failure
+    told(front, (&home, &rows), &row, args.json)
 }
 
 /// What reaches the run's runner: its pipe, the home's key and the key the row records for the runner.

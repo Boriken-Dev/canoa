@@ -289,7 +289,7 @@ fn mcp_tasks_tells_a_subscriber_at_the_question_and_at_the_end_and_wait_and_send
     assert!(!failed, "{texts:?}");
     let (row, more) = mcp.told(&uri, "completed", |_| true);
     updates += more;
-    let reply = row["from_agent"]["reply"].as_str().expect("a reply");
+    let reply = row["reply"].as_str().expect("a reply");
     assert!(
         reply.contains("reported") && reply.trim_end().ends_with("yes"),
         "{reply}"
@@ -440,10 +440,7 @@ fn mcp_tasks_shows_what_a_run_s_agent_said_as_its_own_with_no_control_character(
         assert!(!raw_control(text), "{text:?}");
     }
     let row = Mcp::row_of(&texts);
-    assert_eq!(
-        row["from_agent"]["reply"], "one \u{1b}[31mred \u{9b}2J",
-        "{row}"
-    );
+    assert_eq!(row["reply"], "one \u{1b}[31mred \u{9b}2J", "{row}");
     for line in &mcp.raw {
         assert!(!raw_control(line), "{line:?}");
     }
