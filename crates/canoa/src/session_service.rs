@@ -275,6 +275,8 @@ pub struct ToolCall {
     /// The folder the session was opened with (the `cwd` of its `session/new`, `session/load` or `session/resume`), as the client
     /// wrote it; none while the host does not know it. Two folders are two places, whatever repository they belong to.
     pub folder: Option<String>,
+    /// The agent the session runs on, by the name the host gives it (the entry's name); none while the host does not know it.
+    pub agent: Option<String>,
 }
 
 impl ToolCall {
@@ -287,7 +289,15 @@ impl ToolCall {
             session: None,
             exposed: Vec::new(),
             folder: None,
+            agent: None,
         }
+    }
+
+    /// This call made in a session that runs on the agent `agent`.
+    #[must_use]
+    pub fn in_agent(mut self, agent: Option<String>) -> Self {
+        self.agent = agent;
+        self
     }
 
     /// This call made in `session`, whose exposure so far is `exposed`.
@@ -326,6 +336,157 @@ pub enum Answer {
     Silent,
     /// The person said no.
     Declined,
+}
+
+/// Where a session is, as far as handing it a turn goes.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+pub enum Seat {
+    /// The host holds the session open: a turn can be handed to it.
+    Open,
+    /// The host keeps this agent's sessions but this one is not open now: it can be opened ([`ServiceHost::open_session`]).
+    Closed,
+    /// The host cannot hand this session a turn, ever: the agent's sessions end with their connection, or the host does not serve it.
+    Unkept,
+}
+
+/// What a service may know of a session before it hands it a turn.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct SessionStatus {
+    /// Where the session is.
+    pub seat: Seat,
+    /// Whether a turn is running in it.
+    pub turn_running: bool,
+    /// How many messages of the clients' wait to start.
+    pub queued: u32,
+    /// How many permission questions wait for an answer.
+    pub permissions: u32,
+}
+
+impl SessionStatus {
+    /// A session in `seat` that is doing nothing.
+    #[must_use]
+    pub const fn at(seat: Seat) -> Self {
+        Self {
+            seat,
+            turn_running: false,
+            queued: 0,
+            permissions: 0,
+        }
+    }
+
+    /// Whether a turn can start now without going before or after anything of the person's.
+    #[must_use]
+    pub const fn free(&self) -> bool {
+        matches!(self.seat, Seat::Open)
+            && !self.turn_running
+            && self.queued == 0
+            && self.permissions == 0
+    }
+}
+
+/// A message the host hands a session as a turn of its own.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct Turn {
+    /// What the agent is sent, and what every client of the conversation shows.
+    pub text: String,
+    /// The service the turn is for (its id), which a client reads to say who sent it.
+    pub service: String,
+    /// What the turn is about, by the service's own names, so a client can link them.
+    #[map(default)]
+    pub refs: Vec<String>,
+}
+
+impl Turn {
+    /// A turn saying `text` for `service`, about `refs`.
+    #[must_use]
+    pub fn new(text: impl Into<String>, service: impl Into<String>, refs: Vec<String>) -> Self {
+        Self {
+            text: text.into(),
+            service: service.into(),
+            refs,
+        }
+    }
+}
+
+/// What became of a [`Turn`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+pub enum TurnResult {
+    /// The agent took it: it began the turn or answered it.
+    Accepted,
+    /// Nothing was sent: the session was not free (a turn, a queued message or a permission question came first).
+    Busy,
+    /// The agent or the host turned it down, and said why; the message did not take effect.
+    Refused,
+    /// It was sent and the link broke before the agent answered: whether the agent has it is not known.
+    Unknown,
+}
+
+/// The answer to a [`Turn`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct TurnOutcome {
+    /// What became of it.
+    pub result: TurnResult,
+    /// Why, for anything but `accepted`.
+    pub why: Option<String>,
+    /// When a turn turned down for a time may be tried again, in milliseconds since the Unix epoch.
+    pub retry_at_ms: Option<i64>,
+}
+
+impl TurnOutcome {
+    /// The agent took it.
+    #[must_use]
+    pub const fn accepted() -> Self {
+        Self {
+            result: TurnResult::Accepted,
+            why: None,
+            retry_at_ms: None,
+        }
+    }
+
+    /// Nothing was sent, because of `why`.
+    #[must_use]
+    pub fn busy(why: impl Into<String>) -> Self {
+        Self {
+            result: TurnResult::Busy,
+            why: Some(why.into()),
+            retry_at_ms: None,
+        }
+    }
+
+    /// It was turned down, because of `why`.
+    #[must_use]
+    pub fn refused(why: impl Into<String>) -> Self {
+        Self {
+            result: TurnResult::Refused,
+            why: Some(why.into()),
+            retry_at_ms: None,
+        }
+    }
+
+    /// This outcome, not to be tried again before `at_ms`.
+    #[must_use]
+    pub fn not_before(mut self, at_ms: Option<i64>) -> Self {
+        self.retry_at_ms = at_ms;
+        self
+    }
+
+    /// It is not known whether the agent has it, because of `why`.
+    #[must_use]
+    pub fn unknown(why: impl Into<String>) -> Self {
+        Self {
+            result: TurnResult::Unknown,
+            why: Some(why.into()),
+            retry_at_ms: None,
+        }
+    }
 }
 
 /// A call that goes on once the person answered: [`SessionService::resume`].
@@ -400,6 +561,9 @@ pub struct Outcome {
     /// Sources the answer exposes the session to, which the host keeps for the session and hands back on its later calls.
     #[map(default)]
     pub exposes: Vec<String>,
+    /// What the service wants to hear of once the host has written `result` to the agent, or could not:
+    /// [`SessionService::written`] is called with it.
+    pub receipt: Option<String>,
 }
 
 impl Outcome {
@@ -411,6 +575,7 @@ impl Outcome {
             note: None,
             ask: None,
             exposes: Vec::new(),
+            receipt: None,
         }
     }
 
@@ -418,6 +583,13 @@ impl Outcome {
     #[must_use]
     pub fn answered(result: &coqui_acp_api::mcp::ToolResult) -> Self {
         Self::done(serde_json::to_string(result).unwrap_or_default())
+    }
+
+    /// This outcome, with `receipt` to be told of once its result was written to the agent.
+    #[must_use]
+    pub fn with_receipt(mut self, receipt: Option<String>) -> Self {
+        self.receipt = receipt;
+        self
     }
 
     /// A call that waits for the person to answer `question`.
@@ -428,6 +600,7 @@ impl Outcome {
             note: None,
             ask: Some(question),
             exposes: Vec::new(),
+            receipt: None,
         }
     }
 
@@ -583,6 +756,19 @@ pub trait SessionService: Send + Sync {
         call: ControlCall,
         reach: &dyn HostReach,
     ) -> Result<ControlReply, ProviderError>;
+
+    /// What became of the result of a call whose [`Outcome::receipt`] was `receipt`: `written` when the host wrote it to the agent,
+    /// else the agent did not get it or the host cannot say. Called once for each outcome that names a receipt.
+    fn written(
+        &self,
+        context: Context,
+        receipt: String,
+        written: bool,
+        reach: &dyn HostReach,
+    ) -> Result<(), ProviderError> {
+        let _ = (context, receipt, written, reach);
+        Ok(())
+    }
 }
 
 /// What a provider in the host's process reaches of its host: the host's own files, secrets and providers.
@@ -716,6 +902,37 @@ pub trait ServiceHost: Send + Sync {
     /// Why nobody can be told: this host keeps no window to tell, or `params` is not a JSON object.
     fn publish(&self, _method: &str, _params: &str) -> Result<(), String> {
         Err("this host keeps no window to tell".to_owned())
+    }
+
+    /// Where the session `session` of the agent `agent` (the host's name for it, when the service knows it) is, and what runs in it.
+    /// The default says the host keeps no session a service could hand a turn to.
+    fn session_status(&self, _agent: Option<&str>, _session: &str) -> SessionStatus {
+        SessionStatus::at(Seat::Unkept)
+    }
+
+    /// Hands the open session `session` of `agent` `turn` as a turn of the host's, as if its person had written it: every client of the
+    /// conversation is shown it, it is recorded with the conversation, and it counts for limits, usage, keep-awake and notices as any
+    /// turn does. It waits until the agent has taken or turned it down, or the link broke, and never sends twice.
+    ///
+    /// A session that is running a turn, has a message of a client waiting or a permission question open is not disturbed: the answer is
+    /// [`TurnResult::Busy`] and nothing is sent. The default refuses: this host hands no turns.
+    fn start_turn(&self, _agent: Option<&str>, _session: &str, _turn: &Turn) -> TurnOutcome {
+        TurnOutcome::refused("this host hands no turns to a session")
+    }
+
+    /// Opens the closed session `session` of `agent`, working in `folder`, so that it is [`Seat::Open`]: the host loads it as the
+    /// person's own link would.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot be opened; the default says this host cannot.
+    fn open_session(
+        &self,
+        _agent: &str,
+        _session: &str,
+        _folder: Option<&str>,
+    ) -> Result<(), String> {
+        Err("this host opens no session for a service".to_owned())
     }
 
     /// A new id for a secret: a random UUID in lower-case hex.
@@ -905,6 +1122,59 @@ mod tests {
         assert!(info.problem().is_some_and(|why| why.contains("SKILL.md")));
         info.skill_files.push(SkillFile::new("../SKILL.md", ""));
         assert!(info.problem().is_some());
+    }
+
+    #[test]
+    fn a_host_that_hands_no_turns_says_so_and_a_session_is_free_only_when_nothing_runs() {
+        struct Bare;
+        impl ServiceHost for Bare {
+            fn config(&self, _: &str) -> Result<String, String> {
+                Ok("{}".into())
+            }
+            fn set_config(&self, _: &str, _: &[&str], _: Option<&str>) -> Result<(), String> {
+                Ok(())
+            }
+            fn secret(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+                Ok(None)
+            }
+            fn put_secret(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn forget_secrets(&self, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn secrets_note(&self) -> Option<String> {
+                None
+            }
+            fn registries(&self) -> Vec<Arc<Registry>> {
+                Vec::new()
+            }
+            fn new_id(&self) -> Result<String, String> {
+                Ok("id".into())
+            }
+        }
+        let host = Bare;
+        assert_eq!(host.session_status(None, "s").seat, Seat::Unkept);
+        let turn = Turn::new("hello", "asks", vec!["a1".into()]);
+        assert_eq!(
+            host.start_turn(None, "s", &turn).result,
+            TurnResult::Refused
+        );
+        assert!(host.open_session("a", "s", None).is_err());
+        let mut status = SessionStatus::at(Seat::Open);
+        assert!(status.free());
+        for busy in [
+            |s: &mut SessionStatus| s.turn_running = true,
+            |s: &mut SessionStatus| s.queued = 1,
+            |s: &mut SessionStatus| s.permissions = 1,
+        ] {
+            busy(&mut status);
+            assert!(!status.free());
+            status = SessionStatus::at(Seat::Open);
+        }
+        assert!(!SessionStatus::at(Seat::Closed).free());
+        let value = crate::typed::to_json(&turn).expect("a turn is a typed value");
+        assert!(value.contains("\"refs\""), "{value}");
     }
 
     #[test]

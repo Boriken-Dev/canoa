@@ -242,6 +242,13 @@ pub enum Reply {
         /// Writes the body.
         run: Streaming,
     },
+    /// This JSON, in a 200, and `written` is told whether it was written.
+    Noted {
+        /// The JSON.
+        answer: Value,
+        /// Told once, after the writing.
+        written: Written,
+    },
 }
 
 impl core::fmt::Debug for Reply {
@@ -253,12 +260,19 @@ impl core::fmt::Debug for Reply {
                 .field("code", code)
                 .finish_non_exhaustive(),
             Self::Stream { .. } => f.debug_struct("Stream").finish_non_exhaustive(),
+            Self::Noted { answer, .. } => f
+                .debug_struct("Noted")
+                .field("answer", answer)
+                .finish_non_exhaustive(),
         }
     }
 }
 
 /// What writes a stream's body to the connection it is given.
 pub type Streaming = Box<dyn FnOnce(&mut (dyn Write + Send)) -> std::io::Result<()> + Send>;
+
+/// What is told whether an answer was written to the client: `false` when it could not be.
+pub type Written = Box<dyn FnOnce(bool) + Send>;
 
 /// What a message is answered with.
 #[derive(Debug)]
@@ -486,13 +500,16 @@ enum Refusal {
 fn serve<S: Service>(mut stream: TcpStream, service: &Arc<S>, port: u16, mut slot: Slot) {
     let _ = stream.set_write_timeout(Some(WRITE_LIMIT));
     let started = Instant::now();
-    let answer = match request(&mut stream, service, port, started, &mut slot) {
+    let mut written = None;
+    let answer = match request(&mut stream, service, port, started, &mut slot, &mut written) {
         Ok(answer) => answer,
         Err(Refusal::Status(code, reason)) => reply(code, reason, &[], ""),
         Err(Refusal::Closed) => return,
     };
-    let _ = stream.write_all(answer.as_bytes());
-    let _ = stream.flush();
+    let sent = stream.write_all(answer.as_bytes()).is_ok() && stream.flush().is_ok();
+    if let Some(written) = written {
+        written(sent);
+    }
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
@@ -503,6 +520,7 @@ fn request<S: Service>(
     port: u16,
     started: Instant,
     slot: &mut Slot,
+    written: &mut Option<Written>,
 ) -> Result<String, Refusal> {
     let mut buffer: Vec<u8> = Vec::new();
     let (head, body_start) = loop {
@@ -611,6 +629,13 @@ fn request<S: Service>(
     };
     Ok(match service.respond(&caller, &request) {
         Reply::Answer(Answer::Json(answer)) => json_reply(&answer),
+        Reply::Noted {
+            answer,
+            written: told,
+        } => {
+            *written = Some(told);
+            json_reply(&answer)
+        }
         Reply::Answer(Answer::Accepted) => reply(202, "Accepted", &[], ""),
         Reply::Answer(Answer::Unavailable) => reply(503, "Service Unavailable", &[], ""),
         Reply::Whole {
