@@ -14,8 +14,6 @@ import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_panel.dart';
 import 'package:canoa/surfaces/terminal_surface.dart';
 import 'package:canoa/theme/look.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
