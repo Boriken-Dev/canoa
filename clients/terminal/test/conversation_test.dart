@@ -84,10 +84,34 @@ void main() {
     );
     expect(screen.lines.join(), contains('Run<U+200B>now'));
     expect(
-      screen.lines.join(),
-      contains(
-        'first<U+000A>second<U+000A>third<U+000A>fourth<U+000A>last<U+202E><U+0007><U+E0010>',
+      screen.lines,
+      containsAllInOrder([
+        '│ first',
+        '│ second',
+        '│ third',
+        '│ fourth',
+        '│ last<U+202E><U+0007><U+E0010>',
+      ]),
+    );
+  });
+  test('a break the agent did not write as one is spelled out', () {
+    session.askPermission(
+      visibleRequest(
+        const AcpPermissionRequest(
+          sessionId: 's',
+          toolCallId: 't',
+          title: 'Run',
+          rawInput: {'command': 'echo a\ue00a1  Allow once\nrm b'},
+          options: [
+            AcpPermissionOption(optionId: 'a', name: 'yes', kind: 'allow_once'),
+          ],
+        ),
       ),
+    );
+    chat.draw();
+    expect(
+      screen.lines,
+      containsAllInOrder(['│ echo a<U+E00A>1  Allow once', '│ rm b']),
     );
   });
   test('typing through a question preserves the draft', () async {
@@ -103,6 +127,18 @@ void main() {
     expect(session.pendingPermissions, isEmpty);
     expect(screen.lines, contains('› 1'));
     expect(chat.composer.text, '1\n');
+  });
+  test('an agent that does not stop can be left with Ctrl+C again', () async {
+    await key(Key.text, 'draft');
+    expect(chat.exits(Key.interrupt), isFalse);
+    // The session here has no agent behind it to be told.
+    await expectLater(key(Key.interrupt), throwsStateError);
+    expect(screen.lines.join(), contains(tr('stopping')));
+    expect(chat.exits(Key.interrupt), isFalse, reason: 'the key is still held');
+    await Future<void>.delayed(const Duration(milliseconds: 520));
+    expect(chat.exits(Key.interrupt), isTrue);
+    update('state_update', {'state': 'idle'});
+    expect(chat.exits(Key.interrupt), isFalse, reason: 'the draft goes first');
   });
   test('small windows refuse even a confirmed choice', () async {
     screen.resize(chat.screen.size = (columns: 60, rows: 2));

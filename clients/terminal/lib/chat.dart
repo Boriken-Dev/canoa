@@ -5,19 +5,29 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
 import 'keys.dart';
 import 'renderer.dart';
 
-// The chat model folds controls in short descriptions into spaces.
+// The chat model folds controls in short descriptions into spaces, so they are spelled out before it. A line break becomes this
+// private character, which the text cannot hold itself: `disclose` spells that one out too.
+const _break = '\ue00a';
+String _lines(String text) =>
+    text.replaceAll('\r\n', '\n').split('\n').map(disclose).join(_break);
+
+/// The lines of a question's text, each behind a bar, so that none can pass for one of ours.
+Iterable<Line> _barred(String text) => text
+    .split(RegExp('[\n$_break]'))
+    .map((line) => [Span('│ ${disclose(line)}')]);
+
 AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
     AcpPermissionRequest(
       sessionId: q.sessionId,
       toolCallId: q.toolCallId,
       kind: q.kind,
       title: q.title == null ? null : disclose(q.title!),
-      description: q.description == null ? null : disclose(q.description!),
+      description: q.description == null ? null : _lines(q.description!),
       rawInput: switch (q.rawInput) {
         Map input => {
           for (final MapEntry(:key, :value) in input.entries)
             if (key is String)
-              disclose(key): value is String ? disclose(value) : value,
+              disclose(key): value is String ? _lines(value) : value,
         },
         _ => q.rawInput,
       },
@@ -38,6 +48,10 @@ const words = {
   'working': (
     'Working… {stop_turn_esc} to stop',
     'En curso… {stop_turn_esc} para detener',
+  ),
+  'stopping': (
+    'Stopping… {interrupt} again to exit',
+    'Deteniendo… {interrupt} otra vez para salir',
   ),
   'small': (
     'Window too small · {stop_turn_esc} to stop',
@@ -147,6 +161,10 @@ class Conversation {
   int _committed = 0;
   ChatMessage? _last;
   ChatTurn? _ended;
+
+  /// The turn that was asked to stop, and since when: an agent that does not stop must not keep the person here.
+  ChatTurn? _stopping;
+  final _asked = Stopwatch();
 
   Iterable<Line> _message(ChatMessage m) sync* {
     if (m.tool case final tool?) {
@@ -302,10 +320,10 @@ class Conversation {
           Span(' · ' + disclose(pending.title)),
         ]);
         if (pending.detail case final detail?) {
-          fixed.add([Span(disclose(detail))]);
+          fixed.addAll(_barred(detail));
         }
         if (pending.reason case final reason?) {
-          fixed.add([Span(disclose(reason))]);
+          fixed.addAll(_barred(reason));
         }
       }
     }
@@ -320,7 +338,17 @@ class Conversation {
     } else if (session.pendingQuestions.isNotEmpty) {
       live.add([Span(tr('question'))]);
     } else {
-      live.add([Span(tr(active == null ? 'ready' : 'working'))]);
+      live.add([
+        Span(
+          tr(
+            active == null
+                ? 'ready'
+                : active == _stopping
+                ? 'stopping'
+                : 'working',
+          ),
+        ),
+      ]);
       final tail = composer.after.characters;
       live.add([
         Span('› ${composer.before}'),
@@ -336,13 +364,25 @@ class Conversation {
     screen.draw(fixed, live);
   }
 
-  bool exits(Key key) =>
-      composer.text.isEmpty &&
-      (key == Key.eof || key == Key.interrupt && session.currentTurn == null);
+  /// Whether [key] ends the program: with nothing written, or with Ctrl+C again where the agent did not stop. A held key is not again.
+  bool exits(Key key) {
+    final turn = session.currentTurn;
+    if (key == Key.interrupt && turn != null) {
+      return turn == _stopping && _asked.elapsedMilliseconds >= 500;
+    }
+    return composer.text.isEmpty && (key == Key.eof || key == Key.interrupt);
+  }
 
   Future<void> press(Stroke stroke) async {
     if (stroke.key == Key.escape || stroke.key == Key.interrupt) {
-      if (session.currentTurn != null) {
+      if (session.currentTurn case final turn?) {
+        if (turn != _stopping) {
+          _stopping = turn;
+          _asked
+            ..reset()
+            ..start();
+        }
+        draw();
         await session.cancel();
       } else if (stroke.key == Key.interrupt) {
         composer.clear();

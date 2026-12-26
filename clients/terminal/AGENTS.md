@@ -4,7 +4,8 @@ Standalone Dart application. Run `dart run bin/canoa_tui.dart PROGRAM [ARG ...]`
 The executable and its arguments are the person's choice. The process inherits the
 current directory and environment. Its standard streams carry one local ACP conversation.
 The program owns the terminal while it runs. Ctrl+D exits with an empty message.
-Ctrl+C stops the active turn, clears an idle draft or exits when both are empty.
+Ctrl+C stops the active turn, clears an idle draft or exits when both are empty,
+and exits when pressed again for an agent that does not stop.
 Alt+Enter and encoded Shift+Enter insert a newline.
 Up and Down recall drafts. The full permission goes into history. Its options take
 keys after 700 ms of quiet. Earlier input stays in the draft. If the options do

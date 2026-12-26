@@ -66,12 +66,26 @@ void _readConsole(SendPort sink) {
   });
 }
 
-/// Dart exposes echo and line mode, but no switch for virtual terminal input.
+/// What the system's own program for terminal modes answers, null where it is not there.
+String? _stty(String arguments) {
+  try {
+    final done = Process.runSync('sh', ['-c', 'stty $arguments < /dev/tty']);
+    return done.exitCode == 0 ? (done.stdout as String).trim() : null;
+  } on ProcessException {
+    return null;
+  }
+}
+
+/// Dart exposes echo and line mode, but no switch for virtual terminal input nor for the keys that send signals.
 void Function() rawConsole() {
   final undo = <void Function()>[];
   void restore() {
     for (final reset in undo.reversed) {
-      reset();
+      try {
+        reset();
+      } on StdinException {
+        // The next one still has to run.
+      }
     }
   }
 
@@ -103,17 +117,20 @@ void Function() rawConsole() {
         if (stdout.hasTerminal) change(-11, 0, 5);
       });
     } else if (stdin.hasTerminal) {
-      final echo = stdin.echoMode,
-          line = stdin.lineMode,
-          newline = stdin.echoNewlineMode;
-      undo.add(() {
-        stdin.lineMode = line;
-        stdin.echoNewlineMode = newline;
-        stdin.echoMode = echo;
-      });
-      stdin.echoMode = false;
-      stdin.echoNewlineMode = false;
-      stdin.lineMode = false;
+      // With signals on, Ctrl+C would go to the agent as well, which runs in this terminal too, and end it. Off, it is a key; so
+      // are the ones that suspend the program or stop its output. Put back through the terminal itself: by then standard input
+      // is closed, and Dart's own switches fail on it.
+      if (_stty('-g') case final saved?) {
+        undo.add(() => _stty(saved));
+        _stty('-isig -ixon -icanon -echo min 1 time 0');
+      } else {
+        stdin.echoMode = false;
+        stdin.lineMode = false;
+        undo.add(() {
+          stdin.lineMode = true;
+          stdin.echoMode = true;
+        });
+      }
     }
     return restore;
   } catch (_) {

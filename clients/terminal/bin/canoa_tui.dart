@@ -209,7 +209,11 @@ Future<void> run(
       for (final signal in signals) {
         unawaited(signal.cancel());
       }
-      await input?.cancel();
+      // A read of standard input that is under way may never say that it ended, and nothing below may wait for it.
+      await input?.cancel().timeout(
+        const Duration(milliseconds: 200),
+        onTimeout: () {},
+      );
       try {
         if (child case final agent? when exitCode != 0) {
           // The standard streams can close before the process handle signals.
@@ -247,15 +251,17 @@ Future<void> run(
         );
       } finally {
         screen.restore();
-        await stdout.flush();
       }
     } finally {
       try {
+        // Before anything is waited for: a wait that never ends would let the process end with the terminal as it is.
         restore?.call();
       } finally {
         child?.kill();
         store.dispose();
-        await link?.close();
+        await Future.wait(
+          [stdout.flush(), if (link != null) link!.close()],
+        ).timeout(const Duration(milliseconds: 500), onTimeout: () => const []);
       }
     }
   }

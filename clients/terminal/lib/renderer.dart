@@ -14,10 +14,11 @@ final _unsafe = RegExp(
 String clean(String text) => text.replaceAll(_unsafe, '');
 
 final _hidden = RegExp(
-  r'[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]',
+  r'[\p{Cc}\p{Cf}\p{Co}\p{Default_Ignorable_Code_Point}\u2028\u2029]',
   unicode: true,
 );
 
+/// [text] with every character that draws nothing, or nothing known, spelled out.
 String disclose(String text) => text.replaceAllMapped(_hidden, (match) {
   final code = match[0]!.runes.first;
   return '<U+${code.toRadixString(16).toUpperCase().padLeft(4, '0')}>';
@@ -131,7 +132,7 @@ class Renderer {
     }
 
     final prefix = RegExp(
-      r'^( *)(?:[•>+-] |\d+[.)] )',
+      r'^( *)(?:[•│>+-] |\d+[.)] )',
     ).firstMatch(line.firstOrNull?.text ?? '');
     final indent = (prefix?.end ?? 0) + 2 <= size.columns
         ? prefix?.end ?? 0
