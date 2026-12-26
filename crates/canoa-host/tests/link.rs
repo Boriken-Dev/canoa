@@ -479,22 +479,23 @@ fn a_link_read_slowly_holds_up_no_other_and_a_large_message_arrives_whole() {
     let dir = cwd(&scratch);
     let pipes = Pipes::start(&scratch.0, &scratch.0.join("home"), &["--config", &config]);
     let large = "a line\nand another\n".repeat(400_000);
+    // Over the window of a stream, so what follows its echo waits until the link is read.
+    let over_a_window = "x".repeat(1_500_000);
     linked(&pipes, |mux| {
         let slow = mux.open("shared").expect("a link");
         let slow = Acp(&slow);
         let session = slow.open(&dir);
-        // Its echo is several times the window of a stream, and nothing reads it yet.
         slow.prompt(3, &session, &large);
+        assert_eq!(slow.answered(3), format!("echo: {large}"));
 
+        slow.prompt(4, &session, &over_a_window);
+        std::thread::sleep(Duration::from_secs(5));
         let other = mux.open("@control").expect("a link");
         let other = Acp(&other);
         for id in 1..20 {
             other.request(id, "sessions/running", json!({}));
         }
-        // The answer after the echo waits for as long as the link is not read.
-        std::thread::sleep(Duration::from_secs(2));
-
-        assert_eq!(slow.answered(3), format!("echo: {large}"));
+        assert_eq!(slow.answered(4), format!("echo: {over_a_window}"));
         pipes.close_input();
     });
     let status = pipes.ended_within(WAIT).expect("it ends with its input");
