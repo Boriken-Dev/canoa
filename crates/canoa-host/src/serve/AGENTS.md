@@ -2,6 +2,8 @@
 
 ## Serving (`canoa_host::serve`)
 
+A serving host with a state directory, no portal, also binds the link pipe (`serve/linked.rs`: `links.sock` or its named pipe), where `canoa link` proves `links.key` and the host proves the home's Noise key. A connection there is served as `Local` is, over one cabuya multiplexer with a stream for each link, and each link has a client id of its own (`KEY#N`) in a shared session, so linked programs and the application take part side by side.
+
 ```rust
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
 pub const MAX_UNPROVEN: usize = 64;

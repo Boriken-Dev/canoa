@@ -289,11 +289,14 @@ pub(crate) enum Reach {
     Extension,
     /// The application in this process.
     InProcess,
+    /// A program of this user that `canoa link` carries, held to what the application in this process is: it proved the home's
+    /// link key, or this process serves it over its own standard streams. The number tells its client id from another's.
+    Linked(u32),
 }
 
 impl Reach {
     pub(crate) const fn in_process(self) -> bool {
-        matches!(self, Self::InProcess)
+        matches!(self, Self::InProcess | Self::Linked(_))
     }
 }
 

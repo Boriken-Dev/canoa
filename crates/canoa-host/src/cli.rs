@@ -20,6 +20,7 @@ mod args;
 mod bridge;
 mod commands;
 mod history;
+mod link;
 mod mcp_tasks;
 mod office;
 #[cfg(all(unix, feature = "portal"))]
@@ -170,6 +171,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         #[cfg(all(unix, feature = "portal"))]
         Command::Portal(args) => portal::portal(&args, front),
         Command::Serve(args) => commands::serve(&args, front),
+        Command::Link(args) => link::link(&args, front),
         Command::Check(args) => commands::check(&args, front),
         #[cfg(unix)]
         Command::ContainerEntry(args) => commands::container_entry(args, front),
@@ -471,6 +473,7 @@ impl Cli {
                 | Command::Launch { .. }
                 | Command::McpBridge
                 | Command::NativeHost { .. }
+                | Command::Link(_)
                 | Command::McpShim { .. }
                 | Command::Dial(_)
                 | Command::Forward(_)

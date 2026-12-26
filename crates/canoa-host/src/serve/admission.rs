@@ -221,6 +221,12 @@ impl Local {
         self.open_with(entry, None)
     }
 
+    /// [`Local::open`], for the program `canoa link` carries: the same connection, under a client id of its own in a session
+    /// other clients of this process's key take part in.
+    pub(crate) fn open_linked(&self, entry: &str, number: u32) -> Result<Link, LocalError> {
+        self.open_reaching(entry, None, Reach::Linked(number))
+    }
+
     /// Whether `entry`'s sessions outlive their connections (`shared = true`); `None` when the host serves no such entry.
     pub(crate) fn keeps(&self, entry: &str) -> Option<bool> {
         self.served
@@ -278,6 +284,15 @@ impl Local {
         entry: &str,
         context: Option<delegate::ChildContext>,
     ) -> Result<Link, LocalError> {
+        self.open_reaching(entry, context, Reach::InProcess)
+    }
+
+    fn open_reaching(
+        &self,
+        entry: &str,
+        context: Option<delegate::ChildContext>,
+        reach: Reach,
+    ) -> Result<Link, LocalError> {
         if entry == control::NAME {
             // Only this process's own link opens it; a task's connection has no entry of that name, whatever the list holds.
             return if reaches_control(entry, context.as_ref()) {
@@ -329,7 +344,7 @@ impl Local {
                     &*host,
                     &peer,
                     context.as_ref(),
-                    (Reach::InProcess, &raw),
+                    (reach, &raw),
                 );
                 host.close();
             })

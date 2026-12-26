@@ -158,6 +158,9 @@ pub(super) enum Command {
     Serve(Box<ServeArgs>),
     /// Check canoa.cfg's [host] table and print its entries, serving nothing.
     Check(ConfigArgs),
+    /// Carries a program's links to the host over this command's standard streams, with no address and no pairing. It joins
+    /// the host that runs on this home, or serves one itself for as long as its input stays open.
+    Link(LinkArgs),
     /// The first process of a person's container: writes the name service files for the person NAME (passwd, group and, with
     /// `sudo` rights, sudoers), makes the folder of the host's sockets and runs this program with the arguments after `--` as
     /// them, in the person's environment. The portal's controller says who with CANOA_USER and CANOA_RIGHTS.
@@ -1066,6 +1069,13 @@ pub(super) struct ControlArgs {
     pub(super) config: ConfigArgs,
     /// The request, one JSON-RPC line; `@FILE` reads it from the file, which a large one needs on a command line that is short.
     pub(super) request: String,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct LinkArgs {
+    /// canoa.cfg files, as `serve --config` reads them; a host that is already running keeps its own.
+    #[arg(long, env = canoa::brand::CONFIG)]
+    pub(super) config: Option<String>,
 }
 
 #[derive(Debug, Args)]

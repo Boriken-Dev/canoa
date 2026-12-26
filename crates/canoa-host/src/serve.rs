@@ -50,6 +50,7 @@ mod connection;
 mod door;
 mod kept;
 mod limit;
+pub(crate) mod linked;
 mod options;
 mod sessions;
 mod warm;
@@ -605,6 +606,7 @@ pub struct Serving {
     listening: Vec<Listening>,
     /// The pipe a browser's native messaging host relays to, unless `[host.native]` turns it off.
     door: Option<Door>,
+    link: Option<linked::LinkDoor>,
     /// The address a portal's link listens on, when the host runs for a portal with one.
     portal_link: Option<core::net::SocketAddr>,
 }
@@ -792,6 +794,12 @@ impl Serving {
                 .name("canoa-door".to_owned())
                 .spawn(move || door.run(&shared))
         });
+        let link = self.link.map(|link| {
+            let shared = Arc::clone(&self.shared);
+            thread::Builder::new()
+                .name("canoa-link-pipe".to_owned())
+                .spawn(move || link.run(&shared))
+        });
         let threads: Vec<_> = self
             .listeners
             .into_iter()
@@ -818,6 +826,10 @@ impl Serving {
         }
         if let Some(Ok(door)) = door {
             let _ = door.join();
+        }
+        // Each link is told why it ends before the process does.
+        if let Some(Ok(link)) = link {
+            let _ = link.join();
         }
         // The stop that ended the listeners may still be ending agents on its own thread.
         stopper.stop_agents();

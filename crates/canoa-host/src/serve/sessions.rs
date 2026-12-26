@@ -248,7 +248,7 @@ impl Policy for Access {
         let Some(shared) = self.shared.upgrade() else {
             return Verdict::Deny("the host is stopping".to_owned());
         };
-        let Ok(peer) = client.id.as_str().parse::<PeerId>() else {
+        let Ok(peer) = key_of(&client.id).parse::<PeerId>() else {
             return Verdict::Deny("not a key of this host".to_owned());
         };
         let own = peer == shared.method.peer_id();
@@ -1499,6 +1499,23 @@ fn error_to(request: &Value, message: &str) -> Vec<u8> {
         .into_bytes()
 }
 
+/// The id a connection has in a session: its key, and a number for a linked program's, so that several of them, and the
+/// application of the same key, take part side by side rather than each taking the other's place.
+fn client_id(peer: &PeerId, reach: super::Reach) -> String {
+    match reach {
+        super::Reach::Linked(number) => format!("{peer}#{number}"),
+        _ => peer.to_string(),
+    }
+}
+
+/// The key of a client id.
+fn key_of(client: &ClientId) -> &str {
+    client
+        .as_str()
+        .split_once('#')
+        .map_or(client.as_str(), |(key, _)| key)
+}
+
 /// Serves one connection of a shared entry: the client opens a session, or attaches to one that is running.
 pub(super) fn serve<C: Channel>(
     shared: &Arc<Shared>,
@@ -1508,7 +1525,7 @@ pub(super) fn serve<C: Channel>(
     (first, peer): (&[u8], &PeerId),
     reach: super::Reach,
 ) {
-    let who = Client::new(peer.to_string())
+    let who = Client::new(client_id(peer, reach))
         .label(served.name.clone())
         .role("operator")
         .subject(if *peer == shared.method.peer_id() {

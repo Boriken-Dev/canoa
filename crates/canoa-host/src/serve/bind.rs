@@ -25,6 +25,7 @@ use super::admission::{DelegationHost, page_grants, read_admitted};
 use super::connection::unproven_limits;
 use super::door::Door;
 use super::kept;
+use super::linked::LinkDoor;
 use super::{
     ACP_CAPABILITY, Agent, Agents, Bound, Gate, Listening, Run, ServeError, ServeOptions, Served,
     Serving, Shared, entry_profiles, home_from_environment, private_starter, refresh_of,
@@ -695,7 +696,7 @@ fn bind_harness_entry(
 }
 
 fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError> {
-    let (listener, url) = if entry.local {
+    let (listener, url) = if entry.local || state.options.no_listeners {
         (None, format!("local://{}", entry.name))
     } else {
         let (bound, url) = bind_listen(
@@ -989,6 +990,9 @@ fn bind_control_entry(state: &mut BindState<'_>) -> Result<(), ServeError> {
     let Some(listen) = &settings.listen else {
         return Ok(());
     };
+    if state.options.no_listeners {
+        return Ok(());
+    }
     let (bound, url) = bind_listen(
         control::NAME,
         "control",
@@ -1720,6 +1724,7 @@ impl Serving {
             local_only: state.local_only,
             listening: state.listening,
             door: None,
+            link: None,
             portal_link: None,
         };
         serving
@@ -1744,6 +1749,7 @@ impl Serving {
             served: serving.local().served,
             usage: usage_log.clone(),
         }));
+        serving.link = serving.open_link(options);
         serving.attach_delegation(config, dialer, usage_log);
 
         if let Some(sockets) = &options.portal {
@@ -1772,11 +1778,23 @@ impl Serving {
         Ok(serving)
     }
 
+    /// Binds the pipe `canoa link` reaches this host on, in the home, when it has one and is no portal's. A pipe that cannot
+    /// be bound is logged and left out: the host serves without it.
+    fn open_link(&self, options: &ServeOptions) -> Option<LinkDoor> {
+        let home = options.state_dir.as_ref()?;
+        if options.portal.is_some() {
+            return None;
+        }
+        LinkDoor::bind(home, self.local())
+            .inspect_err(|why| tracing::warn!("canoa link cannot reach this host: {why}"))
+            .ok()
+    }
+
     /// Binds the native door in the home, when the configuration and the options leave one. A door that cannot be bound is
     /// logged and left out: the host serves its entries without it.
     fn open_door(&self, config: &Config, options: &ServeOptions) -> Option<Door> {
         let home = options.state_dir.as_ref()?;
-        if !config.native.enabled || options.portal.is_some() {
+        if !config.native.enabled || options.portal.is_some() || options.no_listeners {
             return None;
         }
         let name = match crate::native::door_name(home) {

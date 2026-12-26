@@ -105,7 +105,7 @@ pub fn pair_door_name(home: &Path) -> Result<PipeName, pipe::Error> {
     name_in(home, "native-pair", "-pair")
 }
 
-fn name_in(home: &Path, file: &str, suffix: &str) -> Result<PipeName, pipe::Error> {
+pub(crate) fn name_in(home: &Path, file: &str, suffix: &str) -> Result<PipeName, pipe::Error> {
     let path = fs::canonicalize(home)
         .or_else(|_| std::path::absolute(home))
         .unwrap_or_else(|_| home.to_owned());
@@ -348,7 +348,7 @@ pub(crate) fn origin_allows_in(db: &HostDb, peer: &str, origin: &str) -> bool {
 }
 
 /// Whether the other end of a stream is the user this process runs as.
-fn same_user(identity: &OsIdentity) -> io::Result<bool> {
+pub(crate) fn same_user(identity: &OsIdentity) -> io::Result<bool> {
     Ok(identity.is_current_user()?.unwrap_or(false))
 }
 

@@ -1,0 +1,275 @@
+//! The links of `canoa link`: one cabuya multiplexer carrying a stream for each link, the stream's protocol the link's name
+//! (`@control`, `@tools` or an entry's). A second `canoa` of this user reaches a running host's over a pipe or Unix socket of the
+//! home. The operating system's access control stands first (this user alone); then the caller proves the home's link key, which
+//! the host takes and no other, and the host proves the home's own Noise key, which the caller takes and no other.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "threads, atomics and the clock are std's"
+)]
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::thread;
+use std::time::Duration;
+
+use cabuya::auth::{self, Identity, Method, Proof, Sealed, Trust};
+use cabuya::mux::{CloseReason, Limits, LinkStream as _, Mux, Side, Stream, StreamLife};
+use coqui_transport::{Channel, Failure};
+
+use super::{Local, LocalError, Shared};
+use crate::home::Home;
+use crate::local::{Link, LinkError};
+use crate::pipe::{self, PipeChannel, PipeName};
+
+/// The file of the key a `canoa link` proves, in the home.
+pub(crate) const KEY_FILE: &str = "links.key";
+/// The largest frame of the multiplexer: a part of a message and its header.
+pub(crate) const MAX_FRAME: usize = 64 * 1024 + 1024;
+/// How long a peer has to prove its key.
+const PROOF_LIMIT: Duration = Duration::from_secs(15);
+/// How often a wait looks whether the host is stopping or the stream has ended.
+const POLL: Duration = Duration::from_millis(100);
+
+/// The number of the next linked connection, which keeps each one a client of its own in a shared session.
+static NEXT: AtomicU32 = AtomicU32::new(1);
+
+fn name(home: &Path) -> Result<PipeName, pipe::Error> {
+    crate::native::name_in(home, "links.sock", "-links")
+}
+
+fn key(home: &Home) -> Result<Identity, String> {
+    Identity::open_or_create(&home.dir().join(KEY_FILE), Method::Noise)
+        .map_err(|error| format!("{KEY_FILE}: {error}"))
+}
+
+/// A running host's end of the pipe.
+pub(super) struct LinkDoor {
+    listener: pipe::Listener,
+    identity: Identity,
+    client: Identity,
+    local: Local,
+}
+
+impl LinkDoor {
+    /// Binds the pipe in the home `dir`.
+    pub(super) fn bind(dir: &Path, local: Local) -> Result<Self, String> {
+        let home = Home::at(dir);
+        let name = name(dir).map_err(|error| error.to_string())?;
+        let identity = home.noise_identity().map_err(|error| error.to_string())?;
+        let client = key(&home)?;
+        Ok(Self {
+            listener: pipe::Listener::bind(&name).map_err(|error| error.to_string())?,
+            identity,
+            client,
+            local,
+        })
+    }
+
+    /// Takes connections until the host stops, and returns once each has ended.
+    pub(super) fn run(self, shared: &Arc<Shared>) {
+        let mut connections = Vec::new();
+        while !shared.stopped.load(Ordering::SeqCst) {
+            let stream = match self.listener.accept_timeout(Some(POLL)) {
+                Ok(stream) => stream,
+                Err(pipe::Error::TimedOut) => continue,
+                Err(error) => {
+                    tracing::warn!("a connection to the link pipe failed: {error}");
+                    thread::sleep(POLL);
+                    continue;
+                }
+            };
+            // The system's access control already keeps others off the name; who is there is asked all the same.
+            let own = stream
+                .peer()
+                .and_then(|identity| crate::native::same_user(&identity));
+            if !own.is_ok_and(|same| same) {
+                tracing::warn!("a connection to the link pipe from another user was closed");
+                continue;
+            }
+            let Some(entered) = shared.unproven.enter() else {
+                tracing::warn!("a connection to the link pipe was dropped: too many are unproven");
+                continue;
+            };
+            let (identity, client, local) = (
+                self.identity.clone(),
+                self.client.peer_id(),
+                self.local.clone(),
+            );
+            let spawned = thread::Builder::new()
+                .name("canoa-link".to_owned())
+                .spawn(move || {
+                    let channel = PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE);
+                    let proof = match Proof::builder(identity)
+                        .initiators(Trust::pinned([client]))
+                        .build()
+                    {
+                        Ok(proof) => proof,
+                        Err(error) => return tracing::warn!("the link's proof: {error}"),
+                    };
+                    let length = proof.method().record_length(MAX_FRAME);
+                    let established = match auth::prove(&proof, &channel, PROOF_LIMIT, length) {
+                        Ok(established) if established.peer == client => established,
+                        Ok(_) => return tracing::info!("a key was refused on the link pipe"),
+                        Err(error) => {
+                            return tracing::info!("a key was refused on the link pipe: {error}");
+                        }
+                    };
+                    drop(entered);
+                    let sealed = Sealed::new(&channel, established.session);
+                    serve(&sealed, &local);
+                    sealed.close();
+                    channel.close();
+                });
+            match spawned {
+                Ok(handle) => connections.push(handle),
+                Err(error) => tracing::warn!("a connection to the link pipe was dropped: {error}"),
+            }
+            connections.retain(|handle| !handle.is_finished());
+        }
+        for connection in connections {
+            let _ = connection.join();
+        }
+    }
+}
+
+/// Serves the links opened on `channel` as [`Local`] opens them, until the channel ends or the host stops.
+pub(crate) fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
+    let shared = &local.shared;
+    let mut limits = Limits::default();
+    limits.max_message = shared.max_line;
+    Mux::run(channel, Side::Answered, limits, None, |mux| {
+        thread::scope(|scope| {
+            while !shared.stopped.load(Ordering::SeqCst) {
+                let incoming = match mux.accept(Some(POLL)) {
+                    Ok(Some(incoming)) => incoming,
+                    Err(Failure::Timeout) => continue,
+                    Ok(None) | Err(_) => break,
+                };
+                let stream = incoming.stream;
+                let number = NEXT.fetch_add(1, Ordering::Relaxed);
+                match local.open_linked(&incoming.protocol, number) {
+                    Ok(link) => {
+                        let spawned = thread::Builder::new()
+                            .name("canoa-link-stream".to_owned())
+                            .spawn_scoped(scope, move || {
+                                carry(&stream, &link, &shared.stopped);
+                            });
+                        if let Err(error) = spawned {
+                            tracing::warn!("a link was dropped: {error}");
+                        }
+                    }
+                    Err(error @ LocalError::NoEntry) => {
+                        stream.close_with(CloseReason::Refused, &error.to_string());
+                    }
+                    Err(error) => stream.close_with(CloseReason::Revoked, &error.to_string()),
+                }
+            }
+        });
+    });
+}
+
+/// One link: each message of the stream to the host's connection and back, until either ends.
+fn carry<C: Channel + Sync>(stream: &Stream<'_, C>, link: &Link, stopped: &AtomicBool) {
+    let done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let from_client = scope.spawn(|| {
+            while !done.load(Ordering::SeqCst) {
+                match stream.receive(Some(POLL)) {
+                    Ok(Some(message)) => match link.send(&message) {
+                        Ok(()) => {}
+                        Err(error @ LinkError::TooLong { .. }) => {
+                            stream.close_with(CloseReason::Broken, &error.to_string());
+                            break;
+                        }
+                        Err(_) => break,
+                    },
+                    Err(Failure::Timeout) => {}
+                    Ok(None) | Err(_) => break,
+                }
+            }
+            // The client is done with it, or it is over: the host's connection ends with it.
+            link.close();
+        });
+        loop {
+            match link.receive(Some(POLL)) {
+                Ok(Some(message)) if message.is_empty() => {}
+                Ok(Some(message)) => {
+                    if !hand_over(stream, &message) {
+                        break;
+                    }
+                }
+                Err(LinkError::Timeout) if stream.life() != StreamLife::Gone => {}
+                Ok(None) | Err(_) => break,
+            }
+        }
+        done.store(true, Ordering::SeqCst);
+        link.close();
+        if stopped.load(Ordering::SeqCst) {
+            stream.close_with(CloseReason::Revoked, "the host is stopping");
+        } else {
+            stream.close_with(CloseReason::Done, "");
+        }
+        let _ = from_client.join();
+    });
+}
+
+/// Sends one message, waiting for as long as the client is slow to read this link; `false` once the link cannot take it.
+fn hand_over<C: Channel>(stream: &Stream<'_, C>, message: &[u8]) -> bool {
+    loop {
+        match stream.send_within(message, POLL) {
+            Ok(()) => return true,
+            Err(Failure::NoProgress) if stream.life() != StreamLife::Gone => {}
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Why a running host's links could not be reached.
+pub(crate) enum DialError {
+    /// Nothing listens: no host is up yet, or the one running takes no link.
+    NotListening,
+    /// Anything else, in words.
+    Failed(String),
+}
+
+/// Reaches the links of the host that runs on `home` and runs `work` with the sealed channel they are carried on.
+pub(crate) fn dial<T>(
+    home: &Home,
+    work: impl FnOnce(&Sealed<'_, PipeChannel>) -> T,
+) -> Result<T, DialError> {
+    let failed = |error: &dyn core::fmt::Display| DialError::Failed(error.to_string());
+    let name = name(home.dir()).map_err(|error| failed(&error))?;
+    let channel =
+        PipeChannel::connect(&name, auth::MAX_PROOF_MESSAGE).map_err(|error| match error {
+            pipe::Error::NotListening => DialError::NotListening,
+            other => failed(&other),
+        })?;
+    // Whatever listens on the name is this user's own process or it is told nothing.
+    let owner = channel
+        .peer()
+        .and_then(|identity| crate::native::same_user(&identity));
+    if !owner.is_ok_and(|same| same) {
+        return Err(failed(&"the link pipe is not held by this user"));
+    }
+    let host = home.noise_identity().map_err(|error| failed(&error))?;
+    let host = host.peer_id();
+    let proof = Proof::builder(key(home).map_err(DialError::Failed)?)
+        .responders(Trust::pinned([host]))
+        .build()
+        .map_err(|error| failed(&error))?;
+    let length = proof.method().record_length(MAX_FRAME);
+    let established = auth::prove_out(&proof, &channel, PROOF_LIMIT, length)
+        .map_err(|error| failed(&format!("the running host did not prove its key: {error}")))?;
+    if established.peer != host {
+        return Err(failed(
+            &"the running host proved a key other than this home's",
+        ));
+    }
+    let sealed = Sealed::new(&channel, established.session);
+    let outcome = work(&sealed);
+    sealed.close();
+    channel.close();
+    Ok(outcome)
+}

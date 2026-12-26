@@ -140,6 +140,14 @@ impl ActivityLedger {
         Activity::busy(reasons)
     }
 
+    /// How many prompt turns run, or wait for the person.
+    pub(crate) fn turns(&self) -> u32 {
+        self.lock()
+            .held
+            .get(kind::TURN)
+            .map_or(0, |names| names.values().sum())
+    }
+
     /// How long nothing has held the host; zero while something does.
     pub(crate) fn idle_for(&self) -> Duration {
         Duration::from_millis(self.activity().idle_ms)
