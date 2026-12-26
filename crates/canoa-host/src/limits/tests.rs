@@ -538,3 +538,42 @@ fn a_new_window_starts_over() {
     assert_eq!((tomorrow.state, tomorrow.used), (State::Ok, Some(0)));
     assert_ne!(today.window_key(), tomorrow.window_key());
 }
+
+#[test]
+fn a_session_at_a_stop_is_told_so_before_a_turn_of_the_hosts_and_keeps_its_allowance() {
+    let dir = folder("next");
+    let now = crate::usage_splice::unix_now();
+    let log = Arc::new(UsageLog::open(dir.clone(), 400, now));
+    let limits = limits_of(
+        &log,
+        &dir,
+        "[host.usage.limits.cap]\naccount = \"work\"\ntokens = 1000\nwindow = \"day\"\nstop_permille = 1000\n",
+    );
+    let work = Asking {
+        session: "s1",
+        context: Context {
+            account: Some("id-work"),
+            profile: Some("review"),
+            model: None,
+        },
+    };
+    assert_eq!(limits.holds_next_turn("s1"), None, "nothing was asked yet");
+    assert!(limits.gate(&work).refused.is_none());
+    assert_eq!(limits.holds_next_turn("s1"), None);
+    log.record(
+        &turn("id-work", "s1", Some("review")),
+        &spend("s1", 1500, None),
+        now,
+    );
+    let (why, until) = limits
+        .holds_next_turn("s1")
+        .expect("the account is stopped");
+    assert!(why.contains("Limit cap stopped"), "{why}");
+    assert!(until.is_some_and(|at| at > now), "{until:?}");
+    assert_eq!(limits.holds_next_turn("another"), None);
+    limits.allow("cap", Some("s1")).expect("the limit exists");
+    assert_eq!(limits.holds_next_turn("s1"), None);
+    assert_eq!(limits.holds_next_turn("s1"), None, "asking uses nothing");
+    assert!(limits.gate(&work).refused.is_none(), "the turn uses it");
+    assert!(limits.holds_next_turn("s1").is_some());
+}

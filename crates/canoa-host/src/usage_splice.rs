@@ -592,7 +592,8 @@ impl Splice {
                 &json!({"jsonrpc": "2.0", "method": "session/update", "params": {
                     "sessionId": session,
                     "update": {"sessionUpdate": "agent_message_chunk",
-                        "content": {"type": "text", "text": text}},
+                        "content": {"type": "text", "text": text},
+                        "_meta": {META_KEY: {"notice": true}}},
                 }}),
             )
             .ok()

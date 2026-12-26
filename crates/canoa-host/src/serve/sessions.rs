@@ -31,11 +31,14 @@ use serde_json::{Value, json};
 
 use super::kept::{Keeper, Kept, Lasting};
 use super::watch::{self, Check, Watch};
+mod turns;
 use super::{FIRST_MESSAGE, Served, Shared};
 use crate::approve::shared::{Answers, Decided};
 use crate::control::{self, Grant, SharedSessions};
 use crate::local::{self, Link};
 use crate::usage_splice::TreeUse;
+use turns::HostTurn;
+pub(super) use turns::Port;
 
 /// How often the driver and each client's writer look up to see whether anything ended.
 const POLL: Duration = Duration::from_millis(50);
@@ -415,6 +418,10 @@ struct State {
     reloads: BTreeMap<String, Reload>,
     /// How many of them have been sent, for their ids.
     reload_count: u64,
+    /// The turn the host handed the session for a service, until the agent has taken or turned it down.
+    host_turn: Option<HostTurn>,
+    /// How many turns the host has handed, for their ids.
+    turn_count: u64,
 }
 
 /// What names the session a `session/prompt` is for.
@@ -822,6 +829,7 @@ impl Session {
         if self.reload_step(&mut state, &message) {
             return;
         }
+        Self::judge_turn(&mut state, &message);
         match &mut state.phase {
             Phase::Boot(_) => self.boot_from_agent(&mut state, bytes, &message, now),
             Phase::Live(hub) => {
@@ -1349,71 +1357,21 @@ impl Session {
         let Some(client) = state.watch.as_ref().map(|watching| watching.client.clone()) else {
             return (Vec::new(), None);
         };
-        let Phase::Live(hub) = &mut state.phase else {
-            return (Vec::new(), None);
+        let session = match &state.phase {
+            Phase::Live(hub) => hub.session_id().to_owned(),
+            _ => return (Vec::new(), None),
         };
         state.watch_count = state.watch_count.saturating_add(1);
         let id = format!("{WATCH_ID}{}", state.watch_count);
-        let session = hub.session_id().to_owned();
         let prompt = json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt",
             "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]}});
-        let mut outputs = Vec::new();
-        if hub.attached().any(|each| each.id == client.id) {
-            state.watch_asks.insert((client.id.clone(), id.clone()));
-            let before = hub.head();
-            match hub.from_client(&client.id, &prompt) {
-                Ok(sent) => outputs = sent,
-                Err(error) => return (outputs, Some(error.to_string())),
-            }
-            // The hub does not echo a prompt to the client that sent it, and this one's person did not type it: it is shown
-            // the prompt as the others are.
-            let echoed: Vec<Value> = hub.log_after(before).cloned().collect();
-            outputs.extend(echoed.into_iter().map(|message| Output::ToClient {
-                client: client.id.clone(),
-                message,
-            }));
-        } else {
-            if let Err(error) = hub.connect(client.clone()) {
-                let why = match error {
-                    HubError::Refused(why) => why,
-                    other => other.to_string(),
-                };
-                return (outputs, Some(why));
-            }
-            let resume = json!({"jsonrpc": "2.0", "id": format!("{id}-attach"),
-                "method": "session/resume", "params": {"sessionId": session}});
-            for sent in [
-                hub.from_client(&client.id, &resume),
-                hub.from_client(&client.id, &prompt),
-                hub.disconnect(&client.id),
-            ] {
-                outputs.extend(sent.unwrap_or_default());
-            }
-        }
-        // A refusal is answered at once, under the prompt's id.
-        let refused = outputs.iter().find_map(|output| match output {
-            Output::ToClient {
-                client: to,
-                message,
-            } if *to == client.id
-                && message.get("id").and_then(Value::as_str) == Some(id.as_str()) =>
-            {
-                message
-                    .pointer("/error/message")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            }
-            _ => None,
-        });
-        if refused.is_some() {
-            state.watch_asks.remove(&(client.id, id));
-        }
-        (outputs, refused)
+        Self::send_prompt(state, &client, &id, &prompt)
     }
 
     /// The agent's end: the hub says so to whoever is attached, and what they are sent is the last of it.
     fn finish(&self, host_stopping: bool) {
         let mut state = self.lock();
+        Self::lose_turn(&mut state);
         // A session the host's stopping interrupted is kept to go on with; one that ended on its own, or by a client's word or
         // the idle rule, is over, and so is what was kept of it. What follows (the hub telling the clients) is not written.
         if let Some(keeper) = state.keeper.take()
@@ -1753,6 +1711,8 @@ fn open<C: Channel>(
             watch_count: 0,
             reloads: BTreeMap::new(),
             reload_count: 0,
+            host_turn: None,
+            turn_count: 0,
         }),
     });
     let (outbox, queue) = mailbox();
@@ -1876,6 +1836,8 @@ fn send<C: Channel>(channel: &C, message: &[u8], done: &AtomicBool) -> Result<()
 
 #[cfg(test)]
 mod tests {
+    use canoa::session_service::{Turn, TurnOutcome, TurnResult};
+
     use super::*;
 
     fn all_grants() -> BTreeSet<Grant> {
@@ -1997,6 +1959,8 @@ mod tests {
                 watch_count: 0,
                 reloads: BTreeMap::new(),
                 reload_count: 0,
+                host_turn: None,
+                turn_count: 0,
             }),
         });
         (session, host)
@@ -2048,6 +2012,122 @@ mod tests {
             got.extend(serde_json::from_slice::<Value>(&bytes).ok());
         }
         got
+    }
+
+    /// Hands the session a turn on a thread of its own, and says the id the agent was asked it under.
+    fn handed(
+        session: &Arc<Session>,
+        host: &Link,
+        within: Duration,
+    ) -> (std::thread::JoinHandle<TurnOutcome>, Value) {
+        let turned = Arc::clone(session);
+        let waiting = std::thread::spawn(move || {
+            let turn = Turn::new("the person answered", "asks", vec!["a1".to_owned()]);
+            turned.hand_turn_within(&Client::new("owner".to_owned()), &turn, within)
+        });
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(prompt) = agent_got(host)
+                .into_iter()
+                .find(|message| message["method"] == "session/prompt")
+            {
+                return (waiting, prompt["id"].clone());
+            }
+            assert!(Instant::now() < until, "the agent is asked the turn");
+        }
+    }
+
+    fn from_agent(session: &Session, message: &Value) {
+        session.agent_said(message.to_string().as_bytes());
+    }
+
+    fn update(kind: &str) -> Value {
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s",
+            "update": {"sessionUpdate": kind, "content": {"type": "text", "text": "x"}}}})
+    }
+
+    #[test]
+    fn a_link_cut_before_the_agent_showed_the_turn_is_not_known_and_after_it_is_accepted() {
+        let (session, host, _inboxes) = open_with_two_clients();
+        let (waiting, _) = handed(&session, &host, Duration::from_secs(20));
+        // What an agent may say at any time says nothing of the turn.
+        from_agent(&session, &update("available_commands_update"));
+        session.finish(false);
+        assert_eq!(waiting.join().expect("done").result, TurnResult::Unknown);
+
+        let (session, host, _inboxes) = open_with_two_clients();
+        let (waiting, _) = handed(&session, &host, Duration::from_secs(20));
+        from_agent(&session, &update("agent_thought_chunk"));
+        session.finish(false);
+        assert_eq!(waiting.join().expect("done").result, TurnResult::Accepted);
+    }
+
+    #[test]
+    fn an_agent_that_says_nothing_in_time_leaves_the_turn_not_known() {
+        let (session, host, _inboxes) = open_with_two_clients();
+        let (waiting, _) = handed(&session, &host, Duration::from_millis(200));
+        assert_eq!(waiting.join().expect("done").result, TurnResult::Unknown);
+    }
+
+    #[test]
+    fn the_agents_error_and_a_limits_stop_are_refusals_and_the_limit_says_when_to_try_again() {
+        let (session, host, _inboxes) = open_with_two_clients();
+        let (waiting, id) = handed(&session, &host, Duration::from_secs(20));
+        from_agent(
+            &session,
+            &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "signed out"}}),
+        );
+        let outcome = waiting.join().expect("done");
+        assert_eq!(outcome.result, TurnResult::Refused);
+        assert_eq!(outcome.why.as_deref(), Some("signed out"));
+
+        let (session, host, _inboxes) = open_with_two_clients();
+        let (waiting, id) = handed(&session, &host, Duration::from_secs(20));
+        from_agent(
+            &session,
+            &json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "refusal",
+                "_meta": {"dev.boriken.canoa/limit": {"limit": "daily", "used_permille": 1000, "resets_at": 7}}}}),
+        );
+        let outcome = waiting.join().expect("done");
+        assert_eq!(outcome.result, TurnResult::Refused);
+        assert!(outcome.why.expect("why").contains("daily"));
+        assert_eq!(outcome.retry_at_ms, Some(7000));
+    }
+
+    #[test]
+    fn a_notice_of_the_hosts_limits_is_not_the_agent_taking_the_turn() {
+        let (session, host, _inboxes) = open_with_two_clients();
+        let (waiting, id) = handed(&session, &host, Duration::from_secs(20));
+        let mut notice = update("agent_message_chunk");
+        notice["params"]["update"]["_meta"] = json!({"dev.boriken.canoa/limit": {"notice": true}});
+        from_agent(&session, &notice);
+        from_agent(
+            &session,
+            &json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "refusal",
+                "_meta": {"dev.boriken.canoa/limit": {"limit": "daily", "used_permille": 1000, "resets_at": 7}}}}),
+        );
+        assert_eq!(waiting.join().expect("done").result, TurnResult::Refused);
+    }
+
+    #[test]
+    fn a_turn_is_handed_only_when_nothing_runs_waits_or_asks() {
+        let turn = Turn::new("t", "asks", Vec::new());
+        let owner = Client::new("owner".to_owned());
+        let prompt = json!({"jsonrpc": "2.0", "id": 2, "method": "session/prompt",
+            "params": {"sessionId": "s", "prompt": [{"type": "text", "text": "mine"}]}});
+
+        let (session, host, _inboxes) = open_with_two_clients();
+        session.client_said(&ClientId::from("a"), prompt.to_string().as_bytes());
+        agent_got(&host);
+        let outcome = session.hand_turn_within(&owner, &turn, Duration::from_millis(100));
+        assert_eq!(outcome.result, TurnResult::Busy, "{outcome:?}");
+        assert!(agent_got(&host).is_empty(), "nothing was sent");
+
+        let (session, host, _inboxes) = open_with_two_clients();
+        from_agent(&session, &serde_json::from_slice(&ask(9)).expect("JSON"));
+        let outcome = session.hand_turn_within(&owner, &turn, Duration::from_millis(100));
+        assert_eq!(outcome.result, TurnResult::Busy, "{outcome:?}");
+        assert!(agent_got(&host).is_empty(), "nothing was sent");
     }
 
     #[test]

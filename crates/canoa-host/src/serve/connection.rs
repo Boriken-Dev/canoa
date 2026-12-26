@@ -809,12 +809,13 @@ pub(super) fn give_agent_flow<C: Channel>(
     let link = shared
         .layers
         .for_connection(peer, reach.in_process(), context.is_some());
-    let store = shared.store_tools.for_connection_of(
+    let store = shared.store_tools.for_agent(
         shared.store_grants(peer, context.is_some()).as_ref(),
         // The assistant's connection is the one held to `mcp_only`.
         requirements
             .iter()
             .any(|requirement| requirement.name == coqui_acp_api::MCP_ONLY),
+        Some(served.name.as_str()),
     );
     let peeked = Peek::new(channel, conn.as_ref());
     let raw = Raw::new(&peeked, link.as_ref());

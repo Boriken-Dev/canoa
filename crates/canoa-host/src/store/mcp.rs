@@ -112,6 +112,14 @@ pub(crate) trait Extra: Send + Sync {
     fn list(&self) -> ToolList;
     /// Runs the tool `call` names and answers as `tools/call` does.
     fn call(&self, access: &Access, call: &ToolCall) -> ToolResult;
+    /// [`Self::call`], with what is to be told whether the answer was written to the agent.
+    fn call_noted(
+        &self,
+        access: &Access,
+        call: &ToolCall,
+    ) -> (ToolResult, Option<crate::loopback::Written>) {
+        (self.call(access, call), None)
+    }
     /// A session was opened with this server: `loaded` when the client named an existing one, not made it.
     fn opened(&self, _session: &str, _loaded: bool) {}
 }
@@ -131,6 +139,8 @@ pub(crate) struct Access {
     session: Mutex<Option<String>>,
     /// The folder the session request that gave this bearer named (`cwd`), as the client wrote it.
     folder: Option<String>,
+    /// The agent the connection runs, by the host's name for it.
+    agent: Option<String>,
     link: Weak<Link>,
     /// One change at a time for a session, so an agent cannot pile questions on the person.
     changing: Mutex<()>,
@@ -146,6 +156,11 @@ impl Access {
     /// The session this bearer belongs to, once the agent has named it.
     pub(crate) fn session(&self) -> Option<String> {
         lock(&self.session).clone()
+    }
+
+    /// The agent the connection runs, when the host knows it.
+    pub(crate) fn agent(&self) -> Option<String> {
+        self.agent.clone()
     }
 
     /// The folder the session was opened with, when its request named one.
@@ -269,10 +284,21 @@ impl Hub {
     /// The store tools of one connection whose key holds `grants`, or `None` when it is given none: they are off, it is a task
     /// another agent handed out (`grants` is `None`), or the key reads neither half of the index. `assistant` is true for the host's
     /// assistant's connection.
+    #[cfg(test)]
     pub(crate) fn for_connection_of(
         self: &Arc<Self>,
         grants: Option<&BTreeSet<Grant>>,
         assistant: bool,
+    ) -> Option<Arc<Link>> {
+        self.for_agent(grants, assistant, None)
+    }
+
+    /// [`Self::for_connection_of`] for a connection that runs the agent `agent`, which the services of its sessions are told.
+    pub(crate) fn for_agent(
+        self: &Arc<Self>,
+        grants: Option<&BTreeSet<Grant>>,
+        assistant: bool,
+        agent: Option<&str>,
     ) -> Option<Arc<Link>> {
         let grants = grants?;
         let mut all: Vec<Arc<dyn Extra>> = lock(&self.extras).clone();
@@ -316,6 +342,7 @@ impl Hub {
             state: Mutex::new(State::default()),
             questions: Questions::default(),
             closed: AtomicBool::new(false),
+            agent: agent.map(str::to_owned),
         }))
     }
 }
@@ -383,6 +410,8 @@ pub(crate) struct Link {
     state: Mutex<State>,
     questions: Questions,
     closed: AtomicBool,
+    /// The agent the connection runs, when the host knows it.
+    agent: Option<String>,
 }
 
 impl Link {
@@ -620,6 +649,7 @@ impl Link {
                 calls: AtomicUsize::new(0),
                 session: Mutex::new(known.clone()),
                 folder: folder.clone(),
+                agent: self.agent.clone(),
                 link: Arc::downgrade(self),
                 changing: Mutex::new(()),
                 cancel: Arc::new(AtomicBool::new(false)),

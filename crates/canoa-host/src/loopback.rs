@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 pub(crate) use canoa::loopback::{
-    Answer, Caller, Listener, MAX_HEAD, Reply, Request, Route, Service, digest, error,
+    Answer, Caller, Listener, MAX_HEAD, Reply, Request, Route, Service, Written, digest, error,
     initialize_with, ours, rpc,
 };
 

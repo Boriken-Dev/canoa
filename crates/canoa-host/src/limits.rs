@@ -14,7 +14,7 @@
 
 mod evaluate;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -125,6 +125,17 @@ struct Held {
     checked_at: Option<Instant>,
 }
 
+/// Whose turns a session's are, as its last prompt asked.
+struct Asked {
+    session: String,
+    account: Option<String>,
+    profile: Option<String>,
+    model: Option<String>,
+}
+
+/// How many sessions' last prompts are remembered.
+const MAX_ASKED: usize = 1024;
+
 /// The host's limits, shared by its connections.
 pub(crate) struct Limits {
     log: Weak<UsageLog>,
@@ -132,6 +143,8 @@ pub(crate) struct Limits {
     db: Option<Arc<HostDb>>,
     held: Mutex<Held>,
     sink: Mutex<Option<Arc<dyn Announce>>>,
+    /// The last of each session, oldest first ([`Limits::holds_next_turn`]).
+    asked: Mutex<VecDeque<Asked>>,
 }
 
 impl core::fmt::Debug for Limits {
@@ -246,6 +259,7 @@ impl Limits {
                 checked_at: None,
             }),
             sink: Mutex::new(None),
+            asked: Mutex::new(VecDeque::new()),
         });
         log.keep_rules(Arc::clone(&limits));
         limits
@@ -453,6 +467,7 @@ impl Limits {
     /// What the next turn of the session `asking` meets: the stop that refuses it, and the warnings it is owed. A host that cannot
     /// read its log stops nothing and says so.
     pub(crate) fn gate(&self, asking: &Asking<'_>) -> Gate {
+        self.remember(asking);
         let table = self.table();
         if table.limits.is_empty() {
             return Gate::default();
@@ -530,6 +545,54 @@ impl Limits {
             }
         }
         worst.map(|(_, reading)| (refusal_of(&reading, now).text, reading.resets_at()))
+    }
+
+    fn remember(&self, asking: &Asking<'_>) {
+        let mut asked = lock(&self.asked);
+        asked.retain(|each| each.session != asking.session);
+        if asked.len() >= MAX_ASKED {
+            asked.pop_front();
+        }
+        asked.push_back(Asked {
+            session: asking.session.to_owned(),
+            account: asking.context.account.map(str::to_owned),
+            profile: asking.context.profile.map(str::to_owned),
+            model: asking.context.model.map(str::to_owned),
+        });
+    }
+
+    /// The stop the next turn of `session` would meet, as its words and when its window ends, or `None`: asked before the host
+    /// hands a session a turn of its own, so that none is shown only to be refused. It reads the limits for whoever the
+    /// session's last prompt was, announces nothing and uses no allowance; a stop the person let one turn through is none. A
+    /// session that has asked nothing in this process gets `None`, and its turn meets [`Self::gate`] as any does.
+    pub(crate) fn holds_next_turn(&self, session: &str) -> Option<(String, Option<i64>)> {
+        let asked = lock(&self.asked);
+        let asked = asked.iter().find(|each| each.session == session)?;
+        let context = Context {
+            account: asked.account.as_deref(),
+            profile: asked.profile.as_deref(),
+            model: asked.model.as_deref(),
+        };
+        let table = self.table();
+        let log = self.log.upgrade()?;
+        let now = crate::usage_splice::unix_now();
+        let held = table
+            .limits
+            .iter()
+            .filter(|(_, limit)| in_scope(&table, &limit.scope, &context))
+            .map(|(name, limit)| evaluate(&log, &table, (name, limit), &context, now))
+            .filter(|reading| reading.state == State::Stop && !self.allowed(reading, session))
+            .max_by_key(|reading| reading.permille.unwrap_or(0));
+        held.map(|reading| (refusal_of(&reading, now).text, reading.resets_at()))
+    }
+
+    /// Whether the person let a turn of `session` through `reading`'s limit, the allowance left where it is.
+    fn allowed(&self, reading: &Reading, session: &str) -> bool {
+        lock(&self.held).allowances.iter().any(|each| {
+            each.limit == reading.name
+                && each.window_key == reading.window_key()
+                && each.session.as_deref().is_none_or(|own| own == session)
+        })
     }
 
     /// Uses the allowance for `reading`'s limit, if the person gave one: the session's own first.

@@ -1738,6 +1738,12 @@ impl Serving {
         let _ = serving.shared.control.keep_fresh();
         serving.shared.control.look_at_overlays();
         serving.door = serving.open_door(config, options);
+        // What a service hands a session, and opens one, goes through the host's own way in.
+        host_services.hold_sessions(Arc::new(super::sessions::Port {
+            shared: Arc::downgrade(&serving.shared),
+            served: serving.local().served,
+            usage: usage_log.clone(),
+        }));
         serving.attach_delegation(config, dialer, usage_log);
 
         if let Some(sockets) = &options.portal {

@@ -50,6 +50,20 @@ pub(crate) struct HostServices {
     registries: Registries,
     /// The windows a service's push reaches; none while the host has not bound its notices.
     windows: Mutex<Option<Arc<crate::notify::Hub>>>,
+    /// The shared sessions the host holds, once it serves any.
+    sessions: Mutex<Option<Arc<dyn SessionPort>>>,
+}
+
+/// The shared sessions the host holds, as a service reaches them ([`ServiceHost::session_status`], `start_turn`, `open_session`).
+pub(crate) trait SessionPort: Send + Sync {
+    fn status(&self, agent: Option<&str>, session: &str) -> canoa::session_service::SessionStatus;
+    fn start_turn(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        turn: &canoa::session_service::Turn,
+    ) -> canoa::session_service::TurnOutcome;
+    fn open(&self, agent: &str, session: &str, folder: Option<&str>) -> Result<(), String>;
 }
 
 /// Where the libraries a service reaches come from.
@@ -77,12 +91,25 @@ impl HostServices {
             home,
             registries: Registries::Fixed(crate::control::providers::registries_of(Some(config))),
             windows: Mutex::new(None),
+            sessions: Mutex::new(None),
         }
     }
 
     /// Lets the services of this host tell `hub`'s windows what moved ([`ServiceHost::publish`]).
     pub(crate) fn tell(&self, hub: Arc<crate::notify::Hub>) {
         *self.windows.lock().unwrap_or_else(PoisonError::into_inner) = Some(hub);
+    }
+
+    /// Lets the services of this host hand turns to the shared sessions `port` holds.
+    pub(crate) fn hold_sessions(&self, port: Arc<dyn SessionPort>) {
+        *self.sessions.lock().unwrap_or_else(PoisonError::into_inner) = Some(port);
+    }
+
+    fn port(&self) -> Option<Arc<dyn SessionPort>> {
+        self.sessions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The reach of a host whose services are the libraries of whatever generation is in force.
@@ -297,6 +324,37 @@ impl ServiceHost for HostServices {
         .map_err(|error| error.to_string())?;
         hub.push_to_services(&line);
         Ok(())
+    }
+
+    fn session_status(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+    ) -> canoa::session_service::SessionStatus {
+        self.port().map_or_else(
+            || canoa::session_service::SessionStatus::at(canoa::session_service::Seat::Unkept),
+            |port| port.status(agent, session),
+        )
+    }
+
+    fn start_turn(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        turn: &canoa::session_service::Turn,
+    ) -> canoa::session_service::TurnOutcome {
+        match self.port() {
+            Some(port) => port.start_turn(agent, session, turn),
+            None => canoa::session_service::TurnOutcome::refused(
+                "this host serves no shared session to hand a turn to",
+            ),
+        }
+    }
+
+    fn open_session(&self, agent: &str, session: &str, folder: Option<&str>) -> Result<(), String> {
+        self.port()
+            .ok_or_else(|| "this host serves no shared session".to_owned())?
+            .open(agent, session, folder)
     }
 
     fn new_id(&self) -> Result<String, String> {
@@ -862,6 +920,35 @@ impl ServiceExtra {
     }
 }
 
+impl ServiceExtra {
+    /// [`Self::finished`], with the outcome's receipt to be told of once the answer was written.
+    fn answered(
+        &self,
+        outcome: Outcome,
+        access: &Access,
+        tool: &str,
+    ) -> (ToolResult, Option<crate::loopback::Written>) {
+        let result = self.finished(&outcome, access, tool);
+        let written = outcome.receipt.map(|receipt| {
+            let entry = Arc::clone(&self.0);
+            Box::new(move |written: bool| {
+                let told = entry.with(|service| {
+                    service.written(
+                        entry.context.clone(),
+                        receipt,
+                        written,
+                        &crate::reach::host(),
+                    )
+                });
+                if let Err(why) = told {
+                    tracing::debug!("a service was not told whether its answer was written: {why}");
+                }
+            }) as crate::loopback::Written
+        });
+        (result, written)
+    }
+}
+
 impl Extra for ServiceExtra {
     fn server(&self) -> &str {
         self.0.info.server.as_deref().unwrap_or_default()
@@ -891,6 +978,18 @@ impl Extra for ServiceExtra {
     }
 
     fn call(&self, access: &Access, call: &McpCall) -> ToolResult {
+        let (result, written) = self.call_noted(access, call);
+        if let Some(written) = written {
+            written(true);
+        }
+        result
+    }
+
+    fn call_noted(
+        &self,
+        access: &Access,
+        call: &McpCall,
+    ) -> (ToolResult, Option<crate::loopback::Written>) {
         let entry = &self.0;
         let _held =
             crate::activity::ledger().hold_for(crate::activity::kind::SERVICE, &entry.info.id);
@@ -906,19 +1005,23 @@ impl Extra for ServiceExtra {
             .unwrap_or_default();
         let call = ToolCall::new(name, arguments)
             .in_session(session, exposed)
-            .in_folder(access.folder());
+            .in_folder(access.folder())
+            .in_agent(access.agent());
         let outcome = match entry
             .with(|service| service.call(entry.context.clone(), call, &crate::reach::host()))
         {
             Ok(outcome) => outcome,
-            Err(why) => return ToolResult::refused(why),
+            Err(why) => return (ToolResult::refused(why), None),
         };
         let Some(question) = outcome.ask else {
-            return self.finished(&outcome, access, name);
+            return self.answered(outcome, access, name);
         };
         // The person is asked about one change of a session at a time, so an agent cannot pile questions on them.
         let Some(_one) = access.begin_change() else {
-            return ToolResult::refused("another change of this session is waiting for the person");
+            return (
+                ToolResult::refused("another change of this session is waiting for the person"),
+                None,
+            );
         };
         let card = Card {
             title: question.title.clone(),
@@ -929,14 +1032,14 @@ impl Extra for ServiceExtra {
             Ok(Approval::Allowed) => Answer::Allowed,
             Ok(Approval::Silent) => Answer::Silent,
             Ok(Approval::Declined) => Answer::Declined,
-            Err(why) => return ToolResult::refused(why),
+            Err(why) => return (ToolResult::refused(why), None),
         };
         let resume = Resume::new(name, question.state, answer);
         match entry
             .with(|service| service.resume(entry.context.clone(), resume, &crate::reach::host()))
         {
-            Ok(outcome) => self.finished(&outcome, access, name),
-            Err(why) => ToolResult::refused(why),
+            Ok(outcome) => self.answered(outcome, access, name),
+            Err(why) => (ToolResult::refused(why), None),
         }
     }
 }
