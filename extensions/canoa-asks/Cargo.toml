@@ -1,0 +1,35 @@
+[package]
+name = "canoa-asks"
+description = "The questions and to-dos an agent leaves for the person while it goes on working, as a Canoa session service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["canoa", "asks", "mcp"]
+categories = ["development-tools"]
+exclude = [".*", "*.local.*"]
+# Canoa itself is not published yet.
+publish = false
+
+[dependencies]
+canoa = { workspace = true, features = ["session-service"] }
+coqui-acp-api = { workspace = true, features = ["rpc"] }
+coqui-db.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
+
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+std_instead_of_core = "warn"
+std_instead_of_alloc = "warn"
+alloc_instead_of_core = "warn"

@@ -58,6 +58,7 @@ canoa-codex.workspace = true
 canoa-foundry.workspace = true
 canoa-git-bash.workspace = true
 canoa-mail.workspace = true
+canoa-asks.workspace = true
 canoa-memory.workspace = true
 canoa-microsoft-mail.workspace = true
 canoa-grok.workspace = true

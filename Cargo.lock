@@ -1224,6 +1224,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "canoa-asks"
+version = "0.0.0-alpha.0"
+dependencies = [
+ "canoa",
+ "coqui-acp-api",
+ "coqui-db",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "canoa-bitwarden"
 version = "0.0.0-alpha.0"
 dependencies = [
@@ -1400,6 +1412,7 @@ dependencies = [
  "canoa",
  "canoa-agentic-host",
  "canoa-antigravity",
+ "canoa-asks",
  "canoa-bitwarden",
  "canoa-candle",
  "canoa-claude",

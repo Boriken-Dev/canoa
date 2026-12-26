@@ -1,0 +1,1024 @@
+//! The service through its provider interface, over a real database in a folder of the test's own: the tools an agent calls and the
+//! methods the person calls, as the host calls them.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "files and threads are std's"
+)]
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex, PoisonError};
+
+use canoa::reach::NoReach;
+use canoa::session_service::{
+    Context, ControlCall, Registration, ServiceHost, SessionService, ToolCall, register,
+};
+use canoa_asks::AsksService;
+use coqui_acp_api::guatiao::library::Registry;
+use serde_json::Value;
+
+static FOLDERS: AtomicUsize = AtomicUsize::new(0);
+
+/// A host that keeps its tables in memory and its files in a folder of its own, and remembers what it was told to push.
+struct TestHost {
+    dir: PathBuf,
+    config: Mutex<String>,
+    pushed: Mutex<Vec<(String, String)>>,
+    windows: bool,
+}
+
+impl ServiceHost for TestHost {
+    fn config(&self, service: &str) -> Result<String, String> {
+        assert_eq!(service, "asks");
+        Ok(self
+            .config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone())
+    }
+    fn set_config(&self, _: &str, _: &[&str], _: Option<&str>) -> Result<(), String> {
+        Err("not under test".to_owned())
+    }
+    fn secret(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn put_secret(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn forget_secrets(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn secrets_note(&self) -> Option<String> {
+        None
+    }
+    fn registries(&self) -> Vec<Arc<Registry>> {
+        Vec::new()
+    }
+    fn state_dir(&self, service: &str) -> Result<PathBuf, String> {
+        Ok(self.dir.join(service))
+    }
+    fn publish(&self, method: &str, params: &str) -> Result<(), String> {
+        if !self.windows {
+            return Err("no window".to_owned());
+        }
+        self.pushed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((method.to_owned(), params.to_owned()));
+        Ok(())
+    }
+    fn new_id(&self) -> Result<String, String> {
+        Ok("id".to_owned())
+    }
+}
+
+/// A host, the context that names it and the folders its sessions work in.
+struct Rig {
+    host: Arc<TestHost>,
+    context: Context,
+    _registration: Registration,
+    base: PathBuf,
+}
+
+impl Rig {
+    fn new() -> Self {
+        Self::with_windows(true)
+    }
+
+    fn with_windows(windows: bool) -> Self {
+        let base = std::env::temp_dir().join(format!(
+            "canoa-asks-{}-{}",
+            std::process::id(),
+            FOLDERS.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        Self::over(base, windows)
+    }
+
+    fn over(base: PathBuf, windows: bool) -> Self {
+        let host = Arc::new(TestHost {
+            dir: base.join("home"),
+            config: Mutex::new("{}".to_owned()),
+            pushed: Mutex::new(Vec::new()),
+            windows,
+        });
+        let registration = register(host.clone());
+        Self {
+            context: registration.context(),
+            host,
+            _registration: registration,
+            base,
+        }
+    }
+
+    fn folder(&self, name: &str) -> String {
+        let folder = self.base.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.to_string_lossy().into_owned()
+    }
+
+    fn tool(&self, session: &str, folder: Option<&str>, tool: &str, arguments: &str) -> Reply {
+        let call = ToolCall::new(tool, arguments)
+            .in_session(Some(session.to_owned()), Vec::new())
+            .in_folder(folder.map(str::to_owned));
+        let outcome = AsksService
+            .call(self.context.clone(), call, &NoReach)
+            .unwrap();
+        Reply::of(&outcome.result.expect("an answer"))
+    }
+
+    fn person(&self, method: &str, params: &str) -> Result<Value, String> {
+        let reply = AsksService
+            .control(
+                self.context.clone(),
+                ControlCall::new(method, params),
+                &NoReach,
+            )
+            .unwrap();
+        match (reply.result, reply.message) {
+            (Some(result), _) => Ok(serde_json::from_str(&result).unwrap()),
+            (None, message) => Err(message.unwrap_or_default()),
+        }
+    }
+
+    fn pushed(&self) -> Vec<(String, String)> {
+        self.host
+            .pushed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        // Only the rig that made the folder removes it: another over the same home ends first.
+        let _ = std::fs::remove_dir_all(self.base.join("home"));
+    }
+}
+
+/// What a tool answered.
+struct Reply {
+    error: bool,
+    body: Value,
+}
+
+impl Reply {
+    fn of(result: &str) -> Self {
+        let wire: Value = serde_json::from_str(result).unwrap();
+        let text = wire["content"][0]["text"].as_str().expect("text");
+        Self {
+            error: wire["isError"].as_bool().unwrap_or(false),
+            body: serde_json::from_str(text).unwrap_or_else(|why| panic!("{why}: {text}")),
+        }
+    }
+
+    fn id(&self) -> String {
+        self.body["ask"]["id"].as_str().expect("an ask").to_owned()
+    }
+
+    fn revision(&self) -> i64 {
+        self.body["ask"]["revision"].as_i64().expect("a revision")
+    }
+
+    fn told(&self) -> &[Value] {
+        self.body["from_the_person"]
+            .as_array()
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+const ADD: &str = r#"{"title":"Which database?","details":"Postgres or SQLite.","choices":[{"label":"Postgres","recommended":true},{"label":"SQLite"}],"meanwhile":"SQLite for now"}"#;
+
+#[test]
+fn an_agent_adds_lists_updates_and_withdraws_and_no_client_is_attached() {
+    let rig = Rig::with_windows(false);
+    let work = rig.folder("work");
+    let added = rig.tool("s1", Some(&work), "ask_add", ADD);
+    assert!(!added.error, "{:?}", added.body);
+    assert_eq!(added.id(), "a1");
+    assert_eq!(added.body["ask"]["state"], "open");
+    assert_eq!(added.body["ask"]["kind"], "question");
+    assert_eq!(added.body["ask"]["choices"][0]["id"], "1");
+    assert_eq!(added.body["ask"]["choices"][0]["recommended"], true);
+    assert_eq!(added.body["ask"]["meanwhile"], "SQLite for now");
+    assert_eq!(added.revision(), 1);
+
+    let listed = rig.tool("s1", Some(&work), "ask_list", "{}");
+    assert_eq!(listed.body["total"], 1);
+    assert_eq!(listed.body["asks"][0]["title"], "Which database?");
+
+    let read = rig.tool("s1", Some(&work), "ask_read", r#"{"id":"a1"}"#);
+    assert_eq!(read.body["ask"]["details"], "Postgres or SQLite.");
+
+    let updated = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1,"meanwhile":"Postgres, behind a trait","say":"Changed my mind on the default."}"#,
+    );
+    assert!(!updated.error, "{:?}", updated.body);
+    assert_eq!(updated.revision(), 2);
+    assert_eq!(updated.body["ask"]["meanwhile"], "Postgres, behind a trait");
+    assert_eq!(updated.body["ask"]["thread"][0]["by"], "agent");
+
+    let withdrawn = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_withdraw",
+        r#"{"id":"a1","revision":2,"reason":"The plan dropped the database."}"#,
+    );
+    assert!(!withdrawn.error, "{:?}", withdrawn.body);
+    assert_eq!(withdrawn.body["ask"]["state"], "withdrawn");
+    assert_eq!(
+        withdrawn.body["ask"]["reason"],
+        "The plan dropped the database."
+    );
+    // Settled asks are still readable, and an active list leaves them out.
+    assert_eq!(
+        rig.tool("s1", Some(&work), "ask_list", "{}").body["total"],
+        0
+    );
+    assert_eq!(
+        rig.tool("s1", Some(&work), "ask_list", r#"{"state":"all"}"#)
+            .body["total"],
+        1
+    );
+}
+
+#[test]
+fn a_stale_revision_is_refused_and_says_where_the_ask_is() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1,"title":"Which store?"}"#,
+    );
+    let stale = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1,"title":"Again"}"#,
+    );
+    assert!(stale.error);
+    assert_eq!(stale.body["error"], "stale");
+    assert_eq!(stale.body["ask"]["revision"], 2);
+    assert_eq!(stale.body["ask"]["title"], "Which store?");
+    let stale = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_withdraw",
+        r#"{"id":"a1","revision":1,"reason":"x"}"#,
+    );
+    assert_eq!(stale.body["error"], "stale");
+}
+
+#[test]
+fn an_agents_try_to_answer_is_refused_in_plain_words_and_changes_nothing() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    for arguments in [
+        r#"{"id":"a1","revision":1,"answer":"1"}"#,
+        r#"{"id":"a1","revision":1,"state":"answered"}"#,
+        r#"{"id":"a1","revision":1,"delivered":true}"#,
+        r#"{"id":"a1","revision":1,"title":"x","choice":"2"}"#,
+    ] {
+        let refused = rig.tool("s1", Some(&work), "ask_update", arguments);
+        assert!(refused.error, "{arguments}");
+        assert_eq!(refused.body["error"], "forbidden", "{arguments}");
+        let message = refused.body["message"].as_str().unwrap();
+        assert!(message.contains("Only the person answers"), "{message}");
+    }
+    // Neither can an add carry one.
+    let refused = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        r#"{"title":"x","answer":"yes"}"#,
+    );
+    assert_eq!(refused.body["error"], "forbidden");
+    let ask = rig.person("read", r#"{"id":"a1"}"#).unwrap();
+    assert_eq!(ask["ask"]["state"], "open");
+    assert_eq!(ask["ask"]["revision"], 1);
+    assert_eq!(ask["ask"]["answer"], Value::Null);
+    // The schemas the agent reads name no member that is the person's.
+    let info = AsksService.describe().unwrap();
+    assert_eq!(info.problem(), None);
+    for tool in info.tools.iter().filter(|tool| tool.name != "ask_list") {
+        let schema: Value = serde_json::from_str(&tool.input_schema).unwrap();
+        let members = schema["properties"].as_object().unwrap();
+        for name in ["answer", "state", "delivered", "picked"] {
+            assert!(!members.contains_key(name), "{} offers {name}", tool.name);
+        }
+        assert_eq!(schema["additionalProperties"], false, "{}", tool.name);
+    }
+}
+
+#[test]
+fn the_persons_answer_comes_once_with_the_next_result_and_marks_the_ask_delivered() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    let answered = rig
+        .person(
+            "answer",
+            r#"{"id":"a1","revision":1,"choices":["2"],"text":"and keep it simple"}"#,
+        )
+        .unwrap();
+    assert_eq!(answered["ask"]["state"], "answered");
+    assert_eq!(answered["ask"]["waiting"], true);
+
+    let next = rig.tool("s1", Some(&work), "ask_list", "{}");
+    assert_eq!(next.told().len(), 1);
+    let told = &next.told()[0];
+    assert_eq!(told["id"], "a1");
+    assert_eq!(told["title"], "Which database?");
+    assert_eq!(told["what"], "answered");
+    assert_eq!(told["picked"][0]["label"], "SQLite");
+    assert_eq!(told["text"], "and keep it simple");
+    assert!(
+        next.body["note"]
+            .as_str()
+            .unwrap()
+            .contains("no permission")
+    );
+    // It is delivered: the person's view says so, and no later result carries it again.
+    let after = rig.person("read", r#"{"id":"a1"}"#).unwrap();
+    assert_eq!(after["ask"]["state"], "delivered");
+    assert_eq!(after["ask"]["waiting"], false);
+    assert!(after["ask"]["told_ms"].is_i64());
+    assert!(
+        rig.tool("s1", Some(&work), "ask_list", "{}")
+            .told()
+            .is_empty()
+    );
+    // A refusal carries nothing the next call would lose: ask again after another answer.
+    rig.tool("s1", Some(&work), "ask_add", r#"{"title":"Second"}"#);
+    rig.person("answer", r#"{"id":"a2","revision":1,"text":"yes"}"#)
+        .unwrap();
+    let refused = rig.tool("s1", Some(&work), "ask_read", r#"{"id":"nope"}"#);
+    assert!(refused.error);
+    assert_eq!(refused.told().len(), 1);
+    assert_eq!(refused.told()[0]["id"], "a2");
+}
+
+#[test]
+fn an_answer_given_while_the_agents_calls_are_under_way_is_delivered_once() {
+    for _ in 0..8 {
+        let rig = Arc::new(Rig::new());
+        let work = rig.folder("work");
+        rig.tool("s1", Some(&work), "ask_add", ADD);
+        let gate = Arc::new(Barrier::new(4));
+        let seen = Arc::new(AtomicUsize::new(0));
+        let mut threads = Vec::new();
+        for _ in 0..3 {
+            let (rig, work, gate, seen) = (rig.clone(), work.clone(), gate.clone(), seen.clone());
+            threads.push(std::thread::spawn(move || {
+                gate.wait();
+                for _ in 0..12 {
+                    let reply = rig.tool("s1", Some(&work), "ask_list", "{}");
+                    seen.fetch_add(reply.told().len(), Ordering::SeqCst);
+                }
+            }));
+        }
+        gate.wait();
+        rig.person("answer", r#"{"id":"a1","revision":1,"choices":["1"]}"#)
+            .unwrap();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        // Whatever the agent's calls had not yet carried it, one more does, and never twice.
+        seen.fetch_add(
+            rig.tool("s1", Some(&work), "ask_list", "{}").told().len(),
+            Ordering::SeqCst,
+        );
+        assert_eq!(seen.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn two_sessions_changing_one_ask_at_once_make_one_change_and_one_stale() {
+    for _ in 0..8 {
+        let rig = Arc::new(Rig::new());
+        let work = rig.folder("work");
+        rig.tool("s1", Some(&work), "ask_add", ADD);
+        let gate = Arc::new(Barrier::new(2));
+        let mut threads = Vec::new();
+        for (session, title) in [("s1", "From one"), ("s2", "From two")] {
+            let (rig, work, gate) = (rig.clone(), work.clone(), gate.clone());
+            threads.push(std::thread::spawn(move || {
+                gate.wait();
+                rig.tool(
+                    session,
+                    Some(&work),
+                    "ask_update",
+                    &format!(r#"{{"id":"a1","revision":1,"title":"{title}"}}"#),
+                )
+            }));
+        }
+        let replies: Vec<Reply> = threads
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .collect();
+        assert_eq!(replies.iter().filter(|reply| !reply.error).count(), 1);
+        let stale: Vec<_> = replies.iter().filter(|reply| reply.error).collect();
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].body["error"], "stale");
+        let kept = rig.person("read", r#"{"id":"a1"}"#).unwrap();
+        assert_eq!(kept["ask"]["revision"], 2);
+    }
+}
+
+#[test]
+fn the_person_and_the_agent_changing_one_ask_at_once_do_not_overwrite_each_other() {
+    for _ in 0..8 {
+        let rig = Arc::new(Rig::new());
+        let work = rig.folder("work");
+        rig.tool("s1", Some(&work), "ask_add", ADD);
+        let gate = Arc::new(Barrier::new(2));
+        let agent = {
+            let (rig, work, gate) = (rig.clone(), work.clone(), gate.clone());
+            std::thread::spawn(move || {
+                gate.wait();
+                rig.tool(
+                    "s1",
+                    Some(&work),
+                    "ask_update",
+                    r#"{"id":"a1","revision":1,"details":"New"}"#,
+                )
+            })
+        };
+        gate.wait();
+        let person = rig.person("answer", r#"{"id":"a1","revision":1,"text":"yes"}"#);
+        let agent = agent.join().unwrap();
+        // Exactly one of them read revision 1 and wrote; the other was told it moved.
+        assert_eq!(
+            person.is_ok() as u8 + (!agent.error) as u8,
+            1,
+            "{person:?} {:?}",
+            agent.body
+        );
+    }
+}
+
+#[test]
+fn asks_survive_a_restart_and_an_answer_given_before_it_is_delivered_after() {
+    let first = Rig::new();
+    let work = first.folder("work");
+    first.tool("s1", Some(&work), "ask_add", ADD);
+    first
+        .person("answer", r#"{"id":"a1","revision":1,"choices":["1"]}"#)
+        .unwrap();
+    // Another host over the same home: no call of the first is in flight, so nothing of it is held but the file.
+    let second = Rig::over(first.base.clone(), true);
+    assert!(
+        second
+            .base
+            .join("home")
+            .join("asks")
+            .join("asks.sqlite3")
+            .is_file()
+    );
+    let work = second.folder("work");
+    let listed = second.person("list", "{}").unwrap();
+    assert_eq!(listed["total"], 1);
+    assert_eq!(listed["asks"][0]["state"], "answered");
+    let next = second.tool("s1", Some(&work), "ask_list", r#"{"state":"all"}"#);
+    assert_eq!(next.told().len(), 1);
+    assert_eq!(next.told()[0]["picked"][0]["label"], "Postgres");
+    // Ids are never used twice, a restart in between included.
+    let added = second.tool("s1", Some(&work), "ask_add", r#"{"title":"Next"}"#);
+    assert_eq!(added.id(), "a2");
+}
+
+#[test]
+fn an_id_is_never_given_twice() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let mut seen = Vec::new();
+    for round in 0..4 {
+        let added = rig.tool("s1", Some(&work), "ask_add", r#"{"title":"Again"}"#);
+        let id = added.id();
+        assert!(!seen.contains(&id), "{id} again");
+        seen.push(id.clone());
+        let revision = added.revision();
+        rig.tool(
+            "s1",
+            Some(&work),
+            "ask_withdraw",
+            &format!(r#"{{"id":"{id}","revision":{revision},"reason":"round {round}"}}"#),
+        );
+    }
+    assert_eq!(seen, ["a1", "a2", "a3", "a4"]);
+}
+
+#[test]
+fn a_session_of_another_workspace_sees_nothing_of_it() {
+    let rig = Rig::new();
+    let (here, there) = (rig.folder("repo"), rig.folder("repo-worktree"));
+    rig.tool("s1", Some(&here), "ask_add", ADD);
+    // Another conversation of the same folder takes over what the first left.
+    let same = rig.tool("s2", Some(&here), "ask_list", r#"{"scope":"workspace"}"#);
+    assert_eq!(same.body["total"], 1);
+    assert_eq!(same.body["scope"], "workspace");
+    // Its own session has none of its own.
+    assert_eq!(
+        rig.tool("s2", Some(&here), "ask_list", "{}").body["total"],
+        0
+    );
+    // A worktree of the same repository is another place: it lists none, reads none, changes none.
+    let other = rig.tool(
+        "s3",
+        Some(&there),
+        "ask_list",
+        r#"{"scope":"workspace","state":"all"}"#,
+    );
+    assert_eq!(other.body["total"], 0);
+    let read = rig.tool("s3", Some(&there), "ask_read", r#"{"id":"a1"}"#);
+    assert_eq!(read.body["error"], "not_found");
+    let update = rig.tool(
+        "s3",
+        Some(&there),
+        "ask_update",
+        r#"{"id":"a1","revision":1,"title":"x"}"#,
+    );
+    assert_eq!(update.body["error"], "not_found");
+    let withdraw = rig.tool(
+        "s3",
+        Some(&there),
+        "ask_withdraw",
+        r#"{"id":"a1","revision":1,"reason":"x"}"#,
+    );
+    assert_eq!(withdraw.body["error"], "not_found");
+    // Nor is an answer to it given to that session.
+    rig.person("answer", r#"{"id":"a1","revision":1,"text":"yes"}"#)
+        .unwrap();
+    assert!(
+        rig.tool("s3", Some(&there), "ask_list", "{}")
+            .told()
+            .is_empty()
+    );
+    // A session with no folder has only its own.
+    let none = rig.tool("s4", None, "ask_list", r#"{"scope":"workspace"}"#);
+    assert_eq!(none.body["total"], 0);
+    assert_eq!(none.body["scope"], "session");
+}
+
+#[test]
+fn changing_an_ask_of_the_workspace_takes_it_over_and_its_answer_goes_to_the_new_session() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    let updated = rig.tool(
+        "s2",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1,"say":"Still needed."}"#,
+    );
+    assert!(!updated.error, "{:?}", updated.body);
+    assert_eq!(updated.body["ask"]["session"], "s2");
+    rig.person("answer", r#"{"id":"a1","revision":2,"choices":["1"]}"#)
+        .unwrap();
+    assert!(
+        rig.tool("s1", Some(&work), "ask_list", "{}")
+            .told()
+            .is_empty()
+    );
+    assert_eq!(
+        rig.tool("s2", Some(&work), "ask_list", "{}").told().len(),
+        1
+    );
+}
+
+#[test]
+fn text_that_hides_or_runs_long_is_refused_naming_the_field() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let hidden = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        "{\"title\":\"ok\\u202Eevil\"}",
+    );
+    assert_eq!(hidden.body["error"], "hidden_character");
+    assert!(hidden.body["message"].as_str().unwrap().contains("title"));
+    let hidden = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        "{\"title\":\"ok\",\"details\":\"a\\u200Bb\"}",
+    );
+    assert_eq!(hidden.body["error"], "hidden_character");
+    let hidden = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        "{\"title\":\"ok\",\"references\":[\"a\\nb\"]}",
+    );
+    assert_eq!(hidden.body["error"], "hidden_character");
+    let long = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        &format!(r#"{{"title":"{}"}}"#, "x".repeat(300)),
+    );
+    assert_eq!(long.body["error"], "invalid");
+    let blank = rig.tool("s1", Some(&work), "ask_add", r#"{"title":"   "}"#);
+    assert_eq!(blank.body["error"], "invalid");
+    // Lines of details are text.
+    let fine = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        "{\"title\":\"ok\",\"details\":\"a\\n\\nb\"}",
+    );
+    assert!(!fine.error, "{:?}", fine.body);
+    assert_eq!(rig.person("list", "{}").unwrap()["total"], 1);
+}
+
+#[test]
+fn wrong_arguments_are_refused_naming_the_member() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let refused = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        r#"{"title":"x","kind":"riddle"}"#,
+    );
+    assert_eq!(refused.body["error"], "invalid");
+    let refused = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        r#"{"title":"x","colour":"red"}"#,
+    );
+    assert_eq!(refused.body["error"], "invalid");
+    assert!(refused.body["message"].as_str().unwrap().contains("colour"));
+    let refused = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1}"#,
+    );
+    assert_eq!(refused.body["error"], "not_found");
+    rig.tool("s1", Some(&work), "ask_add", r#"{"title":"x"}"#);
+    let refused = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1}"#,
+    );
+    assert_eq!(refused.body["error"], "invalid");
+    let refused = rig.tool("nobody-knows", None, "ask_nothing", "{}");
+    assert_eq!(refused.body["error"], "invalid");
+}
+
+#[test]
+fn a_call_from_no_known_session_is_refused() {
+    let rig = Rig::new();
+    let outcome = AsksService
+        .call(
+            rig.context.clone(),
+            ToolCall::new("ask_list", "{}"),
+            &NoReach,
+        )
+        .unwrap();
+    let wire: Value = serde_json::from_str(&outcome.result.unwrap()).unwrap();
+    assert_eq!(wire["isError"], true);
+}
+
+#[test]
+fn an_answer_changes_until_it_is_delivered_and_after_that_a_follow_up_opens_the_ask_again() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    let first = rig
+        .person("answer", r#"{"id":"a1","revision":1,"choices":["1"]}"#)
+        .unwrap();
+    assert_eq!(first["ask"]["revision"], 2);
+    let changed = rig
+        .person("answer", r#"{"id":"a1","revision":2,"choices":["2"]}"#)
+        .unwrap();
+    assert_eq!(changed["ask"]["answer"]["choices"][0], "2");
+    // What the agent is given is the answer as it stands.
+    let told = rig.tool("s1", Some(&work), "ask_list", "{}");
+    assert_eq!(told.told().len(), 1);
+    assert_eq!(told.told()[0]["picked"][0]["label"], "SQLite");
+    // Delivered: a change of the answer is refused; a follow-up is the way.
+    let refused = rig
+        .person("answer", r#"{"id":"a1","revision":4,"choices":["1"]}"#)
+        .unwrap_err();
+    assert!(refused.contains("cannot be answered"), "{refused}");
+    let followed = rig
+        .person(
+            "reply",
+            r#"{"id":"a1","revision":4,"text":"Why not Postgres?"}"#,
+        )
+        .unwrap();
+    assert_eq!(followed["ask"]["state"], "open");
+    assert_eq!(followed["ask"]["waiting"], true);
+    let asked = rig.tool("s1", Some(&work), "ask_list", "{}");
+    assert_eq!(asked.told()[0]["what"], "asked");
+    assert_eq!(asked.told()[0]["follow_ups"][0], "Why not Postgres?");
+    // The agent answers in the thread, and a lines it was given are not given again.
+    let said = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":6,"say":"It needs a server."}"#,
+    );
+    assert!(!said.error, "{:?}", said.body);
+    assert!(said.told().is_empty());
+    assert_eq!(said.body["ask"]["thread"][1]["by"], "agent");
+}
+
+#[test]
+fn the_person_puts_an_ask_off_sets_it_aside_and_reopens_it() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    let later = rig
+        .person(
+            "later",
+            r#"{"id":"a1","revision":1,"until_ms":4102444800000}"#,
+        )
+        .unwrap();
+    assert_eq!(later["ask"]["state"], "open");
+    assert_eq!(later["ask"]["later_until_ms"], 4_102_444_800_000_i64);
+    // Not due until then, and the agent is told nothing of it.
+    assert_eq!(rig.person("list", r#"{"due":true}"#).unwrap()["total"], 0);
+    assert_eq!(
+        rig.person("list", r#"{"state":"open"}"#).unwrap()["total"],
+        1
+    );
+    assert!(
+        rig.tool("s1", Some(&work), "ask_list", "{}")
+            .told()
+            .is_empty()
+    );
+
+    let dismissed = rig
+        .person("dismiss", r#"{"id":"a1","revision":2,"text":"your call"}"#)
+        .unwrap();
+    assert_eq!(dismissed["ask"]["state"], "dismissed");
+    let told = rig.tool("s1", Some(&work), "ask_list", r#"{"state":"all"}"#);
+    assert_eq!(told.told()[0]["what"], "dismissed");
+    assert_eq!(told.told()[0]["follow_ups"][0], "your call");
+    // An agent cannot change what the person set aside.
+    let refused = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":4,"title":"x"}"#,
+    );
+    assert_eq!(refused.body["error"], "settled");
+    let reopened = rig.person("reopen", r#"{"id":"a1","revision":4}"#).unwrap();
+    assert_eq!(reopened["ask"]["state"], "open");
+    assert_eq!(reopened["ask"]["waiting"], false);
+}
+
+#[test]
+fn reopening_an_answer_that_was_not_delivered_takes_it_back() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    rig.person("answer", r#"{"id":"a1","revision":1,"choices":["1"]}"#)
+        .unwrap();
+    let reopened = rig.person("reopen", r#"{"id":"a1","revision":2}"#).unwrap();
+    assert_eq!(reopened["ask"]["answer"], Value::Null);
+    assert!(
+        rig.tool("s1", Some(&work), "ask_list", "{}")
+            .told()
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_persons_changes_name_the_revision_and_check_what_they_pick() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    let stale = rig
+        .person("answer", r#"{"id":"a1","revision":9,"text":"x"}"#)
+        .unwrap_err();
+    assert!(stale.contains("revision 1"), "{stale}");
+    let none = rig
+        .person("answer", r#"{"id":"a1","revision":1}"#)
+        .unwrap_err();
+    assert!(none.contains("pick a choice"), "{none}");
+    let unknown = rig
+        .person("answer", r#"{"id":"a1","revision":1,"choices":["7"]}"#)
+        .unwrap_err();
+    assert!(unknown.contains("no choice 7"), "{unknown}");
+    let several = rig
+        .person("answer", r#"{"id":"a1","revision":1,"choices":["1","2"]}"#)
+        .unwrap_err();
+    assert!(several.contains("one choice"), "{several}");
+    assert!(rig.person("read", r#"{"id":"a99"}"#).is_err());
+    assert!(
+        rig.person("answer", r#"{"id":"a1","revision":"one"}"#)
+            .unwrap_err()
+            .contains("revision")
+    );
+    assert!(
+        rig.person("answer", r#"{"id":"a1","revision":1,"answer":"x"}"#)
+            .is_err()
+    );
+    assert!(rig.person("nothing", "{}").is_err());
+    // An ask that allows several takes several.
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        r#"{"title":"Both?","multiple":true,"choices":[{"label":"a"},{"label":"b"}]}"#,
+    );
+    let both = rig
+        .person(
+            "answer",
+            r#"{"id":"a2","revision":1,"choices":["1","2","2"]}"#,
+        )
+        .unwrap();
+    assert_eq!(
+        both["ask"]["answer"]["choices"].as_array().unwrap().len(),
+        2
+    );
+}
+
+#[test]
+fn an_answer_to_what_the_agent_has_since_changed_is_refused_so_the_person_answers_what_they_read() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    let read = rig.person("read", r#"{"id":"a1"}"#).unwrap();
+    assert_eq!(read["ask"]["revision"], 1);
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1,"details":"Now with a third option."}"#,
+    );
+    let refused = rig
+        .person("answer", r#"{"id":"a1","revision":1,"choices":["1"]}"#)
+        .unwrap_err();
+    assert!(refused.contains("revision 2"), "{refused}");
+    assert_eq!(
+        rig.person("read", r#"{"id":"a1"}"#).unwrap()["ask"]["state"],
+        "open"
+    );
+    assert!(
+        rig.person("dismiss", r#"{"id":"a1","revision":1}"#)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_change_is_pushed_to_the_windows_with_what_moved_and_none_of_the_data() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    rig.person("answer", r#"{"id":"a1","revision":1,"text":"secret plan"}"#)
+        .unwrap();
+    rig.tool("s1", Some(&work), "ask_list", "{}");
+    let pushed = rig.pushed();
+    assert!(pushed.iter().all(|(method, _)| method == "asks/changed"));
+    let moves: Vec<Value> = pushed
+        .iter()
+        .map(|(_, params)| serde_json::from_str(params).unwrap())
+        .collect();
+    assert_eq!(moves.len(), 3, "{moves:?}");
+    assert_eq!(
+        (moves[0]["by"].as_str(), moves[0]["state"].as_str()),
+        (Some("agent"), Some("open"))
+    );
+    assert_eq!(
+        (moves[1]["by"].as_str(), moves[1]["state"].as_str()),
+        (Some("person"), Some("answered"))
+    );
+    assert_eq!(
+        (moves[2]["by"].as_str(), moves[2]["state"].as_str()),
+        (Some("agent"), Some("delivered"))
+    );
+    assert!(
+        pushed.iter().all(
+            |(_, params)| !params.contains("Which database") && !params.contains("secret plan")
+        )
+    );
+}
+
+#[test]
+fn the_tools_are_on_unless_the_table_turns_them_off_and_a_stray_key_is_refused() {
+    let rig = Rig::new();
+    assert!(
+        AsksService
+            .offered(rig.context.clone(), &NoReach, false)
+            .unwrap()
+    );
+    assert!(
+        AsksService
+            .offered(rig.context.clone(), &NoReach, true)
+            .unwrap()
+    );
+    *rig.host.config.lock().unwrap() = r#"{"tools":false}"#.to_owned();
+    assert!(
+        !AsksService
+            .offered(rig.context.clone(), &NoReach, false)
+            .unwrap()
+    );
+    // The asks stay readable.
+    assert!(rig.person("list", "{}").is_ok());
+    *rig.host.config.lock().unwrap() = r#"{"toolz":true}"#.to_owned();
+    assert!(
+        !AsksService
+            .offered(rig.context.clone(), &NoReach, false)
+            .unwrap()
+    );
+    *rig.host.config.lock().unwrap() = r#"{"limits":{"choices":1,"title_bytes":9}}"#.to_owned();
+    assert!(
+        !AsksService
+            .offered(rig.context.clone(), &NoReach, false)
+            .unwrap()
+    );
+}
+
+#[test]
+fn a_limit_is_a_setting_and_the_open_asks_of_a_folder_are_counted() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    *rig.host.config.lock().unwrap() =
+        r#"{"limits":{"choices":1,"open_entries":2,"name_bytes":8}}"#.to_owned();
+    let many = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        r#"{"title":"x","choices":[{"label":"a"},{"label":"b"}]}"#,
+    );
+    assert_eq!(many.body["error"], "invalid");
+    let long = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        r#"{"title":"much too long a title"}"#,
+    );
+    assert_eq!(long.body["error"], "invalid");
+    rig.tool("s1", Some(&work), "ask_add", r#"{"title":"one"}"#);
+    rig.tool("s1", Some(&work), "ask_add", r#"{"title":"two"}"#);
+    let full = rig.tool("s1", Some(&work), "ask_add", r#"{"title":"three"}"#);
+    assert_eq!(full.body["error"], "full");
+    // Withdrawing one makes room, and another folder has its own count.
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_withdraw",
+        r#"{"id":"a1","revision":1,"reason":"done"}"#,
+    );
+    assert!(
+        !rig.tool("s1", Some(&work), "ask_add", r#"{"title":"three"}"#)
+            .error
+    );
+    assert!(
+        !rig.tool(
+            "s2",
+            Some(&rig.folder("other")),
+            "ask_add",
+            r#"{"title":"one"}"#
+        )
+        .error
+    );
+}
+
+#[test]
+fn the_list_finds_by_words_and_says_how_many_there_are() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_add",
+        r#"{"title":"Database choice","details":"postgres"}"#,
+    );
+    rig.tool("s1", Some(&work), "ask_add", r#"{"title":"Release date"}"#);
+    let found = rig.tool(
+        "s1",
+        Some(&work),
+        "ask_list",
+        r#"{"words":"POSTGRES nothing"}"#,
+    );
+    assert_eq!(found.body["total"], 1);
+    assert_eq!(found.body["asks"][0]["title"], "Database choice");
+    let all = rig.person("list", "{}").unwrap();
+    assert_eq!(all["total"], 2);
+    assert_eq!(all["counts"]["open"], 2);
+    assert_eq!(
+        rig.person("list", r#"{"limit":1}"#).unwrap()["asks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}

@@ -33,6 +33,7 @@ The root re-exports `SITE_META`, `ACCOUNT_META`, `MAX_MESSAGE_META`, `MODEL_META
 | [`src/store/AGENTS.md`](src/store/AGENTS.md) | CLI library (`canoa_host::cli`), network, spawner, program stores (`canoa_host::store`), and KB tools |
 | [`../../extensions/canoa-secrets/AGENTS.md`](../../extensions/canoa-secrets/AGENTS.md) | The secret tools an agent is given, the sealed relay to the app and the `secrets/*` control methods, a `connection_layer` this host loads as a library |
 | [`../../extensions/canoa-mail/AGENTS.md`](../../extensions/canoa-mail/AGENTS.md) | The mail session service (`[host.services.mail]`), which this host loads as a library |
+| [`../../extensions/canoa-asks/AGENTS.md`](../../extensions/canoa-asks/AGENTS.md) | The asks session service (`[host.services.asks]`: `tools`, `limits`), which this host loads as a library; the host hands each tool call the folder its session was opened with (`ToolCall::folder`, from the `cwd` of the request that gave the bearer) and tells the windows whose key holds `services.setup` what moved (`ServiceHost::publish`, `Hub::push_to_services`) |
 | [`../../extensions/canoa-memory/AGENTS.md`](../../extensions/canoa-memory/AGENTS.md) | The memory session service (`[host.services.memory]`: `tools`, `agent`, `limits`), which this host loads as a library; its tools go to the assistant's connection unless `tools = false`, and to any other session only with `tools = true` |
 
 ## Session services (`src/services.rs`)
