@@ -73,7 +73,7 @@ void main() {
       ));
       await host.apply(configPath: '${config.path}/canoa.cfg');
       await _until(() => host!.phase == HostPhase.idle, 'the host to start');
-      final control = HostControl(host);
+      final control = supervisedHostControl(host);
 
       // The host's own answers, which the page reads as they are.
       final read = controlCatalogRead(control)!;

@@ -2,7 +2,7 @@
 // says in `initialize` that it can, and a client without an approver is neither asked nor answers.
 import 'dart:convert';
 
-import 'package:canoa/acp/usage_wire.dart';
+import 'package:canoa_client/acp/usage_wire.dart';
 import 'package:canoa/profile/approval_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';

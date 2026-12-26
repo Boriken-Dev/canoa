@@ -28,7 +28,7 @@ const _ids = {'canoa'};
 
 /// Files that hold a name on purpose: the brand itself, the look named for the product's design, and the fallback listing of
 /// Settings pages the host generates for the default brand.
-const _files = {'lib/brand.dart', 'lib/theme/look.dart', 'lib/settings/built_in_sections.dart'};
+const _files = {'../clients/dart/canoa_client/lib/brand.dart', 'lib/theme/look.dart', 'lib/settings/built_in_sections.dart'};
 
 final _literal = RegExp(r'''r?(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")''');
 
@@ -61,9 +61,9 @@ void main() {
     expect(namedLiterals("// the canoa.cfg file\nimport 'package:canoa/brand.dart';"), isEmpty);
   });
 
-  test('no string in lib spells a name the brand gives', () {
+  test('no string in lib, the app\'s or the client package\'s, spells a name the brand gives', () {
     final problems = <String>[];
-    for (final entity in Directory('lib').listSync(recursive: true)) {
+    for (final entity in [for (final root in ['lib', '../clients/dart/canoa_client/lib']) ...Directory(root).listSync(recursive: true)]) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       final path = entity.path.replaceAll(r'\', '/');
       if (_files.contains(path)) continue;

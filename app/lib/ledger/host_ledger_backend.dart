@@ -12,7 +12,7 @@ import 'session_ledger.dart';
 /// (the sources' memory) with the sessions' order. The ledger still reads and writes one document; this turns it into
 /// the records the host keeps, and puts only those that changed.
 final class HostLedgerBackend implements LedgerBackend {
-  HostLedgerBackend(HostSupervisor host, {Duration wait = const Duration(seconds: 20)}) : _control = HostControl(host, wait: wait);
+  HostLedgerBackend(HostSupervisor host, {Duration wait = const Duration(seconds: 20)}) : _control = supervisedHostControl(host, wait: wait);
 
   /// The list kept by a host reached through [control]: a web page keeps its sessions in the host that served it.
   HostLedgerBackend.over(this._control);

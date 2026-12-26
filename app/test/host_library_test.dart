@@ -325,7 +325,7 @@ void main() {
       final supervisor = HostSupervisor(tool);
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'the host to be up');
-      final worktrees = controlWorktrees(HostControl(supervisor));
+      final worktrees = controlWorktrees(supervisedHostControl(supervisor));
       final made = await worktrees.create(repo.path, 'canoa/control-a1b2c3');
       expect(Directory(made.path).existsSync(), isTrue);
       final state = await worktrees.status(made);
@@ -360,7 +360,7 @@ void main() {
       final supervisor = HostSupervisor(tool);
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'the host to be up');
-      final worktrees = controlWorktrees(HostControl(supervisor));
+      final worktrees = controlWorktrees(supervisedHostControl(supervisor));
       for (var round = 0; round < 6; round++) {
         final made = await worktrees.create(repo.path, 'canoa/control-$round');
         expect(Directory(made.path).existsSync(), isTrue, reason: 'round $round');

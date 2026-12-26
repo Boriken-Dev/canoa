@@ -61,6 +61,9 @@ dependencies:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_flutter
       ref: db837c57707d59e77779b903b5ba987f4c03292d
+  # What the app shares with a program without Flutter: the control channel, the ACP client, the words.
+  canoa_client:
+    path: ../clients/dart/canoa_client
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native

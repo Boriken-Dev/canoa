@@ -43,6 +43,13 @@ packages:
       url: "https://github.com/Boriken-Dev/caney.git"
     source: git
     version: "0.0.0-alpha.0"
+  canoa_client:
+    dependency: "direct main"
+    description:
+      path: "../clients/dart/canoa_client"
+      relative: true
+    source: path
+    version: "0.0.1"
   canoa_native:
     dependency: "direct main"
     description:

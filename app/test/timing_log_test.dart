@@ -9,7 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:canoa/chat/timing_log.dart';
+import 'package:canoa_client/chat/timing_log.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/sources/sources.dart';
 import 'package:flutter_test/flutter_test.dart';

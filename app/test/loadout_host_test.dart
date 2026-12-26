@@ -60,9 +60,9 @@ void main() {
       await _until(() => host!.phase == HostPhase.idle, 'the host to start');
 
       // Install it the way Loadout does: the catalog read, the overlay fetched and shown, then installed on a yes.
-      final home = IoProfileHome(config.path, overlays: ControlOverlayManager(HostControl(host)));
+      final home = IoProfileHome(config.path, overlays: ControlOverlayManager(supervisedHostControl(host)));
       // The catalogs come from the host's own index, the way Loadout reads them; the app fetches none.
-      final loaded = (await ControlStoreIndex.over(HostControl(host))!.catalogs()).single;
+      final loaded = (await ControlStoreIndex.over(supervisedHostControl(host))!.catalogs()).single;
       expect(loaded.problem, isNull);
       final entry = StoreListing([loaded]).entries.single.entry;
       final shown = await previewOverlay(home.overlays, installName(entry), installSource(entry), os: home.os,

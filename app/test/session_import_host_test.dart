@@ -58,7 +58,7 @@ void main() {
           '[host.agents.Codex]\nharness = "codex"\nexecutable = "${standin('codex')}"\nlisten = "127.0.0.1:0"\n',
     );
     addTearDown(host.stop);
-    final control = await HostControl(host.supervisor).ready();
+    final control = await supervisedHostControl(host.supervisor).ready();
     const sources = <ImportSource>[
       (entry: 'Claude', harness: 'claude', label: 'Claude'),
       (entry: 'Codex', harness: 'codex', label: 'Codex'),

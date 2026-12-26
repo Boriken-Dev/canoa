@@ -116,7 +116,7 @@ peers = []
     }
 
     final controller = AccountsController(
-      host: ControlAccountsHost(HostControl(host)),
+      host: ControlAccountsHost(supervisedHostControl(host)),
       config: () => CanoaConfig.parse(cfg.readAsStringSync(), name: cfg.path),
       change: change,
     );

@@ -1,7 +1,7 @@
 // The app's reading of the host's `_canoa/mcp/list`: every page the host has, and a server the agent starts as pending.
 import 'dart:convert';
 
-import 'package:canoa/acp/mcp_list.dart';
+import 'package:canoa_client/acp/mcp_list.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

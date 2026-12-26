@@ -4,7 +4,7 @@ library;
 
 import '../providers/provider_catalog.dart';
 
-export 'account_meta.dart';
+export 'package:canoa_client/accounts/account_meta.dart';
 
 Map<String, Object?> _map(Object? value) => value is Map
     ? {for (final MapEntry(:key, :value) in value.entries) '$key': value}

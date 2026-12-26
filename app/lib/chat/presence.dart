@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../acp/hub_wire.dart' show HubClient;
+import 'package:canoa_client/acp/hub_wire.dart' show HubClient;
 
 /// Says in a conversation's header who else is attached to the session, which the host keeps running for several clients: each
 /// is a device or window that sees what is said and may answer for the agent.

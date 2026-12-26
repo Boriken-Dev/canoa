@@ -119,7 +119,7 @@ void main() {
       expect(said.toString(), isNot(contains(typed)));
 
       // The app's own code: the table lists it, with no value.
-      final control = HostControl(supervisor);
+      final control = supervisedHostControl(supervisor);
       final secrets = SecretsController(host: ControlSecretsHost(control));
       await secrets.refresh();
       expect(secrets.problem, isNull);
@@ -182,7 +182,7 @@ void main() {
       final supervisor = HostSupervisor(tool);
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.running, 'the host to run');
-      final host = ControlSecretsHost(HostControl(supervisor));
+      final host = ControlSecretsHost(supervisedHostControl(supervisor));
 
       // The host offers Bitwarden with the form it describes, and says the key may be another provider's secret.
       final bitwarden = (await host.providers()).singleWhere((each) => each.id == 'bitwarden');

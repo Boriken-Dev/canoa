@@ -1,7 +1,7 @@
 import 'package:coqui_transport_web/coqui_transport_web.dart';
 import '../net/system_dial.dart';
 import 'client.dart';
-import 'message_limit.dart';
+import 'package:canoa_client/acp/message_limit.dart';
 import 'pipe_channel.dart';
 
 /// The endpoints the chat dials for an agent it pins. Plain WebSocket is taken on loopback only, where `canoa` listens by

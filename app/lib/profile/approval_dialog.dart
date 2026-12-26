@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../acp/usage_wire.dart';
+import 'package:canoa_client/acp/usage_wire.dart';
 import '../brand.dart';
 import 'profiles_panel.dart' show visible;
 

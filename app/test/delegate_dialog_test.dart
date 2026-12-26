@@ -1,7 +1,7 @@
 // The person's own Delegate task: the host's targets as choices (host, agent, account, model and effort, a folder), the request it
 // sends, a refusal that names the choice, and an answer that never came, which is shown as uncertain and never sent again by itself.
 
-import 'package:canoa/acp/delegate_targets.dart';
+import 'package:canoa_client/acp/delegate_targets.dart';
 import 'package:canoa/acp/delegate.dart' show delegateContextMethod;
 import 'package:canoa/chat/delegate_dialog.dart';
 import 'package:canoa/session_store.dart';

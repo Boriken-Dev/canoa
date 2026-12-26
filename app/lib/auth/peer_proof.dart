@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:coqui_transport_web/coqui_transport_web.dart';
 
 import '../acp/client.dart';
-import '../acp/noise_secret.dart';
+import 'package:canoa_client/acp/noise_secret.dart';
 import '../acp/secret_wire.dart' show SecretIdentity;
 import '../acp/sealed_channel.dart';
 import 'web/peer_session.dart' show PeerFailure;

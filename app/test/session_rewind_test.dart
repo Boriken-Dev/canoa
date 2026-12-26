@@ -43,7 +43,7 @@ void main() {
             '[host.agents.Claude]\nharness = "claude"\nexecutable = "${program.replaceAll(r'\', '/')}"\nlisten = "127.0.0.1:0"\n',
       );
       addTearDown(host.supervisor.stop);
-      final control = await HostControl(host.supervisor).ready();
+      final control = await supervisedHostControl(host.supervisor).ready();
       final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
       final claude = await host.agent(
         'Claude',

@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'package:coqui_transport_web/coqui_transport_web.dart';
 
-import 'message_limit.dart';
+import 'package:canoa_client/acp/message_limit.dart';
 
 /// Opens the pipe or socket [url] names; see `openPipeChannel`.
 Future<ByteWebChannel> openPipeChannel(String url, Duration timeout, int maxMessage) async {

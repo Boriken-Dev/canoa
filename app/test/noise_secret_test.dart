@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:canoa/acp/client.dart';
-import 'package:canoa/acp/noise_secret.dart';
+import 'package:canoa_client/acp/noise_secret.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp/secret.dart';

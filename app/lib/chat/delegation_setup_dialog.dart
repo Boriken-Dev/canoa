@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../acp/delegate_targets.dart';
+import 'package:canoa_client/acp/delegate_targets.dart';
 import '../brand.dart';
 import '../selectable.dart';
 import '../session_store.dart';

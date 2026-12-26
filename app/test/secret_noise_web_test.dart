@@ -10,7 +10,7 @@ library;
 import 'dart:js_interop';
 import 'dart:typed_data';
 
-import 'package:canoa/acp/noise_secret.dart';
+import 'package:canoa_client/acp/noise_secret.dart';
 import 'package:canoa/auth/web/noise_method.dart';
 import 'package:canoa/auth/web/subtle.dart';
 import 'package:canoa/auth/web/web_peer_bridge.dart';

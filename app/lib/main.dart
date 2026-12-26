@@ -84,7 +84,7 @@ import 'chat/modes.dart' show modeEntries, modeOptionIn;
 import 'chat/session_options.dart' show OptionRole, optionIn;
 import 'chat/delegate_dialog.dart';
 import 'chat/git_changes.dart' show GitReader;
-import 'chat/timing_log.dart';
+import 'package:canoa_client/chat/timing_log.dart';
 import 'chat/inspector_surfaces.dart';
 import 'files/viewers/file_viewer.dart' show ViewerChoices, ViewerRegistry;
 import 'files/viewers/standard_viewers.dart';
@@ -136,7 +136,7 @@ import 'store/control_data.dart';
 import 'store/overlay_needs.dart';
 import 'store/programs_view.dart' show installRuntime;
 import 'profile/profile_home_platform.dart';
-import 'acp/usage_wire.dart' show ProfileApprover, noApproval;
+import 'package:canoa_client/acp/usage_wire.dart' show ProfileApprover, noApproval;
 import 'profile/approval_dialog.dart';
 import 'profile/effective_setup.dart';
 import 'profile/report.dart';
@@ -317,7 +317,7 @@ Future<void> main(List<String> args) async {
   // What the app asks of another host for itself (its list, a probe of a saved connection) goes out through the Canoa on this
   // computer, which follows the system's proxy, login and certificates; a page's requests are its browser's.
   if (served == null && keptByHost) {
-    final control = HostControl(host);
+    final control = supervisedHostControl(host);
     useHostNetwork(control);
     // The cookies of a server the app signs in to are a credential: they are kept with the host's secrets, not in a file.
     PortalLinks.vault = SecretsCookieVault(ControlSecretsHost(control));
@@ -344,19 +344,19 @@ Future<void> main(List<String> args) async {
   // The rules, their log, drafts and the layout are the host's when the app reaches one that keeps them (the one that served a
   // page when its key may, so they follow the person to another browser; a desktop's own once it runs); else beside canoa.cfg, or
   // in this browser.
-  final ownState = served == null && keptByHost ? HostState(HostControl(host)) : null;
+  final ownState = served == null && keptByHost ? HostState(supervisedHostControl(host)) : null;
   final hostState = reached != null
       ? (await stateKept! ? reached.state : null)
       : (ownState != null && await ownState.available() ? ownState : null);
   if (ownState != null) {
     // Open in is the host's on this computer too: it asks the host what it can start and has it start it.
-    final openIn = HostedOpening(mode: WebMode.local, opening: HostFiles(HostControl(host!)), hostPeer: null, page: Uri(), onThisComputer: true);
+    final openIn = HostedOpening(mode: WebMode.local, opening: HostFiles(supervisedHostControl(host!)), hostPeer: null, page: Uri(), onThisComputer: true);
     workspaceOpener = WorkspaceOpener.hosted(openIn);
     await openIn.load();
   }
   // The rules are `[permissions.rules]` of canoa.cfg, which the host keeps; how often each fired is a document of the host's. With
   // no host that keeps them, a browser keeps them in its IndexedDB and a desktop only while it runs.
-  final rulesControl = served != null && served.reachable ? served.control : (ownState != null ? HostControl(host!) : null);
+  final rulesControl = served != null && served.reachable ? served.control : (ownState != null ? supervisedHostControl(host!) : null);
   final rules = PermissionRules(
     hostState == null || rulesControl == null
         ? platformLedgerBackend(name: 'permissions')
@@ -1736,7 +1736,7 @@ class _CanoaAppState extends State<CanoaApp> {
   bool get _hasProfiles => config.overlays.isNotEmpty || !config.profile.isEmpty || config.agentProfiles.isNotEmpty;
 
   late final HostServices _services = HostServices(
-    control: widget.served?.control ?? (widget.host == null ? null : HostControl(widget.host!)),
+    control: widget.served?.control ?? (widget.host == null ? null : supervisedHostControl(widget.host!)),
     hostFilesOverride: widget.served?.files,
     hostFoldersOverride: widget.hostFolders,
     speechCapture: widget.speechCapture,

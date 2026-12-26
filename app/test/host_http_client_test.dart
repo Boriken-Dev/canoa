@@ -147,7 +147,8 @@ void main() {
       // A new request that bypasses the host is a failing test, which says where it is.
       final own = RegExp(r'\bhttp\.Client\(\)|\bHttpClient\(|\bIOClient\(|\bhttp\.(?:get|post|put|delete|head|read)\(|WebSocket\.connect\(');
       final found = <String>{};
-      for (final file in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final sources = [for (final root in ['lib', '../clients/dart/canoa_client/lib']) ...Directory(root).listSync(recursive: true)];
+      for (final file in sources.whereType<File>().where((f) => f.path.endsWith('.dart'))) {
         final path = file.path.replaceAll(r'\', '/');
         final lines = file.readAsLinesSync();
         for (var i = 0; i < lines.length; i++) {

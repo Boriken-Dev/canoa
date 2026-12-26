@@ -3,9 +3,9 @@ import 'acp/chat_connection.dart';
 import 'acp/client.dart';
 import 'acp/connect.dart' show plainOnLoopback;
 import 'acp/delegate.dart';
-import 'acp/delegate_targets.dart';
+import 'package:canoa_client/acp/delegate_targets.dart';
 import 'acp/local_agent.dart' show readLocalFile;
-import 'chat/timing_log.dart';
+import 'package:canoa_client/chat/timing_log.dart';
 import 'config/canoa_config.dart' show Preset;
 import 'acp/secret_wire.dart' show SecretIdentity;
 import 'package:coqui_acp/secret.dart';
@@ -58,7 +58,7 @@ import 'worktree/worktree.dart';
 import 'brand.dart';
 
 export 'acp/delegate.dart' show DelegateTask, DelegateTasks, TaskPhase;
-export 'acp/mcp_list.dart' show McpInventory, McpResource, McpServerStatus, McpTool;
+export 'package:canoa_client/acp/mcp_list.dart' show McpInventory, McpResource, McpServerStatus, McpTool;
 export 'acp/secret_wire.dart' show SecretIdentity;
 export 'chat/agent_events.dart' show MessageRole;
 export 'chat/attachments.dart'

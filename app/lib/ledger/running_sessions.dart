@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../acp/hub_wire.dart' show HubClient;
+import 'package:canoa_client/acp/hub_wire.dart' show HubClient;
 
 /// A session the host keeps running for several clients, as `sessions/running` lists it: any key the entry admits that the host's
 /// policy lets attach may take part in it from any device.

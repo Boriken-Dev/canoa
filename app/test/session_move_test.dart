@@ -91,7 +91,7 @@ void main() {
           '[host.agents.Codex]\nharness = "codex"\nexecutable = "${standin('codex')}"\nlisten = "127.0.0.1:0"\n',
     );
     addTearDown(host.supervisor.stop);
-    final control = await HostControl(host.supervisor).ready();
+    final control = await supervisedHostControl(host.supervisor).ready();
     final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
     final claude = await host.agent('Claude', decider: (_, _) async => const AcpAllow());
     final opened = await claude.openSession(cwd: work.path);
