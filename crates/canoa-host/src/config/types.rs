@@ -10,7 +10,10 @@ use std::path::PathBuf;
 use coqui_peer_webcrypto::PeerId;
 use indexmap::IndexMap;
 
-use super::{AccountConfig, Entry, HostProfile, Listen, Origin, PoolConfig, Settings, WebConfig};
+use super::{
+    AccountConfig, Entry, HostProfile, Listen, Origin, OverlayFolder, PoolConfig, Settings,
+    WebConfig,
+};
 use crate::profile::Profile;
 
 /// The longest ACP message, as one line, either way on a connection, when `[host] max_message_bytes` does not say.
@@ -318,8 +321,10 @@ pub struct RemoteAgent {
 pub struct LocalProfiles {
     /// `[profile]`: the person's own layer.
     pub profile: Option<Profile>,
-    /// The names in `[overlays]`, in the file's order: overlays the app installed in `overlays/` beside canoa.cfg.
+    /// The names in `[overlays]`, in the file's order.
     pub overlays: Vec<String>,
+    /// Those of them named by folder; see [`HostProfile::overlay_folders`].
+    pub overlay_folders: BTreeMap<String, OverlayFolder>,
     /// `[agents.NAME.profile]` and `[agents.NAME.mcp]`, by the agent's label.
     pub agents: IndexMap<String, AgentProfile>,
     /// canoa.cfg's directory, absolute.
@@ -599,6 +604,7 @@ impl LocalProfiles {
         Some(HostProfile {
             profile: self.profile.clone().unwrap_or_default(),
             overlays: self.overlays.clone(),
+            overlay_folders: self.overlay_folders.clone(),
             allow_mcp,
             allow_hooks: layer.map(|layer| layer.hooks.clone()).unwrap_or_default(),
             agent: own.map(|profile| (agent.to_owned(), profile)),

@@ -306,7 +306,7 @@ max_running = 3
 ```toml
 [overlays]
 team = "https://github.com/example/canoa-profiles.git@main#team"   # an AOS source string, <repository>@<ref>#<path>
-mine = { dir = "profiles/mine" }                                   # a directory, relative to {{ config_file }}'s
+mine = { dir = "profiles/mine" }                                   # a folder of yours, relative to {{ config_file }}'s
 # pinned = { source = "...", pin = "sha256:..." }                 # what installing writes: the tree digest it checks
 # tuned = { dir = "profiles/tuned", options = { depth = "deep" } } # values for the options the overlay's manifest declares
 
@@ -663,6 +663,15 @@ absolute directory of `PATH`, never from the current directory. An overlay holds
 source's listing at most 16384 entries; listing stops as soon as it passes any of them, a fetch that writes more than
 256 MiB is ended, and each git command is ended after 5 minutes. A local directory,
 `{ dir = "..." }`, is read in place, digested each time, as it is when an agent starts.
+
+**A folder of your own.** What `{ dir = "..." }` names needs no install and no digest: it is read where it is for each
+session, so a folder another tool keeps up to date is used as it stands, and a profile of `[host.profiles]` takes it by
+name, as it takes an installed one. What the folder holds is yours, as your {{ config_file }} is: its context, rules,
+routing, skills, environment and MCP servers apply. `allow_mcp` is only needed to hold one of its servers to one
+definition, which is then off once it changes. Its hooks and env scripts are programs, and stay off until you allow
+them, as any overlay's do. A `pin` written beside `dir` is kept: the folder applies only while its files have that
+digest. Only your own {{ config_file }}, and the files you name with `--config`, may name a folder; the installed copy,
+the system's file and an extension may not, and an overlay installed from a `source` keeps its digest rule.
 
 An overlay's `[about]` `summary` shows beside it, as plain text. Its `icon`, a PNG or WebP file of the overlay (never
 SVG), shows only after its size (512 KiB) and the dimensions its header gives (1024 by 1024) are checked, before it is

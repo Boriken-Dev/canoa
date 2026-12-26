@@ -13,8 +13,8 @@ use indexmap::IndexMap;
 use super::raw::{Named, RawAppAgent};
 use super::sections::{directory_of, invalid};
 use super::{
-    AgentProfile, ConfigError, HostProfile, Loadout, LocalProfiles, MAX_NAME, McpChoice, Preset,
-    Settings, cache_lifetime_named, check_name,
+    AgentProfile, ConfigError, HostProfile, Loadout, LocalProfiles, MAX_NAME, McpChoice,
+    OverlayFolder, Preset, Settings, cache_lifetime_named, check_name,
 };
 use crate::profile::{LayerKind, Profile};
 
@@ -147,6 +147,7 @@ pub(super) fn profile_of(
     Ok(HostProfile {
         profile,
         overlays,
+        overlay_folders: BTreeMap::new(),
         allow_mcp,
         allow_hooks,
         agent: None,
@@ -227,6 +228,7 @@ pub(super) fn local_profiles_of(
     Ok(LocalProfiles {
         profile,
         overlays: names,
+        overlay_folders: overlay_folders_of(overlays, &directory)?,
         agents: by_agent,
         directory,
         skill_pins: BTreeMap::new(),
@@ -256,6 +258,49 @@ pub(super) fn overlay_allowances(allowed: &Map) -> Result<BTreeMap<String, Strin
             }
             _ => return Err(format!(".{overlay} is not sha256: and 64 hex digits")),
         }
+    }
+    Ok(out)
+}
+
+/// `[overlays.NAME] dir`: the folder each such overlay is read from, a relative one taken from `base`. An entry with a
+/// `source` is installed from it and names no folder.
+fn overlay_folders_of(
+    overlays: &Named<Value>,
+    base: &Path,
+) -> Result<BTreeMap<String, OverlayFolder>, ConfigError> {
+    let mut out = BTreeMap::new();
+    for (name, entry) in overlays.iter() {
+        let Some(table) = as_table(entry) else {
+            continue;
+        };
+        let (Some(dir), None) = (table.get("dir"), table.get("source")) else {
+            continue;
+        };
+        let invalid = |what: &str| ConfigError::Invalid {
+            entry: None,
+            what: format!("overlays.{name}.{what}"),
+        };
+        let dir = as_text(dir)
+            .filter(|text| !text.is_empty() && !text.chars().any(char::is_control))
+            .ok_or_else(|| invalid("dir is the path of a folder"))?;
+        let pin = match table.get("pin") {
+            None => None,
+            Some(value) => Some(
+                as_text(value)
+                    .filter(|text| coqui_aos::Digest::parse(text).is_ok())
+                    .ok_or_else(|| invalid("pin is sha256: and 64 hex digits"))?
+                    .to_owned(),
+            ),
+        };
+        out.insert(
+            name.clone(),
+            OverlayFolder {
+                // Read through its components, so that `/` written on Windows is the system's own separator.
+                dir: base.join(dir).components().collect(),
+                pin,
+                refused: None,
+            },
+        );
     }
     Ok(out)
 }

@@ -883,13 +883,20 @@ pub(super) fn parts_with(
         names.push(name.clone());
         let ready = ready_mcp(name, sourced, &effective, &finished, lookup);
         let key = format!("mcp.{name}");
+        // A folder overlay's server is the person's own, as one of their `[profile.mcp]` is; a digest they wrote in
+        // `allow_mcp` still pins it.
+        let own_folder = ready.layer.kind == LayerKind::Overlay
+            && connection
+                .host
+                .overlay_folders
+                .contains_key(&ready.layer.name);
         let allowed = !connection.host.off_mcp.contains(name)
             && (!ready.layer.kind.is_confined()
                 || connection
                     .host
                     .allow_mcp
                     .get(name)
-                    .is_some_and(|digest| same_digest(digest, &ready.digest)));
+                    .map_or(own_folder, |digest| same_digest(digest, &ready.digest)));
         let mut item = if shell_preferred_servers.contains(name) {
             Item::new(
                 key,

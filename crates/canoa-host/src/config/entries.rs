@@ -435,14 +435,30 @@ impl WebTls {
     }
 }
 
+/// An overlay `[overlays]` names by folder (`dir`, and no `source`). Its files are the person's own: they are read where they are,
+/// for each session, and need no install record and no digest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OverlayFolder {
+    /// The folder, absolute.
+    pub dir: PathBuf,
+    /// The tree digest its `pin` names, which the folder's files must then have.
+    pub pin: Option<String>,
+    /// Why the folder is not taken, when it is not.
+    pub refused: Option<&'static str>,
+}
+
 /// A profile of `[host.profiles]`: the host's own layer, the overlays below it, and the overlays' MCP servers it allows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HostProfile {
     /// The profile document, read as the person's own layer: its relative paths are taken from `directory`.
     pub profile: Profile,
-    /// AOS overlays the app installed in `overlays/` beside canoa.cfg, by name, applied below the profile.
+    /// AOS overlays by name, applied below the profile: each is the folder [`Self::overlay_folders`] holds for it, else
+    /// the copy the app installed in `overlays/` beside canoa.cfg.
     pub overlays: Vec<String>,
+    /// The overlays `[overlays]` names by folder, by name. A server of one starts unless `allow_mcp` pins another definition.
+    pub overlay_folders: BTreeMap<String, OverlayFolder>,
     /// An overlay's MCP server name and the definition digest (`sha256:` and 64 hex digits) it may start at. No other
     /// overlay server starts.
     pub allow_mcp: BTreeMap<String, String>,

@@ -884,6 +884,164 @@ fn a_run_keeps_the_profile_its_entry_names_beside_a_default_profile() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
+/// `text` written to `path`, its folders made.
+fn written(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("made");
+    std::fs::write(path, text).expect("written");
+}
+
+/// The overlay `engineering` as a folder of the person's own, shaped as an installed one is: a manifest with routing,
+/// variables and a server, a rule and a skill. `manifest` is added to its manifest.
+fn folder_overlay(place: &Place, manifest: &str) -> PathBuf {
+    let folder = place.scratch.0.join("installed").join("engineering");
+    let server = example("mcp_server", false);
+    let file = server
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+    std::fs::create_dir_all(folder.join("bin")).expect("made");
+    std::fs::copy(&server, folder.join("bin").join(&file)).expect("copied");
+    written(
+        &folder.join("overlay.cfg"),
+        &format!(
+            "name = \"engineering\"\nrouting = [\"- ROUTE-HERE\"]\n\n[env]\nENGINEERING_NOTE = \"one\"\n\n\
+             [[mcp.servers]]\nname = \"notes\"\ntransport = \"stdio\"\ncommand = \"bin/{file}\"\n{manifest}"
+        ),
+    );
+    written(&folder.join("rules").join("ENGINEERING.md"), "- RULE-ONE\n");
+    written(
+        &folder.join("skills").join("checks").join("SKILL.md"),
+        "---\nname: checks\ndescription: Runs the checks.\n---\nRun them.\n",
+    );
+    folder
+}
+
+/// A canoa.cfg with `folder` as the overlay `engineering` of the profile the entry `claude-ana` names, `allowed` added
+/// to that profile.
+fn folder_config(place: &Place, folder: &Path, allowed: &str) -> String {
+    let program = claude_program(place);
+    let login = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    format!(
+        "[overlays]\nengineering = {{ dir = {} }}\n\n{}\noverlays = [\"engineering\"]\n{allowed}\n\n{}",
+        quoted(&folder.to_string_lossy()),
+        FULL_ACCESS.trim_end(),
+        claude_entry("claude-ana", &program, &login, "http://127.0.0.1:9")
+    )
+}
+
+/// One detached run of `brief`, stopped once `done` holds of what the stand-in recorded in `name`.
+fn run_recorded(
+    place: &Place,
+    name: &str,
+    brief: &str,
+    done: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let record = place.scratch.0.join(name);
+    let file = place.scratch.0.join(format!("{name}.brief"));
+    written(&file, brief);
+    let work = place.work();
+    let output = place
+        .command(&[
+            "run",
+            "--agent",
+            "claude-ana",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            file.to_str().expect("text"),
+            "--detach",
+        ])
+        .env("STANDIN_RECORD", &record)
+        .env("STANDIN_ENV", "ENGINEERING_OVERLAY_ROOT,ENGINEERING_NOTE")
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let lines = recorded(&record, done);
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    lines
+}
+
+/// What the stand-in was started with for the session: the start that was given a system prompt.
+fn session_start(lines: &[Value]) -> Option<&Value> {
+    lines.iter().find(|line| line["system_prompt"].is_string())
+}
+
+/// Whether two paths are one folder.
+fn same_folder(named: &Value, folder: &Path) -> bool {
+    named.as_str().is_some_and(|named| {
+        std::fs::canonicalize(named).ok() == std::fs::canonicalize(folder).ok()
+    })
+}
+
+/// Whether the stand-in was given the MCP server `name`.
+fn serves(line: &Value, name: &str) -> bool {
+    line["mcp_servers"]
+        .as_array()
+        .is_some_and(|servers| servers.iter().any(|server| server == name))
+}
+
+/// A folder `[overlays]` names is read where it is, with no install record and no digest, and read again for the next
+/// run.
+#[test]
+fn a_run_reads_a_folder_overlay_where_it_is_and_again_for_the_next_run() {
+    let place = Place::new("");
+    let folder = folder_overlay(&place, "");
+    std::fs::write(place.config(), folder_config(&place, &folder, "")).expect("written");
+    let run = |name: &str| {
+        let lines = run_recorded(&place, name, "Say hello", |lines| {
+            session_start(lines).is_some()
+        });
+        session_start(&lines).expect("a session").clone()
+    };
+
+    let first = run("first.jsonl");
+    assert!(
+        same_folder(&first["env"]["ENGINEERING_OVERLAY_ROOT"], &folder),
+        "{first}"
+    );
+    assert_eq!(first["env"]["ENGINEERING_NOTE"], "one", "{first}");
+    // Beside the run's own task server.
+    assert!(serves(&first, "notes"), "{first}");
+    assert_eq!(
+        first["plugin_skills"],
+        serde_json::json!(["checks"]),
+        "{first}"
+    );
+    let context = first["system_prompt"].as_str().expect("context");
+    assert!(
+        context.contains("RULE-ONE") && context.contains("ROUTE-HERE"),
+        "{context}"
+    );
+
+    // Another tool refreshes the folder in place.
+    written(&folder.join("rules").join("ENGINEERING.md"), "- RULE-TWO\n");
+    written(
+        &folder.join("skills").join("more").join("SKILL.md"),
+        "---\nname: more\ndescription: More.\n---\nMore.\n",
+    );
+    let second = run("second.jsonl");
+    let context = second["system_prompt"].as_str().expect("context");
+    assert!(
+        context.contains("RULE-TWO") && !context.contains("RULE-ONE"),
+        "{context}"
+    );
+    let mut skills: Vec<&str> = second["plugin_skills"]
+        .as_array()
+        .expect("skills")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    skills.sort_unstable();
+    assert_eq!(skills, ["checks", "more"], "{second}");
+}
+
 #[test]
 fn check_says_why_a_named_profile_cannot_be_offered_and_exits_non_zero() {
     let agent = quoted(&example("stdio_agent", false).to_string_lossy());

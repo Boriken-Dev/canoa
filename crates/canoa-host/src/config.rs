@@ -1,6 +1,6 @@
 //! The `[host]` table of canoa.cfg: what the host serves, and to whom. The other tables belong to the app and are not read.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -42,8 +42,8 @@ mod today_tests;
 pub use assistant::{AssistantConfig, AssistantSource};
 pub use entries::{
     AccountConfig, CACHE_LIFETIMES, ConfigError, DEFAULT_SHARED_IDLE_SECONDS, Entry, EntryKind,
-    HarnessOptions, HostProfile, ImportSearch, Listen, Origin, PoolConfig, SETTING_SOURCES,
-    Settings, TransportListen, WebConfig, WebMode, WebTls, cache_lifetime_label,
+    HarnessOptions, HostProfile, ImportSearch, Listen, Origin, OverlayFolder, PoolConfig,
+    SETTING_SOURCES, Settings, TransportListen, WebConfig, WebMode, WebTls, cache_lifetime_label,
     cache_lifetime_name, cache_lifetime_named,
 };
 pub(crate) use entries::{Bound, PoolIssue, usage_id};
@@ -202,6 +202,7 @@ impl Config {
         let snapshot = store.read(&crate::reach::host()).map_err(unread)?;
         let mut merged = Value::from(Map::new());
         let mut policy_layers: Vec<PolicyLayer> = Vec::new();
+        let mut not_own = BTreeSet::new();
         for layer in &snapshot.layers {
             let mut document = unset(&layer.document)
                 .filter(is_table)
@@ -221,12 +222,41 @@ impl Config {
                     each.writable || each.role == canoa::config_store::LayerRole::Defaults
                 }),
             ));
+            // A higher layer replaces an entry of `[overlays]` whole, so the last one to name it says whose it is.
+            let persons = !matches!(layer.id.as_str(), "installed" | "system")
+                && held.is_none_or(|each| each.role == canoa::config_store::LayerRole::File);
+            for name in overlay_names(&document) {
+                if persons {
+                    not_own.remove(&name);
+                } else {
+                    not_own.insert(name);
+                }
+            }
             merge_into(&mut merged, document);
         }
         let base = info.base_dir.as_deref().map_or(Path::new(""), Path::new);
         let mut config = Self::from_value(&merged, base)?;
+        config.refuse_folders(&not_own);
         config.policy = Arc::new(policy_of(&policy_layers)?);
         Ok(config)
+    }
+
+    /// Marks the folders of `names` as not taken: only the person's own files may name an overlay by folder.
+    fn refuse_folders(&mut self, names: &BTreeSet<String>) {
+        let folders = core::iter::once(&mut self.local_profiles.overlay_folders).chain(
+            self.profiles
+                .values_mut()
+                .map(|profile| &mut profile.overlay_folders),
+        );
+        for folders in folders {
+            for (name, folder) in folders.iter_mut() {
+                if names.contains(name) {
+                    folder.refused = Some(
+                        "only your own canoa.cfg may name an overlay by folder, not the installed copy, the system's file or an extension",
+                    );
+                }
+            }
+        }
     }
 
     /// The policy in force for canoa.cfg's `layers`, and nothing else of the configuration read: what a command that does not load
@@ -644,6 +674,19 @@ fn service_providers_of(
     Ok(names)
 }
 
+/// The names a document's `[overlays]` holds.
+fn overlay_names(document: &Value) -> Vec<String> {
+    profiles::as_table(document)
+        .and_then(|root| profiles::as_table(root.get("overlays")?))
+        .map(|overlays| {
+            overlays
+                .iter()
+                .map(|entry| entry.key().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// `[project_trust]`: a directory and the SHA-256 of its project profile as the person trusted it, in hex.
 fn project_trust_ok(trust: &IndexMap<String, String>) -> Result<(), ConfigError> {
     for (directory, digest) in trust {
@@ -770,6 +813,9 @@ fn build_host_profiles(
     let mut profiles = IndexMap::new();
     for (name, table) in core::mem::take(&mut host.profiles) {
         let mut profile = profile_of(&name, &table, directory)?;
+        profile
+            .overlay_folders
+            .clone_from(&top.local_profiles.overlay_folders);
         profile.skill_pins.clone_from(&top.skill_pins);
         profile.options.clone_from(&top.options);
         profile.kb_choice.clone_from(&top.kb_choice);

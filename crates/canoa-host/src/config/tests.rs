@@ -1291,6 +1291,131 @@ fn a_choice_that_is_not_on_off_or_a_digest_is_refused_naming_the_setting() {
 }
 
 #[test]
+fn an_overlay_named_by_dir_is_a_folder_for_the_default_profile_and_every_host_profile() {
+    let pin = format!("sha256:{}", "0".repeat(64));
+    let config = parse(&format!(
+        "[overlays]\nmine = {{ dir = \"profiles/mine\" }}\npinned = {{ dir = \"profiles/pinned\", pin = \"{pin}\" }}\n\
+         team = \"https://example.invalid/team.git@main\"\nboth = {{ source = \"https://x.invalid/b.git@main\", dir = \"b\" }}\n\
+         [host.profiles.p]\noverlays = [\"mine\"]\n"
+    ))
+    .expect("parses");
+    let local = &config.local_profiles;
+    assert_eq!(
+        local.overlay_folders.keys().collect::<Vec<_>>(),
+        ["mine", "pinned"]
+    );
+    assert_eq!(
+        local.overlay_folders["mine"].dir,
+        base().join("profiles").join("mine")
+    );
+    assert_eq!(
+        local.overlay_folders["pinned"].pin.as_deref(),
+        Some(pin.as_str())
+    );
+    assert_eq!(config.profiles["p"].overlay_folders, local.overlay_folders);
+    for bad in ["dir = \"\"", "dir = 3", "dir = \"x\", pin = \"sha256:1\""] {
+        let said = parse(&format!("[overlays]\nmine = {{ {bad} }}\n"))
+            .expect_err(bad)
+            .to_string();
+        assert!(said.contains("overlays.mine."), "{said}");
+    }
+}
+
+/// Two layers, the lower one `below`'s: what the host reads of files it cannot name in a test.
+struct TwoLayers {
+    below: &'static str,
+    under: &'static str,
+    own: &'static str,
+}
+
+impl canoa::config_store::ConfigStore for TwoLayers {
+    fn describe(
+        &self,
+    ) -> Result<canoa::config_store::StoreInfo, coqui_acp_api::guatiao::library::ProviderError>
+    {
+        use canoa::config_store::{LayerInfo, StoreInfo};
+        let mut own = LayerInfo::new("own", "own");
+        own.writable = true;
+        let mut info = StoreInfo::new("two", vec![LayerInfo::new(self.below, self.below), own]);
+        info.base_dir = Some(base().display().to_string());
+        Ok(info)
+    }
+
+    fn read(
+        &self,
+        _: &dyn canoa::reach::HostReach,
+    ) -> Result<canoa::config_store::Snapshot, coqui_acp_api::guatiao::library::ProviderError> {
+        use canoa::config_store::{Layer, Snapshot};
+        let held = |text: &str| {
+            crate::format::read(text.as_bytes(), anycfg::Options::new().name("canoa.cfg"))
+                .expect("reads")
+        };
+        Ok(Snapshot::new(
+            "1",
+            vec![
+                Layer::new(self.below, held(self.under)),
+                Layer::new("own", held(self.own)),
+            ],
+        ))
+    }
+
+    fn get(
+        &self,
+        _: canoa::config_store::Key,
+        _: &dyn canoa::reach::HostReach,
+    ) -> Result<canoa::config_store::Held, coqui_acp_api::guatiao::library::ProviderError> {
+        unreachable!("the configuration is read whole")
+    }
+
+    fn change(
+        &self,
+        _: canoa::config_store::Changes,
+        _: &dyn canoa::reach::HostReach,
+    ) -> Result<canoa::config_store::Changed, coqui_acp_api::guatiao::library::ProviderError> {
+        unreachable!("nothing is written")
+    }
+
+    fn revision(
+        &self,
+        _: &dyn canoa::reach::HostReach,
+    ) -> Result<String, coqui_acp_api::guatiao::library::ProviderError> {
+        Ok("1".to_owned())
+    }
+}
+
+#[test]
+fn only_the_persons_own_files_name_an_overlay_folder() {
+    const UNDER: &str =
+        "[overlays]\nmine = { dir = \"m\" }\ntheirs = { dir = \"t\" }\n[host.profiles.p]\n";
+    const OWN: &str = "[overlays]\nmine = { dir = \"m\" }\n";
+    let read = |below| {
+        Config::from_store(&TwoLayers {
+            below,
+            under: UNDER,
+            own: OWN,
+        })
+        .expect("reads")
+    };
+    for below in ["installed", "system"] {
+        let config = read(below);
+        for folders in [
+            &config.local_profiles.overlay_folders,
+            &config.profiles["p"].overlay_folders,
+        ] {
+            // The person's own entry replaces the lower one whole, and is theirs.
+            assert_eq!(folders["mine"].refused, None, "{below}");
+            let why = folders["theirs"].refused.expect("refused");
+            assert!(why.contains("only your own canoa.cfg"), "{why}");
+        }
+    }
+    // A file listed below the person's own is one they chose, as it is.
+    assert_eq!(
+        read("layer-0").local_profiles.overlay_folders["theirs"].refused,
+        None
+    );
+}
+
+#[test]
 fn the_store_table_holds_two_lists_as_text_or_lists() {
     let none = parse("[host]\n").expect("parses");
     assert_eq!(none.store, StoreConfig::default());

@@ -15,7 +15,7 @@ use super::super::{
 };
 use super::super::{commands, needs, overlay, prepare};
 use super::{Item, State, cache, fetched, hooks};
-use crate::config::HostProfile;
+use crate::config::{HostProfile, OverlayFolder};
 
 /// The longest initial context a session is given, in UTF-8 bytes, every layer's together.
 pub(super) const MAX_CONTEXT: usize = 1024 * 1024;
@@ -84,7 +84,8 @@ struct InstallRecord {
 pub(super) struct ReadOverlay {
     pub(super) identity: String,
     pub(super) root: String,
-    /// The digest its install record names, which the files were checked against.
+    /// The tree digest of the files read: the one its install record names, which they were checked against, or for a
+    /// folder overlay what the folder holds now.
     pub(super) digest: String,
     pub(super) tree: OverlayTree,
     /// Whether its rules and context are served through the knowledge tools: the person's `kb` choice, else its own
@@ -136,40 +137,69 @@ impl ReadOverlay {
     }
 }
 
-/// Each overlay `host` names, read from `overlays/NAME` beside canoa.cfg and checked against the digest of the record
-/// the app wrote when it installed it, `overlays/NAME.json`. One that cannot be read or does not match is left out.
+/// The files of a folder overlay as they are now, and their digest.
+fn read_folder(folder: &OverlayFolder) -> Result<(OverlayTree, String), String> {
+    if let Some(why) = folder.refused {
+        return Err(why.to_owned());
+    }
+    if !folder.dir.is_dir() {
+        return Err("[overlays] dir names no folder that is there".to_owned());
+    }
+    let (tree, digest) = read_overlay_tree(&folder.dir)?;
+    let digest = digest.digest.to_string();
+    match &folder.pin {
+        Some(pin) if !same_digest(&digest, pin) => Err(
+            "its folder's files are not those the pin in [overlays] names: change the pin, or remove it to use the folder as it is"
+                .to_owned(),
+        ),
+        _ => Ok((tree, digest)),
+    }
+}
+
+/// The files of the installed overlay `identity`, checked against the digest of its install record.
+fn read_installed(store: &Path, identity: &str) -> Result<(OverlayTree, String), String> {
+    let Some(expected) = installed_overlay_digest(store, identity) else {
+        return Err(
+            "it is not installed, or its record holds no digest: install or sync it in Canoa, or name its folder in [overlays] with dir"
+                .to_owned(),
+        );
+    };
+    let root = store.join(identity);
+    let tree = cache::overlay(&root, &expected, || {
+        let (tree, digest) = read_overlay_tree(&root)?;
+        if same_digest(&digest.digest.to_string(), &expected) {
+            Ok(tree)
+        } else {
+            Err("its files are not those its record's digest names: sync it".to_owned())
+        }
+    })?;
+    Ok((tree, expected))
+}
+
+/// Each overlay `host` names, read for this connection: from the folder `[overlays]` names for it, else from
+/// `overlays/NAME` beside canoa.cfg, checked against the digest of the record the app wrote when it installed it,
+/// `overlays/NAME.json`. One that cannot be read or does not match is left out.
 pub(super) fn read_overlays(host: &HostProfile, notes: &mut Vec<Item>) -> Vec<ReadOverlay> {
     let mut out = Vec::new();
     let store = host.directory.join("overlays");
     for identity in &host.overlays {
         let layer = LayerId::new(LayerKind::Overlay, identity.clone());
-        let mut leave_out = |why: &str| {
-            notes.push(Item::new(
-                "overlay",
-                &layer,
-                State::Refused,
-                format!("left out: {why}"),
-            ))
-        };
-        let Some(expected) = installed_overlay_digest(&store, identity) else {
-            leave_out(
-                "it is not installed, or its record holds no digest: install or sync it in Canoa",
-            );
-            continue;
-        };
-        let root = store.join(identity);
-        let tree = cache::overlay(&root, &expected, || {
-            let (tree, digest) = read_overlay_tree(&root)?;
-            if same_digest(&digest.digest.to_string(), &expected) {
-                Ok(tree)
-            } else {
-                Err("its files are not those its record's digest names: sync it".to_owned())
+        let read = match host.overlay_folders.get(identity) {
+            Some(folder) => {
+                read_folder(folder).map(|(tree, digest)| (folder.dir.clone(), tree, digest))
             }
-        });
-        let tree = match tree {
-            Ok(tree) => tree,
+            None => read_installed(&store, identity)
+                .map(|(tree, digest)| (store.join(identity), tree, digest)),
+        };
+        let (root, tree, digest) = match read {
+            Ok(read) => read,
             Err(why) => {
-                leave_out(&why);
+                notes.push(Item::new(
+                    "overlay",
+                    &layer,
+                    State::Refused,
+                    format!("left out: {why}"),
+                ));
                 continue;
             }
         };
@@ -180,7 +210,7 @@ pub(super) fn read_overlays(host: &HostProfile, notes: &mut Vec<Item>) -> Vec<Re
         out.push(ReadOverlay {
             identity: identity.clone(),
             root: root.to_string_lossy().into_owned(),
-            digest: expected,
+            digest,
             tree,
             serve,
             fetched,
