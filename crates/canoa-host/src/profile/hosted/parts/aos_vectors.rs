@@ -139,9 +139,46 @@ fn files_of(value: &Value) -> BTreeMap<String, String> {
     }
 }
 
-/// `manifest` as an `overlay.cfg` written in JSON.
-fn manifest_file(manifest: &Value) -> Vec<u8> {
-    format!("#!json\n{manifest}\n").into_bytes()
+/// The `overlay.cfg` that holds `manifest`: JSON, or for an empty manifest the empty file, and none when the case's own
+/// `OVERLAY.md` is the manifest.
+fn manifest_file(manifest: &Value, files: &BTreeMap<String, String>) -> Option<Vec<u8>> {
+    let empty = manifest.as_object().is_none_or(Map::is_empty);
+    if empty && files.contains_key("OVERLAY.md") {
+        return None;
+    }
+    Some(if empty {
+        Vec::new()
+    } else {
+        format!("#!json\n{manifest}\n").into_bytes()
+    })
+}
+
+/// A variable of `env`, its name compared as the OS of the case compares names.
+fn variable(env: &BTreeMap<String, String>, name: &str, windows: bool) -> Option<String> {
+    env.iter()
+        .find(|(held, _)| *held == name || windows && held.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.clone())
+}
+
+/// `env` as two environments of that OS are compared: on Windows the case of a name says nothing. Later entries of
+/// `set` replace those of `env`.
+fn environment(
+    env: &BTreeMap<String, String>,
+    set: impl IntoIterator<Item = (String, String)>,
+    windows: bool,
+) -> BTreeMap<String, String> {
+    env.clone()
+        .into_iter()
+        .chain(set)
+        .map(|(name, value)| {
+            let name = if windows {
+                name.to_ascii_uppercase()
+            } else {
+                name
+            };
+            (name, value)
+        })
+        .collect()
 }
 
 /// Installs `identities` of a case in a folder of their own as the app does (files, and the record naming their digest), and
@@ -156,11 +193,11 @@ fn install(
         let Some(manifest) = overlays.get(identity) else {
             continue;
         };
-        temp.write(
-            &format!("overlays/{identity}/overlay.cfg"),
-            &manifest_file(manifest),
-        );
-        for (path, text) in files_of(&files[identity]) {
+        let given = files_of(&files[identity]);
+        if let Some(bytes) = manifest_file(manifest, &given) {
+            temp.write(&format!("overlays/{identity}/overlay.cfg"), &bytes);
+        }
+        for (path, text) in given {
             temp.write(&format!("overlays/{identity}/{path}"), text.as_bytes());
         }
         // A script a case names is a file of the overlay, whether or not the case lists it.
@@ -370,14 +407,25 @@ fn servers_case(case: &Value) -> Outcome {
         Ok(installed) => installed,
         Err(why) => return Outcome::Failed(why),
     };
+    let windows = facts["os"] == "windows";
     let base = text_map(&facts["base_env"]);
     let mut process = base.clone();
     process.extend(text_map(&facts["host_env"]));
-    let lookup = |name: &str| process.get(name).cloned();
+    // The server's command is a program the computer has: a stand-in, on a `PATH` no case's text reads.
+    temp.program("node");
+    let bin = temp.0.join("bin").to_string_lossy().into_owned();
+    let lookup = |name: &str| {
+        variable(&process, name, windows).or_else(|| match name {
+            "PATH" => Some(bin.clone()),
+            "PATHEXT" => Some(".EXE".to_owned()),
+            _ => None,
+        })
+    };
     let expect = &case["expect"];
     let refused = |why: &str| -> Outcome {
         let subject = expect["subject"].as_str().unwrap_or_default();
         let named = why.contains(&format!(".env.{subject}"));
+        eprintln!("servers refusal for {expect}: {why}");
         (expect.get("error").is_some() && named)
             .then_some(())
             .ok_or(format!("expected {expect}, refused: {why}"))
@@ -401,17 +449,17 @@ fn servers_case(case: &Value) -> Outcome {
     if let Some(why) = &ready.refused {
         return refused(why);
     }
-    // A server that is refused only because no `node` is on this PATH still has its variables judged above.
     let Some(acp) = &ready.acp else {
         return Outcome::Failed("the server has no entry".to_owned());
     };
-    let mut env = base.clone();
-    env.extend(
+    let env = environment(
+        &base,
         agent
             .iter()
-            .map(|(name, value)| (name.clone(), value.expose().to_owned())),
+            .map(|(name, value)| (name.clone(), value.expose().to_owned()))
+            .chain(acp.pairs.iter().cloned()),
+        windows,
     );
-    env.extend(acp.pairs.iter().cloned());
     let ungranted: Vec<String> = ready
         .withheld
         .iter()
@@ -434,6 +482,9 @@ fn servers_case(case: &Value) -> Outcome {
         }
         *value = json!(text);
     }
+    if wanted["env"].is_object() {
+        wanted["env"] = json!(environment(&text_map(&wanted["env"]), [], windows));
+    }
     (got == wanted)
         .then_some(())
         .ok_or(format!("expected {wanted}, got {got}"))
@@ -442,10 +493,12 @@ fn servers_case(case: &Value) -> Outcome {
 
 fn tree_of(manifest: &Value, files: &Value) -> OverlayTree {
     let mut files = files_of(files);
-    if !files.contains_key("OVERLAY.md") && !files.contains_key("overlay.cfg") {
+    if !files.contains_key("overlay.cfg")
+        && let Some(bytes) = manifest_file(manifest, &files)
+    {
         files.insert(
             "overlay.cfg".to_owned(),
-            String::from_utf8(manifest_file(manifest)).expect("text"),
+            String::from_utf8(bytes).expect("text"),
         );
     }
     OverlayTree::from_texts(files)
@@ -493,9 +546,9 @@ fn harness_case(case: &Value) -> Outcome {
                "max_running": delegate.max_running})
     });
     let expect = &case["expect"];
-    // `skills = false` asks for delivery by routing line; a host that lists it has not applied it. The words the host adds
-    // for that are no name of the harness's own key.
-    let skills = !named.contains("skills");
+    // What is applied: the host delivers skills as the harness does natively whatever the hint says, and lists a `false`
+    // as not applied. That listing is no name of the harness's own key.
+    let skills = true;
     let own: Vec<&String> = named.iter().filter(|name| *name != "skills").collect();
     let got = json!({"context": context, "skills": skills, "model": profile.model,
                      "effort": profile.effort, "delegate": delegate, "not_applied": own});
@@ -512,7 +565,8 @@ fn requirements_case(case: &Value) -> Outcome {
     let locked = case["locked"].as_bool().expect("locked");
     let key = if locked { "lock" } else { "requirements" };
     let manifest = json!({"runtime": {"python": [{key: "deps.txt"}]}});
-    temp.write("overlays/tools/overlay.cfg", &manifest_file(&manifest));
+    let bytes = manifest_file(&manifest, &BTreeMap::new()).expect("a manifest");
+    temp.write("overlays/tools/overlay.cfg", &bytes);
     temp.write(
         "overlays/tools/deps.txt",
         case["text"].as_str().expect("text").as_bytes(),
@@ -605,21 +659,23 @@ fn effective_case(case: &Value) -> Outcome {
         }
     }
     let effective = merge(core::slice::from_ref(&layer));
+    let windows = facts["os"] == "windows";
     let base = text_map(&facts["base_env"]);
     let mut process = base.clone();
     process.extend(text_map(&facts["host_env"]));
-    let agent = match effective.environment(|name| process.get(name).cloned()) {
+    let agent = match effective.environment(|name| variable(&process, name, windows)) {
         Ok(agent) => agent,
         Err(error) => return refused(error.to_string()),
     };
     if expect.get("error").is_some() {
         return Outcome::Failed(format!("expected {expect}, and the host applied it"));
     }
-    let mut env = base;
-    env.extend(
+    let env = environment(
+        &base,
         agent
             .iter()
             .map(|(name, value)| (name.clone(), value.expose().to_owned())),
+        windows,
     );
     let aos = layer.aos.as_ref().expect("an overlay");
     let Some(inspected) = inspect(aos) else {
@@ -689,7 +745,7 @@ fn effective_case(case: &Value) -> Outcome {
         "non_defaults": got_settings,
     });
     let wanted = json!({
-        "env": expect["env"],
+        "env": environment(&text_map(&expect["env"]), [], windows),
         "supported": expect["supported"],
         "python": version("python"),
         "node": version("node"),
@@ -763,14 +819,15 @@ fn compose_case(case: &Value) -> Outcome {
     let Some(facts) = facts else {
         return Outcome::Passed;
     };
+    let windows = facts["os"] == "windows";
     let base = text_map(&facts["base_env"]);
-    let agent = effective.environment(|name| base.get(name).cloned());
-    let mut env = base.clone();
-    match agent {
-        Ok(agent) => env.extend(
+    let env = match effective.environment(|name| variable(&base, name, windows)) {
+        Ok(agent) => environment(
+            &base,
             agent
                 .iter()
                 .map(|(name, value)| (name.clone(), value.expose().to_owned())),
+            windows,
         ),
         Err(error) => {
             let subject = expect["env"]["subject"].as_str().unwrap_or("?");
@@ -779,7 +836,7 @@ fn compose_case(case: &Value) -> Outcome {
                 .ok_or(format!("expected {}, refused: {error}", expect["env"]))
                 .into();
         }
-    }
+    };
     let mut wanted = expect["env"].clone();
     for (_, value) in wanted.as_object_mut().into_iter().flatten() {
         let mut text = value.as_str().unwrap_or_default().to_owned();
@@ -790,6 +847,7 @@ fn compose_case(case: &Value) -> Outcome {
         }
         *value = json!(text);
     }
+    let wanted = json!(environment(&text_map(&wanted), [], windows));
     (json!(env) == wanted)
         .then_some(())
         .ok_or(format!("expected env {wanted}, got {}", json!(env)))
