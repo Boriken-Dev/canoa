@@ -39,28 +39,20 @@ pub(super) fn link(args: &LinkArgs, front: &dyn Front) -> Result<(), Failed> {
     let (config, layers) = load(args, front)?;
     let home = home_of(front)?;
     let until = Instant::now() + REACH_WAIT;
-    let mut input = None;
     loop {
         let held = match home.lock(front.holder()) {
             Ok(_lock) => {
                 front.say(&format!(
                     "{PROGRAM}: no host runs on this home: serving one until standard input closes"
                 ));
-                return serve_here(
-                    &config,
-                    layers,
-                    &home,
-                    front,
-                    input.unwrap_or_else(read_input),
-                );
+                return serve_here(&config, layers, &home, front, read_input());
             }
             Err(error @ LockError::Held { .. }) => error,
             Err(error) => return Err(Failed::run(error)),
         };
         let dialed = linked::dial(&home, |channel| {
             front.say(&format!("{PROGRAM}: linked to the host that is running"));
-            let input = input.take().unwrap_or_else(read_input);
-            carry(channel, &input, || channel.close())
+            carry(channel, &read_input(), || channel.close())
         });
         match dialed {
             Ok(Ended::Input) => return Ok(()),

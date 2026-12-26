@@ -304,6 +304,9 @@ fn a_conversation_begun_over_a_link_is_the_running_hosts_and_the_first_answer_se
     let host = Host::start(&entry(""), 1);
     let key = support::key();
     host.pair(&key);
+    // The person's own device, as their phone is: a key trusted with less takes no part in a session of theirs.
+    let owned = host.command(&["own", &key.peer_id().to_string()]);
+    assert!(owned.status.success(), "{owned:?}");
     let dir = cwd(&host.scratch);
     let pipes = Pipes::start(&host.scratch.0, &host.home(), &[]);
     linked(&pipes, |mux| {

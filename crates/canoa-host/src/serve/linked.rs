@@ -152,6 +152,7 @@ pub(crate) fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
     let shared = &local.shared;
     let mut limits = Limits::default();
     limits.max_message = shared.max_line;
+    shared.linking.fetch_add(1, Ordering::SeqCst);
     Mux::run(channel, Side::Answered, limits, None, |mux| {
         thread::scope(|scope| {
             while !shared.stopped.load(Ordering::SeqCst) {
@@ -181,6 +182,7 @@ pub(crate) fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
             }
         });
     });
+    shared.linking.fetch_sub(1, Ordering::SeqCst);
 }
 
 /// One link: each message of the stream to the host's connection and back, until either ends.

@@ -6,7 +6,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use canoa::brand::CONFIG_FILE;
 use core::net::SocketAddr;
-use core::sync::atomic::AtomicBool;
+use core::sync::atomic::{AtomicBool, AtomicUsize};
 use std::ffi::OsString;
 use std::sync::Mutex;
 
@@ -1709,6 +1709,7 @@ impl Serving {
                 store,
                 registry: state.registry,
                 unproven: Gate::new(super::MAX_UNPROVEN),
+                linking: AtomicUsize::new(0),
                 agents,
                 ending: Mutex::new(()),
                 warm: state.config.warm,

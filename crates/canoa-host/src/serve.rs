@@ -218,6 +218,8 @@ struct Shared {
     store: Arc<TrustStore>,
     registry: Registry,
     unproven: Gate,
+    /// The `canoa link` connections being served, which a stop waits for so that each link is told why it ends.
+    linking: core::sync::atomic::AtomicUsize,
     agents: Arc<Mutex<Agents>>,
     /// `[host.warm]`.
     warm: crate::config::WarmConfig,
@@ -547,6 +549,9 @@ fn private_starter(agents: &Arc<Mutex<Agents>>, max_line: usize) -> Starter {
     }))
 }
 
+/// How long a stop waits for linked programs to be told that the host is stopping: one that reads nothing is left.
+const LINK_CLOSE_LIMIT: Duration = Duration::from_secs(2);
+
 /// Stops what a [`Serving`] runs, from another thread.
 #[derive(Clone)]
 pub struct Stopper(Arc<Shared>);
@@ -567,6 +572,10 @@ impl Stopper {
             delegation.stop();
         }
         self.stop_agents();
+        let until = std::time::Instant::now() + LINK_CLOSE_LIMIT;
+        while self.0.linking.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
         // The daemons go last: an agent that was using what they publish has ended.
         self.0.daemons.stop();
     }
