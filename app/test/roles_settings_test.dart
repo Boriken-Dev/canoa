@@ -1,6 +1,6 @@
 // Settings > Roles: the host's roles with their members in order and a chip for each (serving now, available, or why not), made,
 // edited, reordered and removed through the host's configuration store, with its refusal shown in its own words.
-import 'package:canoa/l10n/roles_text.dart';
+import 'package:canoa_client/l10n/roles_text.dart';
 import 'package:canoa/roles/role_models.dart' show RunLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

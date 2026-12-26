@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 /// How a theme draws one named symbol instead of the base one: a glyph of text, or another base symbol.
 @immutable

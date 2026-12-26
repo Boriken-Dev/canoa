@@ -2,7 +2,7 @@ import 'package:canoa/brand.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/l10n/base_text.dart';
-import 'package:canoa/l10n/text_pack.dart';
+import 'package:canoa_client/l10n/text_pack.dart';
 import 'package:caney/shell.dart' show AppSection, SectionRail;
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/theme/vendor_looks.dart';

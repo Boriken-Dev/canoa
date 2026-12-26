@@ -7,7 +7,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
-import '../l10n/text_pack.dart';
+import 'package:canoa_client/l10n/text_pack.dart';
 import '../highlight/highlighted.dart' show codeSpansFor;
 import 'vendor_looks.dart';
 

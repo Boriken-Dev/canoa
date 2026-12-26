@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
-import '../l10n/text_pack.dart';
+import 'package:canoa_client/l10n/text_pack.dart';
 import 'look.dart';
 
 /// The conversation tokens a look sets apart from the shell's.
