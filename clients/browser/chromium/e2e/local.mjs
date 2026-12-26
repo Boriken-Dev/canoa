@@ -269,15 +269,17 @@ try {
     }
   };
 
-  await check("nearby: with Canoa running and paired, look nearby is answered by the host, from its own descriptors", async () => {
+  // A look nearby searches the link too (mDNS), which binds UDP 5353 on every address: Windows Firewall would ask on the screen.
+  const looks = process.platform !== "win32";
+  if (!looks) console.log("skipped: looking nearby, which makes Windows Firewall ask on the screen");
+
+  if (looks) await check("nearby: with Canoa running and paired, look nearby is answered by the host, from its own descriptors", async () => {
     const found = await lookNearby();
     const labels = found.candidates.map((candidate) => candidate.label);
     assert.deepEqual(labels, ["Found by the host"], JSON.stringify(found));
     assert.equal(found.candidates[0].peer, PEER);
     assert.equal(found.candidates[0].source, "local");
     assert.equal(found.needsCanoa, undefined);
-    // The run names its own descriptor folder, which Windows cannot show to be the user's alone, and the person is told.
-    if (process.platform === "win32") assert.ok(found.notes.some((note) => /could not be checked/.test(note)), JSON.stringify(found));
   });
 
   const turn = (label) => `(async () => {
@@ -331,8 +333,10 @@ try {
     const stopped = await ask("canoa.host.status");
     assert.equal(stopped.state, "stopped", JSON.stringify(stopped));
     // With no host running the native host the browser started looks itself.
-    const alone = await lookNearby();
-    assert.deepEqual(alone.candidates.map((candidate) => candidate.label), ["Found by the relay"], JSON.stringify(alone));
+    if (looks) {
+      const alone = await lookNearby();
+      assert.deepEqual(alone.candidates.map((candidate) => candidate.label), ["Found by the relay"], JSON.stringify(alone));
+    }
     // Nothing a web page's scripts, or the extension's own scripts in that page, send starts it: only the extension's own pages are heard.
     const tab = await openTab(pageUrl);
     await waitFor("the page", () => tab.run("document.readyState === 'complete'"));

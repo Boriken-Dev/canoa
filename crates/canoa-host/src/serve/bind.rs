@@ -116,6 +116,33 @@ fn portal_of(options: &ServeOptions) -> Option<&PortalSockets> {
     options.portal.as_ref()
 }
 
+/// Reports an entry's plain WebSocket at `bound`, which is beyond loopback, or refuses it when a rule of `policy` says so.
+fn judge_beyond_loopback(
+    name: &str,
+    table: &str,
+    bound: SocketAddr,
+    policy: &canoa::policy::Policy,
+) -> Result<(), ServeError> {
+    let said = policy.judge(
+        canoa::policy::Fact::PlainWebsocket,
+        true,
+        &format!(
+            "host.{table}.{name}.listen is {bound}, default loopback: any machine that reaches it may try the proof"
+        ),
+    );
+    match said {
+        canoa::policy::Verdict::Refused(what) => {
+            return Err(ServeError::Policy {
+                entry: name.to_owned(),
+                what,
+            });
+        }
+        canoa::policy::Verdict::Reported(note) => tracing::info!("non-default: {note}"),
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Binds one entry's address or pipe, listing what is not the default of it in the log.
 fn bind_listen(
     name: &str,
@@ -139,25 +166,7 @@ fn bind_listen(
                     failure,
                 })?;
             if listener.plain_beyond_loopback() {
-                let said = policy.judge(
-                    canoa::policy::Fact::PlainWebsocket,
-                    true,
-                    &format!(
-                        "host.{table}.{name}.listen is {bound}, default loopback: any machine that reaches it may try the proof"
-                    ),
-                );
-                match said {
-                    canoa::policy::Verdict::Refused(what) => {
-                        return Err(ServeError::Policy {
-                            entry: name.to_owned(),
-                            what,
-                        });
-                    }
-                    canoa::policy::Verdict::Reported(note) => {
-                        tracing::info!("non-default: {note}");
-                    }
-                    _ => {}
-                }
+                judge_beyond_loopback(name, table, bound, policy)?;
             }
             Ok((Bound::Socket(listener), super::connection::url_of(bound)))
         }
@@ -1989,9 +1998,25 @@ mod policy_tests {
     use super::*;
     use canoa::policy::{Fact, Policy};
 
+    /// Judged at an address kept for documentation, with no listener.
     fn everywhere(policy: &Policy) -> Result<(), ServeError> {
+        let bound = "192.0.2.1:7801".parse().expect("address");
+        judge_beyond_loopback("wide", "agents", bound, policy)
+    }
+
+    #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "listens beyond loopback, which makes Windows Firewall ask on the screen"
+    )]
+    fn an_entry_bound_beyond_loopback_is_judged() {
+        let refusing = Policy::shipped().with(
+            Fact::PlainWebsocket,
+            coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
+        );
         let listen = Listen::Address("0.0.0.0:0".parse().expect("address"));
-        bind_listen("wide", "agents", &listen, &[], None, policy).map(|_| ())
+        let bound = bind_listen("wide", "agents", &listen, &[], None, &refusing).map(|_| ());
+        assert!(matches!(bound, Err(ServeError::Policy { .. })), "{bound:?}");
     }
 
     #[test]

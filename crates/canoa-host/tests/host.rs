@@ -747,6 +747,10 @@ fn a_fresh_home_serves_by_the_default_method() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows Firewall ask on the screen"
+)]
 fn an_entry_beyond_loopback_is_served_and_said_as_configuration() {
     let (_host, log) = Host::start_logged(
         Scratch::new(),

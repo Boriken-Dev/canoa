@@ -1,7 +1,8 @@
 //! The guard that keeps a test from reaching a real server holds whichever comes first, a network or the test's isolation.
 //!
 //! The address a test dials is this machine's own on its first interface: a request to it is not loopback to the guard (its
-//! exempt names are `localhost`, `127.0.0.1` and `::1`) and never leaves the computer, where a listener of the test's own answers.
+//! exempt names are `localhost`, `127.0.0.1` and `::1`) and never leaves the computer, where a listener of the test's own
+//! answers. On Windows it is an address kept for documentation, with no listener (see [`own_address`]).
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -11,7 +12,7 @@
 mod support;
 
 use std::io::{Read as _, Write as _};
-use std::net::{IpAddr, TcpListener, UdpSocket};
+use std::net::{IpAddr, TcpListener};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,11 +29,36 @@ static ASKERS: Mutex<()> = Mutex::new(());
 
 /// This machine's address on the interface a route to the outside would use, found without sending a packet (a datagram socket
 /// only chooses its local address when it is connected).
+#[cfg(not(windows))]
 fn own_address() -> Option<IpAddr> {
-    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
     let address = socket.local_addr().ok()?.ip();
     (!address.is_loopback() && !address.is_unspecified()).then_some(address)
+}
+
+/// Windows Firewall asks on the screen about a listener on this machine's address, so there the address is one kept for
+/// documentation, which is no machine's: the guard's record is then the proof that the request did not go straight out.
+#[cfg(windows)]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the other systems' may find no address"
+)]
+fn own_address() -> Option<IpAddr> {
+    Some(IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)))
+}
+
+/// The port to dial at [`own_address`], and the count of what arrived on it.
+#[cfg(not(windows))]
+fn stand_in(address: IpAddr) -> (u16, Arc<AtomicUsize>) {
+    listener(address)
+}
+
+/// No listener there, so nothing to count: a port of each caller's own, which is what [`caught_for`] tells dials apart by.
+#[cfg(windows)]
+fn stand_in(_address: IpAddr) -> (u16, Arc<AtomicUsize>) {
+    static PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(40_000);
+    (PORT.fetch_add(1, Ordering::SeqCst), Arc::default())
 }
 
 /// A listener, answering each connection and counting it.
@@ -82,7 +108,7 @@ fn a_network_made_before_the_isolation_goes_to_the_guard() {
     let Some(address) = own_address() else {
         return;
     };
-    let (port, seen) = listener(address);
+    let (port, seen) = stand_in(address);
     drop(get(&early, &format!("http://{address}:{port}/")));
     assert_eq!(
         seen.load(Ordering::SeqCst),
@@ -99,7 +125,7 @@ fn a_network_made_after_the_isolation_goes_to_the_guard() {
     let Some(address) = own_address() else {
         return;
     };
-    let (port, seen) = listener(address);
+    let (port, seen) = stand_in(address);
     drop(get(
         &Network::system(),
         &format!("http://{address}:{port}/"),
@@ -148,7 +174,7 @@ fn a_thread_a_test_started_is_named_when_it_dials() {
     let Some(address) = own_address() else {
         return;
     };
-    let (port, seen) = listener(address);
+    let (port, seen) = stand_in(address);
     let url = format!("http://{address}:{port}/");
     std::thread::Builder::new()
         .name("a-worker-of-the-test".into())
@@ -276,7 +302,7 @@ fn a_setting_cannot_send_a_real_name_straight_out_past_the_guard() {
     let Some(address) = own_address() else {
         return;
     };
-    let (port, seen) = listener(address);
+    let (port, seen) = stand_in(address);
     let mut settings = NetworkSettings::default();
     settings.no_proxy = Some(vec![address.to_string(), "*".into(), "127.0.0.1".into()]);
     let network = Network::new(&settings).expect("a network");
@@ -298,7 +324,7 @@ fn a_network_made_with_a_resolver_of_the_tests_goes_to_the_guard() {
     let Some(address) = own_address() else {
         return;
     };
-    let (port, seen) = listener(address);
+    let (port, seen) = stand_in(address);
     let resolver = coqui_syshttp::Resolver::builder()
         .environment(coqui_syshttp::Environment::from_pairs([("PATH", "x")]))
         .system(false)

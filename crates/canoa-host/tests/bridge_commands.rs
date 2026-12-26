@@ -152,8 +152,19 @@ fn grant_adds_and_takes_away_a_protocol_in_this_homes_grants() {
     assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
 }
 
+/// The descriptor `serve --advertise LABEL` left in this home, which is what a search on this machine reads.
+fn advertised(home: &Path, label: &str) -> Value {
+    std::fs::read_dir(home.join("descriptors"))
+        .expect("a descriptor folder")
+        .flatten()
+        .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+        .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
+        .find(|descriptor| descriptor["label"] == label)
+        .unwrap_or_else(|| panic!("no descriptor of {label:?}"))
+}
+
 #[test]
-fn serve_program_advertises_what_discover_finds_and_dial_keeps_its_agent() {
+fn serve_program_advertises_itself_and_dial_keeps_its_agent() {
     let scratch = Scratch::new();
     let agent = example("stdio_agent", false);
     let key = scratch.0.join("agent.key");
@@ -176,17 +187,7 @@ fn serve_program_advertises_what_discover_finds_and_dial_keeps_its_agent() {
     let server_peer = text(&made.stdout);
     let mut server = Running::start(command);
     server.until("listening on");
-
-    let found = run(canoa(&scratch.0).args(["discover", "--seconds", "0"]));
-    assert!(found.status.success(), "{}", text(&found.stderr));
-    let candidates: Vec<Value> = text(&found.stdout)
-        .lines()
-        .map(|line| serde_json::from_str(line).expect("a JSON line"))
-        .collect();
-    let mine = candidates
-        .iter()
-        .find(|candidate| candidate["label"] == "Bridge command")
-        .unwrap_or_else(|| panic!("{candidates:?}"));
+    let mine = advertised(&scratch.0, "Bridge command");
     assert_eq!(mine["peer"], server_peer.as_str());
 
     let mut dial = canoa(&scratch.0);
@@ -842,6 +843,44 @@ fn the_certificate_serve_program_makes_for_webtransport_is_one_a_browser_pins() 
         .to_owned();
 
     // The hash a client finds is the one the server announced, and it names the certificate the server presents.
+    let mine = advertised(&scratch.0, "Pinnable certificate");
+    assert_eq!(mine["wt"], webtransport);
+    let published = mine["wth"].as_str().expect("a published hash");
+    assert_eq!(published, announced);
+    let certificate = presented_certificate(std::net::SocketAddr::from(([127, 0, 0, 1], port)));
+    assert_pinnable(&certificate, published);
+}
+
+/// The search looks on the link too, which is mDNS: it binds UDP 5353 on every address.
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows Firewall ask on the screen"
+)]
+fn discover_finds_what_serve_program_advertises() {
+    let scratch = Scratch::new();
+    let agent = example("stdio_agent", false);
+    let key = scratch.0.join("agent.key");
+    let server_key = scratch.0.join("server.key");
+    let client = text(&run(canoa(&scratch.0).arg("id").arg("--identity").arg(&key)).stdout);
+    let made = run(canoa(&scratch.0)
+        .arg("id")
+        .arg("--identity")
+        .arg(&server_key));
+    let server_peer = text(&made.stdout);
+    let webtransport = free_udp_port();
+    let mut command = canoa(&scratch.0);
+    command
+        .args(["serve", "--program", "--identity"])
+        .arg(&server_key)
+        .args(["--allow", &client, "--tls-short-lived", "--listen"])
+        .arg(format!("127.0.0.1:{}", free_port()))
+        .args(["--webtransport-port", &webtransport.to_string()])
+        .args(["--advertise", "Searched for", "--"])
+        .arg(&agent);
+    let mut server = Running::start(command);
+    server.until("listening on");
+
     let found = run(canoa(&scratch.0).args(["discover", "--seconds", "0"]));
     assert!(found.status.success(), "{}", text(&found.stderr));
     let candidates: Vec<Value> = text(&found.stdout)
@@ -850,11 +889,12 @@ fn the_certificate_serve_program_makes_for_webtransport_is_one_a_browser_pins() 
         .collect();
     let mine = candidates
         .iter()
-        .find(|candidate| candidate["label"] == "Pinnable certificate")
+        .find(|candidate| candidate["label"] == "Searched for")
         .unwrap_or_else(|| panic!("{candidates:?}"));
+    assert_eq!(mine["peer"], server_peer.as_str());
     assert_eq!(mine["webtransport"], webtransport);
-    let published = mine["webtransportHash"].as_str().expect("a published hash");
-    assert_eq!(published, announced);
-    let certificate = presented_certificate(std::net::SocketAddr::from(([127, 0, 0, 1], port)));
-    assert_pinnable(&certificate, published);
+    assert_eq!(
+        mine["webtransportHash"],
+        advertised(&scratch.0, "Searched for")["wth"]
+    );
 }

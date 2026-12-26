@@ -401,14 +401,9 @@ try {
     })()`), false);
     assert.equal(plain.length, 1);
   });
-  if (bridge) {
-    if (process.platform === "win32") {
-      for (const key of ["Microsoft\Edge", "Google\Chrome", "Chromium"]) {
-        let held = true;
-        try { execFileSync("reg", ["query", `HKCU\Software\${key}\NativeMessagingHosts\dev.boriken.canoa`], { stdio: "ignore" }); } catch { held = false; }
-        if (held) throw new Error(`dev.boriken.canoa is already registered under ${key}: remove it first (canoa native uninstall)`);
-      }
-    }
+  // Every check from here looks nearby, an mDNS search that binds UDP 5353 on every address: Windows Firewall would ask on
+  // the screen, so these run on the other systems.
+  if (bridge && process.platform !== "win32") {
     execFileSync(canoa, ["native", "install", "--extension-id", new URL(worker.url).hostname], { stdio: "ignore", env: nativeEnv() });
     nativeInstalled = true;
     const describe = (name, label, peer, tail) => writeFileSync(path.join(descriptors, name), JSON.stringify({ txtvers: 1, proto: "acp", label, url: `${agentUrl}/${tail}`, peer, method: METHOD }));
@@ -919,7 +914,7 @@ try {
       });
     }
   } else {
-    console.log("skipped: discovery and spoof need CANOA_E2E_HOST");
+    console.log(bridge ? "skipped: the checks that look nearby, which makes Windows Firewall ask on the screen" : "skipped: discovery and spoof need CANOA_E2E_HOST");
   }
   exitCode = results.some((line) => line.startsWith("FAIL")) ? 1 : 0;
 } catch (error) {

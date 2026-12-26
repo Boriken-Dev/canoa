@@ -70,6 +70,23 @@ impl Fail {
     }
 }
 
+/// Reports a door at `bound`, which is beyond loopback, or refuses it when a rule of `policy` says so.
+fn judge_beyond_loopback(bound: SocketAddr, policy: &canoa::policy::Policy) -> Result<(), Fail> {
+    let said = policy.judge(
+        canoa::policy::Fact::PlainWebsocket,
+        true,
+        &format!(
+            "pair --listen is {bound}, default loopback: any machine that reaches it may try the PIN"
+        ),
+    );
+    match said {
+        canoa::policy::Verdict::Refused(why) => return Err(Fail::Usage(why)),
+        canoa::policy::Verdict::Reported(note) => tracing::info!("non-default: {note}"),
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Takes back the PIN when the run ends, however it ends: a connection still pairing runs on a thread of its own, which in an
 /// application's process goes on after the command has ended.
 struct ClearPin<'a>(&'a PairingDesk);
@@ -119,20 +136,7 @@ pub(crate) fn run(
                 crate::serve::plain_listener(listen, limits, origins).map_err(Fail::run)?;
             let bound = listener.local_addr().map_err(Fail::run)?;
             if listener.plain_beyond_loopback() {
-                let said = run.policy.judge(
-                    canoa::policy::Fact::PlainWebsocket,
-                    true,
-                    &format!(
-                        "pair --listen is {bound}, default loopback: any machine that reaches it may try the PIN"
-                    ),
-                );
-                match said {
-                    canoa::policy::Verdict::Refused(why) => return Err(Fail::Usage(why)),
-                    canoa::policy::Verdict::Reported(note) => {
-                        tracing::info!("non-default: {note}");
-                    }
-                    _ => {}
-                }
+                judge_beyond_loopback(bound, &run.policy)?;
             }
             let (identity, store, desk, dir) = (
                 Arc::clone(identity),
@@ -256,4 +260,26 @@ pub(crate) fn run(
         tracing::info!("a pairing attempt failed: {why}");
     })
     .map_err(|ended| Fail::Run(ended.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use canoa::policy::{Fact, Policy};
+
+    /// Judged at an address kept for documentation, with no listener.
+    #[test]
+    fn a_door_beyond_loopback_is_reported_by_the_shipped_policy_and_stopped_by_a_rule_that_refuses()
+    {
+        let bound = "192.0.2.1:7800".parse().expect("an address");
+        assert!(judge_beyond_loopback(bound, &Policy::shipped()).is_ok());
+        let refusing = Policy::shipped().with(
+            Fact::PlainWebsocket,
+            coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
+        );
+        let Err(Fail::Usage(why)) = judge_beyond_loopback(bound, &refusing) else {
+            panic!("the rule refuses a door beyond loopback");
+        };
+        assert!(why.contains("pair --listen is 192.0.2.1:7800"), "{why}");
+    }
 }

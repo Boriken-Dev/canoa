@@ -352,6 +352,10 @@ fn pair_tied_to_its_input_ends_when_it_closes() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows Firewall ask on the screen"
+)]
 fn pair_listens_beyond_loopback_when_told_to_and_says_so_as_configuration() {
     let scratch = Scratch::new();
     let mut child = host_command()

@@ -102,7 +102,7 @@ const TYPES = {
   '.woff2': 'font/woff2',
 };
 
-function startStaticPaneServer(host) {
+function startStaticPaneServer() {
   const taskpaneDir = path.join(officeDir, 'taskpane');
   const server = createServer((request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -150,11 +150,11 @@ function startStaticPaneServer(host) {
     response.end();
   });
   return new Promise((resolve) => {
-    server.listen(0, host, () => resolve({ server, port: server.address().port }));
+    server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port }));
   });
 }
 
-const paneServer = await startStaticPaneServer(undefined);
+const paneServer = await startStaticPaneServer();
 const paneOrigin = `http://localhost:${paneServer.port}`;
 // Ungranted mirror of the exact same static server on 127.0.0.1 (never granted in the extension).
 const ungrantedOrigin = `http://127.0.0.1:${paneServer.port}`;

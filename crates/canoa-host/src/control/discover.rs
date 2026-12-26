@@ -103,7 +103,14 @@ pub(crate) fn nearby(params: &Value) -> Result<Value, (i32, String)> {
 /// The search itself, for a caller that has already read its wait.
 #[must_use]
 pub fn search(wait: Duration) -> Value {
-    shared(|| report(&discovery::discover_report(wait)))
+    shared(|| {
+        let found = discovery::discover_report(wait);
+        report(
+            &found.candidates,
+            found.directory,
+            found.network_error.as_deref(),
+        )
+    })
 }
 
 /// What a descriptor folder's check tells a client, or `None` when the folder is as private as it should be.
@@ -116,19 +123,22 @@ fn directory_word(check: DirectoryCheck) -> Option<&'static str> {
     }
 }
 
-fn report(found: &discovery::Discovery) -> Value {
+fn report(
+    candidates: &[discovery::Candidate],
+    directory: Option<DirectoryCheck>,
+    network_error: Option<&str>,
+) -> Value {
     let mut reply = json!({
-        "candidates": found
-            .candidates
+        "candidates": candidates
             .iter()
             .take(discovery::MAX_CANDIDATES)
             .map(discovery::Candidate::to_json)
             .collect::<Vec<_>>(),
     });
-    if let Some(word) = found.directory.and_then(directory_word) {
+    if let Some(word) = directory.and_then(directory_word) {
         reply["directory"] = word.into();
     }
-    if let Some(error) = &found.network_error {
+    if let Some(error) = network_error {
         reply["networkError"] = error
             .chars()
             .filter(|c| !c.is_control())
@@ -215,6 +225,40 @@ mod tests {
         assert!(failed.join().is_err());
         let next = shared(|| json!({"candidates": []}));
         assert_eq!(next, json!({"candidates": []}));
+    }
+
+    /// A search's reply from a descriptor folder alone: the search of the link is mDNS, which no test on Windows starts.
+    #[test]
+    fn a_reply_lists_the_agents_of_a_descriptor_folder_and_says_when_it_was_not_checked() {
+        let folder =
+            std::env::temp_dir().join(format!("canoa-discover-reply-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        #[cfg(unix)]
+        std::fs::set_permissions(
+            &folder,
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .expect("the folder is this user's alone");
+        // A descriptor of an agent that does not listen is passed over.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a listener");
+        let url = format!("ws://{}/acp", listener.local_addr().expect("its address"));
+        std::fs::write(
+            folder.join("nearby.json"),
+            format!(
+                r#"{{"txtvers":1,"proto":"acp","label":"Nearby","url":"{url}","method":"noise"}}"#
+            ),
+        )
+        .expect("a descriptor");
+
+        let read = discovery::read_descriptors(&folder);
+        let reply = report(&read.candidates, Some(read.directory), Some("no\nlink"));
+        std::fs::remove_dir_all(&folder).expect("removed");
+        assert_eq!(reply["candidates"][0]["label"], "Nearby", "{reply}");
+        assert_eq!(reply["candidates"][0]["url"], url.as_str(), "{reply}");
+        assert_eq!(reply["networkError"], "nolink", "{reply}");
+        // A folder the caller names is this user's own on Unix, and not shown to be on Windows.
+        let directory = reply.get("directory").and_then(Value::as_str);
+        assert_eq!(directory, cfg!(windows).then_some("unchecked"), "{reply}");
     }
 
     #[test]

@@ -14,7 +14,7 @@
 // with no tools of its own, printing the shape of its events and never their text. It spends a little of the person's subscription.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -247,7 +247,14 @@ async function forTransport(transport) {
       assert.equal(linksMade(), 0, "no link until a person says so");
     });
 
-    const found = execFileSync(bridge, ["discover", "--seconds", "0"], { encoding: "utf8", env }).trim().split("\n").map((line) => JSON.parse(line));
+    // A search looks on the link too, which binds UDP 5353 on every address and makes Windows Firewall ask on the screen:
+    // there the record is read from the descriptor the bridge wrote, which is what a search on this machine reads.
+    const described = () => readdirSync(descriptors).map((name) => {
+      const { wt, wth, offers, ...rest } = JSON.parse(readFileSync(path.join(descriptors, name), "utf8"));
+      return { ...rest, webtransport: wt, webtransportHash: wth, offers: offers?.split(",") };
+    });
+    const found = process.platform === "win32" ? described()
+      : execFileSync(bridge, ["discover", "--seconds", "0"], { encoding: "utf8", env }).trim().split("\n").map((line) => JSON.parse(line));
     const record = found.find((item) => item.peer === bridgePeer);
     assert.ok(record?.offers?.includes("mcp-offer/1"), JSON.stringify(record));
     const manage = await openExtensionPage("acp-request.html?manage=1");

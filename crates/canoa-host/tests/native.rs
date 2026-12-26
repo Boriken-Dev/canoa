@@ -1039,6 +1039,10 @@ fn found(result: &Value, nearby: &Nearby) {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows Firewall ask on the screen"
+)]
 fn discover_nearby_over_the_door_lists_the_agents_this_machine_advertises() {
     let nearby = Nearby::new();
     let host = Host::start_with(
@@ -1160,6 +1164,10 @@ fn discover_nearby_is_refused_to_a_key_without_the_grant_and_a_seconds_that_is_n
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows Firewall ask on the screen"
+)]
 fn the_relay_discovers_with_no_host_running() {
     let nearby = Nearby::new();
     let scratch = Scratch::new();
