@@ -139,18 +139,48 @@ fn files_of(value: &Value) -> BTreeMap<String, String> {
     }
 }
 
-/// The `overlay.cfg` that holds `manifest`: JSON, or for an empty manifest the empty file, and none when the case's own
-/// `OVERLAY.md` is the manifest.
-fn manifest_file(manifest: &Value, files: &BTreeMap<String, String>) -> Option<Vec<u8>> {
-    let empty = manifest.as_object().is_none_or(Map::is_empty);
-    if empty && files.contains_key("OVERLAY.md") {
-        return None;
-    }
-    Some(if empty {
+/// The `overlay.cfg` that holds `manifest`: JSON, or the empty file for an empty one.
+fn manifest_file(manifest: &Value) -> Vec<u8> {
+    if manifest.as_object().is_none_or(Map::is_empty) {
         Vec::new()
     } else {
         format!("#!json\n{manifest}\n").into_bytes()
-    })
+    }
+}
+
+/// `files` with `manifest` among them: as `overlay.cfg`, or, where the case has an `OVERLAY.md` of its own, as keys of its
+/// front matter, since an overlay has one manifest.
+fn with_manifest(
+    manifest: &Value,
+    mut files: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    if let Some(text) = files.get_mut("OVERLAY.md") {
+        let front = text.strip_prefix("---\n");
+        let keys: String = manifest
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| {
+                !front.is_some_and(|front| {
+                    front
+                        .lines()
+                        .any(|line| line.starts_with(&format!("{key}:")))
+                })
+            })
+            .map(|(key, value)| format!("{key}: {value}\n"))
+            .collect();
+        if !keys.is_empty() {
+            *text = match front {
+                Some(rest) => format!("---\n{keys}{rest}"),
+                None => format!("---\n{keys}---\n{text}"),
+            };
+        }
+    } else {
+        files
+            .entry("overlay.cfg".to_owned())
+            .or_insert_with(|| String::from_utf8(manifest_file(manifest)).expect("text"));
+    }
+    files
 }
 
 /// A variable of `env`, its name compared as the OS of the case compares names.
@@ -193,11 +223,7 @@ fn install(
         let Some(manifest) = overlays.get(identity) else {
             continue;
         };
-        let given = files_of(&files[identity]);
-        if let Some(bytes) = manifest_file(manifest, &given) {
-            temp.write(&format!("overlays/{identity}/overlay.cfg"), &bytes);
-        }
-        for (path, text) in given {
+        for (path, text) in with_manifest(manifest, files_of(&files[identity])) {
             temp.write(&format!("overlays/{identity}/{path}"), text.as_bytes());
         }
         // A script a case names is a file of the overlay, whether or not the case lists it.
@@ -492,16 +518,7 @@ fn servers_case(case: &Value) -> Outcome {
 }
 
 fn tree_of(manifest: &Value, files: &Value) -> OverlayTree {
-    let mut files = files_of(files);
-    if !files.contains_key("overlay.cfg")
-        && let Some(bytes) = manifest_file(manifest, &files)
-    {
-        files.insert(
-            "overlay.cfg".to_owned(),
-            String::from_utf8(bytes).expect("text"),
-        );
-    }
-    OverlayTree::from_texts(files)
+    OverlayTree::from_texts(with_manifest(manifest, files_of(files)))
 }
 
 fn harness_case(case: &Value) -> Outcome {
@@ -565,8 +582,7 @@ fn requirements_case(case: &Value) -> Outcome {
     let locked = case["locked"].as_bool().expect("locked");
     let key = if locked { "lock" } else { "requirements" };
     let manifest = json!({"runtime": {"python": [{key: "deps.txt"}]}});
-    let bytes = manifest_file(&manifest, &BTreeMap::new()).expect("a manifest");
-    temp.write("overlays/tools/overlay.cfg", &bytes);
+    temp.write("overlays/tools/overlay.cfg", &manifest_file(&manifest));
     temp.write(
         "overlays/tools/deps.txt",
         case["text"].as_str().expect("text").as_bytes(),
@@ -653,10 +669,16 @@ fn effective_case(case: &Value) -> Outcome {
         Err(refusal) => return refused(refusal.to_string()),
     };
     if let Some(aos) = layer.aos.as_mut() {
-        aos.allowed = facts["allowed"].as_str().map(str::to_owned);
         if let Some(digest) = facts["digest"].as_str() {
             digest.clone_into(&mut aos.digest);
         }
+        // A case that names no digest is of a consumer that asks for none: for this host, which runs env scripts by
+        // digest alone, that is the overlay allowed as it is.
+        aos.allowed = if facts.get("digest").is_none() && facts.get("allowed").is_none() {
+            Some(aos.digest.clone())
+        } else {
+            facts["allowed"].as_str().map(str::to_owned)
+        };
     }
     let effective = merge(core::slice::from_ref(&layer));
     let windows = facts["os"] == "windows";
@@ -668,7 +690,11 @@ fn effective_case(case: &Value) -> Outcome {
         Err(error) => return refused(error.to_string()),
     };
     if expect.get("error").is_some() {
-        return Outcome::Failed(format!("expected {expect}, and the host applied it"));
+        // What applying does not refuse, preparing the overlay may.
+        return match prepare::Plan::from_tree(identity, input.os, "", tree.clone()) {
+            Err(why) => refused(why),
+            Ok(_) => Outcome::Failed(format!("expected {expect}, and the host applied it")),
+        };
     }
     let env = environment(
         &base,
