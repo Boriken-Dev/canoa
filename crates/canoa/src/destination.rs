@@ -100,6 +100,7 @@ impl Form {
 }
 
 /// Collects the addresses of a form with references expanded.
+// typed-boundary: free-form the provider defines each setting and each row in its schema
 pub fn destination(provider: &str, schema: &Value, values: &Map<String, Value>) -> Destination {
     let mut addresses = Form::read(schema, values).addresses;
     addresses.insert("$provider".to_owned(), provider.to_owned());
@@ -124,6 +125,7 @@ pub fn refusal(secret: &str, setting: &str) -> String {
 }
 
 /// Checks the form before resolving any placeholder. Both forms use the same expanded schema.
+// typed-boundary: free-form the provider defines each setting and each row in its schema
 pub fn check_kept(
     rule: Keep,
     schema: &Value,
@@ -151,6 +153,7 @@ pub fn check_kept(
     Ok(())
 }
 
+// typed-boundary: free-form the provider defines each setting and each row in its schema
 fn check_rows(mut old: &Value, mut new: &Value, secret: &str) -> Result<(), String> {
     for part in secret.split('.') {
         let mut pieces = part.split('[');

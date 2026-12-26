@@ -228,6 +228,7 @@ pub(crate) fn add(
 
 /// Changes the account `name` in place, as [`add`] makes one: its name, its backend and the id its password rests under stay;
 /// the settings given replace the ones it had, and a password given replaces the saved one while none leaves it as it was.
+// typed-boundary: free-form the sensitive member of a mail backend is named by its schema
 pub(crate) fn edit(
     rule: canoa::destination::Keep,
     host: &dyn ServiceHost,
