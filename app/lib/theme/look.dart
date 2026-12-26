@@ -195,10 +195,10 @@ ChatLook chatLookFor(LookId id, Brightness brightness, ColorScheme scheme, {Chat
   final shell = lookFor(id, brightness).tokens;
   final ChatTokens canoa = dark
       ? (user: const Color(0xFF34322E), notice: const Color(0xFF2E2C29), added: const Color(0xFF2F4A34), removed: const Color(0xFF5C3030), code: const Color(0xFF1B1A18))
-      : (user: const Color(0xFFEDE7DA), notice: const Color(0xFFEDE8DE), added: const Color(0xFFD5EDD7), removed: const Color(0xFFF6D6D3), code: const Color(0xFFF1ECE2));
+      : (user: const Color(0xFFEDE7DA), notice: const Color(0xFFEDE8DE), added: const Color(0xFFC6E9CB), removed: const Color(0xFFF6D6D3), code: const Color(0xFFF1ECE2));
   final ChatTokens terminalTokens = dark
       ? (user: const Color(0xFF0A0B0A), notice: const Color(0xFF161A16), added: const Color(0xFF173A1C), removed: const Color(0xFF45201F), code: const Color(0xFF111311))
-      : (user: const Color(0xFFF8F9F6), notice: const Color(0xFFE6E9E2), added: const Color(0xFFD4EED4), removed: const Color(0xFFF4D5D3), code: const Color(0xFFEDEFEA));
+      : (user: const Color(0xFFF8F9F6), notice: const Color(0xFFE6E9E2), added: const Color(0xFFC8EBCB), removed: const Color(0xFFF4D5D3), code: const Color(0xFFEDEFEA));
   final (:user, :notice, :added, :removed, :code) = id == LookId.canoa
       ? canoa
       : id == LookId.terminal
