@@ -1,4 +1,6 @@
 {
+  "../clients/dart/canoa_client/lib/providers/provider_catalog.dart": 2,
+  "../clients/dart/canoa_client/lib/sources/source_choices.dart": 3,
   "lib/accounts/accounts_section.dart": 17,
   "lib/accounts/add_account_dialog.dart": 17,
   "lib/accounts/pools_section.dart": 16,
@@ -51,7 +53,6 @@
   "lib/profile/profile_items.dart": 1,
   "lib/profile/profiles_panel.dart": 33,
   "lib/profile/report.dart": 4,
-  "lib/providers/provider_catalog.dart": 2,
   "lib/rail/session_rail.dart": 14,
   "lib/secrets/provider_setup.dart": 5,
   "lib/secrets/secrets_index.dart": 3,
@@ -69,7 +70,6 @@
   "lib/shell/hosts/hosts_section.dart": 30,
   "lib/shell/hosts/start_session_dialog.dart": 8,
   "lib/shell/panel_tabs.dart": 3,
-  "lib/sources/source_choices.dart": 3,
   "lib/sources/source_options.dart": 1,
   "lib/store/catalog_types.dart": 3,
   "lib/store/entry_details.dart": 22,

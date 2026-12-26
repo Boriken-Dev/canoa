@@ -66,7 +66,10 @@ void main() {
 
   test('no widget gains a literal word, and none keeps one that was converted', () {
     final counts = <String, int>{};
-    for (final entity in Directory('lib').listSync(recursive: true)) {
+    // The package the app shares holds words the app shows too.
+    for (final entity in [
+      for (final root in ['lib', '../clients/dart/canoa_client/lib']) ...Directory(root).listSync(recursive: true),
+    ]) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       final count = literalsIn(entity.readAsStringSync()).length;
       if (count > 0) counts[entity.path.replaceAll(r'\', '/')] = count;
