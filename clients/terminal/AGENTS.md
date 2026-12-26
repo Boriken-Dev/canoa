@@ -54,3 +54,7 @@ Esc stops the turn.
 Run `dart pub get --offline`, `dart analyze` and `dart test -j 1`.
 Set `CANOA_TEST_AGENT` to the host's `stdio_agent` example for the process test.
 `CANOA_TEST_TUI` optionally names a compiled executable for the process tests.
+
+`tool/tmux/` tries the compiled program in a real terminal: `stream_and_resize.sh`, `ctrl_c.sh` and `leaving.sh`, each with a folder
+that holds the program as `tui` and the stand-in agent `agent.py`, on a system with tmux and Python 3. They print what the terminal shows
+and use a tmux server of their own (`tmux -L canoatry`).
