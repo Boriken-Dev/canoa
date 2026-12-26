@@ -279,14 +279,18 @@ fn read_error(error: Pkcs12Error) -> IdentityError {
 fn decrypt(der: &[u8], password: &str) -> Result<PrivateKeyDer<'static>, IdentityError> {
     use pkcs8::der::Decode as _;
     use pkcs8::pkcs5::Error as Pkcs5Error;
-    use pkcs8::{EncryptedPrivateKeyInfoRef, Error};
+    use pkcs8::{EncryptedPrivateKeyInfoRef, Error, PrivateKeyInfoRef};
     let info = EncryptedPrivateKeyInfoRef::from_der(der)
         .map_err(|error| IdentityError::Unreadable(error.to_string()))?;
     match info.decrypt(password) {
+        // One wrong password in about 256 leaves bytes whose padding happens to be right: what they hold is then no key.
+        Ok(document) if PrivateKeyInfoRef::from_der(document.as_bytes()).is_err() => {
+            Err(IdentityError::WrongPassword)
+        }
         Ok(document) => Ok(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
             document.as_bytes().to_vec(),
         ))),
-        Err(Error::EncryptedPrivateKey(Pkcs5Error::DecryptFailed)) => {
+        Err(Error::EncryptedPrivateKey(Pkcs5Error::DecryptFailed) | Error::Asn1(_)) => {
             Err(IdentityError::WrongPassword)
         }
         Err(Error::EncryptedPrivateKey(_)) => Err(IdentityError::Unsupported(

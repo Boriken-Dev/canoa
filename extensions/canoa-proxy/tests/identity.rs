@@ -133,6 +133,37 @@ fn pem_whose_line_breaks_were_lost_in_a_one_line_field_still_opens() {
 }
 
 #[test]
+fn a_wrong_password_that_leaves_right_padding_is_still_a_wrong_password() {
+    use pkcs8::der::asn1::OctetStringRef;
+    use pkcs8::der::{Decode as _, Encode as _};
+    let made = client("alice", 0);
+    let info = pkcs8::PrivateKeyInfoRef::from_der(&made.key).expect("a key");
+    let sealed = info.encrypt("key-pw").expect("encrypts");
+    // What the wrong password makes of the bytes, padded as it should be: no structure at all, and one that holds no key.
+    for left in [
+        &b"\xd4\x05 these are not a key"[..],
+        b"\x30\x14 these are not a key",
+    ] {
+        let mut key =
+            pkcs8::EncryptedPrivateKeyInfoRef::from_der(sealed.as_bytes()).expect("a key");
+        let bytes = key
+            .encryption_algorithm
+            .encrypt("nope", left)
+            .expect("encrypts");
+        key.encrypted_data = OctetStringRef::new(&bytes).expect("bytes");
+        let mut text = pem("ENCRYPTED PRIVATE KEY", &key.to_der().expect("encodes"));
+        for der in &made.chain {
+            text.push_str(&pem("CERTIFICATE", der));
+        }
+        assert_eq!(
+            Identity::from_pem(&text, "nope").expect_err("refused"),
+            IdentityError::WrongPassword,
+            "{left:02x?}"
+        );
+    }
+}
+
+#[test]
 fn an_encrypted_pem_key_opens_with_its_password_and_a_wrong_one_is_refused() {
     use pkcs8::der::Decode as _;
     let made = client("alice", 0);
