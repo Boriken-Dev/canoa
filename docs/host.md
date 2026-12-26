@@ -926,6 +926,56 @@ page connect to one, since a browser cannot reach it. `{{ program }} check` prin
 use, and a `unix:` path is refused on Windows.
 
 The app dials such an entry when the host it runs lists one (`app/lib/acp/pipe_channel.dart`: on Windows a pipe opened for overlapped I/O through `dart:ffi`, on Unix a socket from `dart:io`), proving the same pinned key, and so can a Rust client with `canoa_host::pipe::PipeChannel::connect`.
+## Linked programs
+
+A program on your computer, such as a terminal client, reaches the host through `{{ program }} link [--config FILE]`, with no address and no pairing. It writes to the command's standard input and reads its standard output. The command links to the host already running on your home; with none running it serves one itself, with everything the configuration names and listening on no address, until its input closes.
+
+### The wire
+
+Each direction is a run of frames: a little-endian `u32` length, then that many bytes, at most 66560. Each frame is one frame of [cabuya's multiplexer](https://github.com/Boriken-Dev/cabuya), which the `cabuya` packages for Rust and Dart speak. Your program is the side that dialed.
+
+- Open a stream for each link. The stream's protocol is the link's name: `@control`, `@tools` or an entry's name.
+- Each message of a stream is one JSON-RPC message, as on any other connection to that entry. A message may hold line breaks and be as long as `max_message_bytes`; the multiplexer splits it.
+- A stream you read slowly holds up no other stream.
+- Close the stream to end the link. A link the host ends says why: `refused` for a name it does not have, `revoked` with `the host is stopping`, `done` when the connection ended of itself.
+- Close standard input to end the command. A host it served lets a running turn finish first, for five minutes at most.
+
+With the Dart package, over a `Process`:
+
+```dart
+final process = await Process.start('{{ program }}', ['link']);
+final mux = Mux(
+  incoming: frames(process.stdout),           // splits on the u32 length
+  send: (frame) async => process.stdin.add(withLength(frame)),
+  side: Side.dialed,
+);
+final session = await mux.open('Claude');
+Future<void> say(Map<String, Object?> message) =>
+    session.send(utf8.encode(jsonEncode(message)));
+
+await say({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+    'params': {'protocolVersion': 1, 'clientCapabilities': {}}});
+await say({'jsonrpc': '2.0', 'id': 2, 'method': 'session/new',
+    'params': {'cwd': '/home/person/project', 'mcpServers': []}});
+// The answer to id 2 holds sessionId.
+await say({'jsonrpc': '2.0', 'id': 3, 'method': 'session/prompt',
+    'params': {'sessionId': sessionId,
+        'prompt': [{'type': 'text', 'text': 'Hello'}]}});
+// session/update notifications, then the answer to id 3 with stopReason.
+session.close();
+process.stdin.close();
+```
+
+Read with `session.receive()` after each send: it answers `null` when the link ended in order and throws with the reason otherwise. A `session/request_permission` is answered under its own id; with several clients attached the first answer settles it, and the others are sent `_dev.boriken.coqui.acp/hub_permission_closed`. Attach to a session that runs with `session/load`.
+
+Standard output carries the frames and nothing else. What the command has to say to you goes to standard error. It exits 0 when its input closed, 1 when the host it linked to ended or the frames were not a link's, 2 when the configuration could not be read, and 3 when another program holds the home and takes no link.
+
+### Who may link
+
+A linked program has the rights of the application on your computer: the control channel as its owner and every entry, with no entry's `peers` list in the way. Two things decide that it is you. The pipe (on Windows) or socket (mode `0600`) `links` belongs to your user alone, and the command checks that whoever holds it is your user. Then each end proves a key: the command proves `links.key` in your home, which the host made and takes no other, and the host proves your home's Noise key. Another user of the machine can read neither. A host of the [portal](#the-web-app) takes no link, and `[host.native]` does not change who links.
+
+A linked program cannot open a [secret prompt](#what-the-host-allows): those are sealed for the application that runs the host and for paired keys.
+
 ## A transport provider
 
 An entry can listen through a transport provider instead of an address, a pipe or a Unix socket: name it with `transport`, and
