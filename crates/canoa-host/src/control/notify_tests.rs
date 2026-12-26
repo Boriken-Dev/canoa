@@ -425,3 +425,58 @@ fn kept_destination_for_a_notifier() {
             .is_err_and(|why| why.contains("token"))
     );
 }
+
+#[test]
+fn saved_form_keeps_the_previous_pair_when_a_receipt_cannot_be_written() {
+    let tmp = scratch("pair");
+    let config = sealed(&tmp);
+    let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
+    keeper.put_named("phone","first").expect("saved");
+    let target = canoa::destination::Destination::new();
+    keeper.put_for("phone","second",&target).expect("saved");
+    assert_eq!(keeper.get_named("phone").expect("read").as_deref().map(String::as_str), Some("second"));
+    assert_eq!(keeper.get_named("destinations/phone").expect("read").as_deref().map(String::as_str), Some("{}"));
+}
+
+fn phone_save(typed: bool) {
+    let home = super::speech_lend_tests::home(if typed {"fresh-phone"} else {"same-phone"}, &[], None,
+        "[notifications.notifiers.phone]\nprovider = \"vault\"\nsettings = { topic = \"https://one.example.test\" }\n");
+    let config = sealed(&home.root);
+    let keeping = crate::notify::keeping(&Arc::new(config.clone()), Some(home.root.clone()));
+    let path = home.cfg.clone();
+    let hub = Hub::new(Box::new(move || {
+        let text = std::fs::read_to_string(&path).expect("file");
+        let config = crate::config::Config::from_str_in(&text, path.parent().expect("home")).expect("config");
+        let topic = config.notifications.notifiers["phone"].settings.text("topic").expect("topic");
+        vault_at(&topic,keeping.clone()).directory()
+    }),None);
+    let host = super::speech_lend_tests::say_control(&home).with_notices(hub);
+    let save = |token: &str| ask(&host,&Caller::Owner,"notify/keep",json!({"name":"phone","values":{"token":token}}));
+    let first = save("first");
+    assert_eq!(first["result"]["saved"],true,"{first}");
+    let changed = ask(&host,&Caller::Owner,"config/set",json!({"section":"notifications","value":{"notifiers":{"phone":{"provider":"vault","settings":{"topic":"https://two.example.test"}}}}}));
+    assert!(changed["error"].is_null(),"{changed}");
+    let answer = save(if typed {"fresh"} else {PLACEHOLDER});
+    let keeper = super::settings_sections::Keeper::new(&config,Some(&home.root));
+    if typed {
+        assert_eq!(answer["result"]["saved"],true,"{answer}");
+        assert_eq!(kept(&keeper).as_deref(),Some("fresh"));
+        let tested = ask(&host,&Caller::Owner,"notify/test",json!({"name":"phone"}));
+        assert_eq!(tested["result"]["ok"],true,"{tested}");
+    } else {
+        assert_eq!(answer["error"]["data"]["setting"],"topic","{answer}");
+        assert_eq!(kept(&keeper).as_deref(),Some("first"));
+        let listed = ask(&host,&Caller::Owner,"notify/notifiers",json!({}));
+        assert!(listed["result"]["notifiers"].as_array().expect("rows").iter().any(|row| row["name"]=="phone" && row["state"]=="Enter token again because topic changed."),"{listed}");
+    }
+}
+
+#[test]
+fn saved_form_accepts_a_new_token_after_the_address_is_saved() {
+    phone_save(true);
+}
+
+#[test]
+fn saved_form_asks_for_the_token_at_the_new_address() {
+    phone_save(false);
+}

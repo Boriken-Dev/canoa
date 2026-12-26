@@ -1222,3 +1222,16 @@ fn the_default_profile_cannot_be_removed_by_a_write_of_the_profiles() {
     assert!(!text.contains("deep"), "{text}");
     let _ = fs::remove_dir_all(path.parent().expect("dir"));
 }
+
+#[test]
+fn saved_form_requires_secret_access_for_a_named_password() {
+    let tmp = dir("named");
+    let cfg = tmp.join("canoa.cfg");
+    fs::write(&cfg, "").expect("empty file");
+    let host = control(Files::new(Some(tmp.clone()), Vec::new(), Some(cfg.clone()), None, UploadLimits::default()));
+    let caller = key("sha256:aa", &[Grant::ConfigWrite]);
+    let request = json!({"section":"network","value":{"routes":{"work":{"provider":"manual","settings":{"https_proxy":"proxy.test:8080","password_secret":"company"}}}}});
+    let answer = ask(&host, &caller, "config/set", request);
+    assert!(answer["error"]["message"].as_str().is_some_and(|why| why.contains("secrets")), "{answer}");
+    assert_eq!(fs::read(cfg).expect("file"), b"");
+}

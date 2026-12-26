@@ -241,3 +241,43 @@ mod tests {
         assert!(save(&sent).is_err());
     }
 }
+
+#[cfg(test)]
+mod saved_form_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn saved_form_checks_every_placeholder() {
+        let before = json!({"keys":{"work":"sample"},"url":"https://one.test"});
+        let after = json!({"keys":{"work":SECRET_PLACEHOLDER},"url":"https://two.test"});
+        assert!(check_kept(Keep::Destination,&Value::Null,before.as_object().expect("old"),after.as_object().expect("new")).is_err());
+    }
+
+    #[test]
+    fn saved_form_keeps_map_and_optional_secrets_out_of_receipts() {
+        let schema = json!({"properties":{"servers":{"additionalProperties":{"oneOf":[{"type":"null"},{"properties":{"host":{"writeOnly":true}}}]}},"keys":{"patternProperties":{".*":{"x-sensitive":true}}}}});
+        let values = json!({"servers":{"one":{"host":"sample"}},"keys":{"work":"https://private.test"}});
+        let form = Form::read(&schema,values.as_object().expect("map"));
+        assert!(form.addresses.is_empty() && form.settings.is_empty());
+    }
+
+    #[test]
+    fn saved_form_checks_which_servers_use_a_shared_key() {
+        let schema = json!({"properties":{"api_key":{"writeOnly":true},"by_standard":{"additionalProperties":{"properties":{"api_key":{"writeOnly":true}}}}}});
+        let old = json!({"api_key":"shared","by_standard":{"a":{"api_key":"own","base_url":"https://a.test"}}});
+        for value in [Value::Null,json!("")] {
+            let mut new = old.clone();
+            new["api_key"] = Value::from(SECRET_PLACEHOLDER);
+            new["by_standard"]["a"]["api_key"] = value;
+            for rule in [Keep::Destination,Keep::Settings] {
+                assert!(check_kept(rule,&schema,old.as_object().expect("old"),new.as_object().expect("new")).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn saved_form_refusal_is_a_sentence() {
+        assert_eq!(refusal("token","server").to_string(),"Enter token again because server changed.");
+    }
+}
