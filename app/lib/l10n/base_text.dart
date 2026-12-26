@@ -1707,6 +1707,8 @@ const Map<String, Map<String, String>> baseStrings = {
     'hosts.env.remove_note': 'Only this host\'s table of it goes. Nothing is stopped there, and this host\'s key stays approved there.',
     'hosts.env.remove_agents': 'These agents run in it and are refused while it is listed: {agents}.',
     'permission.needs_input': 'Needs your input',
+    'permission.question': 'Allow {agent} to do this: {title}?',
+    'permission.question_none': 'Allow {agent} to use a tool?',
     'permission.unnamed_agent': 'The agent',
     'permission.allow_once': 'Allow once',
     'permission.allow_always': 'Allow always',

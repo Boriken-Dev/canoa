@@ -76,13 +76,13 @@ void main() {
       final (agent, _, _) = await _shown(tester, const Size(390, 844));
       agent.ask(91, 'Edit src/calc.js', {'file_path': 'src/calc.js', 'old_string': 'return a - b;', 'new_string': 'return a + b;'});
       await _settle(tester);
-      final card = find.ancestor(of: find.text('Yes'), matching: find.byType(Card));
+      final card = find.ancestor(of: find.text('Allow once'), matching: find.byType(Card));
       final asked = find.descendant(of: card, matching: find.textContaining('to edit src/calc.js?'));
-      expect(tester.getTopLeft(find.text('Yes')).dy, greaterThan(tester.getBottomLeft(asked).dy));
+      expect(tester.getTopLeft(find.text('Allow once')).dy, greaterThan(tester.getBottomLeft(asked).dy));
       expect(tester.getSize(card).height, lessThan(844 / 3));
     });
 
-    testWidgets('a two-line edit is not called long, and one past its box is', (tester) async {
+    testWidgets('a long write is read in a box that scrolls inside the card, and a two-line edit has no note', (tester) async {
       final (agent, session, store) = await _shown(tester, const Size(1280, 800));
       // As Claude's adapter shapes an edit: test/fixtures/coding_task_updates.jsonl.
       agent.ask(92, 'Edit src/calc.js', {'replace_all': false, 'file_path': 'src/calc.js', 'old_string': 'a\nb', 'new_string': 'c\nd'});
@@ -91,7 +91,9 @@ void main() {
       store.answerPermission(session, allow: true);
       agent.ask(93, 'Write a file', {'file_path': 'big.txt', 'content': List.generate(30, (i) => 'line $i').join('\n')});
       await _settle(tester);
-      expect(find.textContaining('This is long'), findsOneWidget);
+      // The card in its new layout does not say "This is long": the detail stays a box of its own that scrolls, with the answers in view.
+      expect(find.byKey(const Key('permission-detail')), findsOneWidget);
+      expect(find.byKey(const Key('permission-primary')).hitTestable(), findsOneWidget);
     });
   });
 

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
+import '../l10n/base_text.dart' show baseLanguage;
 import '../forms/form_dialog.dart';
 import '../highlight/highlighted.dart';
 import '../permissions/permission_rules.dart' show CommandSubject, McpSubject, PathSubject, RuleSubject;
@@ -32,10 +33,11 @@ Map<String, String> get answerKeys {
   return mac ? const {'reject_once': '\u2318\u21E7R', 'allow_once': '\u2318\u21E7A'} : const {'reject_once': 'Ctrl+Shift+R', 'allow_once': 'Ctrl+Shift+A'};
 }
 
-/// The words of the permission card in the person's language: English where the language has none of its own.
+/// The words of the permission card in the person's language. In English the question is the package's own, which reads what the tool
+/// does out of its title ("Allow Claude to edit src/calc.js?").
 PermissionWords permissionWords(AppText t) => PermissionWords(
   needsInput: t('permission.needs_input'),
-  question: t.maybe('permission.question') == null
+  question: t.language == baseLanguage
       ? const PermissionWords().question
       : (agent, title) => title.trim().isEmpty
             ? t('permission.question_none', {'agent': agent})
@@ -151,8 +153,11 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
     final task = question.task;
     final agent = task == null ? session.agent : (shortLine(task.source) ?? session.agent);
     final isPlan = question.forPerson && question.diff == null && (question.detail?.trim().isNotEmpty ?? false);
-    final giveAnswer = widget.answer ?? (option) => store.choosePermission(session, option, by: widget.by);
-    final giveCancel = widget.cancel ?? () => store.cancelPermission(session, by: widget.by);
+    // The store answers what the session asks first now, which may be another request than the one drawn: one taken back in the moment
+    // of the press is not answered through the one behind it.
+    bool drawn() => session.pendingPermissions.firstOrNull?.id == question.id;
+    final giveAnswer = widget.answer ?? (option) => drawn() && store.choosePermission(session, option, by: widget.by);
+    final giveCancel = widget.cancel ?? () => drawn() && store.cancelPermission(session, by: widget.by);
     final hints = widget.keyHints ? answerKeys : const <String, String>{};
     if (isPlan) {
       return _PlanApprovalCard(
@@ -175,13 +180,14 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
         ],
       );
     }
-    // The card takes what it needs, and no more than a share of the column it is in (which has the keyboard already taken out), so the
+    // What is asked is what the person answers for, so a change of some lines is read without scrolling. The card takes what it needs, and
+    // no more than a share of the column it is in (which has the keyboard already taken out), so the
     // conversation above and the composer under it keep their places. What is asked scrolls inside the card past its share and the
     // answers stay under it; where even that does not fit (a phone with the keyboard open) the card scrolls as a whole, from its foot,
     // so the answers are what shows.
     final media = MediaQuery.of(context);
     return _ShareOfColumn(
-      share: 0.4,
+      share: 0.62,
       least: 110,
       // The column's height changes with the window and the keyboard, which this is drawn again for.
       window: Object.hash(media.size, media.viewInsets, media.textScaler),
@@ -191,12 +197,17 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
           return SingleChildScrollView(
           key: const Key('permission-scroll'),
           controller: _scroll,
-          child: _card(context, t, question, subject, folder, task, agent, hints, space.maxHeight, giveAnswer, giveCancel),
+          child: _card(context, t, question, subject, folder, task, agent, hints, space.maxHeight + _spared(context, space.maxWidth), giveAnswer, giveCancel),
           );
         },
       ),
     );
   }
+
+  /// The card keeps room for its answers in two rows, one above the other; where it is wide enough they stand in one, and the other row's
+  /// height is given to what is asked.
+  static double _spared(BuildContext context, double width) =>
+      width >= PermissionCard.hintsFrom && MediaQuery.textScalerOf(context).scale(10) <= 12 ? 44 : 0;
 
   /// When the room is less than the card, the answers are what the person came for: they are scrolled into view once for each
   /// request and room, and the person scrolls from there.

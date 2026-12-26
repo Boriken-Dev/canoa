@@ -193,6 +193,23 @@ void main() {
       expect(scene.answers(11), 1);
     });
 
+    testWidgets('a press on a request that was just answered elsewhere does not answer the one behind it', (tester) async {
+      final scene = await _scene(tester);
+      scene.host.ask(10, 'Read a.txt');
+      scene.host.ask(11, 'Delete b.txt');
+      await _let(tester);
+      await _show(tester, scene);
+      final first = scene.session.pendingPermissions.first;
+      final reject = first.options.firstWhere((o) => o.kind == 'reject_once');
+      // Another window answers the first; the screen still shows it when the press lands.
+      scene.session.chat.settle(first, AcpSelect(reject.optionId), by: ownerClient);
+      await tester.tap(_primary);
+      await _let(tester);
+      expect(scene.answers(11), 0, reason: 'nobody has seen it yet');
+      expect(find.textContaining('b.txt'), findsWidgets);
+      expect(tester.widget<FilledButton>(_primary).onPressed, isNotNull);
+    });
+
     testWidgets('answered in the other window while a press is under way: the first answer wins and the card goes', (tester) async {
       final scene = await _scene(tester);
       scene.host.ask(10, 'Edit a.txt');
