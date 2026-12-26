@@ -20,7 +20,7 @@ export 'terminal_host.dart';
 /// the tab does, whatever panel it is drawn in.
 class TerminalPane extends ChangeNotifier {
   TerminalPane({required this.host, required this.cwd, this.shell, this.maxLines = 10000, this.clipboard = const SystemTerminalClipboard()}) {
-    terminal = Terminal(maxLines: maxLines);
+    terminal = _PaneTerminal(maxLines: maxLines);
     view = TerminalController();
     terminal.onOutput = _typed;
     // A program's request to fill the clipboard is a question for the person, never an action: the view would otherwise write it at
@@ -360,6 +360,27 @@ class TerminalPane extends ChangeNotifier {
     _askWait?.cancel();
     askFocus.dispose();
     super.dispose();
+  }
+}
+
+/// The emulator of a pane, without the requests of a program that act for the person. What a program prints may come from a file or
+/// from another computer, and an answer to it arrives at the prompt as if it had been typed.
+final class _PaneTerminal extends Terminal {
+  _PaneTerminal({super.maxLines});
+
+  /// The title is the program's own text, so saying it back would type that text.
+  @override
+  void reportTitle() {}
+
+  /// As the title: a variable's value is what a program set.
+  @override
+  void reportITerm2Variable(String data) {}
+
+  /// The panel decides the size, and its view gives the size in pixels too; a program's request has none.
+  @override
+  void resize(int newWidth, int newHeight, [int? pixelWidth, int? pixelHeight]) {
+    if (pixelWidth == null || pixelHeight == null) return;
+    super.resize(newWidth, newHeight, pixelWidth, pixelHeight);
   }
 }
 

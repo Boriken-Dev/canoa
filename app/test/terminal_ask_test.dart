@@ -300,6 +300,35 @@ void main() {
       expect(rig.shell.writes, isEmpty, reason: 'nothing is answered either');
     });
 
+    testWidgets('a program cannot have its own title or a variable typed at the prompt, nor change the size', (tester) async {
+      final rig = await _rig(tester, _Clip());
+      final before = (rig.pane.terminal.viewWidth, rig.pane.terminal.viewHeight);
+      rig.shell.writes.clear();
+      rig.shell.print('\x1b]2;rm notes\x07\x1b[21t');
+      rig.shell.print('\x1b]1337;ReportVariable=${base64.encode(utf8.encode('session.name'))}\x07');
+      rig.shell.print('\x1b[8;5;20t');
+      await _settle(tester);
+      expect(rig.shell.writes, isEmpty);
+      expect((rig.pane.terminal.viewWidth, rig.pane.terminal.viewHeight), before);
+      expect(rig.pane.shellTitle, 'rm notes', reason: 'the title itself still shows');
+      rig.shell.print('\x1b[6n');
+      await _settle(tester);
+      expect(rig.shell.writes, hasLength(1), reason: 'where the cursor is, a program may still ask');
+    });
+
+    for (final (name, bytes) in [
+      ('iTerm2\'s', '\x1b]1337;CopyToClipboard=\x07hidden\x1b]1337;EndCopy\x07'),
+      ('kitty\'s', '\x1b]5522;type=write\x1b\\\x1b]5522;type=wdata:mime=${base64.encode(utf8.encode('text/plain'))};${base64.encode(utf8.encode('hidden'))}\x1b\\\x1b]5522;type=wdata\x1b\\'),
+    ]) {
+      testWidgets('$name way to fill the clipboard writes nothing either', (tester) async {
+        final clip = _Clip();
+        final rig = await _rig(tester, clip);
+        rig.shell.print(bytes);
+        await _settle(tester);
+        expect(clip.written, isEmpty);
+      });
+    }
+
     testWidgets('another shell starting in the pane takes the request away', (tester) async {
       final rig = await _rig(tester, _Clip());
       rig.shell.print(_osc52('hi'));

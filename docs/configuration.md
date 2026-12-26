@@ -1593,7 +1593,8 @@ answers Don't, and every answer gives the keyboard back; a screen reader is told
   shows them with control characters and others that cannot be seen made visible, and offers Copy, Don't and Always in this terminal, which holds until that terminal
   is closed. Nothing is written until you press Copy, in that press, as a browser wants. Only the last request stands (when one takes
   another's place, Copy waits a moment, so that you never copy what you have not seen), and it goes when another shell starts in the terminal; one that came while the terminal was hidden is waiting when you come back. A text above 1 MB is not
-  offered. A program can never read the clipboard.
+  offered. A program can never read the clipboard, nor have
+  its own title typed at your prompt.
 - **Run in terminal** types an agent's command and never presses Enter for you, but a line break in a command is an Enter. A command of one
   line is typed as before. A command of several lines goes in as one paste when the shell has bracketed paste on; when it has not, nothing is
   typed and the strip shows the lines, with Type it, Copy and Don't. A command waiting for a shell that is still starting is handled the same

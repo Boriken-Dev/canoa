@@ -129,7 +129,7 @@ grants = { ${jsonEncode(browserId)} = ["terminal", "folders"] }
     }
     expect(ran(), isTrue, reason: pane.terminal.buffer.getText());
 
-    pane.terminal.resize(120, 40);
+    pane.terminal.resize(120, 40, 960, 640);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(pane.state, PaneState.running, reason: 'a resize the host took leaves the shell as it was');
 
