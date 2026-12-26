@@ -144,7 +144,7 @@ void main() {
             home: Scaffold(body: FilesPanel(files: _Workspace(), root: _Workspace.root)),
           ));
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const ValueKey('files entry main.dart')));
+          await tester.tap(find.text('main.dart'));
           await tester.pumpAndSettle();
           await golden(tester, 'files');
         });

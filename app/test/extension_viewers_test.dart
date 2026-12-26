@@ -110,7 +110,7 @@ Future<void> _open(WidgetTester tester, Map<String, Uint8List> files, String nam
     ),
   );
   await tester.pumpAndSettle();
-  await tester.tap(_key('files entry $name'));
+  await tester.tap(find.text('$name'));
   await tester.pumpAndSettle();
 }
 

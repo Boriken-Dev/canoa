@@ -119,6 +119,9 @@ Uint8List _pngClaiming(int width, int height) {
 
 Finder _key(String name) => find.byKey(ValueKey(name));
 
+/// The row of the tree that shows [name].
+Finder _entry(String name) => find.text(name);
+
 Future<void> _show(WidgetTester tester, Widget child) async {
   await tester.binding.setSurfaceSize(const Size(420, 700));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -137,7 +140,7 @@ ChatSession _session(SessionStore store, String title, String? cwd) =>
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/files_surface_test.dart')));
 
-  testWidgets('a workspace is listed folders first and a folder is entered and left, and left again above the workspace', (tester) async {
+  testWidgets('a workspace is a tree: folders first, each read as it is opened, and a press opens or closes it', (tester) async {
     final home = _home('browse')..createSync();
     Directory('${home.path}/src').createSync();
     Directory('${home.path}/src/deep').createSync();
@@ -147,26 +150,20 @@ void main() {
     await _show(tester, FilesPanel(files: disk, root: home.path));
 
     expect(find.text('Workspace'), findsOneWidget);
-    final names = [for (final tile in tester.widgetList<ListTile>(find.byType(ListTile))) ((tile.title! as Text).data)];
-    expect(names, ['src', 'README.md'], reason: 'folders before files');
-    expect(tester.widget<IconButton>(_key('files up')).onPressed, isNotNull, reason: 'the host lets this key browse above the workspace');
+    expect(disk.lists, [home.path], reason: 'only the top is read until a folder opens');
+    expect(tester.getTopLeft(_entry('src')).dy, lessThan(tester.getTopLeft(_entry('README.md')).dy), reason: 'folders before files');
 
-    await tester.tap(_key('files entry src'));
+    await tester.tap(_entry('src'));
     await tester.pumpAndSettle();
-    expect(find.text('src'), findsOneWidget, reason: 'the place is shown relative to the workspace');
-    expect(_key('files entry main.dart'), findsOneWidget);
-    await tester.tap(_key('files entry deep'));
+    expect(_entry('main.dart'), findsOneWidget, reason: 'one press opens a folder');
+    expect(_entry('deep'), findsOneWidget);
+    expect(disk.lists, [home.path, '${home.path}${Platform.pathSeparator}src']);
+    await tester.tap(_entry('deep'));
     await tester.pumpAndSettle();
-    expect(_key('files entry main.dart'), findsNothing);
-    expect(find.text('Nothing to show in this folder.'), findsOneWidget);
-    await tester.tap(_key('files up'));
+    expect(find.text('Nothing here'), findsOneWidget, reason: 'an empty folder says so');
+    await tester.tap(_entry('src'));
     await tester.pumpAndSettle();
-    await tester.tap(_key('files up'));
-    await tester.pumpAndSettle();
-    expect(find.text('Workspace'), findsOneWidget);
-    await tester.tap(_key('files up'));
-    await tester.pumpAndSettle();
-    expect(find.text(home.parent.path), findsOneWidget, reason: 'above the workspace the whole path is shown');
+    expect(_entry('main.dart'), findsNothing, reason: 'a second press closes it');
     expect(disk.reads, isEmpty, reason: 'browsing reads no file');
   });
 
@@ -184,9 +181,9 @@ void main() {
       ),
     );
     await expectLater(find.byType(FilesPanel), matchesGoldenFile('goldens/files_surface_list.png'));
-    await tester.tap(_key('files entry src'));
+    await tester.tap(_entry('src'));
     await tester.pumpAndSettle();
-    await tester.tap(_key('files entry main.dart'));
+    await tester.tap(_entry('main.dart'));
     await tester.pumpAndSettle();
     await expectLater(find.byType(FilesPanel), matchesGoldenFile('goldens/files_surface_preview.png'));
   });
@@ -196,7 +193,7 @@ void main() {
     File('${home.path}/a.txt').writeAsStringSync('hello\nreal\u202Etxt.exe\u200B end\n');
     final disk = _Disk(home);
     await _show(tester, FilesPanel(files: disk, root: home.path));
-    await tester.tap(_key('files entry a.txt'));
+    await tester.tap(_entry('a.txt'));
     await tester.pumpAndSettle();
     final shown = [for (var at = 0; at < 3; at++) tester.widget<SelectableText>(_key('files line $at')).data!].join('\n');
     expect(shown, 'hello\nreal<U+202E>txt.exe<U+200B> end\n');
@@ -205,7 +202,7 @@ void main() {
     expect(disk.reads, ['${home.path}${Platform.pathSeparator}a.txt']);
     await tester.tap(_key('files back'));
     await tester.pumpAndSettle();
-    expect(_key('files entry a.txt'), findsOneWidget);
+    expect(_entry('a.txt'), findsOneWidget);
   });
 
   testWidgets('a long file says how much of it is shown, an image is drawn, and a binary file is not previewed', (tester) async {
@@ -215,20 +212,20 @@ void main() {
     File('${home.path}/blob.bin').writeAsBytesSync([1, 2, 0, 3]);
     await _show(tester, FilesPanel(files: _Disk(home), root: home.path));
 
-    await tester.tap(_key('files entry big.txt'));
+    await tester.tap(_entry('big.txt'));
     await tester.pumpAndSettle();
     expect(find.text('Showing the first 256 KiB of 300 KiB.'), findsOneWidget);
     await tester.tap(_key('files back'));
     await tester.pumpAndSettle();
 
-    await tester.tap(_key('files entry dot.png'));
+    await tester.tap(_entry('dot.png'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
     expect(_key('files image'), findsOneWidget);
     await tester.tap(_key('files back'));
     await tester.pumpAndSettle();
 
-    await tester.tap(_key('files entry blob.bin'));
+    await tester.tap(_entry('blob.bin'));
     await tester.pumpAndSettle();
     expect(find.text('This file cannot be previewed (4 bytes).'), findsOneWidget);
   });
@@ -258,12 +255,12 @@ void main() {
     File('${home.path}/.env').writeAsStringSync('TOKEN=1');
     final disk = _Disk(home, refuse: {'.env': 'that path is one the person protects'});
     await _show(tester, FilesPanel(files: disk, root: home.path));
-    await tester.tap(_key('files entry .env'));
+    await tester.tap(_entry('.env'));
     await tester.pumpAndSettle();
     expect(find.text('that path is one the person protects'), findsOneWidget);
     await tester.tap(_key('files back'));
     await tester.pumpAndSettle();
-    expect(_key('files entry .env'), findsOneWidget, reason: 'the folder is still there to go on from');
+    expect(_entry('.env'), findsOneWidget, reason: 'the folder is still there to go on from');
 
     await _show(tester, FilesPanel(files: disk, root: '${home.path}/not-there'));
     expect(find.text('no such folder'), findsOneWidget);
@@ -277,7 +274,7 @@ void main() {
     final host = OpenHost();
     await _show(tester, FilesPanel(files: _Disk(home), root: home.path, opener: await host.opener()));
     expect(_key('files action reveal'), findsOneWidget, reason: 'the folder can be revealed');
-    await tester.tap(_key('files entry a.txt'));
+    await tester.tap(_entry('a.txt'));
     await tester.pumpAndSettle();
     await tester.tap(_key('files action reveal'));
     await tester.pumpAndSettle();
@@ -321,8 +318,8 @@ void main() {
     for (final (session, present, absent) in [(onHere, 'mine.txt', 'theirs.txt'), (onThere, 'theirs.txt', 'mine.txt')]) {
       await tester.pumpWidget(const SizedBox());
       await _show(tester, Builder(builder: (context) => surface.build(context, session, controller)));
-      expect(_key('files entry $present'), findsOneWidget);
-      expect(_key('files entry $absent'), findsNothing);
+      expect(_entry('$present'), findsOneWidget);
+      expect(_entry('$absent'), findsNothing);
     }
     expect(hereDisk.lists, [here.path]);
     expect(thereDisk.lists, [there.path]);
@@ -381,7 +378,7 @@ void main() {
     final home = _home('lines')..createSync();
     File('${home.path}/long.txt').writeAsStringSync([for (var at = 0; at < 20000; at++) 'line $at'].join('\n'));
     await _show(tester, FilesPanel(files: _Disk(home), root: home.path));
-    await tester.tap(_key('files entry long.txt'));
+    await tester.tap(_entry('long.txt'));
     await tester.pumpAndSettle();
     final built = tester.widgetList(find.byType(SelectableText)).length;
     expect(built, lessThan(60), reason: 'only the lines on the screen exist');
@@ -426,14 +423,14 @@ void main() {
     File('${home.path}/huge.png').writeAsBytesSync(_pngClaiming(40000, 40000));
     File('${home.path}/dot.png').writeAsBytesSync(_png);
     await _show(tester, FilesPanel(files: _Disk(home), root: home.path));
-    await tester.tap(_key('files entry huge.png'));
+    await tester.tap(_entry('huge.png'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
     expect(find.byType(Image), findsNothing, reason: 'nothing was handed to the decoder');
     expect(find.textContaining('too large to draw (40000 by 40000 pixels)'), findsOneWidget);
     await tester.tap(_key('files back'));
     await tester.pumpAndSettle();
-    await tester.tap(_key('files entry dot.png'));
+    await tester.tap(_entry('dot.png'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
     expect(find.byType(Image), findsOneWidget);
@@ -567,7 +564,7 @@ void main() {
       final disk = _WritableDisk(home);
       await _show(tester, FilesPanel(files: disk, root: home.path));
 
-      await tester.tap(_key('files entry README.md'));
+      await tester.tap(_entry('README.md'));
       await tester.pumpAndSettle();
       expect(_key('files edit'), findsOneWidget);
       await tester.tap(_key('files edit'));
@@ -611,7 +608,7 @@ void main() {
       final disk = _WritableDisk(home);
       await _show(tester, FilesPanel(files: disk, root: home.path));
 
-      await tester.tap(_key('files entry big.txt'));
+      await tester.tap(_entry('big.txt'));
       await tester.pumpAndSettle();
       expect(_key('files edit'), findsNothing, reason: 'a cut file is not edited: saving it would drop the rest');
       expect(_key('files load full'), findsOneWidget);
@@ -634,7 +631,7 @@ void main() {
       File('${home.path}/a.txt').writeAsStringSync('hello');
       final disk = _WritableDisk(home);
       await _show(tester, FilesPanel(files: disk, root: home.path, canWrite: false));
-      await tester.tap(_key('files entry a.txt'));
+      await tester.tap(_entry('a.txt'));
       await tester.pumpAndSettle();
       expect(_key('files edit'), findsNothing);
     });

@@ -103,6 +103,27 @@ final class CanoaShellWords extends ShellWords {
   @override
   String get menuEmpty => text('shell.menu_empty');
   @override
+  String treeRow(String name, {required int level, required int place, required int count, required bool? open}) => [
+    name,
+    text('shell.tree_level', {'level': level}),
+    text('shell.tree_place', {'place': place, 'count': count}),
+    if (open != null) text(open ? 'shell.tree_open' : 'shell.tree_closed'),
+  ].join(', ');
+  @override
+  String treeArrow(String name, {required bool open}) => text(open ? 'shell.tree_arrow_close' : 'shell.tree_arrow_open', {'name': name});
+  @override
+  String get treeOpen => text('shell.tree_open_item');
+  @override
+  String treeFailed(Object reason) => text('shell.tree_failed', {'reason': '$reason'});
+  @override
+  String get treeAgain => text('shell.try_again');
+  @override
+  String get treeNoMatch => text('shell.tree_no_match');
+  @override
+  String get treePartly => text('shell.tree_partly');
+  @override
+  String get openMenu => text('shell.open_menu');
+  @override
   String get closeDialog => text('shell.close_dialog');
 
   @override

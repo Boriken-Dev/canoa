@@ -99,6 +99,9 @@ Finder _key(String name) => find.byKey(ValueKey(name));
 Future<void> _settle(WidgetTester tester) async {
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
   await tester.pump(const Duration(milliseconds: 50));
+  // Where a file may open in a window, a press waits this long for a second one before the panel shows the file.
+  await tester.pump(FilesPanel.doublePress);
+  await tester.pump(const Duration(milliseconds: 50));
 }
 
 ChatSession _session(SessionStore store, {String title = 'Fix calc'}) =>
@@ -295,7 +298,7 @@ void main() {
         ),
         s.windows,
       );
-      await tester.tap(_key('files entry notes.txt'));
+      await tester.tap(find.text('notes.txt'));
       await _settle(tester);
       expect(find.text('hello from notes'), findsOneWidget);
       return s;
@@ -348,12 +351,12 @@ void main() {
       s.items.openInNewWindows = true;
       await tester.tap(_key('files back'));
       await _settle(tester);
-      await tester.tap(_key('files entry notes.txt'));
+      await tester.tap(find.text('notes.txt'));
       await _settle(tester);
       await _settle(tester);
       expect(s.windows.opened, hasLength(1), reason: 'new windows: the click opens the file window');
       expect(s.windows.opened.single.title, windowTitled('notes.txt'));
-      expect(_key('files entry notes.txt'), findsOneWidget, reason: 'and the panel stays on its listing');
+      expect(find.descendant(of: _key('files tree /ws'), matching: find.text('notes.txt')), findsOneWidget, reason: 'and the panel stays on its listing');
       expect(find.text('hello from notes'), findsOneWidget, reason: 'the file is drawn in the window');
     });
 
@@ -364,7 +367,7 @@ void main() {
       final surface = FilesSurface((_) => _Files('x'));
       await tester.pumpWidget(_app(Builder(builder: (context) => surface.build(context, session, SurfaceController('files')))));
       await _settle(tester);
-      await tester.tap(_key('files entry notes.txt'));
+      await tester.tap(find.text('notes.txt'));
       await _settle(tester);
       expect(_key('files window'), findsNothing);
     });

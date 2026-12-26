@@ -4,6 +4,7 @@ import 'dart:convert' show utf8;
 import 'package:caney/shell.dart' show NoticeKind, PanelFocus, PanelPlacement, PanelSlot, ShellFrame, ShellNotices, ShellPanel;
 import 'package:material_ui/material_ui.dart';
 
+import '../files/workspace_file_drag.dart';
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../shell/app_palette.dart' show ConversationHandle;
@@ -109,6 +110,12 @@ final class ConversationPanels {
   void attachText(BuildContext context, ChatSession session, String name, String text) {
     final notices = ShellNotices.maybeOf(context);
     final problem = store.addAttachment(session, name, utf8.encode(text), mimeType: 'text/plain');
+    if (problem != null) notices?.show(problem, kind: NoticeKind.error);
+  }
+
+  Future<void> attachFile(BuildContext context, ChatSession session, WorkspaceFileDrag file) async {
+    final notices = ShellNotices.maybeOf(context);
+    final problem = await attachWorkspaceFile(store, session, file);
     if (problem != null) notices?.show(problem, kind: NoticeKind.error);
   }
 
@@ -226,6 +233,8 @@ class _Environment extends StatelessWidget {
         sessionWatches: panels.sessionWatches,
         onComment: (text) => panels.handle.addText?.call(text),
         onAttachText: panels.store.canAttach(session) ? (name, text) => panels.attachText(context, session, name, text) : null,
+        onAttachFile: panels.store.canAttach(session) ? (file) => panels.attachFile(context, session, file) : null,
+        onShowInTerminal: panels.terminalSurface(session) == null ? null : (path) => unawaited(panels.runInTerminal(session, path.contains(' ') ? '"$path"' : path)),
         onOpenInFiles: panels.filesSurface(session) == null ? null : (path) => panels.openInFiles(session, path),
         onOpenSurface: (id) => panels.openSurface(session, id),
         // In a panel's own window a surface is in a window already: a terminal or a file goes to one of its own from the main window.

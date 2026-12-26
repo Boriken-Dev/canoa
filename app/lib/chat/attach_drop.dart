@@ -5,6 +5,7 @@ import 'package:caney/window_files.dart' show FileDropArea, WindowFile;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
+import '../files/workspace_file_drag.dart';
 import '../session_store.dart';
 import 'composer.dart';
 
@@ -32,8 +33,20 @@ class AttachDrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!store.canAttach(session) || (desktop && kit.statFile == null)) return child;
-    return FileDropArea(onFiles: (files) => unawaited(_dropped(context, files)), child: child);
+    if (!store.canAttach(session)) return child;
+    final area = desktop && kit.statFile == null ? child : FileDropArea(onFiles: (files) => unawaited(_dropped(context, files)), child: child);
+    return DragTarget<WorkspaceFileDrag>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) => unawaited(_dragged(context, details.data)),
+      builder: (context, _, _) => area,
+    );
+  }
+
+  /// A file of the workspace dragged from the Files tree: it is read from its host as it is dropped.
+  Future<void> _dragged(BuildContext context, WorkspaceFileDrag file) async {
+    final notices = ShellNotices.maybeOf(context);
+    final problem = await attachWorkspaceFile(store, session, file);
+    if (problem != null) notices?.show(problem, kind: NoticeKind.error);
   }
 
   Future<void> _dropped(BuildContext context, List<WindowFile> files) async {

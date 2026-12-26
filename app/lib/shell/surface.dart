@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../files/workspace_file_drag.dart' show WorkspaceFileDrag;
 import '../popout/item_windows.dart' show ItemWindows;
 import '../chat/session_watch.dart' show SessionWatches;
 import '../session_store.dart';
@@ -262,6 +263,8 @@ class SurfaceEnvironment extends InheritedWidget {
     this.sessionSpend,
     this.sessionWatches,
     this.onAttachText,
+    this.onAttachFile,
+    this.onShowInTerminal,
     this.onOpenInFiles,
     this.onOpenSurface,
     this.windows,
@@ -272,6 +275,13 @@ class SurfaceEnvironment extends InheritedWidget {
 
   /// Attaches [text] to the message being written as a text file called [name]; null where the conversation takes no attachments.
   final void Function(String name, String text)? onAttachText;
+
+  /// Attaches a file of the workspace to the message being written, reading it from its host; null where the conversation takes no
+  /// attachments. Why it could not be is said in a notice.
+  final Future<void> Function(WorkspaceFileDrag file)? onAttachFile;
+
+  /// Opens the Terminal and puts a path at its prompt; null where there is no terminal to show it in.
+  final ValueChanged<String>? onShowInTerminal;
 
   /// Shows a path in the Files surface; null where that surface has nothing to show for the session.
   final ValueChanged<String>? onOpenInFiles;
