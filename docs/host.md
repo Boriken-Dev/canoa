@@ -926,6 +926,7 @@ page connect to one, since a browser cannot reach it. `{{ program }} check` prin
 use, and a `unix:` path is refused on Windows.
 
 The app dials such an entry when the host it runs lists one (`app/lib/acp/pipe_channel.dart`: on Windows a pipe opened for overlapped I/O through `dart:ffi`, on Unix a socket from `dart:io`), proving the same pinned key, and so can a Rust client with `canoa_host::pipe::PipeChannel::connect`.
+
 ## Linked programs
 
 A program on your computer, such as a terminal client, reaches the host through `{{ program }} link [--config FILE]`, with no address and no pairing. It writes to the command's standard input and reads its standard output. The command links to the host already running on your home; with none running it serves one itself, with everything the configuration names and listening on no address, until its input closes.
@@ -966,15 +967,13 @@ session.close();
 process.stdin.close();
 ```
 
-Read with `session.receive()` after each send: it answers `null` when the link ended in order and throws with the reason otherwise. A `session/request_permission` is answered under its own id; with several clients attached the first answer settles it, and the others are sent `_dev.boriken.coqui.acp/hub_permission_closed`. Attach to a session that runs with `session/load`.
+Read with `session.receive()` after each send: it answers `null` when the link ended in order and throws with the reason otherwise. A `session/request_permission` is answered under its own id; with several clients attached the first answer settles it, and the others are sent `_dev.boriken.coqui.acp/hub_permission_closed`. Attach to a session that runs with `session/load`. Only an entry with `shared = true` shares its sessions with the app and other clients; on any other, a session ends with the link that opened it. Leave the secret prompts out of `initialize`: they are sealed for the application that runs the host and for paired keys, so a linked program cannot open one.
 
 Standard output carries the frames and nothing else. What the command has to say to you goes to standard error. It exits 0 when its input closed, 1 when the host it linked to ended or the frames were not a link's, 2 when the configuration could not be read, and 3 when another program holds the home and takes no link.
 
 ### Who may link
 
 A linked program has the rights of the application on your computer: the control channel as its owner and every entry, with no entry's `peers` list in the way. Two things decide that it is you. The pipe (on Windows) or socket (mode `0600`) `links` belongs to your user alone, and the command checks that whoever holds it is your user. Then each end proves a key: the command proves `links.key` in your home, which the host made and takes no other, and the host proves your home's Noise key. Another user of the machine can read neither. A host of the [portal](#the-web-app) takes no link, and `[host.native]` does not change who links.
-
-A linked program cannot open a [secret prompt](#what-the-host-allows): those are sealed for the application that runs the host and for paired keys.
 
 ## A transport provider
 
