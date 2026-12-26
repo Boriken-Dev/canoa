@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../brand.dart';
-import '../desktop/control_client.dart' show ControlFailed;
+import '../desktop/control_client.dart' show ControlFailed, controlMessage;
 import '../desktop/host_tool.dart' show HostTool, findHostTool;
 import 'canoa_config.dart';
 import 'config_layers.dart';
@@ -57,7 +57,7 @@ Future<Object?> _control(String method, Map<String, Object?> params, {HostTool? 
     final answer = jsonDecode(line);
     if (answer is Map && answer['error'] is Map) {
       final error = answer['error'] as Map;
-      throw ControlFailed((error['code'] as num?)?.toInt() ?? -32603, '${error['message']}');
+      throw ControlFailed((error['code'] as num?)?.toInt() ?? -32603, controlMessage(error));
     }
     return answer is Map ? answer['result'] : null;
   } finally {

@@ -43,6 +43,17 @@ Widget _page(Widget form, {String language = 'en'}) => MaterialApp(
 );
 
 void main() {
+  test('a saved password is requested again under its field in both languages', () {
+    final form = SharedFormController();
+    addTearDown(form.dispose);
+    for (final language in ['en', 'es']) {
+      expect(form.saveProblem('form.enterAgain|token|server', AppText(language: language)), isNull);
+      expect(form.problems.keys, ['token']);
+      expect(form.problems['token'], contains(language == 'es' ? 'Vuelve' : 'Enter'));
+      expect(form.problems['token'], contains('server'));
+    }
+  });
+
   tearDown(() {
     loaderForTest = null;
   });

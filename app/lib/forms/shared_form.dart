@@ -39,6 +39,21 @@ class SharedFormController extends ChangeNotifier {
   /// What is wrong with each member, by its path, as the last [check] found it.
   Map<String, String> get problems => _problems;
 
+  /// A refusal of a saved secret belongs to the field that asks for it.
+  String? saveProblem(String? problem, AppText text) {
+    if (problem == null) return null;
+    final parts = problem.split('|');
+    if (parts.length != 3 || !parts.first.endsWith('form.enterAgain')) return problem;
+    final secret = parts[1];
+    final setting = parts[2];
+    final properties = _schema['properties'];
+    final field = properties is Map ? properties[setting] : null;
+    final title = field is Map ? field['title'] : null;
+    _problems = {secret: text('form.enterAgain', {'setting': title is String ? title : setting})};
+    notifyListeners();
+    return null;
+  }
+
   /// Where each member marked `x-from-secret` comes from now, by its name.
   Map<String, SecretSource?> get sources => _sources;
 

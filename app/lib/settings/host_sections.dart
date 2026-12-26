@@ -310,7 +310,7 @@ class _HostSectionFormState extends State<HostSectionForm> {
     if (!mounted) return;
     setState(() {
       _saving = false;
-      _problem = problem;
+      _problem = _form.saveProblem(problem, AppText.of(context));
       _saved = problem == null;
     });
     if (problem == null) await _load();

@@ -4,6 +4,15 @@ import 'dart:convert';
 import '../acp/link_secret.dart';
 import 'host_link.dart';
 
+/// A field refusal goes through the same save callbacks as the other form problems.
+String controlMessage(Map<Object?, Object?> error) {
+  final data = error['data'];
+  if (data is Map && data['keyword'] == 'enterAgain' && data['member'] is String && data['setting'] is String) {
+    return 'form.enterAgain|${data['member']}|${data['setting']}';
+  }
+  return '${error['message']}';
+}
+
 /// The host answered a control request with an error.
 final class ControlFailed implements Exception {
   const ControlFailed(this.code, this.message);
@@ -182,7 +191,7 @@ final class ControlClient {
     final waiting = _waiting[message['id']];
     if (waiting == null || waiting.isCompleted) return;
     if (message['error'] case final Map<Object?, Object?> error) {
-      waiting.completeError(ControlFailed(error['code'] is int ? error['code'] as int : 0, '${error['message']}'));
+      waiting.completeError(ControlFailed(error['code'] is int ? error['code'] as int : 0, controlMessage(error)));
     } else {
       waiting.complete(message['result']);
     }

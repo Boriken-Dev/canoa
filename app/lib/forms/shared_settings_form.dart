@@ -72,7 +72,7 @@ class _SharedSettingsFormState extends State<SharedSettingsForm> {
     });
     try {
       final problem = await widget.onSave(settings, from);
-      if (mounted) setState(() => _problem = problem);
+      if (mounted) setState(() => _problem = _form.saveProblem(problem, AppText.of(context)));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
