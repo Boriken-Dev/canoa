@@ -417,15 +417,51 @@ final class _PaneTerminal extends Terminal {
   @override
   void setKeyboardActionMode(bool enabled) {}
 
-  /// More than a screen of one character shows nothing more.
+  /// The most a count of a program's can do on this screen: a larger one shows nothing more, and one of many digits would hold the app
+  /// or turn negative.
+  int get _screenful => viewWidth * viewHeight;
+
   @override
-  void repeatPreviousCharacter(int count) => super.repeatPreviousCharacter(count.clamp(0, viewWidth * viewHeight));
+  void repeatPreviousCharacter(int count) => super.repeatPreviousCharacter(count.clamp(0, _screenful));
+
+  @override
+  void moveForwardTabs(int count) => super.moveForwardTabs(count.clamp(0, viewWidth));
+
+  @override
+  void moveBackwardTabs(int count) => super.moveBackwardTabs(count.clamp(0, viewWidth));
 
   @override
   void insertLines(int amount) => super.insertLines(amount.clamp(0, viewHeight));
 
   @override
   void deleteLines(int amount) => super.deleteLines(amount.clamp(0, viewHeight));
+
+  @override
+  void cursorNextLine(int amount) => super.cursorNextLine(amount.clamp(0, viewHeight));
+
+  @override
+  void cursorPrecedingLine(int amount) => super.cursorPrecedingLine(amount.clamp(0, viewHeight));
+
+  @override
+  void insertBlankChars(int amount) => super.insertBlankChars(amount.clamp(0, viewWidth));
+
+  @override
+  void deleteChars(int amount) => super.deleteChars(amount.clamp(0, viewWidth));
+
+  @override
+  void eraseChars(int amount) => super.eraseChars(amount.clamp(0, viewWidth));
+
+  @override
+  void insertColumns(int amount) => super.insertColumns(amount.clamp(0, viewWidth));
+
+  @override
+  void deleteColumns(int amount) => super.deleteColumns(amount.clamp(0, viewWidth));
+
+  @override
+  void scrollUp(int amount) => super.scrollUp(amount.clamp(0, viewHeight + maxLines));
+
+  @override
+  void scrollDown(int amount) => super.scrollDown(amount.clamp(0, viewHeight + maxLines));
 
   /// The panel decides the size, and its view gives the size in pixels too; a program's request has none.
   @override

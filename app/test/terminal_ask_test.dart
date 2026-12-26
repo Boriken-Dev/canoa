@@ -354,11 +354,16 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await _settle(tester);
       expect(rig.shell.writes, hasLength(1));
-      for (final count in ['L', 'M', 'P', '@', 'b', 'S', 'T']) {
-        rig.shell.print('x\x1b[${'9' * 40}$count');
+      final before = (rig.pane.terminal.viewWidth, rig.pane.terminal.viewHeight);
+      for (final digits in [10, 19, 40]) {
+        for (final end in ['L', 'M', 'P', '@', 'X', 'E', 'F', 'I', 'Z', 'b', 'S', 'T', "'}", "'~", '\$|', '*|', ';99999t']) {
+          rig.shell.print('x\x1b[${'9' * digits}$end');
+        }
+        rig.shell.print('\x1b[8;99999;99999t');
       }
       await _settle(tester);
       expect(tester.takeException(), isNull);
+      expect((rig.pane.terminal.viewWidth, rig.pane.terminal.viewHeight), before);
       rig.shell.print('\x1bcstill here');
       await _settle(tester);
       expect(rig.pane.lastOutput(), contains('still here'));
