@@ -196,8 +196,20 @@ fn with_named_files(
         .into_iter()
         .flat_map(|runtime| entries(&manifest["runtime"][runtime]))
         .flat_map(|variant| [variant["lock"].clone(), variant["requirements"].clone()]);
+    let commands = manifest["scripts"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(_, target)| {
+            if target.is_string() {
+                target.clone()
+            } else {
+                target["path"].clone()
+            }
+        });
     for path in setup
         .chain(dependencies)
+        .chain(commands)
         .chain(entries(&manifest["context"]))
     {
         if let Some(path) = path.as_str() {
@@ -250,12 +262,6 @@ fn install(
         let listed = with_named_files(manifest, files_of(&files[identity]));
         for (path, text) in with_manifest(manifest, listed) {
             temp.write(&format!("overlays/{identity}/{path}"), text.as_bytes());
-        }
-        // A script a case names is a file of the overlay, whether or not the case lists it.
-        for target in manifest["scripts"].as_object().into_iter().flatten() {
-            if let Some(path) = target.1.as_str().or_else(|| target.1["path"].as_str()) {
-                temp.write(&format!("overlays/{identity}/{path}"), b"");
-            }
         }
         let (_, digest) = aos::read_tree(
             &StdFs,
