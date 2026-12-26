@@ -113,7 +113,7 @@ pub(super) struct OverlayHooks {
 /// Whether an overlay is active at all: a guard that is off would fail open, so its overlay waits until the hooks are
 /// allowed.
 pub(super) fn activates(host: &HostProfile, layer: &AosLayer, overlay: &ReadOverlay) -> bool {
-    let allowed = host.allow_hooks.get(&layer.identity).map(String::as_str);
+    let allowed = host.hooks_allowed_at(&layer.identity, &layer.digest);
     plan(layer, overlay, allowed, None).is_none_or(|plan| plan.activates)
 }
 
@@ -213,7 +213,7 @@ impl Hooks {
             else {
                 continue;
             };
-            let named = host.allow_hooks.get(&layer.identity).map(String::as_str);
+            let named = host.hooks_allowed_at(&layer.identity, &layer.digest);
             let Some(found) = plan(layer, overlay, named, Some(&have)) else {
                 continue;
             };

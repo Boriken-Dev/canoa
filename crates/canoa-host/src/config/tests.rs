@@ -1416,6 +1416,52 @@ fn only_the_persons_own_files_name_an_overlay_folder() {
 }
 
 #[test]
+fn allow_hooks_is_true_for_a_folder_overlay_only() {
+    let config = parse(
+        "[overlays]\nmine = { dir = \"m\" }\n\
+         [agents.Claude.hooks]\nmine = true\n\
+         [host.profiles.p]\noverlays = [\"mine\"]\nallow_hooks = { mine = true }\n",
+    )
+    .expect("parses");
+    assert!(config.profiles["p"].allow_any_hooks.contains("mine"));
+    let claude = config
+        .local_profiles
+        .for_agent("Claude")
+        .expect("a profile for Claude");
+    assert!(claude.allow_any_hooks.contains("mine"));
+    for (text, what) in [
+        (
+            "[overlays]\nteam = \"https://x.invalid/t.git@main\"\n[host.profiles.p]\nallow_hooks = { team = true }\n",
+            "host.profiles.p.allow_hooks.team = true",
+        ),
+        (
+            "[host.profiles.p]\noverlays = [\"team\"]\nallow_hooks = { team = true }\n",
+            "host.profiles.p.allow_hooks.team = true",
+        ),
+        (
+            "[overlays]\nteam = { source = \"https://x.invalid/t.git@main\", dir = \"t\" }\n[agents.Claude.hooks]\nteam = true\n",
+            "agents.Claude.hooks.team = true",
+        ),
+    ] {
+        let said = parse(text).expect_err(text).to_string();
+        assert!(
+            said.contains(what)
+                && said.contains("installed from a source is allowed at its digest"),
+            "{said}"
+        );
+    }
+    let said = parse(
+        "[overlays]\nmine = { dir = \"m\" }\n[host.profiles.p]\nallow_hooks = { mine = false }\n",
+    )
+    .expect_err("refused")
+    .to_string();
+    assert!(
+        said.contains("allow_hooks.mine is not true or sha256:"),
+        "{said}"
+    );
+}
+
+#[test]
 fn the_store_table_holds_two_lists_as_text_or_lists() {
     let none = parse("[host]\n").expect("parses");
     assert_eq!(none.store, StoreConfig::default());
@@ -3663,6 +3709,7 @@ fn overlay_extension_allowances_take_named_tree_digests() {
     assert_eq!(config.allow_extensions["team"], digest);
     for bad in [
         "team = \"always\"".to_owned(),
+        "team = true".to_owned(),
         format!("\"../other\" = \"{digest}\""),
     ] {
         let error =

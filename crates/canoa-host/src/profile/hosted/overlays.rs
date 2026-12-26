@@ -503,14 +503,16 @@ pub(super) fn layers_of(
                         "overlay",
                         LayerId::new(LayerKind::Overlay, overlay.identity.clone()),
                         State::Refused,
-                        format!("left out: a hook of it fails closed and its hooks are not allowed; {CONFIG_FILE}'s agents.NAME.hooks names the digest that allows them"),
+                        format!("left out: a hook of it fails closed and its hooks are not allowed; {CONFIG_FILE}'s allow_hooks of a profile, or agents.NAME.hooks, {}", if host.overlay_folders.contains_key(&overlay.identity) { "allows them with true or names the digest that does" } else { "names the digest that allows them" }),
                     ));
                 }
             }
             Ok(mut layer) => {
                 let key = aos::normalize_name(&overlay.identity);
                 if let Some(aos) = layer.aos.as_mut() {
-                    aos.allowed = host.allow_hooks.get(&overlay.identity).cloned();
+                    aos.allowed = host
+                        .hooks_allowed_at(&overlay.identity, &aos.digest)
+                        .map(str::to_owned);
                     let home = prepare::Home::new(host.directory.join("overlays"));
                     // What preparing made counts for the version it was made for, or for runtime dependencies whose manifest digest is unchanged.
                     if home

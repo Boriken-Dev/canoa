@@ -559,6 +559,8 @@ pub struct AgentProfile {
     pub mcp: BTreeMap<String, McpChoice>,
     /// An overlay's name and the tree digest (`sha256:` and 64 hex digits) its hooks are allowed at: `[agents.NAME.hooks]`.
     pub hooks: BTreeMap<String, String>,
+    /// The folder overlays whose hooks `[agents.NAME.hooks]` allows with `true`.
+    pub any_hooks: BTreeSet<String>,
 }
 
 /// What the person chose for an MCP server of an agent.
@@ -584,7 +586,9 @@ impl LocalProfiles {
             && self.loadouts.is_empty()
             && self.presets.is_empty()
             && own.is_none()
-            && layer.is_none_or(|layer| layer.mcp.is_empty() && layer.hooks.is_empty())
+            && layer.is_none_or(|layer| {
+                layer.mcp.is_empty() && layer.hooks.is_empty() && layer.any_hooks.is_empty()
+            })
         {
             return None;
         }
@@ -607,6 +611,9 @@ impl LocalProfiles {
             overlay_folders: self.overlay_folders.clone(),
             allow_mcp,
             allow_hooks: layer.map(|layer| layer.hooks.clone()).unwrap_or_default(),
+            allow_any_hooks: layer
+                .map(|layer| layer.any_hooks.clone())
+                .unwrap_or_default(),
             agent: own.map(|profile| (agent.to_owned(), profile)),
             off_mcp,
             directory: self.directory.clone(),

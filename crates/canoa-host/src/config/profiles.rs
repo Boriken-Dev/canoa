@@ -133,8 +133,8 @@ pub(super) fn profile_of(
             allow_mcp.insert(server.to_owned(), digest);
         }
     }
-    let allow_hooks = match table.remove("allow_hooks") {
-        None => BTreeMap::new(),
+    let (allow_hooks, allow_any_hooks) = match table.remove("allow_hooks") {
+        None => Default::default(),
         Some(value) => match as_table(&value) {
             Some(allowed) => {
                 overlay_allowances(allowed).map_err(|what| refused(format!("allow_hooks{what}")))?
@@ -150,6 +150,7 @@ pub(super) fn profile_of(
         overlay_folders: BTreeMap::new(),
         allow_mcp,
         allow_hooks,
+        allow_any_hooks,
         agent: None,
         off_mcp: BTreeSet::new(),
         directory: directory.to_owned(),
@@ -218,10 +219,14 @@ pub(super) fn local_profiles_of(
             }
         }
         if let Some(allowed) = &agent.hooks {
-            layer.hooks = overlay_allowances(allowed)
+            (layer.hooks, layer.any_hooks) = overlay_allowances(allowed)
                 .map_err(|what| invalid(format!("agents.{label}.hooks{what}")))?;
         }
-        if layer.profile.is_some() || !layer.mcp.is_empty() || !layer.hooks.is_empty() {
+        if layer.profile.is_some()
+            || !layer.mcp.is_empty()
+            || !layer.hooks.is_empty()
+            || !layer.any_hooks.is_empty()
+        {
             by_agent.insert(label.clone(), layer);
         }
     }
@@ -243,23 +248,34 @@ pub(super) fn local_profiles_of(
     })
 }
 
-/// A table of overlay names and the tree digests they are allowed at. The error completes a setting's name and never
-/// quotes a value.
-pub(super) fn overlay_allowances(allowed: &Map) -> Result<BTreeMap<String, String>, String> {
+/// The overlays a table allows at a tree digest, and those it allows with `true`.
+pub(super) type Allowances = (BTreeMap<String, String>, BTreeSet<String>);
+
+/// A table of overlay names, each `true` or the tree digest it is allowed at. The error completes a setting's name and
+/// never quotes a value.
+pub(super) fn overlay_allowances(allowed: &Map) -> Result<Allowances, String> {
     let mut out = BTreeMap::new();
+    let mut any = BTreeSet::new();
     for entry in allowed.iter() {
         let overlay = entry.key();
         if !coqui_aos::valid_overlay_name(overlay) {
             return Err(" names something that is not an overlay's name".to_owned());
         }
-        match as_text(entry.value()) {
-            Some(text) if is_digest(text) => {
+        match (as_flag(entry.value()), as_text(entry.value())) {
+            (Some(true), _) => {
+                any.insert(overlay.to_owned());
+            }
+            (None, Some(text)) if is_digest(text) => {
                 out.insert(overlay.to_owned(), text.to_owned());
             }
-            _ => return Err(format!(".{overlay} is not sha256: and 64 hex digits")),
+            _ => {
+                return Err(format!(
+                    ".{overlay} is not true or sha256: and 64 hex digits"
+                ));
+            }
         }
     }
-    Ok(out)
+    Ok((out, any))
 }
 
 /// `[overlays.NAME] dir`: the folder each such overlay is read from, a relative one taken from `base`. An entry with a
@@ -303,6 +319,24 @@ fn overlay_folders_of(
         );
     }
     Ok(out)
+}
+
+/// `true` in an allowance is for a folder overlay only: what is installed from a source is allowed at its digest.
+pub(super) fn any_hooks_are_folders(
+    table: &str,
+    any: &BTreeSet<String>,
+    folders: &BTreeMap<String, OverlayFolder>,
+) -> Result<(), ConfigError> {
+    match any.iter().find(|name| !folders.contains_key(*name)) {
+        None => Ok(()),
+        Some(name) => Err(ConfigError::Invalid {
+            entry: None,
+            what: format!(
+                "{table}.{name} = true is only for an overlay [overlays] names by folder (dir); one installed from a \
+                 source is allowed at its digest, sha256: and 64 hex digits"
+            ),
+        }),
+    }
 }
 
 /// `[loadouts.NAME]`: each a description and lists of overlay, skill and server names. Errors name the table and the key, never

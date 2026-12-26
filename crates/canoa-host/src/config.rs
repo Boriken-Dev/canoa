@@ -63,8 +63,8 @@ pub use limits::{
 use policy::{PolicyLayer, policy_of};
 pub use profiles::CLIENT_KINDS;
 use profiles::{
-    client_loadouts_of, default_loadout_of, loadouts_of, local_profiles_of, overlay_kb_of,
-    overlay_options_of, presets_of, profile_of, skill_pins_of,
+    any_hooks_are_folders, client_loadouts_of, default_loadout_of, loadouts_of, local_profiles_of,
+    overlay_kb_of, overlay_options_of, presets_of, profile_of, skill_pins_of,
 };
 use raw::{
     RawAccount, RawAgent, RawAsks, RawCommon, RawDelegate, RawEnvironment, RawExtension, RawFile,
@@ -453,8 +453,14 @@ impl Config {
             &top.local_profiles.presets,
         )?;
         let sub = build_subsystems(&mut host, &directory, &entries, top.warn_permille)?;
-        let allow_extensions = profiles::overlay_allowances(&host.allow_extensions)
+        let (allow_extensions, any) = profiles::overlay_allowances(&host.allow_extensions)
             .map_err(|what| invalid("host", &format!("allow_extensions{what}")))?;
+        if let Some(name) = any.first() {
+            return Err(invalid(
+                "host",
+                &format!("allow_extensions.{name} is not sha256: and 64 hex digits"),
+            ));
+        }
         let overlay_python = match host.overlay_python {
             Some(raw) => origin_of(
                 "host.overlay_python",
@@ -770,6 +776,13 @@ fn resolve_top_level(raw: &mut RawFile, base: &Path) -> Result<TopLevel, ConfigE
     local_profiles.client_loadouts = client_loadouts_of(raw.defaults.as_ref())?;
     local_profiles.protected.clone_from(&protected_paths);
     local_profiles.approvers.clone_from(&approvers);
+    for (label, agent) in &local_profiles.agents {
+        any_hooks_are_folders(
+            &format!("agents.{label}.hooks"),
+            &agent.any_hooks,
+            &local_profiles.overlay_folders,
+        )?;
+    }
     Ok(TopLevel {
         network,
         secrets,
@@ -816,6 +829,11 @@ fn build_host_profiles(
         profile
             .overlay_folders
             .clone_from(&top.local_profiles.overlay_folders);
+        any_hooks_are_folders(
+            &format!("host.profiles.{name}.allow_hooks"),
+            &profile.allow_any_hooks,
+            &profile.overlay_folders,
+        )?;
         profile.skill_pins.clone_from(&top.skill_pins);
         profile.options.clone_from(&top.options);
         profile.kb_choice.clone_from(&top.kb_choice);

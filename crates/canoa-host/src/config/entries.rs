@@ -465,6 +465,8 @@ pub struct HostProfile {
     /// An overlay's name and the tree digest (`sha256:` and 64 hex digits) its hooks are allowed at. No other overlay's hooks
     /// run unless the person allows them for a session when the host asks.
     pub allow_hooks: BTreeMap<String, String>,
+    /// The folder overlays whose hooks and env scripts run at whatever the folder holds: `allow_hooks` says `true`.
+    pub allow_any_hooks: BTreeSet<String>,
     /// The agent's own layer above the profile, with the agent's label: `[agents.NAME.profile]`.
     pub agent: Option<(String, Profile)>,
     /// Servers of the profile turned off, whichever layer they come from.
@@ -502,6 +504,18 @@ pub struct HostProfile {
 }
 
 impl HostProfile {
+    /// The digest the hooks of `overlay`, whose files have `digest`, are allowed at, if any.
+    pub(crate) fn hooks_allowed_at<'a>(
+        &'a self,
+        overlay: &str,
+        digest: &'a str,
+    ) -> Option<&'a str> {
+        if self.allow_any_hooks.contains(overlay) {
+            return Some(digest);
+        }
+        self.allow_hooks.get(overlay).map(String::as_str)
+    }
+
     /// The preset `name` as this profile holds it.
     ///
     /// # Errors

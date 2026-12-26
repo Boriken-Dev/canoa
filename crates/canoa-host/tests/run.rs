@@ -917,6 +917,25 @@ fn folder_overlay(place: &Place, manifest: &str) -> PathBuf {
     folder
 }
 
+/// The extension of a hook these tests make: PowerShell on Windows and a shell script elsewhere. A test's isolated
+/// environment leaves Windows' `python` alias no runtime to start.
+const SCRIPT: &str = if cfg!(windows) { "ps1" } else { "sh" };
+
+/// The hook `hooks/NAME` of `folder`: it leaves `says` in `hook-ran.txt` of the session's folder, then writes `answer`.
+fn mark_hook(folder: &Path, name: &str, says: &str, answer: &str) {
+    let text = if cfg!(windows) {
+        format!(
+            "Set-Content -LiteralPath 'hook-ran.txt' -Value '{says}' -NoNewline\n[Console]::Out.Write('{answer}')\n"
+        )
+    } else {
+        format!("printf '%s' '{says}' > hook-ran.txt\nprintf '%s' '{answer}'\n")
+    };
+    written(
+        &folder.join("hooks").join(format!("{name}.{SCRIPT}")),
+        &text,
+    );
+}
+
 /// A canoa.cfg with `folder` as the overlay `engineering` of the profile the entry `claude-ana` names, `allowed` added
 /// to that profile.
 fn folder_config(place: &Place, folder: &Path, allowed: &str) -> String {
@@ -1040,6 +1059,40 @@ fn a_run_reads_a_folder_overlay_where_it_is_and_again_for_the_next_run() {
         .collect();
     skills.sort_unstable();
     assert_eq!(skills, ["checks", "more"], "{second}");
+}
+
+/// The hooks of a folder overlay are off until allowed; `true` allows them at whatever the folder holds, a digest only at
+/// the files it names.
+#[test]
+fn a_folder_overlays_hooks_run_when_allowed_with_true_or_at_their_digest() {
+    let place = Place::new("");
+    let manifest = format!("\n[hooks]\nprompt = {{ run = \"hooks/mark.{SCRIPT}\" }}\n");
+    let folder = folder_overlay(&place, &manifest);
+    let hook = |says: &str| mark_hook(&folder, "mark", says, "");
+    let mark = place.work().join("hook-ran.txt");
+    // The prompt hook has run by the time the agent has the prompt.
+    let ran = |name: &str, allowed: &str| -> Option<String> {
+        let _ = std::fs::remove_file(&mark);
+        std::fs::write(place.config(), folder_config(&place, &folder, allowed)).expect("written");
+        run_recorded(&place, name, "Say hello", |lines| {
+            lines.iter().any(|line| line["prompt"].is_string())
+        });
+        std::fs::read_to_string(&mark).ok()
+    };
+
+    hook("first");
+    assert_eq!(ran("off.jsonl", ""), None);
+    let any = "allow_hooks = { engineering = true }";
+    assert_eq!(ran("any.jsonl", any).as_deref(), Some("first"));
+    let (_, digest) =
+        coqui_aos::read_tree(&coqui_aos::StdFs, &folder, &coqui_aos::Settings::default())
+            .expect("read");
+    let pinned = format!("allow_hooks = {{ engineering = \"{}\" }}", digest.digest);
+    assert_eq!(ran("pinned.jsonl", &pinned).as_deref(), Some("first"));
+
+    hook("second");
+    assert_eq!(ran("changed.jsonl", &pinned), None);
+    assert_eq!(ran("changed-any.jsonl", any).as_deref(), Some("second"));
 }
 
 #[test]

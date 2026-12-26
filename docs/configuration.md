@@ -548,7 +548,8 @@ when one of your layers shares it, and otherwise leave it out and say so. A comm
 `PATH`, since ACP takes an absolute one; one not found refuses that server. An overlay's server runs in the session's
 working directory, not the overlay's, since ACP gives an MCP server none: the dialog says so.
 
-A server from your own layers is on unless you turn it off; one from an overlay or a project is off until you allow it.
+A server from your own layers, a folder overlay of yours included, is on unless you turn it off; one from an installed
+overlay or a project is off until you allow it.
 **Keep these choices** in the dialog writes them to {{ config_file }}, under the agent:
 
 ```toml
@@ -559,6 +560,7 @@ team = "sha256:..."          # an overlay's or a project's server, allowed at th
 
 [agents.Claude.hooks]
 team = "sha256:..."          # an overlay's hooks, allowed at the digest of its files: any change to them is off again
+mine = true                  # a folder overlay's hooks, allowed at whatever its folder holds
 ```
 
 ### Overlays
@@ -669,7 +671,10 @@ session, so a folder another tool keeps up to date is used as it stands, and a p
 name, as it takes an installed one. What the folder holds is yours, as your {{ config_file }} is: its context, rules,
 routing, skills, environment and MCP servers apply. `allow_mcp` is only needed to hold one of its servers to one
 definition, which is then off once it changes. Its hooks and env scripts are programs, and stay off until you allow
-them, as any overlay's do. A `pin` written beside `dir` is kept: the folder applies only while its files have that
+them, as any overlay's do: `allow_hooks = { NAME = true }` in a profile (or `NAME = true` under `[agents.AGENT.hooks]`)
+allows a folder's at whatever it holds when a session starts, so whatever can write that folder, an agent included,
+decides what the next session runs; a digest instead of `true` allows only the files it names. `true` for an overlay
+that is not named by folder is refused. A `pin` written beside `dir` is kept: the folder applies only while its files have that
 digest. Only your own {{ config_file }}, and the files you name with `--config`, may name a folder; the installed copy,
 the system's file and an extension may not, and an overlay installed from a `source` keeps its digest rule.
 
