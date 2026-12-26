@@ -398,6 +398,23 @@ fn an_overlay_whose_manifest_is_not_valid_has_no_plan() {
 }
 
 #[test]
+fn a_partly_locked_requirements_file_is_refused_by_name() {
+    let hash = "a".repeat(64);
+    let text = format!("requests==2.32.3 --hash=sha256:{hash}\nidna==3.10\n");
+    let tree = aos::OverlayTree::from_texts(BTreeMap::from([(
+        "lib/python/requirements.txt".to_owned(),
+        text,
+    )]));
+    let refused = Plan::from_tree("team", "linux", "", tree)
+        .err()
+        .expect("refused");
+    assert!(
+        refused.contains("partial-lock: lib/python/requirements.txt"),
+        "{refused}"
+    );
+}
+
+#[test]
 fn an_overlay_with_nothing_to_prepare_runs_nothing_and_records_nothing() {
     let scratch = Scratch::new("nothing");
     let plan = plan_for(&scratch, "plain", &[("overlay.cfg", "name = \"plain\"\n")]);

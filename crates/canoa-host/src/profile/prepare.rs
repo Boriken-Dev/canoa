@@ -232,7 +232,7 @@ impl Plan {
         facts.tree = tree;
         // Preparing runs the setup it names, whatever env scripts are allowed.
         let effective = aos::effective(&read.manifest, &facts)
-            .map_err(|error| format!("its manifest cannot be applied ({})", error.class))?;
+            .map_err(|error| format!("its manifest cannot be applied ({error})"))?;
         Ok(Self {
             identity: identity.to_owned(),
             root: root.to_path_buf(),
