@@ -295,8 +295,9 @@ impl Control {
         }
         allow(caller, Grant::ConfigWrite)?;
         self.guard_sources(caller, params)?;
+        let section = params.get("section").and_then(Value::as_str);
         if apply
-            && params.get("section").and_then(Value::as_str) == Some("notifications")
+            && section == Some("notifications")
             && let Some(hub) = &self.notices
         {
             let directory = hub.directory().map_err(|why| (REFUSED, why))?;
@@ -308,7 +309,7 @@ impl Control {
             let written = self
                 .files
                 .config_set(params, caller.may(Grant::ConfigWriteSessions));
-            if written.is_ok() && params.get("section").and_then(Value::as_str) == Some("store") {
+            if written.is_ok() && section == Some("store") {
                 // What the catalogs of a type list is what canoa.cfg says now.
                 self.forget_listings();
             }
