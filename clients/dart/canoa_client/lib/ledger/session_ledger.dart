@@ -8,6 +8,7 @@ import '../chat/agent_events.dart' show ConfigOption, chatLimits;
 import '../chat/session_options.dart';
 import '../providers/provider_catalog.dart';
 import '../client/relation.dart';
+import '../log.dart';
 import '../workspace/workspace_template.dart' show defaultWorkspace;
 import '../worktree/worktree.dart';
 import 'ledger_backend.dart';
@@ -642,7 +643,7 @@ class SessionLedger extends ChatNotifier {
     _saveTimer = null;
     final document = encode();
     return _writing = _writing.then((_) => backend.write(document)).catchError((Object error) {
-      print('${Brand.name} sessions: could not write ${backend.location}: $error');
+      clientLog('${Brand.name} sessions: could not write ${backend.location}: $error');
     });
   }
 

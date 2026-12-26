@@ -6,6 +6,7 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ChatNotifier;
 
 import '../brand.dart';
 import '../ledger/ledger_backend.dart';
+import '../log.dart';
 import 'protected_paths.dart';
 
 /// What a permission request would do, in the terms a remembered rule can state. [toolName] is the name the agent gave the tool
@@ -740,7 +741,7 @@ class PermissionRules extends ChatNotifier {
           if (writeProblem?.startsWith('could not write the log') != true) writeProblem = null;
         } on Object catch (error) {
           writeProblem = 'could not write ${backend.location}: $error';
-          print('${Brand.name} permissions: $writeProblem');
+          clientLog('${Brand.name} permissions: $writeProblem');
         }
       }
 
@@ -750,7 +751,7 @@ class PermissionRules extends ChatNotifier {
       } on Object catch (error) {
         if (write) {
           writeProblem = 'could not write ${backend.location}: $error';
-          print('${Brand.name} permissions: $writeProblem');
+          clientLog('${Brand.name} permissions: $writeProblem');
         } else {
           _failClosed('could not read ${backend.location}: $error');
         }
@@ -775,7 +776,7 @@ class PermissionRules extends ChatNotifier {
     });
     _logging = _logging.then((_) => target.append(line)).catchError((Object error) {
       writeProblem = 'could not write the log ${target.location}: $error';
-      print('${Brand.name} permissions: $writeProblem');
+      clientLog('${Brand.name} permissions: $writeProblem');
       notifyListeners();
     });
   }

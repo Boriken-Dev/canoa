@@ -89,6 +89,11 @@ SessionLedger(LedgerBackend backend, {LedgerSettings settings, DateTime Function
 | `workspace/workspace_template.dart` | `expandWorkspace`, `workspaceProblem`, `newSessionUuid` |
 | `accounts/account_meta.dart` | the account a message's `_meta` names |
 
+## What goes wrong unseen
+
+`log.dart`: `void Function(String line) clientLog`, where a draft or a list that could not be written is said. It is standard output until the
+program sets it; one that draws on the terminal must, or the line lands in its picture.
+
 ## Words and names
 
 ```dart
