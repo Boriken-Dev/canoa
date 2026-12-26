@@ -15,7 +15,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
 use super::super::commands;
-use super::super::overlay::{Built, ScriptRuns, build_each, resolve_path};
+use super::super::overlay::{Built, ScriptRuns, build, resolve_path};
 use super::super::{
     Context, Effective, EnvValue, LayerId, LayerKind, McpServer, Sourced, merge, resolve,
 };
@@ -385,30 +385,21 @@ pub(super) fn runnable(path: &Path) -> bool {
     })
 }
 
-/// Each overlay's environment as it stood once that overlay applied, by identity: what its MCP servers' text reads.
-fn environments_after(
+/// The environment after every overlay, which the text of an overlay's MCP server reads, or why it was not built.
+fn finished_stack(
     effective: &Effective,
     lookup: &dyn Fn(&str) -> Option<String>,
     pre_env: &BTreeMap<String, aos::HookRun>,
     scripts: &ScriptRuns,
-) -> BTreeMap<String, Result<Built, String>> {
-    build_each(&effective.aos, lookup, pre_env, scripts)
-        .into_iter()
-        .zip(&effective.aos)
-        .map(|(built, layer)| {
-            (
-                layer.identity.clone(),
-                built.map_err(|error| error.to_string()),
-            )
-        })
-        .collect()
+) -> Result<Built, String> {
+    build(&effective.aos, lookup, pre_env, scripts).map_err(|error| error.to_string())
 }
 
 pub(super) fn ready_mcp(
     name: &str,
     sourced: &Sourced<McpServer>,
     effective: &Effective,
-    after: &BTreeMap<String, Result<Built, String>>,
+    finished: &Result<Built, String>,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> ReadyMcp {
     let layer = sourced.layer.clone();
@@ -439,11 +430,7 @@ pub(super) fn ready_mcp(
     let mut value = |key: &str, label: &str, raw: &EnvValue| -> Result<Option<String>, String> {
         match (raw, overlay) {
             (EnvValue::Text(text), Some(aos)) => {
-                let env = match after.get(&aos.identity) {
-                    Some(Ok(env)) => env,
-                    Some(Err(why)) => return Err(why.clone()),
-                    None => return Err("its overlay's environment was not built".to_owned()),
-                };
+                let env = finished.as_ref().map_err(Clone::clone)?;
                 let lookup = |variable: &str| -> Result<Option<String>, aos::Error> {
                     let same = |name: &str| {
                         variable == name || windows && variable.eq_ignore_ascii_case(name)
@@ -875,7 +862,7 @@ pub(super) fn parts_with(
         BTreeSet::new()
     };
 
-    let after = environments_after(
+    let finished = finished_stack(
         &effective,
         lookup,
         &connection.pre_env.runs,
@@ -888,7 +875,7 @@ pub(super) fn parts_with(
     let (mcp_skipped, mcp_note) = mcp_words(harness);
     for (name, sourced) in &effective.mcp {
         names.push(name.clone());
-        let ready = ready_mcp(name, sourced, &effective, &after, lookup);
+        let ready = ready_mcp(name, sourced, &effective, &finished, lookup);
         let key = format!("mcp.{name}");
         let allowed = !connection.host.off_mcp.contains(name)
             && (!ready.layer.kind.is_confined()

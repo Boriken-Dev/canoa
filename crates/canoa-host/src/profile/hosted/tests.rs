@@ -642,7 +642,6 @@ fn a_profile_whose_environment_cannot_be_built_starts_no_agent() {
 
 const SKILL_SOURCE: &str = "https://skills.example.test/tools.git#skills/audit";
 
-/// The tree digest of the directory `path` under `temp`.
 /// The report's item and the server given, for an overlay `team` with one stdio server whose table ends with `entry`,
 /// allowed at the digest the report gives it.
 fn overlay_server(entry: &str) -> (Value, Option<Value>) {
@@ -705,6 +704,52 @@ fn an_overlays_mcp_server_text_reads_no_passed_variable_and_the_refusal_names_th
     assert!(!said.contains(SECRET), "{said}");
 }
 
+#[test]
+fn an_overlays_mcp_server_text_reads_what_a_later_overlay_set() {
+    let temp = temp_with_skill();
+    temp.write(
+        "overlays/tools/overlay.cfg",
+        "priority = 200\nenv = { LEVEL = \"low\" }\n[[mcp.servers]]\nname = \"docs\"\ntransport = \"stdio\"\ncommand = \"node\"\nenv = { MODE = \"${LEVEL}\" }\n",
+    );
+    temp.write(
+        "overlays/over/overlay.cfg",
+        "priority = 900\nenv = { LEVEL = \"high\" }\n",
+    );
+    for name in ["tools", "over"] {
+        let digest = digest_of(&temp, &format!("overlays/{name}"));
+        temp.write(
+            &format!("overlays/{name}.json"),
+            &json!({"source": "x", "commit": "y", "digest": digest, "files": {}}).to_string(),
+        );
+    }
+    let parts_of = |config: &str| {
+        let offer = offer_of(&temp, &config_with(config));
+        let connection = Connection::prepare(&offer, 0, "a", &lookup).expect("prepared");
+        parts_for(&connection, Some("claude-code"), &claude(), &lookup)
+    };
+    let off = parts_of("overlays = [\"tools\", \"over\"]\n");
+    let digest = item(&off.report, "mcp.docs")["digest"]
+        .as_str()
+        .expect("a digest to allow")
+        .to_owned();
+    let parts = parts_of(&format!(
+        "overlays = [\"tools\", \"over\"]\nallow_mcp = {{ docs = \"{digest}\" }}\n"
+    ));
+    let server = parts
+        .servers
+        .iter()
+        .find(|server| server["name"] == "docs")
+        .expect("the server is given");
+    let mode = server["env"]
+        .as_array()
+        .expect("env")
+        .iter()
+        .find(|pair| pair["name"] == "MODE")
+        .and_then(|pair| pair["value"].as_str());
+    assert_eq!(mode, Some("high"), "{server}");
+}
+
+/// The tree digest of the directory `path` under `temp`.
 fn digest_of(temp: &Temp, path: &str) -> String {
     aos::read_tree(&aos::StdFs, &temp.0.join(path), &aos::Settings::default())
         .expect("read")

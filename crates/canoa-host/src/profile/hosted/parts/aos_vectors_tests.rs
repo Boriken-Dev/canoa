@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::super::State;
 use super::super::overlays::{layers_of, os, overlay_items, read_overlays};
-use super::{environments_after, ready_mcp};
+use super::{finished_stack, ready_mcp};
 use crate::config::{Config, HostProfile};
 use crate::profile::overlay::{ScriptRuns, inspect, report};
 use crate::profile::{Effective, OverlayInput, commands, merge, needs, overlay_layer, prepare};
@@ -486,7 +486,7 @@ fn servers_case(case: &Value) -> Outcome {
         Ok(agent) => agent,
         Err(error) => return refused(&error.to_string()),
     };
-    let after = environments_after(
+    let finished = finished_stack(
         &effective,
         &lookup,
         &BTreeMap::new(),
@@ -496,7 +496,7 @@ fn servers_case(case: &Value) -> Outcome {
     let Some(sourced) = effective.mcp.get(name) else {
         return Outcome::Failed(format!("the host has no server {name}"));
     };
-    let ready = ready_mcp(name, sourced, &effective, &after, &lookup);
+    let ready = ready_mcp(name, sourced, &effective, &finished, &lookup);
     if let Some(why) = &ready.refused {
         return refused(why);
     }

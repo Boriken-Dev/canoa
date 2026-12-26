@@ -946,16 +946,24 @@ pub(crate) struct ScriptRuns {
     pub(crate) results: BTreeMap<(String, usize), aos::ScriptResult>,
 }
 
-/// Builds the AOS overlays' environment after each overlay in turn, lowest first, over this process's environment as
-/// `lookup` reads it. A placeholder reads what the overlays set and any variable of this process. Only the variables an
+/// The environment after every overlay, lowest first, over this process's environment as `lookup` reads it: what a
+/// session starts with. A placeholder reads what the overlays set and any variable of this process. Only the variables an
 /// overlay's text names are read from the process. The env scripts that ran (`scripts`) apply where the order of
 /// application puts them.
-pub(crate) fn build_each(
+pub(crate) fn build(
     layers: &[AosLayer],
     lookup: &dyn Fn(&str) -> Option<String>,
     pre_env: &BTreeMap<String, aos::HookRun>,
     scripts: &ScriptRuns,
-) -> Vec<Result<Built, ProfileError>> {
+) -> Result<Built, ProfileError> {
+    let Some(top) = layers.last() else {
+        return Ok(Built {
+            env: Environment::new(Vec::new(), cfg!(windows)),
+            base: BTreeMap::new(),
+            traced: None,
+            hook_reports: Vec::new(),
+        });
+    };
     let windows = layers.first().is_some_and(|first| first.os == "windows");
     let named: BTreeSet<String> = layers.iter().flat_map(names_of).collect();
     let mut base = BTreeMap::new();
@@ -977,53 +985,31 @@ pub(crate) fn build_each(
             .cloned()
             .unwrap_or(Err(aos::ScriptFailure::NotRun))
     };
-    (0..layers.len())
-        .map(|last| {
-            let composed = aos::composed_environment_running(
-                &active[..=last],
-                process.clone(),
+    let composed = aos::composed_environment_running(
+        &active,
+        process,
+        pre_env,
+        &mut Vec::new(),
+        &mut |call| replay(call),
+    );
+    match composed.env {
+        Ok(env) => Ok(Built {
+            env,
+            base,
+            traced: aos::composed_environment_running(
+                &active,
+                marked,
                 pre_env,
                 &mut Vec::new(),
                 &mut |call| replay(call),
-            );
-            match composed.env {
-                Ok(env) => Ok(Built {
-                    env,
-                    base: base.clone(),
-                    traced: aos::composed_environment_running(
-                        &active[..=last],
-                        marked.clone(),
-                        pre_env,
-                        &mut Vec::new(),
-                        &mut |call| replay(call),
-                    )
-                    .env
-                    .ok(),
-                    hook_reports: composed.hook_reports,
-                }),
-                Err(error) => Err(ProfileError::Resolve {
-                    key: format!("overlay:{}.env.{}", layers[last].identity, error.subject),
-                    what: reason(error.class),
-                }),
-            }
-        })
-        .collect()
-}
-
-/// The environment after every overlay: what a session starts with.
-pub(crate) fn build(
-    layers: &[AosLayer],
-    lookup: &dyn Fn(&str) -> Option<String>,
-    pre_env: &BTreeMap<String, aos::HookRun>,
-    scripts: &ScriptRuns,
-) -> Result<Built, ProfileError> {
-    match build_each(layers, lookup, pre_env, scripts).pop() {
-        Some(built) => built,
-        None => Ok(Built {
-            env: Environment::new(Vec::new(), cfg!(windows)),
-            base: BTreeMap::new(),
-            traced: None,
-            hook_reports: Vec::new(),
+            )
+            .env
+            .ok(),
+            hook_reports: composed.hook_reports,
+        }),
+        Err(error) => Err(ProfileError::Resolve {
+            key: format!("overlay:{}.env.{}", top.identity, error.subject),
+            what: reason(error.class),
         }),
     }
 }
