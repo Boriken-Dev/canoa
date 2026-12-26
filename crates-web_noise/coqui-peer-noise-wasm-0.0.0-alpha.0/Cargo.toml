@@ -1,4 +1,4 @@
-# coqui-peer-noise/bindings/wasm at 4e11bf82a001f3ee35748adac03d608be1c765fb, with what it inherits written out.
+# coqui-peer-noise/bindings/wasm at e28e723e9d31e3c7fd659c88511bf0211eb6e3b2, with what it inherits written out.
 [package]
 name = "coqui-peer-noise-wasm"
 version = "0.0.0-alpha.0"

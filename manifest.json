@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 8,
         "example": 144,
-        "test": 370
+        "test": 388
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4406,21 +4406,21 @@
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "8a9bccffc01175ad4013d5becfd84bbcbbcf0960",
+        "ref": "15f7d6196d12ab5b4f5fbdf87bf60944ce083a87",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "8a9bccffc01175ad4013d5becfd84bbcbbcf0960",
+        "ref": "15f7d6196d12ab5b4f5fbdf87bf60944ce083a87",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "8a9bccffc01175ad4013d5becfd84bbcbbcf0960",
+        "ref": "15f7d6196d12ab5b4f5fbdf87bf60944ce083a87",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
@@ -4441,21 +4441,21 @@
         "mode": "checkout",
         "package": "guatiao",
         "path": "bindings/dart/guatiao",
-        "ref": "892504b27612435102aebad66a28992d72c9d6f6",
+        "ref": "db837c57707d59e77779b903b5ba987f4c03292d",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
         "mode": "checkout",
         "package": "guatiao_flutter",
         "path": "bindings/dart/guatiao_flutter",
-        "ref": "892504b27612435102aebad66a28992d72c9d6f6",
+        "ref": "db837c57707d59e77779b903b5ba987f4c03292d",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
         "mode": "checkout",
         "package": "guatiao_intake",
         "path": "bindings/dart/guatiao_intake",
-        "ref": "892504b27612435102aebad66a28992d72c9d6f6",
+        "ref": "db837c57707d59e77779b903b5ba987f4c03292d",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
@@ -4647,7 +4647,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "a68b2e79481ccc2469df012546b52b82e6ce5e6f",
+  "sourceCommit": "410a43b53b9a9d1260a064be730fab65a7d56441",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8522,7 +8522,7 @@
       "crates": 835,
       "gitSources": 27,
       "lock": "Cargo.lock",
-      "lockSha256": "e5624b04db159af9db3fbefe0aa71d0098f02062b35b83caddf8c564b6cb5756"
+      "lockSha256": "9de9cd814e3ba7912ddf410e81bf7f3c77e2e0d6eb032d3503e2e65fd45cfc69"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
@@ -8534,13 +8534,13 @@
       "crates": 0,
       "gitSources": 1,
       "lock": "app/tool/guatiao_wasm.lock",
-      "lockSha256": "c4111bb6299334b818805ca94a1cd080572ce313aae5c8fe40d5ece7543aae95"
+      "lockSha256": "a0e9cb3a64e9a3867b93965f70515f9112be647c4cfa38baadbae13a3aa4ceca"
     },
     "crates-web_noise": {
-      "crates": 67,
+      "crates": 69,
       "gitSources": 3,
       "lock": "app/tool/noise_wasm.lock",
-      "lockSha256": "7e8d61e682017ef9afbec1077b1ddfdf33287ea17161b4a52967279aeb073644"
+      "lockSha256": "7e92dd69b9e15a6e6f706bdd10b962c917b56d26297c1fec442597086feb57b8"
     },
     "crates-web_whisper": {
       "crates": 164,
