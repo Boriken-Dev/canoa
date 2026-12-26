@@ -117,6 +117,8 @@ try {
     expect(now.field && inside(JSON.parse(JSON.stringify(now.field))), `the field is outside the window: ${JSON.stringify(now)}`);
     expect(now.save && inside(now.save), `Save is outside the window: ${JSON.stringify(now)}`);
     expect(now.save[1] > HEIGHT / 2, `a sheet sits in the lower half, and Save is at ${JSON.stringify(now.save)}`);
+    const named = await page.run(`[...document.querySelectorAll('[role=dialog]')].some((n) => (n.getAttribute('aria-label') || '').trim() === 'Add a name') && [...document.querySelectorAll('h2')].some((n) => n.textContent.trim() === 'Add a name')`);
+    expect(named, "the dialog is not named by its title: an aria-label on the dialog and an h2 in it");
   });
 
   await check("Escape with nothing written closes it", async () => {

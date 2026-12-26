@@ -224,6 +224,13 @@ async function seeing(page, text, ms = 20_000) {
     throw new Error(`${error.message}; it says ${JSON.stringify((await said(page)).slice(0, 60)).slice(0, 700)}`);
   });
 }
+/** Waits for a dialog named `title`: a node with the role dialog and that aria-label, and an h2 with the same words. */
+async function dialogNamed(page, title, ms = 20_000) {
+  const named = `(() => { const title = ${JSON.stringify(title)}; const dialog = [...document.querySelectorAll('[role=dialog]')].some((n) => (n.getAttribute('aria-label') || '').trim() === title); const heading = [...document.querySelectorAll('h2')].some((n) => n.textContent.trim() === title); return dialog && heading; })()`;
+  await waitFor(`a dialog named ${JSON.stringify(title)}`, async () => ((await page.run(named)) ? true : null), ms).catch(async (error) => {
+    throw new Error(`${error.message}; the dialogs are ${JSON.stringify(await page.run("[...document.querySelectorAll('[role=dialog]')].map((n) => n.getAttribute('aria-label'))").catch(() => "?"))}`);
+  });
+}
 const closeDialog = async (page) => {
   await pressing(page, "Cancel");
   await sleep(500);
@@ -300,7 +307,8 @@ try {
   await check("a notifier's form refuses what is wrong at the field, and writes exactly what was typed", async () => {
     await openSettings(first, "Notifications");
     await pressing(first, "Add notifier");
-    // The dialog is caney's: its title is a heading that names the dialog, which the page's accessibility tree does not list as text, so the form stands for it.
+    // The dialog is caney's and is named by its title: the dialog's own aria-label, and an h2 in it.
+    await dialogNamed(first, "Add a notifier");
     await seeing(first, "Sends each notice");
     await pressing(first, "Kind");
     await pressing(first, "Phone (ntfy)");
