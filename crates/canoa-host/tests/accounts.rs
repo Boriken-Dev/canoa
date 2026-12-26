@@ -1763,7 +1763,7 @@ fn a_pi_session_runs_on_an_anthropic_key_that_coqui_acp_anthropic_made() {
     let log = scratch.join("pi.log");
     // The key's models are asked of its vendor's own address, which Pi cannot be moved from: the host's proxy is a loopback address nothing listens on, so the list is not read and the session goes on. It is the host's setting, not a variable, which the test guard would not follow.
     let config = format!(
-        "{}\n[host.network]\nproxy = \"http://127.0.0.1:9\"\n",
+        "{}\n[network]\nroute = \"dead\"\n[network.routes.dead]\nprovider = \"manual\"\nsettings = {{ all_proxy = \"http://127.0.0.1:9\" }}\n",
         std::fs::read_to_string(&fixture.config).expect("canoa.cfg")
     );
     let env = vec![

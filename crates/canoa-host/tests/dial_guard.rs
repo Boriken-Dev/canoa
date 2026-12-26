@@ -319,7 +319,7 @@ fn the_addresses_the_guard_remembers_are_bounded() {
 }
 
 /// A build of the host or of the C ABI that a person runs has nothing of the guard: its features, without those of the
-/// dev-dependencies a test build adds, name no `test-guard`.
+/// dev-dependencies a test build adds, name no `test-guard`. Asked of this machine's target: the other systems' crates are not in an offline copy.
 #[test]
 fn a_release_build_of_the_host_and_the_library_has_no_guard() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -328,7 +328,7 @@ fn a_release_build_of_the_host_and_the_library_has_no_guard() {
             .args(["tree", "--offline", "--locked", "--manifest-path"])
             .arg(root.join("Cargo.toml"))
             .args(["-p", package, "-e", "normal,build,features", "-i", "canoa"])
-            .args(["--target", "all", "--all-features"])
+            .arg("--all-features")
             .output()
             .expect("cargo tree runs");
         let text = String::from_utf8_lossy(&output.stdout);
