@@ -183,6 +183,30 @@ fn with_manifest(
     files
 }
 
+/// `files` with, empty, each file `manifest` names that a case does not list: an overlay that applies has them.
+fn with_named_files(
+    manifest: &Value,
+    mut files: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let entries = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let setup = entries(&manifest["setup"])
+        .into_iter()
+        .map(|variant| variant["path"].clone());
+    let dependencies = ["python", "node"]
+        .into_iter()
+        .flat_map(|runtime| entries(&manifest["runtime"][runtime]))
+        .flat_map(|variant| [variant["lock"].clone(), variant["requirements"].clone()]);
+    for path in setup
+        .chain(dependencies)
+        .chain(entries(&manifest["context"]))
+    {
+        if let Some(path) = path.as_str() {
+            files.entry(path.to_owned()).or_default();
+        }
+    }
+    files
+}
+
 /// A variable of `env`, its name compared as the OS of the case compares names.
 fn variable(env: &BTreeMap<String, String>, name: &str, windows: bool) -> Option<String> {
     env.iter()
@@ -223,7 +247,8 @@ fn install(
         let Some(manifest) = overlays.get(identity) else {
             continue;
         };
-        for (path, text) in with_manifest(manifest, files_of(&files[identity])) {
+        let listed = with_named_files(manifest, files_of(&files[identity]));
+        for (path, text) in with_manifest(manifest, listed) {
             temp.write(&format!("overlays/{identity}/{path}"), text.as_bytes());
         }
         // A script a case names is a file of the overlay, whether or not the case lists it.
@@ -654,7 +679,12 @@ fn effective_case(case: &Value) -> Outcome {
     let expect = &case["expect"];
     let identity = facts["identity"].as_str().expect("an identity");
     let root = facts["root"].as_str().expect("a root");
-    let tree = tree_of(&case["manifest"], &facts["files"]);
+    let mut files = files_of(&facts["files"]);
+    // A case that expects a refusal keeps only the files it lists: what is missing may be what it is about.
+    if expect.get("error").is_none() {
+        files = with_named_files(&case["manifest"], files);
+    }
+    let tree = OverlayTree::from_texts(with_manifest(&case["manifest"], files));
     let mut input = OverlayInput::new(identity, root, facts["os"].as_str().expect("os"), &tree);
     input.pinned = facts["pinned"].as_bool().unwrap_or(false);
     let refused = |why: String| -> Outcome {

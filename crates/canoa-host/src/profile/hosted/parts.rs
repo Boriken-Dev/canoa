@@ -689,7 +689,7 @@ pub(super) fn skill_files(
 }
 
 #[cfg(test)]
-mod aos_vectors;
+mod aos_vectors_tests;
 
 #[cfg(test)]
 pub(super) fn parts_for(
