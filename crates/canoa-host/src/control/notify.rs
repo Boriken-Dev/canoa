@@ -232,8 +232,9 @@ pub(super) fn before_change(
     directory: &Directory,
     keeper: &Keeper<'_>,
     rule: canoa::destination::Keep,
-    next: &Value,
+    params: &Value,
 ) -> Result<(), (i32, String)> {
+    let next = &params["value"];
     for name in directory.names() {
         let Some(entry) = directory.entry(&name) else {
             continue;

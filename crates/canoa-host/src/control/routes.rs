@@ -302,12 +302,7 @@ impl Control {
             let directory = hub.directory().map_err(|why| (REFUSED, why))?;
             let config = self.loaded_config()?;
             let keeper = settings_sections::Keeper::new(&config, self.section_home());
-            notify::before_change(
-                &directory,
-                &keeper,
-                caller.keep_rule(),
-                params.get("value").unwrap_or(&Value::Null),
-            )?;
+            notify::before_change(&directory, &keeper, caller.keep_rule(), params)?;
         }
         if apply {
             let written = self

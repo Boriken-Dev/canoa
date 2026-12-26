@@ -414,7 +414,7 @@ fn kept_destination_for_a_notifier() {
         &directory,
         &keeper,
         caller.keep_rule(),
-        &json!({"notifiers":{"phone":{"provider":"vault","topic":"https://two.example.test"}}}),
+        &json!({"section":"notifications", "value":{"notifiers":{"phone":{"provider":"vault","topic":"https://two.example.test"}}}}),
     )
     .expect("the notifier reports the change on use");
     let other = vault_at("https://two.example.test", keeping);
