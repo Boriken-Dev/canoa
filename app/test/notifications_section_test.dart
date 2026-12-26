@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:canoa/attention/notifications_host.dart';
+import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/forms/form_types.dart';
@@ -96,7 +97,9 @@ final class _Host implements NotificationsHost {
           name: key,
           provider: value['provider'] as String? ?? 'ntfy',
           title: value['provider'] == 'mail' ? 'Mail' : 'Phone push',
-          state: 'ready',
+          state: value['again'] == null ? 'ready' : 'Enter token again because topic changed.',
+          enterAgain: value['again'] as FieldRefusal?,
+          schema: providers.first.schema,
           origin: value['layer'] as String?,
           removable: value['layer'] == null,
           settings: (value['settings'] as Map?)?.cast<String, Object?>() ?? const {},
@@ -145,6 +148,22 @@ Future<(_Host, NotificationsController)> _open(WidgetTester tester, {_Host? host
 }
 
 void main() {
+  testWidgets('a notifier whose token is to be entered again says so in the words of the app', (tester) async {
+    final host = _Host()..entries['phone'] = {'provider': 'ntfy', 'again': const FieldRefusal('token', 'topic')};
+    await _open(tester, host: host);
+    expect(find.textContaining('Token: Enter this secret again because Topic changed.'), findsOneWidget);
+  });
+
+  test('a row reads the secret to enter again as data', () {
+    final row = NotifierRow.parse({
+      'name': 'phone',
+      'provider': 'ntfy',
+      'state': 'x',
+      'enter_again': {'member': 'token', 'setting': 'topic'},
+    });
+    expect((row!.enterAgain!.member, row.enterAgain!.setting), ('token', 'topic'));
+  });
+
   testWidgets('every event of the host is a row with its notifiers as chips, and an event that goes nowhere says Off', (tester) async {
     await _open(tester);
     expect(find.text('A session asks leave to use a tool'), findsOneWidget);
