@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/providers/provider_catalog.dart';
-import 'package:canoa/sources/agent_marks.dart';
+import 'package:canoa_client/sources/agent_marks.dart';
 import 'package:canoa/sources/source_icons.dart';
 import 'package:canoa/sources/sources.dart';
 import 'package:canoa/sources/svg_path.dart';
@@ -39,7 +39,7 @@ void main() {
       for (var i = 0; i < shapes.length; i++) {
         expect(RegExp(r'\sd="([^"]*)"').firstMatch(shapes[i])![1], mark.shapes[i].$1, reason: '$id shape $i');
         final fill = RegExp(r'\sfill="#([0-9A-Fa-f]{6})"').firstMatch(shapes[i]) ?? RegExp(r'\sfill="#([0-9A-Fa-f]{6})"').firstMatch(root);
-        expect(mark.shapes[i].$2, fill == null ? isNull : Color(0xFF000000 | int.parse(fill[1]!, radix: 16)), reason: '$id shape $i');
+        expect(mark.shapes[i].$2, fill == null ? isNull : 0xFF000000 | int.parse(fill[1]!, radix: 16), reason: '$id shape $i');
       }
     }
   });
@@ -67,7 +67,7 @@ void main() {
     expect(parseMarkSvg('not svg'), isNull);
     final mark = parseMarkSvg('<svg viewBox="0 0 10 10" fill="#112233"><path d="M0 0H1Z"/><path fill="#445566" d="M1 1H2Z"/></svg>')!;
     expect(mark.side, 10.0);
-    expect(mark.shapes.map((each) => each.$2).toList(), [const Color(0xFF112233), const Color(0xFF445566)]);
+    expect(mark.shapes.map((each) => each.$2).toList(), [0xFF112233, 0xFF445566]);
   });
 
   test('a path command the marks do not use is refused', () {

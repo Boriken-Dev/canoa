@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../listenable.dart';
 import '../providers/provider_catalog.dart';
-import 'agent_marks.dart';
+import 'package:canoa_client/sources/agent_marks.dart';
 import 'sources.dart';
 import 'svg_path.dart';
 
@@ -43,7 +44,7 @@ class SourceMark extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: providerCatalog, builder: _draw);
+  Widget build(BuildContext context) => ListenableBuilder(listenable: providerCatalog.listenable, builder: _draw);
 
   Widget _draw(BuildContext context, Widget? _) {
     final theme = IconTheme.of(context);
@@ -72,7 +73,7 @@ class MarkPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / mark.side, size.height / mark.side);
     for (final (d, fill) in mark.shapes) {
-      canvas.drawPath(_paths.putIfAbsent(d, () => parseSvgPath(d)), Paint()..color = fill ?? color);
+      canvas.drawPath(_paths.putIfAbsent(d, () => parseSvgPath(d)), Paint()..color = fill == null ? color : Color(fill));
     }
   }
 

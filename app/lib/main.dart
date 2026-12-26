@@ -1,6 +1,7 @@
 import 'desktop/tray_follower.dart';
 import 'brand.dart';
 import 'l10n/app_text.dart';
+import 'listenable.dart';
 import 'setup/setup_controller.dart';
 import 'setup/setup_views.dart';
 import 'secrets/unlock_dialog.dart';
@@ -1284,7 +1285,7 @@ class _CanoaAppState extends State<CanoaApp> {
   /// [home] under the main window's own theme and words, as a window of this engine draws it: the same look, brightness, density
   /// and language, followed as they change.
   Widget _windowFrame(BuildContext context, Widget home) => ListenableBuilder(
-    listenable: Listenable.merge([_windowStyle, vendorLooks, providerCatalog]),
+    listenable: Listenable.merge([_windowStyle, vendorLooks, providerCatalog.listenable]),
     // The theme follows the family the look is in; the notices of the store and the layout matter only to which that is.
     builder: (_, _) => SelectedBuilder<LookId>(
       listenable: Listenable.merge([store, _layout]),
@@ -4263,7 +4264,7 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     _sectionsLanguage = language;
     return ListenableBuilder(
-      listenable: Listenable.merge([vendorLooks, providerCatalog]),
+      listenable: Listenable.merge([vendorLooks, providerCatalog.listenable]),
       builder: (_, _) => config.followProvider
           // The app is built again for another family, not for each notice of the store or the layout.
           ? SelectedBuilder<LookId>(listenable: Listenable.merge([store, _layout]), select: _familyShown, builder: (_, family) => _app(family))

@@ -1,14 +1,13 @@
-import 'package:flutter/painting.dart';
-
 /// One vendor mark: its shapes in a square box [side] units wide. A shape's colour is the vendor's own where the mark is
 /// coloured, and null where it is monochrome, drawn in the text colour.
+/// A colour is `0xAARRGGBB`.
 final class AgentMark {
   const AgentMark(this.side, this.shapes);
 
   final double side;
 
   /// SVG path data and its fill.
-  final List<(String, Color?)> shapes;
+  final List<(String, int?)> shapes;
 }
 
 /// A mark from the SVG text an agent's description carries: the `viewBox`'s width as the box's side, and each `path` element's `d`
@@ -21,12 +20,12 @@ AgentMark? parseMarkSvg(String svg) {
   if (box == null) return null;
   final side = double.parse(box[1]!);
   if (side <= 0 || side != double.parse(box[2]!)) return null;
-  Color? fillOf(String? element) {
+  int? fillOf(String? element) {
     final fill = element == null ? null : RegExp(r'\sfill="#([0-9A-Fa-f]{6})"').firstMatch(element);
-    return fill == null ? null : Color(0xFF000000 | int.parse(fill[1]!, radix: 16));
+    return fill == null ? null : 0xFF000000 | int.parse(fill[1]!, radix: 16);
   }
 
-  final shapes = <(String, Color?)>[];
+  final shapes = <(String, int?)>[];
   for (final element in RegExp(r'<path[^>]*>').allMatches(svg).map((each) => each[0]!)) {
     final d = RegExp(r'\sd="([^"]*)"').firstMatch(element)?[1];
     if (d == null || d.isEmpty) continue;

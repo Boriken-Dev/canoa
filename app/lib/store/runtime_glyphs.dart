@@ -1,5 +1,5 @@
 // Written by tool/runtime_glyphs.py from the same geometry as assets/icons/runtimes/*.svg: do not edit by hand.
-import '../sources/agent_marks.dart';
+import 'package:canoa_client/sources/agent_marks.dart';
 
 /// The glyphs a runtime's store may name as its icon, each a monochrome mark on a 24-unit square that takes the text colour.
 const runtimeGlyphs = <String, AgentMark>{
