@@ -1118,17 +1118,20 @@ fn end(child: &mut Child) {
 
 /// Ends the runner a test's own command started, by the process id its row recorded.
 fn kill(pid: u32) {
-    let status = if cfg!(windows) {
+    // taskkill's status says whether every process of the tree was ended, and one may have ended already: the runner's own end
+    // is what counts.
+    let _ = if cfg!(windows) {
         Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .status()
     } else {
         Command::new("kill").args(["-9", &pid.to_string()]).status()
     };
     assert!(
-        status.expect("runs").success(),
-        "the runner {pid} was not ended"
+        ends_within(u64::from(pid), Duration::from_secs(30)),
+        "the runner {pid} still runs"
     );
 }
 
@@ -1323,21 +1326,7 @@ fn of_two_runs_started_at_once_on_a_member_with_room_for_one_one_runs_and_the_ot
     let row = place.begun();
     assert_eq!(place.role()["members"][0]["runs"], 1, "{row}");
     let pid = row["pid"].as_u64().expect("the runner's pid");
-    // taskkill's status says whether every process of the tree was ended, and one may have ended already: the runner's own end
-    // is what counts.
-    let _ = if cfg!(windows) {
-        Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-    } else {
-        Command::new("kill").args(["-9", &pid.to_string()]).status()
-    };
-    assert!(
-        ends_within(pid, Duration::from_secs(30)),
-        "the runner {pid} still runs"
-    );
+    kill(u32::try_from(pid).expect("a pid"));
     let mut next = place.start("Say hello");
     let output = loop {
         if next.try_wait().expect("waits").is_some() {
