@@ -1,0 +1,21 @@
+name: canoa_terminal
+publish_to: none
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  characters: ^1.4.1
+  ffi: ^2.1.3
+  coqui_acp:
+    git:
+      url: https://github.com/Boriken-Dev/coqui-acp.git
+      path: bindings/dart/coqui_acp
+      ref: 8a9bccffc01175ad4013d5becfd84bbcbbcf0960
+  coqui_acp_chat:
+    git:
+      url: https://github.com/Boriken-Dev/coqui-acp.git
+      path: bindings/dart/coqui_acp_chat
+      ref: 8a9bccffc01175ad4013d5becfd84bbcbbcf0960
+
+dev_dependencies:
+  test: ^1.26.3
