@@ -75,9 +75,17 @@ void main() {
       expect(launched, isEmpty);
     });
 
-    test('a launcher that nothing answers is a failure the person reads', () async {
+    testWidgets('a launcher that nothing answers is a failure the person reads, with the address in it', (tester) async {
+      late BuildContext mounted;
+      await tester.pumpWidget(Builder(builder: (context) {
+        mounted = context;
+        return const SizedBox();
+      }));
       final opener = WorkspaceOpener.none(launch: (_, uri) async => false);
-      await expectLater(opener.openUrl(_clicked, 'https://example.com'), throwsA(isA<OpenInFailure>()));
+      await expectLater(
+        opener.openUrl(mounted, 'https://example.com'),
+        throwsA(isA<OpenInFailure>().having((failure) => failure.toString(), 'words', contains('https://example.com'))),
+      );
     });
 
     test('it is offered in its own context only, and not beside the folder actions', () async {

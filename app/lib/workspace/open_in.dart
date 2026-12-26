@@ -86,9 +86,8 @@ final class WorkspaceOpener {
   Future<void> openUrl(BuildContext context, String text) async {
     final uri = browserUrl(text);
     if (uri == null) throw OpenInFailure('Only an http or https address opens in the browser: $text');
-    final said = notOpenedText(context, uri);
     final opened = await (_launch ?? openLink)(context, uri);
-    if (!opened) throw OpenInFailure(said);
+    if (!opened) throw OpenInFailure(notOpenedText(context, uri));
   }
 
   /// Takes an address as a target's path, in its own context: the person gives it, or a tool card links it.
