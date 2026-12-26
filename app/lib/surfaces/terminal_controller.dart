@@ -83,6 +83,8 @@ class TerminalPane extends ChangeNotifier {
     exitCode = null;
     // What the earlier shell asked is not asked of this one.
     ask = null;
+    _askWait?.cancel();
+    _askWait = null;
     notifyListeners();
     try {
       final remote = await host.open(cwd: cwd, shell: shell, cols: terminal.viewWidth, rows: terminal.viewHeight);
@@ -186,8 +188,24 @@ class TerminalPane extends ChangeNotifier {
   /// The keyboard's place on the strip's first button, which F6 brings it to.
   final askFocus = FocusNode(debugLabel: 'terminal question');
 
+  /// Whether the strip takes an answer. A question that took the place of another one waits a moment first, so that a press meant for
+  /// the text that was there does not answer for the one that has just come.
+  bool get askReady => _askWait == null;
+  Timer? _askWait;
+
   void _ask(TerminalAsk? next) {
     if (_closed) return;
+    final before = ask;
+    if (next == null) {
+      _askWait?.cancel();
+      _askWait = null;
+    } else if (before != null && (before.kind != next.kind || before.text != next.text)) {
+      _askWait?.cancel();
+      _askWait = Timer(const Duration(milliseconds: 700), () {
+        _askWait = null;
+        if (!_closed) notifyListeners();
+      });
+    }
     ask = next;
     notifyListeners();
   }
@@ -216,12 +234,13 @@ class TerminalPane extends ChangeNotifier {
   /// Answers the strip with Copy: the text goes to the clipboard in this call, so a browser takes it as the person's own press.
   Future<void> answerCopy() {
     final current = ask;
-    if (current == null || current.tooLarge) return Future.value();
+    if (current == null || current.tooLarge || !askReady) return Future.value();
     return _write(current);
   }
 
   /// Answers Always in this terminal: this request and the later ones are copied.
   Future<void> answerAlways() {
+    if (!askReady) return Future.value();
     alwaysCopy = true;
     return answerCopy();
   }
@@ -229,9 +248,8 @@ class TerminalPane extends ChangeNotifier {
   /// Answers Type it: the command goes in with each line break as an Enter.
   void answerType() {
     final current = ask;
-    if (current == null || current.kind != TerminalAskKind.command) return;
-    ask = null;
-    notifyListeners();
+    if (current == null || current.kind != TerminalAskKind.command || !askReady) return;
+    _ask(null);
     if (state != PaneState.running) return;
     _typeCommand(prepareCommand(current.text), confirmed: true);
   }
@@ -339,6 +357,7 @@ class TerminalPane extends ChangeNotifier {
   void dispose() {
     unawaited(close());
     focusNode.dispose();
+    _askWait?.cancel();
     askFocus.dispose();
     super.dispose();
   }

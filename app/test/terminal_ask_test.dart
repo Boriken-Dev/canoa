@@ -179,21 +179,59 @@ void main() {
       await _settle(tester);
       expect(find.text('A program here wants to copy 10 characters'), findsOneWidget);
       expect(_key('terminal ask message'), findsOneWidget);
+      // It took the place of another, so Copy waits a moment.
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(_key('terminal ask copy'));
       await _settle(tester);
       expect(clip.written, ['second one']);
     });
 
-    testWidgets('Don\'t drops it, and the control characters of the first line are shown', (tester) async {
+    testWidgets('Don\'t drops it, and its control characters are shown', (tester) async {
       final clip = _Clip();
       final rig = await _rig(tester, clip);
       rig.shell.print(_osc52('ls\x1b[2Jrm\nsecond line'));
       await _settle(tester);
-      expect(find.text('ls\u241b[2Jrm'), findsOneWidget, reason: 'escape is drawn as its picture, and only the first line is shown');
+      expect(find.text('ls\u241b[2Jrm\nsecond line'), findsOneWidget, reason: 'escape is drawn as its picture');
       await tester.tap(_key('terminal ask dont'));
       await _settle(tester);
       expect(_key(_strip), findsNothing);
       expect(clip.written, isEmpty);
+    });
+
+    testWidgets('a second line, the far end of a long one and characters that cannot be seen are all shown', (tester) async {
+      final clip = _Clip();
+      final rig = await _rig(tester, clip);
+      final long = 'echo ${'a' * 300} END';
+      rig.shell.print(_osc52('ls\r\nrm notes\n$long\nabc\u202Edef\u200B\n'));
+      await _settle(tester);
+      final shown = tester.widget<Text>(_key('terminal ask preview')).data!;
+      expect(shown.split('\n'), ['ls', 'rm notes', long, 'abc\u2039202E\u203Adef\u2039200B\u203A']);
+      expect(find.textContaining('in 4 lines'), findsOneWidget);
+    });
+
+    testWidgets('a request that is too long to draw says that only its beginning is shown', (tester) async {
+      final rig = await _rig(tester, _Clip());
+      rig.pane.terminal.onClipboardStore!('c', 'x' * 30000);
+      await _settle(tester);
+      expect(find.text('Only the beginning is shown.'), findsOneWidget);
+    });
+
+    testWidgets('a request that takes the place of another is not copied by a press meant for the one before', (tester) async {
+      final clip = _Clip();
+      final rig = await _rig(tester, clip);
+      rig.shell.print(_osc52('first'));
+      await _settle(tester);
+      rig.shell.print(_osc52('second'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+      await tester.tap(_key('terminal ask copy'));
+      await tester.pump();
+      expect(clip.written, isEmpty);
+      expect(find.text('second'), findsOneWidget, reason: 'it is still asked');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(_key('terminal ask copy'));
+      await _settle(tester);
+      expect(clip.written, ['second']);
     });
 
     testWidgets('Always holds for that terminal alone, and a request that came while it was hidden waits', (tester) async {
@@ -359,6 +397,15 @@ void main() {
       expect(find.text('This command has 3 lines, and this shell runs each as it arrives'), findsOneWidget);
       expect(find.text('echo one\necho two\necho three'), findsOneWidget);
       expect(rig.pane.focusNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a command is shown whole, however long its lines are', (tester) async {
+      final rig = await _rig(tester, _Clip());
+      final long = 'echo ${'b' * 500} \u202Edne';
+      rig.pane.type('ls\n$long');
+      await _settle(tester);
+      expect(tester.widget<Text>(_key('terminal ask preview')).data, 'ls\necho ${'b' * 500} \u2039202E\u203Adne');
+      expect(tester.widget<Text>(_key('terminal ask preview')).overflow, isNull, reason: 'nothing is cut without a word');
     });
 
     testWidgets('Type it types the lines, each line break an Enter, and Don\'t types nothing', (tester) async {

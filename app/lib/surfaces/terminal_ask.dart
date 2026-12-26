@@ -5,8 +5,9 @@ library;
 /// The most characters a program's copy request is offered with; a longer text is not offered at all.
 const terminalCopyLimit = 1 << 20;
 
-/// The longest preview line the strip shows before it cuts it.
-const _previewWidth = 100;
+/// The most characters of a copy request the strip draws; it says so when there are more. A command is drawn whole, since every line of
+/// it would run.
+const terminalPreviewLimit = 20000;
 
 enum TerminalAskKind {
   /// A program asked to put [TerminalAsk.text] on the clipboard.
@@ -46,17 +47,24 @@ final class TerminalAsk {
   /// How many characters a copy request holds.
   int get characters => text.runes.length;
 
+  /// How many lines a copy request holds, a line break at its end not counted as another.
+  int get copyLines => _lineBreak.allMatches(text.replaceFirst(_lastBreak, '')).length + 1;
+
+  /// Whether the strip draws only the beginning.
+  bool get cut => kind == TerminalAskKind.copy && !tooLarge && text.length > terminalPreviewLimit;
+
   /// Whether the text is too long to be offered.
   bool get tooLarge => kind == TerminalAskKind.copy && text.length > terminalCopyLimit;
 
   /// The same question after an answer that did not work.
   TerminalAsk failed(String why) => TerminalAsk._(kind, text: text, lines: lines, cleaned: cleaned, problem: why);
 
-  /// What the strip shows of the text: the first line of a copy, with its control characters made visible; a command's lines.
+  /// What the strip shows of the text, all its lines, with what cannot be seen made visible: a second line, a line's far end and
+  /// characters that turn the reading direction must not go unseen.
   List<String> get preview {
     if (kind == TerminalAskKind.cleaned || tooLarge) return const [];
-    if (kind == TerminalAskKind.copy) return [visible(firstLine(text))];
-    return [for (final line in text.split('\n')) visible(line)];
+    final shown = cut ? text.substring(0, terminalPreviewLimit) : text;
+    return [for (final line in shown.replaceFirst(_lastBreak, '').split(_lineBreak)) visible(line)];
   }
 }
 
@@ -74,6 +82,9 @@ final class PreparedCommand {
   bool get isEmpty => text.isEmpty;
 }
 
+final _lineBreak = RegExp(r'\r\n|\r|\n');
+final _lastBreak = RegExp(r'(\r\n|\r|\n)$');
+
 final _controls = RegExp(r'[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]');
 
 /// [raw] as a command to type: line breaks of any kind are `\n`, those at its end are dropped, and every control character other
@@ -89,21 +100,22 @@ PreparedCommand prepareCommand(String raw) {
   return PreparedCommand(text, text.isEmpty ? 0 : '\n'.allMatches(text).length + 1, clean.length != lines.length);
 }
 
-/// The first line of [text].
-String firstLine(String text) {
-  final end = text.indexOf(RegExp(r'[\r\n]'));
-  return end < 0 ? text : text.substring(0, end);
-}
+/// Whether [rune] is drawn as nothing or changes the order of what is around it: zero-width characters, the marks and overrides of
+/// reading direction, the soft hyphen, the byte order mark and the tag characters.
+bool _unseen(int rune) =>
+    rune == 0xad ||
+    rune == 0x61c ||
+    rune == 0x180e ||
+    rune >= 0x200b && rune <= 0x200f ||
+    rune >= 0x2028 && rune <= 0x202e ||
+    rune >= 0x2060 && rune <= 0x206f ||
+    rune == 0xfeff ||
+    rune >= 0xe0000 && rune <= 0xe007f;
 
-/// [text] with each control character drawn as its picture (`␛` for escape), and a long line cut.
+/// [text] with each control character drawn as its picture (`␛` for escape) and each unseen one as its number (`‹202E›`).
 String visible(String text) {
   final out = StringBuffer();
-  var count = 0;
   for (final rune in text.runes) {
-    if (count == _previewWidth) {
-      out.write('…');
-      break;
-    }
     if (rune < 0x20 && rune != 0x09) {
       out.writeCharCode(0x2400 + rune);
     } else if (rune == 0x7f) {
@@ -112,10 +124,11 @@ String visible(String text) {
       out.write('\u2426');
     } else if (rune == 0x09) {
       out.write('\u2192');
+    } else if (_unseen(rune)) {
+      out.write('‹${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}›');
     } else {
       out.writeCharCode(rune);
     }
-    count++;
   }
   return out.toString();
 }

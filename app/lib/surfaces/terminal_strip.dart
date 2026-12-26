@@ -11,10 +11,25 @@ import 'terminal_controller.dart';
 /// was cleaned. It sits under the screen, so the prompt stays in view, and never takes the keyboard: the shell keeps it until the
 /// person asks for the strip (F6, or a click), and gets it back with the answer. A screen reader hears it once, when
 /// it appears.
-class TerminalStrip extends StatelessWidget {
+class TerminalStrip extends StatefulWidget {
   const TerminalStrip({super.key, required this.pane});
 
   final TerminalPane pane;
+
+  @override
+  State<TerminalStrip> createState() => _TerminalStripState();
+}
+
+class _TerminalStripState extends State<TerminalStrip> {
+  final _scroll = ScrollController();
+
+  TerminalPane get pane => widget.pane;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   /// Whatever the answer, the keyboard goes back to the shell.
   void _answer(VoidCallback answer) {
@@ -29,12 +44,17 @@ class TerminalStrip extends StatelessWidget {
     final look = context.chatLook;
     final message = switch (ask.kind) {
       TerminalAskKind.copy when ask.tooLarge => context.t('terminal.copy_too_large', {'count': ask.characters}),
+      TerminalAskKind.copy when ask.copyLines > 1 => context.t('terminal.copy_ask_lines', {'count': ask.characters, 'lines': ask.copyLines}),
       TerminalAskKind.copy => context.t(ask.characters == 1 ? 'terminal.copy_ask_one' : 'terminal.copy_ask', {'count': ask.characters}),
       TerminalAskKind.command => context.t('terminal.command_ask', {'count': ask.lines}),
       TerminalAskKind.cleaned => context.t('terminal.cleaned'),
     };
     final lines = ask.preview;
-    final note = ask.kind == TerminalAskKind.command && ask.cleaned ? context.t('terminal.cleaned') : null;
+    final note = ask.kind == TerminalAskKind.command && ask.cleaned
+        ? context.t('terminal.cleaned')
+        : ask.cut
+        ? context.t('terminal.copy_cut')
+        : null;
     final spoken = [message, ...lines.take(6), ?note, ?ask.problem, context.t('terminal.ask_hint')].join('. ');
 
     final actions = <(String, String, VoidCallback)>[
@@ -44,6 +64,8 @@ class TerminalStrip extends StatelessWidget {
       if (ask.kind != TerminalAskKind.cleaned && !ask.tooLarge) ('dont', context.t('terminal.dont'), pane.dismissAsk),
       if (ask.kind == TerminalAskKind.copy && !ask.tooLarge) ('always', context.t('terminal.always'), () => unawaited(pane.answerAlways())),
     ];
+
+    bool ready(String name) => name == 'dont' || name == 'ok' || pane.askReady;
 
     final mono = TextStyle(fontFamily: 'Source Code Pro', fontFamilyFallback: const ['Consolas', 'Menlo', 'monospace'], fontSize: 12, color: look.text);
     return FocusScope(
@@ -69,8 +91,14 @@ class TerminalStrip extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 3),
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxHeight: 96),
-                            child: SingleChildScrollView(
-                              child: Text(lines.join('\n'), key: const ValueKey('terminal ask preview'), style: mono, maxLines: ask.kind == TerminalAskKind.copy ? 2 : null, overflow: TextOverflow.ellipsis),
+                            // The thumb says that there is more than fits.
+                            child: Scrollbar(
+                              controller: _scroll,
+                              thumbVisibility: true,
+                              child: SingleChildScrollView(
+                              controller: _scroll,
+                              child: Text(lines.join('\n'), key: const ValueKey('terminal ask preview'), style: mono),
+                              ),
                             ),
                           ),
                         ),
@@ -84,8 +112,12 @@ class TerminalStrip extends StatelessWidget {
                         key: ValueKey('terminal ask $name'),
                         focusNode: index == 0 ? pane.askFocus : null,
                         style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12.5)),
-                        onPressed: () => _answer(run),
-                        child: Text(label),
+                        // A press that comes too soon after the text changed does nothing, and the button keeps the keyboard; Don't
+                        // always answers.
+                        onPressed: () {
+                          if (ready(name)) _answer(run);
+                        },
+                        child: Opacity(opacity: ready(name) ? 1 : 0.5, child: Text(label)),
                       ),
                   ]),
                 ]),
