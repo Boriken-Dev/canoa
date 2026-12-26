@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/shell.dart' show ItemTree, ShellMenuItem, TreeController, TreeRow;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:toml/toml.dart';
 import 'package:yaml/yaml.dart';
 
+import '../../copy_notice.dart';
 import '../../l10n/app_text.dart';
 import '../../theme/look.dart';
 import 'file_sample.dart';
@@ -55,71 +59,6 @@ Object? _plain(Object? value) => switch (value) {
   _ => '$value',
 };
 
-/// One line of the tree: a key, and either a scalar or a collection that is open or shut.
-final class TreeRow {
-  const TreeRow({required this.id, required this.depth, required this.key, required this.value, required this.open});
-
-  /// The row's place in the document, `a/0/b`: what an open collection is remembered by.
-  final String id;
-  final int depth;
-
-  /// The map key or list index; null for the root.
-  final String? key;
-  final Object? value;
-
-  /// Whether a collection is open; false for a scalar or a shut collection.
-  final bool open;
-
-  bool get isCollection => value is Map || value is List;
-  int get count => switch (value) {
-    final Map map => map.length,
-    final List list => list.length,
-    _ => 0,
-  };
-}
-
-/// The rows of [root] that show: a collection's children follow it only while it is in [opened].
-List<TreeRow> treeRows(Object? root, Set<String> opened) {
-  final rows = <TreeRow>[];
-  void walk(String id, int depth, String? key, Object? value) {
-    final isOpen = opened.contains(id);
-    rows.add(TreeRow(id: id, depth: depth, key: key, value: value, open: isOpen));
-    if (!isOpen) return;
-    String child(Object? part) => id.isEmpty ? '$part' : '$id/$part';
-    switch (value) {
-      case final Map map:
-        for (final MapEntry(:key, :value) in map.entries) {
-          walk(child(key), depth + 1, '$key', value);
-        }
-      case final List list:
-        for (var at = 0; at < list.length; at++) {
-          walk(child(at), depth + 1, '$at', list[at]);
-        }
-    }
-  }
-
-  walk('', 0, null, root);
-  return rows;
-}
-
-/// The collections shown open when a document is first drawn: the root and the one level under it.
-Set<String> firstOpened(Object? root) {
-  final ids = <String>{''};
-  void level(String id, Object? value) {
-    final kids = switch (value) {
-      final Map map => map.entries.map((e) => MapEntry('${e.key}', e.value)),
-      final List list => list.indexed.map((e) => MapEntry('${e.$1}', e.$2)),
-      _ => const <MapEntry<String, Object?>>[],
-    };
-    for (final MapEntry(:key, :value) in kids) {
-      if (value is Map || value is List) ids.add(id.isEmpty ? key : '$id/$key');
-    }
-  }
-
-  level('', root);
-  return ids;
-}
-
 /// JSON, YAML or TOML as a tree to open and shut, a scalar coloured by what it is. A document that does not read as its format says
 /// so and is shown as text instead.
 class StructuredViewer extends FileViewer {
@@ -154,6 +93,81 @@ class StructuredViewer extends FileViewer {
       StructuredTree(key: ValueKey('tree ${request.sample.path}'), sample: request.sample, format: StructuredFormat.of(request.type) ?? StructuredFormat.json);
 }
 
+
+/// One value of a document and where it is: a map's value by its key, a list's by its place, the whole document at the top.
+final class DataNode {
+  DataNode(this.id, this.key, this.value, this.path, this.depth);
+
+  /// Its place among what is beside it, from the top: no two values of a document have the same, whatever the keys are.
+  final String id;
+
+  /// The map key or list place; null for the whole document.
+  final String? key;
+  final Object? value;
+
+  /// How to reach it from the top as a person writes it: `a.b[3].c`.
+  final String path;
+  final int depth;
+
+  bool get isCollection => value is Map || value is List;
+
+  /// The values inside a map or list, made when first asked for.
+  late final List<DataNode> inside = switch (value) {
+    final Map map => [
+      for (final (at, MapEntry(:key, :value)) in map.entries.indexed) DataNode('$id/$at', '$key', value, _into(path, '$key'), depth + 1),
+    ],
+    final List list => [
+      for (final (at, value) in list.indexed) DataNode('$id/$at', '$at', value, '$path[$at]', depth + 1),
+    ],
+    _ => const [],
+  };
+
+  /// What a map or list holds, as a count in braces or brackets; a scalar as JSON, a string with what hides in it shown.
+  late final String text = switch (value) {
+    final Map map => '{${map.length}}',
+    final List list => '[${list.length}]',
+    null => 'null',
+    final String string => jsonEncode(visibleText(string)),
+    final other => '$other',
+  };
+
+  /// What a filter looks in: the key and the value, in lower case.
+  late final String searched = '${key ?? ''} $text'.toLowerCase();
+
+  /// What a screen reader reads, and what is found by typing: the key and the value, each cut where it is long.
+  late final String name = key == null ? cut(text) : '${cut(visibleText(key!))}: ${cut(text)}';
+
+  /// The most characters of a key or a value that [name] holds.
+  static const int nameLength = 200;
+
+  static String cut(String text) => text.length <= nameLength ? text : '${text.substring(0, nameLength)}…';
+
+  static final RegExp _plain = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+  static String _into(String path, String key) {
+    if (_plain.hasMatch(key)) return path.isEmpty ? key : '$path.$key';
+    return '$path[${jsonEncode(key)}]';
+  }
+
+  /// The value as text to copy: a string as it is, a map or list as indented JSON.
+  String get copy => switch (value) {
+    final String string => string,
+    Map() || List() => const JsonEncoder.withIndent('  ').convert(value),
+    null => 'null',
+    final other => '$other',
+  };
+
+  /// The values in this one and in all it holds, this one first.
+  Iterable<DataNode> get all sync* {
+    final pending = <DataNode>[this];
+    while (pending.isNotEmpty) {
+      final next = pending.removeLast();
+      yield next;
+      pending.addAll(next.inside.reversed);
+    }
+  }
+}
+
 /// The tree of one file.
 class StructuredTree extends StatefulWidget {
   const StructuredTree({super.key, required this.sample, required this.format});
@@ -161,14 +175,23 @@ class StructuredTree extends StatefulWidget {
   final FileSample sample;
   final StructuredFormat format;
 
+  /// How long after the last key the filter is applied, so that a document of tens of thousands of values is looked in once.
+  static const Duration filterDelay = Duration(milliseconds: 250);
+
   @override
   State<StructuredTree> createState() => _StructuredTreeState();
 }
 
 class _StructuredTreeState extends State<StructuredTree> {
-  late Object? _root;
+  DataNode? _root;
   String? _problem;
-  late Set<String> _opened;
+  final TreeController _tree = TreeController();
+  final TextEditingController _field = TextEditingController();
+  Timer? _later;
+
+  /// What the filter is now, which lags behind the field by [StructuredTree.filterDelay], and how many values match it.
+  String _filter = '';
+  int _matches = 0;
 
   @override
   void initState() {
@@ -182,22 +205,55 @@ class _StructuredTreeState extends State<StructuredTree> {
     if (old.sample != widget.sample || old.format != widget.format) _read();
   }
 
+  @override
+  void dispose() {
+    _later?.cancel();
+    _tree.dispose();
+    _field.dispose();
+    super.dispose();
+  }
+
   void _read() {
     try {
-      _root = widget.sample.memo('tree ${widget.format.name}', () => parseStructured(widget.sample.text ?? '', widget.format));
+      final parsed = widget.sample.memo('tree ${widget.format.name}', () => parseStructured(widget.sample.text ?? '', widget.format));
+      _root = widget.sample.memo('tree nodes ${widget.format.name}', () => DataNode('', null, parsed, '', 0));
       _problem = null;
     } on FormatException catch (error) {
       _root = null;
       _problem = error.message;
     }
-    _opened = _problem == null ? firstOpened(_root) : <String>{};
+    _later?.cancel();
+    _field.clear();
+    _filter = '';
+    _matches = 0;
   }
 
-  void _toggle(TreeRow row) => setState(() => row.open ? _opened.remove(row.id) : _opened.add(row.id));
+  void _typed(String text) {
+    _later?.cancel();
+    _later = Timer(StructuredTree.filterDelay, () => _apply(text));
+    setState(() {});
+  }
+
+  void _apply(String text) {
+    if (!mounted) return;
+    final root = _root;
+    final words = text.toLowerCase().split(RegExp(r'\s+')).where((word) => word.isNotEmpty).toList();
+    setState(() {
+      _filter = text;
+      _matches = root == null || words.isEmpty ? 0 : root.all.where((node) => words.every(node.searched.contains)).length;
+    });
+  }
+
+  void _clear() {
+    _field.clear();
+    _later?.cancel();
+    _apply('');
+  }
 
   @override
   Widget build(BuildContext context) {
     final look = context.chatLook;
+    final t = context.t;
     if (_problem != null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -205,7 +261,7 @@ class _StructuredTreeState extends State<StructuredTree> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Text(
-              context.t('files.tree.unreadable', {'format': widget.format.label, 'reason': _problem}),
+              t('files.tree.unreadable', {'format': widget.format.label, 'reason': _problem}),
               key: const ValueKey('tree problem'),
               style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
             ),
@@ -214,47 +270,103 @@ class _StructuredTreeState extends State<StructuredTree> {
         ],
       );
     }
-    final rows = treeRows(_root, _opened);
+    final root = _root!;
     final mono = TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12, color: look.text);
-    return ListView.builder(
-      key: const ValueKey('tree rows'),
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-      itemCount: rows.length,
-      itemBuilder: (context, at) {
-        final row = rows[at];
-        final collection = row.isCollection;
-        return InkWell(
-          key: ValueKey('tree row ${row.id}'),
-          onTap: collection ? () => _toggle(row) : null,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(row.depth * 16.0, 2, 4, 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 18,
-                  child: collection ? Icon(row.open ? Icons.expand_more : Icons.chevron_right, size: 16, color: look.muted) : null,
-                ),
-                if (row.key != null) Text('${visibleText(row.key!)}: ', style: mono.copyWith(color: look.accent, fontWeight: FontWeight.w600)),
-                Expanded(child: _value(context, row, mono, look)),
-              ],
+    final filtering = _filter.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: (node, event) {
+              if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape || _field.text.isEmpty) return KeyEventResult.ignored;
+              _clear();
+              return KeyEventResult.handled;
+            },
+            child: TextField(
+              key: const ValueKey('tree filter'),
+              controller: _field,
+              onChanged: _typed,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: t('files.tree.filter'),
+                prefixIcon: const Icon(Icons.search, size: 18),
+                suffixIcon: _field.text.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const ValueKey('tree filter clear'),
+                        tooltip: t('files.filter_clear'),
+                        icon: const Icon(Icons.close, size: 16),
+                        onPressed: _clear,
+                      ),
+              ),
             ),
           ),
-        );
-      },
+        ),
+        if (filtering)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              _matches == 0 ? t('files.tree.no_match') : (_matches == 1 ? t('files.tree.match_one') : t('files.tree.matches', {'n': '$_matches'})),
+              key: const ValueKey('tree matches'),
+              style: TextStyle(color: look.muted, fontSize: 12),
+            ),
+          ),
+        Expanded(
+          child: ItemTree<DataNode>(
+            key: const ValueKey('tree rows'),
+            label: widget.sample.name,
+            roots: [root],
+            children: (node) => node.inside,
+            itemId: (node) => node.id,
+            name: (node) => node.name,
+            searched: (node) => node.searched,
+            startsOpen: (node) => node.depth <= 1,
+            controller: _tree,
+            filter: _filter,
+            selectableText: true,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+            menu: (node) => [
+              ShellMenuItem(
+                label: t('files.tree.copy_value'),
+                icon: Icons.copy,
+                onPressed: () => unawaited(copyWithNotice(context, node.copy, done: t('files.tree.value_copied'))),
+              ),
+              if (node.path.isNotEmpty)
+                ShellMenuItem(
+                  label: t('files.copy_path'),
+                  icon: Icons.account_tree_outlined,
+                  onPressed: () => unawaited(copyWithNotice(context, node.path, done: t('files.path_copied', {'path': node.path}))),
+                ),
+            ],
+            row: (context, node) => TreeRow(
+              title: Text.rich(
+                TextSpan(
+                  style: mono,
+                  children: [
+                    if (node.key != null) TextSpan(text: '${visibleText(node.key!)}: ', style: TextStyle(color: look.accent, fontWeight: FontWeight.w600)),
+                    TextSpan(
+                      text: node.text,
+                      style: TextStyle(
+                        color: switch (node.value) {
+                          Map() || List() || null => look.muted,
+                          bool() => look.warning,
+                          num() => look.accent,
+                          _ => look.success,
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
-  }
-
-  Widget _value(BuildContext context, TreeRow row, TextStyle mono, ChatLook look) {
-    final value = row.value;
-    if (value is Map) return Text('{${row.count}}', style: mono.copyWith(color: look.muted));
-    if (value is List) return Text('[${row.count}]', style: mono.copyWith(color: look.muted));
-    final (text, color) = switch (value) {
-      null => ('null', look.muted),
-      bool() => ('$value', look.warning),
-      num() => ('$value', look.accent),
-      _ => (jsonEncode(visibleText('$value')), look.success),
-    };
-    return Text(text, key: ValueKey('tree value ${row.id}'), maxLines: 6, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: color));
   }
 }

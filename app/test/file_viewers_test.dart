@@ -91,7 +91,7 @@ Future<void> _show(WidgetTester tester, Widget child, {Size size = const Size(56
 
 Future<void> _open(WidgetTester tester, Map<String, Uint8List> files, String name, {ViewerRegistry? viewers, Size size = const Size(560, 640), int? limit}) async {
   await _show(tester, FilesPanel(files: _Disk(files, limit: limit ?? FilesPanel.previewBytes), root: _Disk.root, viewers: viewers), size: size);
-  await tester.tap(_key('files entry $name'));
+  await tester.tap(find.text('$name'));
   await tester.pumpAndSettle();
 }
 
@@ -228,14 +228,14 @@ void main() {
 
       await _open(tester, disk, 'd.json');
       expect(_key('tree rows'), findsOneWidget);
-      expect(find.text('"canoa"'), findsOneWidget);
+      expect(find.textContaining('"canoa"', findRichText: true), findsOneWidget);
 
       await _open(tester, disk, 'e.yaml');
       expect(_key('tree rows'), findsOneWidget);
-      expect(_key('tree value ports/1'), findsOneWidget);
+      expect(find.textContaining('443', findRichText: true), findsOneWidget);
 
       await _open(tester, disk, 'f.toml');
-      expect(_key('tree value host/port'), findsOneWidget);
+      expect(find.textContaining('8080', findRichText: true), findsOneWidget);
 
       await _open(tester, disk, 'g.patch');
       expect(_key('diff lines'), findsOneWidget);
@@ -281,7 +281,7 @@ void main() {
       expect(_key('tree rows'), findsOneWidget);
       await tester.tap(_key('files back'));
       await tester.pumpAndSettle();
-      await tester.tap(_key('files entry c.yaml'));
+      await tester.tap(find.text('c.yaml'));
       await tester.pumpAndSettle();
       expect(_key('tree rows'), findsOneWidget, reason: 'YAML is another type, so it was not changed');
     });
@@ -289,17 +289,17 @@ void main() {
     testWidgets('a collection opens and shuts, and a document that does not read as its format is said so and shown as text', (tester) async {
       final disk = {'a.json': _text(_json), 'broken.json': _text('{"a": 1,}')};
       await _open(tester, disk, 'a.json');
-      expect(_key('tree value scripts/test'), findsOneWidget, reason: 'the first level under the root is open');
-      await tester.tap(_key('tree row scripts'));
+      expect(find.textContaining('flutter test', findRichText: true), findsOneWidget, reason: 'the first level under the root is open');
+      await tester.tap(find.textContaining('scripts: {', findRichText: true));
       await tester.pumpAndSettle();
-      expect(_key('tree value scripts/test'), findsNothing);
-      await tester.tap(_key('tree row scripts'));
+      expect(find.textContaining('flutter test', findRichText: true), findsNothing);
+      await tester.tap(find.textContaining('scripts: {', findRichText: true));
       await tester.pumpAndSettle();
-      expect(_key('tree value scripts/test'), findsOneWidget);
+      expect(find.textContaining('flutter test', findRichText: true), findsOneWidget);
 
       await tester.tap(_key('files back'));
       await tester.pumpAndSettle();
-      await tester.tap(_key('files entry broken.json'));
+      await tester.tap(find.text('broken.json'));
       await tester.pumpAndSettle();
       expect(_key('tree problem'), findsOneWidget);
       expect(find.textContaining('does not read as JSON'), findsOneWidget);
@@ -361,11 +361,13 @@ void main() {
       expect(() => parseStructured('a = ', StructuredFormat.toml), throwsFormatException);
     });
 
-    test('lists the rows that show: a shut collection hides its children', () {
-      final root = {'a': {'b': 1}, 'c': [1, 2]};
-      expect([for (final row in treeRows(root, {''})) row.id], ['', 'a', 'c']);
-      expect([for (final row in treeRows(root, {'', 'a', 'c'})) row.id], ['', 'a', 'a/b', 'c', 'c/0', 'c/1']);
-      expect(firstOpened(root), {'', 'a', 'c'});
+    test('a value knows where it is as a person writes it, and no two values of a document share an id', () {
+      final root = DataNode('', null, {'a': {'b': 1}, 'a/b': 2, 'c': [1, {'d e': 'x'}]}, '', 0);
+      final all = root.all.toList();
+      expect({for (final node in all) node.id}.length, all.length);
+      expect([for (final node in all) node.path], ['', 'a', 'a.b', '["a/b"]', 'c', 'c[0]', 'c[1]', 'c[1]["d e"]']);
+      expect(root.inside.first.name, 'a: {1}');
+      expect(DataNode('', 'k', 'x' * 300, '', 1).name.length, 'k: '.length + 201, reason: 'the value is cut at 200 characters');
     });
   });
 
@@ -416,7 +418,7 @@ void main() {
     for (final brightness in Brightness.values) {
       testWidgets('a source file in the ${brightness.name} look, by its extension', (tester) async {
         await panel(tester, {'main.rs': _text(rust), 'notes.xyz': _text(rust)}, brightness, const Size(560, 640));
-        await tester.tap(_key('files entry main.rs'));
+        await tester.tap(find.text('main.rs'));
         await tester.pumpAndSettle();
         final look = Theme.of(tester.element(find.byType(Scaffold))).extension<ChatLook>()!;
         expect(colorOf(tester, 'fn'), look.accent);
@@ -425,7 +427,7 @@ void main() {
 
         await tester.tap(_key('files back'));
         await tester.pumpAndSettle();
-        await tester.tap(_key('files entry notes.xyz'));
+        await tester.tap(find.text('notes.xyz'));
         await tester.pumpAndSettle();
         expect(colorOf(tester, 'fn'), isNull, reason: 'a name and a start nothing recognises is shown plain');
         expect(_key('files line 0'), findsOneWidget);
@@ -433,7 +435,7 @@ void main() {
 
       testWidgets('a patch in the ${brightness.name} look colours the code of its file by that file\'s language', (tester) async {
         await panel(tester, {'c.patch': _text(patch)}, brightness, const Size(560, 640));
-        await tester.tap(_key('files entry c.patch'));
+        await tester.tap(find.text('c.patch'));
         await tester.pumpAndSettle();
         final look = Theme.of(tester.element(find.byType(Scaffold))).extension<ChatLook>()!;
         expect(colorOf(tester, 'var'), look.accent);
@@ -486,7 +488,7 @@ void main() {
         testWidgets('as drawn at $label width, ${brightness.name}', (tester) async {
           await panel(tester, {'main.rs': _text(rust), 'c.patch': _text(patch)}, brightness, size);
           for (final name in ['main.rs', 'c.patch']) {
-            await tester.tap(_key('files entry $name'));
+            await tester.tap(find.text('$name'));
             await tester.pumpAndSettle();
             await expectLater(find.byType(FilesPanel), matchesGoldenFile('goldens/syntax_file_${name.split('.').last}_${label}_${brightness.name}.png'));
             await tester.tap(_key('files back'));
