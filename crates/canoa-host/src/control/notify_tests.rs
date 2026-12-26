@@ -163,6 +163,27 @@ fn desktop_is_listed_first_with_no_removal_and_a_test_says_why_nobody_was_told()
 }
 
 #[test]
+fn only_a_window_whose_key_may_read_services_is_marked_to_be_told_what_a_service_moved() {
+    let hub = hub();
+    let control = control(Some(Arc::clone(&hub)));
+    for (grants, told) in [
+        (&[Grant::Notify][..], false),
+        (&[Grant::Notify, Grant::ServicesSetup][..], true),
+    ] {
+        let link = Link::new(Some(Arc::clone(&hub)));
+        let line = serde_json::to_vec(
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "notify/subscribe", "params": {}}),
+        )
+        .expect("encodes");
+        let answer: Value =
+            serde_json::from_slice(&control.notify_link(&key(grants), &link, &line)).expect("JSON");
+        assert!(answer["result"].is_object(), "{answer}");
+        hub.push_to_services(b"{\"method\":\"asks/changed\"}");
+        assert_eq!(link.pending().len() == 1, told, "{grants:?}");
+    }
+}
+
+#[test]
 fn a_host_that_tells_nobody_refuses_the_methods_in_words() {
     let control = control(None);
     let answer = ask(&control, &Caller::Owner, "notify/events", json!({}));

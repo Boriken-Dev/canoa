@@ -129,6 +129,8 @@ pub(crate) struct Access {
     calls: AtomicUsize,
     /// The session the agent named when it opened, which the bearer's changes are asked about and bound to.
     session: Mutex<Option<String>>,
+    /// The folder the session request that gave this bearer named (`cwd`), as the client wrote it.
+    folder: Option<String>,
     link: Weak<Link>,
     /// One change at a time for a session, so an agent cannot pile questions on the person.
     changing: Mutex<()>,
@@ -144,6 +146,11 @@ impl Access {
     /// The session this bearer belongs to, once the agent has named it.
     pub(crate) fn session(&self) -> Option<String> {
         lock(&self.session).clone()
+    }
+
+    /// The folder the session was opened with, when its request named one.
+    pub(crate) fn folder(&self) -> Option<String> {
+        self.folder.clone()
     }
 
     /// The right to make one change now, or `None` while another of the session's waits for the person.
@@ -559,6 +566,10 @@ impl Link {
             .then(|| value.pointer("/params/sessionId").and_then(Value::as_str))
             .flatten()
             .map(str::to_owned);
+        let folder = value
+            .pointer("/params/cwd")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let (asked, http, stdio, count) = {
             let state = lock(&self.state);
             (state.asked, state.http, state.stdio, state.digests.len())
@@ -608,6 +619,7 @@ impl Link {
                 grants: self.grants.clone(),
                 calls: AtomicUsize::new(0),
                 session: Mutex::new(known.clone()),
+                folder: folder.clone(),
                 link: Arc::downgrade(self),
                 changing: Mutex::new(()),
                 cancel: Arc::new(AtomicBool::new(false)),
@@ -911,6 +923,8 @@ impl<C: Channel + ?Sized> Channel for StoreLayer<'_, C> {
     }
 }
 
+#[cfg(test)]
+mod asks_tests;
 #[cfg(test)]
 mod extra_tests;
 #[cfg(test)]

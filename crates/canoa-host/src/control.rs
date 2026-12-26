@@ -1030,6 +1030,9 @@ impl Control {
             let method = request.get("method").and_then(Value::as_str).unwrap_or("");
             notices.call(method, request.get("params").unwrap_or(&Value::Null))
         });
+        if outcome.is_ok() {
+            notices.read_services(caller.may(Grant::ServicesSetup));
+        }
         match outcome {
             Ok(result) => {
                 serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "result": result}))

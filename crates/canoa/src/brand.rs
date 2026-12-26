@@ -80,6 +80,11 @@ server!(
     "memory"
 );
 server!(
+    /// The tool server of the questions and to-dos an agent leaves for the person, and the skill that says when to use it.
+    ASKS_SERVER,
+    "asks"
+);
+server!(
     /// The tool server of secrets.
     SECRETS_SERVER,
     "secrets"
@@ -233,6 +238,7 @@ mod tests {
             (TOOLS_SERVER, "tools"),
             (MAIL_SERVER, "mail"),
             (MEMORY_SERVER, "memory"),
+            (ASKS_SERVER, "asks"),
             (TASK_SERVER, "task"),
         ] {
             assert_eq!(name, format!("{PROGRAM}-{suffix}"));

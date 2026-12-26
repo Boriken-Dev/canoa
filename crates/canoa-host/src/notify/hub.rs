@@ -135,6 +135,19 @@ impl Hub {
         }
     }
 
+    /// Puts `line` on the link of every window whose key may read what the host's services give: what a service tells (`asks/changed`)
+    /// says that its data moved, and a window that may not read it is not told.
+    pub(crate) fn push_to_services(&self, line: &[u8]) {
+        for window in self
+            .links
+            .all()
+            .iter()
+            .filter(|window| window.reads_services())
+        {
+            window.push(line.to_vec());
+        }
+    }
+
     /// Whether any window is open on the host.
     pub(crate) fn has_window(&self) -> bool {
         !self.links.all().is_empty()

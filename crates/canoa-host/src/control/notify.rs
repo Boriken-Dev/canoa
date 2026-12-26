@@ -72,6 +72,19 @@ impl Link {
         }
     }
 
+    /// Says whether the key behind this link may read what the host's services give, for the services' own pushes. A link that has not
+    /// subscribed has nothing to be told.
+    pub(crate) fn read_services(&self, may: bool) {
+        if let Some(state) = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            state.read_services(may);
+        }
+    }
+
     /// The lines waiting to be sent on the link.
     pub(crate) fn pending(&self) -> Vec<Vec<u8>> {
         self.state

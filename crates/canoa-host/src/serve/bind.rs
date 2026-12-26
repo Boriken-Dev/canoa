@@ -1475,7 +1475,7 @@ impl Serving {
         // The host's own state: in the home, or in memory for a run that keeps none or a file that cannot be used.
         let state_db = crate::host_db::HostDb::kept(options.state_dir.as_deref());
         let services = Arc::new(crate::services::Services::following(
-            host_services,
+            host_services.clone(),
             Arc::clone(&generations),
             Arc::clone(&state_db),
         ));
@@ -1606,6 +1606,7 @@ impl Serving {
             &generations,
             &state_db,
         );
+        host_services.tell(Arc::clone(&notices));
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }

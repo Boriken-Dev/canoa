@@ -1,0 +1,167 @@
+//! The asks service as an extra server of the store's link, through the extension's own library: who is given the tools, the folder a
+//! session was opened with reaching the service as its workspace, and what a session of another folder sees.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "tests name what they use from std"
+)]
+
+use std::path::PathBuf;
+
+use super::tests::{answer, bridge, call, http_capabilities, mode_list, opened, said, servers};
+use super::*;
+use crate::services::standin::kept_over;
+
+const ASKS: &str = "canoa-asks";
+
+fn home(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("canoa-host-asks-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+fn hub_over(services: &crate::services::Services) -> Arc<Hub> {
+    let hub = Hub::new(true, bridge());
+    for extra in services.extras() {
+        hub.serve_extra(extra);
+    }
+    hub
+}
+
+/// A `session/new` request that names the folder the session works in.
+fn session_in(id: u64, cwd: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "method": "session/new",
+        "params": {"cwd": cwd, "mcpServers": []}}))
+    .expect("json")
+}
+
+/// The address and bearer of the asks server a session of `cwd` is given, named `session` by its agent.
+fn session(hub: &Arc<Hub>, session: &str, cwd: &str) -> (Arc<Link>, String, String) {
+    let link = hub
+        .for_connection_of(Some(&[Grant::Services].into()), false)
+        .expect("a link");
+    opened(&link, false, &http_capabilities());
+    let request = link.client_said(session_in(2, cwd));
+    let server = servers(&request)
+        .into_iter()
+        .find(|server| server["name"] == ASKS)
+        .expect("the asks server is given");
+    let token = server["headers"][0]["value"]
+        .as_str()
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .expect("a bearer")
+        .to_owned();
+    let url = server["url"].as_str().expect("a url").to_owned();
+    link.agent_said(&answer(
+        2,
+        &json!({"sessionId": session, "modes": mode_list()}),
+    ));
+    (link, url, token)
+}
+
+fn text_of(result: &Value) -> Value {
+    let text = result["content"][0]["text"].as_str().expect("text");
+    serde_json::from_str(text).unwrap_or_else(|why| panic!("{why}: {text}"))
+}
+
+#[test]
+fn every_session_with_the_services_grant_is_given_the_tools_unless_the_table_turns_them_off() {
+    let dir = home("given");
+    let services = kept_over(dir.clone(), "", &[]);
+    let hub = hub_over(&services);
+    // No grant, no server.
+    assert!(hub.for_connection(Some(&BTreeSet::new())).is_none());
+    // A session that is not the assistant's is given it with the table left out.
+    let link = hub
+        .for_connection_of(Some(&[Grant::Services].into()), false)
+        .expect("a link");
+    opened(&link, false, &http_capabilities());
+    let request = link.client_said(session_in(2, "/work"));
+    assert!(
+        servers(&request)
+            .iter()
+            .any(|server| server["name"] == ASKS)
+    );
+    let off = kept_over(home("off"), "[host.services.asks]\ntools = false\n", &[]);
+    let hub = hub_over(&off);
+    assert!(
+        hub.for_connection_of(Some(&[Grant::Services].into()), false)
+            .is_none_or(|link| {
+                opened(&link, false, &http_capabilities());
+                servers(&link.client_said(session_in(2, "/work")))
+                    .iter()
+                    .all(|server| server["name"] != ASKS)
+            })
+    );
+}
+
+#[test]
+fn the_folder_a_session_was_opened_with_is_its_workspace_and_another_folder_sees_nothing() {
+    let dir = home("workspace");
+    let work = dir.join("repo");
+    let other = dir.join("repo-feature");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let services = kept_over(dir.clone(), "", &[]);
+    let hub = hub_over(&services);
+    let (_one, url_one, token_one) = session(&hub, "s1", &work.to_string_lossy());
+    let added = call(
+        &url_one,
+        &token_one,
+        "ask_add",
+        &json!({"title": "Which database?", "meanwhile": "SQLite"}),
+    );
+    let ask = text_of(&added);
+    assert_eq!(ask["ask"]["id"], "a1", "{added}");
+    // The person's list shows the workspace the host gave the service: the folder as the service spells it.
+    let listed = services
+        .control("asks/list", &json!({}))
+        .expect("the person lists");
+    assert_eq!(
+        listed["asks"][0]["workspace"],
+        canoa_asks::workspace::key(&work.to_string_lossy())
+    );
+    assert_eq!(listed["asks"][0]["session"], "s1");
+
+    // A second conversation of the same folder takes it over; a worktree of the same repository sees nothing.
+    let (_two, url_two, token_two) = session(&hub, "s2", &work.to_string_lossy());
+    let same = text_of(&call(
+        &url_two,
+        &token_two,
+        "ask_list",
+        &json!({"scope": "workspace"}),
+    ));
+    assert_eq!(same["total"], 1);
+    let (_three, url_three, token_three) = session(&hub, "s3", &other.to_string_lossy());
+    let apart = text_of(&call(
+        &url_three,
+        &token_three,
+        "ask_list",
+        &json!({"scope": "workspace", "state": "all"}),
+    ));
+    assert_eq!(apart["total"], 0);
+    let read = text_of(&call(
+        &url_three,
+        &token_three,
+        "ask_read",
+        &json!({"id": "a1"}),
+    ));
+    assert_eq!(read["error"], "not_found");
+
+    // The person's answer comes with the next result of the session it belongs to, through the same link, and no other's.
+    let answered = services
+        .control(
+            "asks/answer",
+            &json!({"id": "a1", "revision": 1, "text": "yes"}),
+        )
+        .expect("answered");
+    assert_eq!(answered["ask"]["state"], "answered");
+    assert!(
+        text_of(&call(&url_three, &token_three, "ask_list", &json!({})))["from_the_person"]
+            .is_null()
+    );
+    let given = text_of(&call(&url_one, &token_one, "ask_list", &json!({})));
+    assert_eq!(given["from_the_person"][0]["text"], "yes");
+    assert!(said(&call(&url_one, &token_one, "ask_list", &json!({})))["from_the_person"].is_null());
+    let _ = std::fs::remove_dir_all(&dir);
+}

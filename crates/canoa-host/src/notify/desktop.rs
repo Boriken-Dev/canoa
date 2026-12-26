@@ -8,6 +8,7 @@
 
 use canoa::reach::HostReach;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use canoa::notifier::{Delivery, Notice, Notifier, NotifierError, NotifierInfo, SendRequest};
@@ -26,6 +27,9 @@ pub(crate) struct LinkState {
     queue: Mutex<VecDeque<Vec<u8>>>,
     /// The session the person is looking at in that window, while it is focused.
     pub(crate) attended: Mutex<Option<String>>,
+    /// Whether the key behind the window may read what the host's services give: only such a window is told that a service's data
+    /// moved ([`Hub::push_to_services`](super::Hub::push_to_services)).
+    services: AtomicBool,
 }
 
 impl LinkState {
@@ -34,7 +38,18 @@ impl LinkState {
             language: Mutex::new(language.to_owned()),
             queue: Mutex::new(VecDeque::new()),
             attended: Mutex::new(None),
+            services: AtomicBool::new(false),
         })
+    }
+
+    /// Says whether the key behind this window may read what the host's services give.
+    pub(crate) fn read_services(&self, may: bool) {
+        self.services.store(may, Ordering::SeqCst);
+    }
+
+    /// Whether the key behind this window may read what the host's services give.
+    pub(crate) fn reads_services(&self) -> bool {
+        self.services.load(Ordering::SeqCst)
     }
 
     /// What waits to be sent on the link, oldest first.

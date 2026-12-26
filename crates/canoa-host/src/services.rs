@@ -48,6 +48,8 @@ pub(crate) struct HostServices {
     source: Mutex<Source>,
     home: Option<PathBuf>,
     registries: Registries,
+    /// The windows a service's push reaches; none while the host has not bound its notices.
+    windows: Mutex<Option<Arc<crate::notify::Hub>>>,
 }
 
 /// Where the libraries a service reaches come from.
@@ -74,7 +76,13 @@ impl HostServices {
             }),
             home,
             registries: Registries::Fixed(crate::control::providers::registries_of(Some(config))),
+            windows: Mutex::new(None),
         }
+    }
+
+    /// Lets the services of this host tell `hub`'s windows what moved ([`ServiceHost::publish`]).
+    pub(crate) fn tell(&self, hub: Arc<crate::notify::Hub>) {
+        *self.windows.lock().unwrap_or_else(PoisonError::into_inner) = Some(hub);
     }
 
     /// The reach of a host whose services are the libraries of whatever generation is in force.
@@ -273,9 +281,43 @@ impl ServiceHost for HostServices {
         Ok(home.join(service))
     }
 
+    fn publish(&self, method: &str, params: &str) -> Result<(), String> {
+        let hub = self
+            .windows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or("this host has no window to tell")?;
+        let params = canoa::typed::from_object::<PushParams>(params)?;
+        let line = serde_json::to_vec(&PushLine {
+            jsonrpc: "2.0",
+            method,
+            params: &params.members.0,
+        })
+        .map_err(|error| error.to_string())?;
+        hub.push_to_services(&line);
+        Ok(())
+    }
+
     fn new_id(&self) -> Result<String, String> {
         crate::accounts::commands::new_id().map_err(|failed| failed.why)
     }
+}
+
+/// What a service's push carries: the members of a JSON object, kept as the service wrote them.
+#[derive(guatiao::FromValue)]
+#[map(crate = ::guatiao)]
+struct PushParams {
+    #[map(flatten)]
+    members: guatiao_serde::Serde<serde_json::Map<String, Value>>,
+}
+
+/// A notification of the control channel.
+#[derive(serde::Serialize)]
+struct PushLine<'a> {
+    jsonrpc: &'static str,
+    method: &'a str,
+    params: &'a serde_json::Map<String, Value>,
 }
 
 /// The table the JSON `text` holds, as canoa.cfg's store takes it, with what is not set left out; none for no text.
@@ -862,7 +904,9 @@ impl Extra for ServiceExtra {
             .as_deref()
             .map(|session| entry.exposures.of(session))
             .unwrap_or_default();
-        let call = ToolCall::new(name, arguments).in_session(session, exposed);
+        let call = ToolCall::new(name, arguments)
+            .in_session(session, exposed)
+            .in_folder(access.folder());
         let outcome = match entry
             .with(|service| service.call(entry.context.clone(), call, &crate::reach::host()))
         {
@@ -1154,6 +1198,37 @@ mod ext_tests {
             "{listed}"
         );
         assert_eq!(listed["kinds"][0]["inputs"][0]["control"], "file");
+    }
+
+    #[test]
+    fn a_service_tells_the_windows_whose_key_may_read_services_what_moved_and_no_other() {
+        let config = Config::from_str_in("", &std::env::temp_dir()).expect("parses");
+        let host = HostServices::new(&config, None, None);
+        assert!(
+            host.publish("asks/changed", "{}").is_err(),
+            "a host with no window to tell says so"
+        );
+        let hub = crate::notify::Hub::fixed(crate::notify::Directory::from_registries(
+            crate::config::NotificationsConfig::default(),
+            Vec::new(),
+            None,
+        ));
+        host.tell(Arc::clone(&hub));
+        let reads = hub.subscribe("en");
+        reads.read_services(true);
+        let apart = hub.subscribe("en");
+        host.publish("asks/changed", r#"{"id":"a1","revision":2}"#)
+            .expect("told");
+        let line: Value = serde_json::from_slice(&reads.take()[0]).expect("a line");
+        assert_eq!(
+            line,
+            serde_json::json!({"jsonrpc": "2.0", "method": "asks/changed", "params": {"id": "a1", "revision": 2}})
+        );
+        assert!(apart.take().is_empty(), "its key may not read services");
+        assert!(
+            host.publish("asks/changed", "[1]").is_err(),
+            "a push carries an object"
+        );
     }
 
     #[test]

@@ -1410,6 +1410,7 @@ pub trait SessionService: Send + Sync {
 }
 pub struct ServiceInfo { pub id: String, pub title: String, pub server: Option<String>, pub tools: Vec<ToolInfo>, pub skill: Option<String>, pub skill_files: Vec<SkillFile> }
 pub struct ToolInfo { pub name: String, pub description: String, pub input_schema: String }   // JSON text of an object
+pub struct ToolCall { pub tool: String, pub arguments: String, pub session: Option<String>, pub exposed: Vec<String>, pub folder: Option<String> }   // `::in_session(session, exposed)`, `::in_folder(folder)`: the `cwd` the session was opened with, as the client wrote it
 pub struct Outcome { pub result: Option<String>, pub note: Option<String>, pub ask: Option<Question> }   // `Outcome::done(json)`, `::asking(question)`, `.noting(text)`
 pub struct Question { pub title: String, pub text: String, pub digest: String, pub state: String }
 pub enum Answer { Allowed, Silent, Declined }
@@ -1417,6 +1418,8 @@ pub enum Refusal { BadParams, NotFound, Refused }
 pub struct ControlReply { pub result: Option<String>, pub refusal: Option<Refusal>, pub message: Option<String> }
 pub fn is_id(text: &str) -> bool;   // 1 to 32 lower-case letters, digits and `_`
 ```
+
+`ServiceHost::publish(method, params)` tells the clients of the host that may read what services give (the windows whose key holds `services.setup`) that `method` happened, `params` being the text of a JSON object: a push says what moved, never the data. The default answers that this host has no window to tell. `canoa-asks` uses it for `asks/changed`.
 
 `ServiceInfo::problem()` says why a provider cannot be offered (an id that is no word, tools with no server, a repeated tool, an input schema that is no JSON object, a skill with no `SKILL.md` or a path that leaves its folder). `id` is the key of the service's table of canoa.cfg (`[host.services.ID]`) and the namespace of its control methods (`ID/accounts`, answered to a key holding `services.setup`); `server` is the MCP server a session is given when a connection's key holds `services` and `offered` is true; `skill` and its files are delivered with it.
 

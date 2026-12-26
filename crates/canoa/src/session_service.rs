@@ -272,6 +272,9 @@ pub struct ToolCall {
     /// ([`Outcome::exposes`]), such as `tool:canoa-mail/mail_read`.
     #[map(default)]
     pub exposed: Vec<String>,
+    /// The folder the session was opened with (the `cwd` of its `session/new`, `session/load` or `session/resume`), as the client
+    /// wrote it; none while the host does not know it. Two folders are two places, whatever repository they belong to.
+    pub folder: Option<String>,
 }
 
 impl ToolCall {
@@ -283,6 +286,7 @@ impl ToolCall {
             arguments: arguments.into(),
             session: None,
             exposed: Vec::new(),
+            folder: None,
         }
     }
 
@@ -291,6 +295,13 @@ impl ToolCall {
     pub fn in_session(mut self, session: Option<String>, exposed: Vec<String>) -> Self {
         self.session = session;
         self.exposed = exposed;
+        self
+    }
+
+    /// This call made in a session opened with `folder`.
+    #[must_use]
+    pub fn in_folder(mut self, folder: Option<String>) -> Self {
+        self.folder = folder;
         self
     }
 
@@ -696,6 +707,17 @@ pub trait ServiceHost: Send + Sync {
         Err("this host keeps no files for a service".to_owned())
     }
 
+    /// Tells the clients of this host that may read what services give (the windows whose key holds the `services` grant) that
+    /// `method` happened, as a notification of the control channel whose `params` are `params`, the text of a JSON object. A push
+    /// carries what moved, not the data: the client asks the service's own methods for the rest.
+    ///
+    /// # Errors
+    ///
+    /// Why nobody can be told: this host keeps no window to tell, or `params` is not a JSON object.
+    fn publish(&self, _method: &str, _params: &str) -> Result<(), String> {
+        Err("this host keeps no window to tell".to_owned())
+    }
+
     /// A new id for a secret: a random UUID in lower-case hex.
     ///
     /// # Errors
@@ -811,6 +833,19 @@ mod tests {
     }
 
     #[test]
+    fn a_call_carries_the_folder_its_session_was_opened_with() {
+        let call = ToolCall::new("find", "{}");
+        assert_eq!(call.folder, None);
+        let call = call.in_folder(Some("/work/app".into()));
+        assert_eq!(call.folder.as_deref(), Some("/work/app"));
+        // An older text with no folder still reads: the member is optional.
+        let read =
+            crate::typed::from_json::<ToolCall>(r#"{"tool":"t","arguments":"{}","session":null}"#)
+                .unwrap();
+        assert_eq!(read.folder, None);
+    }
+
+    #[test]
     fn arguments_that_do_not_fit_say_which_member() {
         let why = ToolCall::new("find", r#"{"text":"a","limit":"many"}"#)
             .arguments::<Find>()
@@ -910,6 +945,8 @@ mod tests {
         assert!(held.ext_secret("id").is_err());
         assert!(held.put_ext_secret("id", "x").is_err());
         assert!(held.forget_ext_secret("id").is_err());
+        // A host with no window to tell says so, and does not pretend it did.
+        assert!(held.publish("asks/changed", "{}").is_err());
         assert!(host(&context).is_some());
         let other = register(Arc::new(None_));
         assert_ne!(other.context(), context);
