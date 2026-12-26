@@ -135,6 +135,7 @@ CANOA_TEST_PYTHON=python3 CANOA_TEST_NODE=node cargo test -p canoa-host --lib pr
 CANOA_TEST_STDIO_PROVIDER=<libcoqui_acp_harness-stdio-provider> CANOA_TEST_FAKE_STDIO=<fake_stdio_cli> cargo test -p canoa-host --test history_replay -- --ignored   # coqui-acp builds both with `--features kind --examples`
 # A test that needs what a machine may not have is `#[ignore = "<what it needs>"]`, never a pass that did not run; `cargo test` reports the count. Run the ones this machine can:
 cargo test -p canoa-host --lib -- --ignored a_skill_directory_that_is_a_link a_link_to_a_file_outside a_dot_name_is_refused_by_its_short_name   # Windows: symbolic links (Developer Mode or elevated) and 8.3 short names
+CANOA_AOS_VECTORS=<agent-overlay-spec>/tests/vectors cargo test -p canoa-host --all-features --lib the_specifications_vectors -- --ignored --nocapture   # the overlay specification's cases through the host's own reading of overlays; prints passed, failed and not applicable per file, and fails while any case does
 cargo test -p canoa-launch --lib -- --ignored a_base_folder_cannot_vouch   # Windows: elevated, for the restore privilege
 cargo test -p canoa-host --all-features -- --ignored discover_nearby_reports a_connection_from_another_user   # Linux: passwordless sudo and setpriv
 CANOA_TEST_SSH=/usr/sbin/sshd cargo test -p canoa-host --test environments_ssh -- --ignored   # Linux: a machine over the secure shell as an environment, against a private sshd on loopback the test starts (ssh-keygen on PATH); ignored without the variable
