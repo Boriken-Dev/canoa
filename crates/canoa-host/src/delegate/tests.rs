@@ -635,6 +635,7 @@ mod roles {
             role: &str,
             _who: &Principal,
             tried: &[String],
+            _left_out: &[String],
         ) -> Result<Pick, role::NoPick> {
             self.picked.lock().expect("picked").push(tried.to_vec());
             let seat = [seat("a", "big"), seat("b", "small")]

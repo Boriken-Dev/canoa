@@ -83,6 +83,8 @@ struct RunTool {
     project: Option<String>,
     /// How the role's members are ordered: priority, headroom, round_robin or least_recent, or several with commas.
     strategy: Option<String>,
+    /// Members of the role to leave out of this run: those on the agent entries or accounts of these names.
+    not: Option<Vec<String>>,
 }
 
 /// What `status` and `stop` take.
@@ -758,6 +760,7 @@ impl Server {
             title: args.title.as_deref(),
             project: args.project.as_deref(),
             strategy: args.strategy.as_deref(),
+            left_out: args.not.as_deref().unwrap_or_default(),
             config: self.config.as_deref(),
         };
         let (home, rows, row, brief) = starting::prepare(
@@ -770,7 +773,7 @@ impl Server {
             (&home, &rows),
             &row,
             &brief,
-            (row.config.as_deref(), true),
+            (row.config.as_deref(), true, start.left_out),
         )?;
         begun_result(&home, &rows, begun)
     }

@@ -175,6 +175,11 @@ impl NoPick {
     }
 }
 
+/// The names a run's session leaves out of its roles; none for any other session.
+fn left_out(session: &Session) -> &[String] {
+    session.run().map_or(&[], |rule| &rule.left_out)
+}
+
 /// The principal of `session`'s connection.
 fn principal(session: &Session) -> Result<Principal, A2aError> {
     session
@@ -342,7 +347,7 @@ pub(super) fn pick(
             .ok_or_else(|| NoPick::Failed("the host is stopping".to_owned()).error())?,
         principal(session)?,
     );
-    host.pick_role(role, &who, tried)
+    host.pick_role(role, &who, tried, left_out(session))
         .map_err(|none| none.error())
 }
 
@@ -366,7 +371,7 @@ pub(super) fn next(engine: &Engine, session: &Session, run: &Run) -> Result<Pick
     let (Some(host), Ok(who)) = (engine.host(), principal(session)) else {
         return Err("the delegating connection has ended".to_owned());
     };
-    host.pick_role(&run.role, &who, &run.tried)
+    host.pick_role(&run.role, &who, &run.tried, left_out(session))
         .map_err(|none| none.why().to_owned())
 }
 

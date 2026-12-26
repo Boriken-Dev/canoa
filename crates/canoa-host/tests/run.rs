@@ -2082,3 +2082,109 @@ fn a_run_whose_program_never_answers_fails_after_the_second_start() {
     let count = |key: &str| lines.iter().filter(|line| !line[key].is_null()).count();
     assert_eq!((count("silent"), count("prompt")), (2, 0), "{lines:?}");
 }
+
+/// Two scripted agents, `ana` before `bo` in the role `r`; `bo` takes one run at a time.
+fn two_members() -> String {
+    let program = quoted(&example("stdio_agent", false).to_string_lossy());
+    let agent = |name: &str| {
+        format!(
+            "[host.agents.{name}]\nprogram = {program}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n\n"
+        )
+    };
+    format!(
+        "{}{}[host.roles.r]\nmembers = [\n  {{ agent = \"ana\", priority = 2 }},\n  {{ agent = \"bo\", priority = 1, max_concurrent = 1 }},\n]\n",
+        agent("ana"),
+        agent("bo")
+    )
+}
+
+/// `--not` keeps a member out of one run; the next run takes it, and a follow-up goes on as any does.
+#[test]
+fn a_member_left_out_of_a_run_does_not_take_it() {
+    let place = Place::new(&two_members());
+    let left = place.detached("Say hello", &["--role", "r", "--not", "ana"]);
+    waits_for_hello(&place, &left);
+    let usual = place.detached("Say hello", &["--role", "r"]);
+    waits_for_hello(&place, &usual);
+    let tasks = place.tasks();
+    assert_eq!(
+        (&tasks[&left]["agent"], &tasks[&usual]["agent"]),
+        (&Value::from("bo"), &Value::from("ana"))
+    );
+    let output = place.run(&["task", &left, "--send", "Say hello"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let tasks = place.tasks();
+    let (next, row) = tasks
+        .iter()
+        .find(|(_, row)| row["follows"] == left.as_str())
+        .expect("the follow-up");
+    assert_eq!(row["agent"], "bo", "{row}");
+    waits_for_hello(&place, next);
+}
+
+/// With every member left out or full the run ends with 4, saying which were left out.
+#[test]
+fn a_run_with_every_member_left_out_or_full_ends_with_4_and_says_which() {
+    let place = Place::new(&two_members());
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let refused = |not: &[&str]| {
+        let mut args = vec![
+            "run",
+            "--role",
+            "r",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ];
+        args.extend(not.iter().flat_map(|name| ["--not", name]));
+        let output = place.run(&args);
+        assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let none = refused(&["ana", "bo"]);
+    assert!(
+        none.contains("no member of role r is left to take the run; left out of this run: ana, bo"),
+        "{none}"
+    );
+    // `bo` holds its one place while its task waits.
+    let held = place.detached("Wait", &["--role", "r", "--not", "ana"]);
+    let full = refused(&["ana"]);
+    assert!(
+        full.contains("AtCapacity") && full.contains("left out of this run: ana"),
+        "{full}"
+    );
+    let output = place.run(&["task", &held, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+/// A name canoa.cfg does not have would leave nothing out, and `--not` is a role's.
+#[test]
+fn a_name_left_out_that_nothing_has_is_refused_and_an_agent_run_takes_none() {
+    let place = Place::new(&two_members());
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    for (args, why) in [
+        (
+            ["--role", "r", "--not", "Bo"],
+            "no agent entry or account \"Bo\"",
+        ),
+        (["--agent", "ana", "--not", "bo"], "cannot be used with"),
+    ] {
+        let mut all = vec![
+            "run",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ];
+        all.extend(args);
+        let output = place.run(&all);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(said(&output).contains(why), "{}", said(&output));
+    }
+    assert!(place.tasks().is_empty());
+}

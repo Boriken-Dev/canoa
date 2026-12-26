@@ -208,6 +208,7 @@ pub(crate) trait Host: Send + Sync {
         _role: &str,
         _who: &Principal,
         _tried: &[String],
+        _left_out: &[String],
     ) -> Result<role::Pick, role::NoPick> {
         Err(role::NoPick::Refused("this host has no roles".to_owned()))
     }

@@ -1461,7 +1461,7 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
     let none = |_: &crate::config::RoleMember| None::<String>;
     // The first member with usage takes it, and says how it was chosen.
     let first = control
-        .delegation_pick("planner", &none, &[])
+        .delegation_pick("planner", &none, &[], &[])
         .expect("a member");
     assert_eq!(first.seat.id, "Claude/moved///");
     assert_eq!(first.seat.agent, "Claude");
@@ -1470,7 +1470,7 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
     assert!(!first.retry, "a role retries a task only when it says so");
     // A member that has had the task is left out, so the next takes it; once each has had it, none is left.
     let second = control
-        .delegation_pick("planner", &none, std::slice::from_ref(&first.seat.id))
+        .delegation_pick("planner", &none, std::slice::from_ref(&first.seat.id), &[])
         .expect("the next member");
     assert_eq!(second.seat.id, "Claude/plain///");
     let spent = control
@@ -1478,6 +1478,7 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
             "planner",
             &none,
             &[first.seat.id.clone(), second.seat.id.clone()],
+            &[],
         )
         .expect_err("every member that can serve has had it");
     assert!(
@@ -1486,7 +1487,7 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
     );
     assert!(matches!(
         control
-            .delegation_pick("nobody", &none, &[])
+            .delegation_pick("nobody", &none, &[], &[])
             .expect_err("no such role"),
         crate::delegate::role::NoPick::Refused(why) if why.contains("no role called nobody")
     ));
@@ -1496,7 +1497,7 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
     };
     assert_eq!(
         control
-            .delegation_pick("planner", &no_moved, &[])
+            .delegation_pick("planner", &no_moved, &[], &[])
             .expect("the next")
             .seat
             .id,
@@ -1539,7 +1540,7 @@ retry_task = true
     );
     let retry_home = home_with_roles("roles-delegation-retry", &retrying);
     let pick = say_control(&retry_home)
-        .delegation_pick("planner", &none, &[])
+        .delegation_pick("planner", &none, &[], &[])
         .expect("a member");
     assert!(pick.retry, "a role with retry_task on retries a task");
     let _ = fs::remove_dir_all(&retry_home.root);

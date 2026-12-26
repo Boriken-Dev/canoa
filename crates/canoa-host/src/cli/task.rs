@@ -1126,7 +1126,7 @@ fn follow_up(
         (home, rows),
         &follow_up,
         text,
-        (follow_up.config.as_deref(), true),
+        (follow_up.config.as_deref(), true, &[]),
     )
 }
 

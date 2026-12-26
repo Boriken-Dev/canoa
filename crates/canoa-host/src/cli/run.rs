@@ -66,6 +66,10 @@ pub(super) struct RunArgs {
     /// each settling the ties of the ones before it.
     #[arg(long, conflicts_with = "agent")]
     pub(super) strategy: Option<String>,
+    /// Leave a member of the role out of this run: every member on the agent entry or the account of this name. May be given
+    /// more than once.
+    #[arg(long = "not", value_name = "NAME", conflicts_with = "agent")]
+    pub(super) left_out: Vec<String>,
     /// Write the agent's reply to this file rather than standard output.
     #[arg(long)]
     pub(super) out: Option<PathBuf>,
@@ -151,6 +155,8 @@ pub(super) struct Start<'a> {
     pub(super) title: Option<&'a str>,
     pub(super) project: Option<&'a str>,
     pub(super) strategy: Option<&'a str>,
+    /// The names whose members the run leaves out of its role.
+    pub(super) left_out: &'a [String],
     /// canoa.cfg, as `--config` or `CANOA_CONFIG` names it.
     pub(super) config: Option<&'a str>,
 }
@@ -158,7 +164,7 @@ pub(super) struct Start<'a> {
 /// `canoa run`.
 pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     if let Some(id) = &args.runner {
-        return hold(id, args.config.as_deref(), front);
+        return hold(id, (args.config.as_deref(), &args.left_out), front);
     }
     let start = Start {
         role: args.role.as_deref(),
@@ -169,6 +175,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         title: args.title.as_deref(),
         project: args.project.as_deref(),
         strategy: args.strategy.as_deref(),
+        left_out: &args.left_out,
         config: args.config.as_deref(),
     };
     let (home, rows, row, brief) = prepare(
@@ -186,7 +193,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         (&home, &rows),
         &row,
         &brief,
-        (row.config.as_deref(), shown),
+        (row.config.as_deref(), shown, &args.left_out),
     )
 }
 
@@ -244,6 +251,22 @@ pub(super) fn prepare(
         return Err(Failed::usage(
             "a strategy orders a role's members: it is not given with an agent",
         ));
+    }
+    if !start.left_out.is_empty() && start.agent.is_some() {
+        return Err(Failed::usage(
+            "`not` leaves members of a role out: it is not given with an agent",
+        ));
+    }
+    // A name nothing has would leave nothing out without a word.
+    if let Some(name) = start
+        .left_out
+        .iter()
+        .find(|name| !crate::roles::is_named(&config, name))
+    {
+        return Err(Failed::usage(format!(
+            "{} has no agent entry or account {name:?} to leave out",
+            canoa::brand::CONFIG_FILE
+        )));
     }
     let home = home_of(front)?;
     // A home a run makes is this user's alone, as the runs in it are.
@@ -397,9 +420,15 @@ pub(super) fn launch(
     (home, rows): (&Home, &Runs),
     row: &Run,
     brief: &str,
-    (config, shown): (Option<&str>, Shown<'_>),
+    (config, shown, left_out): (Option<&str>, Shown<'_>, &[String]),
 ) -> Result<(), Failed> {
-    let begun = begin(front, (home, rows), row, brief, (config, shown.detach))?;
+    let begun = begin(
+        front,
+        (home, rows),
+        row,
+        brief,
+        (config, shown.detach, left_out),
+    )?;
     after(front, (home, rows), begun, shown)
 }
 
@@ -446,11 +475,11 @@ pub(super) fn begin(
     (home, rows): (&Home, &Runs),
     row: &Run,
     brief: &str,
-    (config, detached): (Option<&str>, bool),
+    (config, detached, left_out): (Option<&str>, bool, &[String]),
 ) -> Result<Begun, Failed> {
     let id = row.id.clone();
     let dir = runs::run_dir(home.dir(), &id);
-    let mut child = start_runner(&id, (&dir, detached), config, front)?;
+    let mut child = start_runner(&id, (&dir, detached), (config, left_out), front)?;
     // The brief goes to the runner over its standard input, never through a file another process could change meanwhile; a
     // runner that refused before reading it ends, which the loop below reports.
     if let Some(mut input) = child.stdin.take() {
@@ -539,7 +568,7 @@ pub(super) fn brief_of(text: String) -> Result<String, Failed> {
 fn start_runner(
     id: &str,
     (dir, detached): (&Path, bool),
-    config: Option<&str>,
+    (config, left_out): (Option<&str>, &[String]),
     front: &dyn Front,
 ) -> Result<std::process::Child, Failed> {
     let program = front
@@ -556,6 +585,8 @@ fn start_runner(
     command
         .args(&program.args)
         .args(["run", "--runner", id])
+        // Told to the runner and kept nowhere: a follow-up runs on the member that ran.
+        .args(left_out.iter().map(|name| format!("--not={name}")))
         // A run started from a run's agent's shell hands its task's bearer to nothing it starts.
         .env_remove(canoa::brand::TASK_URL)
         .env_remove(canoa::brand::TASK_TOKEN)
@@ -610,7 +641,11 @@ pub(super) fn home_key(home: &Home) -> Result<cabuya::auth::Identity, String> {
 }
 
 /// `canoa run --runner ID`: takes the run, then holds it to its end. A run another runner holds, or that ended, is refused.
-fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed> {
+fn hold(
+    id: &str,
+    (config, left_out): (Option<&str>, &[String]),
+    front: &dyn Front,
+) -> Result<(), Failed> {
     if !runs::is_id(id) {
         return Err(Failed::usage("--runner takes a run's id"));
     }
@@ -649,7 +684,14 @@ fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed>
     };
     let keeper = runner::Keeper::start(rows, &runs_dir, (id, &holder), seats.clone());
     let mut row = row;
-    match serve_run(id, &home, config, front, (&keeper, &mut row), seats) {
+    match serve_run(
+        id,
+        &home,
+        (config, left_out),
+        front,
+        (&keeper, &mut row),
+        seats,
+    ) {
         Ok((ended, runner::Ended::Final)) => {
             if !keeper.finish(&ended) {
                 tracing::warn!(run = id, "the run's last row was not written");
@@ -678,7 +720,7 @@ fn hold(id: &str, config: Option<&str>, front: &dyn Front) -> Result<(), Failed>
 fn serve_run(
     id: &str,
     home: &Home,
-    config: Option<&str>,
+    (config, left_out): (Option<&str>, &[String]),
     front: &dyn Front,
     (keeper, row): (&runner::Keeper, &mut Run),
     seats: Option<std::sync::Arc<runs::seats::SeatBook>>,
@@ -697,6 +739,7 @@ fn serve_run(
         model: row.model.clone(),
         effort: row.effort.clone(),
         strategies: row.strategy.as_deref().map(strategies_of).transpose()?,
+        left_out: left_out.to_vec(),
     };
     let profile = ask
         .agent
@@ -721,6 +764,7 @@ fn serve_run(
                 row.depth
                     .and_then(|depth| u32::try_from(depth).ok())
                     .unwrap_or(1),
+                ask.left_out.clone(),
             ),
         ),
         seats,

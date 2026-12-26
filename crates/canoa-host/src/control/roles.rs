@@ -468,8 +468,8 @@ impl Control {
             .collect()
     }
 
-    /// The member of the role `name` that takes a task now, the members `barred` and those in `tried` left out, and its turn taken as a
-    /// new session of the role would take it.
+    /// The member of the role `name` that takes a task now, the members `barred`, those in `tried` and those on an entry or account
+    /// named in `left_out` left out, and its turn taken as a new session of the role would take it.
     ///
     /// # Errors
     ///
@@ -479,6 +479,7 @@ impl Control {
         name: &str,
         barred: Barred<'_>,
         tried: &[String],
+        left_out: &[String],
     ) -> Result<crate::delegate::role::Pick, crate::delegate::role::NoPick> {
         use crate::delegate::role::{NoPick, Pick, Seat};
         let accounts = self.accounts().map_err(|(_, why)| NoPick::Failed(why))?;
@@ -491,8 +492,28 @@ impl Control {
         usable
             .members
             .retain(|member| barred(member).is_none() && !tried.contains(&member.id()));
+        let mut out = Vec::new();
+        usable.members.retain(|member| {
+            let left = left_out
+                .iter()
+                .any(|name| roles::runs_on(&config, member, name));
+            if left {
+                out.push(member.id().trim_end_matches('/').to_owned());
+            }
+            !left
+        });
+        // What a refusal adds, so that it says which members were never asked.
+        let note = if out.is_empty() {
+            String::new()
+        } else {
+            format!("; left out of this run: {}", out.join(", "))
+        };
         if usable.members.is_empty() {
-            return Err(if tried.is_empty() {
+            return Err(if !out.is_empty() {
+                NoPick::NoRoom(format!(
+                    "no member of role {name} is left to take the run{note}"
+                ))
+            } else if tried.is_empty() {
                 NoPick::Refused("no member of the role may be used by this connection".to_owned())
             } else {
                 NoPick::NoRoom("every member the connection may use has had the task".to_owned())
@@ -536,7 +557,7 @@ impl Control {
             }
             let assigned = board()
                 .assign(&ask, coqui_acp_history::TurnRecord::new(now))
-                .map_err(|none| NoPick::NoRoom(no_room(&none.0)))?;
+                .map_err(|none| NoPick::NoRoom(no_room(&none.0) + &note))?;
             return Ok(pick(&assigned.chosen, None));
         };
         let candidates: Vec<String> = usable
@@ -604,7 +625,9 @@ impl Control {
                 let ticket = crate::run::seats::Ticket::new(book, run);
                 Ok(pick(&chosen, Some(std::sync::Arc::new(ticket))))
             }
-            Err(crate::run::seats::Refused::Choice(none)) => Err(NoPick::NoRoom(no_room(&none))),
+            Err(crate::run::seats::Refused::Choice(none)) => {
+                Err(NoPick::NoRoom(no_room(&none) + &note))
+            }
             Err(crate::run::seats::Refused::Failed(why)) => Err(NoPick::Failed(why)),
         }
     }

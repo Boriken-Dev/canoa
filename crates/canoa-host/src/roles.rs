@@ -61,6 +61,40 @@ pub(crate) fn pool_of(config: &Config, name: &str, role: &RoleConfig) -> Pool<Ro
     role.pool(name, &|agent| group_of(config, agent), settings)
 }
 
+/// Whether `member` runs on the agent entry or the account called `name`: its entry, its account (its entry's default when it
+/// names none), or one of the accounts of a pool that is its account.
+pub(crate) fn runs_on(config: &Config, member: &RoleMember, name: &str) -> bool {
+    if member.agent == name {
+        return true;
+    }
+    let entry = config
+        .entries
+        .iter()
+        .find(|entry| entry.name == member.agent);
+    let account = member.account.as_deref().or_else(|| match &entry?.kind {
+        EntryKind::Harness { accounts, .. } => {
+            Some(accounts.first().map_or(LOCAL_ACCOUNT, String::as_str))
+        }
+        _ => None,
+    });
+    account.is_some_and(|account| {
+        account == name
+            || config
+                .pools
+                .get(account)
+                .is_some_and(|pool| pool.accounts.iter().any(|each| each == name))
+    })
+}
+
+/// Whether canoa.cfg has an agent entry, an account or a pool of accounts called `name`; `local`, every agent's own login, is
+/// one.
+pub(crate) fn is_named(config: &Config, name: &str) -> bool {
+    name == LOCAL_ACCOUNT
+        || config.entries.iter().any(|entry| entry.name == name)
+        || config.accounts.contains_key(name)
+        || config.pools.contains_key(name)
+}
+
 /// The members of `pool` whose usage is read together, best first: those of one priority while priority decides first, since a
 /// lower one is not chosen while a higher one can serve, else all of them.
 pub(crate) fn levels(pool: &Pool<RoleMember>) -> Vec<Vec<usize>> {

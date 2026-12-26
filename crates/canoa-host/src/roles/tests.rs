@@ -858,3 +858,39 @@ mod hub {
         assert!(told_of(&watching, "roles/moved").is_some());
     }
 }
+
+#[test]
+fn a_name_left_out_takes_a_member_by_its_entry_its_account_or_an_account_of_its_pool() {
+    let config = Config::from_str_in(
+        "[host.accounts.one]\nkind = \"anthropic-api-key\"\nid = \"id-one\"\n\
+         [host.accounts.two]\nkind = \"anthropic-api-key\"\nid = \"id-two\"\n\
+         [host.pools.keys]\nstandard = \"anthropic-api\"\naccounts = [\"two\"]\n\
+         [host.agents.Claude]\nharness = \"claude\"\naccounts = [\"one\", \"keys\"]\n\
+         [host.agents.plain]\nprogram = \"agent\"\n",
+        std::path::Path::new("/canoa"),
+    )
+    .expect("parses");
+    let member = |agent: &str, account: Option<&str>| RoleMember {
+        agent: agent.to_owned(),
+        account: account.map(str::to_owned),
+        ..RoleMember::default()
+    };
+    let taken = |member: &RoleMember| {
+        ["Claude", "plain", "one", "two", "keys", "local"]
+            .into_iter()
+            .filter(|name| super::runs_on(&config, member, name))
+            .collect::<Vec<_>>()
+    };
+    // A member that names no account runs on its entry's first.
+    assert_eq!(taken(&member("Claude", None)), ["Claude", "one"]);
+    assert_eq!(taken(&member("Claude", Some("two"))), ["Claude", "two"]);
+    assert_eq!(
+        taken(&member("Claude", Some("keys"))),
+        ["Claude", "two", "keys"]
+    );
+    assert_eq!(taken(&member("plain", None)), ["plain"]);
+    for name in ["Claude", "plain", "one", "keys", "local"] {
+        assert!(super::is_named(&config, name), "{name}");
+    }
+    assert!(!super::is_named(&config, "claude"));
+}

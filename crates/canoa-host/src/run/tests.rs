@@ -105,7 +105,7 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
         (
             &id,
             folder.to_owned(),
-            (crate::config::RunLimits::default(), 1),
+            (crate::config::RunLimits::default(), 1, Vec::new()),
         ),
         None,
     )
@@ -197,7 +197,7 @@ fn a_runners_pipe_answers_the_homes_key_and_refuses_any_other() {
         (
             &id,
             folder.clone(),
-            (crate::config::RunLimits::default(), 1),
+            (crate::config::RunLimits::default(), 1, Vec::new()),
         ),
         None,
     )

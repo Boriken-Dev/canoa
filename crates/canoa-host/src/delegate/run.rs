@@ -81,6 +81,8 @@ pub(crate) struct RunRule {
     pub(crate) limits: crate::config::RunLimits,
     /// How deep in runs the run is: 1 for one a person started, one more for each run's agent it was started from.
     pub(crate) depth: u32,
+    /// The names of the agent entries and accounts whose members the run's role does not give it.
+    pub(crate) left_out: Vec<String>,
 }
 
 impl RunRule {
@@ -90,6 +92,7 @@ impl RunRule {
             approvals,
             limits: crate::config::RunLimits::default(),
             depth: 1,
+            left_out: Vec::new(),
         }
     }
 
@@ -97,6 +100,13 @@ impl RunRule {
     #[must_use]
     pub(crate) fn with_limits(mut self, limits: crate::config::RunLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// The rule of a run that leaves the members of `left_out` out of its role.
+    #[must_use]
+    pub(crate) fn with_left_out(mut self, left_out: Vec<String>) -> Self {
+        self.left_out = left_out;
         self
     }
 

@@ -43,6 +43,8 @@ pub(crate) struct Ask {
     pub(crate) effort: Option<String>,
     /// How the role's members are ordered, in place of the role's own `strategy`.
     pub(crate) strategies: Option<coqui_acp_pool::Strategies>,
+    /// The names whose members the run leaves out of its role.
+    pub(crate) left_out: Vec<String>,
 }
 
 /// canoa.cfg as a runner serves it: every entry inside this process only, no control channel and no web app, the delegation on
@@ -177,7 +179,11 @@ pub(crate) fn bind(
     config: &Config,
     identity: Identity,
     (program, args): (PathBuf, Vec<std::ffi::OsString>),
-    (id, folder, (limits, depth)): (&str, PathBuf, (crate::config::RunLimits, u32)),
+    (id, folder, (limits, depth, left_out)): (
+        &str,
+        PathBuf,
+        (crate::config::RunLimits, u32, Vec<String>),
+    ),
     seats: Option<Arc<super::seats::SeatBook>>,
 ) -> Result<Bound, String> {
     crate::scripts::use_home(runs);
@@ -191,7 +197,8 @@ pub(crate) fn bind(
         .without_daemons();
     let rule = RunRule::new(approvals(config))
         .with_limits(limits)
-        .with_depth(depth);
+        .with_depth(depth)
+        .with_left_out(left_out);
     // A run opens one session: a process kept ahead for the next would be started for nothing.
     let mut config = config.clone();
     config.warm.ahead = 0;

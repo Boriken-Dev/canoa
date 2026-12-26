@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::run_both_ways::{raw_control, reaches, scripted_with, steps, tool};
-use super::{Place, said, scripted};
+use super::{Place, said, scripted, two_members};
 
 /// How long a test waits for anything the server says.
 const ANSWER: Duration = Duration::from_secs(120);
@@ -464,4 +464,30 @@ fn mcp_tasks_run_from_a_run_at_max_depth_is_refused_naming_it() {
         "{texts:?}"
     );
     assert!(place.tasks().is_empty());
+}
+
+#[test]
+fn mcp_tasks_run_leaves_out_the_members_it_is_told_to() {
+    let place = Place::new(&two_members());
+    let mut mcp = Mcp::start(&place, &[]);
+    let work = place.work();
+    let (failed, texts) = mcp.tool(
+        "run",
+        &json!({"brief": "Say hello", "cwd": work, "role": "r", "not": ["ana"]}),
+    );
+    assert!(!failed, "{texts:?}");
+    let id = Mcp::row_of(&texts)["id"]
+        .as_str()
+        .expect("an id")
+        .to_owned();
+    assert_eq!(place.tasks()[&id]["agent"], "bo");
+    let (failed, texts) = mcp.tool(
+        "run",
+        &json!({"brief": "Say hello", "cwd": work, "role": "r", "not": ["ana", "bo"]}),
+    );
+    assert!(failed, "{texts:?}");
+    assert!(
+        texts[0].starts_with("exit 4, ") && texts[0].contains("left out of this run: ana, bo"),
+        "{texts:?}"
+    );
 }
