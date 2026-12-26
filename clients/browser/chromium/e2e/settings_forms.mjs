@@ -183,8 +183,9 @@ async function reveal(page, label, at = [800, 450]) {
 }
 const pressing = async (page, label, at) => {
   const node = await reveal(page, label, at);
-  // Firefox gives a click to the widget under the pointer, and a switch or a header is wider than what answers: the click goes near its start.
-  await pointer(page, node.x + (firefox ? Math.min(25, node.width / 2) : node.width / 2), node.y + node.height / 2);
+  // The place a screen reader is told of is wider than a switch or a header that answers the mouse, and a browser may give a press to what is
+  // drawn under the pointer (Firefox always, the others when the button is up late): the press goes near its start, where the control is.
+  await pointer(page, node.x + Math.min(25, node.width / 2), node.y + node.height / 2);
   await sleep(500);
 };
 /** The full label of the text field whose first line (without " (required)") is `name`. */
