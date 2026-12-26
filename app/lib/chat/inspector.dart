@@ -14,7 +14,7 @@ import '../usage/spend_model.dart' show SpendRow;
 import '../usage/tokens_view.dart' show tokenColumns;
 import '../workspace/open_in.dart' show WorkspaceOpener;
 import 'background_tasks.dart';
-import 'context_kinds.dart';
+import 'package:canoa_client/chat/context_kinds.dart';
 import 'context_pill.dart' show compactPrompt;
 import 'delegation_view.dart' show lineage;
 import 'git_changes.dart';

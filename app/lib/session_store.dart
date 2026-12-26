@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'acp/chat_connection.dart';
+import 'package:canoa_client/acp/chat_connection.dart';
 import 'acp/client.dart';
 import 'acp/connect.dart' show plainOnLoopback;
 import 'acp/delegate.dart';
@@ -27,7 +27,7 @@ import 'package:flutter/foundation.dart';
 import 'chat/agent_events.dart';
 import 'chat/attachments.dart';
 import 'chat/cache_lifetime.dart';
-import 'chat/context_kinds.dart';
+import 'package:canoa_client/chat/context_kinds.dart';
 import 'chat/image_fit.dart';
 import 'client/relation.dart';
 import 'chat/git_changes.dart';

@@ -1,1 +1,1 @@
-export 'local_agent_stub.dart' if (dart.library.io) 'local_agent_io.dart';
+export 'package:canoa_client/acp/local_agent.dart';

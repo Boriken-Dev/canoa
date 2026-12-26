@@ -21,7 +21,7 @@ const _files = [
   'lib/main.dart',
   'lib/session_store.dart',
   'lib/store/programs_view.dart',
-  'lib/workspace/workspace_template.dart',
+  '../clients/dart/canoa_client/lib/workspace/workspace_template.dart',
   'lib/rail/session_rail.dart',
   'lib/rail/session_groups.dart',
   'lib/ledger/ledger_list.dart',
