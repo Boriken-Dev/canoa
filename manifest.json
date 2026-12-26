@@ -4371,8 +4371,8 @@
       "counts": {
         ".github": 3,
         "docs": 8,
-        "example": 152,
-        "test": 378
+        "example": 144,
+        "test": 370
       },
       "deletedFlaggedFiles": [],
       "directories": [
