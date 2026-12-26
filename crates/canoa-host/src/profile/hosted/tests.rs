@@ -694,6 +694,17 @@ fn an_overlays_mcp_server_gets_its_overlays_own_variables() {
     );
 }
 
+#[test]
+fn an_overlays_mcp_server_text_reads_no_passed_variable_and_the_refusal_names_the_entry() {
+    let (item, server) =
+        overlay_server("env = { MODE = \"${HOST_SECRET}\" }\nenv_passthrough = [\"HOST_SECRET\"]");
+    assert!(server.is_none(), "{item}");
+    let said = item.to_string();
+    assert!(said.contains("mcp.team.env.MODE"), "{said}");
+    assert!(said.contains("secret-placeholder"), "{said}");
+    assert!(!said.contains(SECRET), "{said}");
+}
+
 fn digest_of(temp: &Temp, path: &str) -> String {
     aos::read_tree(&aos::StdFs, &temp.0.join(path), &aos::Settings::default())
         .expect("read")

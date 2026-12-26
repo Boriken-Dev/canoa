@@ -423,6 +423,19 @@ pub(super) fn ready_mcp(
         McpServer::Http { .. } => "http",
         McpServer::Sse { .. } => "sse",
     };
+    // The variables a stdio server is passed under their own names: no text of its entry may read what they hold.
+    let passed: Vec<&str> = match server {
+        McpServer::Stdio { env, .. } => env
+            .iter()
+            .filter(|(name, value)| {
+                matches!(value, EnvValue::Reference { reference, .. }
+                    if reference.strip_prefix("env:") == Some(name.as_str()))
+            })
+            .map(|(name, _)| name.as_str())
+            .filter(|name| lookup(name).is_some())
+            .collect(),
+        McpServer::Http { .. } | McpServer::Sse { .. } => Vec::new(),
+    };
     let mut value = |key: &str, label: &str, raw: &EnvValue| -> Result<Option<String>, String> {
         match (raw, overlay) {
             (EnvValue::Text(text), Some(aos)) => {
@@ -441,11 +454,14 @@ pub(super) fn ready_mcp(
                     if same("AOS_OVERLAY_NAME") {
                         return Ok(Some(aos::normalize_name(&aos.identity)));
                     }
+                    if passed.iter().any(|name| same(name)) {
+                        return Err(aos::Error::new(aos::Class::SecretPlaceholder, variable));
+                    }
                     env.lookup(variable)
                 };
                 aos::substitute(text, &lookup).map(Some).map_err(|error| {
                     format!(
-                        "its text cannot be substituted ({}: {})",
+                        "{key} cannot be substituted ({}: {})",
                         error.class, error.subject
                     )
                 })
