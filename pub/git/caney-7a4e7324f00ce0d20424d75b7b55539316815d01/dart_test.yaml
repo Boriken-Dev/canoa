@@ -1,0 +1,5 @@
+tags:
+  # Minutes, a network and a whole app: `flutter test --run-skipped test/create_app_test.dart`.
+  slow:
+    skip: "slow: run it with --run-skipped"
+    timeout: 15m

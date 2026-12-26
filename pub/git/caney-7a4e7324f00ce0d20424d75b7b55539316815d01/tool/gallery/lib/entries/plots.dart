@@ -1,0 +1,101 @@
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:caney/caney.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../entry.dart';
+
+const plotEntries = [
+  GalleryEntry(
+    'grid',
+    'Intensity grid',
+    widgets: {'IntensityGrid'},
+    builder: grid,
+    size: Size(760, 340),
+  ),
+  GalleryEntry(
+    'series',
+    'Series',
+    widgets: {'SeriesPlot'},
+    builder: series,
+    size: Size(760, 280),
+  ),
+  GalleryEntry(
+    'plot_words',
+    'Words of a plot',
+    widgets: {'PlotWordsScope'},
+    builder: plotWords,
+    size: Size(560, 240),
+  ),
+];
+
+//> grid
+Widget grid(BuildContext context) => IntensityGrid(
+  label: 'Spectrogram',
+  values: _levels,
+  rows: 64,
+  columns: 240,
+  rowAxis: PlotAxis(
+    first: 8000,
+    last: 0,
+    format: (hertz) => '${(hertz / 1000).toStringAsFixed(1)} kHz',
+  ),
+  columnAxis: PlotAxis(
+    first: 0,
+    last: 12,
+    format: (seconds) => '${seconds.toStringAsFixed(1)} s',
+  ),
+  valueAxis: PlotAxis(format: (level) => '${level.round()} dB'),
+);
+
+final _noise = Random(1);
+final _levels = Float32List.fromList([
+  for (var row = 0; row < 64; row++)
+    for (var column = 0; column < 240; column++)
+      -70 +
+          30 * exp(-pow((row - 32 - 18 * sin(column / 26)) / 4, 2)) +
+          18 * exp(-pow((row - 50) / 2.5, 2)) * (column % 40 < 24 ? 1 : 0) +
+          4 * _noise.nextDouble(),
+]);
+//<
+
+//> series
+Widget series(BuildContext context) => Held<PlotRange>(
+  () => (start: 540, end: 900),
+  builder: (context, range, set) => SeriesPlot(
+    label: 'Temperature',
+    values: _degrees,
+    area: true,
+    axis: PlotAxis(
+      format: (minute) =>
+          '${minute ~/ 60}:${(minute.round() % 60).toString().padLeft(2, '0')}',
+      ticks: (from, to, most) => [
+        for (var hour = 0; hour <= 24; hour += most > 8 ? 3 : 6)
+          PlotTick(hour * 60, '$hour:00'),
+      ],
+    ),
+    valueAxis: PlotAxis(format: (degrees) => '${degrees.round()} °C'),
+    range: range,
+    onRangeChanged: set,
+  ),
+);
+
+final _degrees = Float32List.fromList([
+  for (var minute = 0; minute < 1440; minute++)
+    12 + 6 * sin((minute - 500) / 229) + sin(minute / 17) * 0.6,
+]);
+//<
+
+//> plot_words
+Widget plotWords(BuildContext context) => PlotWordsScope(
+  words: const PlotWords(), // extend it to say them in another language
+  child: SeriesPlot(
+    label: 'Load',
+    values: const [2, 3, 5, 4, 8, 9, 7, 6, 3, 4, 2, 1],
+    axis: PlotAxis(format: (month) => '${month.round() + 1}'),
+    valueAxis: PlotAxis(format: (load) => '${load.round()}'),
+  ),
+);
+
+//<

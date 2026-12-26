@@ -1,0 +1,352 @@
+import 'package:caney/caney.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../entry.dart';
+import '../sample.dart';
+
+const shellEntries = [
+  GalleryEntry(
+    'frame',
+    'Frame',
+    widgets: {'ShellFrame', 'SidePane', 'SideRow'},
+    builder: frame,
+    size: Size(1280, 800),
+    padded: false,
+  ),
+  GalleryEntry(
+    'panels',
+    'Panels',
+    widgets: {'ShellFrame', 'LayoutControls', 'TabStrip'},
+    builder: panels,
+    size: Size(1100, 700),
+    padded: false,
+  ),
+  GalleryEntry(
+    'rail',
+    'Section rail',
+    widgets: {'SectionRail'},
+    builder: rail,
+    size: Size(560, 480),
+  ),
+  GalleryEntry(
+    'side_pane',
+    'Side pane',
+    widgets: {'SidePane', 'SideRow'},
+    builder: sidePane,
+    size: Size(360, 480),
+    padded: false,
+  ),
+  GalleryEntry(
+    'split',
+    'Split',
+    widgets: {'SplitPane', 'ResizeDivider'},
+    builder: split,
+    size: Size(720, 360),
+    padded: false,
+  ),
+  GalleryEntry(
+    'edge_bar',
+    'Bar that hides',
+    widgets: {'EdgeBar'},
+    builder: edgeBar,
+    size: Size(640, 360),
+    padded: false,
+  ),
+  GalleryEntry(
+    'kept_alive',
+    'Kept alive',
+    widgets: {'KeptAlive'},
+    builder: keptAlive,
+    size: Size(480, 200),
+  ),
+  GalleryEntry(
+    'words',
+    'Words of the app',
+    widgets: {'ShellWordsScope'},
+    builder: words,
+    size: Size(560, 120),
+  ),
+];
+
+//> frame
+Widget frame(BuildContext context) => Held(
+  () => ShellLayout()..setPanelOpen(PanelSlot.right, true),
+  builder: (context, layout, _) => ShellFrame(
+    layout: layout,
+    breakpoints: const ShellBreakpoints(panelBeside: 900),
+    sideWidth: 248,
+    topBar: const SampleBar('Observatory'),
+    sections: [
+      AppSection(
+        id: 'runs',
+        label: 'Runs',
+        icon: Icons.play_circle_outline,
+        badge: ValueNotifier(3),
+        side: (_) => const SampleSide(),
+        main: (_) => const SampleRuns(),
+      ),
+      AppSection(
+        id: 'instruments',
+        label: 'Instruments',
+        icon: Icons.sensors,
+        main: (_) => const EmptyState(title: 'No instruments'),
+      ),
+      AppSection(
+        id: 'archive',
+        label: 'Archive',
+        icon: Icons.inventory_2_outlined,
+        main: (_) => const EmptyState(title: 'The archive is empty'),
+      ),
+      AppSection(
+        id: 'settings',
+        label: 'Settings',
+        icon: Icons.settings_outlined,
+        atFoot: true,
+        main: (_) => const EmptyState(title: 'Settings'),
+      ),
+    ],
+    right: ShellPanel(
+      title: 'Details',
+      size: 280,
+      body: (_) => const SampleFacts(),
+    ),
+    statusBar: const SampleStatus('Connected to the dome, 4 °C'),
+  ),
+);
+//<
+
+//> panels
+Widget panels(BuildContext context) => Held(
+  () => ShellLayout()
+    ..setPanelOpen(PanelSlot.right, true)
+    ..setPanelOpen(PanelSlot.bottom, true),
+  builder: (context, layout, _) => ShellFrame(
+    layout: layout,
+    breakpoints: const ShellBreakpoints(panelBeside: 900),
+    sections: [
+      AppSection(
+        id: 'runs',
+        label: 'Runs',
+        icon: Icons.play_circle_outline,
+        main: (_) => const SampleRuns(),
+      ),
+    ],
+    right: ShellPanel(
+      title: 'Details',
+      size: 300,
+      menu: () => [
+        ShellMenuItem(label: 'Copy all', icon: Icons.copy, onPressed: () {}),
+      ],
+      body: (_) => const SampleFacts(),
+    ),
+    bottom: ShellPanel(
+      title: 'Output',
+      size: 220,
+      underMain: true,
+      // Tabs in place of the title, with the panel's own buttons at their end.
+      header: (context, controls) => Held(
+        () => 'log',
+        builder: (_, shown, show) => TabStrip(
+          label: 'Output',
+          tabs: const [
+            ShellTab(id: 'log', label: 'Log', closable: false),
+            ShellTab(
+              id: 'problems',
+              label: 'Problems',
+              badge: 2,
+              closable: false,
+            ),
+          ],
+          selected: shown,
+          onSelect: show,
+          trailing: [controls],
+        ),
+      ),
+      body: (_) => const SampleLog(),
+    ),
+  ),
+);
+//<
+
+//> rail
+Widget rail(BuildContext context) => Held(
+  () => 'mail',
+  builder: (context, chosen, choose) => Row(
+    spacing: 32,
+    children: [
+      // Labels, names under the icons, icons alone.
+      for (final (labelled, named) in [
+        (true, false),
+        (false, true),
+        (false, false),
+      ])
+        Flexible(
+          flex: labelled ? 3 : 1,
+          child: SectionRail(
+            sections: _places,
+            selected: chosen,
+            onSelect: choose,
+            labelled: labelled,
+            named: named,
+          ),
+        ),
+    ],
+  ),
+);
+
+const _work = SectionGroup(id: 'work', label: 'Work');
+const _home = SectionGroup(id: 'home', label: 'Home');
+
+final _places = [
+  for (final (id, label, icon, group) in const [
+    ('mail', 'Mail', Icons.mail_outline, _work),
+    ('board', 'Board', Icons.dashboard_outlined, _work),
+    ('photos', 'Photos', Icons.photo_outlined, _home),
+    ('settings', 'Settings', Icons.settings_outlined, null),
+  ])
+    AppSection(
+      id: id,
+      label: label,
+      icon: icon,
+      group: group,
+      atFoot: group == null,
+      badge: id == 'mail' ? ValueNotifier(12) : null,
+      main: (_) => const SizedBox(),
+    ),
+];
+//<
+
+//> side_pane
+Widget sidePane(BuildContext context) => Held(
+  () => 'b',
+  builder: (context, chosen, choose) => SidePane(
+    title: 'Hosts',
+    trailing: ToolMenu(
+      icon: Icons.more_horiz,
+      tooltip: 'More',
+      items: () => [ShellMenuItem(label: 'Add a host', onPressed: () {})],
+    ),
+    aboveDivider: const [
+      Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: TextField(
+          decoration: InputDecoration(
+            hintText: 'Narrow the list',
+            isDense: true,
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ),
+    ],
+    body: ListView(
+      children: [
+        for (final (id, name, about) in const [
+          ('a', 'Atlas', 'Linux, on for 12 days'),
+          ('b', 'Borealis', 'Windows, on for 3 hours'),
+          ('c', 'A name much longer than the pane is wide', 'Asleep'),
+        ])
+          SideRow(
+            leading: const Icon(Icons.dns_outlined),
+            title: name,
+            subtitle: about,
+            selected: id == chosen,
+            onTap: () => choose(id),
+          ),
+      ],
+    ),
+    footer: const Padding(
+      padding: EdgeInsets.all(12),
+      child: Text('3 hosts, 1 asleep'),
+    ),
+  ),
+);
+//<
+
+//> split
+Widget split(BuildContext context) => const SplitPane(
+  size: 220,
+  first: Center(child: Text('Drag the bar')),
+  second: SplitPane(
+    axis: Axis.vertical,
+    sized: SplitPart.second,
+    size: 120,
+    minSize: 60,
+    first: Center(child: Text('Main')),
+    second: Center(child: Text('Below')),
+  ),
+);
+//<
+
+//> edge_bar
+Widget edgeBar(BuildContext context) => Held(
+  () => false,
+  builder: (context, hides, hide) => EdgeBar(
+    hides: hides,
+    bar: Material(
+      color: ShellLook.of(context).bar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            const Expanded(child: Text('Borealis')),
+            ToolButton(
+              icon: hides ? Icons.push_pin_outlined : Icons.push_pin,
+              tooltip: hides ? 'Keep the bar' : 'Hide the bar',
+              onPressed: () => hide(!hides),
+            ),
+          ],
+        ),
+      ),
+    ),
+    child: ColoredBox(
+      color: LookTokens.of(context).raised,
+      child: const Center(child: Text('The screen of another computer')),
+    ),
+  ),
+);
+//<
+
+//> kept_alive
+Widget keptAlive(BuildContext context) => Held(
+  () => true,
+  builder: (context, shown, show) => Column(
+    children: [
+      SettingsSwitch(
+        title: 'Show the field',
+        description: 'Its text is there when it comes back.',
+        value: shown,
+        onChanged: show,
+      ),
+      Expanded(
+        child: KeptAlive(
+          shown: shown,
+          child: const Align(
+            alignment: Alignment.topCenter,
+            child: TextField(
+              decoration: InputDecoration(hintText: 'Write something'),
+            ),
+          ),
+        ),
+      ),
+    ],
+  ),
+);
+//<
+
+//> words
+Widget words(BuildContext context) => const ShellWordsScope(
+  words: SpanishWords(),
+  child: CommandLine('caney create mi_app'),
+);
+
+class SpanishWords extends ShellWords {
+  const SpanishWords();
+
+  @override
+  String get copyCommand => 'Copiar la orden';
+
+  @override
+  String get copied => 'Copiada';
+}
+
+//<

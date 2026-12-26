@@ -1,0 +1,90 @@
+import 'package:caney/caney.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../entry.dart';
+
+const signInEntries = [
+  GalleryEntry(
+    'screen',
+    'Screen',
+    widgets: {'SignInScreen'},
+    builder: screen,
+    size: Size(900, 640),
+    padded: false,
+  ),
+  GalleryEntry(
+    'flow',
+    'Flow over a server',
+    widgets: {'SignInFlow'},
+    builder: flow,
+    size: Size(900, 640),
+    padded: false,
+  ),
+  GalleryEntry(
+    'backdrop',
+    'Background alone',
+    widgets: {'SignInBackdrop'},
+    builder: backdrop,
+    size: Size(640, 320),
+    padded: false,
+  ),
+];
+
+//> screen
+Widget screen(BuildContext context) => SignInScreen(
+  brand: const SignInBrand(name: 'Observatory'),
+  background: const SignInBackground.gradient(dusk),
+  methods: const [
+    SignInMethod(SignInMethodKind.password, 'Password'),
+    SignInMethod(SignInMethodKind.passkey, 'Passkey'),
+    SignInMethod(SignInMethodKind.certificate, 'Card'),
+  ],
+  callbacks: SignInCallbacks(
+    password: (account, password) =>
+        const SignInRefused('That name or password is not right.'),
+    passkey: (account, authenticator) => const SignInWait(20),
+    certificate: (account) => const SignInRefused('No card was found.'),
+  ),
+);
+
+const dusk = SignInGradient(
+  light: [Color(0xFFDCE8F5), Color(0xFF9DB9D6)],
+  dark: [Color(0xFF14202E), Color(0xFF2B4A69)],
+);
+//<
+
+//> flow
+Widget flow(BuildContext context) => Held(
+  Server.new,
+  builder: (context, server, _) => SignInFlow(
+    backend: server,
+    brand: const SignInBrand(name: 'Observatory'),
+    onSignedIn: () => ShellNotices.maybeOf(context)?.show('Signed in'),
+  ),
+);
+
+/// Asks for a password, then for a code: any password, and the code 000000.
+class Server extends SignInBackend {
+  @override
+  Future<SignInOffer?> offer() async =>
+      const SignInOffer(methods: ['password']);
+
+  @override
+  Future<SignInAnswer> password(String account, String password) async =>
+      const SignInMore(SignInOffer(methods: ['totp'], next: true));
+
+  @override
+  Future<SignInAnswer> code(String code, {required bool recovery}) async =>
+      code == '000000' ? const SignInDone() : const SignInDenied('failed');
+}
+//<
+
+//> backdrop
+Widget backdrop(BuildContext context) => SignInBackdrop(
+  background: const SignInBackground.gradient(dusk),
+  brightness: Theme.of(context).brightness,
+  base: LookTokens.of(context).bg,
+  child: const Center(child: Text('Behind a page of the app\'s own')),
+);
+
+//<

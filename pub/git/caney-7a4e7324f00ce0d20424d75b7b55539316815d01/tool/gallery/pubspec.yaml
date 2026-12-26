@@ -1,0 +1,27 @@
+name: caney_gallery
+description: "Every widget of caney in its states, with the code that makes it."
+publish_to: none
+
+environment:
+  sdk: ">=3.15.0-173.0.dev <4.0.0"
+  flutter: ">=3.51.0-1.0.pre-291"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  caney:
+    path: ../..
+  material_ui: ^1.11.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  config:
+    enable-windowing: true
+  # The code of an entry is read from its source.
+  assets:
+    - lib/entries/

@@ -4370,9 +4370,9 @@
     "dropped": {
       "counts": {
         ".github": 3,
-        "docs": 2,
-        "example": 144,
-        "test": 329
+        "docs": 8,
+        "example": 152,
+        "test": 378
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4399,7 +4399,7 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "91ff64d6e829460ff165aa6407ea560b3a9ee8b3",
+        "ref": "7a4e7324f00ce0d20424d75b7b55539316815d01",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
@@ -4568,6 +4568,7 @@
       "process-5.0.6",
       "pub_semver-2.2.1",
       "pubspec_parse-1.7.0",
+      "qr-3.0.3",
       "quiver-3.2.2",
       "record-7.2.0",
       "record_android-2.3.0",
@@ -4646,7 +4647,7 @@
       "libxi-dev"
     ]
   },
-  "sourceCommit": "1fd3e2aba35caf12d05072a74ae593dc17856601",
+  "sourceCommit": "a68b2e79481ccc2469df012546b52b82e6ce5e6f",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
