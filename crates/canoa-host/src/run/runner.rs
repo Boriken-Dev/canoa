@@ -279,6 +279,23 @@ pub(crate) fn result_text(task: &Task) -> Option<String> {
         })
 }
 
+/// The metadata key of a `result` artifact holding all the agent said in its turn, a blank line at each tool call, when that
+/// is more than the reply.
+pub(crate) const SAID: &str = "said";
+
+/// All the task's agent said in the turn that replied, when that is more than [`result_text`].
+pub(crate) fn said_text(task: &Task) -> Option<String> {
+    task.artifacts
+        .as_ref()?
+        .iter()
+        .find(|artifact| artifact.name.as_deref() == Some("result"))?
+        .metadata
+        .as_ref()?
+        .get(SAID)?
+        .as_str()
+        .map(str::to_owned)
+}
+
 /// What the task's status message says, when it says something.
 pub(crate) fn status_text(task: &Task) -> Option<String> {
     task.status

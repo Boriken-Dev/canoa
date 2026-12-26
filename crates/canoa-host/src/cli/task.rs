@@ -314,7 +314,7 @@ pub(super) fn question_of(task: &Task) -> Option<Question> {
 }
 
 /// What the run's agent said, as `--json` gives it apart from the host's own words: its last status message, the question it
-/// waits on, the names of its artifacts and its reply.
+/// waits on, the names of its artifacts, its reply, and all it said in that turn when that is more than the reply.
 #[derive(Debug, Default, Serialize)]
 struct FromAgent {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -325,6 +325,8 @@ struct FromAgent {
     artifacts: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reply: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said: Option<String>,
 }
 
 fn from_agent(task: &Task) -> FromAgent {
@@ -332,6 +334,7 @@ fn from_agent(task: &Task) -> FromAgent {
     FromAgent {
         status: runner::status_text(task).filter(|_| question.is_none()),
         reply: runner::result_text(task),
+        said: runner::said_text(task),
         question,
         artifacts: task
             .artifacts

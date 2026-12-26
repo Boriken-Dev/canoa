@@ -1794,6 +1794,37 @@ fn a_runs_agent_is_told_how_deep_it_is_with_and_without_a_profile() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
+/// What the agent said before a tool call is no part of the run's reply, which is its last message; the row keeps all of it.
+#[test]
+fn a_runs_reply_is_what_its_agent_said_after_its_last_tool_call() {
+    let place = Place::new(&scripted());
+    let row = |id: &str| -> Value {
+        let output = place.run(&["task", id, "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        serde_json::from_slice(&output.stdout).expect("the row")
+    };
+    let id = place.detached(
+        "Narrate I will look first. | The file is there.",
+        &["--role", "r"],
+    );
+    let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "The file is there."
+    );
+    let kept = row(&id);
+    assert_eq!(kept["from_agent"]["reply"], "The file is there.", "{kept}");
+    assert_eq!(
+        kept["from_agent"]["said"], "I will look first.\n\nThe file is there.",
+        "{kept}"
+    );
+    // A reply of one message is not kept twice.
+    let id = place.detached("Say hello", &["--role", "r"]);
+    waits_for_hello(&place, &id);
+    assert_eq!(row(&id)["from_agent"]["said"], Value::Null);
+}
+
 /// A role of four Claude logins: the first by priority has nothing left, the next two share a priority, the last is below them.
 fn four_logins(place: &Place, usage: &str) -> String {
     let program = claude_program(place);

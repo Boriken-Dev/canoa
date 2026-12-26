@@ -35,9 +35,11 @@ const QUESTION_WAIT: Duration = Duration::from_secs(900);
 
 /// What a task's work came to.
 pub(crate) enum Outcome {
-    /// The agent ended its turn, with this reply (cut at the history limit when `cut`).
+    /// The agent ended its turn, with this reply: what it said after its last tool call, cut at the history limit when `cut`.
     Reply {
         text: String,
+        /// All it said in the turn, a blank line at each tool call, when that is more than the reply.
+        all: Option<String>,
         stop: String,
         cut: bool,
         /// What the agent said of the limit that ended its turn, in the answer's `_meta`, when it said.
@@ -49,6 +51,58 @@ pub(crate) enum Outcome {
     Failed(String),
     /// The task was refused after its session opened: no mode could be given it.
     Rejected(String),
+}
+
+/// What the task's agent said in its turn, in the parts its tool calls divide it into: the last is the reply.
+#[derive(Default)]
+struct Said {
+    parts: Vec<String>,
+    /// Whether a tool call ended the last part, so that the next words begin another.
+    closed: bool,
+    bytes: usize,
+    /// Whether the last part was cut.
+    cut: bool,
+}
+
+impl Said {
+    /// Takes `text` of the agent's message. No part is over `limit` bytes, and the oldest parts go when all of them are.
+    fn hear(&mut self, text: &str, limit: usize) {
+        if self.closed || self.parts.is_empty() {
+            self.parts.push(String::new());
+            self.closed = false;
+            self.cut = false;
+        }
+        let Some(part) = self.parts.last_mut() else {
+            return;
+        };
+        let mut end = limit.saturating_sub(part.len()).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        part.push_str(&text[..end]);
+        self.cut |= end < text.len();
+        self.bytes += end;
+        while self.bytes > limit && self.parts.len() > 1 {
+            self.bytes -= self.parts.remove(0).len();
+        }
+    }
+
+    /// A tool call: what is said next is another part.
+    fn tool(&mut self) {
+        self.closed = true;
+    }
+
+    /// The reply, whether it was cut, and all that was said when that is more than the reply. Nothing is left.
+    fn take(&mut self) -> (String, bool, Option<String>) {
+        let taken = core::mem::take(self);
+        let mut parts = taken.parts;
+        parts.retain(|part| !part.trim().is_empty());
+        let all = (parts.len() > 1).then(|| {
+            let each: Vec<&str> = parts.iter().map(|part| part.trim_end()).collect();
+            each.join("\n\n")
+        });
+        (parts.pop().unwrap_or_default(), taken.cut, all)
+    }
 }
 
 /// The updates of a task, newest last, held to a size.
@@ -829,13 +883,21 @@ fn settle(session: &Session, child: &Child, outcome: Outcome) {
     let ended = match outcome {
         Outcome::Cancelled => return,
         Outcome::Reply {
-            text, stop, cut, ..
+            text,
+            all,
+            stop,
+            cut,
+            ..
         } => {
             if !text.is_empty() {
                 let artifact = Artifact {
                     artifact_id: "result".to_owned(),
                     name: Some("result".to_owned()),
                     parts: vec![Part::text(text)],
+                    metadata: all.map(|all| {
+                        core::iter::once((crate::run::runner::SAID.to_owned(), Value::String(all)))
+                            .collect()
+                    }),
                     ..Artifact::default()
                 };
                 let _ = store.add_artifact(task, artifact, false, true);
@@ -919,8 +981,7 @@ fn drive(
             link,
             choice,
             next: 0,
-            reply: String::new(),
-            cut: false,
+            said: Said::default(),
             cancelled_at: None,
             takes: None,
         };
@@ -1005,8 +1066,7 @@ struct Work<'a> {
     link: Arc<Link>,
     choice: &'a Choice,
     next: u64,
-    reply: String,
-    cut: bool,
+    said: Said,
     cancelled_at: Option<Instant>,
     /// What the agent's `initialize` said of what it takes.
     takes: Option<Takes>,
@@ -1048,8 +1108,7 @@ impl Work<'_> {
             self.call("session/resume", params)
         } else if takes.load {
             let opened = self.call("session/load", params)?;
-            self.reply.clear();
-            self.cut = false;
+            self.said = Said::default();
             Ok(opened)
         } else {
             Err(Outcome::Rejected(
@@ -1141,14 +1200,15 @@ impl Work<'_> {
             let Some(next) = self.child.next_prompt() else {
                 break stop;
             };
-            self.reply.clear();
-            self.cut = false;
+            self.said = Said::default();
             turn = self.prompt(&id, &next, None)?;
         };
+        let (text, cut, all) = self.said.take();
         Ok(Outcome::Reply {
-            text: core::mem::take(&mut self.reply),
+            text,
+            all,
             stop,
-            cut: self.cut,
+            cut,
             limit: turn
                 .get("_meta")
                 .and_then(|meta| meta.get(LIMIT_META_KEY))
@@ -1318,23 +1378,16 @@ impl Work<'_> {
                 true,
             );
         }
+        if kind == "tool_call" {
+            self.said.tool();
+        }
         if update.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message_chunk")
             && let Some(text) = update
                 .pointer("/content/text")
                 .and_then(Value::as_str)
                 .filter(|_| update.pointer("/content/type") == Some(&json!("text")))
         {
-            let room = limit.saturating_sub(self.reply.len());
-            if text.len() <= room {
-                self.reply.push_str(text);
-            } else {
-                let mut end = room;
-                while !text.is_char_boundary(end) {
-                    end -= 1;
-                }
-                self.reply.push_str(&text[..end]);
-                self.cut = true;
-            }
+            self.said.hear(text, limit);
         }
     }
 
@@ -1458,6 +1511,7 @@ mod tests {
     fn refused(text: &str, limit: Option<LimitHit>) -> Outcome {
         Outcome::Reply {
             text: text.to_owned(),
+            all: None,
             stop: "refusal".to_owned(),
             cut: false,
             limit: limit.map(Box::new),
@@ -1499,6 +1553,7 @@ mod tests {
         // A turn that ended well is no limit, whatever it carries.
         let fine = Outcome::Reply {
             text: "done".to_owned(),
+            all: None,
             stop: "end_turn".to_owned(),
             cut: false,
             limit: Some(Box::new(LimitHit::new(10))),

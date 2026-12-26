@@ -395,6 +395,7 @@ impl<C: Channel> Mirrored<'_, '_, '_, C> {
 fn done() -> Outcome {
     Outcome::Reply {
         text: String::new(),
+        all: None,
         stop: "end_turn".to_owned(),
         cut: false,
         limit: None,

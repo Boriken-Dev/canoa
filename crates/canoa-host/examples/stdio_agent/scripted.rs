@@ -43,7 +43,7 @@
 //! the prompt's text too. `--no-mcp` says it takes no MCP server at all (`mcpCapabilities` with `http` and `stdio` false), so a
 //! run gives it the task tools through its shell. `Steps A ;; B ;; ...` runs each of the prompts above in turn and says what each
 //! said, a line each; `Run ["PROGRAM", "ARG", ...]` runs a program with this agent's environment and says its exit code and
-//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`.
+//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER.
 //! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
 //! `Pause MS` waits MS milliseconds and says nothing; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
 //! `cancelled`; `PermissionLeft` asks and ends its turn without waiting for the answer, as an agent's background work does;
@@ -768,6 +768,20 @@ impl Shared {
                     },
                     None => "Run takes a JSON list: the program, then its arguments".to_owned(),
                 }
+            }
+            "Narrate" => {
+                // Words before a tool call and words after it, as an agent that tells what it is about to do sends them.
+                let (before, after) = rest.split_once(" | ").unwrap_or((rest, ""));
+                self.say(session, before);
+                self.update(
+                    session,
+                    json!({"sessionUpdate": "tool_call", "toolCallId": "narrate", "title": "look", "kind": "read", "status": "pending"}),
+                );
+                self.update(
+                    session,
+                    json!({"sessionUpdate": "tool_call_update", "toolCallId": "narrate", "status": "completed"}),
+                );
+                after.to_owned()
             }
             "Earlier" => {
                 // What the person said earlier in this session, as its state keeps it: a follow-up shows the turn went on.
