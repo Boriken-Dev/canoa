@@ -326,6 +326,16 @@ impl Accounts {
     }
 
     /// `accounts/catalog`, `accounts/list` and `accounts/remove`.
+    /// Refuses, for a key that may not read secrets, a method that would name a saved secret anew or change an entry that names
+    /// one.
+    pub(crate) fn check_named(&self, method: &str, params: &Value) -> Result<(), Refusal> {
+        match method {
+            "routes/set" => super::network_routes::check_named(&self.config()?, params),
+            "secret_shares/set" => super::secret_shares::check_named(&self.config()?, params),
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) fn call(&self, method: &str, params: &Value) -> Result<Value, Refusal> {
         let config = self.config()?;
         let home = Home::at(self.home.clone());

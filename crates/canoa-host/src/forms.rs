@@ -105,8 +105,12 @@ impl Doc {
         rule: canoa::destination::Keep,
         submitted: &Map<String, Value>,
         stored: &Map<String, Value>,
-    ) -> Result<(), String> {
-        canoa::destination::check_kept(rule, &json_of(&self.inlined()?)?, stored, submitted)
+    ) -> Result<(), canoa::destination::Refused> {
+        let schema = self
+            .inlined()
+            .and_then(|schema| json_of(&schema))
+            .unwrap_or(Value::Null);
+        canoa::destination::check_kept(rule, &schema, stored, submitted)
     }
 
     /// Resolves each placeholder against the settings the form showed.

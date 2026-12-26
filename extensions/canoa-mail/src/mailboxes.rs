@@ -411,7 +411,9 @@ pub(crate) fn open_account(
                 let original = serde_json::from_str::<canoa::destination::Destination>(&note)
                     .map_err(|why| MailError::Auth(why.to_string()))?;
                 if let Some(setting) = canoa::destination::changed(&original, &destination) {
-                    return Err(MailError::Auth(canoa::destination::refusal(&key, setting)));
+                    return Err(MailError::Auth(
+                        canoa::destination::refusal(&key, setting).to_string(),
+                    ));
                 }
             } else {
                 let note = serde_json::to_string(&destination)

@@ -96,6 +96,7 @@ impl Control {
         }
         self.files
             .config_update("store", caller.may(Grant::ConfigWriteSessions), |current| {
+                let before = current.clone();
                 let mut store = current.as_object().cloned().unwrap_or_default();
                 let mut own = store
                     .get(kind)
@@ -128,11 +129,15 @@ impl Control {
                 } else {
                     store.insert(kind.to_owned(), Value::Object(own));
                 }
-                Ok(if store.is_empty() {
+                let next = if store.is_empty() {
                     Value::Null
                 } else {
                     Value::Object(store)
-                })
+                };
+                if caller.keep_rule() == canoa::destination::Keep::Settings {
+                    canoa::destination::check_named(&before, &next).map_err(|why| why.wire())?;
+                }
+                Ok(next)
             })?;
         self.forget_listings();
         let store = self.store_section();

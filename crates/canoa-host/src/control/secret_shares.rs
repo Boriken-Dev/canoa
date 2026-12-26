@@ -62,6 +62,35 @@ pub(super) fn list(config: &Config) -> Listed<'_> {
     }
 }
 
+/// Sharing a secret with a scope it was not shared with names it anew, which takes a key that may read secrets; taking a scope
+/// away does not.
+// typed-boundary: free-form the params are read by `set`; only the two members are looked at here
+pub(super) fn check_named(config: &Config, params: &Value) -> Result<(), Refusal> {
+    let held = params["id"]
+        .as_str()
+        .and_then(|id| config.secrets_shared.get(id));
+    let widens = params["share_with"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|scope| {
+            !held.is_some_and(|secret| secret.share_with.iter().any(|each| each == scope))
+        });
+    if widens {
+        return Err((
+            REFUSED,
+            canoa::destination::Refused {
+                secret: "id".to_owned(),
+                setting: "share_with".to_owned(),
+                why: canoa::destination::Why::Named,
+            }
+            .wire(),
+        ));
+    }
+    Ok(())
+}
+
 /// `secret_shares/set` `{"id", "share_with"}`: writes `[host.secrets.ID]`, or takes it away when `share_with` is empty. The host reads
 /// it when it starts.
 pub(super) fn set(

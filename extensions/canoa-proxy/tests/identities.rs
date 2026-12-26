@@ -519,7 +519,8 @@ fn a_row_is_edited_in_place_and_removed_with_its_file_and_its_password() {
 
     at.call(
         "edit",
-        &json!({"name": "corp", "kind": "identity", "hosts": ["b.example", "*.c.example"]}),
+        &json!({"name": "corp", "kind": "identity", "hosts": ["b.example", "*.c.example"],
+            "may_keep_at_destination": true}),
     )
     .expect("edited");
     let table = at.host.table();
@@ -549,6 +550,22 @@ fn a_row_is_edited_in_place_and_removed_with_its_file_and_its_password() {
     );
     let (why, _) = at.refusal("remove", &json!({"name": "lab"}));
     assert_eq!(why, Refusal::Refused);
+}
+
+#[test]
+fn a_key_that_may_not_read_secrets_does_not_change_where_an_identity_goes() {
+    let at = setup(r#"{"enabled": true}"#);
+    at.add("corp", &["a.example"]);
+    at.input("corp", "identity", &base64(&p12("alice", CANARY)))
+        .expect("kept");
+    let (why, _) = at.refusal("edit", &json!({"name": "corp", "hosts": ["b.example"]}));
+    assert_eq!(why, Refusal::Refused);
+    assert_eq!(
+        at.host.table()["identities"][0]["hosts"],
+        json!(["a.example"])
+    );
+    at.call("edit", &json!({"name": "corp", "hosts": ["a.example"]}))
+        .expect("nothing changed");
 }
 
 #[test]

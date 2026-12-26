@@ -1228,11 +1228,22 @@ fn saved_form_requires_secret_access_for_a_named_password() {
     let tmp = dir("named");
     let cfg = tmp.join("canoa.cfg");
     fs::write(&cfg, "").expect("empty file");
-    let host = control(Files::new(Some(tmp.clone()), Vec::new(), Some(cfg.clone()), None, UploadLimits::default()));
+    let host = control(Files::new(
+        Some(tmp.clone()),
+        Vec::new(),
+        Some(cfg.clone()),
+        None,
+        UploadLimits::default(),
+    ));
     let caller = key("sha256:aa", &[Grant::ConfigWrite]);
     let request = json!({"section":"network","value":{"routes":{"work":{"provider":"manual","settings":{"https_proxy":"proxy.test:8080","password_secret":"company"}}}}});
     let answer = ask(&host, &caller, "config/set", request);
-    assert!(answer["error"]["message"].as_str().is_some_and(|why| why.contains("secrets")), "{answer}");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .is_some_and(|why| why.contains("secrets")),
+        "{answer}"
+    );
     assert_eq!(fs::read(cfg).expect("file"), b"");
 }
 
@@ -1242,10 +1253,21 @@ fn saved_form_checks_the_names_given_to_providers() {
     let host = super::speech_lend_tests::say_control(&home);
     let caller = key("sha256:aa", &[Grant::ConfigWrite]);
     for (method, params) in [
-        ("routes/set",json!({"name":"office","provider":"manual","settings":{"https_proxy":"proxy.test:8080","password_secret":"work"}})),
-        ("environments/set",json!({"name":"remote","kind":"ssh","settings":{"host":"one.test","identity_secret":"work"}})),
+        (
+            "routes/set",
+            json!({"name":"office","provider":"manual","settings":{"https_proxy":"proxy.test:8080","password_secret":"work"}}),
+        ),
+        (
+            "environments/set",
+            json!({"name":"remote","kind":"ssh","settings":{"host":"one.test","identity_secret":"work"}}),
+        ),
     ] {
-        let answer = ask(&host,&caller,method,params);
-        assert!(answer["error"]["message"].as_str().is_some_and(|why| why.contains("secrets")),"{answer}");
+        let answer = ask(&host, &caller, method, params);
+        assert!(
+            answer["error"]["message"]
+                .as_str()
+                .is_some_and(|why| why.contains("secrets")),
+            "{answer}"
+        );
     }
 }

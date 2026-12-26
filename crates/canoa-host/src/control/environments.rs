@@ -269,6 +269,19 @@ fn write(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Refusal> {
         .map_err(|error| (REFUSED, error.to_string()))
 }
 
+/// Whether `params` of `environments/set` would change an environment that names a saved secret.
+// typed-boundary: free-form the environment's settings are its provider's
+pub(super) fn check_named(config: &Config, params: &Value) -> Result<(), Refusal> {
+    let held = params["name"]
+        .as_str()
+        .and_then(|name| config.environments.get(name));
+    let before = held.map_or(Value::Null, |environment| {
+        serde_json::json!({"kind": environment.kind, "settings": environment.settings.to_json()})
+    });
+    let after = serde_json::json!({"kind": params["kind"], "settings": params["settings"]});
+    canoa::destination::check_named(&before, &after).map_err(|why| (REFUSED, why.wire()))
+}
+
 /// `environments/set` `{"name", "kind", "settings"?}`: makes the environment `name`, or changes it: its `kind` and settings are
 /// replaced, and the keys that are not its provider's (the limits its tools are held to, where its library is) stay. The provider
 /// judges the settings first, without reaching the environment, and one it finds wrong is refused with its words. The host reads its

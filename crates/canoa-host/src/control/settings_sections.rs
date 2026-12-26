@@ -143,11 +143,27 @@ pub(crate) struct Keeper<'a> {
     config: &'a Config,
     home: Option<&'a Path>,
     #[cfg(test)]
-    pub(super) refuse_receipts: bool,
+    pub(super) refuse_pairs: bool,
     opened: OnceCell<Result<(Arc<Vault>, String), String>>,
 }
 
 static RECEIPTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// What starts a record that holds a secret together with the destination it was given for. One record, so a write that fails
+/// leaves the pair that was there and one that succeeds has the new pair.
+const PAIR: char = '\u{2}';
+
+/// The destination a record holds, when it holds one, and the secret.
+fn parts(record: &str) -> (Option<&str>, &str) {
+    record
+        .strip_prefix(PAIR)
+        .and_then(|rest| rest.split_once(PAIR))
+        .map_or((None, record), |(note, value)| (Some(note), value))
+}
+
+fn secret_of(record: Zeroizing<String>) -> Zeroizing<String> {
+    Zeroizing::new(parts(&record).1.to_owned())
+}
 
 impl<'a> Keeper<'a> {
     /// The keeper for `config` under the host's `home`; nothing is asked of the provider until a secret is.
@@ -156,7 +172,7 @@ impl<'a> Keeper<'a> {
             config,
             home,
             #[cfg(test)]
-            refuse_receipts: false,
+            refuse_pairs: false,
             opened: OnceCell::new(),
         }
     }
@@ -186,22 +202,27 @@ impl<'a> Keeper<'a> {
         let (vault, entry) = self.open()?;
         Ok(vault
             .get_in(entry, &Self::name(section, member))?
+            .map(secret_of)
             .filter(|value| !value.is_empty()))
     }
 
     /// The secret kept under `name`, or `None` when none is kept.
     pub(crate) fn get_named(&self, name: &str) -> Result<Option<Zeroizing<String>>, String> {
         let (vault, entry) = self.open()?;
-        Ok(vault.get_in(entry, name)?.filter(|value| !value.is_empty()))
+        Ok(self
+            .record(name)?
+            .map(secret_of)
+            .filter(|value| !value.is_empty()))
+    }
+
+    fn record(&self, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+        let (vault, entry) = self.open()?;
+        vault.get_in(entry, name)
     }
 
     /// Keeps `value` under `name`.
     pub(crate) fn put_named(&self, name: &str, value: &str) -> Result<(), String> {
         let (vault, entry) = self.open()?;
-        #[cfg(test)]
-        if self.refuse_receipts && name.starts_with("destinations/") {
-            return Err("the store is full".to_owned());
-        }
         vault.put_in(entry, name, value)
     }
 
@@ -211,7 +232,29 @@ impl<'a> Keeper<'a> {
         vault.forget_in(entry, name)
     }
 
-    /// Reads a saved secret only at its recorded destination. A first read keeps the address with it.
+    /// Why the secret under `name` is not for `destination`: what differs from where it was given for. `None` when it is for
+    /// there, when nothing says where yet, or when there is none.
+    pub(crate) fn moved(
+        &self,
+        name: &str,
+        destination: &canoa::destination::Destination,
+    ) -> Result<Option<canoa::destination::Refused>, String> {
+        let Some(record) = self.record(name)? else {
+            return Ok(None);
+        };
+        let Some(note) = parts(&record).0 else {
+            return Ok(None);
+        };
+        let before = serde_json::from_str::<canoa::destination::Destination>(note)
+            .map_err(|why| why.to_string())?;
+        Ok(
+            canoa::destination::changed(&before, destination).map(|setting| {
+                canoa::destination::refusal(name.rsplit('/').next().unwrap_or(name), setting)
+            }),
+        )
+    }
+
+    /// Reads a saved secret only at the destination kept with it. A secret with none takes this one, at its first use.
     pub(crate) fn read_for(
         &self,
         name: &str,
@@ -220,26 +263,20 @@ impl<'a> Keeper<'a> {
         let _guard = RECEIPTS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(secret) = self.get_named(name)? else {
+        if let Some(refused) = self.moved(name, destination)? {
+            return Err(refused.to_string());
+        }
+        let Some(record) = self.record(name)? else {
             return Ok(None);
         };
-        let note = format!("destinations/{name}");
-        if let Some(held) = self.get_named(&note)? {
-            let before = serde_json::from_str::<canoa::destination::Destination>(&held)
-                .map_err(|why| why.to_string())?;
-            if let Some(setting) = canoa::destination::changed(&before, destination) {
-                return Err(canoa::destination::refusal(
-                    name.rsplit('/').next().unwrap_or(name),
-                    setting,
-                ));
-            }
-        } else {
-            self.put_named(
-                &note,
-                &serde_json::to_string(destination).map_err(|why| why.to_string())?,
-            )?;
+        let (note, secret) = parts(&record);
+        if secret.is_empty() {
+            return Ok(None);
         }
-        Ok(Some(secret.to_string()))
+        if note.is_none() {
+            self.put_pair(name, secret, destination)?;
+        }
+        Ok(Some(secret.to_owned()))
     }
 
     /// Pairs newly entered text with the address the person saw.
@@ -252,12 +289,22 @@ impl<'a> Keeper<'a> {
         let _guard = RECEIPTS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.put_pair(name, text, destination)
+    }
+
+    fn put_pair(
+        &self,
+        name: &str,
+        text: &str,
+        destination: &canoa::destination::Destination,
+    ) -> Result<(), String> {
         let note = serde_json::to_string(destination).map_err(|why| why.to_string())?;
-        if self.get_named(name)?.is_some() {
-            self.forget_named(name)?;
+        #[cfg(test)]
+        if self.refuse_pairs {
+            return Err("the store is full".to_owned());
         }
-        self.put_named(&format!("destinations/{name}"), &note)?;
-        self.put_named(name, text)
+        let record = Zeroizing::new(format!("{PAIR}{note}{PAIR}{text}"));
+        self.put_named(name, &record)
     }
 
     fn put(&self, section: &str, member: &str, value: &str) -> Result<(), String> {
@@ -410,7 +457,14 @@ pub(crate) fn set(
     let previous = held(&section, files)?;
     schema
         .check_kept(rule, &submitted, &previous)
-        .map_err(|why| bad(&why))?;
+        .map_err(|why| bad(&why.wire()))?;
+    if rule == canoa::destination::Keep::Settings {
+        canoa::destination::check_named(
+            &Value::Object(previous.clone()),
+            &Value::Object(submitted.clone()),
+        )
+        .map_err(|why| (REFUSED, why.wire()))?;
+    }
     if stored == Stored::Config && !secrets.is_empty() {
         // What an earlier host kept in the file is moved first, so replacing the section's table never drops it.
         move_secrets(&section, files, keeper, &secrets)
@@ -430,9 +484,17 @@ pub(crate) fn set(
         was.retain(|key, _| !secrets.contains(key));
         for key in &secrets {
             if is_placeholder(submitted.get(key)) {
-                keeper
-                    .read_for(&Keeper::name(&id, key), &prior_destination)
-                    .map_err(|why| (REFUSED, why))?;
+                let name = Keeper::name(&id, key);
+                if let Ok(Some(refused)) = keeper.moved(&name, &prior_destination) {
+                    return Err((REFUSED, refused.wire()));
+                }
+                // A store that cannot be read leaves the secret as it is, below.
+                if let Err(why) = keeper.read_for(&name, &prior_destination) {
+                    tracing::warn!(
+                        setting = key.as_str(),
+                        "where a secret goes was not kept: {why}"
+                    );
+                }
             }
             match keeper.get(&id, key) {
                 Ok(Some(kept)) => {

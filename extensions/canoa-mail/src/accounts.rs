@@ -218,10 +218,9 @@ pub(crate) fn add(
         ));
     }
     if new.id.is_some() {
-        return Err(Failed::usage(canoa::destination::refusal(
-            PASSWORD_KEY,
-            "id",
-        )));
+        return Err(Failed::usage(
+            canoa::destination::refusal(PASSWORD_KEY, "id").wire(),
+        ));
     }
     write(host, catalog, name, new, None)
 }
@@ -258,7 +257,9 @@ pub(crate) fn edit(
         .as_ref()
         .is_some_and(|id| Some(id) != old.id.as_ref())
     {
-        return Err(Failed::usage(canoa::destination::refusal(&key, "id")));
+        return Err(Failed::usage(
+            canoa::destination::refusal(&key, "id").wire(),
+        ));
     }
     if (old.id.is_some() || old.password_env.is_some())
         && new.password_env.is_none()
@@ -280,20 +281,19 @@ pub(crate) fn edit(
         )]));
         submitted.insert(key.clone(), Value::from(SECRET_PLACEHOLDER));
         canoa::destination::check_kept(rule, &comparison, &old.settings, &submitted)
-            .map_err(Failed::usage)?;
+            .map_err(|why| Failed::usage(why.wire()))?;
         if rule == canoa::destination::Keep::Settings
             && new
                 .timeout_secs
                 .is_some_and(|secs| secs != old.timeout_secs)
         {
-            return Err(Failed::usage(canoa::destination::refusal(
-                &key,
-                "timeout_secs",
-            )));
+            return Err(Failed::usage(
+                canoa::destination::refusal(&key, "timeout_secs").wire(),
+            ));
         }
     }
     canoa::destination::check_kept(rule, &schema, &old.settings, &new.settings)
-        .map_err(Failed::usage)?;
+        .map_err(|why| Failed::usage(why.wire()))?;
     let settings = match entry.info.schema.as_ref() {
         Some(schema) => {
             forms::unredact(schema, &new.settings, &old.settings).map_err(Failed::usage)?

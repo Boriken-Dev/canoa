@@ -1,6 +1,6 @@
 //! The settings that accompany a saved secret.
 use crate::settings_section::SECRET_PLACEHOLDER;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 
 /// How much of a form must agree to keep a secret.
@@ -37,44 +37,119 @@ struct Form {
     addresses: Destination,
     settings: BTreeMap<String, Value>,
     secrets: Vec<String>,
+    /// The sensitive members that hold something: a value, or the placeholder that stands for one.
+    held: BTreeSet<String>,
+}
+
+/// The schemas a value may follow: the one given and every branch of an optional or alternative shape.
+// typed-boundary: free-form the provider writes its schema
+fn shapes<'a>(schema: &'a Value, found: &mut Vec<&'a Value>) {
+    found.push(schema);
+    for word in ["anyOf", "oneOf", "allOf"] {
+        for branch in schema[word].as_array().into_iter().flatten() {
+            shapes(branch, found);
+        }
+    }
+}
+
+/// The schemas of the member `name` of an object that follows one of `schemas`, open maps included. A pattern is not matched:
+/// every pattern's schema may be the member's, so a mark under any of them counts.
+// typed-boundary: free-form the provider writes its schema
+fn member_shapes<'a>(schemas: &[&'a Value], name: &str) -> Vec<&'a Value> {
+    let mut found = Vec::new();
+    for schema in schemas {
+        if let Some(own) = schema["properties"].get(name) {
+            shapes(own, &mut found);
+            continue;
+        }
+        for pattern in schema["patternProperties"]
+            .as_object()
+            .into_iter()
+            .flatten()
+        {
+            shapes(pattern.1, &mut found);
+        }
+        if schema["additionalProperties"].is_object() {
+            shapes(&schema["additionalProperties"], &mut found);
+        }
+    }
+    found
+}
+
+/// Whether a value is something: null and empty are nothing.
+// typed-boundary: free-form any setting's value
+fn something(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+        _ => true,
+    }
+}
+
+fn shown_name(key: &str) -> bool {
+    matches!(key, "title" | "display_name" | "displayName" | "label")
 }
 
 impl Form {
     // typed-boundary: free-form each key is a form member named by the provider's expanded schema
     fn read(schema: &Value, values: &Map<String, Value>) -> Self {
         let mut form = Self::default();
+        let mut top = Vec::new();
+        shapes(schema, &mut top);
         for (key, value) in values {
-            form.visit(&schema["properties"][key], key, key, value);
+            form.visit(&member_shapes(&top, key), key, key, value);
         }
         form
     }
 
     // typed-boundary: free-form nested object members and items are described by the provider
-    fn visit(&mut self, schema: &Value, path: &str, key: &str, value: &Value) {
-        if schema["writeOnly"] == true || schema["x-sensitive"] == true {
-            if value == SECRET_PLACEHOLDER {
-                self.secrets.push(path.to_owned());
+    fn visit(&mut self, schemas: &[&Value], path: &str, key: &str, value: &Value) {
+        // The placeholder is a secret left as it was, wherever it stands and whatever the schema says.
+        if value == SECRET_PLACEHOLDER {
+            self.secrets.push(path.to_owned());
+            self.held.insert(path.to_owned());
+            return;
+        }
+        if schemas
+            .iter()
+            .any(|schema| schema["writeOnly"] == true || schema["x-sensitive"] == true)
+        {
+            if something(value) {
+                self.held.insert(path.to_owned());
             }
             return;
         }
         match value {
             Value::Object(map) => {
                 for (name, item) in map {
-                    self.visit(&schema["properties"][name], &child(path, name), name, item);
+                    self.visit(
+                        &member_shapes(schemas, name),
+                        &child(path, name),
+                        name,
+                        item,
+                    );
                 }
             }
             Value::Array(items) => {
                 self.settings
                     .insert(path.to_owned(), Value::from(items.len()));
+                let mut each = Vec::new();
+                for schema in schemas {
+                    shapes(&schema["items"], &mut each);
+                }
                 for (index, item) in items.iter().enumerate() {
-                    self.visit(&schema["items"], &format!("{path}[{index}]"), key, item);
+                    self.visit(&each, &format!("{path}[{index}]"), key, item);
                 }
             }
             _ => {
-                let label = schema["title"].as_str().unwrap_or_default();
-                let format = schema["format"].as_str().unwrap_or_default();
-                let hint = schema["x-widget"].as_str().unwrap_or_default();
-                let address = [key, label, format, hint].iter().any(|name| {
+                let words = schemas.iter().flat_map(|schema| {
+                    ["title", "format", "x-widget"]
+                        .iter()
+                        .filter_map(|word| schema[*word].as_str())
+                });
+                let address = core::iter::once(key).chain(words).any(|name| {
                     name.split(|c: char| !c.is_alphanumeric()).any(|part| {
                         [
                             "upstream", "hosts", "host", "hostname", "port", "server", "address",
@@ -86,17 +161,38 @@ impl Form {
                 });
                 if let Some(url) = value.as_str().and_then(origin) {
                     self.addresses.insert(path.to_owned(), url);
-                } else if address && !value.is_null() {
+                } else if address && something(value) {
                     self.addresses.insert(path.to_owned(), value.to_string());
                 }
-                if !matches!(key, "title" | "display_name" | "displayName" | "label")
-                    || !value.is_string()
-                {
+                if !shown_name(key) || !value.is_string() {
                     self.settings.insert(path.to_owned(), value.clone());
                 }
             }
         }
     }
+
+    /// Leaves out what `other` holds a placeholder for: a secret is compared by nothing.
+    fn without_secrets_of(&mut self, other: &Self) {
+        for secret in &other.secrets {
+            self.addresses.remove(secret);
+            self.settings.remove(secret);
+        }
+    }
+}
+
+/// The path of the object a member stands in.
+fn level(path: &str) -> &str {
+    path.rfind(['.', '[']).map_or("", |at| &path[..at])
+}
+
+/// Whether a secret at `secret` is used where the one at `lost` stood, once that one is gone.
+fn above(secret: &str, lost: &str) -> bool {
+    let (high, low) = (level(secret), level(lost));
+    high != low
+        && (high.is_empty()
+            || low
+                .strip_prefix(high)
+                .is_some_and(|rest| rest.starts_with(['.', '['])))
 }
 
 /// Collects the addresses of a form with references expanded.
@@ -119,9 +215,237 @@ pub fn changed<'a, T: PartialEq>(
         .map(String::as_str)
 }
 
-/// A form refusal carries the two field paths, with no values.
-pub fn refusal(secret: &str, setting: &str) -> String {
-    format!("form.enterAgain|{secret}|{setting}")
+/// Why a save that leaves a saved secret where it is was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Something the secret goes by changed: it is entered again.
+    Changed,
+    /// The secret is only named there: the change is for the person, or for a key that may read secrets.
+    Named,
+}
+
+/// A refusal: the secret's field, the setting that caused it and why. Neither is a value. Its [`core::fmt::Display`] is the
+/// sentence a person reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// The path of the secret's member.
+    pub secret: String,
+    /// The path of the setting that caused it.
+    pub setting: String,
+    /// Why.
+    pub why: Why,
+}
+
+/// What marks a refusal carried as text between the parts of a host, before a reply to a client is written.
+const WIRE: &str = "\u{1}kept\u{1}";
+
+impl core::fmt::Display for Refused {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let (secret, setting) = (&self.secret, &self.setting);
+        match self.why {
+            Why::Changed => write!(f, "Enter {secret} again because {setting} changed."),
+            Why::Named => write!(
+                f,
+                "Changing {setting} needs the owner's app or a key that may read secrets, because {secret} names a saved secret."
+            ),
+        }
+    }
+}
+
+impl Refused {
+    /// The refusal as text for a place that carries only text on its way to a reply, which [`Refused::from_wire`] reads back.
+    /// It is never shown: what a person reads is its `Display`.
+    #[must_use]
+    pub fn wire(&self) -> String {
+        let why = match self.why {
+            Why::Changed => "changed",
+            Why::Named => "named",
+        };
+        format!("{WIRE}{why}\u{1}{}\u{1}{}", self.secret, self.setting)
+    }
+
+    /// The refusal [`Refused::wire`] wrote, or `None` for any other text.
+    #[must_use]
+    pub fn from_wire(text: &str) -> Option<Self> {
+        let mut parts = text.strip_prefix(WIRE)?.split('\u{1}');
+        let why = match parts.next()? {
+            "changed" => Why::Changed,
+            "named" => Why::Named,
+            _ => return None,
+        };
+        Some(Self {
+            why,
+            secret: parts.next()?.to_owned(),
+            setting: parts.next()?.to_owned(),
+        })
+    }
+}
+
+/// The refusal of a secret that is to be entered again because of `setting`.
+#[must_use]
+pub fn refusal(secret: &str, setting: &str) -> Refused {
+    Refused {
+        secret: secret.to_owned(),
+        setting: setting.to_owned(),
+        why: Why::Changed,
+    }
+}
+
+/// Whether the member `member` of a settings object, holding `value`, names a secret of the host's store rather than holding one.
+/// The rule goes by the member's name (`…_secret`), by `{secret:ID}` in a text and by an `account` a provider is handed the key
+/// of, until the schema of a setting can say it names a secret.
+// typed-boundary: free-form any setting's value
+fn names_a_secret(member: &str, value: &str, of_a_provider: bool) -> bool {
+    !value.is_empty()
+        && value != SECRET_PLACEHOLDER
+        && (member.ends_with("_secret")
+            || value.contains("{secret:")
+            || (of_a_provider && member == "account"))
+}
+
+/// One step from a document to a value in it.
+#[derive(Clone)]
+enum Step {
+    Member(String),
+    Item(usize),
+}
+
+fn path_of(steps: &[Step]) -> String {
+    steps.iter().fold(String::new(), |path, step| match step {
+        Step::Member(name) => child(&path, name),
+        Step::Item(index) => format!("{path}[{index}]"),
+    })
+}
+
+// typed-boundary: free-form any table of the configuration
+fn at<'a>(mut value: &'a Value, steps: &[Step]) -> Option<&'a Value> {
+    for step in steps {
+        value = match step {
+            Step::Member(name) => value.get(name)?,
+            Step::Item(index) => value.get(*index)?,
+        };
+    }
+    Some(value)
+}
+
+// typed-boundary: free-form any table of the configuration
+fn find_names(value: &Value, steps: &mut Vec<Step>, found: &mut Vec<Vec<Step>>) {
+    match value {
+        Value::Object(map) => {
+            for (name, item) in map {
+                steps.push(Step::Member(name.clone()));
+                find_names(item, steps, found);
+                steps.pop();
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                steps.push(Step::Item(index));
+                find_names(item, steps, found);
+                steps.pop();
+            }
+        }
+        Value::String(_) => found.push(steps.clone()),
+        _ => {}
+    }
+}
+
+/// The first setting of `new` that differs from `old`, shown names aside. A placeholder stands for what was there.
+// typed-boundary: free-form any table of the configuration
+fn differs(old: &Value, new: &Value, steps: &mut Vec<Step>) -> Option<String> {
+    if new == SECRET_PLACEHOLDER || (!something(old) && !something(new)) {
+        return None;
+    }
+    match (old, new) {
+        (Value::Object(before), Value::Object(after)) => {
+            let names: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+            names.into_iter().find_map(|name| {
+                let (old, new) = (&old[name.as_str()], &new[name.as_str()]);
+                if shown_name(name) && (old.is_string() || new.is_string()) {
+                    return None;
+                }
+                steps.push(Step::Member(name.clone()));
+                let found = differs(old, new, steps);
+                steps.pop();
+                found
+            })
+        }
+        (Value::Array(before), Value::Array(after)) if before.len() == after.len() => before
+            .iter()
+            .zip(after)
+            .enumerate()
+            .find_map(|(index, (old, new))| {
+                steps.push(Step::Item(index));
+                let found = differs(old, new, steps);
+                steps.pop();
+                found
+            }),
+        _ => (old != new).then(|| path_of(steps)),
+    }
+}
+
+/// The check of a save by a caller under [`Keep::Settings`] of anything that names a secret: `before` and `after` are the same
+/// table (a whole file, a section or one entry) as it is and as it would be. The entry that names a secret is the object the
+/// name stands in (above its `settings`, `source_settings`, `env` or `headers`): nothing of it but shown names may differ, so a
+/// name is not written anew and an entry that names one is not renamed. An entry that names none is not looked at.
+///
+/// # Errors
+///
+/// [`Why::Named`], with the member that names the secret and the first setting that differs.
+// typed-boundary: free-form any table of the configuration
+pub fn check_named(before: &Value, after: &Value) -> Result<(), Refused> {
+    let mut texts = Vec::new();
+    find_names(after, &mut Vec::new(), &mut texts);
+    for steps in texts {
+        let mut holder = steps.clone();
+        let mut member = String::new();
+        while let Some(step) = holder.pop() {
+            if let Step::Member(name) = step {
+                member = name;
+                break;
+            }
+        }
+        while matches!(holder.last(), Some(Step::Member(name))
+            if ["settings", "source_settings", "env", "headers"].contains(&name.as_str()))
+        {
+            holder.pop();
+        }
+        let Some(entry) = at(after, &holder) else {
+            continue;
+        };
+        let of_a_provider =
+            entry.get("provider").is_some() || entry["settings"].get("provider").is_some();
+        let text = at(after, &steps)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !names_a_secret(&member, text, of_a_provider) {
+            continue;
+        }
+        let was = at(before, &holder);
+        // A row of a list may stand at another place once one before it is gone.
+        let moved = matches!(holder.last(), Some(Step::Item(_)))
+            && at(before, &holder[..holder.len() - 1])
+                .and_then(Value::as_array)
+                .is_some_and(|rows| {
+                    rows.iter()
+                        .any(|row| differs(row, entry, &mut Vec::new()).is_none())
+                });
+        if moved {
+            continue;
+        }
+        let setting = match was.filter(|was| !was.is_null()) {
+            None => Some("name".to_owned()),
+            Some(was) => differs(was, entry, &mut Vec::new()),
+        };
+        if let Some(setting) = setting {
+            return Err(Refused {
+                secret: path_of(&steps[holder.len()..]),
+                setting,
+                why: Why::Named,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Checks the form before resolving any placeholder. Both forms use the same expanded schema.
@@ -131,12 +455,19 @@ pub fn check_kept(
     schema: &Value,
     stored: &Map<String, Value>,
     submitted: &Map<String, Value>,
-) -> Result<(), String> {
+) -> Result<(), Refused> {
     let new = Form::read(schema, submitted);
     let Some(secret) = new.secrets.first() else {
         return Ok(());
     };
-    let old = Form::read(schema, stored);
+    let mut old = Form::read(schema, stored);
+    // A secret that is gone moves no address, yet the one above it is now used where it was.
+    for lost in old.held.difference(&new.held) {
+        if let Some(kept) = new.secrets.iter().find(|secret| above(secret, lost)) {
+            return Err(refusal(kept, lost));
+        }
+    }
+    old.without_secrets_of(&new);
     if let Some(key) = changed(&old.addresses, &new.addresses) {
         return Err(refusal(secret, key));
     }
@@ -154,7 +485,7 @@ pub fn check_kept(
 }
 
 // typed-boundary: free-form the provider defines each setting and each row in its schema
-fn check_rows(mut old: &Value, mut new: &Value, secret: &str) -> Result<(), String> {
+fn check_rows(mut old: &Value, mut new: &Value, secret: &str) -> Result<(), Refused> {
     for part in secret.split('.') {
         let mut pieces = part.split('[');
         let member = pieces.next().unwrap_or_default();
@@ -251,14 +582,23 @@ mod saved_form_tests {
     fn saved_form_checks_every_placeholder() {
         let before = json!({"keys":{"work":"sample"},"url":"https://one.test"});
         let after = json!({"keys":{"work":SECRET_PLACEHOLDER},"url":"https://two.test"});
-        assert!(check_kept(Keep::Destination,&Value::Null,before.as_object().expect("old"),after.as_object().expect("new")).is_err());
+        assert!(
+            check_kept(
+                Keep::Destination,
+                &Value::Null,
+                before.as_object().expect("old"),
+                after.as_object().expect("new")
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn saved_form_keeps_map_and_optional_secrets_out_of_receipts() {
         let schema = json!({"properties":{"servers":{"additionalProperties":{"oneOf":[{"type":"null"},{"properties":{"host":{"writeOnly":true}}}]}},"keys":{"patternProperties":{".*":{"x-sensitive":true}}}}});
-        let values = json!({"servers":{"one":{"host":"sample"}},"keys":{"work":"https://private.test"}});
-        let form = Form::read(&schema,values.as_object().expect("map"));
+        let values =
+            json!({"servers":{"one":{"host":"sample"}},"keys":{"work":"https://private.test"}});
+        let form = Form::read(&schema, values.as_object().expect("map"));
         assert!(form.addresses.is_empty() && form.settings.is_empty());
     }
 
@@ -266,18 +606,85 @@ mod saved_form_tests {
     fn saved_form_checks_which_servers_use_a_shared_key() {
         let schema = json!({"properties":{"api_key":{"writeOnly":true},"by_standard":{"additionalProperties":{"properties":{"api_key":{"writeOnly":true}}}}}});
         let old = json!({"api_key":"shared","by_standard":{"a":{"api_key":"own","base_url":"https://a.test"}}});
-        for value in [Value::Null,json!("")] {
+        for value in [Value::Null, json!("")] {
             let mut new = old.clone();
             new["api_key"] = Value::from(SECRET_PLACEHOLDER);
             new["by_standard"]["a"]["api_key"] = value;
-            for rule in [Keep::Destination,Keep::Settings] {
-                assert!(check_kept(rule,&schema,old.as_object().expect("old"),new.as_object().expect("new")).is_err());
+            for rule in [Keep::Destination, Keep::Settings] {
+                assert!(
+                    check_kept(
+                        rule,
+                        &schema,
+                        old.as_object().expect("old"),
+                        new.as_object().expect("new")
+                    )
+                    .is_err()
+                );
             }
         }
     }
 
     #[test]
+    fn saved_form_refusal_travels_between_the_parts_and_reads_as_a_sentence() {
+        let refused = refusal("token", "server");
+        assert_eq!(Refused::from_wire(&refused.wire()), Some(refused));
+        assert_eq!(Refused::from_wire("form.enterAgain|token|server"), None);
+    }
+
+    #[test]
+    fn a_named_secret_keeps_its_entry_for_a_key_that_may_not_read_secrets() {
+        let work = json!({"provider":"manual","title":"Work","settings":{"https_proxy":"proxy.test:8080","password_secret":"company"}});
+        let before = json!({"network":{"routes":{"work":work,"other":work},"idle_seconds":5}});
+        assert_eq!(check_named(&before, &before), Ok(()));
+        let mut after = before.clone();
+        after["network"]["idle_seconds"] = Value::from(9);
+        after["network"]["routes"]["work"]["title"] = Value::from("Office");
+        assert_eq!(check_named(&before, &after), Ok(()));
+        after["network"]["routes"]["work"]["settings"]["https_proxy"] =
+            Value::from("other.test:8080");
+        let refused = check_named(&before, &after).expect_err("another proxy");
+        assert_eq!(
+            (
+                refused.why,
+                refused.secret.as_str(),
+                refused.setting.as_str()
+            ),
+            (
+                Why::Named,
+                "settings.password_secret",
+                "settings.https_proxy"
+            )
+        );
+        let mut renamed = before.clone();
+        renamed["network"]["routes"]["third"] = work.clone();
+        assert!(
+            check_named(&before, &renamed).is_err(),
+            "a name written anew"
+        );
+        for entry in [
+            json!({"provider":"p","account":"work","base_url":"https://two.test"}),
+            json!({"url":"https://two.test","headers":{"a":"{secret:work}"}}),
+            json!({"upstream":"two.test:1","identities":[{"hosts":["a.test"],"identity_secret":"id"}]}),
+        ] {
+            assert!(
+                check_named(&json!({}), &json!({"x": entry})).is_err(),
+                "{entry}"
+            );
+        }
+        assert_eq!(
+            check_named(&json!({}), &json!({"defaults":{"account":"work"}})),
+            Ok(())
+        );
+        let rows = json!({"identities":[{"hosts":["a.test"],"identity_secret":"a"},{"hosts":["b.test"],"identity_secret":"b"}]});
+        let left = json!({"identities":[{"hosts":["b.test"],"identity_secret":"b"}]});
+        assert_eq!(check_named(&rows, &left), Ok(()));
+    }
+
+    #[test]
     fn saved_form_refusal_is_a_sentence() {
-        assert_eq!(refusal("token","server").to_string(),"Enter token again because server changed.");
+        assert_eq!(
+            refusal("token", "server").to_string(),
+            "Enter token again because server changed."
+        );
     }
 }

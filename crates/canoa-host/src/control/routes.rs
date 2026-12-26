@@ -207,6 +207,7 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         guard_telemetry_switch(caller, params)?;
+        self.files.check_named_ops(caller.keep_rule(), params)?;
         let changed = self.files.config_change(params)?;
         if serde_json::from_value::<ChangeOps>(params.clone())
             .is_ok_and(|change| change.touches_host())
@@ -235,6 +236,7 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         guard_telemetry_switch(caller, params)?;
+        self.files.check_named_ops(caller.keep_rule(), params)?;
         self.files.advanced_set(params)
     }
 
@@ -291,7 +293,12 @@ impl Control {
             return self.files.owner_set(params, section, apply);
         }
         if names_host(params) {
-            return allow(caller, Grant::Hosting).and_then(|()| self.files.host_set(params, apply));
+            return allow(caller, Grant::Hosting).and_then(|()| {
+                if apply {
+                    self.files.check_named_section(caller.keep_rule(), params)?;
+                }
+                self.files.host_set(params, apply)
+            });
         }
         allow(caller, Grant::ConfigWrite)?;
         self.guard_sources(caller, params)?;
@@ -306,6 +313,7 @@ impl Control {
             notify::before_change(&directory, &keeper, caller.keep_rule(), params)?;
         }
         if apply {
+            self.files.check_named_section(caller.keep_rule(), params)?;
             let written = self
                 .files
                 .config_set(params, caller.may(Grant::ConfigWriteSessions));
@@ -862,11 +870,15 @@ impl Control {
 
     pub(super) fn r_accounts(
         &self,
-        _: &Caller,
+        caller: &Caller,
         method: &str,
         params: &Value,
     ) -> Result<Value, (i32, String)> {
-        self.accounts()?.call(method, params)
+        let accounts = self.accounts()?;
+        if caller.keep_rule() == canoa::destination::Keep::Settings {
+            accounts.check_named(method, params)?;
+        }
+        accounts.call(method, params)
     }
 
     /// `routes/list`, `routes/test`, `routes/unlock` and `routes/lock`: the methods that depend on the connection they came on.
@@ -905,7 +917,7 @@ impl Control {
     // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
     pub(super) fn r_environments(
         &self,
-        _: &Caller,
+        caller: &Caller,
         method: &str,
         params: &Value,
     ) -> Result<Value, (i32, String)> {
@@ -921,7 +933,12 @@ impl Control {
                 &config,
             )),
             "environments/offers" => Ok(super::environments::offers(&environments)),
-            "environments/set" => super::environments::set(&environments, &store, &config, params),
+            "environments/set" => {
+                if caller.keep_rule() == canoa::destination::Keep::Settings {
+                    super::environments::check_named(&config, params)?;
+                }
+                super::environments::set(&environments, &store, &config, params)
+            }
             "environments/remove" => super::environments::remove(&store, &config, params),
             _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
         }
@@ -976,7 +993,10 @@ impl Control {
             .as_ref()
             .ok_or((super::NO_METHOD, "this host has no such method".to_owned()))?;
         let mut verified;
-        let params = if matches!(method, "mail/edit" | "mail/add") {
+        let params = if matches!(
+            method,
+            "mail/edit" | "mail/add" | "proxy/edit" | "proxy/add"
+        ) {
             verified = params.clone();
             if let Some(values) = verified.as_object_mut() {
                 values.insert(

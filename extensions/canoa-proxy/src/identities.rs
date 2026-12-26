@@ -163,6 +163,8 @@ struct NameParams {
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 struct RowParams {
+    /// What the host says of the caller: it may read secrets, so it may name one.
+    may_keep_at_destination: Option<bool>,
     name: Option<String>,
     kind: Option<String>,
     hosts: Option<Vec<String>>,
@@ -341,6 +343,14 @@ fn run(host: &dyn ServiceHost, call: &ControlCall) -> Result<ControlReply, Contr
             let hosts = hosts_of(given.hosts)?;
             let _only = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
             let mut settings = settings_of(host)?;
+            // The names a new identity is kept under may already hold secrets of one that was taken out of the file by hand.
+            if given.may_keep_at_destination != Some(true) {
+                for id in [identity_secret(&name), password_secret(&name)] {
+                    if host.ext_secret(&id).map_err(refused)?.is_some() {
+                        return Err(named_refusal("name"));
+                    }
+                }
+            }
             if settings
                 .identities
                 .iter()
@@ -365,6 +375,10 @@ fn run(host: &dyn ServiceHost, call: &ControlCall) -> Result<ControlReply, Contr
             let _only = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
             let mut settings = settings_of(host)?;
             let (at, _) = managed(&settings, &name)?;
+            if given.may_keep_at_destination != Some(true) && settings.identities[at].hosts != hosts
+            {
+                return Err(named_refusal("hosts"));
+            }
             settings.identities[at].hosts = hosts;
             write_identities(host, &settings.identities)?;
             Ok(ControlReply::ok_with(&Done { done: true }))
@@ -427,6 +441,18 @@ fn run(host: &dyn ServiceHost, call: &ControlCall) -> Result<ControlReply, Contr
             "this service has no such method",
         )),
     }
+}
+
+/// The refusal of a change to where an identity is presented, for a caller that may not read secrets.
+fn named_refusal(setting: &str) -> ControlReply {
+    refused(
+        canoa::destination::Refused {
+            secret: "identity_secret".to_owned(),
+            setting: setting.to_owned(),
+            why: canoa::destination::Why::Named,
+        }
+        .wire(),
+    )
 }
 
 /// Keeps one input of the row `name`: its file, or its password. Nothing of it is in an answer.

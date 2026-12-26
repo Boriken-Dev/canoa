@@ -442,7 +442,9 @@ pub(super) fn written(
     submitted: &Settings,
     stored: &Settings,
 ) -> Result<Settings, String> {
-    schema.check_kept(rule, submitted, stored)?;
+    schema
+        .check_kept(rule, submitted, stored)
+        .map_err(|why| why.wire())?;
     let mut kept = schema.unredact(submitted, stored)?;
     let secrets = schema.secrets();
     kept.retain(|key, value| {
@@ -847,7 +849,7 @@ fn configure(caller: &Caller, files: &Files, lend: &Lend<'_>, params: &Value) ->
                 (value == canoa::settings_section::SECRET_PLACEHOLDER).then_some(member)
             })
         {
-            let why = canoa::destination::refusal(member, "provider");
+            let why = canoa::destination::refusal(member, "provider").wire();
             unreadable = Some(why.clone());
             return Err(why);
         }
@@ -877,6 +879,12 @@ fn configure(caller: &Caller, files: &Files, lend: &Lend<'_>, params: &Value) ->
             }
         }
         let table = Value::Object(table);
+        if caller.keep_rule() == canoa::destination::Keep::Settings
+            && let Err(why) = canoa::destination::check_named(&before, &table)
+        {
+            unreadable = Some(why.wire());
+            return Err(why.wire());
+        }
         built(files, &table, lend, false)
             .map_err(|why| format!("those settings cannot be used: {why}"))?;
         map.insert(name.to_owned(), table);

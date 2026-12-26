@@ -422,6 +422,23 @@ struct RouteTable<'a> {
     share_with: &'a [String],
 }
 
+/// Whether `params` of `routes/set` would change a route that names a saved secret, shown names aside.
+// typed-boundary: free-form the route's settings are its provider's
+pub(super) fn check_named(config: &Config, params: &Value) -> Result<(), Refusal> {
+    let held = params["name"]
+        .as_str()
+        .and_then(|name| config.network.routes.get(name));
+    let before = held.map_or(Value::Null, |route| {
+        json!({"provider": route.provider, "settings": route.settings, "share_with": route.share_with})
+    });
+    let mut after = json!({"provider": params["provider"], "settings": params["settings"]});
+    after["share_with"] = match params.get("share_with").filter(|given| !given.is_null()) {
+        Some(given) => given.clone(),
+        None => before["share_with"].clone(),
+    };
+    canoa::destination::check_named(&before, &after).map_err(|why| (REFUSED, why.wire()))
+}
+
 /// `routes/set` `{"name", "provider", "settings"?}`: makes the route `name`, or changes it. The provider judges the settings first, and
 /// a route it finds wrong is refused with its words. The host reads its routes when it starts.
 pub(super) fn set(

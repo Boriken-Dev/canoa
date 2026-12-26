@@ -918,20 +918,20 @@ struct RefusalMessage<'a> {
 }
 
 fn error_line(id: &Value, code: i32, message: &str) -> Vec<u8> {
-    let data = message
-        .strip_prefix("form.enterAgain|")
-        .and_then(|paths| paths.split_once('|'))
-        .map(|(member, setting)| FieldRefusal {
-            keyword: "enterAgain",
-            member,
-            setting,
-        });
+    // The one place a refusal of a saved secret is written: its sentence, and the two members as data.
+    let refused = canoa::destination::Refused::from_wire(message);
     let sentence;
-    let message = if let Some(detail) = &data {
-        sentence = format!(
-            "Enter {} again because {} changed.",
-            detail.member, detail.setting
-        );
+    let mut data = None;
+    let message = if let Some(refused) = &refused {
+        sentence = refused.to_string();
+        data = Some(FieldRefusal {
+            keyword: match refused.why {
+                canoa::destination::Why::Changed => "enterAgain",
+                canoa::destination::Why::Named => "needsSecrets",
+            },
+            member: &refused.secret,
+            setting: &refused.setting,
+        });
         &sentence
     } else {
         message

@@ -148,7 +148,19 @@ fn row(
         }
     }
     let settings = schema.redact(&whole).unwrap_or_default();
-    json!({
+    // The secret that is to be entered again, as data a client words in its own language.
+    let enter_again = entry.zip(keeper).and_then(|(entry, keeper)| {
+        let destination = schema
+            .destination(&entry.provider, &entry.settings.to_json())
+            .ok()?;
+        secrets.iter().find_map(|member| {
+            keeper
+                .moved(&secret_name(name, member), &destination)
+                .ok()
+                .flatten()
+        })
+    });
+    let mut row = json!({
         "name": name,
         "provider": provider,
         "title": offered.map_or(provider, |offered| offered.info.title.as_str()),
@@ -160,7 +172,11 @@ fn row(
         "settings": settings,
         "schema": schema,
         "form": offered.map_or_else(crate::forms::Form::default, |offered| offered.form()),
-    })
+    });
+    if let Some(refused) = enter_again {
+        row["enter_again"] = json!({"member": refused.secret, "setting": refused.setting});
+    }
+    row
 }
 
 /// `{"notifiers": [...], "providers": [...]}`: every notifier by name (`desktop` first) and every provider an entry may choose.
@@ -260,8 +276,9 @@ pub(super) fn before_change(
             {
                 continue;
             }
+            // A secret kept with no destination takes the one of the entry as it is, before the entry changes.
             if keeper
-                .get_named(&format!("destinations/{id}"))
+                .moved(&id, &previous)
                 .map_err(|why| (REFUSED, why))?
                 .is_none()
             {
@@ -286,7 +303,7 @@ pub(super) fn before_change(
         if rule == canoa::destination::Keep::Settings && previous == next {
             schema
                 .check_kept(rule, &values, &original)
-                .map_err(|why| (REFUSED, why))?;
+                .map_err(|why| (REFUSED, why.wire()))?;
         }
     }
     Ok(())
@@ -357,8 +374,15 @@ pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) 
         if submitted.get(member).and_then(Value::as_str)
             == Some(canoa::settings_section::SECRET_PLACEHOLDER)
         {
+            let id = secret_name(name, member);
+            if let Some(refused) = keeper
+                .moved(&id, &destination)
+                .map_err(|why| (REFUSED, why))?
+            {
+                return Err((REFUSED, refused.wire()));
+            }
             keeper
-                .read_for(&secret_name(name, member), &destination)
+                .read_for(&id, &destination)
                 .map_err(|why| (REFUSED, why))?;
         }
     }

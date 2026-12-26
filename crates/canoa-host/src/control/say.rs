@@ -1043,7 +1043,7 @@ impl Say {
                     (value == canoa::settings_section::SECRET_PLACEHOLDER).then_some(member)
                 })
             {
-                let why = canoa::destination::refusal(member, "provider");
+                let why = canoa::destination::refusal(member, "provider").wire();
                 unreadable = Some(why.clone());
                 return Err(why);
             }
@@ -1076,6 +1076,12 @@ impl Say {
                 }
             }
             let table = Value::Object(table);
+            if caller.keep_rule() == canoa::destination::Keep::Settings
+                && let Err(why) = canoa::destination::check_named(&before, &table)
+            {
+                unreadable = Some(why.wire());
+                return Err(why.wire());
+            }
             self.built(files, lend, &table, false)
                 .map_err(|why| format!("those settings cannot be used: {why}"))?;
             map.insert(name.to_owned(), table);

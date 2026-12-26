@@ -165,6 +165,51 @@ impl Files {
             .and_then(|value| serde_json::to_value(value).ok()))
     }
 
+    /// Refuses, for a key that may not read secrets, a `config/set` that changes an entry which names a saved secret.
+    pub(crate) fn check_named_section(
+        &self,
+        rule: canoa::destination::Keep,
+        params: &Value,
+    ) -> Result<(), (i32, String)> {
+        if rule != canoa::destination::Keep::Settings {
+            return Ok(());
+        }
+        let section = section_of(params)?;
+        let held = self.hidden_section(section)?.unwrap_or(Value::Null);
+        let next = params.get("value").unwrap_or(&Value::Null);
+        canoa::destination::check_named(&json!({section: held}), &json!({section: next}))
+            .map_err(|why| (REFUSED, why.wire()))
+    }
+
+    /// The same for writes by path: the `ops` of `config/change`, or the one `path` and `value` of `config/advanced_set`.
+    pub(crate) fn check_named_ops(
+        &self,
+        rule: canoa::destination::Keep,
+        params: &Value,
+    ) -> Result<(), (i32, String)> {
+        if rule != canoa::destination::Keep::Settings {
+            return Ok(());
+        }
+        let held =
+            serde_json::to_value(self.own_tables()?).map_err(|why| (REFUSED, why.to_string()))?;
+        let mut next = held.clone();
+        let ops = params
+            .get("ops")
+            .and_then(Value::as_array)
+            .map_or_else(|| vec![params], |ops| ops.iter().collect());
+        for op in ops {
+            let path: Vec<&str> = op
+                .get("path")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            put_at(&mut next, &path, op.get("value").unwrap_or(&Value::Null));
+        }
+        canoa::destination::check_named(&held, &next).map_err(|why| (REFUSED, why.wire()))
+    }
+
     /// `config/set`: replaces one named section of the person's own canoa.cfg with an object, or removes it with null. The file
     /// is written in the format it is in, after the host has read what it would hold.
     pub(crate) fn config_set(&self, params: &Value, guarded: bool) -> Outcome {
@@ -646,4 +691,29 @@ pub(crate) fn table_in(store: &dyn ConfigStore, name: &str) -> Value {
         .and_then(|value| json_of(&value))
         .filter(Value::is_object);
     table.unwrap_or_else(|| Value::Object(serde_json::Map::new()))
+}
+
+/// Sets (or, with null, takes out) what stands at `path` of a document.
+// typed-boundary: free-form any table of canoa.cfg
+fn put_at(document: &mut Value, path: &[&str], value: &Value) {
+    let Some((key, rest)) = path.split_first() else {
+        return;
+    };
+    if !document.is_object() {
+        *document = json!({});
+    }
+    let Some(table) = document.as_object_mut() else {
+        return;
+    };
+    if !rest.is_empty() {
+        put_at(
+            table.entry((*key).to_owned()).or_insert(Value::Null),
+            rest,
+            value,
+        );
+    } else if value.is_null() {
+        table.remove(*key);
+    } else {
+        table.insert((*key).to_owned(), value.clone());
+    }
 }
