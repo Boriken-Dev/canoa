@@ -1,0 +1,78 @@
+# `canoa_client`: what a program needs of a host, without Flutter
+
+A Dart package (`publish_to: none`) that the app (`app/`, by path) and a program that runs without Flutter share. No file in it, and
+nothing it imports, needs Flutter or `dart:ui`; `test/no_flutter_test.dart` fails when one does. What tells of a change is a
+`ChatNotifier` of `coqui_acp_chat` (the app gets a `Listenable` from `app/lib/listenable.dart`). Git dependencies are at the
+commits `app/pubspec.yaml` names: move both together.
+
+Check it with the SDK `tools/flutter.pin` names, in this folder: `dart pub get --enforce-lockfile`, `dart analyze`, `dart test`
+(`tools/test.py` runs them when a file here changed). Import a library as `package:canoa_client/<path>`.
+
+## The host
+
+```dart
+// control/host_link.dart: a connection to one entry of a host, whole messages each way.
+abstract interface class HostLink { Stream<String> get messages; Future<void> send(String message); Future<void> close(); }
+abstract interface class HostLinkSecret { Uint8List? takeLinkSecret(); }          // a host in this process
+abstract interface class HostLinkBinding { Future<LinkSecretIdentity?> secretBinding(); }  // a host over the network
+
+// control/control_client.dart: the control channel (@control) over a link.
+ControlClient(HostLink link, {Duration timeout, String Function()? language});
+  Future<Object?> call(String method, [Map<String, Object?> params, ControlListener? listener, Duration? wait]);
+  Stream<ControlPush> get pushes;  bool get over;  Future<void> get ended;  Future<void> close();
+  Future<LinkSecretIdentity?> linkSecrets();
+final class ControlFailed implements Exception { int code; String message; }
+String hostWords(Object error);  bool linkEnded(Object error);
+
+// control/host_control.dart: one shared control link, opened again when the host was started anew.
+typedef ControlLinkOpener = Future<HostLink> Function({required bool wait, required bool Function() closed});
+HostControl(ControlLinkOpener start, {Duration wait});          // a host the program runs
+HostControl.dialing(Future<HostLink> Function() dial, {Duration wait});   // a host over the network
+  Future<ControlClient> ready({bool wait});  Future<ControlClient> open({bool wait});
+  Stream<void> get reconnected;  void expectRestart([Duration within]);  Future<void> close();
+```
+
+## A conversation
+
+`coqui_acp_chat` holds the conversation; these are what Canoa adds to reach an agent and what goes with a message.
+
+| Library | Holds |
+| --- | --- |
+| `acp/client.dart` | `VerifiedAgent` (`VerifiedAgent.open`: no client until the peer is proven by a `VerifyAcpPeer`), `AgentDecider`, `AgentElicitor`; re-exports `coqui_acp` |
+| `acp/chat_connection.dart` | `VerifiedChatConnection`: a `ChatConnection` over that client |
+| `acp/delegate.dart`, `acp/delegate_targets.dart` | subagent tasks and who a conversation may hand work to |
+| `acp/hub_wire.dart`, `acp/mcp_list.dart`, `acp/usage_wire.dart`, `acp/message_limit.dart` | what the host says beside ACP: its hub, the MCP servers, usage and profile approvals, the message limit |
+| `acp/link_secret.dart`, `acp/secret_wire.dart`, `acp/noise_secret.dart` | the sealed secret prompts: `linkSecretIdentity`, `SecretIdentity`, `AgentSecrets` |
+| `acp/local_agent.dart` | `readLocalFile`, `localFileSize` (on the web, unsupported) |
+| `chat/attachments.dart` | `Attachment`, `PromptTakes`, `toAcp`, the limits |
+| `chat/agent_events.dart`, `chat/modes.dart`, `chat/session_options.dart`, `chat/context_kinds.dart`, `chat/cache_lifetime.dart` | the update types, modes, options, context kinds, cache lifetimes |
+| `chat/timing_log.dart` | `timingMark` |
+
+## What is kept
+
+| Library | Holds |
+| --- | --- |
+| `permissions/permission_rules.dart` | `PermissionRules` (a `ChatNotifier`): what the person allows without asking; `RuleSubject`, `PermissionRule`, `RuleLog`, `PermissionGuards` |
+| `permissions/protected_paths.dart` | `ProtectedPaths`: the paths no rule covers |
+| `ledger/ledger_backend.dart` | `LedgerBackend` (one JSON document read and written whole), `MemoryLedgerBackend` |
+| `drafts/draft_store.dart` | `DraftKeeper` over a `DraftBackend` |
+| `worktree/worktree.dart` | `Worktrees`, `SessionWorktree`, branch names |
+| `workspace/workspace_template.dart` | `expandWorkspace`, `workspaceProblem`, `newSessionUuid` |
+| `accounts/account_meta.dart` | the account a message's `_meta` names |
+
+## Words and names
+
+```dart
+// brand.dart: what this build is called (--dart-define).
+abstract final class Brand { static const String name, shortName, id, executable, program, configFile, folder, homeDir, envPrefix; }
+
+// l10n/base_text.dart, l10n/roles_text.dart: the base words by language and key.
+const String baseLanguage;  const Map<String, Map<String, String>> baseStrings;
+// l10n/words.dart: the lookup.
+Words({String language, TextPack? pack});
+  String call(String key, [Map<String, Object?> args]);  String? maybe(String key, [Map<String, Object?> args]);
+  List<String> get languages;  String languageName(String code);
+  static String languageAmong(Iterable<String?> candidates, TextPack? pack);
+// l10n/text_pack.dart: a theme's own words and symbol names.
+TextPack, SymbolSpec
+```

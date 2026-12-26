@@ -27,6 +27,7 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 | [`extensions/canoa-ntfy/AGENTS.md`](extensions/canoa-ntfy/AGENTS.md) | `canoa-ntfy`: the phone push notifier: notices posted to a ntfy-style server, and an approval's buttons answered through a topic made for it |
 | [`extensions/canoa-containers/AGENTS.md`](extensions/canoa-containers/AGENTS.md) | `canoa-containers`: the portal's `docker` and `kubernetes` controllers, which run each person's host in a container of a Docker or Podman engine or in a pod of a cluster, through their HTTP APIs |
 | [`extensions/canoa-sqlite/AGENTS.md`](extensions/canoa-sqlite/AGENTS.md) | `canoa-sqlite`: the `history_store` provider that keeps recorded conversations and every turn's properties in one SQLite file |
+| [`clients/dart/canoa_client/AGENTS.md`](clients/dart/canoa_client/AGENTS.md) | `canoa_client`: what the app and a program without Flutter share: the control channel, the ACP client, remembered permissions and the words |
 | [`crates/canoa-host/AGENTS.md`](crates/canoa-host/AGENTS.md) | `canoa-host`: the `canoa` program, canoa.cfg's `[host]`, its command line and library |
 | [`crates/canoa-ffi/AGENTS.md`](crates/canoa-ffi/AGENTS.md) | `canoa-ffi`: the C ABI that runs the host inside an application |
 | [`crates/canoa-launch/AGENTS.md`](crates/canoa-launch/AGENTS.md) | `canoa-launch`: the portable `CanoaUI.exe` and `canoa-pack` |
@@ -50,6 +51,7 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 | Path | Responsibility |
 | --- | --- |
 | `app/` | The Flutter chat client: web, desktop and the extension's UI |
+| `clients/dart/canoa_client/` | The app's client code that needs no Flutter (the control channel, the ACP client and what goes with a message, remembered permissions, drafts, worktrees, the words and the brand), which `app/` depends on by path; a test fails when its imports reach Flutter or `dart:ui` |
 | `app/native/` | The app's own plugin: builds `crates/canoa-ffi` with the desktop runner and declares its C ABI |
 | `crates/canoa/` | Registry, service descriptors and deny-by-default authorization, which the host uses |
 | `extensions/canoa-forge/` | REST content sources for GitHub, GitLab and Gitea repositories and GitHub releases |

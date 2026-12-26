@@ -186,6 +186,20 @@ class Flutter(unittest.TestCase):
         steps, _ = plan(self.root, ["app/lib/a.dart"], only=["flutter"], slow=True)
         self.assertNotIn("--name", next(s for s in steps if s.name == "flutter_test_1").argv)
 
+    def test_a_dart_package_runs_its_own_checks_and_the_app_tests_that_reach_it(self):
+        package = self.root / "clients/dart/shared"
+        (package / "lib").mkdir(parents=True)
+        (package / "pubspec.yaml").write_text("name: shared\n", encoding="utf-8")
+        (package / "lib/inner.dart").write_text("const inner = 1;\n", encoding="utf-8")
+        (package / "lib/outer.dart").write_text("export 'inner.dart';\n", encoding="utf-8")
+        (self.root / "app/test/shared_test.dart").write_text("import 'package:shared/outer.dart';\n", encoding="utf-8")
+        steps, why = plan(self.root, ["clients/dart/shared/lib/inner.dart"], only=["flutter"], slow=True)
+        self.assertEqual(self.chosen(steps), ["test/shared_test.dart"])
+        self.assertIn("dart_analyze_shared", names(steps))
+        self.assertEqual(next(s for s in steps if s.name == "dart_test_shared").argv[1:], ["test"])
+        steps, _ = plan(self.root, ["app/lib/a.dart"], only=["flutter"])
+        self.assertNotIn("dart_test_shared", names(steps))
+
     def test_a_fixture_selects_the_tests_that_name_it(self):
         steps, _ = plan(self.root, ["app/test/fixtures/data.json"], only=["flutter"])
         self.assertEqual(self.chosen(steps), ["test/c_test.dart"])

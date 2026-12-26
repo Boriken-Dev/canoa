@@ -10,7 +10,8 @@ untracked files) and runs:
            that toolchain is not installed), the host's examples (when canoa-host is in the set), `cargo test` and
            `cargo doc` with warnings denied, on the workspace packages whose files changed and every package that
            depends on them;
-  flutter  analyze, and the test files under app/test that import (even through other files) a changed Dart file;
+  flutter  analyze, and the test files under app/test that import (even through other files) a changed Dart file, of the app
+           or of a package under clients/dart; for a changed package there, its own `dart analyze` and `dart test`;
   js       the JavaScript SDK (`npm test`, `write_kinds.mjs --check`), the Chromium extension and the Office add-in,
            for what changed;
   py       the Python SDK's `write_kinds.py --check` and the unit tests of the Python tools that changed;
@@ -60,6 +61,8 @@ ALL_RUST_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.
 HOST_INPUTS = ("examples/providers/", "bindings/")
 # The Flutter app's folders that its tests do not exercise.
 APP_IGNORED = ("app/native/", "app/build/")
+# The Dart packages the app depends on by path, which need no Flutter.
+DART_PACKAGES = "clients/dart/"
 BATCH = 60  # Windows refuses a command line past 32 767 characters, which a few hundred test paths reach.
 KINDS_JSON = re.compile(r"^crates/canoa/include/canoa\..*kinds\.json$")
 DART_STMT = re.compile(r"^\s*(?:import|export|part)\s+([^;]+);", re.M)
@@ -287,30 +290,45 @@ def normal(path):
 
 
 def dart_graph(app):
-    """{file under lib/ or test/ (relative to app/): the files it imports, exports or includes}."""
-    pubspec = (app / "pubspec.yaml").read_text(encoding="utf-8")
-    pkg = re.search(r"^name:\s*(\S+)", pubspec, re.M).group(1)
+    """{file under lib/ or test/ (relative to app/): the files it imports, exports or includes}. The files of the packages under
+    clients/dart are in it too, as `../clients/dart/<name>/lib/...`."""
+    def name_of(folder):
+        return re.search(r"^name:\s*(\S+)", (folder / "pubspec.yaml").read_text(encoding="utf-8"), re.M).group(1)
+
+    libs = {name_of(app): "lib/"}
+    folders = [(app, "lib"), (app, "test")]
+    for folder in dart_packages(app.parent):
+        libs[name_of(app.parent / folder)] = "../%s/lib/" % folder
+        folders.append((app.parent / folder, "lib"))
     edges = {}
-    for sub in ("lib", "test"):
-        for path in sorted((app / sub).rglob("*.dart")) if (app / sub).is_dir() else []:
-            rel = path.relative_to(app).as_posix()
+    for root, sub in folders:
+        for path in sorted((root / sub).rglob("*.dart")) if (root / sub).is_dir() else []:
+            rel = path.relative_to(app).as_posix() if root == app else "../" + path.relative_to(app.parent).as_posix()
             found = set()
             for stmt in DART_STMT.findall(path.read_text(encoding="utf-8", errors="replace")):
                 for lit in DART_LIT.findall(stmt):
-                    if lit.startswith("package:%s/" % pkg):
-                        found.add(normal("lib/" + lit[len("package:%s/" % pkg):]))
+                    package = lit[len("package:"):].split("/", 1)[0] if lit.startswith("package:") else None
+                    if package in libs:
+                        found.add(libs[package] + lit.split("/", 1)[1])
                     elif lit.endswith(".dart") and not lit.startswith(("dart:", "package:")):
-                        found.add(normal(str(Path(rel).parent.as_posix()) + "/" + lit))
+                        inside = "../" if rel.startswith("../") else ""
+                        found.add(inside + normal(str(Path(rel[len(inside):]).parent.as_posix()) + "/" + lit))
             edges[rel] = found
     return edges
+
+
+def dart_packages(root):
+    """The folders (relative to the repository, `/`-separated) of the Dart packages under clients/dart."""
+    return sorted(p.parent.relative_to(root).as_posix() for p in (root / DART_PACKAGES).glob("*/pubspec.yaml"))
 
 
 def select_flutter_tests(app, files, why):
     """The test files affected by the changed files under app/; all of them when the packages or strings changed."""
     appfiles = [f[len("app/"):] for f in files if f.startswith("app/")]
+    appfiles += ["../" + f for f in files if f.startswith(DART_PACKAGES) and "/test/" not in f]
     edges = dart_graph(app)
     tests = sorted(k for k in edges if k.startswith("test/") and k.endswith("_test.dart"))
-    if any(f in ("pubspec.yaml", "pubspec.lock", "l10n.yaml") or "l10n" in f.split("/") or f.endswith(".arb") for f in appfiles):
+    if any(f in ("pubspec.yaml", "pubspec.lock", "l10n.yaml") or f.endswith(("/pubspec.yaml", "/pubspec.lock")) and f.startswith("../") or "l10n" in f.split("/") or f.endswith(".arb") for f in appfiles):
         why.append("flutter: pubspec or l10n changed: every test")
         return tests
     changed = {f for f in appfiles if f.endswith(".dart")}
@@ -512,10 +530,10 @@ def needs_library(app, tests):
 def plan_flutter(ctx, opts, why, rust_has_examples):
     app = ctx.root / "app"
     if ctx.files is not None:
-        trigger = [f for f in ctx.files if f.startswith("app/") and not f.startswith(APP_IGNORED)
+        trigger = [f for f in ctx.files if f.startswith(("app/", DART_PACKAGES)) and not f.startswith(APP_IGNORED)
                    and not (f.startswith("app/tool/") and f.endswith(".py"))]
         if not trigger:
-            why.append("flutter: nothing under app/ changed")
+            why.append("flutter: nothing under app/ or clients/dart changed")
             return []
     flutter, skip, hard = flutter_program(ctx)
     if ctx.files is None:
@@ -523,7 +541,7 @@ def plan_flutter(ctx, opts, why, rust_has_examples):
         why.append("flutter: --all: every test file (%d)" % len(tests))
     else:
         tests = select_flutter_tests(app, ctx.files, why)
-        why.append("flutter: %d changed files under app/, %d test files selected" % (len(trigger), len(tests)))
+        why.append("flutter: %d changed files under app/ and clients/dart, %d test files selected" % (len(trigger), len(tests)))
     if not opts.slow:
         left = set(ctx.slow.flutter_files)
         dropped = [t for t in tests if Path(t).name in left]
@@ -561,6 +579,16 @@ def plan_flutter(ctx, opts, why, rust_has_examples):
                           app, "flutter", env=env, skip=skip, hard=hard))
     if not tests:
         why.append("flutter: no test imports a changed file")
+    for folder in dart_packages(ctx.root):
+        if ctx.files is None or ctx.under(folder + "/"):
+            package = ctx.root / folder
+            program = dart or "dart"
+            label = Path(folder).name
+            why.append("flutter: %s changed, so its own analyze and tests run" % folder)
+            if not (package / ".dart_tool" / "package_config.json").exists():
+                steps.append(Step("dart_pub_" + label, [program, "pub", "get", "--enforce-lockfile"], package, "flutter", skip=skip, hard=hard))
+            steps.append(Step("dart_analyze_" + label, [program, "analyze"], package, "flutter", skip=skip, hard=hard))
+            steps.append(Step("dart_test_" + label, [program, "test"], package, "flutter", skip=skip, hard=hard))
     return steps
 
 
