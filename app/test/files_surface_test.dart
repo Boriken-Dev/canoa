@@ -318,8 +318,8 @@ void main() {
     for (final (session, present, absent) in [(onHere, 'mine.txt', 'theirs.txt'), (onThere, 'theirs.txt', 'mine.txt')]) {
       await tester.pumpWidget(const SizedBox());
       await _show(tester, Builder(builder: (context) => surface.build(context, session, controller)));
-      expect(_entry('$present'), findsOneWidget);
-      expect(_entry('$absent'), findsNothing);
+      expect(_entry(present), findsOneWidget);
+      expect(_entry(absent), findsNothing);
     }
     expect(hereDisk.lists, [here.path]);
     expect(thereDisk.lists, [there.path]);

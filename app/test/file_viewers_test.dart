@@ -91,7 +91,7 @@ Future<void> _show(WidgetTester tester, Widget child, {Size size = const Size(56
 
 Future<void> _open(WidgetTester tester, Map<String, Uint8List> files, String name, {ViewerRegistry? viewers, Size size = const Size(560, 640), int? limit}) async {
   await _show(tester, FilesPanel(files: _Disk(files, limit: limit ?? FilesPanel.previewBytes), root: _Disk.root, viewers: viewers), size: size);
-  await tester.tap(find.text('$name'));
+  await tester.tap(find.text(name));
   await tester.pumpAndSettle();
 }
 
@@ -488,7 +488,7 @@ void main() {
         testWidgets('as drawn at $label width, ${brightness.name}', (tester) async {
           await panel(tester, {'main.rs': _text(rust), 'c.patch': _text(patch)}, brightness, size);
           for (final name in ['main.rs', 'c.patch']) {
-            await tester.tap(find.text('$name'));
+            await tester.tap(find.text(name));
             await tester.pumpAndSettle();
             await expectLater(find.byType(FilesPanel), matchesGoldenFile('goldens/syntax_file_${name.split('.').last}_${label}_${brightness.name}.png'));
             await tester.tap(_key('files back'));

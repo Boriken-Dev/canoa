@@ -5,7 +5,6 @@
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-import 'dart:typed_data';
 
 import 'package:canoa/files/viewers/file_sample.dart';
 import 'package:canoa/files/viewers/structured_viewer.dart';

@@ -1,6 +1,7 @@
 import 'package:caney/window_files.dart' show openLink;
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import '../ledger/session_ledger.dart' show SessionPlace;
 import '../open_address.dart' show notOpenedText;
 import '../served/web_mode.dart' show WebMode;
@@ -87,7 +88,7 @@ final class WorkspaceOpener {
     final uri = browserUrl(text);
     if (uri == null) throw OpenInFailure('Only an http or https address opens in the browser: $text');
     final opened = await (_launch ?? openLink)(context, uri);
-    if (!opened) throw OpenInFailure(notOpenedText(context, uri));
+    if (!opened) throw OpenInFailure(context.mounted ? notOpenedText(context, uri) : AppText.current('link.not_opened', {'address': '$uri'}));
   }
 
   /// Takes an address as a target's path, in its own context: the person gives it, or a tool card links it.
