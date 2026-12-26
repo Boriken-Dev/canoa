@@ -491,6 +491,8 @@ fn a_link_read_slowly_holds_up_no_other_and_a_large_message_arrives_whole() {
         for id in 1..20 {
             other.request(id, "sessions/running", json!({}));
         }
+        // The answer after the echo waits for as long as the link is not read.
+        std::thread::sleep(Duration::from_secs(2));
 
         assert_eq!(slow.answered(3), format!("echo: {large}"));
         pipes.close_input();
@@ -508,6 +510,11 @@ fn a_config_that_cannot_be_read_and_a_home_held_by_what_takes_no_link_end_with_t
     let status = pipes.ended_within(WAIT).expect("it ends");
     assert_eq!(status.code(), Some(2), "{status}");
     pipes.said("missing.cfg");
+    let broken = scratch.0.join("broken.cfg");
+    std::fs::write(&broken, "[host.agents").expect("a file");
+    let pipes = Pipes::start(&scratch.0, &home, &["--config", &broken.to_string_lossy()]);
+    let status = pipes.ended_within(WAIT).expect("it ends");
+    assert_eq!(status.code(), Some(2), "{status}");
 
     let config = config(&scratch, "");
     let _held = canoa_host::home::Home::at(&home)
