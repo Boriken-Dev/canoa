@@ -1118,21 +1118,26 @@ fn end(child: &mut Child) {
 
 /// Ends the runner a test's own command started, by the process id its row recorded.
 fn kill(pid: u32) {
-    // taskkill's status says whether every process of the tree was ended, and one may have ended already: the runner's own end
-    // is what counts.
-    let _ = if cfg!(windows) {
-        Command::new("taskkill")
+    if cfg!(windows) {
+        // taskkill's status says whether every process of the tree was ended, and one may have ended already: the runner's own
+        // end is what counts.
+        let _ = Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
+            .status();
+        assert!(
+            ends_within(u64::from(pid), Duration::from_secs(30)),
+            "the runner {pid} still runs"
+        );
     } else {
-        Command::new("kill").args(["-9", &pid.to_string()]).status()
-    };
-    assert!(
-        ends_within(u64::from(pid), Duration::from_secs(30)),
-        "the runner {pid} still runs"
-    );
+        // Not waited for: until its parent collects it, an ended process still answers `kill -0`.
+        let status = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        assert!(
+            status.expect("runs").success(),
+            "the runner {pid} was not ended"
+        );
+    }
 }
 
 /// A caller in a job that ends every process in it when closed: the runner left the job and goes on after the job is closed
@@ -1327,6 +1332,10 @@ fn of_two_runs_started_at_once_on_a_member_with_room_for_one_one_runs_and_the_ot
     assert_eq!(place.role()["members"][0]["runs"], 1, "{row}");
     let pid = row["pid"].as_u64().expect("the runner's pid");
     kill(u32::try_from(pid).expect("a pid"));
+    assert!(
+        ends_within(pid, Duration::from_secs(30)),
+        "the runner {pid} still runs"
+    );
     let mut next = place.start("Say hello");
     let output = loop {
         if next.try_wait().expect("waits").is_some() {
