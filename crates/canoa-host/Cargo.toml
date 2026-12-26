@@ -282,6 +282,8 @@ coqui-access-mtls-plugin.workspace = true
 coqui-access-totp-plugin.workspace = true
 coqui-access-passkey-plugin.workspace = true
 coqui-access-signin = { workspace = true, features = ["test-support"] }
+# The runner of the overlay specification's conformance vectors, for the files the host has no code of its own for.
+coqui-aos = { workspace = true, features = ["test-support"] }
 # The tests compute the code an authenticator app shows (RFC 6238) without the provider's help.
 hmac = "0.13"
 # A software passkey device (1Password's authenticator, and a client that checks the origin as a browser does) signs the tests' ceremonies.

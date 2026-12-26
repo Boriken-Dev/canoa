@@ -657,6 +657,9 @@ pub(super) fn skill_files(
 }
 
 #[cfg(test)]
+mod aos_vectors;
+
+#[cfg(test)]
 pub(super) fn parts_for(
     connection: &Connection,
     harness: Option<&str>,
