@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../desktop/control_client.dart' show ControlFailed;
+import '../desktop/control_client.dart' show ControlFailed, FieldRefusal;
 import '../desktop/host_control.dart';
 
 /// One event of the host's catalog and the notifiers it goes to now (`notify/events`).
@@ -46,6 +46,7 @@ final class NotifierRow {
     this.settings = const {},
     this.schema,
     this.form,
+    this.enterAgain,
   });
 
   final String name, provider, title;
@@ -61,6 +62,9 @@ final class NotifierRow {
   final Map<String, Object?> settings;
 
   final Map<String, Object?>? schema, form;
+
+  /// The secret to enter again, when that is why a notice cannot be sent.
+  final FieldRefusal? enterAgain;
 
   bool get ready => state == 'ready';
 
@@ -82,6 +86,9 @@ final class NotifierRow {
       settings: settings is Map ? settings.cast<String, Object?>() : const {},
       schema: json['schema'] is Map ? (json['schema']! as Map).cast<String, Object?>() : null,
       form: json['form'] is Map ? (json['form']! as Map).cast<String, Object?>() : null,
+      enterAgain: FieldRefusal.enterAgain(
+        json['enter_again'] is Map ? {'keyword': 'enterAgain', ...json['enter_again']! as Map} : null,
+      ),
     );
   }
 }

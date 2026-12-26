@@ -8,7 +8,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../desktop/control_client.dart' show ControlFailed;
+import '../desktop/control_client.dart' show ControlFailed, FieldRefusal;
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../store/store_extensions.dart' show extensionIcons;
@@ -228,12 +228,13 @@ final class HostSections extends ChangeNotifier {
   }
 
   /// Keeps [values] for the section [id]: a secret as [secretPlaceholder] stays as it is, text replaces it, and one left out is taken
-  /// out. Returns why the host refused, or null once it is kept.
+  /// out. Returns why the host refused, or null once it is kept; a secret to be entered again is thrown, with its field.
   Future<String?> save(String id, Map<String, Object?> values) async {
     try {
       await _call('settings/section_set', {'id': id, 'values': values});
       return null;
     } on ControlFailed catch (error) {
+      if (error.field != null) rethrow;
       return error.message;
     } on Object catch (error) {
       return 'The host could not be reached: $error';
@@ -306,11 +307,19 @@ class _HostSectionFormState extends State<HostSectionForm> {
       _problem = null;
       _saved = false;
     });
-    final problem = await widget.sections.save(_id, _form.values());
+    String? problem;
+    FieldRefusal? refused;
+    try {
+      problem = await widget.sections.save(_id, _form.values());
+    } on ControlFailed catch (error) {
+      refused = error.field;
+      problem = error.message;
+    }
     if (!mounted) return;
+    if (refused != null) _form.refuse(refused, AppText.of(context));
     setState(() {
       _saving = false;
-      _problem = _form.saveProblem(problem, AppText.of(context));
+      _problem = refused == null ? problem : null;
       _saved = problem == null;
     });
     if (problem == null) await _load();

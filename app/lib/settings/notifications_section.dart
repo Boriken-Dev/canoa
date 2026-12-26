@@ -217,7 +217,19 @@ class _NotificationsSectionState extends State<NotificationsSection> {
     final result = host.testOf(row.name);
     final testing = host.isTesting(row.name);
     final description = row.name == 'desktop' ? context.t('notifications.desktop_description') : providerHelp(context, row.provider, row.help);
-    final state = row.ready ? context.t('notifications.ready') : row.state;
+    final again = row.enterAgain;
+    final properties = row.schema?['properties'];
+    String titleOf(String name) {
+      final field = properties is Map ? properties[name] : null;
+      final title = field is Map ? field['title'] : null;
+      return title is String ? title : name;
+    }
+
+    final state = row.ready
+        ? context.t('notifications.ready')
+        : again != null
+        ? '${titleOf(again.member)}: ${context.t('form.enterAgain', {'setting': titleOf(again.setting)})}'
+        : row.state;
     return SettingsRow(
       key: Key('notifier ${row.name}'),
       title: row.name == 'desktop' ? context.t('notifications.desktop') : row.name,
@@ -366,7 +378,10 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
       );
       if (mounted) Navigator.of(context).pop();
     } on ControlFailed catch (error) {
-      if (mounted) setState(() => _problem = error.message);
+      if (!mounted) return;
+      final refused = error.field;
+      if (refused != null) _forms[provider.id]?.refuse(refused, AppText.of(context));
+      setState(() => _problem = refused == null ? error.message : context.t('form.fix'));
     } on Object catch (error) {
       if (mounted) setState(() => _problem = '$error');
     } finally {

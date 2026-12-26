@@ -4,6 +4,7 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/forms/form_words.dart';
 import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/forms/shared_form.dart';
@@ -47,7 +48,8 @@ void main() {
     final form = SharedFormController();
     addTearDown(form.dispose);
     for (final language in ['en', 'es']) {
-      expect(form.saveProblem('form.enterAgain|token|server', AppText(language: language)), isNull);
+      final refused = FieldRefusal.enterAgain({'keyword': 'enterAgain', 'member': 'token', 'setting': 'server'});
+      form.refuse(refused!, AppText(language: language));
       expect(form.problems.keys, ['token']);
       expect(form.problems['token'], contains(language == 'es' ? 'Vuelve' : 'Enter'));
       expect(form.problems['token'], contains('server'));

@@ -454,7 +454,7 @@ fn saved_form_keeps_the_previous_pair_when_a_receipt_cannot_be_written() {
     );
 }
 
-fn phone_save(typed: bool) {
+fn phone_save(typed: bool, by_path: bool) {
     let home = super::speech_lend_tests::home(
         if typed { "fresh-phone" } else { "same-phone" },
         &[],
@@ -488,12 +488,20 @@ fn phone_save(typed: bool) {
     };
     let first = save("first");
     assert_eq!(first["result"]["saved"], true, "{first}");
-    let changed = ask(
-        &host,
-        &Caller::Owner,
-        "config/set",
-        json!({"section":"notifications","value":{"notifiers":{"phone":{"provider":"vault","settings":{"topic":"https://two.example.test"}}}}}),
-    );
+    let entry = json!({"provider":"vault","settings":{"topic":"https://two.example.test"}});
+    let (method, params) = if by_path {
+        // As the application saves it.
+        (
+            "config/change",
+            json!({"ops":[{"path":["notifications","notifiers","phone"],"value":entry}]}),
+        )
+    } else {
+        (
+            "config/set",
+            json!({"section":"notifications","value":{"notifiers":{"phone":entry}}}),
+        )
+    };
+    let changed = ask(&host, &Caller::Owner, method, params);
     assert!(changed["error"].is_null(), "{changed}");
     let answer = save(if typed { "fresh" } else { PLACEHOLDER });
     let keeper = super::settings_sections::Keeper::new(&config, Some(&home.root));
@@ -525,10 +533,12 @@ fn phone_save(typed: bool) {
 
 #[test]
 fn saved_form_accepts_a_new_token_after_the_address_is_saved() {
-    phone_save(true);
+    phone_save(true, false);
+    phone_save(true, true);
 }
 
 #[test]
 fn saved_form_asks_for_the_token_at_the_new_address() {
-    phone_save(false);
+    phone_save(false, false);
+    phone_save(false, true);
 }

@@ -4,23 +4,31 @@ import 'dart:convert';
 import '../acp/link_secret.dart';
 import 'host_link.dart';
 
-/// A field refusal goes through the same save callbacks as the other form problems.
-String controlMessage(Map<Object?, Object?> error) {
-  final data = error['data'];
-  if (data is Map && data['keyword'] == 'enterAgain' && data['member'] is String && data['setting'] is String) {
-    return 'form.enterAgain|${data['member']}|${data['setting']}';
+/// The host's refusal to keep a saved secret, as data: the secret's member and the setting that caused it.
+final class FieldRefusal {
+  const FieldRefusal(this.member, this.setting);
+
+  final String member, setting;
+
+  /// The refusal of a secret to be entered again in the `data` of an error, when that is what it says.
+  static FieldRefusal? enterAgain(Object? data) {
+    if (data is! Map || data['keyword'] != 'enterAgain') return null;
+    final member = data['member'], setting = data['setting'];
+    return member is String && setting is String ? FieldRefusal(member, setting) : null;
   }
-  return '${error['message']}';
 }
 
 /// The host answered a control request with an error.
 final class ControlFailed implements Exception {
-  const ControlFailed(this.code, this.message);
+  const ControlFailed(this.code, this.message, {this.field});
 
   /// JSON-RPC's code: `-32001` is a grant the caller lacks, `-32002` a limit or a refusal, `-32003` nothing by that name,
   /// `-32602` bad parameters.
   final int code;
   final String message;
+
+  /// The field to enter again, when the refusal is of one.
+  final FieldRefusal? field;
 
   @override
   String toString() => 'the host refused: $message ($code)';
@@ -191,7 +199,7 @@ final class ControlClient {
     final waiting = _waiting[message['id']];
     if (waiting == null || waiting.isCompleted) return;
     if (message['error'] case final Map<Object?, Object?> error) {
-      waiting.completeError(ControlFailed(error['code'] is int ? error['code'] as int : 0, controlMessage(error)));
+      waiting.completeError(ControlFailed(error['code'] is int ? error['code'] as int : 0, '${error['message']}', field: FieldRefusal.enterAgain(error['data'])));
     } else {
       waiting.complete(message['result']);
     }

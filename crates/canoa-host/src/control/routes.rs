@@ -208,6 +208,13 @@ impl Control {
     ) -> Result<Value, (i32, String)> {
         guard_telemetry_switch(caller, params)?;
         self.files.check_named_ops(caller.keep_rule(), params)?;
+        // A kept notifier secret takes the destination its entry has before a write by path can move it.
+        if let Some(hub) = &self.notices {
+            let directory = hub.directory().map_err(|why| (REFUSED, why))?;
+            let config = self.loaded_config()?;
+            let keeper = settings_sections::Keeper::new(&config, self.section_home());
+            notify::before_change(&directory, &keeper, caller.keep_rule(), &Value::Null)?;
+        }
         let changed = self.files.config_change(params)?;
         if serde_json::from_value::<ChangeOps>(params.clone())
             .is_ok_and(|change| change.touches_host())

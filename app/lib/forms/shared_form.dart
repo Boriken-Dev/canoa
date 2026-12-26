@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../desktop/control_client.dart' show FieldRefusal;
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
 import 'form_types.dart';
@@ -39,19 +40,18 @@ class SharedFormController extends ChangeNotifier {
   /// What is wrong with each member, by its path, as the last [check] found it.
   Map<String, String> get problems => _problems;
 
-  /// A refusal of a saved secret belongs to the field that asks for it.
-  String? saveProblem(String? problem, AppText text) {
-    if (problem == null) return null;
-    final parts = problem.split('|');
-    if (parts.length != 3 || !parts.first.endsWith('form.enterAgain')) return problem;
-    final secret = parts[1];
-    final setting = parts[2];
-    final properties = _schema['properties'];
-    final field = properties is Map ? properties[setting] : null;
-    final title = field is Map ? field['title'] : null;
-    _problems = {secret: text('form.enterAgain', {'setting': title is String ? title : setting})};
+  /// Puts the host's refusal of a saved secret under the field that asks for it.
+  void refuse(FieldRefusal refused, AppText text) {
+    _problems = {refused.member: text('form.enterAgain', {'setting': titleOf(refused.setting)})};
     notifyListeners();
-    return null;
+  }
+
+  /// The title of the member [name], or [name] where the schema gives it none.
+  String titleOf(String name) {
+    final properties = _schema['properties'];
+    final field = properties is Map ? properties[name] : null;
+    final title = field is Map ? field['title'] : null;
+    return title is String ? title : name;
   }
 
   /// Where each member marked `x-from-secret` comes from now, by its name.
