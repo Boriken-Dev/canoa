@@ -399,8 +399,29 @@ fn kept_destination_for_a_notifier() {
     let config = sealed(&tmp);
     let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
     let hub = vault_at("https://one.example.test", None);
-    super::notify::keep(Some(&hub), &keeper, &json!({"name":"phone","values":{"token":"sample"}})).expect("saved");
-    let other = vault_at("https://two.example.test", crate::notify::keeping(&Arc::new(config), Some(tmp)));
+    super::notify::keep(
+        Some(&hub),
+        &keeper,
+        &json!({"name":"phone","values":{"token":"sample"}}),
+    )
+    .expect("saved");
+    let keeping = crate::notify::keeping(&Arc::new(config.clone()), Some(tmp.clone()));
+    let caller = key(&[Grant::ConfigWrite]);
+    let current = vault_at("https://one.example.test", keeping.clone());
+    let directory = current.directory().expect("directory");
+    assert!(directory.resolve("phone").is_ok());
+    super::notify::before_change(
+        &directory,
+        &keeper,
+        caller.keep_rule(),
+        &json!({"notifiers":{"phone":{"provider":"vault","topic":"https://two.example.test"}}}),
+    )
+    .expect("the notifier reports the change on use");
+    let other = vault_at("https://two.example.test", keeping);
     let directory = other.directory().expect("directory");
-    assert!(directory.resolve("phone").is_err_and(|why| why.contains("token")));
+    assert!(
+        directory
+            .resolve("phone")
+            .is_err_and(|why| why.contains("token"))
+    );
 }

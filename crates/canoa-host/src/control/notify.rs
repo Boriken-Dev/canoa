@@ -226,6 +226,70 @@ pub(crate) fn test(hub: Option<&Arc<Hub>>, params: &Value) -> Outcome {
     })
 }
 
+/// A configuration change binds a legacy token while the current entry still describes it.
+pub(super) fn before_change(
+    directory: &Directory,
+    keeper: &Keeper<'_>,
+    rule: canoa::destination::Keep,
+    next: &Value,
+) -> Result<(), (i32, String)> {
+    for name in directory.names() {
+        let Some(entry) = directory.entry(&name) else {
+            continue;
+        };
+        let Some(offered) = directory.provider(&entry.provider) else {
+            continue;
+        };
+        let schema = offered.schema();
+        let mut original = entry.settings.to_json();
+        let previous = schema
+            .destination(&entry.provider, &original)
+            .map_err(|why| bad(&why))?;
+        let row = &next["notifiers"][name.as_str()];
+        let mut values = row.as_object().cloned().unwrap_or_default();
+        let provider = values.remove("provider");
+        values.remove("origin");
+        for member in schema.secrets() {
+            let id = secret_name(&name, &member);
+            if keeper
+                .get_named(&id)
+                .map_err(|why| (REFUSED, why))?
+                .is_none()
+            {
+                continue;
+            }
+            if keeper
+                .get_named(&format!("destinations/{id}"))
+                .map_err(|why| (REFUSED, why))?
+                .is_none()
+            {
+                keeper
+                    .read_for(&id, &previous)
+                    .map_err(|why| (REFUSED, why))?;
+            }
+            if row.is_null()
+                || provider.as_ref().and_then(Value::as_str) != Some(entry.provider.as_str())
+            {
+                continue;
+            }
+            original.remove(&member);
+            values.insert(
+                member,
+                Value::from(canoa::settings_section::SECRET_PLACEHOLDER),
+            );
+        }
+        let next = schema
+            .destination(&entry.provider, &values)
+            .map_err(|why| bad(&why))?;
+        if rule == canoa::destination::Keep::Settings && previous == next {
+            schema
+                .check_kept(rule, &values, &original)
+                .map_err(|why| (REFUSED, why))?;
+        }
+    }
+    Ok(())
+}
+
 /// `notify/keep` `{name, values?: {member: text}}`: keeps the sensitive members of the notifier entry `name`, which canoa.cfg never
 /// holds, in the host's secrets. `values` is every sensitive member as the form holds it: the placeholder keeps what is kept, text
 /// replaces it, and a member left out (or null, or empty) is forgotten. A placeholder where nothing is kept is refused.
@@ -284,6 +348,18 @@ pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) 
     for member in &unreadable {
         submitted.remove(member);
     }
+    let destination = schema
+        .destination(&entry.provider, &entry.settings.to_json())
+        .map_err(|why| bad(&why))?;
+    for member in &secrets {
+        if submitted.get(member).and_then(Value::as_str)
+            == Some(canoa::settings_section::SECRET_PLACEHOLDER)
+        {
+            keeper
+                .read_for(&secret_name(name, member), &destination)
+                .map_err(|why| (REFUSED, why))?;
+        }
+    }
     let kept = schema
         .unredact(&submitted, &stored)
         .map_err(|why| bad(&why))?;
@@ -296,7 +372,12 @@ pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) 
         let before = stored.get(member).and_then(Value::as_str);
         let now = kept.get(member);
         match now.and_then(Value::as_str).filter(|_| filled(now)) {
-            Some(text) if Some(text) != before => typed.push((member, text)),
+            Some(text)
+                if submitted.get(member).and_then(Value::as_str)
+                    != Some(canoa::settings_section::SECRET_PLACEHOLDER) =>
+            {
+                typed.push((member, text))
+            }
             Some(_) => {}
             None if before.is_some() => forgotten.push(member),
             None => {}
@@ -304,7 +385,7 @@ pub(crate) fn keep(hub: Option<&Arc<Hub>>, keeper: &Keeper<'_>, params: &Value) 
     }
     for (member, text) in typed {
         keeper
-            .put_named(&secret_name(name, member), text)
+            .put_for(&secret_name(name, member), text, &destination)
             .map_err(|why| {
                 (
                     REFUSED,

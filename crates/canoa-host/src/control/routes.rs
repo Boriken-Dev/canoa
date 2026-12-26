@@ -295,6 +295,15 @@ impl Control {
         }
         allow(caller, Grant::ConfigWrite)?;
         self.guard_sources(caller, params)?;
+        if apply
+            && params.get("section").and_then(Value::as_str) == Some("notifications")
+            && let Some(hub) = &self.notices
+        {
+            let directory = hub.directory().map_err(|why| (REFUSED, why))?;
+            let config = self.loaded_config()?;
+            let keeper = settings_sections::Keeper::new(&config, self.section_home());
+            notify::before_change(&directory, &keeper, caller.keep_rule(), &params["value"])?;
+        }
         if apply {
             let written = self
                 .files
@@ -372,12 +381,13 @@ impl Control {
 
     pub(super) fn r_section_set(
         &self,
-        _: &Caller,
+        caller: &Caller,
         _: &str,
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         let config = self.loaded_config()?;
         settings_sections::set(
+            caller.keep_rule(),
             &crate::settings_sections::SectionCatalog::of(&config),
             &self.files,
             &settings_sections::Keeper::new(&config, self.section_home()),
@@ -405,7 +415,7 @@ impl Control {
                     .as_ref()
                     .is_some_and(|services| services.has_namespace(method))
                 {
-                    self.services_call(method, asked)
+                    self.services_call(caller, method, asked)
                 } else if self
                     .layers
                     .as_ref()
@@ -955,6 +965,7 @@ impl Control {
     /// A control method of a service's namespace, once the key's grant is checked.
     pub(super) fn services_call(
         &self,
+        caller: &Caller,
         method: &str,
         params: &Value,
     ) -> Result<Value, (i32, String)> {
@@ -963,6 +974,19 @@ impl Control {
             .services
             .as_ref()
             .ok_or((super::NO_METHOD, "this host has no such method".to_owned()))?;
+        let mut verified;
+        let params = if matches!(method, "mail/edit" | "mail/add") {
+            verified = params.clone();
+            if let Some(values) = verified.as_object_mut() {
+                values.insert(
+                    "may_keep_at_destination".to_owned(),
+                    Value::Bool(caller.may(Grant::Secrets)),
+                );
+            }
+            &verified
+        } else {
+            params
+        };
         services.control(method, params).map_err(|(why, message)| {
             (
                 match why {

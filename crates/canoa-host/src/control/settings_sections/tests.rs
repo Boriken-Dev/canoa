@@ -4,11 +4,27 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::Keeper;
-use super::{get, list, set};
+use super::{get, list};
+
 use crate::config::Config;
 use crate::control::files::{Files, UploadLimits};
 use crate::settings_sections::SectionCatalog;
 use crate::settings_sections::standin::with_extension;
+
+fn set(
+    catalog: &SectionCatalog,
+    files: &Files,
+    keeper: &Keeper<'_>,
+    params: &Value,
+) -> super::Outcome {
+    super::set(
+        canoa::destination::Keep::Destination,
+        catalog,
+        files,
+        keeper,
+        params,
+    )
+}
 
 fn dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("canoa-sections-{name}-{}", std::process::id()));
@@ -737,8 +753,20 @@ fn kept_destination_for_a_section() {
     let config = sealed(&tmp);
     let keeper = Keeper::new(&config, Some(&tmp));
     let catalog = with_extension();
-    let save = |name: &str, token: &str| set(&catalog, &files, &keeper,
-        &json!({"id":"region","values":{"name":name,"token":token}}));
+    let caller = super::super::Caller::Peer {
+        id: "page".to_owned(),
+        grants: [super::super::Grant::ConfigWrite].into_iter().collect(),
+        own: false,
+    };
+    let save = |name: &str, token: &str| {
+        super::set(
+            caller.keep_rule(),
+            &catalog,
+            &files,
+            &keeper,
+            &json!({"id":"region","values":{"name":name,"token":token}}),
+        )
+    };
     save("https://one.example.test", "sample").expect("saved");
     let before = fs::read(tmp.join("canoa.cfg")).expect("file");
     let (_, why) = save("https://two.example.test", PLACEHOLDER).expect_err("enter token again");

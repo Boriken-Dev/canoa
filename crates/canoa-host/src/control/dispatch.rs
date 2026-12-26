@@ -1328,7 +1328,7 @@ impl Control {
                     .is_some_and(|services| services.has_namespace(method)) =>
                 {
                     allow(caller, Grant::ServicesSetup)
-                        .and_then(|()| self.services_call(method, &params))
+                        .and_then(|()| self.services_call(caller, method, &params))
                 }
                 None if self
                     .layers

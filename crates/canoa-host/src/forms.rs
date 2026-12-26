@@ -68,7 +68,7 @@ impl Doc {
     /// schema does not describe is hidden whole.
     pub(crate) fn redact(&self, whole: &Map<String, Value>) -> Result<Map<String, Value>, String> {
         // A section that describes no values (a page of rows kept by a service) has none to show.
-        if *self == Self::default() {
+        if self == &Self::default() {
             return Ok(Map::new());
         }
         let schema = self.inlined()?;
@@ -85,8 +85,31 @@ impl Doc {
         }
     }
 
-    /// What a form `submitted` means once each placeholder at a secret is replaced by what `stored` holds there; a secret left out
-    /// stays out.
+    /// The public addresses marked by this form.
+    pub(crate) fn destination(
+        &self,
+        provider: &str,
+        values: &Map<String, Value>,
+    ) -> Result<canoa::destination::Destination, String> {
+        let schema = if self == &Self::default() {
+            Value::Null
+        } else {
+            json_of(&self.inlined()?)?
+        };
+        Ok(canoa::destination::destination(provider, &schema, values))
+    }
+
+    /// Checks the settings while each saved secret still has its placeholder.
+    pub(crate) fn check_kept(
+        &self,
+        rule: canoa::destination::Keep,
+        submitted: &Map<String, Value>,
+        stored: &Map<String, Value>,
+    ) -> Result<(), String> {
+        canoa::destination::check_kept(rule, &json_of(&self.inlined()?)?, stored, submitted)
+    }
+
+    /// Resolves each placeholder against the settings the form showed.
     pub(crate) fn unredact(
         &self,
         submitted: &Map<String, Value>,

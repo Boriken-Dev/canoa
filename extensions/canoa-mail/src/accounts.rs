@@ -223,6 +223,7 @@ pub(crate) fn add(
 /// Changes the account `name` in place, as [`add`] makes one: its name, its backend and the id its password rests under stay;
 /// the settings given replace the ones it had, and a password given replaces the saved one while none leaves it as it was.
 pub(crate) fn edit(
+    rule: canoa::destination::Keep,
     host: &dyn ServiceHost,
     config: &MailConfig,
     catalog: &BackendCatalog,
@@ -239,11 +240,54 @@ pub(crate) fn edit(
             &[("name", name)],
         ));
     }
-    // A placeholder at a secret takes what the account holds there; where it holds none, the form is refused.
-    let settings = match catalog
+    let entry = catalog
         .get(&new.backend)
-        .and_then(|entry| entry.info.schema.as_ref())
+        .ok_or_else(|| Failed::usage("the backend is unavailable"))?;
+    let schema = forms::expanded(entry.info.schema.as_ref()).map_err(Failed::usage)?;
+    let key = BackendCatalog::secret_field(&entry.info);
+
+    if new
+        .id
+        .as_ref()
+        .is_some_and(|id| Some(id) != old.id.as_ref())
     {
+        return Err(Failed::usage(canoa::destination::refusal(&key, "id")));
+    }
+    if (old.id.is_some() || old.password_env.is_some())
+        && new.password_env.is_none()
+        && ![key.as_str(), PASSWORD_KEY].iter().any(|name| {
+            new.settings
+                .get(*name)
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty() && text != SECRET_PLACEHOLDER)
+        })
+    {
+        let mut submitted = new.settings.clone();
+        let mut comparison = schema.clone();
+        if !comparison.is_object() {
+            comparison = Value::Object(Map::new());
+        }
+        comparison["properties"][key.as_str()] = Value::Object(Map::from_iter([(
+            "writeOnly".to_owned(),
+            Value::Bool(true),
+        )]));
+        submitted.insert(key.clone(), Value::from(SECRET_PLACEHOLDER));
+        canoa::destination::check_kept(rule, &comparison, &old.settings, &submitted)
+            .map_err(Failed::usage)?;
+        if rule == canoa::destination::Keep::Settings
+            && new
+                .timeout_secs
+                .is_some_and(|secs| secs != old.timeout_secs)
+        {
+            return Err(Failed::usage(canoa::destination::refusal(
+                &key,
+                "timeout_secs",
+            )));
+        }
+    }
+    canoa::destination::check_kept(rule, &schema, &old.settings, &new.settings)
+        .map_err(Failed::usage)?;
+    let settings = match entry.info.schema.as_ref() {
         Some(schema) => {
             forms::unredact(schema, &new.settings, &old.settings).map_err(Failed::usage)?
         }
@@ -263,6 +307,18 @@ pub(crate) fn edit(
         settings,
     };
     write(host, catalog, name, &kept, Some(old))
+}
+
+fn save_password(
+    host: &dyn ServiceHost,
+    id: &str,
+    key: &str,
+    secret: &str,
+    destination: &canoa::destination::Destination,
+) -> Result<(), String> {
+    let note = serde_json::to_string(destination).map_err(|why| why.to_string())?;
+    host.put_secret(id, key, secret)?;
+    host.put_secret(id, "destination", &note)
 }
 
 /// Validates `new` and writes `[host.services.mail.accounts.NAME]`, for an account that is new or, with `replacing`, one that is
@@ -334,6 +390,11 @@ fn write(
         &clean_settings,
     )?;
 
+    let destination = canoa::destination::destination(
+        &new.backend,
+        &forms::expanded(backend.info.schema.as_ref()).map_err(Failed::usage)?,
+        &clean_settings,
+    );
     let mut stored = None;
     let id = if prepared.needs_secret && !has_env && new.id.is_none() {
         let Some(mut secret) = inline_secret.take() else {
@@ -343,7 +404,7 @@ fn write(
             .validate(ValidateRequest::new(settings_json, true), host)
             .map_err(|error| Failed::run(error.to_string()))?;
         let id = provisional_id.expect("id generated above");
-        let saved = host.put_secret(&id, &secret_key, &secret);
+        let saved = save_password(host, &id, &secret_key, &secret, &destination);
         secret.zeroize();
         saved.map_err(Failed::run)?;
         stored = Some(id.clone());
@@ -363,7 +424,7 @@ fn write(
             && !has_env
             && let (Some(id), Some(mut secret)) = (provisional_id.as_deref(), inline_secret.take())
         {
-            let saved = host.put_secret(id, &secret_key, &secret);
+            let saved = save_password(host, id, &secret_key, &secret, &destination);
             secret.zeroize();
             saved.map_err(Failed::run)?;
         }

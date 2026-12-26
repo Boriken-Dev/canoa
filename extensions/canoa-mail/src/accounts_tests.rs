@@ -253,8 +253,15 @@ fn an_edit_sending_the_placeholder_as_the_password_is_refused_and_the_kept_one_s
         "password".to_owned(),
         json!(canoa::settings_section::SECRET_PLACEHOLDER),
     );
-    let refused = edit(&*host, &host.config_now(), &catalog, "work", &form)
-        .expect_err("a placeholder with nothing kept");
+    let refused = edit(
+        canoa::destination::Keep::Destination,
+        &*host,
+        &host.config_now(),
+        &catalog,
+        "work",
+        &form,
+    )
+    .expect_err("a placeholder with nothing kept");
     assert!(refused.usage, "{refused:?}");
     assert!(refused.why.contains("none is kept"), "{}", refused.why);
     assert_eq!(
@@ -265,6 +272,7 @@ fn an_edit_sending_the_placeholder_as_the_password_is_refused_and_the_kept_one_s
 
     // Leaving the password out is the edit that keeps it.
     edit(
+        canoa::destination::Keep::Destination,
         &*host,
         &host.config_now(),
         &catalog,
@@ -285,6 +293,7 @@ fn an_edit_that_changes_nothing_writes_nothing() {
     let before = host.text();
     let catalog = BackendCatalog::of(&*host);
     edit(
+        canoa::destination::Keep::Destination,
         &*host,
         &host.config_now(),
         &catalog,
@@ -296,8 +305,17 @@ fn an_edit_that_changes_nothing_writes_nothing() {
     // A time somebody named stays.
     let mut slow = exchange_new(SERVER, None);
     slow.timeout_secs = Some(90);
-    edit(&*host, &host.config_now(), &catalog, "work", &slow).expect("names a time");
     edit(
+        canoa::destination::Keep::Destination,
+        &*host,
+        &host.config_now(),
+        &catalog,
+        "work",
+        &slow,
+    )
+    .expect("names a time");
+    edit(
+        canoa::destination::Keep::Destination,
         &*host,
         &host.config_now(),
         &catalog,
@@ -584,7 +602,18 @@ fn kept_destination_for_mail() {
     let before = host.text();
     let catalog = BackendCatalog::of(&*host);
     let changed = exchange_new("https://other.example.test/EWS/Exchange.asmx", None);
-    let refused = edit(&*host, &host.config_now(), &catalog, "work", &changed).expect_err("enter password again");
-    assert!(refused.why.contains("password") && refused.why.contains("server"), "{refused:?}");
+    let refused = edit(
+        canoa::destination::Keep::Settings,
+        &*host,
+        &host.config_now(),
+        &catalog,
+        "work",
+        &changed,
+    )
+    .expect_err("enter password again");
+    assert!(
+        refused.why.contains("password") && refused.why.contains("server"),
+        "{refused:?}"
+    );
     assert_eq!(host.text(), before);
 }

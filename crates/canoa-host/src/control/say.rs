@@ -492,7 +492,7 @@ impl Say {
             }),
             "speech/say_configure" => allow(caller, Grant::VoiceSetup).and_then(|()| {
                 let asked: ConfigureParams = read(method, params)?;
-                self.configure(files, lend, &asked)
+                self.configure(caller, files, lend, &asked)
             }),
             "speech/say" => allow(caller, Grant::Voice).and_then(|()| {
                 let asked: SayParams = read(method, params)?;
@@ -978,7 +978,13 @@ impl Say {
 
     /// `speech/say_configure`: writes (or, with `remove`, takes out) the `[say.NAME]` table. Settings the kind's schema does not name
     /// are refused. A secret sent as the placeholder keeps what the table had, text replaces it, and one left out or empty is taken out.
-    fn configure(&self, files: &Files, lend: &Lend<'_>, params: &ConfigureParams) -> Outcome {
+    fn configure(
+        &self,
+        caller: &Caller,
+        files: &Files,
+        lend: &Lend<'_>,
+        params: &ConfigureParams,
+    ) -> Outcome {
         let name = params.name.as_str();
         if !valid_name(name) {
             return Err(bad(
@@ -1031,6 +1037,16 @@ impl Say {
             let mut map = current.as_object().cloned().unwrap_or_default();
             let before = map.get(name).cloned().unwrap_or(Value::Null);
             let same = before.get("provider").and_then(Value::as_str) == Some(id);
+            if !same
+                && !before.is_null()
+                && let Some(member) = settings.iter().find_map(|(member, value)| {
+                    (value == canoa::settings_section::SECRET_PLACEHOLDER).then_some(member)
+                })
+            {
+                let why = canoa::destination::refusal(member, "provider");
+                unreadable = Some(why.clone());
+                return Err(why);
+            }
             let stored = if same {
                 table_settings(
                     &Settings(before.as_object().cloned().unwrap_or_default()),
@@ -1044,7 +1060,7 @@ impl Say {
                 ..ProviderTable::default()
             }
             .into_map();
-            match written(&kind.schema, &settings, &stored) {
+            match written(caller.keep_rule(), &kind.schema, &settings, &stored) {
                 Ok(kept) => table.extend(kept.0),
                 Err(why) => {
                     unreadable = Some(why.clone());

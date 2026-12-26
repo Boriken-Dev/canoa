@@ -425,6 +425,15 @@ impl Caller {
         json!({"grants": names})
     }
 
+    /// Own devices and keys allowed to read secrets may keep them within a destination.
+    pub(super) fn keep_rule(&self) -> canoa::destination::Keep {
+        if self.may(Grant::Secrets) {
+            canoa::destination::Keep::Destination
+        } else {
+            canoa::destination::Keep::Settings
+        }
+    }
+
     pub(super) fn may(&self, grant: Grant) -> bool {
         match self {
             Self::Owner | Self::Peer { own: true, .. } => true,

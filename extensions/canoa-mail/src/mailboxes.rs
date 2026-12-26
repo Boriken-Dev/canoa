@@ -401,6 +401,25 @@ pub(crate) fn open_account(
     let secret = if prepared.needs_secret {
         let key = BackendCatalog::secret_field(&entry.info);
         let raw = secret_of(account, &key, host)?;
+        if account.password_env.is_none()
+            && let Some(id) = &account.id
+        {
+            let schema = forms::expanded(entry.info.schema.as_ref()).map_err(MailError::Auth)?;
+            let destination =
+                canoa::destination::destination(&account.backend, &schema, &account.settings);
+            if let Some(note) = host.secret(id, "destination").map_err(MailError::Auth)? {
+                let original = serde_json::from_str::<canoa::destination::Destination>(&note)
+                    .map_err(|why| MailError::Auth(why.to_string()))?;
+                if let Some(setting) = canoa::destination::changed(&original, &destination) {
+                    return Err(MailError::Auth(canoa::destination::refusal(&key, setting)));
+                }
+            } else {
+                let note = serde_json::to_string(&destination)
+                    .map_err(|why| MailError::Auth(why.to_string()))?;
+                host.put_secret(id, "destination", &note)
+                    .map_err(MailError::Auth)?;
+            }
+        }
         Some(Secret::new(raw.expose().to_owned()))
     } else {
         None

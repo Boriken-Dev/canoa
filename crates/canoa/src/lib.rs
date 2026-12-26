@@ -32,6 +32,8 @@ pub mod content;
 #[cfg(feature = "contribution")]
 #[cfg_attr(docsrs, doc(cfg(feature = "contribution")))]
 pub mod contribution;
+#[cfg(feature = "settings-section")]
+pub mod destination;
 #[cfg(feature = "environment")]
 #[cfg_attr(docsrs, doc(cfg(feature = "environment")))]
 pub mod environment;

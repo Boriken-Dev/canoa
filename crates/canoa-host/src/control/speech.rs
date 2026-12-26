@@ -437,10 +437,12 @@ pub(super) fn shown(schema: Option<&Doc>, settings: &Settings) -> Settings {
 /// The settings a save writes: `submitted` with each placeholder replaced by what `stored` holds, and a secret that is null or
 /// empty left out.
 pub(super) fn written(
+    rule: canoa::destination::Keep,
     schema: &Doc,
     submitted: &Settings,
     stored: &Settings,
 ) -> Result<Settings, String> {
+    schema.check_kept(rule, submitted, stored)?;
     let mut kept = schema.unredact(submitted, stored)?;
     let secrets = schema.secrets();
     kept.retain(|key, value| {
@@ -499,9 +501,8 @@ impl Speech {
     ) -> Outcome {
         match method {
             "speech/providers" => allow(caller, Grant::Voice).and_then(|()| providers(files, lend)),
-            "speech/configure" => {
-                allow(caller, Grant::VoiceSetup).and_then(|()| configure(files, lend, params))
-            }
+            "speech/configure" => allow(caller, Grant::VoiceSetup)
+                .and_then(|()| configure(caller, files, lend, params)),
             "speech/open" => {
                 allow(caller, Grant::Voice).and_then(|()| self.open(caller, files, lend, params))
             }
@@ -794,7 +795,7 @@ fn providers(files: &Files, lend: &Lend<'_>) -> Outcome {
 
 /// `speech/configure`: writes (or, with `remove`, takes out) the `[speech.NAME]` table. Settings the kind's schema does not name
 /// are refused. A secret sent as the placeholder keeps what the table had, text replaces it, and one left out or empty is taken out.
-fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
+fn configure(caller: &Caller, files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
     let asked: ConfigureParams = read("speech/configure", params)?;
     let name = asked.name.as_str();
     if !valid_name(name) {
@@ -840,6 +841,16 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
         let mut map = current.as_object().cloned().unwrap_or_default();
         let before = map.get(name).cloned().unwrap_or(Value::Null);
         let same = before.get("provider").and_then(Value::as_str) == Some(id);
+        if !same
+            && !before.is_null()
+            && let Some(member) = settings.iter().find_map(|(member, value)| {
+                (value == canoa::settings_section::SECRET_PLACEHOLDER).then_some(member)
+            })
+        {
+            let why = canoa::destination::refusal(member, "provider");
+            unreadable = Some(why.clone());
+            return Err(why);
+        }
         let stored = if same {
             table_settings(
                 &Settings(before.as_object().cloned().unwrap_or_default()),
@@ -850,7 +861,7 @@ fn configure(files: &Files, lend: &Lend<'_>, params: &Value) -> Outcome {
         };
         let mut table = Map::new();
         table.insert("provider".to_owned(), Value::from(id));
-        match written(&kind.schema, &settings, &stored) {
+        match written(caller.keep_rule(), &kind.schema, &settings, &stored) {
             Ok(kept) => table.extend(kept.0),
             Err(why) => {
                 unreadable = Some(why.clone());

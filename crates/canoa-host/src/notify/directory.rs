@@ -22,7 +22,9 @@ use crate::config::{NotificationsConfig, NotifierConfig};
 pub(crate) const BUILT_IN: &str = "built-in";
 
 /// Answers the secret named `notifiers/NAME/MEMBER`, or `None` when none is kept.
-pub(crate) type Keeping = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub(crate) type Keeping = Arc<
+    dyn Fn(&str, &canoa::destination::Destination) -> Result<Option<String>, String> + Send + Sync,
+>;
 
 /// One provider of the `notifier` kind.
 pub(crate) struct Offered {
@@ -279,11 +281,15 @@ impl Directory {
         })?;
         if offered.origin != BUILT_IN {
             let schema = offered.schema();
+            let destination = schema.destination(provider, &settings)?;
             for member in schema.secrets() {
+                settings.remove(&member);
                 if let Some(secret) = self
                     .keeping
                     .as_ref()
-                    .and_then(|keeping| keeping(&secret_name(name, &member)))
+                    .map(|keeping| keeping(&secret_name(name, &member), &destination))
+                    .transpose()?
+                    .flatten()
                 {
                     settings.insert(member, Value::String(secret));
                 }

@@ -145,6 +145,8 @@ pub(crate) struct Keeper<'a> {
     opened: OnceCell<Result<(Arc<Vault>, String), String>>,
 }
 
+static RECEIPTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl<'a> Keeper<'a> {
     /// The keeper for `config` under the host's `home`; nothing is asked of the provider until a secret is.
     pub(crate) fn new(config: &'a Config, home: Option<&'a Path>) -> Self {
@@ -199,6 +201,55 @@ impl<'a> Keeper<'a> {
     pub(crate) fn forget_named(&self, name: &str) -> Result<(), String> {
         let (vault, entry) = self.open()?;
         vault.forget_in(entry, name)
+    }
+
+    /// Reads a saved secret only at its recorded destination. A first read keeps the address with it.
+    pub(crate) fn read_for(
+        &self,
+        name: &str,
+        destination: &canoa::destination::Destination,
+    ) -> Result<Option<String>, String> {
+        let _guard = RECEIPTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(secret) = self.get_named(name)? else {
+            return Ok(None);
+        };
+        let note = format!("destinations/{name}");
+        if let Some(held) = self.get_named(&note)? {
+            let before = serde_json::from_str::<canoa::destination::Destination>(&held)
+                .map_err(|why| why.to_string())?;
+            if let Some(setting) = canoa::destination::changed(&before, destination) {
+                return Err(canoa::destination::refusal(
+                    name.rsplit('/').next().unwrap_or(name),
+                    setting,
+                ));
+            }
+        } else {
+            self.put_named(
+                &note,
+                &serde_json::to_string(destination).map_err(|why| why.to_string())?,
+            )?;
+        }
+        Ok(Some(secret.to_string()))
+    }
+
+    /// Pairs newly entered text with the address the person saw.
+    pub(crate) fn put_for(
+        &self,
+        name: &str,
+        text: &str,
+        destination: &canoa::destination::Destination,
+    ) -> Result<(), String> {
+        let _guard = RECEIPTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let note = serde_json::to_string(destination).map_err(|why| why.to_string())?;
+        if self.get_named(name)?.is_some() {
+            self.forget_named(name)?;
+        }
+        self.put_named(&format!("destinations/{name}"), &note)?;
+        self.put_named(name, text)
     }
 
     fn put(&self, section: &str, member: &str, value: &str) -> Result<(), String> {
@@ -328,6 +379,7 @@ fn held(section: &Section<'_>, files: &Files) -> Result<Map<String, Value>, (i32
 /// top-level secrets go to the named secrets and the file holds the rest; a section its provider keeps is handed all of them. A
 /// placeholder where nothing is stored is refused.
 pub(crate) fn set(
+    rule: canoa::destination::Keep,
     catalog: &SectionCatalog,
     files: &Files,
     keeper: &Keeper<'_>,
@@ -347,6 +399,10 @@ pub(crate) fn set(
         return Err(bad(&format!("{unknown} is not a setting of {id}")));
     }
     let stored = section.info().stored;
+    let previous = held(&section, files)?;
+    schema
+        .check_kept(rule, &submitted, &previous)
+        .map_err(|why| bad(&why))?;
     if stored == Stored::Config && !secrets.is_empty() {
         // What an earlier host kept in the file is moved first, so replacing the section's table never drops it.
         move_secrets(&section, files, keeper, &secrets)
@@ -356,12 +412,20 @@ pub(crate) fn set(
         |value: Option<&Value>| value.and_then(Value::as_str) == Some(SECRET_PLACEHOLDER);
     // What the placeholders stand for: what the section holds now and, for the top-level secrets of a section kept in canoa.cfg, what
     // the keeper holds.
-    let mut was = held(&section, files)?;
+    let prior_destination = schema
+        .destination(&id, &previous)
+        .map_err(|why| bad(&why))?;
+    let mut was = previous;
     // A secret the keeper cannot answer for is neither kept nor forgotten, and is left out of the check.
     let mut unreadable = BTreeSet::new();
     if stored == Stored::Config {
         was.retain(|key, _| !secrets.contains(key));
         for key in &secrets {
+            if is_placeholder(submitted.get(key)) {
+                keeper
+                    .read_for(&Keeper::name(&id, key), &prior_destination)
+                    .map_err(|why| (REFUSED, why))?;
+            }
             match keeper.get(&id, key) {
                 Ok(Some(kept)) => {
                     was.insert(key.clone(), Value::String(kept.to_string()));
@@ -393,6 +457,7 @@ pub(crate) fn set(
     }
     crate::forms::check(section.info().schema.as_ref(), &kept)
         .map_err(|why| (REFUSED, format!("{id}: {why}")))?;
+    let destination = schema.destination(&id, &kept).map_err(|why| bad(&why))?;
     match stored {
         Stored::Config => {
             let mut file = kept;
@@ -405,7 +470,7 @@ pub(crate) fn set(
                 }
                 let before = was.get(key).and_then(Value::as_str);
                 match now.as_ref().and_then(Value::as_str) {
-                    Some(text) if Some(text) != before => {
+                    Some(text) if !is_placeholder(submitted.get(key)) => {
                         typed.push((key.clone(), text.to_owned()))
                     }
                     Some(_) => {}
@@ -414,12 +479,14 @@ pub(crate) fn set(
                 }
             }
             for (key, value) in &typed {
-                keeper.put(&id, key, value).map_err(|why| {
-                    (
-                        REFUSED,
-                        format!("{id}: the secret {key} was not kept: {why}"),
-                    )
-                })?;
+                keeper
+                    .put_for(&Keeper::name(&id, key), value, &destination)
+                    .map_err(|why| {
+                        (
+                            REFUSED,
+                            format!("{id}: the secret {key} was not kept: {why}"),
+                        )
+                    })?;
             }
             files.hidden_update(TABLE, |current| {
                 let mut table = current.as_object().cloned().unwrap_or_default();

@@ -84,11 +84,8 @@ pub(crate) fn fixed(
 pub(crate) fn keeping(config: &Arc<Config>, home: Option<PathBuf>) -> Option<directory::Keeping> {
     let home = home?;
     let config = Arc::clone(config);
-    Some(Arc::new(move |name: &str| {
-        crate::control::settings_sections::Keeper::new(&config, Some(&home))
-            .get_named(name)
-            .ok()
-            .flatten()
-            .map(|secret| secret.to_string())
+    Some(Arc::new(move |name, destination| {
+        let keeper = crate::control::settings_sections::Keeper::new(&config, Some(&home));
+        keeper.read_for(name, destination)
     }))
 }

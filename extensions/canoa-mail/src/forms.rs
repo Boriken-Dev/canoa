@@ -68,6 +68,14 @@ pub(crate) fn unredact(
     object(&kept)
 }
 
+pub(crate) fn expanded(schema: Option<&Described>) -> Result<JsonValue, String> {
+    let Some(schema) = schema else {
+        return Ok(JsonValue::Null);
+    };
+    let schema = inline_refs(schema).map_err(|why| why.to_string())?;
+    serde_json::to_value(guatiao_serde::Serializable::from(&schema)).map_err(|why| why.to_string())
+}
+
 fn held(settings: &Map<String, JsonValue>) -> Result<Described, String> {
     guatiao_serde::adapt::to_value_in(&JsonValue::Object(settings.clone()), Alloc::rust())
         .map_err(|_| "its settings cannot be read".to_owned())

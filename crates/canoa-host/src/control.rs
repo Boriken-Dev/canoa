@@ -903,10 +903,15 @@ fn text_param<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, (i32,
 }
 
 fn error_line(id: &Value, code: i32, message: &str) -> Vec<u8> {
-    serde_json::to_vec(
-        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
-    )
-    .unwrap_or_default()
+    let mut error = json!({"code": code, "message": message});
+    if let Some(paths) = message.strip_prefix("form.enterAgain|")
+        && let Some((secret, setting)) = paths.split_once('|')
+    {
+        error["data"] = json!({"keyword": "enterAgain", "member": secret, "setting": setting});
+        error["message"] =
+            Value::String(format!("Enter {secret} again because {setting} changed."));
+    }
+    serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "error": error})).unwrap_or_default()
 }
 
 fn now_millis() -> u64 {

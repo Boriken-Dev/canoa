@@ -187,6 +187,7 @@ struct AllowParams {
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 struct AddParams {
+    may_keep_at_destination: Option<bool>,
     name: Option<String>,
     backend: Option<String>,
     id: Option<String>,
@@ -199,7 +200,8 @@ struct AddParams {
 }
 
 /// The members of `mail/add`'s call that are the account's own, and so are not settings of its backend.
-const ACCOUNT_MEMBERS: [&str; 7] = [
+const ACCOUNT_MEMBERS: [&str; 8] = [
+    "may_keep_at_destination",
     "language",
     "name",
     "backend",
@@ -330,6 +332,11 @@ impl MailService {
             }
             "edit" => {
                 let parsed: AddParams = call.params()?;
+                let rule = if parsed.may_keep_at_destination == Some(true) {
+                    canoa::destination::Keep::Destination
+                } else {
+                    canoa::destination::Keep::Settings
+                };
                 let name = parsed
                     .name
                     .clone()
@@ -337,7 +344,7 @@ impl MailService {
                     .ok_or_else(|| bad("name is a string"))?;
                 let new = new_account(parsed)?;
                 let catalog = BackendCatalog::of(&**host);
-                accounts::edit(&**host, &config, &catalog, &name, &new)
+                accounts::edit(rule, &**host, &config, &catalog, &name, &new)
                     .map_err(|failed| refusal(&failed, &language))?;
                 opened().forget(&context.host);
                 let config = config_of(&**host).map_err(refused)?;
