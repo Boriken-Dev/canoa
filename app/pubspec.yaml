@@ -14,18 +14,18 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 8a9bccffc01175ad4013d5becfd84bbcbbcf0960
+      ref: 15f7d6196d12ab5b4f5fbdf87bf60944ce083a87
   # The chat's model and widgets, from the same commit as coqui_acp, which they depend on by path.
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 8a9bccffc01175ad4013d5becfd84bbcbbcf0960
+      ref: 15f7d6196d12ab5b4f5fbdf87bf60944ce083a87
   coqui_acp_chat_ui:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat_ui
-      ref: 8a9bccffc01175ad4013d5becfd84bbcbbcf0960
+      ref: 15f7d6196d12ab5b4f5fbdf87bf60944ce083a87
   # Agent overlays: reading, validating, digests, composition and the environment, shared with the other consumers.
   coqui_aos:
     git:
@@ -50,17 +50,17 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: 892504b27612435102aebad66a28992d72c9d6f6
+      ref: db837c57707d59e77779b903b5ba987f4c03292d
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: 892504b27612435102aebad66a28992d72c9d6f6
+      ref: db837c57707d59e77779b903b5ba987f4c03292d
   guatiao_flutter:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_flutter
-      ref: 892504b27612435102aebad66a28992d72c9d6f6
+      ref: db837c57707d59e77779b903b5ba987f4c03292d
   # The host, as a library inside the desktop app: builds crates/canoa-ffi with it.
   canoa_native:
     path: native
@@ -107,12 +107,12 @@ dependency_overrides:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: 892504b27612435102aebad66a28992d72c9d6f6
+      ref: db837c57707d59e77779b903b5ba987f4c03292d
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: 892504b27612435102aebad66a28992d72c9d6f6
+      ref: db837c57707d59e77779b903b5ba987f4c03292d
   speech_to_text_windows:
     path: third_party/speech_to_text_windows
 
