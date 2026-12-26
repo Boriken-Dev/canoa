@@ -4,7 +4,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:canoa/files/viewers/file_sample.dart';
 import 'package:canoa/files/viewers/structured_viewer.dart';

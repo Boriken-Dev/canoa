@@ -5,7 +5,6 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:caney/shell.dart' show ShellWordsScope;
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
