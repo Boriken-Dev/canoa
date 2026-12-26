@@ -41,6 +41,8 @@ fn record_file() -> PathBuf {
 fn environment() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
+        // The isolation of the process first: another test's, under way at the same moment, would put its empty folders over these.
+        support::memory_credentials();
         let root = record_file().parent().expect("a folder").to_path_buf();
         let (claude, codex) = (root.join("claude-home"), root.join("codex-home"));
         std::fs::create_dir_all(&claude).expect("a folder");
