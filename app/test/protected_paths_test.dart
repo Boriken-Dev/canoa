@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/permissions/permission_rules.dart';
-import 'package:canoa/permissions/protected_paths.dart';
+import 'package:canoa_client/permissions/protected_paths.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/settings_fixture.dart';

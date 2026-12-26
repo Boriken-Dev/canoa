@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../listenable.dart';
 import '../accounts/account_models.dart' show standardsText;
 import '../accounts/accounts_controller.dart';
 import '../acp/agent_commands.dart';
@@ -12,7 +13,7 @@ import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../shell/confirm_remove.dart';
 import '../permissions/permission_rules.dart';
-import '../permissions/protected_paths.dart';
+import 'package:canoa_client/permissions/protected_paths.dart';
 import '../profile/profile.dart';
 import '../providers/provider_catalog.dart' show providerCatalog;
 import '../sources/source_icons.dart';
@@ -450,7 +451,7 @@ class _PermissionsSectionState extends State<PermissionsSection> {
 
   /// The rules made by "Always allow here", each with when it was made and how often it answered, and a way to take it back.
   Widget _remembered(BuildContext context, PermissionRules rules) => ListenableBuilder(
-    listenable: rules,
+    listenable: rules.listenable,
     builder: (context, _) {
       final all = rules.rules;
       final sources = {...widget.sources, for (final rule in all) rule.source}.toList()..sort();

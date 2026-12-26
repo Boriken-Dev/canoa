@@ -15,7 +15,7 @@ import 'connection.dart';
 import '../chat/modes.dart' show modeOrder;
 import '../ledger/session_ledger.dart';
 import '../permissions/approvers.dart';
-import '../permissions/protected_paths.dart' show protectedLinesOf;
+import 'package:canoa_client/permissions/protected_paths.dart' show protectedLinesOf;
 import '../profile/skill_copies.dart' show skillKey, skillsDirectory, validSkillName;
 import '../profile/profile.dart';
 import '../store/skill_sources.dart';

@@ -124,7 +124,7 @@ import 'package:caney/instance_link.dart' show InstanceInfo, InstanceLink, LinkS
 import 'package:caney/shell.dart' show NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
 import 'popout/platform.dart' as popout_platform;
 import 'popout/popout_hub.dart';
-import 'permissions/protected_paths.dart' show ProtectedPaths;
+import 'package:canoa_client/permissions/protected_paths.dart' show ProtectedPaths;
 import 'permissions/rule_log.dart';
 import 'profile/overlays.dart' show NoOverlays;
 import 'profile/profile_editor.dart' show ProfileChoices;

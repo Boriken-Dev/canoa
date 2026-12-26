@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:canoa/ledger/ledger_backend_io.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/permissions/permission_rules.dart';
-import 'package:canoa/permissions/protected_paths.dart';
+import 'package:canoa_client/permissions/protected_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _source = 'Scripted';

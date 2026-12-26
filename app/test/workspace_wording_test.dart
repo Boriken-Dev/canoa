@@ -13,7 +13,7 @@ const _files = [
   'lib/chat/mentions.dart',
   'lib/chat/session_views.dart',
   'lib/chat/remember_dialog.dart',
-  'lib/permissions/permission_rules.dart',
+  '../clients/dart/canoa_client/lib/permissions/permission_rules.dart',
   'lib/served/folder_dialog.dart',
   'lib/settings/agent_sections.dart',
   'lib/settings/app_sections.dart',

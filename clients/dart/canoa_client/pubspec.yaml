@@ -23,6 +23,7 @@ dependencies:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
       path: bindings/dart/coqui_transport_web
       ref: 229434c420a9a55282c6b2e413cff905eb8721d8
+  crypto: ^3.0.6
   meta: ^1.19.0
 
 dev_dependencies:
