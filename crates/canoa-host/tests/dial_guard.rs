@@ -518,3 +518,93 @@ fn the_places_that_open_a_connection_by_a_way_the_guard_cannot_see_are_listed() 
         .collect();
     assert!(stale.is_empty(), "listed and no longer there: {stale:?}");
 }
+
+/// The tests whose settings name a PAC script. The guard does not see what a script answers (its answer is the test's own), so each
+/// is listed here with why none of them dials: the scripts send a name to a proxy or a SOCKS server on loopback that the test
+/// started, and answer `DIRECT` only for names under `.test` or `.example`, which never resolve.
+const PAC_USERS: &[&str] = &[
+    "crates/canoa-host/src/network/routes/tests.rs",
+    "crates/canoa-host/src/network/session/tests.rs",
+    "crates/canoa-host/src/network/tests.rs",
+];
+
+#[test]
+fn the_pac_scripts_of_the_tests_name_a_proxy_a_test_started_and_names_that_never_resolve() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut users = Vec::new();
+    let mut found = Vec::new();
+    for group in ["crates", "extensions"] {
+        let Ok(crates) = std::fs::read_dir(root.join(group)) else {
+            continue;
+        };
+        for each in crates.flatten() {
+            let mut files = Vec::new();
+            all_rust_files(&each.path(), &mut files);
+            for file in files {
+                let text = std::fs::read_to_string(&file).unwrap_or_default();
+                let relative = file
+                    .strip_prefix(&root)
+                    .unwrap_or(&file)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+                    .replace("/../..", "");
+                let relative = relative.trim_start_matches("../").to_owned();
+                for line in text.lines().filter(|line| {
+                    line.contains("FindProxyForURL") && line.trim_start().starts_with('"')
+                }) {
+                    if !users.contains(&relative) {
+                        users.push(relative.clone());
+                    }
+                    found.push(line.to_owned());
+                }
+            }
+        }
+    }
+    users.sort();
+    assert_eq!(
+        users, PAC_USERS,
+        "a test names a PAC script the guard does not see: make its proxy one on loopback and list the file"
+    );
+    assert_eq!(found.len(), 5, "the scripts are the five known ones");
+    for line in &found {
+        // A proxy or SOCKS server is a `{}` the test fills with the address of a listener of its own on loopback, or a name
+        // under `.example` that is only asked about; a name that is compared or answered `DIRECT` is under `.test` or `.example`.
+        for quoted in line.split('\'').skip(1).step_by(2) {
+            if quoted.starts_with("PROXY ") || quoted.starts_with("SOCKS5 ") || quoted == "DIRECT" {
+                let target = quoted.split_whitespace().nth(1).unwrap_or("{}");
+                assert!(
+                    target == "{}" || target.contains(".example:"),
+                    "a script names a proxy that is not a stand-in: {line}"
+                );
+            } else {
+                assert!(
+                    quoted.ends_with(".test") || quoted.ends_with(".example"),
+                    "a script compares a name that can resolve: {line}"
+                );
+            }
+        }
+        for target in line.split("PROXY ").skip(1) {
+            let target = target.split([';', '"', '\'']).next().unwrap_or("").trim();
+            assert!(
+                target.starts_with('{') || target.contains(".example:"),
+                "a script names a proxy that is not a stand-in: {line}"
+            );
+        }
+    }
+}
+
+fn all_rust_files(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name != "target") {
+                all_rust_files(&path, found);
+            }
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
