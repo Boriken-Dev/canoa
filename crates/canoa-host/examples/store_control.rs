@@ -154,7 +154,22 @@ fn serve(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the caller's environment names a proxy on this computer: a stand-in of its own, which this host is to go through.
+fn has_a_standin_proxy() -> bool {
+    std::env::var("HTTPS_PROXY").is_ok_and(|proxy| {
+        proxy.rsplit('@').next().is_some_and(|address| {
+            address
+                .trim_start_matches("http://")
+                .starts_with("127.0.0.1:")
+        })
+    })
+}
+
 fn main() -> ExitCode {
+    // A build for the tests sends every connection to the test guard, the caller's own proxy too; this one keeps that proxy.
+    if has_a_standin_proxy() {
+        canoa::network::Network::run_as_program();
+    }
     let Some(dir) = std::env::args_os().nth(1) else {
         eprintln!("usage: store_control <directory>");
         return ExitCode::from(2);

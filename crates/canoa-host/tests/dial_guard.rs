@@ -13,14 +13,18 @@ mod support;
 use std::io::{Read as _, Write as _};
 use std::net::{IpAddr, TcpListener, UdpSocket};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use canoa::network::{Network, guard};
 use canoa::network::{NetworkSettings, ProxyChoice};
 
 /// The variable that makes a run of this file the one that dials with the guard ending the process.
 const CHILD: &str = "CANOA_DIAL_GUARD_CHILD";
+
+/// Held by the test that fills the guard's memory of who asked, and by the one that reads a name back from it: the oldest names
+/// are forgotten, so the first would push out the second's.
+static ASKERS: Mutex<()> = Mutex::new(());
 
 /// This machine's address on the interface a route to the outside would use, found without sending a packet (a datagram socket
 /// only chooses its local address when it is connected).
@@ -138,6 +142,7 @@ fn a_proxy_on_loopback_a_test_made_is_kept() {
 
 #[test]
 fn a_thread_a_test_started_is_named_when_it_dials() {
+    let _alone = ASKERS.lock().unwrap_or_else(PoisonError::into_inner);
     guard::record();
     support::memory_credentials();
     let Some(address) = own_address() else {
@@ -306,6 +311,7 @@ fn a_network_made_with_a_resolver_of_the_tests_goes_to_the_guard() {
 
 #[test]
 fn the_addresses_the_guard_remembers_are_bounded() {
+    let _alone = ASKERS.lock().unwrap_or_else(PoisonError::into_inner);
     guard::record();
     let probe = guard::builder(&[]).build();
     for number in 0..2_000 {
