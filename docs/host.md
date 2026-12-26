@@ -929,7 +929,11 @@ The app dials such an entry when the host it runs lists one (`app/lib/acp/pipe_c
 
 ## Linked programs
 
-A program on your computer, such as a terminal client, reaches the host through `{{ program }} link [--config FILE]`, with no address and no pairing. It writes to the command's standard input and reads its standard output. The command links to the host already running on your home; with none running it serves one itself, with everything the configuration names and listening on no address, until its input closes.
+A program on your computer, such as a terminal client, reaches the host through `{{ program }} link [--config FILE]`, with no address and no pairing. It writes to the command's standard input and reads its standard output. The command links to the host that runs on your home. With none running, it starts one as `{{ program }} serve` does, with the same configuration and home, as a process of its own: it listens at its usual addresses, so your browser and paired devices reach it as they reach any host, it shows no window, and it goes on when the command or its terminal ends. Commands started at the same moment end up on one host. What that host says is written to `link-host.log` in the home.
+
+A host started this way ends by itself once nothing has used it for `[host] link_idle_seconds` (600; 0 never): no program linked and no client connected, no turn running or waiting for an answer, no terminal, program, task or service call. What the host holds for itself does not count: a daemon, a shared session with no turn running, `keep_awake`. A schedule does not keep it up either, except while it runs. A host you start yourself, with `{{ program }} serve` or in the app, is never ended this way.
+
+**The desktop app** runs a host of its own and cannot use one it did not start. While a host that `{{ program }} link` started holds your home, the app says another host runs there, as it does beside `{{ program }} serve`; once that host has ended, **Try again** starts the app's.
 
 ### The wire
 
@@ -939,7 +943,7 @@ Each direction is a run of frames: a little-endian `u32` length, then that many 
 - Each message of a stream is one JSON-RPC message, as on any other connection to that entry. A message may hold line breaks and be as long as `max_message_bytes`; the multiplexer splits it.
 - A stream you read slowly holds up no other stream.
 - Close the stream to end the link. A link the host ends says why: `refused` for a name it does not have, `revoked` with `the host is stopping`, `done` when the connection ended of itself.
-- Close standard input to end the command. A host it served lets a running turn finish first, for five minutes at most.
+- Close standard input to end the command. The host goes on, and so does a turn that is running.
 
 With the Dart package, over a `Process`:
 

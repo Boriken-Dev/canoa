@@ -1,5 +1,5 @@
 //! `canoa link`: the links a program of this computer carries over the command's standard streams, to the host that runs on
-//! the home or to one the command serves itself.
+//! the home, which the command starts as a process of its own when none does.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -9,8 +9,9 @@
 mod support;
 
 use std::io::{Read as _, Write as _};
-use std::path::Path;
-use std::process::{Child, ChildStdin, ExitStatus, Stdio};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -290,12 +291,63 @@ fn entry(extra: &str) -> String {
     )
 }
 
+/// How long a host these tests have the command start goes on unused, in seconds.
+const IDLE: u64 = 2;
+
 /// A canoa.cfg in `scratch` for a `canoa link` with no host beside it.
 fn config(scratch: &Scratch, extra: &str) -> String {
     let path = scratch.0.join("canoa.cfg");
-    std::fs::write(&path, format!("{}\n[host.warm]\nahead = 0\n", entry(extra)))
-        .expect("canoa.cfg is written");
+    std::fs::write(
+        &path,
+        format!(
+            "{}\n[host]\nlink_idle_seconds = {IDLE}\n[host.warm]\nahead = 0\n",
+            entry(extra)
+        ),
+    )
+    .expect("canoa.cfg is written");
     path.to_string_lossy().into_owned()
+}
+
+/// Whether a host holds `home`.
+fn held(home: &Path) -> bool {
+    canoa_host::home::Home::at(home).probe().is_err()
+}
+
+/// Whether the host of `home` ends before `WAIT` is over.
+fn freed(home: &Path) -> bool {
+    let until = Instant::now() + WAIT;
+    while held(home) {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+/// Ends the host the command started on this home, should a test fail before that host ended by itself.
+struct Started(PathBuf);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        if !held(&self.0) {
+            return;
+        }
+        let Some(holder) = canoa_host::home::Home::at(&self.0).holder() else {
+            return;
+        };
+        if holder.pid == std::process::id() {
+            return;
+        }
+        let pid = holder.pid.to_string();
+        let _ = if cfg!(windows) {
+            Command::new("taskkill")
+                .args(["/PID", &pid, "/T", "/F"])
+                .output()
+        } else {
+            Command::new("kill").args(["-9", &pid]).output()
+        };
+    }
 }
 
 #[test]
@@ -405,50 +457,111 @@ fn session_of() -> &'static str {
 }
 
 #[test]
-fn with_no_host_running_the_command_serves_one_that_listens_nowhere_and_ends_after_the_turn() {
+fn with_no_host_running_the_command_starts_one_that_listens_as_usual_and_ends_when_unused() {
     let scratch = Scratch::new();
     let home = scratch.0.join("home");
-    // The entry's address is taken, so a host that bound it would not start.
-    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    let listen = format!("listen = \"{}\"", taken.local_addr().expect("its address"));
-    let config = config(&scratch, &listen);
+    let _started = Started(home.clone());
+    let address: SocketAddr = TcpListener::bind("127.0.0.1:0")
+        .expect("a port")
+        .local_addr()
+        .expect("its address");
+    let config = config(&scratch, &format!("listen = \"{address}\""));
     let dir = cwd(&scratch);
     let first = Pipes::start(&scratch.0, &home, &["--config", &config]);
-    first.said("no host runs on this home");
+    first.said("started one");
+    let session = linked(&first, |mux| {
+        let stream = mux.open("shared").expect("a link");
+        let link = Acp(&stream);
+        let session = link.open(&dir);
+        link.prompt(3, &session, "one");
+        assert_eq!(link.answered(3), "echo: one");
+        // It is the ordinary host, so it is at its entry's address for every other client.
+        TcpStream::connect(address).expect("the host listens");
+
+        let second = Pipes::start(&scratch.0, &home, &["--config", &config]);
+        second.said("linked to the host that is running");
+        linked(&second, |mux| {
+            let stream = mux.open("shared").expect("a link");
+            let beside = Acp(&stream);
+            assert_eq!(said(&beside.attach(&session, &dir)), "echo: one");
+            // The command that started the host ends with its input, and the host does not end with it.
+            first.close_input();
+            let status = first.ended_within(WAIT).expect("it ends with its input");
+            assert!(status.success(), "{status}");
+            beside.prompt(3, &session, "two");
+            assert_eq!(beside.answered(3), "echo: two");
+            beside.prompt(4, &session, "ask last");
+            beside.asked();
+            second.close_input();
+        });
+        session
+    });
+    // A turn that waits for its answer keeps the host, with no client at all.
+    std::thread::sleep(Duration::from_secs(IDLE * 3));
+    assert!(held(&home), "the host ended with a turn running");
+
+    let third = Pipes::start(&scratch.0, &home, &["--config", &config]);
+    linked(&third, |mux| {
+        let stream = mux.open("shared").expect("a link");
+        let link = Acp(&stream);
+        link.initialize();
+        link.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "session/load",
+            "params": {"sessionId": session, "cwd": dir, "mcpServers": []}}));
+        let id = link.asked();
+        link.allow(&id);
+        link.until(says("the person chose allow"));
+        // A link that stays open keeps the host too.
+        std::thread::sleep(Duration::from_secs(IDLE * 3));
+        assert!(held(&home), "the host ended with a client linked");
+        third.close_input();
+    });
+    assert!(freed(&home), "the host stayed with nothing using it");
+    assert!(TcpStream::connect(address).is_err(), "it still listens");
+}
+
+#[test]
+fn two_links_started_at_once_reach_one_host() {
+    let scratch = Scratch::new();
+    let home = scratch.0.join("home");
+    let _started = Started(home.clone());
+    let config = config(&scratch, "");
+    let dir = cwd(&scratch);
+    let first = Pipes::start(&scratch.0, &home, &["--config", &config]);
+    let second = Pipes::start(&scratch.0, &home, &["--config", &config]);
     linked(&first, |mux| {
         let stream = mux.open("shared").expect("a link");
         let link = Acp(&stream);
         let session = link.open(&dir);
         link.prompt(3, &session, "one");
         assert_eq!(link.answered(3), "echo: one");
-
-        let second = Pipes::start(&scratch.0, &home, &["--config", &config]);
         linked(&second, |mux| {
             let stream = mux.open("shared").expect("a link");
             let beside = Acp(&stream);
             assert_eq!(said(&beside.attach(&session, &dir)), "echo: one");
-            link.prompt(4, &session, "ask first");
-            link.asked();
-            let id = beside.asked();
-
-            first.close_input();
-            first.said("closed with a turn running");
-            assert_eq!(
-                first.ended_within(Duration::from_secs(3)),
-                None,
-                "the host waits for the turn"
-            );
-            beside.allow(&id);
-            beside.until(says("the person chose allow"));
-
-            assert_stopping(&beside.ended());
+            second.close_input();
         });
-        let status = second.ended_within(WAIT).expect("its host ended");
-        assert_eq!(status.code(), Some(1), "{status}");
-        second.said("has ended");
+        first.close_input();
     });
-    let status = first.ended_within(WAIT).expect("it ends after the turn");
-    assert!(status.success(), "{status}");
+    for pipes in [&first, &second] {
+        let status = pipes.ended_within(WAIT).expect("it ends with its input");
+        assert!(status.success(), "{status}");
+    }
+    assert!(freed(&home), "the host stayed with nothing using it");
+}
+
+#[test]
+fn a_host_the_person_started_is_not_ended_for_being_unused() {
+    let host = Host::start(&format!("{}[host]\nlink_idle_seconds = 1\n", entry("")), 1);
+    let dir = cwd(&host.scratch);
+    let pipes = Pipes::start(&host.scratch.0, &host.home(), &[]);
+    linked(&pipes, |mux| {
+        let stream = mux.open("shared").expect("a link");
+        Acp(&stream).open(&dir);
+        pipes.close_input();
+    });
+    assert!(pipes.ended_within(WAIT).expect("it ends").success());
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(held(&host.home()), "the person's host ended");
 }
 
 #[test]
@@ -469,15 +582,17 @@ fn a_running_host_that_stops_ends_the_links_and_says_why() {
     assert_eq!(status.code(), Some(1), "{status}");
     pipes.said("has ended");
     // It started no host of its own.
-    assert!(!pipes.said("has ended").contains("serving one"));
+    assert!(!pipes.said("has ended").contains("started one"));
 }
 
 #[test]
 fn a_link_read_slowly_holds_up_no_other_and_a_large_message_arrives_whole() {
     let scratch = Scratch::new();
+    let home = scratch.0.join("home");
+    let _started = Started(home.clone());
     let config = config(&scratch, "");
     let dir = cwd(&scratch);
-    let pipes = Pipes::start(&scratch.0, &scratch.0.join("home"), &["--config", &config]);
+    let pipes = Pipes::start(&scratch.0, &home, &["--config", &config]);
     let large = "a line\nand another\n".repeat(400_000);
     // Over the window of a stream, so what follows its echo waits until the link is read.
     let over_a_window = "x".repeat(1_500_000);

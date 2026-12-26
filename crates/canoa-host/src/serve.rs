@@ -615,6 +615,8 @@ pub struct Serving {
     /// The entries reached over [`Local`] only.
     local_only: Vec<Arc<Served>>,
     listening: Vec<Listening>,
+    /// How long the host may go unused before it ends; `None` keeps it until it is stopped.
+    unused_limit: Option<core::time::Duration>,
     /// The pipe a browser's native messaging host relays to, unless `[host.native]` turns it off.
     door: Option<Door>,
     link: Option<linked::LinkDoor>,
@@ -779,6 +781,34 @@ impl Serving {
         }
     }
 
+    /// Makes [`Serving::run`] end the host once it has gone unused for `after`: no client linked or connected, no turn,
+    /// terminal, program, task or service call. What the host holds for itself does not count.
+    pub(crate) const fn stop_when_unused(&mut self, after: core::time::Duration) {
+        self.unused_limit = Some(after);
+    }
+
+    /// Watches, on a thread of its own, for the host to have gone unused for `after`.
+    fn watch_use(&self, after: core::time::Duration) {
+        let shared = Arc::clone(&self.shared);
+        // Whoever it was started for has the whole time to reach it.
+        shared.activity.touch();
+        let spawned = std::thread::Builder::new()
+            .name("canoa-unused".to_owned())
+            .spawn(move || {
+                while !shared.stopped.load(Ordering::SeqCst) {
+                    std::thread::sleep(core::time::Duration::from_millis(200));
+                    if shared.activity.unused_for() >= after {
+                        tracing::info!("nothing has used this host for {after:?}: it ends");
+                        Stopper(Arc::clone(&shared)).stop();
+                        break;
+                    }
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!("the watcher of its use could not start: {error}");
+        }
+    }
+
     /// Raised when a key asked the host to end so that it starts again (`host/restart`).
     #[must_use]
     pub fn restart_flag(&self) -> Arc<AtomicBool> {
@@ -798,6 +828,9 @@ impl Serving {
             );
         }
         self.start_warm();
+        if let Some(after) = self.unused_limit {
+            self.watch_use(after);
+        }
         let nothing = self.listeners.is_empty();
         let door = self.door.map(|door| {
             let shared = Arc::clone(&self.shared);

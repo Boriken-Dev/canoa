@@ -36,9 +36,6 @@ pub struct ServeOptions {
     pub rekey: bool,
     /// Whether a configuration with no entry binds, serving nothing, rather than being refused.
     pub nothing_to_serve: bool,
-    /// Binds no entry's address or pipe, no control channel and no door: the entries are reached over [`super::Local`] and
-    /// the link pipe alone.
-    pub(crate) no_listeners: bool,
     /// The host's directory for what it keeps, where an agent started only to read its usage gets an empty working
     /// directory; without one, no such agent is started.
     pub state_dir: Option<PathBuf>,
@@ -85,7 +82,6 @@ impl ServeOptions {
             ask_wait: crate::secrets::ask::ASK_WAIT,
             rekey: true,
             nothing_to_serve: false,
-            no_listeners: false,
             state_dir: None,
             accounts_home: None,
             without_daemons: false,
@@ -223,11 +219,6 @@ impl ServeOptions {
     #[must_use]
     pub const fn with_nothing_to_serve(mut self, allowed: bool) -> Self {
         self.nothing_to_serve = allowed;
-        self
-    }
-
-    pub(crate) const fn without_listeners(mut self) -> Self {
-        self.no_listeners = true;
         self
     }
 }

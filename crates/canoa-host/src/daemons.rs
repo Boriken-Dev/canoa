@@ -723,6 +723,7 @@ fn launch(shared: &Shared, key: &str, plan: &DaemonPlan) -> Result<Running, Stri
         )
     };
     let mut command = Command::new(&plan.program);
+    command.of_the_host();
     for file in &plan.secret_files {
         let value = match shared.book.read(&file.secret) {
             Ok(Some(found)) => found,

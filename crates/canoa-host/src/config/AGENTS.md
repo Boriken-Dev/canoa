@@ -150,6 +150,7 @@ max_peers = 4                         # connections at once
 
 [host]
 daemon_wait_seconds = 30              # the longest the host waits, before it serves, for the daemons extensions declare `required` to be ready (`canoa::host_daemon`); one not ready by then comes up while the host serves, one stopped by an unmet need is not waited for; 0 serves at once; `Config::daemon_wait_seconds`, default `DEFAULT_DAEMON_WAIT_SECONDS`
+link_idle_seconds = 600               # how long a host `canoa link` started goes on with nothing using it before it ends (no client linked or connected, no turn, terminal, program, task or service call); 0 never; a host started any other way is not ended for this; `Config::link_idle_seconds`, default `DEFAULT_LINK_IDLE_SECONDS`
 max_message_bytes = 16777216          # the longest ACP message, one line, either way on a connection (a prompt with an attachment is one); no ceiling here, 0 is refused; `Config::max_message_bytes`, default `DEFAULT_MAX_MESSAGE_BYTES`. A message over it is refused naming the setting (`LinkError::TooLong` says it; a network client sees its connection end and the host's log says it). The host's link to another machine's agent uses it too; `canoa agent` takes `--max-message-bytes`, and `canoa launch`, `mcp-bridge` and a tool's own lines keep the default
 
 [host.mcp_list]                     # optional: what listing a session's MCP servers (`_canoa/mcp/list`) is held to; each at least 1, no ceiling here

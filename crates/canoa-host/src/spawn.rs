@@ -71,6 +71,8 @@ pub struct Command {
     stdout: Stdio,
     stderr: Stdio,
     own_group: bool,
+    /// Whether the host runs it for itself, so that it is no use of the host.
+    own: bool,
     /// The URLs the program will use, when the caller knows them: a PAC script is asked about these for its proxy variables.
     reaches: Option<Vec<String>>,
     /// The network whose proxy it is given; the process's when `None`.
@@ -95,6 +97,7 @@ impl Command {
             stdout: Stdio::Inherit,
             stderr: Stdio::Inherit,
             own_group: false,
+            own: false,
             reaches: None,
             network: None,
             #[cfg(windows)]
@@ -183,6 +186,12 @@ impl Command {
         self
     }
 
+    /// Says the host runs this program for itself, as it does a daemon: it keeps the host busy and is no use of it.
+    pub(crate) const fn of_the_host(&mut self) -> &mut Self {
+        self.own = true;
+        self
+    }
+
     /// Names the URLs the program will use. A program started with no proxy variable of its own is given the system's proxy for these
     /// (a PAC script is asked about each) instead of for the host's own list of what programs reach.
     pub fn reaches(&mut self, urls: impl IntoIterator<Item = impl Into<String>>) -> &mut Self {
@@ -214,9 +223,9 @@ impl Command {
         self.put_proxy_variables();
         #[cfg(unix)]
         if let Some(link) = apart::link()? {
-            return link.spawn(self).map(Child::holding);
+            return link.spawn(self).map(|child| child.holding(self.own));
         }
-        self.spawn_own().map(Child::holding)
+        self.spawn_own().map(|child| child.holding(self.own))
     }
 
     /// Runs the process to its end and collects its output. Standard output and error are piped unless set otherwise, and
@@ -587,8 +596,13 @@ enum Inner {
 
 impl Child {
     /// This child, holding the host up in the process's ledger until it is dropped.
-    fn holding(mut self) -> Self {
-        self.hold = Some(crate::activity::ledger().hold(crate::activity::kind::PROGRAM));
+    fn holding(mut self, own: bool) -> Self {
+        let ledger = crate::activity::ledger();
+        self.hold = Some(if own {
+            ledger.hold_own(crate::activity::kind::PROGRAM)
+        } else {
+            ledger.hold(crate::activity::kind::PROGRAM)
+        });
         self
     }
 
@@ -1193,7 +1207,8 @@ mod tests {
         // terminal/pty_unix.rs lists a terminal's processes with `ps` on macOS, which has no `/proc`, to end them with it.
         // cli/run.rs starts a run's runner, this program again, detached so it outlives the command; run/detach.rs only sets
         // how that start leaves the caller's job.
-        const OWN: [&str; 9] = [
+        // cli/link.rs starts the host `canoa link` links to the same way, this program again, detached.
+        const OWN: [&str; 10] = [
             "profile/launch.rs",
             "accounts/private.rs",
             "native.rs",
@@ -1203,6 +1218,7 @@ mod tests {
             "terminal/pty_unix.rs",
             "cli/run.rs",
             "run/detach.rs",
+            "cli/link.rs",
         ];
         fn scan(dir: &Path, root: &Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).expect("a directory") {

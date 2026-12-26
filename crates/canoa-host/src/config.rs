@@ -78,14 +78,14 @@ use sections::{
 pub(crate) use sections::{check_label, check_name, plain_absolute};
 pub use types::{
     AgentProfile, AssistChoice, AssistConfig, AssistPool, Config, ContentConfig, ControlConfig,
-    DEFAULT_CHOICE, DEFAULT_DAEMON_WAIT_SECONDS, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_MAX_PEERS,
-    DEFAULT_MAX_SESSIONS, DEFAULT_PRESET, DIRECT_ROUTE, DelegateConfig, Extension, ExtensionCheck,
-    HarnessTable, HistoryConfig, HistoryStoreEntry, KbConfig, KbEmbedder, KbRanker, KbSearch,
-    Loadout, LocalProfiles, MAX_NAME, MAX_TITLE, McpChoice, McpListConfig, NativeConfig,
-    NetworkRoutes, NotificationsConfig, NotifierConfig, OpenerConfig, Preset, ReachConfig,
-    RemoteAgent, Repeat, ResolvedLoadout, RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable,
-    SecretConfig, SessionsConfig, StoreConfig, UnknownLoadout, UnknownPreset, UsageConfig,
-    WarmConfig, WorktreeConfig,
+    DEFAULT_CHOICE, DEFAULT_DAEMON_WAIT_SECONDS, DEFAULT_LINK_IDLE_SECONDS,
+    DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_MAX_PEERS, DEFAULT_MAX_SESSIONS, DEFAULT_PRESET,
+    DIRECT_ROUTE, DelegateConfig, Extension, ExtensionCheck, HarnessTable, HistoryConfig,
+    HistoryStoreEntry, KbConfig, KbEmbedder, KbRanker, KbSearch, Loadout, LocalProfiles, MAX_NAME,
+    MAX_TITLE, McpChoice, McpListConfig, NativeConfig, NetworkRoutes, NotificationsConfig,
+    NotifierConfig, OpenerConfig, Preset, ReachConfig, RemoteAgent, Repeat, ResolvedLoadout,
+    RouteConfig, SYSTEM_ROUTE, ScheduleConfig, SdkTable, SecretConfig, SessionsConfig, StoreConfig,
+    UnknownLoadout, UnknownPreset, UsageConfig, WarmConfig, WorktreeConfig,
 };
 pub use types::{
     DEFAULT_EXEC_SECONDS, DEFAULT_HOOK_HANDLERS, DEFAULT_HOOK_READ_MS, DEFAULT_HOOK_SECONDS,
@@ -414,6 +414,7 @@ impl Config {
         let daemon_wait_seconds = host
             .daemon_wait_seconds
             .unwrap_or(DEFAULT_DAEMON_WAIT_SECONDS);
+        let link_idle_seconds = host.link_idle_seconds.unwrap_or(DEFAULT_LINK_IDLE_SECONDS);
         let disabled = core::mem::take(&mut host.disabled);
         let assistant = assistant::assistant_of(
             host.assistant.take(),
@@ -453,6 +454,7 @@ impl Config {
             openers,
             max_message_bytes,
             daemon_wait_seconds,
+            link_idle_seconds,
             environments,
             telemetry,
             keep_awake: top.keep_awake,

@@ -145,11 +145,13 @@ impl LinkDoor {
 }
 
 /// Serves the links opened on `channel` as [`Local`] opens them, until the channel ends or the host stops.
-pub(crate) fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
+fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
     let shared = &local.shared;
     let mut limits = Limits::default();
     limits.max_message = shared.max_line;
     shared.linking.fetch_add(1, Ordering::SeqCst);
+    // A program that is linked uses the host, with a link open or with none.
+    let _linked = shared.activity.hold(crate::activity::kind::CONNECTION);
     Mux::run(channel, Side::Answered, limits, None, |mux| {
         thread::scope(|scope| {
             while !shared.stopped.load(Ordering::SeqCst) {
@@ -305,8 +307,7 @@ mod tests {
         let config = Config::from_str_in("", &dir).expect("a configuration");
         let options = ServeOptions::new("canoa")
             .with_nothing_to_serve(true)
-            .with_state_dir(&dir)
-            .without_listeners();
+            .with_state_dir(&dir);
         let identity = Identity::generate(Method::Noise).expect("a key");
         let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
         let mut serving = Serving::bind(&config, identity, store, &options).expect("bound");

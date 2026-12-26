@@ -4,6 +4,9 @@
 //! program the host started, a session left going, a call of a service, a channel open on the host, the keep-awake setting. The host
 //! is busy while any hold exists. The ledger is the host's, so a person who disconnects and comes back finds what they left running.
 //! A hold carries a kind and, at most, the name of an entry or service, never a prompt, a path or an output.
+//!
+//! Beside busy and idle it keeps whether the host is used: what the host holds for itself (a daemon, a session kept with no turn,
+//! its own connection) makes it busy and is no use of it.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -40,6 +43,10 @@ struct State {
     held: BTreeMap<&'static str, BTreeMap<Option<String>, u32>>,
     /// When the last hold was let go, or the host's own clock started.
     since: Option<Instant>,
+    /// How many holds are a use of the host.
+    uses: u32,
+    /// When the last use ended, or a caller last asked something.
+    used_at: Option<Instant>,
 }
 
 /// Every hold on this host.
@@ -69,31 +76,51 @@ impl ActivityLedger {
 
     /// A hold of `kind`, until the returned guard is dropped.
     pub(crate) fn hold(self: &Arc<Self>, kind: &'static str) -> Hold {
-        self.take(kind, None)
+        self.take(kind, None, false)
     }
 
     /// A hold of `kind` for the entry or service `name`.
     pub(crate) fn hold_for(self: &Arc<Self>, kind: &'static str, name: &str) -> Hold {
-        self.take(kind, Some(name.to_owned()))
+        self.take(kind, Some(name.to_owned()), false)
     }
 
-    fn take(self: &Arc<Self>, kind: &'static str, name: Option<String>) -> Hold {
-        *self
-            .lock()
+    /// A hold of `kind` the host takes for itself: it keeps the host busy and is no use of it.
+    pub(crate) fn hold_own(self: &Arc<Self>, kind: &'static str) -> Hold {
+        self.take(kind, None, true)
+    }
+
+    /// [`ActivityLedger::hold_own`] for the entry or service `name`.
+    pub(crate) fn hold_own_for(self: &Arc<Self>, kind: &'static str, name: &str) -> Hold {
+        self.take(kind, Some(name.to_owned()), true)
+    }
+
+    fn take(self: &Arc<Self>, kind: &'static str, name: Option<String>, own: bool) -> Hold {
+        let mut state = self.lock();
+        *state
             .held
             .entry(kind)
             .or_default()
             .entry(name.clone())
             .or_insert(0) += 1;
+        state.uses += u32::from(!own);
+        drop(state);
         Hold {
             ledger: Arc::clone(self),
             kind,
             name,
+            own,
         }
     }
 
-    fn release(&self, kind: &'static str, name: &Option<String>) {
+    fn release(&self, kind: &'static str, name: &Option<String>, own: bool) {
         let mut state = self.lock();
+        if !own {
+            state.uses = state.uses.saturating_sub(1);
+            // The host runs programs of its own now and then: one ending says nothing about when the host was last used.
+            if kind != kind::PROGRAM {
+                state.used_at = Some(Instant::now());
+            }
+        }
         if let Some(names) = state.held.get_mut(kind) {
             if let Some(count) = names.get_mut(name) {
                 *count = count.saturating_sub(1);
@@ -114,6 +141,7 @@ impl ActivityLedger {
     /// been idle starts again.
     pub(crate) fn touch(&self) {
         let mut state = self.lock();
+        state.used_at = Some(Instant::now());
         if state.held.is_empty() {
             state.since = Some(Instant::now());
         }
@@ -140,12 +168,13 @@ impl ActivityLedger {
         Activity::busy(reasons)
     }
 
-    /// How many prompt turns run, or wait for the person.
-    pub(crate) fn turns(&self) -> u32 {
-        self.lock()
-            .held
-            .get(kind::TURN)
-            .map_or(0, |names| names.values().sum())
+    /// How long the host has gone unused; zero while something uses it.
+    pub(crate) fn unused_for(&self) -> Duration {
+        let state = self.lock();
+        if state.uses > 0 {
+            return Duration::ZERO;
+        }
+        Instant::now().saturating_duration_since(state.used_at.unwrap_or(self.started))
     }
 
     /// How long nothing has held the host; zero while something does.
@@ -159,6 +188,7 @@ pub(crate) struct Hold {
     ledger: Arc<ActivityLedger>,
     kind: &'static str,
     name: Option<String>,
+    own: bool,
 }
 
 impl core::fmt::Debug for Hold {
@@ -169,7 +199,7 @@ impl core::fmt::Debug for Hold {
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.ledger.release(self.kind, &self.name);
+        self.ledger.release(self.kind, &self.name, self.own);
     }
 }
 
@@ -237,5 +267,29 @@ mod tests {
         ledger.touch();
         assert!(ledger.activity().busy);
         drop(hold);
+    }
+
+    #[test]
+    fn what_the_host_holds_for_itself_keeps_it_busy_and_leaves_it_unused() {
+        let ledger = ActivityLedger::new();
+        let _awake = ledger.hold_own(kind::AWAKE);
+        let kept = ledger.hold_own_for(kind::SESSION, "Claude");
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(ledger.activity().busy);
+        assert!(ledger.unused_for() >= Duration::from_millis(60));
+        drop(kept);
+        assert!(ledger.unused_for() >= Duration::from_millis(60));
+        let turn = ledger.hold_for(kind::TURN, "Claude");
+        assert_eq!(ledger.unused_for(), Duration::ZERO);
+        drop(turn);
+        assert!(ledger.unused_for() < Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(60));
+        let program = ledger.hold(kind::PROGRAM);
+        assert_eq!(ledger.unused_for(), Duration::ZERO);
+        drop(program);
+        assert!(
+            ledger.unused_for() >= Duration::from_millis(60),
+            "a program ending is no use of the host"
+        );
     }
 }

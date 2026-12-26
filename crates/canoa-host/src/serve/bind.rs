@@ -696,7 +696,7 @@ fn bind_harness_entry(
 }
 
 fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError> {
-    let (listener, url) = if entry.local || state.options.no_listeners {
+    let (listener, url) = if entry.local {
         (None, format!("local://{}", entry.name))
     } else {
         let (bound, url) = bind_listen(
@@ -990,9 +990,6 @@ fn bind_control_entry(state: &mut BindState<'_>) -> Result<(), ServeError> {
     let Some(listen) = &settings.listen else {
         return Ok(());
     };
-    if state.options.no_listeners {
-        return Ok(());
-    }
     let (bound, url) = bind_listen(
         control::NAME,
         "control",
@@ -1673,7 +1670,7 @@ impl Serving {
                 activity: Arc::clone(crate::activity::ledger()),
                 _awake: config
                     .keep_awake
-                    .then(|| crate::activity::ledger().hold(crate::activity::kind::AWAKE)),
+                    .then(|| crate::activity::ledger().hold_own(crate::activity::kind::AWAKE)),
                 control_grants: config
                     .control
                     .as_ref()
@@ -1725,6 +1722,7 @@ impl Serving {
             listeners: state.listeners,
             local_only: state.local_only,
             listening: state.listening,
+            unused_limit: None,
             door: None,
             link: None,
             portal_link: None,
@@ -1796,7 +1794,7 @@ impl Serving {
     /// logged and left out: the host serves its entries without it.
     fn open_door(&self, config: &Config, options: &ServeOptions) -> Option<Door> {
         let home = options.state_dir.as_ref()?;
-        if !config.native.enabled || options.portal.is_some() || options.no_listeners {
+        if !config.native.enabled || options.portal.is_some() {
             return None;
         }
         let name = match crate::native::door_name(home) {

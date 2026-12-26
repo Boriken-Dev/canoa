@@ -159,7 +159,7 @@ pub(super) enum Command {
     /// Check canoa.cfg's [host] table and print its entries, serving nothing.
     Check(ConfigArgs),
     /// Carries a program's links to the host over this command's standard streams, with no address and no pairing. It joins
-    /// the host that runs on this home, or serves one itself for as long as its input stays open.
+    /// the host that runs on this home, starting one as a process of its own when none does.
     Link(LinkArgs),
     /// The first process of a person's container: writes the name service files for the person NAME (passwd, group and, with
     /// `sudo` rights, sudoers), makes the folder of the host's sockets and runs this program with the arguments after `--` as
@@ -965,6 +965,10 @@ pub(super) struct ServeArgs {
     /// service call or open channel. The portal's per-user service says it, with `Restart=on-failure` so that the end stays.
     #[arg(long, value_name = "SECONDS", requires = "portal", value_parser = clap::value_parser!(u64).range(1..))]
     pub(super) portal_idle: Option<u64>,
+    /// What `canoa link` starts a host with: it leaves the caller's session and ends once it has gone unused for
+    /// `[host] link_idle_seconds`.
+    #[arg(long, hide = true, conflicts_with = "portal")]
+    pub(super) for_link: bool,
     /// Serve the host's own sources too (every bundled agent's), to this process only: they have no address,
     /// and each line says what a source is missing.
     #[arg(long)]

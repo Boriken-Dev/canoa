@@ -3068,6 +3068,17 @@ fn the_wait_for_required_daemons_is_a_setting_with_a_default_and_zero_serves_at_
 }
 
 #[test]
+fn how_long_a_link_started_host_stays_unused_is_a_setting_with_a_default_and_zero_keeps_it() {
+    let program = "[host.agents.a]\nprogram = \"x\"\n";
+    assert_eq!(parse(program).expect("parses").link_idle_seconds, 600);
+    let set = format!("[host]\nlink_idle_seconds = 45\n{program}");
+    assert_eq!(parse(&set).expect("parses").link_idle_seconds, 45);
+    let kept = format!("[host]\nlink_idle_seconds = 0\n{program}");
+    assert_eq!(parse(&kept).expect("parses").link_idle_seconds, 0);
+    assert_eq!(Config::default().link_idle_seconds, 600);
+}
+
+#[test]
 fn a_config_made_by_default_takes_messages_of_the_default_size() {
     assert_eq!(
         Config::default().max_message_bytes,

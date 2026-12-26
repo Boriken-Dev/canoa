@@ -314,9 +314,15 @@ pub(super) fn serve_proven<C: Channel>(
         tracing::info!(entry = served.name, %peer, "turned away: max_peers are running");
         return;
     };
-    let _attached = shared
-        .activity
-        .hold_for(crate::activity::kind::CONNECTION, &served.name);
+    let _attached = match reach {
+        // The host's own connection to an entry: what it does there for a person is held by the turn or the task it is.
+        Reach::InProcess => shared
+            .activity
+            .hold_own_for(crate::activity::kind::CONNECTION, &served.name),
+        _ => shared
+            .activity
+            .hold_for(crate::activity::kind::CONNECTION, &served.name),
+    };
     let mut first = sealed.receive(Some(FIRST_MESSAGE));
     if let Run::Agent { worktrees, .. } = &served.run {
         let mut answered = 0;
@@ -1407,7 +1413,8 @@ fn give_harness<C: Channel>(
                                     envs.map(|each| &each.link),
                                 ),
                                 Arc::clone(&shared.keep_awake),
-                            ),
+                            )
+                            .counting(Arc::clone(&shared.activity), &served.name),
                             shared.mcp_list,
                             given,
                         ),
@@ -1455,7 +1462,8 @@ fn give_harness<C: Channel>(
                                     envs.map(|each| &each.link),
                                 ),
                                 Arc::clone(&shared.keep_awake),
-                            ),
+                            )
+                            .counting(Arc::clone(&shared.activity), &served.name),
                             shared.mcp_list,
                             given,
                         ),

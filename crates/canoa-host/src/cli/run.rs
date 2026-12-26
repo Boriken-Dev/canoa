@@ -306,7 +306,7 @@ const CONFIG_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
 
 /// A `--config` or `CANOA_CONFIG` value with each file by its absolute path, so a follow-up started from another folder reads the
 /// same files. A `+` in front, which puts the files on top of the usual layers, stays.
-fn absolute_config(value: &str) -> String {
+pub(super) fn absolute_config(value: &str) -> String {
     let (on_top, list) = value
         .strip_prefix('+')
         .map_or(("", value), |rest| ("+", rest));

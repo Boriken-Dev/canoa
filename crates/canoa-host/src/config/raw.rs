@@ -302,6 +302,7 @@ pub(super) struct RawHost {
     pub(super) openers: Option<Vec<RawOpener>>,
     pub(super) max_message_bytes: Option<usize>,
     pub(super) daemon_wait_seconds: Option<u64>,
+    pub(super) link_idle_seconds: Option<u64>,
     pub(super) web: Option<RawWeb>,
     pub(super) control: Option<RawControl>,
     pub(super) native: Option<RawNative>,

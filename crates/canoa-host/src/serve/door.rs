@@ -192,6 +192,8 @@ fn say(channel: &pipe::PipeChannel, answer: &impl serde::Serialize) -> bool {
 /// What its sessions are allowed to do with them is the host's permissions' and the person's to say, as for every provider; this
 /// only decides who may register one, and only the four Office applications' names are taken.
 fn office_tools_link(shared: &Arc<Shared>, on: bool, channel: &pipe::PipeChannel) {
+    // An application that offers its tools uses the host for as long as it does.
+    let _connected = shared.activity.hold(crate::activity::kind::CONNECTION);
     if !on {
         say(
             channel,

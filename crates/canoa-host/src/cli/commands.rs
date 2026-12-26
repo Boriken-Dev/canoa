@@ -169,6 +169,10 @@ pub(super) fn mcp_bridge() -> Result<(), Failed> {
 }
 
 pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
+    if args.for_link {
+        // Closing the terminal of the command that started it must not end it.
+        crate::run::detach::own_session().map_err(Failed::run)?;
+    }
     if args.program {
         if args.bridge.agent.is_empty() {
             return Err(Failed::usage(
@@ -275,7 +279,7 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
     } else {
         None
     };
-    let serving = Serving::bind(
+    let mut serving = Serving::bind(
         served.as_ref().unwrap_or(&config),
         identity,
         store(&home)?,
@@ -289,6 +293,9 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
     serving.start_schedules();
     if let Some(seconds) = args.portal_idle {
         serving.stop_when_idle(core::time::Duration::from_secs(seconds));
+    }
+    if args.for_link && config.link_idle_seconds > 0 {
+        serving.stop_when_unused(core::time::Duration::from_secs(config.link_idle_seconds));
     }
     let web = web
         .map(|web| WebServer::bind(&web, &serving))
@@ -355,7 +362,8 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
     let restart = serving.restart_flag();
     serving.run();
     let restarting = restart.load(Ordering::SeqCst);
-    if restarting && let Some(web) = &web_stopper {
+    // The host may have ended by itself, and `serve` would otherwise wait on the web app for ever.
+    if let Some(web) = &web_stopper {
         web.stop();
     }
     if let Some(web) = web {
