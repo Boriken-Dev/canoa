@@ -1578,7 +1578,7 @@ mod overlay;
 pub(crate) mod prepare;
 mod session;
 
-pub(crate) use hosted::forward_hook;
+pub(crate) use hosted::{APPROVALS_AT_START, forward_hook};
 pub use hosted::{
     APPROVE_META, APPROVE_METHOD, LINK_META, OVERLAYS_META, PRESET_META, PROFILE_META,
 };

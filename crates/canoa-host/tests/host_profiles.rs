@@ -426,3 +426,33 @@ fn grok_and_antigravity_start_with_the_access_in_their_own_words() {
         "{agy}"
     );
 }
+
+#[test]
+fn an_antigravity_harness_entry_starts_its_program_with_the_access_arguments() {
+    let scratch = Scratch::new();
+    let agy = scratch
+        .0
+        .join(format!("agy{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(example("profile_agent", false), &agy).expect("agy stand-in copied");
+    support::antigravity_login(&scratch.0);
+    let config = format!(
+        "{}profiles = [\"main\"]\n\
+         [host.profiles.main]\naccess = {{ sandbox = \"read-only\", approvals = \"never\" }}\n",
+        support::antigravity_entry(&scratch.0, &agy),
+    );
+    let host = Host::start_in(scratch, &config, 1, &[]);
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    let opened = with_link(host.url("Antigravity"), &client, host.peer, |rpc| {
+        rpc.initialize().expect("initialize is answered");
+        rpc.request("session/new", json!({"cwd": dir, "mcpServers": []}))
+            .expect("a session opens")
+    })
+    .expect("a paired key is served");
+    assert_eq!(
+        opened["argv"],
+        json!(["acp", "--sandbox", "--dangerously-skip-permissions"]),
+        "{opened}"
+    );
+}

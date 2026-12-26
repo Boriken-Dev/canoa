@@ -109,7 +109,8 @@ impl RunRule {
 
     /// The mode a task run with `profile` is set to among the modes its agent lists: one that asks for nothing when the profile's
     /// access says `never`, one that asks before edits for `edits`, else the nearest that asks for everything. `None` when the
-    /// agent lists no mode at all, so the session keeps the one it opened in (a harness started it in its profile's).
+    /// session keeps the mode it opened in: the agent lists no mode at all (a harness started it in its profile's), or lists none
+    /// that fits and was started with those approvals (`at_start`, the profile report's).
     ///
     /// # Errors
     ///
@@ -118,6 +119,7 @@ impl RunRule {
         &self,
         profile: Option<&str>,
         available: &[String],
+        at_start: Option<&str>,
     ) -> Result<Option<String>, String> {
         if available.is_empty() {
             return Ok(None);
@@ -130,24 +132,25 @@ impl RunRule {
             available.iter().find(|mode| wanted(mode.as_str())).cloned()
         };
         let named = profile.unwrap_or("none");
-        match approvals {
-            Approvals::Never => found(&canoa::connection_layer::is_bypass)
-                .map(Some)
-                .ok_or_else(|| {
-                    format!(
-                        "the profile {named} asks nothing first, and the agent lists no mode that asks nothing (it lists: {})",
-                        available.join(", ")
-                    )
-                }),
-            Approvals::Edits => found(&|mode| EDITS.contains(&mode))
-                .map(Some)
-                .ok_or_else(|| {
-                    format!(
-                        "the profile {named} asks before edits only, and the agent lists no such mode (it lists: {})",
-                        available.join(", ")
-                    )
-                }),
-            _ => privilege::choose_mode(None, available).map(Some),
+        let fitting = match approvals {
+            Approvals::Never => found(&canoa::connection_layer::is_bypass).ok_or_else(|| {
+                format!(
+                    "the profile {named} asks nothing first, and the agent lists no mode that asks nothing (it lists: {})",
+                    available.join(", ")
+                )
+            }),
+            Approvals::Edits => found(&|mode| EDITS.contains(&mode)).ok_or_else(|| {
+                format!(
+                    "the profile {named} asks before edits only, and the agent lists no such mode (it lists: {})",
+                    available.join(", ")
+                )
+            }),
+            _ => privilege::choose_mode(None, available),
+        };
+        match fitting {
+            Ok(mode) => Ok(Some(mode)),
+            Err(_) if at_start == Some(approvals.id()) => Ok(None),
+            Err(why) => Err(why),
         }
     }
 }
@@ -362,29 +365,61 @@ mod tests {
         ]));
         let claude = modes(&["default", "acceptEdits", "plan", "bypassPermissions"]);
         assert_eq!(
-            rule.mode(Some("full-access"), &claude),
+            rule.mode(Some("full-access"), &claude, None),
             Ok(Some("bypassPermissions".to_owned()))
         );
         assert_eq!(
-            rule.mode(Some("edits"), &claude),
+            rule.mode(Some("edits"), &claude, None),
             Ok(Some("acceptEdits".to_owned()))
         );
         assert_eq!(
-            rule.mode(Some("careful"), &claude),
+            rule.mode(Some("careful"), &claude, None),
             Ok(Some("default".to_owned()))
         );
         // No profile, or one the rule does not know, asks everything.
-        assert_eq!(rule.mode(None, &claude), Ok(Some("default".to_owned())));
         assert_eq!(
-            rule.mode(Some("other"), &claude),
+            rule.mode(None, &claude, None),
+            Ok(Some("default".to_owned()))
+        );
+        assert_eq!(
+            rule.mode(Some("other"), &claude, None),
             Ok(Some("default".to_owned()))
         );
         // An agent with no mode that asks nothing is refused in words, naming what it lists.
         let refused = rule
-            .mode(Some("full-access"), &modes(&["manual", "plan"]))
+            .mode(Some("full-access"), &modes(&["manual", "plan"]), None)
             .expect_err("no such mode");
         assert!(refused.contains("manual, plan"), "{refused}");
         // An agent that lists no mode keeps the one it opened in.
-        assert_eq!(rule.mode(Some("full-access"), &[]), Ok(None));
+        assert_eq!(rule.mode(Some("full-access"), &[], None), Ok(None));
+    }
+
+    #[test]
+    fn an_agent_started_with_the_access_keeps_the_mode_it_opened_in() {
+        let rule = RunRule::new(BTreeMap::from([
+            ("full-access".to_owned(), Approvals::Never),
+            ("edits".to_owned(), Approvals::Edits),
+        ]));
+        let listed = modes(&["default", "accept-edits", "auto", "plan"]);
+        assert_eq!(
+            rule.mode(Some("full-access"), &listed, Some("never")),
+            Ok(None)
+        );
+        let none_fits = modes(&["build", "plan"]);
+        assert_eq!(
+            rule.mode(Some("edits"), &none_fits, Some("edits")),
+            Ok(None)
+        );
+        assert_eq!(rule.mode(None, &none_fits, Some("ask")), Ok(None));
+        // A mode that fits is still the one set.
+        assert_eq!(
+            rule.mode(Some("edits"), &listed, Some("edits")),
+            Ok(Some("accept-edits".to_owned()))
+        );
+        // Started with other approvals than the profile's is started with none of its own.
+        assert!(
+            rule.mode(Some("full-access"), &none_fits, Some("ask"))
+                .is_err()
+        );
     }
 }

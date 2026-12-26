@@ -1182,6 +1182,16 @@ pub(super) fn parts_with(
             format!("; not applied: {}", missed.join(", "))
         }
     );
+    let mut report = json!({
+        "name": connection.name,
+        "harness": label,
+        "summary": summary,
+        "loadout": connection.role,
+        "items": items.iter().map(Item::json).collect::<Vec<_>>(),
+    });
+    if let Some(approvals) = connection.approvals_at_start {
+        report[super::APPROVALS_AT_START] = approvals.id().into();
+    }
     Parts {
         system_prompt,
         pieces,
@@ -1197,13 +1207,7 @@ pub(super) fn parts_with(
             .and_then(|target| access.translate(&target).json())
             .unwrap_or_default(),
         approvable,
-        report: json!({
-            "name": connection.name,
-            "harness": label,
-            "summary": summary,
-            "loadout": connection.role,
-            "items": items.iter().map(Item::json).collect::<Vec<_>>(),
-        }),
+        report,
         written,
     }
 }

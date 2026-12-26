@@ -24,6 +24,7 @@ use super::privilege::{self, Modes};
 use super::task_tools::{self, Given, Takes};
 use super::{ChildContext, Engine, META, Reservation, Session, TaskEnv, TaskServer, Waiting, lock};
 use crate::local::{Link, LinkError};
+use crate::profile::{APPROVALS_AT_START, PROFILE_META};
 
 /// How long a task's agent has to end its turn after it was told to cancel, before its process is ended.
 pub(crate) const GRACE: Duration = Duration::from_secs(3);
@@ -1091,16 +1092,24 @@ impl Work<'_> {
             }
             _ => false,
         };
+        // The approvals the agent's program was started with, which its modes need not say.
+        let at_start = opened
+            .get("_meta")
+            .and_then(|meta| meta.get(PROFILE_META))
+            .and_then(|report| report.get(APPROVALS_AT_START))
+            .and_then(Value::as_str);
         // A run has no parent: the access of the profile its member names gives the mode.
         let wanted = if let Some(rule) = self.session.run() {
-            rule.mode(self.choice.profile.as_deref(), &modes.available)
+            rule.mode(self.choice.profile.as_deref(), &modes.available, at_start)
                 .map_err(Outcome::Rejected)?
         } else {
             let parent = self.session.mode().filter(|_| same_kind);
-            Some(
-                privilege::choose_mode(parent.as_deref(), &modes.available)
-                    .map_err(Outcome::Rejected)?,
-            )
+            match privilege::choose_mode(parent.as_deref(), &modes.available) {
+                Ok(mode) => Some(mode),
+                // Its access is set, so it keeps the mode it opened in.
+                Err(_) if at_start.is_some() => None,
+                Err(why) => return Err(Outcome::Rejected(why)),
+            }
         };
         if let Some(wanted) = wanted
             && modes.current.as_deref() != Some(wanted.as_str())

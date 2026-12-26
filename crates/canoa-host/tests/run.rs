@@ -959,6 +959,36 @@ fn a_run_whose_choice_of_member_outlasts_a_claim_is_not_lost() {
 }
 
 /// A role whose only member has no room left ends the run with status 4, naming the member.
+/// Antigravity's program takes its access as arguments and lists no mode that asks nothing; `held` sets the variable
+/// OpenCode's access goes in, so it cannot be set as the program starts.
+#[test]
+fn a_run_of_an_agent_started_with_full_access_keeps_the_mode_it_opened_in() {
+    let entry = |name: &str, modes: &str| {
+        format!(
+            "[host.agents.{name}]\nprogram = {}\nargs = [\"--scripted\", \"--modes={modes}\"]\nlisten = \"127.0.0.1:0\"\n\
+             profiles = [\"full-access\", \"held\"]\n\n",
+            quoted(&example("stdio_agent", false).to_string_lossy())
+        )
+    };
+    let place = Place::new(&format!(
+        "{FULL_ACCESS}[host.profiles.held]\naccess = {{ approvals = \"never\" }}\nenv.OPENCODE_PERMISSION = {{ value = \"{{}}\" }}\n\n\
+         {}{}\
+         [host.roles.agy]\nmembers = [{{ agent = \"Antigravity\", profile = \"full-access\" }}]\n\
+         [host.roles.open]\nmembers = [{{ agent = \"OpenCode\", profile = \"full-access\" }}]\n\
+         [host.roles.held]\nmembers = [{{ agent = \"OpenCode\", profile = \"held\" }}]\n",
+        entry("Antigravity", "default,accept-edits,auto,plan"),
+        entry("OpenCode", "build,plan"),
+    ));
+    for role in ["agy", "open"] {
+        let id = place.detached("Say hello", &["--role", role]);
+        waits_for_hello(&place, &id);
+    }
+    let id = place.detached("Say hello", &["--role", "held"]);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(said(&output).contains("lists no mode"), "{}", said(&output));
+}
+
 #[test]
 fn a_role_with_no_room_left_ends_with_its_own_status() {
     let place = Place::new("");

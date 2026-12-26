@@ -473,6 +473,11 @@ The variable wins over the `permission` of OpenCode's own `opencode.json` for th
 A variable one of your layers already sets for the program (an `env` entry named `GROK_SANDBOX` or `OPENCODE_PERMISSION`) keeps its value, and the
 session's Profile line says the access did not set it.
 
+Grok, Antigravity and OpenCode take their access when they start, whichever way the entry runs them (`program` or
+`harness`), so their modes need not say what they ask. A [run or a delegated task](host.md#a-brief-with-nothing-else-running)
+of such an agent that lists no mode fitting its profile's `approvals` keeps the mode it opened in; when the approvals could
+not be set (not supported for that agent, or your layer holds the variable they go in) it is refused.
+
 With nothing set, every agent starts with the standard access, whatever the configuration of its own command line says: no
 sandbox, the network on, everything asked. Every mode the agent has is offered in the mode control, Bypass included, and any
 paired key may choose any of them. An overlay or a project may not set `access`: a layer from elsewhere could change it, so

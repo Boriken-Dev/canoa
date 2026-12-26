@@ -35,6 +35,7 @@ use crate::makers::Makers;
 use crate::provider::{ProviderError, open};
 use coqui_acp_pool::accounts::EntryPool;
 
+pub(crate) mod launch_args;
 pub(crate) mod login_dir;
 mod settle;
 

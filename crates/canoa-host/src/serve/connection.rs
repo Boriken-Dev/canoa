@@ -1315,6 +1315,10 @@ fn give_harness<C: Channel>(
     if let Some(spawner) = env_spawner {
         started.spawner = spawner;
     }
+    if let Some(connection) = connection {
+        started.spawner =
+            kind::launch_args::spawner(started.spawner, connection.harness_launch_args());
+    }
     // Only this connection is held to them: another client's connection to the entry starts its own program.
     started.request.requirements = requirements;
     let observed = crate::notify::Observed::new(channel, Arc::clone(&shared.notices), &served.name)

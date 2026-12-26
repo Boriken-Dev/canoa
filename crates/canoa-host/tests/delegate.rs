@@ -1289,6 +1289,38 @@ fn a_mode_id_is_kept_only_for_the_same_kind_of_agent() {
     host.stop();
 }
 
+#[test]
+fn a_task_of_an_agent_started_with_its_access_keeps_the_mode_it_opened_in() {
+    let dir = Scratch::new();
+    let work = directory(&dir.0, "work");
+    // `held` sets the variable OpenCode's access goes in, so it cannot be set as the program starts.
+    let config = format!(
+        "{}{}profiles = [\"full\", \"held\"]\n\
+         [host.profiles.full]\naccess = {{ approvals = \"never\" }}\n\
+         [host.profiles.held]\naccess = {{ approvals = \"never\" }}\nenv.OPENCODE_PERMISSION = {{ value = \"{{}}\" }}\n",
+        agent("parent", "default,manual", ""),
+        agent("OpenCode", "build,plan", ""),
+    );
+    let host = Hosted::start(&config);
+    let link = host.local.open("parent").expect("a link");
+    let mut convo = Convo::new(&link);
+    let session = convo.open(true, &work);
+
+    let id = convo.delegate(&session, "OpenCode", "Mode");
+    let full = convo.status(&session, &id, 20_000);
+    assert_eq!(full["result"], "mode: build", "{full}");
+
+    let said = convo.prompt(
+        &session,
+        r#"Call delegate_task {"source":"OpenCode","task":"Mode","profile":"held"}"#,
+    );
+    let made: Value = serde_json::from_str(&said).unwrap_or_else(|_| panic!("a task: {said}"));
+    let held = convo.status(&session, made["taskId"].as_str().expect("an id"), 20_000);
+    assert_eq!(held["state"], "rejected", "{held}");
+    drop(link);
+    host.stop();
+}
+
 /// Sockets that connect and say nothing.
 fn idle(url: &str, count: usize) -> Vec<TcpStream> {
     let authority = url

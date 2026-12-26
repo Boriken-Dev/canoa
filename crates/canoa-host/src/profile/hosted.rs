@@ -93,6 +93,10 @@ use parts::{Parts, Takes, add_parts, described, parts_for, parts_with};
 /// The `_meta` key a client names a profile under in `initialize`, and the host's report under in its answers.
 pub const PROFILE_META: &str = "dev.boriken.canoa/profile";
 
+/// The key of the report naming the approvals (`ask`, `edits` or `never`) the agent's program was started with in full, so that
+/// nothing needs to put it in a mode for them; absent when the host started it with none.
+pub(crate) const APPROVALS_AT_START: &str = "approvalsAtStart";
+
 /// The `_meta` key a client names, in `initialize`, the overlays this connection starts with: an array of the names the
 /// profile lists. It only narrows: a name the profile does not list adds nothing and is reported as ignored, and one the
 /// client leaves out is reported as not chosen. Absent, the connection starts with every overlay the profile lists.
@@ -240,6 +244,9 @@ pub(crate) struct Connection {
     launched_as: Option<Target>,
     /// The arguments the access and the profile's items add to that program's command line, which `canoa launch` appends.
     launch_args: Vec<String>,
+    /// The approvals that program was started with in full, whatever modes its agent lists; `None` when its table says it
+    /// cannot take them, a layer holds a variable they go in, or the access goes with each session's request.
+    approvals_at_start: Option<coqui_acp_harness::Approvals>,
     /// How its programs reach the network, when an item of the profile says: the proxy the host runs for the session stops with
     /// the connection.
     session_network: Option<crate::network::session::SessionNetwork>,
@@ -785,11 +792,17 @@ impl Connection {
             .filter(|(_, at_launch)| *at_launch)
             .map(|(target, _)| target);
         let mut launch_args = Vec::new();
+        let mut approvals_at_start = None;
         if let Some(target) = launched_as {
-            let words = effective.access.resolved().translate(&target);
+            let access = effective.access.resolved();
+            let words = access.translate(&target);
             launch_args = words.args().into_iter().map(str::to_owned).collect();
+            approvals_at_start = words.approvals.applies().then_some(access.approvals);
             for (name, value) in words.env() {
                 if env.iter().any(|(each, _)| each.eq_ignore_ascii_case(name)) {
+                    if words.approvals.env.iter().any(|(each, _)| *each == name) {
+                        approvals_at_start = None;
+                    }
                     let layer = effective.env.get(name).map_or_else(
                         || LayerId::new(LayerKind::User, ""),
                         |held| held.layer.clone(),
@@ -854,6 +867,7 @@ impl Connection {
             session,
             launched_as,
             launch_args,
+            approvals_at_start,
             session_network,
         })
     }
@@ -973,6 +987,16 @@ impl Connection {
     /// The profile's environment, resolved: what the agent's process is given.
     pub(crate) fn env(&self) -> &[(String, Secret)] {
         &self.env
+    }
+
+    /// The arguments a harness provider's program is started with beside the provider's own: those of a harness that takes its
+    /// access at start. Another harness's provider also starts its program for other things, so it is given none.
+    pub(crate) fn harness_launch_args(&self) -> &[String] {
+        if self.launched_as.is_some() {
+            &self.launch_args
+        } else {
+            &[]
+        }
     }
 
     /// The line `canoa launch` reads first.
