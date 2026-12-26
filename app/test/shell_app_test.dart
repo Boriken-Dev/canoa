@@ -162,7 +162,7 @@ void main() {
       expect(find.byKey(const ValueKey('details')), findsOneWidget);
       await tester.tap(stripAdd);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Changes').last);
+      await tester.tap(find.text('Changes').first);
       await frames(tester);
       expect(find.byKey(const ValueKey('changes')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('details')));
