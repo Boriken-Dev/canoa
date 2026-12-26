@@ -1,15 +1,18 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp/coqui_acp.dart' show AcpPermissionOption, AcpSessionInfo, AcpSessionPage;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/rendering.dart' show RenderFlex, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../forms/form_dialog.dart';
 import '../highlight/highlighted.dart';
+import '../permissions/permission_rules.dart' show CommandSubject, McpSubject, PathSubject, RuleSubject;
 import '../selectable.dart';
 import '../session_store.dart';
 import '../theme/look.dart';
@@ -29,34 +32,139 @@ Map<String, String> get answerKeys {
   return mac ? const {'reject_once': '\u2318\u21E7R', 'allow_once': '\u2318\u21E7A'} : const {'reject_once': 'Ctrl+Shift+R', 'allow_once': 'Ctrl+Shift+A'};
 }
 
-/// What an agent is waiting on in [session], with the answers it offers and, where a folder is known, Canoa's own "Always allow
-/// here" beside them. The package draws the card; the rules are Canoa's.
-class SessionPermissionCard extends StatelessWidget {
-  const SessionPermissionCard({super.key, required this.store, required this.session});
+/// The words of the permission card in the person's language: English where the language has none of its own.
+PermissionWords permissionWords(AppText t) => PermissionWords(
+  needsInput: t('permission.needs_input'),
+  question: t.maybe('permission.question') == null
+      ? const PermissionWords().question
+      : (agent, title) => title.trim().isEmpty
+            ? t('permission.question_none', {'agent': agent})
+            : t('permission.question', {'agent': agent, 'title': title.trim()}),
+  unnamedAgent: t('permission.unnamed_agent'),
+  allowOnce: t('permission.allow_once'),
+  allowAlways: t('permission.allow_always'),
+  deny: t('permission.deny'),
+  neverAllow: t('permission.never_allow'),
+  answer: t('permission.answer'),
+  moreChoices: t('permission.more_choices'),
+  agentKeeps: (agent, host) => t('permission.agent_keeps', {'agent': agent, 'host': host}),
+  onceReach: t('permission.once_reach'),
+  sending: t('permission.sending'),
+  refused: (agent) => t('permission.refused', {'agent': agent}),
+  position: (place, total) => t('permission.position', {'place': place, 'total': total}),
+  noAnswer: (host) => t('permission.no_answer', {'host': host}),
+  cancelRequest: t('permission.cancel_request'),
+  bypassForPerson: t('permission.bypass_for_person'),
+  bypassAllowOnly: t('permission.bypass_allow_only'),
+  added: t('permission.added'),
+  removed: t('permission.removed'),
+);
+
+/// Tells a card its answer was not taken.
+class _Refusal extends ChangeNotifier {
+  void tell() => notifyListeners();
+}
+
+/// What an agent is waiting on in [session], drawn as the one place that draws it: the conversation, a child thread, the side chat
+/// and a window of the conversation's own all use this, so they say the same words and answer the same way. Allow once is the filled
+/// answer beside Deny; "Always allow here", where a folder is known, and the agent's lasting answers are rows under More choices. A
+/// plan or a question for the person keeps its own card. The package draws the card; the rules are Canoa's.
+class SessionPermissionCard extends StatefulWidget {
+  const SessionPermissionCard({
+    super.key,
+    required this.store,
+    required this.session,
+    this.question,
+    this.by = ownerClient,
+    this.answer,
+    this.cancel,
+    this.keyHints = true,
+  });
 
   final SessionStore store;
   final ChatSession session;
 
+  /// The request to draw: the session's oldest when null.
+  final PermissionQuestion? question;
+
+  /// The client an answer goes by.
+  final String by;
+
+  /// How an answer is given and whether it was taken; the store's by [by] when null. A window gives its own, which may refuse.
+  final bool Function(AcpPermissionOption option)? answer;
+  final bool Function()? cancel;
+
+  /// Whether the keys that answer from anywhere in the window are shown: where none is bound, they are not.
+  final bool keyHints;
+
+  @override
+  State<SessionPermissionCard> createState() => _SessionPermissionCardState();
+}
+
+class _SessionPermissionCardState extends State<SessionPermissionCard> {
+  final _refusal = _Refusal();
+  final _scroll = ScrollController();
+  Object? _shownFor;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _refusal.dispose();
+    super.dispose();
+  }
+
+  /// Gives [option] as the answer to [question]; when the request is still waiting after the answer was not taken, the card says so.
+  bool _take(PermissionQuestion question, bool Function() give) {
+    var taken = false;
+    try {
+      taken = give();
+    } on StateError {
+      taken = false;
+    }
+    if (!taken && question.isOpen) scheduleMicrotask(() => mounted ? _refusal.tell() : null);
+    return taken;
+  }
+
+  /// What the lasting row says it allows, in the folder it is for.
+  String _reach(AppText t, RuleSubject subject, String folder) {
+    final what = switch (subject) {
+      CommandSubject(:final command) => t('permission.lasting_command', {'value': _clip(command)}),
+      PathSubject(:final path) => t('permission.lasting_path', {'value': _clip(path)}),
+      McpSubject(:final server, :final tool) => t('permission.lasting_tool', {'tool': tool, 'server': server}),
+    };
+    return t('permission.lasting_reach', {'what': what, 'folder': folder});
+  }
+
+  static String _clip(String text) {
+    final line = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return line.length <= 160 ? line : '${line.substring(0, 159)}…';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final question = session.pendingPermissions.first;
+    final store = widget.store, session = widget.session;
+    final question = widget.question ?? session.pendingPermissions.first;
     final small = Theme.of(context).textTheme.labelSmall;
-    final agent = shortLine(session.agent) ?? 'The agent';
+    final t = AppText.of(context);
     final folder = session.cwd ?? '';
-    final canRemember = question.subject != null && folder.isNotEmpty;
+    final subject = question.subject;
     final task = question.task;
+    final agent = task == null ? session.agent : (shortLine(task.source) ?? session.agent);
     final isPlan = question.forPerson && question.diff == null && (question.detail?.trim().isNotEmpty ?? false);
+    final giveAnswer = widget.answer ?? (option) => store.choosePermission(session, option, by: widget.by);
+    final giveCancel = widget.cancel ?? () => store.cancelPermission(session, by: widget.by);
+    final hints = widget.keyHints ? answerKeys : const <String, String>{};
     if (isPlan) {
       return _PlanApprovalCard(
-        agent: task == null ? session.agent : (shortLine(task.source) ?? session.agent),
+        agent: agent,
         title: question.title,
         reason: question.reason,
         planMarkdown: question.detail!,
         options: question.options,
         more: session.pendingPermissions.length - 1,
-        answerHints: answerKeys,
-        onChoose: (option) => store.choosePermission(session, option),
-        onCancel: () => store.cancelPermission(session),
+        answerHints: hints,
+        onChoose: (option) => giveAnswer(option),
+        onCancel: () => giveCancel(),
         notes: [
           if (task != null)
             Text(
@@ -67,8 +175,74 @@ class SessionPermissionCard extends StatelessWidget {
         ],
       );
     }
+    // The card takes what it needs, and no more than a share of the column it is in (which has the keyboard already taken out), so the
+    // conversation above and the composer under it keep their places. What is asked scrolls inside the card past its share and the
+    // answers stay under it; where even that does not fit (a phone with the keyboard open) the card scrolls as a whole, from its foot,
+    // so the answers are what shows.
+    final media = MediaQuery.of(context);
+    return _ShareOfColumn(
+      share: 0.4,
+      least: 110,
+      // The column's height changes with the window and the keyboard, which this is drawn again for.
+      window: Object.hash(media.size, media.viewInsets, media.textScaler),
+      child: LayoutBuilder(
+        builder: (context, space) {
+          _showAnswers(context, question, space.maxHeight);
+          return SingleChildScrollView(
+          key: const Key('permission-scroll'),
+          controller: _scroll,
+          child: _card(context, t, question, subject, folder, task, agent, hints, space.maxHeight, giveAnswer, giveCancel),
+          );
+        },
+      ),
+    );
+  }
+
+  /// When the room is less than the card, the answers are what the person came for: they are scrolled into view once for each
+  /// request and room, and the person scrolls from there.
+  void _showAnswers(BuildContext context, Object request, double room) {
+    final seen = (request, room);
+    if (_shownFor == seen) return;
+    _shownFor = seen;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final answers = <Element>[];
+      void look(Element element) {
+        final key = element.widget.key;
+        if (key == const Key('permission-primary') || key == const Key('permission-deny') || (key is ValueKey<String> && key.value.startsWith('answer-'))) {
+          answers.add(element);
+          return;
+        }
+        element.visitChildren(look);
+      }
+      (context as Element).visitChildren(look);
+      // The one the person reaches for first is brought in last, so it is the one that stays when both do not fit.
+      for (final answer in answers.reversed) {
+        unawaited(Scrollable.ensureVisible(answer, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd).catchError((_) {}));
+      }
+    });
+  }
+
+  PermissionCard _card(
+    BuildContext context,
+    AppText t,
+    PermissionQuestion question,
+    RuleSubject? subject,
+    String folder,
+    DelegateTask? task,
+    String agent,
+    Map<String, String> hints,
+    double room,
+    bool Function(AcpPermissionOption option) giveAnswer,
+    bool Function() giveCancel,
+  ) {
+    final store = widget.store, session = widget.session;
+    final small = Theme.of(context).textTheme.labelSmall;
     return PermissionCard(
-      agent: task == null ? session.agent : (shortLine(task.source) ?? session.agent),
+      layout: PermissionLayout.onceFirst,
+      request: question,
+      words: permissionWords(t),
+      agent: agent,
       title: question.title,
       reason: question.reason,
       detail: question.detail,
@@ -78,9 +252,14 @@ class SessionPermissionCard extends StatelessWidget {
       forPerson: question.forPerson,
       more: session.pendingPermissions.length - 1,
       host: appName,
-      answerHints: answerKeys,
-      onChoose: (option) => store.choosePermission(session, option),
-      onCancel: () => store.cancelPermission(session),
+      answerHints: hints,
+      // Where a Deny stops the turn the card says so; a subagent's request it does not stop.
+      denyLabel: store.refusalStops(session, question) ? t('permission.deny_and_stop') : t('permission.deny'),
+      refused: _refusal,
+      availableHeight: room,
+      askedShare: 0.9,
+      onChoose: (option) => _take(question, () => giveAnswer(option)),
+      onCancel: () => _take(question, giveCancel),
       notes: [
         if (task != null)
           Text(
@@ -88,26 +267,77 @@ class SessionPermissionCard extends StatelessWidget {
             key: const Key('task-asks'),
             style: small,
           ),
-        if (canRemember)
-          Text(
-            'Always allow here: ${Brand.name} itself answers allow once to what you confirm, for $agent in $folder, until you revoke '
-            'it in Settings, Permissions.',
-            style: small,
-          ),
       ],
-      extraAnswers: [
-        if (canRemember)
-          FilledButton.tonal(
-            key: const Key('always-allow-here'),
-            onPressed: () => showFormDialog<bool>(
-              context,
-              builder: (_, guard) => RememberDialog(store: store, session: session, question: question, guard: guard),
-            ),
-            child: Text('Always allow here: ${folderName(folder)}', maxLines: 2, overflow: TextOverflow.ellipsis),
+      lasting: [
+        if (subject != null && folder.isNotEmpty)
+          LastingAnswer(
+            label: t('permission.lasting'),
+            reach: _reach(t, subject, folder),
+            onPressed: () async =>
+                await showFormDialog<bool>(
+                  context,
+                  builder: (_, guard) => RememberDialog(store: store, session: session, question: question, guard: guard, by: widget.by),
+                ) ??
+                false,
           ),
       ],
     );
   }
+}
+
+/// [child] at its own height, but no taller than [share] of the height of the column it is a child of, and no shorter a limit than
+/// [least]. It must be a direct child of a `Column`.
+class _ShareOfColumn extends SingleChildRenderObjectWidget {
+  const _ShareOfColumn({required this.share, required this.least, required this.window, required super.child});
+
+  final double share, least;
+  final int window;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderShareOfColumn(share, least);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderShareOfColumn renderObject) {
+    renderObject
+      ..share = share
+      ..least = least
+      ..markNeedsLayout();
+  }
+}
+
+class _RenderShareOfColumn extends RenderProxyBox {
+  _RenderShareOfColumn(this._share, this._least);
+
+  double _share, _least;
+
+  set share(double value) {
+    if (value == _share) return;
+    _share = value;
+    markNeedsLayout();
+  }
+
+  set least(double value) {
+    if (value == _least) return;
+    _least = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final column = parent is RenderFlex ? (parent! as RenderFlex).constraints : null;
+    var room = double.infinity;
+    if (column != null && column.hasBoundedHeight) {
+      final cap = math.max(_least, column.maxHeight * _share);
+      // The conversation keeps a few lines above the card when the rest allows it; when it does not, the card has what is left.
+      room = math.max(math.min(_least, column.maxHeight), math.min(cap, column.maxHeight - _above));
+    }
+    final inner = constraints.copyWith(maxHeight: math.min(constraints.maxHeight, math.max(0, room)));
+    child!.layout(inner, parentUsesSize: true);
+    size = constraints.constrain(child!.size);
+  }
+
+  /// The height kept for the conversation above the card.
+  static const double _above = 60;
 }
 
 /// Renders a plan awaiting person approval with Markdown formatting, a generous scroll height cap (420 px), and plan-worded actions.

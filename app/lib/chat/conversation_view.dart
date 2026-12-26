@@ -538,26 +538,33 @@ class _ConversationViewState extends State<ConversationView> {
       else ...[
         _find.bar(session),
         if (widget.chatOnly && session.handedOver) _HandedOverLine(onShow: widget.onShowFullPage),
+        // The request waits under the transcript, in the room the composer and what sits between leave: the card has a share of it and
+        // the transcript the rest, so its answers are in view at any height.
         Expanded(
-          child: _dropping(
-            session,
-            // The transcript is its own selection area: the one around the screen does not take part in its drag or Select all.
-            SelectionContainer.disabled(
-              child: chat.ChatTranscript(
-                key: _transcript,
-                controller: _scroll,
-                entries: delegationEntries(session, onOpen: (id) => widget.store.openChild(session, id), now: widget.store.clock),
-                terminals: _terminals.of(session.terminals),
-                plan: session.plan,
-                working: session.status == SessionStatus.working || widget.store.isStarting(session),
-                agentName: session.agent,
-                density: _find.searching ? chat.ChatDensity.verbose : null,
-                turns: [for (final turn in session.chat.turns) chat.TurnSpan.of(turn)],
-                renderers: _renderersFor(session),
-                narrow: widget.narrow,
+          child: Column(children: [
+              Expanded(
+                child: _dropping(
+                  session,
+                  // The transcript is its own selection area: the one around the screen does not take part in its drag or Select all.
+                  SelectionContainer.disabled(
+                    child: chat.ChatTranscript(
+                      key: _transcript,
+                      controller: _scroll,
+                      entries: delegationEntries(session, onOpen: (id) => widget.store.openChild(session, id), now: widget.store.clock),
+                      terminals: _terminals.of(session.terminals),
+                      plan: session.plan,
+                      working: session.status == SessionStatus.working || widget.store.isStarting(session),
+                      agentName: session.agent,
+                      density: _find.searching ? chat.ChatDensity.verbose : null,
+                      turns: [for (final turn in session.chat.turns) chat.TurnSpan.of(turn)],
+                      renderers: _renderersFor(session),
+                      narrow: widget.narrow,
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
+            if (session.pendingPermissions.isNotEmpty) SessionPermissionCard(store: widget.store, session: session),
+          ]),
         ),
         ListenableBuilder(
           listenable: widget.surfaces.of(session.id),
@@ -602,7 +609,6 @@ class _ConversationViewState extends State<ConversationView> {
               onOpenLimits: widget.store.onOpenLimits,
             ),
           ),
-        if (session.pendingPermissions.isNotEmpty) SessionPermissionCard(store: widget.store, session: session),
         if (session.pendingQuestions.isNotEmpty) SessionQuestionCard(store: widget.store, session: session),
         if (session.pendingSecrets.isNotEmpty) SessionSecretCard(store: widget.store, session: session),
         chat.UsageFooter(text: chat.describeUsage(SessionUsage(cost: session.usage.cost, currency: session.usage.currency), spend: session.spend)),

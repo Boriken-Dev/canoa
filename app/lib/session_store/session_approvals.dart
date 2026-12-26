@@ -139,22 +139,26 @@ extension SessionApprovals on SessionStore {
     );
   }
 
+  /// Whether a refusal of [question] in [session] stops the turn: not a subagent's request, which is that subagent's to lose, and
+  /// not when no turn is running. [choosePermission] does it and the card's word for Deny says it, from this one rule.
+  bool refusalStops(ChatSession session, PermissionQuestion question) =>
+      question.task == null && session.status == SessionStatus.working;
+
   /// The person's choice of one of the agent's own answers to the oldest question in [session]. What an "always" answer
-  /// remembers is the agent's to keep.
-  void choosePermission(
+  /// remembers is the agent's to keep. Whether this answered it: false when nothing waits, the answer is not one of the request's,
+  /// or another client answered first.
+  bool choosePermission(
     ChatSession session,
     AcpPermissionOption option, {
     String by = ownerClient,
   }) {
-    if (session.pendingPermissions.isEmpty) return;
+    if (session.pendingPermissions.isEmpty) return false;
     final question = session.pendingPermissions.first;
-    if (!session.chat.choosePermission(option, by: by)) return;
-    // A plain Deny stops the turn, as it does in Claude; a subagent's request is that subagent's to lose.
-    if (option.rejects &&
-        question.task == null &&
-        session.status == SessionStatus.working) {
-      unawaited(cancelSession(session).catchError((Object _) {}));
-    }
+    // A plain Deny stops the turn, as it does in Claude.
+    final stops = option.rejects && refusalStops(session, question);
+    if (!session.chat.choosePermission(option, by: by)) return false;
+    if (stops) unawaited(cancelSession(session).catchError((Object _) {}));
+    return true;
   }
 
   /// An answer settled a request: an "always" is a task's own or the conversation's.
@@ -216,7 +220,7 @@ extension SessionApprovals on SessionStore {
   /// The scope the person set, as [type] and [value], for [question], the request the dialog was opened for: remembered as a rule
   /// for this source in this folder, and that request answered with the agent's allow-once answer. Returns why it cannot be made,
   /// or null once it is.
-  Future<String?> rememberHere(ChatSession session, PermissionQuestion question, RuleType type, String value) async {
+  Future<String?> rememberHere(ChatSession session, PermissionQuestion question, RuleType type, String value, {String by = ownerClient}) async {
     final store = rules, folder = session.cwd;
     if (store == null || folder == null || folder.isEmpty) {
       return 'There is nowhere to keep a rule.';
@@ -250,12 +254,12 @@ extension SessionApprovals on SessionStore {
       'Always allow here: ${rule.describe}, for ${shortLine(session.agent) ?? 'this source'} in $folder. ${Brand.name} now '
       'answers a matching request with allow once, without asking you. Settings, Permissions revokes it.',
     );
-    session.chat.settle(question, AcpSelect(once.optionId), by: ownerClient);
+    session.chat.settle(question, AcpSelect(once.optionId), by: by);
     return null;
   }
 
   /// The person's answer to a question offering nothing they could choose: it is answered cancelled.
-  void cancelPermission(ChatSession session, {String by = ownerClient}) =>
+  bool cancelPermission(ChatSession session, {String by = ownerClient}) =>
       session.chat.cancelPermission(by: by);
 
   /// Takes away what [session] held for the connection that ended or was replaced: its tasks' agents ended with it, and so did the

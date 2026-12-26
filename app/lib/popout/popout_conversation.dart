@@ -31,8 +31,9 @@ abstract interface class PopoutConversation {
   /// Ends the running turn.
   void cancel();
 
-  /// Answers [question] with one of its options, or cancelled when [option] is null.
-  void choosePermission(model.PermissionQuestion question, AcpPermissionOption? option);
+  /// Answers [question] with one of its options, or cancelled when [option] is null. Whether the answer was taken: false when
+  /// [question] is not the one the conversation asks first, or another client answered; throws when the window may not ask.
+  bool choosePermission(model.PermissionQuestion question, AcpPermissionOption? option);
 
   void answerQuestion(model.AgentQuestion question, AcpElicitationAnswer answer);
 
@@ -85,14 +86,10 @@ final class LiveConversation implements PopoutConversation {
 
   // The store answers the oldest request, which is the one a card shows.
   @override
-  void choosePermission(model.PermissionQuestion question, AcpPermissionOption? option) {
+  bool choosePermission(model.PermissionQuestion question, AcpPermissionOption? option) {
     _require();
-    if (canoa.pendingPermissions.firstOrNull?.id != question.id) return;
-    if (option == null) {
-      store.cancelPermission(canoa, by: clientId);
-    } else {
-      store.choosePermission(canoa, option, by: clientId);
-    }
+    if (canoa.pendingPermissions.firstOrNull?.id != question.id) return false;
+    return option == null ? store.cancelPermission(canoa, by: clientId) : store.choosePermission(canoa, option, by: clientId);
   }
 
   @override

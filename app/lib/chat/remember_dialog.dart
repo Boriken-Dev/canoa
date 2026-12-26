@@ -16,11 +16,14 @@ String folderName(String folder) {
 /// Asks for the scope of "Always allow here" before it is kept: what exactly Canoa will allow, which the person reads and edits.
 /// Nothing is remembered until they confirm, and a rule has to cover the very request that is waiting.
 class RememberDialog extends StatefulWidget {
-  const RememberDialog({super.key, required this.store, required this.session, required this.question, this.guard});
+  const RememberDialog({super.key, required this.store, required this.session, required this.question, this.guard, this.by = ownerClient});
 
   final SessionStore store;
   final ChatSession session;
   final PermissionQuestion question;
+
+  /// The client the answer goes by: the window that asked.
+  final String by;
 
   /// Told whether the path was changed, and whether the rule is being kept.
   final DialogGuard? guard;
@@ -70,7 +73,7 @@ class _RememberDialogState extends State<RememberDialog> {
 
   Future<void> confirm() async {
     setState(() => _keeping = true);
-    final failed = await widget.store.rememberHere(widget.session, widget.question, type, value);
+    final failed = await widget.store.rememberHere(widget.session, widget.question, type, value, by: widget.by);
     if (!mounted) return;
     setState(() => _keeping = false);
     if (failed == null) {

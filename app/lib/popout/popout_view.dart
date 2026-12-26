@@ -9,7 +9,7 @@ import '../chat/attach_drop.dart';
 import '../chat/composer.dart';
 import '../chat/kept_terminals.dart';
 import '../chat/side_chat.dart';
-import '../chat/session_views.dart' show appName;
+import '../chat/session_views.dart' show SessionPermissionCard, appName;
 import '../session_store.dart';
 import '../theme/look.dart';
 import '../voice/reply_speaker.dart';
@@ -185,20 +185,16 @@ class _PopoutChatState extends State<PopoutChat> {
             ),
           ),
         if (waiting != null)
-          chat.PermissionCard(
+          // The card the main window draws, from the same place; this window's answers go by its own name, and may be refused.
+          SessionPermissionCard(
             key: ValueKey('permission-${waiting.id}'),
-            agent: session.agent,
-            title: waiting.title,
-            reason: waiting.reason,
-            detail: waiting.detail,
-            diff: waiting.diff,
-            options: waiting.options,
-            bypassPassed: waiting.bypassPassed,
-            forPerson: waiting.forPerson,
-            more: session.pendingPermissions.length - 1,
-            host: appName,
-            onChoose: (option) => view.choosePermission(waiting, option),
-            onCancel: () => view.choosePermission(waiting, null),
+            store: view.store,
+            session: view.canoa,
+            question: waiting,
+            by: view.clientId,
+            answer: (option) => view.choosePermission(waiting, option),
+            cancel: () => view.choosePermission(waiting, null),
+            keyHints: false,
           ),
         if (asking != null)
           chat.QuestionCard(
