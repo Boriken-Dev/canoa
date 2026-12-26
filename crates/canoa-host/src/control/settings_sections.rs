@@ -142,6 +142,8 @@ fn schema_of(section: &Section<'_>) -> crate::forms::Doc {
 pub(crate) struct Keeper<'a> {
     config: &'a Config,
     home: Option<&'a Path>,
+    #[cfg(test)]
+    pub(super) refuse_receipts: bool,
     opened: OnceCell<Result<(Arc<Vault>, String), String>>,
 }
 
@@ -153,6 +155,8 @@ impl<'a> Keeper<'a> {
         Self {
             config,
             home,
+            #[cfg(test)]
+            refuse_receipts: false,
             opened: OnceCell::new(),
         }
     }
@@ -194,6 +198,10 @@ impl<'a> Keeper<'a> {
     /// Keeps `value` under `name`.
     pub(crate) fn put_named(&self, name: &str, value: &str) -> Result<(), String> {
         let (vault, entry) = self.open()?;
+        #[cfg(test)]
+        if self.refuse_receipts && name.starts_with("destinations/") {
+            return Err("the store is full".to_owned());
+        }
         vault.put_in(entry, name, value)
     }
 

@@ -431,11 +431,13 @@ fn saved_form_keeps_the_previous_pair_when_a_receipt_cannot_be_written() {
     let tmp = scratch("pair");
     let config = sealed(&tmp);
     let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
+    let mut keeper = keeper;
     keeper.put_named("phone","first").expect("saved");
+    keeper.refuse_receipts = true;
     let target = canoa::destination::Destination::new();
-    keeper.put_for("phone","second",&target).expect("saved");
-    assert_eq!(keeper.get_named("phone").expect("read").as_deref().map(String::as_str), Some("second"));
-    assert_eq!(keeper.get_named("destinations/phone").expect("read").as_deref().map(String::as_str), Some("{}"));
+    keeper.put_for("phone","second",&target).expect_err("store is full");
+    assert_eq!(keeper.get_named("phone").expect("read").as_deref().map(String::as_str), Some("first"));
+    assert!(keeper.get_named("destinations/phone").expect("read").is_none());
 }
 
 fn phone_save(typed: bool) {
@@ -448,7 +450,7 @@ fn phone_save(typed: bool) {
         let text = std::fs::read_to_string(&path).expect("file");
         let config = crate::config::Config::from_str_in(&text, path.parent().expect("home")).expect("config");
         let topic = config.notifications.notifiers["phone"].settings.text("topic").expect("topic");
-        vault_at(&topic,keeping.clone()).directory()
+        vault_at(topic,keeping.clone()).directory()
     }),None);
     let host = super::speech_lend_tests::say_control(&home).with_notices(hub);
     let save = |token: &str| ask(&host,&Caller::Owner,"notify/keep",json!({"name":"phone","values":{"token":token}}));
