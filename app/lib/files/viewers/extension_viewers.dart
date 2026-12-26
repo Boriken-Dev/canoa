@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:caney/window_files.dart' show openLink;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_text.dart';
+import '../../open_address.dart';
 import '../../surfaces/a2ui/limits.dart';
 import '../../surfaces/a2ui/model.dart';
 import '../../surfaces/a2ui/view.dart';
@@ -238,7 +239,7 @@ class _ExtensionViewerPageState extends State<ExtensionViewerPage> {
       return A2uiSurfaceView(
         key: ValueKey('extension viewer surface ${widget.viewer.info.id}'),
         surface: surface,
-        onOpenUrl: (url) => openLink(context, url),
+        onOpenUrl: (url) => openAddress(context, url).then((_) {}),
         words: A2uiWords(
           problems: context.t('a2ui.problems'),
           waiting: context.t('a2ui.waiting'),

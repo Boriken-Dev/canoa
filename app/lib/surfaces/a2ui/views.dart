@@ -4,10 +4,11 @@ library;
 
 import 'dart:async';
 
-import 'package:caney/window_files.dart' show openLink;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_text.dart';
+import '../../open_address.dart';
 import '../../session_store.dart';
 import '../../shell/canoa_layout.dart';
 import '../../shell/surface.dart';
@@ -161,7 +162,7 @@ class A2uiViewBody extends StatelessWidget {
       return A2uiSurfaceView(
         surface: surface,
         onAction: views.outbound == null ? null : views.act,
-        onOpenUrl: onOpenUrl ?? (url) => openLink(context, url),
+        onOpenUrl: onOpenUrl ?? (url) => openAddress(context, url).then((_) {}),
         words: A2uiWords(
           problems: context.t('a2ui.problems'),
           waiting: context.t('a2ui.waiting'),

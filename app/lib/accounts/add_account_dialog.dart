@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/window_files.dart' show openLink;
+import '../open_address.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
 import 'package:caney/shell.dart' show ShellDialog;
 import 'package:material_ui/material_ui.dart';
@@ -339,7 +339,7 @@ class _PageStep extends StatelessWidget {
         Wrap(spacing: 8, children: [
           OutlinedButton(
             key: const Key('sign-in-open'),
-            onPressed: webLink(page.url) == null ? null : () => unawaited(openLink(context, webLink(page.url)!)),
+            onPressed: webLink(page.url) == null ? null : () => unawaited(openAddress(context, webLink(page.url)!)),
             child: const Text('Open the page'),
           ),
         ]),

@@ -1,4 +1,6 @@
-import 'package:caney/window_files.dart' show openLink;
+import 'dart:async';
+
+import '../open_address.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,7 +30,7 @@ class LinkField extends StatefulWidget {
 }
 
 class _LinkFieldState extends State<LinkField> {
-  late final TapGestureRecognizer _tap = TapGestureRecognizer()..onTap = () => openLink(context, widget.uri);
+  late final TapGestureRecognizer _tap = TapGestureRecognizer()..onTap = () => unawaited(openAddress(context, widget.uri));
 
   @override
   void dispose() {

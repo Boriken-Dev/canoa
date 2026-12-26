@@ -9,6 +9,7 @@ import 'package:caney/window_files.dart' show openLink;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../open_address.dart' show notOpenedText;
 import '../session_store.dart';
 import '../settings/host_sections.dart' show SectionCall;
 import '../store/links.dart' as links;
@@ -217,13 +218,14 @@ class _PageTabViewState extends State<PageTabView> {
 
   Future<void> _open() async {
     final url = widget.kind.url!;
+    final said = notOpenedText(context, url);
     bool opened;
     try {
       opened = await openLink(context, url);
     } on Object {
       opened = false;
     }
-    if (mounted) setState(() => _problem = opened ? null : 'No browser took $url.');
+    if (mounted) setState(() => _problem = opened ? null : said);
   }
 
   @override
