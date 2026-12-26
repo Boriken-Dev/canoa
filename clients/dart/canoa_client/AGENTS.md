@@ -48,6 +48,35 @@ HostControl.dialing(Future<HostLink> Function() dial, {Duration wait});   // a h
 | `chat/agent_events.dart`, `chat/modes.dart`, `chat/session_options.dart`, `chat/context_kinds.dart`, `chat/cache_lifetime.dart` | the update types, modes, options, context kinds, cache lifetimes |
 | `chat/timing_log.dart` | `timingMark` |
 
+## Agents, sources and accounts
+
+```dart
+// providers/provider_catalog.dart: the agents the host has loaded (`providers/list`).
+final ProviderCatalog providerCatalog;            // a ChatNotifier
+  void adopt(Object? answer);  void replace(...);  void failed(String reason);  void clear();
+  AgentProvider? byId(String? id);  AgentProvider? resolve(String? name);  String titleOf(String id);
+// sources/agent_marks.dart: a vendor's mark as data; a colour is 0xAARRGGBB, null for the text's.
+AgentMark? parseMarkSvg(String svg);
+// sources/sources.dart, sources/source_choices.dart: what can be started, and what it offers.
+AgentSource.hosted(String hostEntry, {...});  List<AgentSource> hostedSources(Iterable<HostListening> serving);
+String sourceKey(AgentSource source);  SourceCheck, SourceState, reconcileRows(...)
+SourceChoices, ModelChoice, ChoicesLoader, AccountChoicesLoader
+// acp/agent_commands.dart: AgentCommand, parseCommand, usageFor.
+// control/host_listening.dart: HostListening.parse(line), what `serve` prints for an entry.
+// accounts/account_models.dart: AccountCatalog, AccountEntry, AccountInfo, PoolInfo, TurnAdvice, TurnRefused.
+```
+
+## The session list
+
+```dart
+// ledger/session_ledger.dart
+SessionLedger(LedgerBackend backend, {LedgerSettings settings, DateTime Function()? clock});   // a ChatNotifier
+  Future<void> load();  Future<void> flush();  List<LedgerEntry> get entries;
+  LedgerEntry? record({...});  LedgerEntry? find(String peerId, String sessionId);  void touch(...);  void remove(LedgerEntry);
+  SourceMemory? source(String label);  void rememberChoice(String label, OptionRole role, String value);
+// client/relation.dart: Relation, originRelation.  workspace/site.dart: siteFqdn, siteName, punycodeEncode.
+```
+
 ## What is kept
 
 | Library | Holds |

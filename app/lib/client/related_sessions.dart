@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../assistant/assistant.dart';
 import '../l10n/app_text.dart';
 import '../ledger/session_ledger.dart';
+import '../listenable.dart';
 import '../rail/session_groups.dart' show rowStateOf;
 import '../session_store.dart';
 import 'relation.dart';
@@ -90,7 +91,7 @@ class _RelatedSessionsState extends State<RelatedSessions> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.source, widget.ledger, widget.store, ?widget.assistant]),
+      listenable: Listenable.merge([widget.source, widget.ledger.listenable, widget.store, ?widget.assistant]),
       builder: (context, _) {
         final relation = widget.source.current;
         final assistant = widget.assistant != null && widget.assistant!.configured

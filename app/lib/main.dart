@@ -205,7 +205,7 @@ import 'workspace/open_in.dart';
 import 'workspace/open_in_host.dart' show HostedOpening;
 import 'served/web_mode.dart' show WebMode;
 import 'workspace/scratch.dart';
-import 'workspace/site.dart' show siteFqdn;
+import 'package:canoa_client/workspace/site.dart' show siteFqdn;
 import 'workspace/site_meta.dart';
 import 'worktree/close_dialog.dart';
 import 'worktree/host.dart';

@@ -2,7 +2,7 @@
 // root. Each way a crafted name could do that is refused, and none is repaired.
 import 'package:canoa/workspace/scratch.dart';
 import 'fixtures/scratch_host.dart';
-import 'package:canoa/workspace/site.dart';
+import 'package:canoa_client/workspace/site.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

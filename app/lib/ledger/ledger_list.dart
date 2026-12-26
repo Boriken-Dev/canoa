@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../listenable.dart';
 import '../session_store.dart';
 import '../shell/confirm_remove.dart';
 import 'running_sessions.dart';
@@ -106,7 +107,7 @@ class _LedgerListState extends State<LedgerList> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.ledger, ?widget.running]),
+    listenable: Listenable.merge([widget.ledger.listenable, ?widget.running]),
     builder: (context, _) {
       final look = context.chatLook;
       final open = {

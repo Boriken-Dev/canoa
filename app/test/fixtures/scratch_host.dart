@@ -7,7 +7,7 @@ import 'package:canoa/sources/sources.dart';
 import 'package:canoa/workspace/documents.dart';
 import 'package:canoa/workspace/host_folders.dart';
 import 'package:canoa/workspace/scratch.dart';
-import 'package:canoa/workspace/site.dart';
+import 'package:canoa_client/workspace/site.dart';
 import 'package:canoa/workspace/workspace_template.dart';
 
 /// The folder [template] makes for the session [sessionId] started from [source], or null where this build has no folders

@@ -12,6 +12,7 @@ import '../accounts/usage_view.dart' show windowSummary;
 import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../history/agent_switch.dart' show cannotTake;
+import '../listenable.dart';
 import '../roles/role_control.dart';
 import '../session_store.dart';
 import '../sources/source_choices.dart' show ModelChoice;
@@ -225,7 +226,7 @@ class _SessionPickerState extends State<SessionPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final listenables = <Listenable>[store, ?store.ledger, ?kit.accountsFor(session), ?kit.portable];
+    final listenables = <Listenable>[store, ?store.ledger?.listenable, ?kit.accountsFor(session), ?kit.portable];
     return ListenableBuilder(
       listenable: Listenable.merge(listenables),
       builder: (context, _) {
