@@ -46,7 +46,8 @@
 //! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`.
 //! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
 //! `Pause MS` waits MS milliseconds and says nothing; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
-//! `cancelled`; `Stream SECONDS` sends its reply a dot every 50 ms for SECONDS, then says `streamed`.
+//! `cancelled`; `PermissionLeft` asks and ends its turn without waiting for the answer, as an agent's background work does;
+//! `Stream SECONDS` sends its reply a dot every 50 ms for SECONDS, then says `streamed`.
 //!
 //! Any HTTP server a session is given with a bearer is kept by name: `CallOn SERVER TOOL JSON` calls its tool and `PromptOn
 //! SERVER NAME` gets its prompt, each saying what the server answered. An `https` server is reached with rustls trusting only
@@ -1114,6 +1115,17 @@ impl Shared {
                     Answer::Cancelled => "cancelled",
                 }
                 .to_owned()
+            }
+            "PermissionLeft" => {
+                // No sender waits under this id, so the answer is dropped when it comes.
+                self.send(
+                    json!({"id": self.next(), "method": "session/request_permission", "params": {
+                        "sessionId": session,
+                        "toolCall": {"toolCallId": "left", "title": "marker", "kind": "other"},
+                        "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}],
+                    }}),
+                );
+                "asked".to_owned()
             }
             "Stream" => {
                 // A reply sent a little at a time for SECONDS, as a model streams it.

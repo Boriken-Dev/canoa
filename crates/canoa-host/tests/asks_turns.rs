@@ -269,6 +269,43 @@ fn a_permission_that_waits_is_not_disturbed() {
 }
 
 #[test]
+fn a_permission_left_open_after_its_turn_holds_the_answer_and_says_why() {
+    let host = Hosted::start(&config("shared = true"));
+    let dir = cwd(&host.scratch);
+    let link = host.local.open("agent").expect("a link");
+    let session = open_session(&link, &dir);
+    let id = leave_ask(&link, &session, "And now?");
+    let control = host.local.open("@control").expect("the control channel");
+
+    // The turn ends with its question still open, so nothing but the question holds the answer back.
+    prompt(&link, 30, &session, "PermissionLeft");
+    let mut question = Value::Null;
+    let mut ended = false;
+    while question.is_null() || !ended {
+        let message = next(&link).expect("the question and the end arrive");
+        ended |= message["id"] == 30 && message["result"]["stopReason"] == "end_turn";
+        if message["method"] == "session/request_permission" {
+            question = message;
+        }
+    }
+    answer(&control, &id, "1");
+    let held = until(&control, &id, |ask| ask["held"].is_string());
+    assert_eq!(held["delivery"], "waiting", "{held}");
+    assert!(
+        held["held"].as_str().expect("why").contains("permission"),
+        "{held}"
+    );
+
+    send(
+        &link,
+        &json!({"jsonrpc": "2.0", "id": question["id"],
+            "result": {"outcome": {"outcome": "selected", "optionId": "yes"}}}),
+    );
+    until(&control, &id, |ask| ask["delivery"] == "given");
+    host.stop();
+}
+
+#[test]
 fn an_unshared_session_is_given_no_turn_and_the_answer_goes_with_its_next_tool() {
     let host = Hosted::start(&config(""));
     let dir = cwd(&host.scratch);
