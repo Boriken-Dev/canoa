@@ -849,6 +849,13 @@ pub fn ask(
     )?
 }
 
+/// A copy of `tcp` whose `shutdown` ends the connection. On Windows a socket made with a time limit gives copies of which a few do not
+/// know that they are connected and refuse to be shut down, unless its peer was asked for before the copy was made.
+fn copy_to_end(tcp: &TcpStream) -> io::Result<TcpStream> {
+    let _ = tcp.peer_addr();
+    tcp.try_clone()
+}
+
 fn through_protocol<R>(
     address: SocketAddr,
     key: &LinkKey,
@@ -859,7 +866,7 @@ fn through_protocol<R>(
 ) -> io::Result<R> {
     let tcp = TcpStream::connect_timeout(&address, within)?;
     tcp.set_nodelay(true)?;
-    let refuse = tcp.try_clone()?;
+    let refuse = copy_to_end(&tcp)?;
     // Whatever answered at the address is not yet trusted: closing waits for nothing it sends, and for what is queued no longer
     // than the call has, so a host that trickles bytes or stops reading cannot hold the caller up.
     let channel = StreamChannelBuilder::new()
@@ -1225,6 +1232,25 @@ fn copy_between(stream: &dyn LinkStream, local: &dyn Channel) {
         // The host has said all it will: the portal sees the end of the stream, and ends its own.
         let _ = stream.finish();
     });
+}
+
+#[cfg(test)]
+mod copies {
+    use core::time::Duration;
+    use std::net::{Shutdown, TcpListener, TcpStream};
+
+    #[test]
+    fn every_copy_of_a_link_s_socket_can_end_it() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a listener");
+        let address = listener.local_addr().expect("its address");
+        for number in 0..400 {
+            let tcp = TcpStream::connect_timeout(&address, Duration::from_secs(5)).expect("linked");
+            let (_other, _) = listener.accept().expect("accepted");
+            let copy = super::copy_to_end(&tcp).expect("a copy");
+            copy.shutdown(Shutdown::Both)
+                .unwrap_or_else(|error| panic!("copy {number}: {error}"));
+        }
+    }
 }
 
 #[cfg(all(test, unix))]
