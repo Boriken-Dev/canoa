@@ -29,18 +29,7 @@ pub(crate) trait Book: Send + Sync {
     fn read(&self, id: &str) -> Result<Option<Zeroizing<String>>, String>;
     /// Stores `value` as the secret `id`.
     fn write(&self, id: &str, value: &str) -> Result<(), String>;
-
-    /// Binds a stored value to the provider about to use it.
-    fn check_destination(
-        &self,
-        _id: &str,
-        _destination: &canoa::destination::Destination,
-    ) -> Result<(), String> {
-        Ok(())
-    }
 }
-
-static DESTINATIONS: Mutex<()> = Mutex::new(());
 
 impl Book for crate::services::HostServices {
     fn read(&self, id: &str) -> Result<Option<Zeroizing<String>>, String> {
@@ -49,35 +38,7 @@ impl Book for crate::services::HostServices {
     }
 
     fn write(&self, id: &str, value: &str) -> Result<(), String> {
-        let _held = DESTINATIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        self.put_secret(&record(id), KEY, value)?;
-        self.put_secret(&record(id), "destination", "unbound")
-    }
-
-    fn check_destination(
-        &self,
-        id: &str,
-        destination: &canoa::destination::Destination,
-    ) -> Result<(), String> {
-        let _held = DESTINATIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        let record = record(id);
-        if let Some(note) = self
-            .secret(&record, "destination")?
-            .filter(|text| text != "unbound")
-        {
-            let original = serde_json::from_str::<canoa::destination::Destination>(&note)
-                .map_err(|why| why.to_string())?;
-            if let Some(setting) = canoa::destination::changed(&original, destination) {
-                return Err(canoa::destination::refusal(id, setting));
-            }
-        } else if self.secret(&record, KEY)?.is_some() {
-            self.put_secret(
-                &record,
-                "destination",
-                &serde_json::to_string(destination).map_err(|why| why.to_string())?,
-            )?;
-        }
-        Ok(())
+        self.put_secret(&record(id), KEY, value)
     }
 }
 
@@ -189,16 +150,6 @@ pub(crate) fn get(id: &str) -> Option<Zeroizing<String>> {
             None
         }
     }
-}
-
-/// A route receives a stored value only while its provider and addresses match.
-pub(crate) fn for_route(
-    id: &str,
-    destination: &canoa::destination::Destination,
-) -> Option<Zeroizing<String>> {
-    let held = current()?;
-    held.book.check_destination(id, destination).ok()?;
-    get(id)
 }
 
 /// Has the next read of `id` ask the store, for a secret that was just written or forgotten.

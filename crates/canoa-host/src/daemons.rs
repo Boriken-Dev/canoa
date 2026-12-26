@@ -984,19 +984,6 @@ fn cycle(shared: &Shared, spec: &DaemonSpec, stop: &AtomicBool) -> Cycle {
         Err(why) => return ended(why, Duration::ZERO, Restart::standard()),
     };
     let began = Instant::now();
-    if let Some(values) = spec.settings.as_object() {
-        let destination = canoa::destination::destination(&spec.decl.provider, &Json::Null, values);
-        let ids = plan
-            .secret_files
-            .iter()
-            .map(|file| &file.secret)
-            .chain(plan.env.iter().filter_map(|op| op.secret.as_ref()));
-        for id in ids.filter(|id| !plan.generate.contains(id)) {
-            if let Err(why) = shared.book.check_destination(id, &destination) {
-                return ended(why, Duration::ZERO, plan.restart);
-            }
-        }
-    }
     let mut running = match launch(shared, &key, &plan) {
         Ok(running) => running,
         Err(why) => return ended(why, began.elapsed(), plan.restart),

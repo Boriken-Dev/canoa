@@ -171,17 +171,12 @@ fn failure(route: &str, kind: FailureKind, why: impl Into<String>) -> RouteFailu
 
 /// The host variables a route's settings name, as its provider's `secrets` say, that are set, and the secrets of the host's store
 /// its `secret_refs` name, that the store holds (under the secret's id).
-fn variables_of(provider: &str, info: &RouteInfo, settings: &Value) -> Vec<HostVariable> {
+fn variables_of(info: &RouteInfo, settings: &Value) -> Vec<HostVariable> {
     let named = info
         .secrets
         .iter()
         .filter_map(|key| settings.get(key)?.as_str())
         .filter_map(|name| Some(HostVariable::new(name, std::env::var(name).ok()?)));
-    let destination = settings
-        .as_object()
-        .map_or_else(canoa::destination::Destination::new, |values| {
-            canoa::destination::destination(provider, &Value::Null, values)
-        });
     let stored = info
         .secret_refs
         .iter()
@@ -189,7 +184,7 @@ fn variables_of(provider: &str, info: &RouteInfo, settings: &Value) -> Vec<HostV
         .filter_map(|id| {
             Some(HostVariable::new(
                 id,
-                crate::stored_secrets::for_route(id, &destination)?.as_str(),
+                crate::stored_secrets::get(id)?.as_str(),
             ))
         });
     named.chain(stored).collect()
@@ -253,15 +248,9 @@ fn definition(state: &State, name: &str, scope: &str) -> Result<(String, Value),
 }
 
 /// The request a lease of `name` is opened or judged with.
-fn request_of(
-    provider: &str,
-    state: &State,
-    scope: &str,
-    info: &RouteInfo,
-    settings: &Value,
-) -> OpenRequest {
+fn request_of(state: &State, scope: &str, info: &RouteInfo, settings: &Value) -> OpenRequest {
     let mut request = OpenRequest::new(scope);
-    request.variables = variables_of(provider, info, settings);
+    request.variables = variables_of(info, settings);
     request.base_dir.clone_from(&state.base_dir);
     request
 }
@@ -295,7 +284,7 @@ fn held_with(
             "it asks to be unlocked, and nobody has unlocked it on this connection",
         ));
     }
-    let mut request = request_of(&provider, state, scope, &info, &settings);
+    let mut request = request_of(state, scope, &info, &settings);
     request.unlock = unlock.map(|answer| Secret::new(String::clone(answer)));
     let mut key = lease_key(&provider, &settings, &request.variables);
     // A lease that is a session's own, or that one connection unlocked, is found only by its own scope.
@@ -792,7 +781,7 @@ fn problems_in(
         Err(error) => return vec![error.to_string()],
     };
     let mut request = OpenRequest::new(scope);
-    request.variables = variables_of(provider, &info, settings);
+    request.variables = variables_of(&info, settings);
     request.base_dir = config.network.base_dir.clone();
     // A route that asks for an unlock is judged without the answer: whether it can be unlocked is the person's to try on a
     // connection, and the settings are what is judged here.
