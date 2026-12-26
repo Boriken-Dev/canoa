@@ -28,6 +28,11 @@ KeyEventResult terminalClipboardKey(
   final (ctrl, shift, alt, meta) = (keyboard.isControlPressed, keyboard.isShiftPressed, keyboard.isAltPressed, keyboard.isMetaPressed);
   if (alt) return KeyEventResult.ignored;
   final key = event.logicalKey;
+  // While the strip holds a question, F6 brings the keyboard to it; with none, F6 is the shell's.
+  if (key == LogicalKeyboardKey.f6 && !ctrl && !shift && !meta && pane.ask != null) {
+    if (event is KeyDownEvent) pane.askFocus.requestFocus();
+    return KeyEventResult.handled;
+  }
   final apple = target == TargetPlatform.macOS || target == TargetPlatform.iOS;
 
   final bool copy;

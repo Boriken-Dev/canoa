@@ -11,6 +11,7 @@ import '../theme/look.dart';
 import 'terminal_clipboard.dart';
 import 'terminal_controller.dart';
 import 'terminal_keys.dart';
+import 'terminal_strip.dart';
 
 /// The terminal's text: the bundled monospace font first, so a cell is as wide as every glyph drawn in it on any platform, then the
 /// faces xterm lists for what it lacks (CJK, emoji, symbols).
@@ -327,6 +328,7 @@ class _ScreenState extends State<_Screen> {
               ),
             ),
           ),
+          TerminalStrip(pane: pane),
           if (note != null)
             Container(
               key: const ValueKey('terminal note'),

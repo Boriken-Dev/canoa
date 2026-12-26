@@ -8,10 +8,12 @@ import 'package:xterm2/xterm.dart';
 import '../desktop/control_client.dart';
 import '../session_store.dart' show ChatSession;
 import '../shell/surface.dart' show SurfaceController, SurfaceTab;
+import 'terminal_ask.dart';
 import 'terminal_clipboard.dart';
 import 'terminal_host.dart';
 import 'terminal_surface.dart' show TerminalSurface, TerminalWorkspaceHandle;
 
+export 'terminal_ask.dart' show TerminalAsk, TerminalAskKind;
 export 'terminal_host.dart';
 
 /// One shell and the screen that shows it: the emulator, the selection, and the shell on the host. Lives in a tab for as long as
@@ -21,6 +23,9 @@ class TerminalPane extends ChangeNotifier {
     terminal = Terminal(maxLines: maxLines);
     view = TerminalController();
     terminal.onOutput = _typed;
+    // A program's request to fill the clipboard is a question for the person, never an action: the view would otherwise write it at
+    // once. Reading the clipboard is not offered (`onClipboardQuery` stays unset).
+    terminal.onClipboardStore = _requested;
     terminal.onResize = (cols, rows, _, _) => _resized(cols, rows);
     terminal.onTitleChange = (title) {
       shellTitle = title;
@@ -76,6 +81,8 @@ class TerminalPane extends ChangeNotifier {
     state = PaneState.starting;
     problem = null;
     exitCode = null;
+    // What the earlier shell asked is not asked of this one.
+    ask = null;
     notifyListeners();
     try {
       final remote = await host.open(cwd: cwd, shell: shell, cols: terminal.viewWidth, rows: terminal.viewHeight);
@@ -87,10 +94,15 @@ class TerminalPane extends ChangeNotifier {
       _printing = remote.output.transform(const Utf8Decoder(allowMalformed: true)).listen(terminal.write);
       state = PaneState.running;
       notifyListeners();
-      if (_pending.isNotEmpty) {
-        final text = _pending.toString();
-        _pending.clear();
-        terminal.textInput(text);
+      final waiting = [..._pending];
+      _pending.clear();
+      for (final entry in waiting) {
+        switch (entry) {
+          case _Pasted(:final text):
+            terminal.textInput(text);
+          case _Command(:final command):
+            _typeCommand(command);
+        }
       }
       unawaited(remote.exited.then((code) {
         if (identical(_remote, remote)) _ended(code);
@@ -132,17 +144,103 @@ class TerminalPane extends ChangeNotifier {
     }
   }
 
-  /// Types [text] as the person would, with no Enter after it.
-  void type(String text) {
+  /// Types [command] as the person would, and never presses Enter for them. A line break in it is an Enter, so a command of several
+  /// lines goes in as one paste when the shell has bracketed paste on; otherwise nothing is typed until the person answers the
+  /// strip ([ask]). Control characters other than line breaks and tabs are taken out first, and the strip says so.
+  void type(String command) {
+    if (state != PaneState.starting && state != PaneState.running) return;
+    final prepared = prepareCommand(command);
+    if (prepared.isEmpty) return;
     if (state == PaneState.starting) {
-      _pending.write(text);
+      _pending.add(_Command(prepared));
       return;
     }
-    terminal.textInput(text);
+    _typeCommand(prepared);
   }
 
-  /// What was typed while the shell was starting, sent once it is up.
-  final _pending = StringBuffer();
+  void _typeCommand(PreparedCommand command, {bool confirmed = false}) {
+    if (command.lines == 1) {
+      terminal.textInput(command.text);
+    } else if (terminal.bracketedPasteMode) {
+      terminal.paste(command.text.replaceAll('\n', '\r'));
+    } else if (confirmed) {
+      terminal.textInput(command.text.replaceAll('\n', '\r'));
+      return;
+    } else {
+      _ask(TerminalAsk.command(command));
+      return;
+    }
+    if (command.cleaned) _ask(const TerminalAsk.cleaned());
+  }
+
+  /// What was typed or pasted while the shell was starting, sent once it is up.
+  final List<_Waiting> _pending = [];
+
+  /// The question the strip shows: the last one only. It goes when the person answers it and when another shell starts here; one that
+  /// came while the screen was hidden is there when it is drawn again.
+  TerminalAsk? ask;
+
+  /// Whether the person said a program here may fill the clipboard, until this terminal is closed.
+  bool alwaysCopy = false;
+
+  /// The keyboard's place on the strip's first button, which F6 brings it to.
+  final askFocus = FocusNode(debugLabel: 'terminal question');
+
+  void _ask(TerminalAsk? next) {
+    if (_closed) return;
+    ask = next;
+    notifyListeners();
+  }
+
+  void _requested(String selector, String text) {
+    final request = TerminalAsk.copy(text);
+    if (!alwaysCopy || request.tooLarge) {
+      _ask(request);
+      return;
+    }
+    // Not in a key or a click of the person's, which a browser may refuse; the strip then says so and keeps the request.
+    unawaited(_write(request));
+  }
+
+  Future<void> _write(TerminalAsk request) async {
+    final context = viewContext;
+    try {
+      if (context == null) throw const ClipboardRefused('The terminal is not on screen.');
+      await clipboard.write(context, request.text);
+      if (identical(ask, request)) _ask(null);
+    } on ClipboardRefused catch (refused) {
+      _ask(request.failed(refused.message));
+    }
+  }
+
+  /// Answers the strip with Copy: the text goes to the clipboard in this call, so a browser takes it as the person's own press.
+  Future<void> answerCopy() {
+    final current = ask;
+    if (current == null || current.tooLarge) return Future.value();
+    return _write(current);
+  }
+
+  /// Answers Always in this terminal: this request and the later ones are copied.
+  Future<void> answerAlways() {
+    alwaysCopy = true;
+    return answerCopy();
+  }
+
+  /// Answers Type it: the command goes in with each line break as an Enter.
+  void answerType() {
+    final current = ask;
+    if (current == null || current.kind != TerminalAskKind.command) return;
+    ask = null;
+    notifyListeners();
+    if (state != PaneState.running) return;
+    _typeCommand(prepareCommand(current.text), confirmed: true);
+  }
+
+  /// Answers Don't, or dismisses a note.
+  void dismissAsk() {
+    if (ask == null) return;
+    _ask(null);
+  }
 
   /// The view the pane is drawn in, which its panel keeps up to date, so that a copy or a paste reaches the window it is in; null
   /// before it is drawn and after it is gone.
@@ -196,7 +294,7 @@ class TerminalPane extends ChangeNotifier {
     if (state == PaneState.starting) {
       final plain = StringBuffer();
       (Terminal()..onOutput = plain.write).paste(lines);
-      _pending.write(plain);
+      _pending.add(_Pasted('$plain'));
     } else {
       terminal.paste(lines);
     }
@@ -241,8 +339,28 @@ class TerminalPane extends ChangeNotifier {
   void dispose() {
     unawaited(close());
     focusNode.dispose();
+    askFocus.dispose();
     super.dispose();
   }
+}
+
+/// Text kept while the shell starts.
+sealed class _Waiting {
+  const _Waiting();
+}
+
+/// The person's own paste, as it is to be typed.
+final class _Pasted extends _Waiting {
+  const _Pasted(this.text);
+
+  final String text;
+}
+
+/// An agent's command, which is decided on once the shell is up.
+final class _Command extends _Waiting {
+  const _Command(this.command);
+
+  final PreparedCommand command;
 }
 
 /// A tab: one shell, or two side by side.

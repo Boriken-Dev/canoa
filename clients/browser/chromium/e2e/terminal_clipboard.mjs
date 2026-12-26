@@ -4,7 +4,8 @@
 //  - a paste key reaches the shell through the browser's `paste` event with no clipboard-read permission granted;
 //  - the control, a page that reads the clipboard on the key instead, is refused and the shell hears nothing;
 //  - Ctrl+Shift+C and Ctrl+C (with a selection, on Windows) put the selection on the clipboard, and the second Ctrl+C is the
-//    interrupt.
+//    interrupt;
+//  - a program's request to fill the clipboard (OSC 52) copies nothing until Copy is pressed, and then the clipboard holds the text.
 //
 //   cd app && dart pub get && flutter build web --release --no-web-resources-cdn -t tool/terminal_page.dart -o <dir>
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PAGE=<dir> node e2e/terminal_clipboard.mjs
@@ -193,6 +194,23 @@ try {
     await key(page, { key: "C", code: "KeyC", vk: 67, modifiers: CTRL | SHIFT });
     same(await page.run("window.__clipboard.readText()", { gesture: true }), selected, "Ctrl+Shift+C");
     same(await page.run("document.activeElement.tagName"), "INPUT", "the terminal keeps the keyboard");
+    page.close();
+  });
+  await check("a program's request to copy (OSC 52) writes nothing until Copy is pressed, with the keyboard, and then the clipboard holds it", async () => {
+    const page = await open("");
+    await root.call("Browser.grantPermissions", { origin, permissions: ["clipboardSanitizedWrite", "clipboardReadWrite"] });
+    await setClipboard(page, "stale");
+    await page.run("window.terminalPrint('\\u001b]52;c;aGk=\\u0007')");
+    await sleep(800);
+    same(await readClipboard(page), "stale", "nothing is copied for a program");
+    same(await page.run("document.activeElement.tagName"), "INPUT", "the strip left the keyboard in the terminal");
+    // F6 brings the keyboard to the strip, whose first button is Copy; Enter presses it, a key of the person's own.
+    await key(page, { key: "F6", code: "F6", vk: 117 });
+    same(await writes(page), [], "F6 is not sent to the shell");
+    await key(page, { key: "Enter", code: "Enter", vk: 13 });
+    same(await readClipboard(page), "hi", "Copy");
+    same(await writes(page), [], "Enter is not sent to the shell");
+    await waitFor("the keyboard back in the terminal", () => page.run("/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')").catch(() => false));
     page.close();
   });
   exitCode = results.some((line) => line.startsWith("FAIL")) ? 1 : 0;
