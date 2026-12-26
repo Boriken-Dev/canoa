@@ -1585,6 +1585,21 @@ menu's and the bar's Paste have to read the clipboard, which a browser lets a pa
 localhost, and when it refuses, the terminal says so and names the keyboard paste. A copy writes from your key or click, with the browser's
 copy command where the clipboard API is not there.
 
+Your own copy and paste are yours, and nothing asks about them. What a program prints, or an agent suggests, is asked about first, in a
+strip under the screen that leaves the prompt in view and does not take the keyboard from the shell (F6 brings it to the strip, Escape
+answers Don't, and every answer gives the keyboard back; a screen reader is told once when it appears):
+
+- **A program asks to copy text** (the escape sequence some programs use to fill the clipboard). The strip says how many characters, shows the
+  first line with its control characters made visible, and offers Copy, Don't and Always in this terminal, which holds until that terminal
+  is closed. Nothing is written until you press Copy, in that press, as a browser wants. Only the last request stands, and it goes when
+  another shell starts in the terminal; one that came while the terminal was hidden is waiting when you come back. A text above 1 MB is not
+  offered. A program can never read the clipboard.
+- **Run in terminal** types an agent's command and never presses Enter for you, but a line break in a command is an Enter. A command of one
+  line is typed as before. A command of several lines goes in as one paste when the shell has bracketed paste on; when it has not, nothing is
+  typed and the strip shows the lines, with Type it, Copy and Don't. A command waiting for a shell that is still starting is handled the same
+  way once the shell is up. Control characters other than line breaks and tabs are taken out of a command before it is typed, and the strip
+  says that they were.
+
 ## Policies
 
 A policy is what a person, an install or a system says it accepts of the settings {{ name }} compares: a set of rules, each an
