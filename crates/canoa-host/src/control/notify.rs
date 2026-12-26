@@ -227,6 +227,7 @@ pub(crate) fn test(hub: Option<&Arc<Hub>>, params: &Value) -> Outcome {
 }
 
 /// A configuration change binds a legacy token while the current entry still describes it.
+// typed-boundary: free-form the configuration section contains provider-defined settings, checked against each notifier's schema
 pub(super) fn before_change(
     directory: &Directory,
     keeper: &Keeper<'_>,

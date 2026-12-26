@@ -281,6 +281,7 @@ impl Control {
         self.config_write(caller, params, false)
     }
 
+    // typed-boundary: free-form each section is checked through the host configuration and its provider schemas
     fn config_write(
         &self,
         caller: &Caller,
@@ -963,6 +964,7 @@ impl Control {
     }
 
     /// A control method of a service's namespace, once the key's grant is checked.
+    // typed-boundary: free-form each service reads its own parameters, the verified caller flag is the host's
     pub(super) fn services_call(
         &self,
         caller: &Caller,

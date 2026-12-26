@@ -902,15 +902,45 @@ fn text_param<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, (i32,
     }
 }
 
+#[derive(serde::Serialize)]
+struct FieldRefusal<'a> {
+    keyword: &'static str,
+    member: &'a str,
+    setting: &'a str,
+}
+
+#[derive(serde::Serialize)]
+struct RefusalMessage<'a> {
+    code: i32,
+    message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<FieldRefusal<'a>>,
+}
+
 fn error_line(id: &Value, code: i32, message: &str) -> Vec<u8> {
-    let mut error = json!({"code": code, "message": message});
-    if let Some(paths) = message.strip_prefix("form.enterAgain|")
-        && let Some((secret, setting)) = paths.split_once('|')
-    {
-        error["data"] = json!({"keyword": "enterAgain", "member": secret, "setting": setting});
-        error["message"] =
-            Value::String(format!("Enter {secret} again because {setting} changed."));
-    }
+    let data = message
+        .strip_prefix("form.enterAgain|")
+        .and_then(|paths| paths.split_once('|'))
+        .map(|(member, setting)| FieldRefusal {
+            keyword: "enterAgain",
+            member,
+            setting,
+        });
+    let sentence;
+    let message = if let Some(detail) = &data {
+        sentence = format!(
+            "Enter {} again because {} changed.",
+            detail.member, detail.setting
+        );
+        &sentence
+    } else {
+        message
+    };
+    let error = RefusalMessage {
+        code,
+        message,
+        data,
+    };
     serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "error": error})).unwrap_or_default()
 }
 

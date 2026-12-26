@@ -40,6 +40,7 @@ struct Form {
 }
 
 impl Form {
+    // typed-boundary: free-form each key is a form member named by the provider's expanded schema
     fn read(schema: &Value, values: &Map<String, Value>) -> Self {
         let mut form = Self::default();
         for (key, value) in values {
@@ -48,6 +49,7 @@ impl Form {
         form
     }
 
+    // typed-boundary: free-form nested object members and items are described by the provider
     fn visit(&mut self, schema: &Value, path: &str, key: &str, value: &Value) {
         if schema["writeOnly"] == true || schema["x-sensitive"] == true {
             if value == SECRET_PLACEHOLDER {

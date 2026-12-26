@@ -217,6 +217,12 @@ pub(crate) fn add(
             &[("name", name)],
         ));
     }
+    if new.id.is_some() {
+        return Err(Failed::usage(canoa::destination::refusal(
+            PASSWORD_KEY,
+            "id",
+        )));
+    }
     write(host, catalog, name, new, None)
 }
 
@@ -317,6 +323,7 @@ fn save_password(
     destination: &canoa::destination::Destination,
 ) -> Result<(), String> {
     let note = serde_json::to_string(destination).map_err(|why| why.to_string())?;
+    host.put_secret(id, "destination", "pending")?;
     host.put_secret(id, key, secret)?;
     host.put_secret(id, "destination", &note)
 }
