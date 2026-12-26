@@ -1,0 +1,45 @@
+# canoa_terminal
+
+Standalone Dart application. Run `dart run bin/canoa_tui.dart PROGRAM [ARG ...]` here.
+The executable and its arguments are the person's choice. The process inherits the
+current directory and environment. Its standard streams carry one local ACP conversation.
+The program owns the terminal while it runs. Ctrl+D exits, Ctrl+C stops a running
+turn or exits when idle. Alt+Enter and encoded Shift+Enter insert a newline.
+Up and Down recall drafts. A permission starts with no selection. Pick a number
+or use the arrows, then press Enter. Esc stops the turn.
+
+## lib/renderer.dart
+
+- `Renderer(void Function(String) write, Size size)` with mutable `size`
+  (`(columns: int, rows: int)`, both positive). Call `start()`, then
+  `draw(Iterable<Line> finished, Iterable<Line> live)` per frame and `restore()`
+  on exit. Supply each finished line once and the whole live area every time.
+  The last screenful of live rows fits. The sink receives synchronized VT output.
+- `Line = List<Span>`, `Span(String text, [Style style = Style.normal])`.
+  Pass plain text. `clean(String) → String` strips controls, terminal sequences
+  and direction marks. LF and tab are layout input. `cells(String) → int`
+  takes one grapheme. `oneRow(String, int columns) → String` clips labels.
+
+## lib/keys.dart and lib/console.dart
+
+- `keys(Stream<List<int>>) → Stream<Stroke>` decodes UTF-8 and VT input.
+  A stroke is `(key: Key, text: String)`. Bracketed paste is one stroke.
+- `Composer.press(Stroke) → String?` returns a submitted prompt. `before`
+  and `after` meet at the insertion point. `Choice.press(Stroke, int count) → int?`
+  returns a confirmed zero-based option. Use a fresh Choice per question.
+- `rawConsole() → void Function()` returns the function that restores the
+  console modes. `consoleBytes() → Stream<List<int>>` uses one cancellable
+  Windows console reader or standard input. Cancel the subscription before
+  restoring the modes.
+
+## lib/chat.dart
+
+- `Conversation(ChatSession session, Renderer screen)` draws one attached
+  session with `draw()`. Call it after changes and resize. `press(Stroke) → Future<void>`
+  sends, stops or chooses through the session. Keep reading input during a turn.
+- `markdown(String) → Iterable<Line>`, `tr(String key) → String` (Spanish for
+  an es locale, English otherwise).
+
+Run `dart pub get --offline`, `dart analyze` and `dart test -j 1`.
+Set `CANOA_TEST_AGENT` to the host's `stdio_agent` example for the process test.
+`CANOA_TEST_TUI` optionally names a compiled executable for the process tests.
