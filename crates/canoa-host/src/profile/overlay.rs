@@ -274,7 +274,11 @@ pub fn overlay_layer(input: &OverlayInput<'_>) -> Result<Layer, OverlayRefusal> 
         if !on_os(&file, input.os) {
             continue;
         }
-        let path = file.get("path").and_then(Value::as_str).unwrap_or("");
+        // An entry is a path, or a mapping that holds one.
+        let path = file
+            .as_str()
+            .or_else(|| file.get("path").and_then(Value::as_str))
+            .unwrap_or("");
         let bytes =
             member(path).ok_or_else(|| refused("env-file", format!("{path}: missing-file")))?;
         let invalid = |code: &str| refused("env-file", format!("{path}: {code}"));

@@ -198,6 +198,16 @@ fn layer_of(files: &[(&str, &str)]) -> Result<Layer, canoa_host::profile::Overla
 }
 
 #[test]
+fn an_env_file_named_by_its_path_alone_applies() {
+    let layer = layer_of(&[
+        ("overlay.cfg", "env_files = [\"env/team.cfg\"]\n"),
+        ("env/team.cfg", "TEAM_MODE = \"strict\"\n"),
+    ])
+    .expect("applies");
+    assert!(layer.profile.env.contains_key("TEAM_MODE"));
+}
+
+#[test]
 fn an_overlay_md_applies_as_the_overlay_cfg_and_context_md_form_does() {
     use canoa_host::profile::Context;
     let body = "# Team\n\nBe brief.\n";
