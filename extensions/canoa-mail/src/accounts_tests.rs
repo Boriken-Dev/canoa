@@ -576,3 +576,15 @@ fn a_backend_the_host_turns_off_is_not_offered_and_the_library_s_others_are() {
     other.turn_off("speech_provider", "ews");
     assert!(ids(&other).iter().any(|id| id == "ews"));
 }
+
+#[test]
+fn kept_destination_for_mail() {
+    let host = FakeHost::new();
+    add_to(&host, "work", &exchange_new(SERVER, Some("sample"))).expect("added");
+    let before = host.text();
+    let catalog = BackendCatalog::of(&*host);
+    let changed = exchange_new("https://other.example.test/EWS/Exchange.asmx", None);
+    let refused = edit(&*host, &host.config_now(), &catalog, "work", &changed).expect_err("enter password again");
+    assert!(refused.why.contains("password") && refused.why.contains("server"), "{refused:?}");
+    assert_eq!(host.text(), before);
+}

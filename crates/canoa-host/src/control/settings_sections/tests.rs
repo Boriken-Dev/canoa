@@ -729,3 +729,19 @@ fn a_provider_kept_section_is_written_with_its_secret_when_the_form_sends_the_pl
     assert!(held["upstreams"][0].get("password").is_none(), "{held}");
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn kept_destination_for_a_section() {
+    let tmp = dir("destination");
+    let files = files(&tmp);
+    let config = sealed(&tmp);
+    let keeper = Keeper::new(&config, Some(&tmp));
+    let catalog = with_extension();
+    let save = |name: &str, token: &str| set(&catalog, &files, &keeper,
+        &json!({"id":"region","values":{"name":name,"token":token}}));
+    save("https://one.example.test", "sample").expect("saved");
+    let before = fs::read(tmp.join("canoa.cfg")).expect("file");
+    let (_, why) = save("https://two.example.test", PLACEHOLDER).expect_err("enter token again");
+    assert!(why.contains("token") && why.contains("name"), "{why}");
+    assert_eq!(fs::read(tmp.join("canoa.cfg")).expect("file"), before);
+}

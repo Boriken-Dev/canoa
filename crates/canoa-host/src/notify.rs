@@ -81,7 +81,7 @@ pub(crate) fn fixed(
 }
 
 /// Where a notifier's sensitive members are kept: the host's secrets, under `notifiers/NAME/MEMBER`.
-fn keeping(config: &Arc<Config>, home: Option<PathBuf>) -> Option<directory::Keeping> {
+pub(crate) fn keeping(config: &Arc<Config>, home: Option<PathBuf>) -> Option<directory::Keeping> {
     let home = home?;
     let config = Arc::clone(config);
     Some(Arc::new(move |name: &str| {

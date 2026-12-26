@@ -589,3 +589,29 @@ fn the_answers_keep_their_members_and_a_parameter_of_the_wrong_type_is_refused_n
     );
     let _ = fs::remove_dir_all(&tmp);
 }
+
+fn saved_endpoint(method: &str, provider: &str) {
+    let tmp = dir(provider);
+    let host = control(&tmp);
+    let caller = key("sha256:cc", &[Grant::VoiceSetup]);
+    let save = |url: &str, api_key: &str| {
+        ask(&host, &caller, method, json!({"name":"remote","provider":provider,
+            "settings":{"url":url,"api_key":api_key}}))
+    };
+    let saved = save("https://one.example.test/api", "sample");
+    assert_eq!(saved["result"]["saved"], true, "{saved}");
+    let before = fs::read(tmp.join("canoa.cfg")).expect("saved table");
+    let answer = save("https://two.example.test/api", canoa::settings_section::SECRET_PLACEHOLDER);
+    assert!(answer["error"]["message"].as_str().is_some_and(|why| why.contains("api_key") && why.contains("url")), "{answer}");
+    assert_eq!(fs::read(tmp.join("canoa.cfg")).expect("table"), before);
+}
+
+#[test]
+fn kept_destination_for_dictation() {
+    saved_endpoint("speech/configure", "speech_endpoint");
+}
+
+#[test]
+fn kept_destination_for_reading_aloud() {
+    saved_endpoint("speech/say_configure", "speech_say_endpoint");
+}

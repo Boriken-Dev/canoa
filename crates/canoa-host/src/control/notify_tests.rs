@@ -255,6 +255,10 @@ mod vault {
 const PLACEHOLDER: &str = canoa::settings_section::SECRET_PLACEHOLDER;
 
 fn vault_hub() -> Arc<Hub> {
+    vault_at("alerts", None)
+}
+
+fn vault_at(topic: &str, keeping: Option<crate::notify::directory::Keeping>) -> Arc<Hub> {
     let mut registry =
         coqui_acp_api::guatiao::library::Registry::new("canoa", env!("CARGO_PKG_VERSION"));
     registry
@@ -262,7 +266,7 @@ fn vault_hub() -> Arc<Hub> {
         .expect("registers");
     let mut config = NotificationsConfig::default();
     let mut settings = serde_json::Map::new();
-    settings.insert("topic".to_owned(), json!("alerts"));
+    settings.insert("topic".to_owned(), json!(topic));
     config.notifiers.insert(
         "phone".to_owned(),
         crate::config::NotifierConfig {
@@ -274,7 +278,7 @@ fn vault_hub() -> Arc<Hub> {
     Hub::fixed(Directory::from_registries(
         config,
         vec![("standins".to_owned(), registry)],
-        None,
+        keeping,
     ))
 }
 
@@ -387,4 +391,16 @@ fn a_placeholder_with_nothing_kept_is_refused_and_nothing_is_written() {
     assert_eq!(i64::from(refused.0), -32602, "{refused:?}");
     assert_eq!(kept(&keeper), None);
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn kept_destination_for_a_notifier() {
+    let tmp = scratch("destination");
+    let config = sealed(&tmp);
+    let keeper = super::settings_sections::Keeper::new(&config, Some(&tmp));
+    let hub = vault_at("https://one.example.test", None);
+    super::notify::keep(Some(&hub), &keeper, &json!({"name":"phone","values":{"token":"sample"}})).expect("saved");
+    let other = vault_at("https://two.example.test", crate::notify::keeping(&Arc::new(config), Some(tmp)));
+    let directory = other.directory().expect("directory");
+    assert!(directory.resolve("phone").is_err_and(|why| why.contains("token")));
 }
