@@ -709,7 +709,8 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
         )?;
         (Some(bound), url)
     };
-    let local_profile = (entry.local || entry_profiles(entry).is_empty())
+    let local_profile = entry_profiles(entry)
+        .is_empty()
         .then(|| state.config.local_profiles.for_agent(&entry.name))
         .flatten()
         .map(|mut each| {
@@ -1528,6 +1529,15 @@ impl Serving {
             roles: crate::roles::Hub::new(),
             services: Arc::clone(&services),
         };
+        // Said here, for `serve` and for a run's runner alike, since a session only reports it to its client.
+        for problem in super::profile_problems(config) {
+            tracing::warn!(
+                entry = problem.entry,
+                profile = problem.profile,
+                "{}",
+                problem.why
+            );
+        }
         for entry in config
             .entries
             .iter()

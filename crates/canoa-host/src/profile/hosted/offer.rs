@@ -100,8 +100,14 @@ pub(crate) fn choose(offer: &Offer, first: &[u8]) -> Result<usize, Refusal> {
         .iter()
         .position(|(offered, _)| offered == name)
         .ok_or_else(|| {
+            let offers = if offer.by_default {
+                "it names none, so it offers only the default one".to_owned()
+            } else {
+                let names: Vec<&str> = offer.profiles.iter().map(|(name, _)| &**name).collect();
+                format!("it offers {}", names.join(", "))
+            };
             refuse(
-                "this entry does not offer that profile",
+                &format!("this entry does not offer that profile: {offers}"),
                 "a client asked for a profile this entry does not offer, which was refused",
             )
         })

@@ -458,7 +458,7 @@ impl Process {
     }
 }
 
-/// What re-reads an entry's profile at each connection: an entry of the host's own or one that names no profile.
+/// What re-reads an entry's profile at each connection: that of an entry that names none.
 fn refresh_of(
     entry: &Entry,
     names: &[String],
@@ -466,10 +466,7 @@ fn refresh_of(
     options: &ServeOptions,
     items: &crate::profile::ItemSet,
 ) -> Option<Refresh> {
-    let layers = options
-        .layers
-        .clone()
-        .filter(|_| entry.local || names.is_empty())?;
+    let layers = options.layers.clone().filter(|_| names.is_empty())?;
     let launcher = options.provider_program.as_os_str().to_owned();
     let before = options.program_args.clone();
     let local = config
@@ -513,6 +510,78 @@ pub(crate) fn applied_profile(config: &Config, entry: &Entry) -> String {
         }
         _ => "none (the entry's kind takes no profile)".to_owned(),
     }
+}
+
+/// A profile a session would not get as canoa.cfg writes it: what the start-up log and `canoa check` say.
+#[derive(Debug)]
+pub(crate) struct ProfileProblem {
+    pub(crate) entry: String,
+    pub(crate) profile: String,
+    /// Whether the entry, or a role's member of it, names the profile; false for the default one.
+    pub(crate) named: bool,
+    pub(crate) why: String,
+}
+
+/// Every [`ProfileProblem`] of `config`: an overlay of a profile that would be left out, and a role's member that names a
+/// profile its entry does not offer.
+pub(crate) fn profile_problems(config: &Config) -> Vec<ProfileProblem> {
+    let mut problems = Vec::new();
+    let mut problem = |entry: &str, profile: &str, named: bool, why: String| {
+        problems.push(ProfileProblem {
+            entry: entry.to_owned(),
+            profile: profile.to_owned(),
+            named,
+            why,
+        });
+    };
+    for entry in &config.entries {
+        let names = entry_profiles(entry);
+        for name in names {
+            let Some(profile) = config.profiles.get(name) else {
+                continue;
+            };
+            for why in hosted::left_out(profile) {
+                problem(&entry.name, name, true, why);
+            }
+        }
+        let takes_profile = matches!(
+            entry.kind,
+            EntryKind::Agent { .. } | EntryKind::Harness { .. }
+        );
+        if names.is_empty()
+            && takes_profile
+            && let Some(local) = config.local_profiles.for_agent(&entry.name)
+        {
+            for why in hosted::left_out(&local) {
+                problem(&entry.name, hosted::LOCAL_PROFILE, false, why);
+            }
+        }
+    }
+    for (role, held) in &config.roles {
+        for (index, member) in held.members.iter().enumerate() {
+            let Some(profile) = &member.profile else {
+                continue;
+            };
+            let Some(entry) = config.entry(&member.agent) else {
+                continue;
+            };
+            let offered = entry_profiles(entry);
+            if !offered.contains(profile) {
+                let offers = if offered.is_empty() {
+                    "the entry names no profile".to_owned()
+                } else {
+                    format!("the entry names {}", offered.join(", "))
+                };
+                problem(
+                    &entry.name,
+                    profile,
+                    true,
+                    format!("[host.roles.{role}] members[{index}] runs on it, and {offers}"),
+                );
+            }
+        }
+    }
+    problems
 }
 
 /// The `[host.profiles]` an entry names; none for an entry of a kind that has no profile to name.

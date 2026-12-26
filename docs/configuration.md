@@ -394,6 +394,12 @@ and why, and *Effective setup* lists it as `profile`. Without anything in {{ con
 overlay, and the agent is still given the identity variables above that do not depend on one (`AGENTS_HOST`, `AGENTS_HARNESS`,
 `AGENT`, `AGENTS_VENDOR`, the account's).
 
+A profile a session would not get as written is said, not dropped silently. The host logs it when it starts, as does the process
+of a `{{ program }} run`, and `{{ program }} check` prints a `problem:` line for each overlay of a profile that would be left out,
+with why, and for each member of a role whose entry does not offer the profile the member names. `check` exits 2 when such a
+profile is one an entry names. A client that asks for a profile its entry does not offer is told which it offers, and when a
+profile cannot be applied at all, your own devices and your runs are told why (another key is told only that it cannot).
+
 The names and the harness ids and vendors are dotagents'. One overlay then adapts to every harness:
 
 ```toml

@@ -866,6 +866,27 @@ pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> 
         };
         print(front, &line)?;
     }
+    let problems = crate::serve::profile_problems(&config);
+    for problem in &problems {
+        let line = match args.format {
+            Format::Json => serde_json::json!({"problem": {
+                "entry": problem.entry,
+                "profile": problem.profile,
+                "why": problem.why,
+            }})
+            .to_string(),
+            Format::Text => format!(
+                "problem: {} profile {}: {}",
+                problem.entry, problem.profile, problem.why
+            ),
+        };
+        print(front, &line)?;
+    }
+    if problems.iter().any(|problem| problem.named) {
+        return Err(Failed::usage(format!(
+            "an entry names a profile it cannot offer as {CONFIG_FILE} writes it"
+        )));
+    }
     Ok(())
 }
 

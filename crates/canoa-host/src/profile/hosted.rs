@@ -127,6 +127,18 @@ pub const LINK_META: &str = "dev.boriken.canoa/link";
 /// The name of the one profile a source of the host's own is offered, built from canoa.cfg's top level.
 pub(crate) const LOCAL_PROFILE: &str = "default";
 
+/// Why a session of `host` would start without something it names: each overlay of it that would be left out, in words.
+pub(crate) fn left_out(host: &HostProfile) -> Vec<String> {
+    let mut notes = Vec::new();
+    let overlays = read_overlays(host, &mut notes);
+    let _ = layers_of(host, &overlays, &Default::default(), None, &mut notes);
+    notes
+        .iter()
+        .filter(|note| note.key == "overlay" && note.state == State::Refused)
+        .map(|note| format!("{}: {}", note.layer, note.how))
+        .collect()
+}
+
 /// What became of one part of a profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {

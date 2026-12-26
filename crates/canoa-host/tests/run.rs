@@ -843,6 +843,99 @@ fn a_run_on_an_entry_with_a_login_dir_runs_there_with_full_access_and_no_key_of_
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
+/// What canoa.cfg's top level holds is the default profile, of entries that name none: a run on an entry that names a profile
+/// gets that one, whatever the top level has.
+#[test]
+fn a_run_keeps_the_profile_its_entry_names_beside_a_default_profile() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let folder = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    let config = format!(
+        "[profile]\ncontext = {{ text = \"Mine.\" }}\n\n{FULL_ACCESS}{}",
+        claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9")
+    );
+    std::fs::write(place.config(), config).expect("written");
+    let record = place.scratch.0.join("record.jsonl");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place
+        .command(&[
+            "run",
+            "--agent",
+            "claude-ana",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+            "--detach",
+        ])
+        .env("STANDIN_RECORD", &record)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    recorded(&record, |lines| lines.iter().any(bypassed));
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+#[test]
+fn check_says_why_a_named_profile_cannot_be_offered_and_exits_non_zero() {
+    let agent = quoted(&example("stdio_agent", false).to_string_lossy());
+    let place = Place::new(&format!(
+        "[host.agents.ana]\nprogram = {agent}\nprofiles = [\"p\"]\nlisten = \"127.0.0.1:0\"\n\n\
+         [host.profiles.p]\noverlays = [\"team\"]\n\n[host.profiles.q]\n\n\
+         [host.roles.r]\nmembers = [{{ agent = \"ana\", profile = \"q\" }}]\n"
+    ));
+    let output = place.run(&["check"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        out.contains("problem: ana profile p: overlay:team: left out: it is not installed"),
+        "{}",
+        said(&output)
+    );
+    assert!(
+        out.contains(
+            "problem: ana profile q: [host.roles.r] members[0] runs on it, and the entry names p"
+        ),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_run_reads_why_its_profile_cannot_be_applied() {
+    let agent = quoted(&example("stdio_agent", false).to_string_lossy());
+    let place = Place::new(&format!(
+        "[host.agents.ana]\nprogram = {agent}\nargs = [\"--scripted\"]\nprofiles = [\"p\"]\nlisten = \"127.0.0.1:0\"\n\n\
+         [host.profiles.p.env.TOKEN]\nfrom_file = \"not-there\"\n"
+    ));
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place.run(&[
+        "run",
+        "--agent",
+        "ana",
+        "--cwd",
+        work.to_str().expect("text"),
+        "--brief",
+        brief.to_str().expect("text"),
+    ]);
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        said(&output).contains("cannot be applied: profile env.TOKEN"),
+        "{}",
+        said(&output)
+    );
+}
+
 /// An entry with no login_dir runs the program's usual login: the folder and the key the caller's environment names are not passed
 /// on, the row says which login it was, and once the task is stopped the runner and the agent's programs end.
 #[test]

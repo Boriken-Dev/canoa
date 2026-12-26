@@ -172,6 +172,10 @@ fn a_client_picks_only_among_the_profiles_its_entry_offers() {
         let after = with_link(host.url("profiled"), &client, host.peer, |rpc| {
             let refused = initialize_choosing(rpc, meta.clone()).expect_err("refused");
             assert_eq!(refused["code"], -32602, "{meta}: {refused}");
+            if logged == "does not offer" {
+                let why = refused["message"].as_str().expect("why");
+                assert!(why.ends_with("it offers main, plain"), "{why}");
+            }
             rpc.next_message(std::time::Duration::from_secs(5))
         })
         .expect("served");
@@ -297,6 +301,21 @@ fn an_overlays_mcp_server_stays_off_until_the_hosts_configuration_allows_it() {
         "its text was substituted in the overlay's environment"
     );
     assert!(Path::new(&example("mcp_server", false)).exists());
+}
+
+#[test]
+fn a_host_says_at_start_why_a_profile_would_lack_an_overlay() {
+    let (_host, log) = Host::start_logged(
+        Scratch::new(),
+        &config("[\"main\"]", "overlays = [\"team\"]\n"),
+        1,
+        &secret_env(),
+    );
+    let written = log_holding(&log, &["it is not installed"]);
+    assert!(
+        written.contains("overlay:team: left out: it is not installed"),
+        "{written}"
+    );
 }
 
 #[test]

@@ -936,6 +936,7 @@ pub(super) fn give_agent_flow<C: Channel>(
                     },
                 },
                 route_owner.as_ref(),
+                *peer == shared.method.peer_id() || shared.is_own(peer),
             ),
         ) {
             Some(connection) => Some(connection.sharing(hub.cloned())),
@@ -1082,7 +1083,8 @@ fn prepare<C: Channel>(
     peer: &PeerId,
     offer: &Offer,
     in_process: bool,
-    (starting, route_owner): (Starting<'_>, Option<&Owner>),
+    // `told`: whether the peer is the person's own, who is told why a profile cannot be applied.
+    (starting, route_owner, told): (Starting<'_>, Option<&Owner>, bool),
 ) -> Option<Connection> {
     let refuse = |answer: Option<Vec<u8>>, log: &str| {
         if let Some(answer) = answer {
@@ -1142,11 +1144,11 @@ fn prepare<C: Channel>(
     ) {
         Ok(connection) => Some(connection.asking(in_process)),
         Err(why) => {
-            let answer = error_answer(
-                first,
-                -32603,
-                "the host's profile for this entry cannot be applied",
-            );
+            let mut message = "the host's profile for this entry cannot be applied".to_owned();
+            if told {
+                message = format!("{message}: {why}");
+            }
+            let answer = error_answer(first, -32603, &message);
             refuse(
                 answer,
                 &format!("the profile could not be applied, so no agent started: {why}"),
