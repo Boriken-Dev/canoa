@@ -16,6 +16,10 @@ use crate::sources;
 /// Requests a harness provider's connection works on at once, unless the entry's `settings` say otherwise.
 pub(super) const HARNESS_MAX_REQUESTS: u64 = 64;
 
+/// How long a harness's program may take to answer its first request, in milliseconds: that answer waits on its whole start,
+/// which a loaded computer stretches well past what a later request takes.
+const HARNESS_FIRST_ANSWER_MS: u64 = 120_000;
+
 /// Shared built-in provider settings: explicit or Store-installed `executable`, `allow_bypass`, and `modes`, each added where
 /// the provider's schema declares it and not already set in `own`.
 pub(crate) fn builtin_provider_settings(
@@ -51,6 +55,9 @@ pub(crate) fn builtin_provider_settings(
                 .map(|mode| mode.id())
                 .collect::<List>(),
         );
+    }
+    if takes("initialize_timeout_ms") {
+        Settings::fill(&mut map, "initialize_timeout_ms", HARNESS_FIRST_ANSWER_MS);
     }
     Settings::new(map)
 }

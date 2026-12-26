@@ -2007,3 +2007,78 @@ fn a_listing_of_the_roles_reads_each_members_usage_once_and_at_once() {
         apart(first, last)
     );
 }
+
+/// A run of the role `r`, whose member's program is given ten seconds to answer its first request and does not answer it the
+/// first `silent` times; what the run answered and what the stand-in recorded.
+fn silent_run(place: &Place, silent: usize) -> (Output, Vec<Value>) {
+    let program = claude_program(place);
+    let folder = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}[host.agents.claude-ana.settings]\ninitialize_timeout_ms = 10000\n\n\
+             [host.roles.r]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
+            claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9")
+        ),
+    )
+    .expect("written");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let record = place.scratch.0.join("record.jsonl");
+    let work = place.work();
+    let output = place
+        .command(&[
+            "run",
+            "--role",
+            "r",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ])
+        .env("STANDIN_RECORD", &record)
+        .env("STANDIN_SILENT_STARTS", silent.to_string())
+        .output()
+        .expect("runs");
+    let lines = recorded(&record, |_| true);
+    (output, lines)
+}
+
+/// A program that does not answer before it was sent anything is started once more, on the same member and login.
+#[test]
+fn a_run_whose_program_does_not_answer_is_tried_once_more() {
+    let place = Place::new("");
+    let (output, lines) = silent_run(&place, 1);
+    // The second program was sent the brief and asks before it writes, which nobody answers: 5.
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let count = |key: &str| lines.iter().filter(|line| !line[key].is_null()).count();
+    assert_eq!((count("silent"), count("prompt")), (1, 1), "{lines:?}");
+    let tasks = place.tasks();
+    let (id, row) = tasks.first_key_value().expect("the run");
+    assert_eq!(
+        (tasks.len(), &row["agent"]),
+        (1, &Value::from("claude-ana")),
+        "{row}"
+    );
+    let output = place.run(&["task", id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+/// Once: a program silent both times fails the run, and nothing of the brief was sent to either.
+#[test]
+fn a_run_whose_program_never_answers_fails_after_the_second_start() {
+    let place = Place::new("");
+    let (output, lines) = silent_run(&place, 9);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    assert!(
+        said(&output).contains("did not answer a control request within 10s"),
+        "{}",
+        said(&output)
+    );
+    let count = |key: &str| lines.iter().filter(|line| !line[key].is_null()).count();
+    assert_eq!((count("silent"), count("prompt")), (2, 0), "{lines:?}");
+}

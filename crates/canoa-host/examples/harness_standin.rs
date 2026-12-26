@@ -19,6 +19,8 @@
 //! With `STANDIN_SESSION_DELAY_MS` set, the Claude Code that runs a session (not the one that only lists its models) answers `initialize` that
 //! many milliseconds late, and the record has a line `{"initialized_at_ms": T}` for the moment it did. With `STANDIN_RECORD_VERSION` set,
 //! each `--version` the program is asked is a record line `{"version_asked": true}`; unset, the record's first line is a start.
+//! With `STANDIN_SILENT_STARTS=N` set, the first N Claude Code processes asked to start a session never answer `initialize`; each
+//! is a record line `{"silent": PID}`, which is what counts them, so it needs `STANDIN_RECORD`.
 //!
 //! `STANDIN_VERSION` is the version Claude Code's `initialize` and its first message report, and the prompt `die` ends the process at once.
 //! With `STANDIN_SIGNED_OUT` set, Claude Code's `initialize` names no account's token or key and Codex's `account/read` answers that nobody is
@@ -225,6 +227,23 @@ fn write_marker(cwd: &Path) {
     let _ = std::fs::write(cwd.join("standin.txt"), "standin\n");
 }
 
+/// Whether this process is one of the `STANDIN_SILENT_STARTS` that never answer; it records that it is.
+fn stays_silent() -> bool {
+    let wanted: usize = std::env::var("STANDIN_SILENT_STARTS")
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(0);
+    let silent = std::env::var("STANDIN_RECORD")
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map_or(0, |text| text.matches("{\"silent\":").count());
+    if silent >= wanted {
+        return false;
+    }
+    record(&json!({"silent": std::process::id()}));
+    true
+}
+
 fn claude(args: &[String]) {
     record_start("claude", args);
     let session = flag(args, "session-id")
@@ -247,6 +266,9 @@ fn claude(args: &[String]) {
                 let response = if subtype == "initialize" {
                     let runs_a_session =
                         flag(args, "session-id").is_some() || flag(args, "resume").is_some();
+                    if runs_a_session && stays_silent() {
+                        continue;
+                    }
                     if let (true, Some(delay)) = (
                         runs_a_session,
                         std::env::var("STANDIN_SESSION_DELAY_MS")

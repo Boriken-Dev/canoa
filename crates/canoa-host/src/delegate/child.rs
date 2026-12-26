@@ -22,7 +22,10 @@ use serde_json::{Value, json};
 use super::choice::Choice;
 use super::privilege::{self, Modes};
 use super::task_tools::{self, Given, Takes};
-use super::{ChildContext, Engine, META, Reservation, Session, TaskEnv, TaskServer, Waiting, lock};
+use super::{
+    ChildContext, Conn, Engine, Host, META, Reservation, Session, TaskEnv, TaskServer, Waiting,
+    lock,
+};
 use crate::local::{Link, LinkError};
 use crate::profile::{APPROVALS_AT_START, PROFILE_META};
 
@@ -946,6 +949,46 @@ fn drive(
     {
         return super::remote::drive(engine, session, child, text, choice.workspace.as_deref());
     }
+    let parts = (engine, session, child);
+    let task = (folder, text, goes_on);
+    let (outcome, unstarted) = attempt(parts, (conn.as_ref(), host.as_ref()), task, choice);
+    // A run's own agent that failed before it was sent anything is started once more, on the same member and login: a program
+    // slow to answer on a loaded computer is ended with its link and another asked. A limit is another member's to take.
+    if !unstarted || session.run().is_none() || limit_of(&outcome, None).is_some() {
+        return outcome;
+    }
+    if let Some(link) = lock(&child.link).take() {
+        link.close();
+    }
+    *lock(&child.session) = None;
+    if child.cancelled() {
+        return Outcome::Cancelled;
+    }
+    if let Outcome::Failed(why) | Outcome::Rejected(why) = &outcome {
+        tracing::warn!(
+            source = child.source(),
+            task = child.task,
+            "the agent did not start, trying once more: {why}"
+        );
+        let _ = session.store.update_status(
+            &child.task,
+            TaskState::Working,
+            Some(note(&format!(
+                "{} did not start, trying once more: {why}",
+                child.source()
+            ))),
+        );
+    }
+    attempt(parts, (conn.as_ref(), host.as_ref()), task, choice).0
+}
+
+/// One start of a task's agent and what it then did; the flag says that the start failed, with nothing of the task sent to it.
+fn attempt(
+    (engine, session, child): (&Arc<Engine>, &Arc<Session>, &Arc<Child>),
+    (conn, host): (&Conn, &dyn Host),
+    (folder, text, goes_on): (&Path, &str, Option<&str>),
+    choice: &Choice,
+) -> (Outcome, bool) {
     // A run's task has a bearer of the task tools for as long as it is driven, and its agent is told how deep in runs it is.
     let pass = engine.task_pass(session, child, folder);
     let mut env = TaskEnv::default();
@@ -984,13 +1027,19 @@ fn drive(
             said: Said::default(),
             cancelled_at: None,
             takes: None,
+            briefed: false,
+            failed: false,
         };
         let takes = work.initialize()?;
         Ok((work, takes))
     };
+    let not_opened = |outcome: Outcome| {
+        let failed = !matches!(outcome, Outcome::Cancelled);
+        (outcome, failed)
+    };
     let (mut work, takes) = match open(context(env.clone(), server)) {
         Ok(opened) => opened,
-        Err(outcome) => return outcome,
+        Err(outcome) => return not_opened(outcome),
     };
     let given = match &pass {
         None => Given::Nothing,
@@ -1005,7 +1054,7 @@ fn drive(
                 .push((canoa::brand::TASK_TOKEN.to_owned(), pass.token.clone()));
             work = match open(context(env, None)) {
                 Ok((work, _)) => work,
-                Err(outcome) => return outcome,
+                Err(outcome) => return not_opened(outcome),
             };
             Given::Shell
         }
@@ -1014,8 +1063,9 @@ fn drive(
     let outcome = match work.exchange(folder, (text, guide.as_deref()), goes_on) {
         Ok(outcome) | Err(outcome) => outcome,
     };
+    let unstarted = work.failed && !work.briefed;
     drop(pass);
-    outcome
+    (outcome, unstarted)
 }
 
 /// What a task's agent is sent in `initialize`: the account, profile and loadout the task chose, under the keys its entry's host
@@ -1070,6 +1120,10 @@ struct Work<'a> {
     cancelled_at: Option<Instant>,
     /// What the agent's `initialize` said of what it takes.
     takes: Option<Takes>,
+    /// Whether a prompt was sent.
+    briefed: bool,
+    /// Whether a request ended in an error or with no answer.
+    failed: bool,
 }
 
 /// What `session/load` and `session/resume` are sent.
@@ -1219,6 +1273,7 @@ impl Work<'_> {
 
     /// One turn of the agent's session `session` on `text`, and `guide` as a block of its own: its answer.
     fn prompt(&mut self, session: &str, text: &str, guide: Option<&str>) -> Result<Value, Outcome> {
+        self.briefed = true;
         let block = |text| TextBlock { kind: "text", text };
         let params = PromptParams {
             session_id: session,
@@ -1292,6 +1347,12 @@ impl Work<'_> {
 
     /// Sends a request and reads until its answer, serving what the agent asks meanwhile.
     fn call(&mut self, method: &str, params: Value) -> Result<Value, Outcome> {
+        let answered = self.ask(method, params);
+        self.failed |= matches!(answered, Err(Outcome::Failed(_)));
+        answered
+    }
+
+    fn ask(&mut self, method: &str, params: Value) -> Result<Value, Outcome> {
         self.next += 1;
         let id = self.next;
         let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});

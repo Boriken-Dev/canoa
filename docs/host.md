@@ -1181,7 +1181,7 @@ it: a version it was not tested with, a program that exited mid-session (how, ne
 its own plumbing that failed. The host logs each at `info`, with the entry's name and the notice's kind (`notice`, `exited`,
 `fault`). A notice holds no client text and no secret value. A provider that ends a connection with a failure has its status
 and reason logged at `info` too. Each connection works on at most 64 requests at once, as before; the entry's `settings` can say
-`max_requests` for another number. Each entry loads its provider into a registry of its own, so an id is resolved from that
+`max_requests` for another number. The first answer of a harness's program, which waits on its whole start, is given 120 seconds (`initialize_timeout_ms` in `settings` says another); a later request keeps the provider's own limit (`request_timeout_ms`, 30 seconds for Claude Code). Each entry loads its provider into a registry of its own, so an id is resolved from that
 entry's file and no other, and `claude` and `codex` cannot be replaced by a `library` or `source`. How an instance
 departs from its provider's defaults (`settings = { allow_bypass = false }`, `max_requests`) is logged at
 `info` as configuration when the host starts.
@@ -1335,6 +1335,8 @@ Exit status:
 ```
 
 On Windows a run leaves the job object of the command that started it, so a terminal or tool that ends its whole job does not end the run. A job that lets no process leave refuses `--detach` in words (status 2), since the run would end with it; without `--detach` the run starts inside it and ends no sooner than the command waiting for it. Elsewhere the runner starts a session of its own, so it has no controlling terminal and goes on when the terminal that started it closes. A runner ends by itself when its task is over, and the agent's process with it.
+
+An agent that fails before it is sent anything of the brief (its program did not answer in time, its session could not be opened) is ended and started once more, on the same member and login, and the run fails if that start fails too. What {{ name }} refuses itself (a mode, model or effort the agent does not list) and a usage limit are not tried again.
 
 A run writes nothing in the home but `runs/`: one row per run in `runs/runs.sqlite3`, and its runner's output in `runs/ID/runner.log`. On Unix `runs/` and each run's folder are yours alone (0700, their files 0600), also when they were there with a wider mode, and a home a run makes is made so. The brief goes to the runner over its standard input, and no file keeps more of it than the run's title: `--title`, else the first 80 characters of its first line. Its runner is reached over a pipe only with the home's key, so `task --stop` works from anyone who can read the home, and from no one else.
 

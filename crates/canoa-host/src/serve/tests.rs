@@ -145,6 +145,46 @@ fn a_built_in_harness_keeps_the_request_limit_the_host_always_had_unless_the_ent
 }
 
 #[test]
+fn a_harness_is_given_two_minutes_for_its_first_answer_unless_its_entry_says() {
+    let config = Config::from_str_in(
+        "[host.agents.a]\nharness = \"claude\"\n[host.agents.b]\nharness = \"codex\"\n\
+         [host.agents.c]\nharness = \"claude\"\nsettings = { initialize_timeout_ms = 5000 }\n",
+        std::path::Path::new("/canoa"),
+    )
+    .expect("parses");
+    let registry = crate::kind::registry(None).expect("bundled");
+    for (name, first) in [("a", 120_000), ("b", 120_000), ("c", 5_000)] {
+        let entry = config.entry(name).expect("there");
+        let EntryKind::Harness {
+            harness,
+            executable,
+            options,
+            settings,
+            ..
+        } = &entry.kind
+        else {
+            panic!("a harness");
+        };
+        let map = harness_settings(
+            &registry,
+            entry,
+            harness,
+            executable.as_ref(),
+            options,
+            settings.as_ref(),
+        )
+        .to_json();
+        assert_eq!(
+            map["initialize_timeout_ms"],
+            serde_json::json!(first),
+            "{name}"
+        );
+        // A later request keeps the provider's own limit.
+        assert_eq!(map.get("request_timeout_ms"), None, "{name}");
+    }
+}
+
+#[test]
 fn opencodes_settings_are_its_program_and_its_limits_and_none_of_the_access_keys() {
     let config = Config::from_str_in(
         "[host.agents.o]
