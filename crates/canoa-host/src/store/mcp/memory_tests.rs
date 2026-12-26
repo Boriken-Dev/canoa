@@ -29,7 +29,9 @@ fn home(name: &str) -> PathBuf {
 
 /// canoa.cfg's text for the memory service, and for an account of the mail service signed in to `server`.
 fn config(memory: &str, server: Option<&str>) -> String {
-    let mut text = format!("[host.services.memory]\n{memory}\n");
+    // Asks gives every session a server of its own unless it is turned off, and what a session is given here is memory's.
+    let mut text =
+        format!("[host.services.memory]\n{memory}\n[host.services.asks]\ntools = false\n");
     if let Some(server) = server {
         text.push_str(&format!(
             "[host.services.mail.accounts.work]\nbackend = \"ews\"\nserver = \"{server}\"\nemail = \"me@example.test\"\nuser = 'EXAMPLE\\me'\nid = \"work\"\n"
