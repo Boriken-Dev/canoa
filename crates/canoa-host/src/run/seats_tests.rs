@@ -67,7 +67,7 @@ fn a_login_s_limit_holds_for_every_holder_until_its_time_or_a_later_reading_with
     let dir = super::super::tests::scratch("seats-limit");
     let host = book(&dir, "host");
     let runner = book(&dir, "runner");
-    let now = 1_800_000_000;
+    let now = crate::usage_splice::unix_now();
     assert!(host.note_limit(LOGIN, None, now + 600));
     // An earlier end does not shorten a limit in force.
     assert!(host.note_limit(LOGIN, None, now + 60));
@@ -116,7 +116,7 @@ fn report(buckets: Vec<coqui_acp_api::Bucket>) -> coqui_acp_api::UsageReport {
 fn a_limit_on_one_model_leaves_the_login_s_other_models_usable() {
     let dir = super::super::tests::scratch("seats-limit-model");
     let host = book(&dir, "host");
-    let now = 1_800_000_000;
+    let now = crate::usage_splice::unix_now();
     assert!(host.note_limit(LOGIN, Some("opus"), now + 600));
     assert_eq!(
         host.limited_until(LOGIN, Some("opus"), now),
@@ -145,9 +145,34 @@ fn a_limit_on_one_model_leaves_the_login_s_other_models_usable() {
 }
 
 #[test]
+fn a_new_limit_replaces_one_a_reading_lifted_or_that_lapsed() {
+    let dir = super::super::tests::scratch("seats-limit-again");
+    let host = book(&dir, "host");
+    let now = crate::usage_splice::unix_now();
+    let opus = Some("opus");
+    let read = |used| {
+        std::thread::sleep(Duration::from_millis(20));
+        host.record_reading(LOGIN, Ok(&report(vec![window("week", &[], used)])));
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(host.note_limit(LOGIN, opus, now + 86_400));
+    read(40);
+    assert!(host.note_limit(LOGIN, opus, now + 600));
+    assert_eq!(host.limited_until(LOGIN, opus, now), Some(now + 600));
+    // Room ends a limit for good: a window used up later says itself until when.
+    read(40);
+    read(100);
+    assert_eq!(host.limited_until(LOGIN, opus, now), None);
+    // So does one that lapsed, whose end the new one's is not compared with.
+    assert!(host.note_limit("bo", opus, now - 60));
+    assert!(host.note_limit("bo", opus, now + 60));
+    assert_eq!(host.limited_until("bo", opus, now), Some(now + 60));
+}
+
+#[test]
 fn a_used_up_window_of_one_model_counts_for_a_member_whose_model_no_window_names() {
     let shows_room = super::super::readings::shows_room;
-    let now = 1_800_000_000;
+    let now = crate::usage_splice::unix_now();
     let full = report(vec![
         window("week", &[], 40),
         window("opus", &["opus"], 100),

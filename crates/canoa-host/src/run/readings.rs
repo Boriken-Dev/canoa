@@ -70,6 +70,11 @@ pub(crate) struct Limit {
 }
 
 impl Limit {
+    /// The model it names, when it names one.
+    pub(crate) fn named(&self) -> Option<&str> {
+        (!self.model.is_empty()).then_some(self.model.as_str())
+    }
+
     /// Whether it holds a turn on `model` at `now`, given the login's last reading. A limit whose turn named no model may be any
     /// model's, so it holds each until a reading shows room for that one.
     pub(crate) fn holds(&self, model: Option<&str>, last: Option<&Last>, now: i64) -> bool {
@@ -159,7 +164,7 @@ impl Readings {
     }
 
     /// Keeps that a turn of `login` on `model` ran into a limit that lapses at `until`. Of two that are in force, the later
-    /// `until` stands, since both hold.
+    /// `until` stands, since both hold; one that lapsed, or that a reading lifted since, is replaced.
     ///
     /// # Errors
     ///
@@ -173,9 +178,12 @@ impl Readings {
         let model = model.unwrap_or_default();
         Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
             let noted_at = tx.now()?;
+            let last = self.last_in(tx, login)?;
             let until = tx
                 .get(&self.limits, &[Value::from(login), Value::from(model)])?
-                .map_or(until, |had| until.max(had.row.until));
+                .map(|had| had.row)
+                .filter(|had| had.holds(had.named(), last.as_ref(), noted_at.seconds()))
+                .map_or(until, |had| until.max(had.until));
             tx.put(
                 &self.limits,
                 &Limit {
@@ -221,53 +229,56 @@ impl Readings {
     pub(crate) fn last(&self, runs: &Runs, login: &str) -> Result<Option<Last>, Error> {
         Ok(runs
             .store()
-            .read(|tx| -> Result<Option<Last>, coqui_db::Error> {
-                let now = tx.now()?;
-                let Some(read) = tx.get(&self.reads, &[Value::from(login)])? else {
-                    return Ok(None);
-                };
-                let read = read.row;
-                let limited_at = self
-                    .limits_in(tx, login)?
-                    .iter()
-                    .map(|limit| limit.noted_at)
-                    .max();
-                let report = if read.made {
-                    let rows = tx.find(
-                        &self.buckets,
-                        &Filter::eq("login", login),
-                        &Order::by_key(),
-                        usize::MAX,
-                    )?;
-                    let mut report = UsageReport::new();
-                    report.supported = read.supported;
-                    report.unsupported_because = if read.supported {
-                        None
-                    } else {
-                        read.why.clone()
-                    };
-                    report.buckets = rows.into_iter().map(|stored| stored.row.bucket).collect();
-                    report.observed_at = report
-                        .buckets
-                        .iter()
-                        .map(|bucket| bucket.observed_at)
-                        .max()
-                        .unwrap_or(0);
-                    Some(report)
-                } else {
-                    None
-                };
-                Ok(Some(Last {
-                    report,
-                    read_at: read.read_at,
-                    now,
-                    why: read.why,
-                    limited_at,
-                }))
-            })?)
+            .read(|tx| -> Result<Option<Last>, coqui_db::Error> { self.last_in(tx, login) })?)
     }
 
-    /// Records what reading `login` gave: its report, or why it could not be made. The time is the database's.
+    fn last_in(&self, tx: &mut RecordTx<'_>, login: &str) -> Result<Option<Last>, coqui_db::Error> {
+        let now = tx.now()?;
+        let Some(read) = tx.get(&self.reads, &[Value::from(login)])? else {
+            return Ok(None);
+        };
+        let read = read.row;
+        let limited_at = self
+            .limits_in(tx, login)?
+            .iter()
+            .map(|limit| limit.noted_at)
+            .max();
+        let report = if read.made {
+            let rows = tx.find(
+                &self.buckets,
+                &Filter::eq("login", login),
+                &Order::by_key(),
+                usize::MAX,
+            )?;
+            let mut report = UsageReport::new();
+            report.supported = read.supported;
+            report.unsupported_because = if read.supported {
+                None
+            } else {
+                read.why.clone()
+            };
+            report.buckets = rows.into_iter().map(|stored| stored.row.bucket).collect();
+            report.observed_at = report
+                .buckets
+                .iter()
+                .map(|bucket| bucket.observed_at)
+                .max()
+                .unwrap_or(0);
+            Some(report)
+        } else {
+            None
+        };
+        Ok(Some(Last {
+            report,
+            read_at: read.read_at,
+            now,
+            why: read.why,
+            limited_at,
+        }))
+    }
+
+    /// Records what reading `login` gave: its report, or why it could not be made. The time is the database's. A limit whose model
+    /// it shows room for is over, and does not come back when a later reading shows none.
     ///
     /// # Errors
     ///
@@ -297,6 +308,12 @@ impl Readings {
             // A failed reading keeps the buckets of the last that was made out of the way: they are not shown as current.
             tx.delete_where(&self.buckets, &Filter::eq("login", login))?;
             if let Ok(report) = read {
+                for limit in self.limits_in(tx, login)? {
+                    if limit.noted_at < now && shows_room(report, limit.named(), now.seconds()) {
+                        let key = [Value::from(login), Value::from(limit.model.as_str())];
+                        tx.delete(&self.limits, &key)?;
+                    }
+                }
                 for bucket in &report.buckets {
                     tx.put(
                         &self.buckets,

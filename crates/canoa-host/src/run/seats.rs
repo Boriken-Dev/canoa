@@ -334,9 +334,7 @@ impl SeatBook {
 
     /// Until when a limit holds `login` out of a turn on one of its models at least, whichever.
     pub(crate) fn limited_for_some_model(&self, login: &str, now: i64) -> Option<i64> {
-        self.latest_limit(login, now, |limit| {
-            (!limit.model.is_empty()).then(|| limit.model.clone())
-        })
+        self.latest_limit(login, now, |limit| limit.named().map(str::to_owned))
     }
 
     /// The end of the last limit of `login` that holds a turn on the model `asked` gives for it.
