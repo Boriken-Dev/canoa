@@ -725,6 +725,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **An agent that cannot be started says why.** When an entry's program could not be started (one that is not in the environment it runs in, for example), the connection was closed with no answer; its first request is now answered with `-32603` and the reason, naming the environment.
 - **On Linux, a request is no longer lost when the program is paused or gets a signal while it waits for the reply.** It failed with "Interrupted system call"; mail, downloads and other requests now go on waiting for what is left of their time.
 - **A host no longer drops its link to a portal when the first request over it is longer than 3 KB.** It depended on timing: the request could be held to the size limit of the proof that came just before it, and the caller got no answer.
 - **A Pi session opens when mail, memory, secrets or another tool of the program's own applies to it, or a profile's MCP server.** Pi takes no MCP server, so it is now given none, nor a skill about their tools, where the whole session was refused before.

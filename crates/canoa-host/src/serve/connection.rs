@@ -591,7 +591,14 @@ fn launch_agent_program<C: Channel>(
         Ok(Some(started)) => started,
         Ok(None) => return,
         Err(error) => {
-            return tracing::warn!(entry = served.name, "the agent could not start: {error}");
+            let place = run_env
+                .map(|env| format!(" in the environment {}", env.name()))
+                .unwrap_or_default();
+            let why = format!("the agent could not start{place}: {error}");
+            if let Some(answer) = error_answer(first, -32603, &why) {
+                let _ = channel.send(&answer);
+            }
+            return tracing::warn!(entry = served.name, %peer, "{why}");
         }
     };
     if let Some(pid) = pid {

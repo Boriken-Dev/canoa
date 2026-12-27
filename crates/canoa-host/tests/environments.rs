@@ -167,6 +167,37 @@ fn a_client_may_ask_for_the_environment_the_agent_runs_in_and_a_name_the_host_la
 }
 
 #[test]
+fn an_agent_that_cannot_start_in_its_environment_answers_the_client_why() {
+    let dir = Scratch::new();
+    let missing = dir.0.join("no-such-agent");
+    let host = Hosted::start_with_setup(
+        |path| {
+            format!(
+                "{}[host.agents.lost]\nprogram = {}\nlisten = \"127.0.0.1:0\"\nenvironment = \"alpha\"\n",
+                standin("alpha", "standin_a", path),
+                quoted(&missing.to_string_lossy()),
+            )
+        },
+        &[],
+    );
+    let link = host.local.open("lost").expect("a link");
+    let refused = ask(
+        &link,
+        1,
+        "initialize",
+        json!({"protocolVersion": 1, "clientCapabilities": {}}),
+    )
+    .expect_err("there is no agent to answer");
+    assert!(
+        refused.contains("-32603")
+            && refused.contains("could not start in the environment alpha")
+            && refused.contains("the program was not found"),
+        "{refused}"
+    );
+    host.stop();
+}
+
+#[test]
 fn a_session_reopened_in_a_folder_the_environment_lacks_is_refused_and_one_it_has_is_not() {
     let dir = Scratch::new();
     let work = work(&dir);
