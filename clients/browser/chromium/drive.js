@@ -124,6 +124,9 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
 
   const forbidden = (program, tab) => [tab.url ?? "", tab.pendingUrl ?? ""].find((url) => url !== "" && !mayBeAt(url, program));
 
+  /** Whether the first page of a tab has not come: an empty one of this handler's own has, or is about to. */
+  const onNoPage = (tab) => tab.url === "" && Boolean(tab.pendingUrl) && !tab.pendingUrl.startsWith("about:");
+
   async function openTab(program, { window = false, front = false }) {
     let tab;
     // Behind the tab in front, in the window the person used last; one of its own when no window is open.
@@ -140,8 +143,8 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
   }
 
   /**
-   * Takes a tab from the new-tab page, which no debugger may be attached to, straight to an address. Never to an empty page: one this
-   * extension asks for has the extension's own origin.
+   * Takes a tab from the new-tab page, or from none when its first one never came, straight to an address: no debugger may be attached
+   * to either. Never to an empty page: one this extension asks for has the extension's own origin.
    */
   async function leaveNewTab(tabId, url, run, ms = LEAVE_MS) {
     if (url.startsWith("about:")) throw new Error("The new-tab page is as empty as this one gets: open an empty page with browser_new_tab");
@@ -150,9 +153,10 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
     for (;;) {
       if (run.over) throw new Ended(STOPPED);
       const tab = await browser.tabs.get(tabId);
-      const left = !isNewTabPage(tab.url ?? "");
+      const left = Boolean(tab.url) && !isNewTabPage(tab.url);
       if (left && tab.status !== "loading") return "Went there.";
-      if (!left && !tab.pendingUrl && tab.status !== "loading") throw new Error(`${url} gave no page: a download, or an answer with nothing in it. The tab is still on the new-tab page.`);
+      // With no page at all, the address that gave none stays the pending one.
+      if (!left && (!tab.url || !tab.pendingUrl) && tab.status !== "loading") throw new Error(`${url} gave no page: a download, or an answer with nothing in it. The tab is where it was.`);
       if (now() > until) {
         if (left) return `Went there. The page is still loading after ${Math.round(ms / 1000)} seconds.`;
         throw new Error(`${url} did not open in ${Math.round(ms / 1000)} seconds`);
@@ -200,7 +204,7 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
     const work = async () => {
       // Its turn may come after the person stopped it, or after its program was told it took too long.
       if (run.over || gone(program)) throw new Ended(STOPPED);
-      const went = bad === undefined ? undefined : await leaveNewTab(tabId, addressOf(args.url), run, args.timeout_seconds === undefined ? undefined : args.timeout_seconds * 1000);
+      const went = bad === undefined && !(name === "browser_navigate" && onNoPage(tab)) ? undefined : await leaveNewTab(tabId, addressOf(args.url), run, args.timeout_seconds === undefined ? undefined : args.timeout_seconds * 1000);
       const held = await driver.attach(tabId);
       if (run.over || gone(program)) {
         if (!owners.has(tabId)) await driver.detach(tabId, STOPPED);

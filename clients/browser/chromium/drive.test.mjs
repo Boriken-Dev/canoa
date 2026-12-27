@@ -152,6 +152,18 @@ test("a new-tab page goes straight to the address, never by an empty page, which
   assert.deepEqual(asked, [SITE, `${SITE}nothing`]);
 });
 
+test("a new tab whose first page never came is on no page, and can still be taken to one", async () => {
+  const { call, browser } = setUp();
+  const { update } = browser.api.tabs;
+  // As a browser leaves it: no address, the one that gave no page still pending, and nothing loading.
+  const none = { id: 8, windowId: 1, url: "", pendingUrl: `${SITE}nothing`, status: "complete", title: "", active: false };
+  browser.held.set(8, { ...none, pendingUrl: "chrome://newtab/", status: "loading" });
+  browser.api.tabs.update = async (id, change) => (change.url === none.pendingUrl ? browser.held.set(id, none).get(id) : update(id, change));
+  assert.match(await call("browser_navigate", { url: none.pendingUrl, tabId: 8 }), /ERROR .*gave no page/);
+  assert.match(await call("browser_navigate", { url: "about:blank", tabId: 8 }), /ERROR .*browser_new_tab/);
+  assert.match(await call("browser_navigate", { url: SITE, tabId: 8 }), /^Went there\./);
+});
+
 test("two calls on one tab run after each other", async () => {
   const { call, driven } = setUp();
   await call("browser_navigate", { url: SITE });

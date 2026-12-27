@@ -319,8 +319,15 @@ try {
     assert.equal(await worker.run("chrome.tabs.query({}).then((tabs) => tabs.filter((tab) => tab.groupId !== -1).length > 1)"), true);
   });
   await check("origin: no page an agent can bring a tab to is the extension's own", async () => {
-    const newTab = await worker.run("chrome.tabs.create({ active: false }).then((tab) => tab.id)");
-    const at = () => worker.run(`chrome.tabs.get(${newTab}).then((tab) => (tab.pendingUrl || tab.url) + " " + tab.status)`);
+    const person = () => worker.run("chrome.tabs.create({ active: false }).then((tab) => tab.id)");
+    // Before the new-tab page has come, and once it has.
+    const early = await person();
+    await refused(() => call("browser_navigate", { url: `${home}nothing`, tabId: early }), /gave no page/);
+    await refused(() => call("browser_navigate", { url: "about:blank", tabId: early }), /browser_new_tab/);
+    assert.match(await call("browser_navigate", { url: home, tabId: early }), /^Went there\.[^]*Orders/);
+    await worker.run(`chrome.tabs.remove(${early})`);
+    const newTab = await person();
+    const at = () => worker.run(`chrome.tabs.get(${newTab}).then((tab) => tab.url)`);
     await waitFor("the new-tab page", async () => /^\w+:\/\/\S*new-?tab/.test(await at()));
     await refused(() => call("browser_navigate", { url: `${home}nothing`, tabId: newTab }), /gave no page/);
     assert.match(await at(), /new-?tab/);
