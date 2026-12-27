@@ -79,3 +79,186 @@ fn a_run_that_ran_out_with_nobody_to_go_on_fails_with_10_and_no_word_of_the_limi
         "{shown}"
     );
 }
+
+/// A role of Claude Code and Codex, each a stand-in with a login of its own that keeps its sessions; the one named first is taken
+/// while it has room.
+fn both(first: &str, second: &str) -> Place {
+    let place = Place::new("");
+    let mut text = FULL_ACCESS.to_owned();
+    for harness in ["claude", "codex"] {
+        let program = place
+            .scratch
+            .0
+            .join(format!("{harness}{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(example("harness_standin", false), &program).expect("copied");
+        let login = place.scratch.0.join(format!("{harness}-home"));
+        std::fs::create_dir_all(&login).expect("made");
+        if harness == "codex" {
+            std::fs::write(
+                login.join("auth.json"),
+                r#"{"OPENAI_API_KEY":"sk-not-a-key"}"#,
+            )
+            .expect("written");
+        } else {
+            std::fs::write(login.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"CANARY-access-1","refreshToken":"CANARY-refresh-1","expiresAt":4102444800000,"scopes":["user:inference"],"subscriptionType":"max"}}"#)
+                .expect("written");
+        }
+        text.push_str(&format!(
+            "[host.agents.{harness}]\nharness = \"{harness}\"\nexecutable = {}\nlogin_dir = {}\nprofiles = [\"full-access\"]\n\n",
+            quoted(&program.to_string_lossy()),
+            quoted(&login.to_string_lossy())
+        ));
+    }
+    text.push_str(&format!(
+        "[host.roles.r]\nmembers = [{{ agent = \"{first}\", priority = 2 }}, {{ agent = \"{second}\", priority = 1 }}]\n"
+    ));
+    std::fs::write(place.config(), text).expect("written");
+    place
+}
+
+/// `canoa run --role r` of `brief` with `more` arguments, waited for, its stand-ins keeping their sessions.
+fn kept_run(place: &Place, brief: &str, more: &[&str]) -> std::process::Output {
+    let file = place.scratch.0.join("brief.txt");
+    std::fs::write(&file, brief).expect("written");
+    let work = place.work();
+    let mut args = vec![
+        "run",
+        "--role",
+        "r",
+        "--cwd",
+        work.to_str().expect("text"),
+        "--brief",
+        file.to_str().expect("text"),
+    ];
+    args.extend_from_slice(more);
+    place
+        .command(&args)
+        .env("STANDIN_TRANSCRIPTS", "1")
+        .output()
+        .expect("ended")
+}
+
+/// Waits for the run `id` to end, allowing what its agent asks to do.
+fn finished(place: &Place, id: &str) -> std::process::Output {
+    loop {
+        let waited = place
+            .command(&["task", "wait", id, "--timeout", "60"])
+            .env("STANDIN_TRANSCRIPTS", "1")
+            .output()
+            .expect("waited");
+        if waited.status.code() != Some(5) {
+            return waited;
+        }
+        let answered = place.run(&["task", id, "--answer", "1"]);
+        assert_eq!(answered.status.code(), Some(0), "{}", said(&answered));
+    }
+}
+
+/// The session files the stand-in of `harness` holds, joined.
+fn sessions(place: &Place, harness: &str) -> String {
+    let mut waiting = vec![place.scratch.0.join(format!("{harness}-home"))];
+    let mut all = String::new();
+    while let Some(dir) = waiting.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                waiting.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "jsonl") {
+                all.push_str(&std::fs::read_to_string(path).unwrap_or_default());
+            }
+        }
+    }
+    all
+}
+
+/// The member that took the task over has the first one's turns and tool results, and none of the limit's words.
+fn carried(place: &Place, to: &str, row: &Value) {
+    let held = sessions(place, to);
+    assert!(
+        held.contains("Half of it is done.") && held.contains("half the work is on disk"),
+        "{row}\n{held}"
+    );
+    assert!(
+        !held.contains(LIMIT_WORDS) && !held.contains("usage limit"),
+        "{held}"
+    );
+    assert!(
+        row["member"]
+            .as_str()
+            .is_some_and(|member| member.starts_with(to)),
+        "the run says who has it: {row}"
+    );
+}
+
+#[test]
+fn a_limit_mid_run_takes_the_session_to_the_next_member_in_both_directions() {
+    for (from, to) in [("claude", "codex"), ("codex", "claude")] {
+        let place = both(from, to);
+        let output = kept_run(&place, "limit, half way", &[]);
+        assert_eq!(output.status.code(), Some(5), "{from}: {}", said(&output));
+        let tasks = place.tasks();
+        let (id, _) = tasks.first_key_value().expect("the run");
+        let output = finished(&place, id);
+        assert_eq!(output.status.code(), Some(0), "{from}: {}", said(&output));
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains("Done: Continue from where you left off."),
+            "{from}: {}",
+            said(&output)
+        );
+        carried(&place, to, &place.tasks()[id]);
+    }
+}
+
+#[test]
+fn a_message_to_a_run_whose_login_ran_out_goes_to_the_next_member_with_the_session() {
+    for (from, to) in [("claude", "codex"), ("codex", "claude")] {
+        let place = both(from, to);
+        // With the other member left out, the run ends on the first one's limit.
+        let output = kept_run(&place, "limit, half way", &["--not", to]);
+        assert_eq!(output.status.code(), Some(10), "{from}: {}", said(&output));
+        let tasks = place.tasks();
+        let (id, _) = tasks.first_key_value().expect("the run");
+        let sent = place
+            .command(&["task", id, "--send", "carry on"])
+            .env("STANDIN_TRANSCRIPTS", "1")
+            .output()
+            .expect("sent");
+        assert_eq!(sent.status.code(), Some(0), "{from}: {}", said(&sent));
+        let next = String::from_utf8_lossy(&sent.stdout).trim().to_owned();
+        let waited = finished(&place, &next);
+        assert_eq!(waited.status.code(), Some(0), "{from}: {}", said(&waited));
+        assert!(
+            String::from_utf8_lossy(&waited.stdout).contains("Done: carry on"),
+            "{from}: {}",
+            said(&waited)
+        );
+        carried(&place, to, &place.tasks()[&next]);
+    }
+}
+
+#[test]
+fn a_message_no_member_can_take_is_refused_as_out_of_usage_and_leaves_no_run() {
+    let place = both("claude", "codex");
+    // A role of the one login that runs out.
+    let config = std::fs::read_to_string(place.config()).expect("read");
+    let alone = config.replace(", { agent = \"codex\", priority = 1 }", "");
+    assert_ne!(alone, config);
+    std::fs::write(place.config(), alone).expect("written");
+    let output = kept_run(&place, "limit, half way", &[]);
+    assert_eq!(output.status.code(), Some(10), "{}", said(&output));
+    let tasks = place.tasks();
+    let (id, _) = tasks.first_key_value().expect("the run");
+    let refused = place.run(&["task", id, "--send", "carry on"]);
+    assert_eq!(refused.status.code(), Some(10), "{}", said(&refused));
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        why.contains("login local:claude")
+            && why.contains("ran out of usage")
+            && why.contains("refills"),
+        "{why}"
+    );
+    let after = place.tasks();
+    assert_eq!(after.len(), 1, "{after:?}");
+    assert_eq!(after[id]["followed_by"], Value::Null, "{after:?}");
+}

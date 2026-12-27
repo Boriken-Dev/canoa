@@ -60,7 +60,8 @@ pub(super) fn export_from(
     let mut after: Option<String> = None;
     loop {
         let connection = harness.connection(None, held.as_ref(), CacheLifetime::default());
-        let mut ask = SessionExport::new(session, cwd);
+        // The session is where the entry's programs keep it: in its `login_dir` when it has one.
+        let mut ask = SessionExport::new(session, cwd).environment(harness.login_environment());
         if let Some(held) = &held {
             ask = ask.account(held.grant());
         }

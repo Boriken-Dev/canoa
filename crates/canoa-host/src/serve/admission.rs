@@ -559,6 +559,12 @@ impl delegate::Host for DelegationHost {
         }
     }
 
+    fn moves(&self) -> Option<Arc<control::Moves>> {
+        self.shared
+            .upgrade()
+            .map(|shared| Arc::clone(&shared.moves))
+    }
+
     fn open(&self, source: &str, context: delegate::ChildContext) -> Result<Link, LocalError> {
         let shared = self.shared.upgrade().ok_or(LocalError::Stopped)?;
         Local {

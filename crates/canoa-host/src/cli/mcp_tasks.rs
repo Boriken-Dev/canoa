@@ -818,7 +818,7 @@ impl Server {
         let (home, rows) = self.rows()?;
         let row = task::look(&rows, &args.id)?;
         let id = row.id.clone();
-        let delivered = task::deliver(&self.front, (&home, &rows), row, sent)?;
+        let delivered = task::deliver(&self.front, (&home, &rows), row, (sent, false))?;
         if let Some(taken) = delivered.taken(&id) {
             let line = serde_json::to_string(&taken).map_err(Failed::run)?;
             return Ok(ToolResult::text(said::json_line(&line)));

@@ -185,6 +185,11 @@ pub(crate) trait Host: Send + Sync {
         None
     }
 
+    /// The harnesses that export and import a session, for a task that moves to another member; `None` when there are none.
+    fn moves(&self) -> Option<Arc<crate::control::Moves>> {
+        None
+    }
+
     /// The roles of this host as `who` may use them: each with its members in order, the one that serves now and why each of the others
     /// cannot. A member whose agent `who` may not use is left out of what serves, with that as its reason.
     fn roles(&self, _who: &Principal) -> Vec<role::Offer> {

@@ -235,6 +235,8 @@ struct Shared {
     delegation: Option<Delegation>,
     /// The sessions the host serves, recorded in its home.
     history: Arc<history::Store>,
+    /// What makes one agent's session another's.
+    moves: Arc<control::Moves>,
     /// What the host keeps for secrets: its identity as the binding of a connection, and the vault.
     secrets: Arc<secrets::Hub>,
     /// What stands between a client and its agent on each connection: the layers the loaded libraries offer.

@@ -425,6 +425,25 @@ impl Runs {
         })
     }
 
+    /// Takes the follow-up `id` of `earlier` out again, one refused before it began: `earlier` is followed by none.
+    ///
+    /// # Errors
+    ///
+    /// The write failed.
+    pub(crate) fn unfollow(&self, earlier: &str, id: &str) -> Result<(), Error> {
+        self.store.write(|tx| {
+            if let Some(stored) = tx.get(&self.table, &[Value::from(earlier)])? {
+                let mut row = stored.row;
+                if row.followed_by.as_deref() == Some(id) {
+                    row.followed_by = None;
+                    tx.put(&self.table, &row)?;
+                }
+            }
+            tx.delete(&self.table, &[Value::from(id)])?;
+            Ok(())
+        })
+    }
+
     /// The run `id`, as its row holds it.
     ///
     /// # Errors

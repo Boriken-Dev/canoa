@@ -28,7 +28,7 @@ use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 
 /// The key of a task's metadata that says why it failed for lack of usage.
 pub(crate) const RAN_OUT: &str = "ranOut";
-pub(crate) use super::child::RanOut;
+pub(crate) use super::child::{PROGRESS, RanOut};
 
 /// The key of a message's metadata that names the question it answers (the id of the status message that asked it).
 pub(crate) const ANSWERS: &str = "answers";
@@ -51,6 +51,12 @@ pub(crate) struct GoesOn {
     /// The role's member that ran it, by its id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) member: Option<String>,
+    /// Until when (Unix seconds) that member is known to be out of usage.
+    #[serde(rename = "usedUpUntil", skip_serializing_if = "Option::is_none")]
+    pub(crate) used_up_until: Option<i64>,
+    /// What the earlier run last wrote, for a member that cannot be given its session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) said: Option<String>,
 }
 
 impl GoesOn {

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LimitHit};
-use coqui_acp_history::{Document, LossReport, TurnRecord};
+use coqui_acp_history::{Body, Document, LossReport, Stop, StopReason, TurnRecord};
 use coqui_acp_pool::{
     AtTurn, Carried, Carry, Cleaning, Ended, Member, Pool, Resume, Started, Starter, Switchboard,
 };
@@ -155,6 +155,60 @@ pub(crate) type Hold<'a> =
 /// continues it is already the role's.
 pub(crate) type Landed<'a> = &'a dyn Fn(&Member<RoleMember>, &str);
 
+/// A session made another member's.
+pub(crate) struct Converted {
+    pub(crate) imported: Imported,
+    pub(crate) cleaned: coqui_acp_pool::Cleaned,
+}
+
+/// Why a session could not be made another member's, with its history when that much was read.
+pub(crate) struct Unconverted {
+    pub(crate) why: String,
+    pub(crate) history: Option<Box<Document>>,
+}
+
+/// Makes `session`, which ran as `from` in `cwd`, a session of `to`: the history read, the limit that ended it and the host's own
+/// notices taken out, and the rest imported. `ended` says whether a limit ended the last turn; `None` reads it from the history,
+/// whose last turn then ends in an error or a refusal.
+pub(crate) fn convert(
+    hands: &dyn Hands,
+    (from, to): (&RoleMember, &RoleMember),
+    (session, cwd): (&str, &str),
+    phrases: &[&str],
+    (ended, report): (Option<bool>, Option<&LimitHit>),
+) -> Result<Converted, Unconverted> {
+    let history = hands
+        .history(from, session, cwd)
+        .map_err(|why| Unconverted { why, history: None })?;
+    let ended = ended.unwrap_or_else(|| {
+        history
+            .lines
+            .iter()
+            .rev()
+            .find_map(|line| match &line.body {
+                Body::TurnEnd { stop, .. } => {
+                    Some(matches!(stop, Stop::Error | Stop::Acp(StopReason::Refusal)))
+                }
+                _ => None,
+            })
+            .unwrap_or(false)
+    });
+    let mut cleaning = Cleaning::new(phrases)
+        .notice_key(NOTICE_META)
+        .ended_by_limit(ended);
+    if let Some(report) = report {
+        cleaning = cleaning.report(report);
+    }
+    let cleaned = coqui_acp_pool::clean(&history, &cleaning);
+    match hands.import(to, &cleaned.document, cwd) {
+        Ok(imported) => Ok(Converted { imported, cleaned }),
+        Err(why) => Err(Unconverted {
+            why,
+            history: Some(Box::new(history)),
+        }),
+    }
+}
+
 /// The host's [`Starter`] for one session that moves: the session's folder, the words that name a limit, and, once the import is made,
 /// the session the member it moved to answers to.
 pub(crate) struct Mover<'a> {
@@ -228,18 +282,15 @@ impl Starter<RoleMember> for Mover<'_> {
                 return Carry::Refused(why);
             }
         }
-        let history = match self.hands.history(&from.payload, session, self.cwd) {
-            Ok(history) => history,
-            Err(why) => return Carry::Refused(why),
-        };
-        let mut cleaning = Cleaning::new(self.phrases).notice_key(NOTICE_META);
-        if let Some(report) = report {
-            cleaning = cleaning.report(report);
-        }
-        let cleaned = coqui_acp_pool::clean(&history, &cleaning);
-        let imported = match self.hands.import(&to.payload, &cleaned.document, self.cwd) {
-            Ok(imported) => imported,
-            Err(why) => return Carry::Refused(why),
+        let Converted { imported, cleaned } = match convert(
+            self.hands,
+            (&from.payload, &to.payload),
+            (session, self.cwd),
+            self.phrases,
+            (Some(true), report),
+        ) {
+            Ok(converted) => converted,
+            Err(unconverted) => return Carry::Refused(unconverted.why),
         };
         *self.moved_to.borrow_mut() = Some(imported.session);
         let mut carried = Carried::new(imported.loss, cleaned.had_work);

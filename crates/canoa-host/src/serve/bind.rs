@@ -1623,6 +1623,11 @@ impl Serving {
         }
         watch_setup(&setup, &notices);
         let seats = seats_of(options);
+        let moves = Arc::new(control::Moves {
+            store: Arc::clone(&recorded),
+            targets: state.movers.clone(),
+            homes: control::Homes::of_this_computer(),
+        });
         let control = build_control_hub(
             config,
             options,
@@ -1654,6 +1659,7 @@ impl Serving {
                 services: Arc::clone(&services),
                 telemetry,
                 history: recorded,
+                moves,
                 secrets,
                 layers,
                 store_tools: store_mcp::Hub::new(

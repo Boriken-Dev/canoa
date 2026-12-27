@@ -2505,18 +2505,20 @@ fn a_task_asked_for_by_role_runs_on_the_first_member_and_a_limit_starts_it_again
     assert_eq!(status["source"], "fresh");
     let result = status["result"].as_str().expect("a result");
     assert!(result.starts_with("hello"), "{result}");
-    assert!(
-        result.contains("spent////") && result.contains("usage ran out"),
-        "the next member is told where the first stopped: {result}"
-    );
-    assert!(
-        !result.contains("rate limit reached"),
-        "the limit's words are no part of a prompt: {result}"
-    );
+    // The scripted agent keeps no history that can be carried, so the next member starts from the task: told that another began it,
+    // and nothing of why it stopped.
     assert!(
         result.contains("Another agent began it, the folder may hold half the work, read `git status` and `git log` first."),
         "{result}"
     );
+    assert!(
+        !result.contains("usage")
+            && !result.contains("rate limit reached")
+            && !result.contains("spent"),
+        "no word of the limit, the login or the member is part of a prompt: {result}"
+    );
+    assert_eq!(status["served"]["history"], "started over", "{status}");
+    assert_eq!(status["served"]["from"], "spent////", "{status}");
 
     // The member that ran out is out for the next task too, for as long as its limit said ("try again in 5 hours"): that task goes
     // straight to the second member, on its first attempt.

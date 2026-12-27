@@ -250,6 +250,8 @@ impl DelegationAgent {
                 "only a run follows up an earlier run",
             ));
         }
+        // The member whose session a follow-up takes over, when another takes it.
+        let mut moved_from = None;
         // A role stands where a source does: its card skill is `role:NAME`, or the request's metadata names it.
         let role = role::asked(request.tenant.as_deref(), choice.role.as_deref())?;
         let (source, run) = if let Some(role) = role {
@@ -260,31 +262,46 @@ impl DelegationAgent {
                 ));
             }
             role::refuse_what_the_role_chooses(&choice)?;
-            // A follow-up's member is the one that ran the session: every other is left out, and it is never moved on.
+            // A follow-up's member is the one that ran the session, while it has room.
             let pinned = goes_on
                 .as_ref()
                 .and_then(|goes_on| goes_on.member.as_deref());
+            if let (Some(member), Some(until), Some(host)) = (
+                pinned,
+                goes_on.as_ref().and_then(|goes_on| goes_on.used_up_until),
+                engine.host(),
+            ) {
+                host.note_limit(member, Some(until));
+            }
             let others = pinned.map_or_else(Vec::new, |member| {
                 role::others(&engine, &session, &role, member)
             });
-            let pick = role::pick(&engine, &session, &role, &others).map_err(|mut error| {
-                if let Some(member) = pinned {
-                    error.message = format!(
-                        "a follow-up goes on with its session on the login it ran on, {member}, and is never moved to another: {}",
-                        error.message
-                    );
+            let pick = match role::pick(&engine, &session, &role, &others) {
+                Ok(pick) => pick,
+                // Its login has no room: another member takes the follow-up, and the session with it.
+                Err(error) => {
+                    let (Some(member), true) = (
+                        pinned,
+                        crate::run::runner::refusal_of(&error) == crate::run::refusal::NO_ROOM,
+                    ) else {
+                        return Err(error);
+                    };
+                    let pick = role::pick(&engine, &session, &role, &[member.to_owned()]).map_err(
+                        |mut other| {
+                            other.message = format!("{}; {}", error.message, other.message);
+                            other
+                        },
+                    )?;
+                    moved_from = Some(role::seat_of(&engine, &session, &role, member));
+                    pick
                 }
-                error
-            })?;
+            };
             choice.role = Some(role);
             choice.model.clone_from(&pick.seat.model);
             choice.effort.clone_from(&pick.seat.effort);
             choice.account.clone_from(&pick.seat.account);
             choice.profile.clone_from(&pick.seat.profile);
-            let mut run = role::Run::new(pick);
-            if goes_on.is_some() {
-                run.retry = false;
-            }
+            let run = role::Run::new(pick);
             (run.seat.agent.clone(), Some(run))
         } else {
             let source = self
@@ -444,6 +461,8 @@ impl DelegationAgent {
             text,
             reservation,
             choice,
+            moved_from,
+            said: goes_on.as_ref().and_then(|goes_on| goes_on.said.clone()),
             goes_on: goes_on.map(|goes_on| goes_on.session),
         };
         if let Err(error) = child::start(job) {

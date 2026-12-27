@@ -81,9 +81,14 @@ pub(super) struct TaskArgs {
     /// Send TEXT to the run: the answer to the question its agent asks. Else it waits for the agent: the answer of its next
     /// report or attach call brings it, and if its turn ends first it is its next prompt, which for a run of one long turn is at
     /// the end of its work. The command says which of the two can happen.
-    /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed.
+    /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed. It goes on with
+    /// the login the run was on while that has room, else with another member of the role, which is given the session; with none
+    /// that has room nothing is started (status 10 when usage ran out, else 4).
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
     pub(super) send: Option<String>,
+    /// With --send to a run that ended: while no member of its role has room, wait for one instead of refusing.
+    #[arg(long, requires = "send")]
+    pub(super) wait_for_room: bool,
     /// Answer the question or permission the run waits on with one of the options it offers: its number or its whole name,
     /// or its name alone when the options are themselves numbers. Other words answer a question of the agent's as they are.
     #[arg(long, value_name = "OPTION", conflicts_with_all = ["wait", "stop", "send"])]
@@ -983,7 +988,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
             (&home, &rows),
             row,
             Sent::Text(text.clone()),
-            args.json,
+            (args.wait_for_room, args.json),
         );
     }
     if let Some(option) = &args.answer {
@@ -992,7 +997,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
             (&home, &rows),
             row,
             Sent::Option(option.clone()),
-            args.json,
+            (false, args.json),
         );
     }
     if args.wait {
@@ -1234,10 +1239,10 @@ fn send(
     (home, rows): (&Home, &Runs),
     row: Run,
     sent: Sent,
-    json: bool,
+    (wait, json): (bool, bool),
 ) -> Result<(), Failed> {
     let id = row.id.clone();
-    let delivered = deliver(front, (home, rows), row, sent)?;
+    let delivered = deliver(front, (home, rows), row, (sent, wait))?;
     if let Some(taken) = delivered.taken(&id) {
         if json {
             let line = serde_json::to_string(&taken).map_err(Failed::run)?;
@@ -1283,13 +1288,13 @@ pub(super) fn deliver(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
     row: Run,
-    sent: Sent,
+    (sent, wait): (Sent, bool),
 ) -> Result<Delivered, Failed> {
     let now = rows.now().map_err(Failed::run)?;
     let shown = shown_of(home, &row, now).to_owned();
     if state::is_final(&shown) {
         return match sent {
-            Sent::Text(text) => follow_up(front, (home, rows), &row, &text)
+            Sent::Text(text) => follow_up_when(front, (home, rows), &row, (&text, wait))
                 .map(|begun| Delivered::FollowedUp(Box::new(begun))),
             Sent::Option(_) => Err(ending(
                 runs::EXIT_USAGE,
@@ -1369,7 +1374,7 @@ pub(super) fn deliver(
             limits,
             Until::End,
         ) {
-            return follow_up(front, (home, rows), &ended, text)
+            return follow_up_when(front, (home, rows), &ended, (text, wait))
                 .map(|begun| Delivered::FollowedUp(Box::new(begun)));
         }
     }
@@ -1414,6 +1419,67 @@ fn seen_answered(home: &Home, rows: &Runs, id: &str, asked: &str) {
             return;
         }
         std::thread::sleep(POLL);
+    }
+}
+
+/// How long a `--wait-for-room` waits between two looks, and how long a refused try is left before the next.
+const ROOM_STEP: Duration = Duration::from_secs(30);
+
+/// [`follow_up`], taken out again when the role refuses it for lack of room: a refused try leaves no run. With `wait` it is then
+/// tried again until a member has room.
+fn follow_up_when(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: &Run,
+    (text, wait): (&str, bool),
+) -> Result<super::run::Begun, Failed> {
+    let mut said = false;
+    loop {
+        let begun = follow_up(front, (home, rows), row, text)?;
+        let refused = match &begun {
+            super::run::Begun::Ended(new)
+                if new.state == state::REJECTED
+                    && new.last_kind.as_deref() == Some(runs::refusal::NO_ROOM) =>
+            {
+                new
+            }
+            _ => return Ok(begun),
+        };
+        rows.unfollow(&row.id, &refused.id).map_err(Failed::run)?;
+        let dir = runs::run_dir(home.dir(), &refused.id);
+        if let Err(error) = std::fs::remove_dir_all(&dir) {
+            tracing::debug!("the refused run's folder stays: {error}");
+        }
+        let why = refused.why.clone().unwrap_or_default();
+        let login = row.login.as_deref().map_or_else(
+            || "the run's login".to_owned(),
+            |login| format!("login {}", runs::seats::shown_login(login)),
+        );
+        // The pick's reasons say whether usage is what keeps the members out.
+        let used_up = why.contains(": UsedUp") || why.contains(": Refused");
+        if wait {
+            if !said {
+                said = true;
+                front.say(&format!(
+                    "waiting for room for a follow-up of run {}: {why}",
+                    row.id
+                ));
+            }
+            std::thread::sleep(ROOM_STEP);
+            continue;
+        }
+        let (status, what) = if used_up {
+            (runs::EXIT_USED_UP, "ran out of usage")
+        } else {
+            (runs::EXIT_NO_ROOM, "has no room")
+        };
+        return Err(ending(
+            status,
+            format!(
+                "run {} was not followed up: {login} {what} and no other member can take it: {why}",
+                row.id
+            ),
+        ));
     }
 }
 

@@ -19,6 +19,7 @@ use coqui_a2a::tasks::TaskStore;
 use coqui_acp_api::{
     DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, Source, infer_limit,
 };
+use coqui_acp_history::{Body, Document};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -29,8 +30,10 @@ use super::{
     ChildContext, Conn, Engine, Host, META, Reservation, Session, TaskEnv, TaskServer, Waiting,
     lock,
 };
+use crate::config::RoleMember;
 use crate::local::{Link, LinkError};
 use crate::profile::{APPROVALS_AT_START, PROFILE_META};
+use crate::roles::switch;
 
 /// How long a task's agent has to end its turn after it was told to cancel, before its process is ended.
 pub(crate) const GRACE: Duration = Duration::from_secs(3);
@@ -690,6 +693,10 @@ pub(crate) struct Job {
     pub(crate) role: Option<super::role::Run>,
     /// A follow-up's: the agent session it goes on with.
     pub(crate) goes_on: Option<String>,
+    /// The member `goes_on` is a session of, when another one takes the follow-up.
+    pub(crate) moved_from: Option<super::role::Seat>,
+    /// What the run it follows last wrote.
+    pub(crate) said: Option<String>,
 }
 
 /// Starts the task's thread.
@@ -720,9 +727,41 @@ fn run(job: Job) {
         text,
         reservation,
         mut choice,
-        role,
-        goes_on,
+        mut role,
+        mut goes_on,
+        moved_from,
+        said,
     } = job;
+    let mut text = text;
+    if let (Some(from), Some(run)) = (moved_from, role.as_mut()) {
+        // The earlier session goes along; a member that cannot be given it is told what it was about.
+        let lost = match carry_over(
+            &engine,
+            (&from, &run.seat),
+            goes_on.take().as_deref(),
+            &folder,
+            run.phrases.as_deref(),
+            (None, None),
+        ) {
+            Ok(done) => {
+                goes_on = Some(done.imported.session);
+                None
+            }
+            Err(unconverted) => {
+                text = taken_up(
+                    unconverted.history.as_deref(),
+                    &child.title,
+                    said.as_deref(),
+                    &text,
+                );
+                Some(unconverted.why)
+            }
+        };
+        run.moved = Some(super::role::Moved {
+            from: from.id,
+            lost,
+        });
+    }
     if let Some(run) = &role {
         child.serve(run.served());
     }
@@ -871,24 +910,90 @@ fn what_ran_out(hit: &LimitHit) -> String {
     }
 }
 
-/// What the next member is told: the task as it was given, and that a previous agent stopped, what it last said, and that its work may
-/// already be on disk.
-fn started_over(text: &str, from: &str, said: &str) -> String {
+/// What a session that went along is told to go on with.
+const CONTINUE: &str = "Continue from where you left off.";
+
+/// What an agent that starts from the task is told: the task as it was given, that another agent began it, and what that one last
+/// wrote. Nothing of why it stopped.
+fn started_over(text: &str, said: &str) -> String {
     let last: String = said.chars().take(LAST_WORDS).collect();
     let cut = if said.chars().count() > LAST_WORDS {
         "..."
     } else {
         ""
     };
+    let wrote = if last.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" Its last message was: {last}{cut}")
+    };
     format!(
-        "{text}\n\n[Another agent began it, the folder may hold half the work, read `git status` and `git log` first. \
-         That agent ({from}) stopped when its usage ran out; its last message was: {last}{cut}]"
+        "{text}\n\n[Another agent began it, the folder may hold half the work, read `git status` and `git log` first.{wrote}]"
     )
 }
 
-/// A task a role gave that ended because its agent ran out of usage starts again on the next member of the role, once for each member:
-/// the same task with a note of where the first agent stopped. It keeps its id; its `served` says the member and the attempt. With no
-/// member left, or with `retry_task` off, the task ends as the first attempt did.
+/// What a follow-up's words go with when its session could not: the earlier task (its first prompt, else its title) and what was
+/// last written of it.
+fn taken_up(history: Option<&Document>, title: &str, said: Option<&str>, words: &str) -> String {
+    let task = history
+        .and_then(|history| {
+            history.lines.iter().find_map(|line| match &line.body {
+                Body::Prompt { prompt } => prompt.first()?.get("text")?.as_str(),
+                _ => None,
+            })
+        })
+        .unwrap_or(title);
+    format!(
+        "{}\n\n{words}",
+        started_over(task, said.unwrap_or_default())
+    )
+}
+
+/// The session `old` of the member `from` made a session of the member `to`, without the limit that ended it.
+fn carry_over(
+    engine: &Engine,
+    (from, to): (&super::role::Seat, &super::role::Seat),
+    old: Option<&str>,
+    folder: &Path,
+    phrases: Option<&[String]>,
+    ended: (Option<bool>, Option<&LimitHit>),
+) -> Result<switch::Converted, switch::Unconverted> {
+    let unable = |why: &str| switch::Unconverted {
+        why: why.to_owned(),
+        history: None,
+    };
+    let old = old.ok_or_else(|| unable("the agent opened no session"))?;
+    let host = engine
+        .host()
+        .ok_or_else(|| unable("the host is stopping"))?;
+    let hands = switch::HostHands {
+        moves: host
+            .moves()
+            .ok_or_else(|| unable("this host carries no histories"))?,
+        opener: Arc::clone(host),
+    };
+    let phrases: Vec<&str> = phrases.map_or_else(
+        || DEFAULT_LIMIT_PHRASES.to_vec(),
+        |phrases| phrases.iter().map(String::as_str).collect(),
+    );
+    let member = |seat: &super::role::Seat| {
+        let mut member = RoleMember::default();
+        member.agent.clone_from(&seat.agent);
+        member.account.clone_from(&seat.account);
+        member
+    };
+    switch::convert(
+        &hands,
+        (&member(from), &member(to)),
+        (old, &folder.to_string_lossy()),
+        &phrases,
+        ended,
+    )
+}
+
+/// A task a role gave that ended because its agent ran out of usage goes on with the next member of the role, once for each member:
+/// its session made the next one's, else the task again with what was last written. It keeps its id; its `served` says the member, the
+/// attempt and which of the two it was. With no member left, or with `retry_task` off, the task ends as the first attempt did.
 fn again(
     (engine, session, child): (&Arc<Engine>, &Arc<Session>, &Arc<Child>),
     run: &mut super::role::Run,
@@ -900,21 +1005,20 @@ fn again(
         let Outcome::Limited { progress, hit } = &outcome else {
             break;
         };
-        let said = progress.clone();
+        let (said, hit) = (progress.clone(), hit.clone());
         // The next task of any role must not be given the member that just ran out.
         if let Some(host) = engine.host() {
             let account = lock(&child.account).clone();
             host.note_limit(
                 &run.seat.id,
                 account.as_deref(),
-                crate::usage_splice::lapses_at(hit),
+                crate::usage_splice::lapses_at(&hit),
             );
         }
         // The agent that stopped is gone before the next starts.
         if let Some(link) = lock(&child.link).take() {
             link.close();
         }
-        *lock(&child.session) = None;
         // Its seat goes with it, before the next member is counted.
         run.ticket = None;
         let pick = match super::role::next(engine, session, run) {
@@ -927,7 +1031,9 @@ fn again(
                 return (outcome, Some(why));
             }
         };
-        let from = core::mem::replace(&mut run.seat, pick.seat).id;
+        // The session is the task's until another member takes it: a follow-up goes on with it when none does.
+        let old = lock(&child.session).take();
+        let from = core::mem::replace(&mut run.seat, pick.seat);
         run.tried.push(run.seat.id.clone());
         run.attempt += 1;
         run.phrases = pick.phrases;
@@ -937,13 +1043,44 @@ fn again(
         choice.account.clone_from(&run.seat.account);
         choice.profile.clone_from(&run.seat.profile);
         *lock(&child.source) = run.seat.agent.clone();
+        let (goes_on, next, lost) = match carry_over(
+            engine,
+            (&from, &run.seat),
+            old.as_deref(),
+            folder,
+            run.phrases.as_deref(),
+            (Some(true), Some(&hit)),
+        ) {
+            Ok(done) => {
+                // With nothing of the agent's in the turn, the task itself is asked again.
+                let next = if done.cleaned.had_work {
+                    CONTINUE
+                } else {
+                    text
+                };
+                (Some(done.imported.session), next.to_owned(), None)
+            }
+            Err(unconverted) => (None, started_over(text, &said), Some(unconverted.why)),
+        };
+        if let Some(why) = &lost {
+            tracing::warn!(task = child.task, "the session could not be carried: {why}");
+        }
+        let how = if lost.is_some() {
+            "from the task"
+        } else {
+            "with its session"
+        };
+        run.moved = Some(super::role::Moved {
+            from: from.id.clone(),
+            lost,
+        });
         child.serve(run.served());
         let _ = session.store.update_status(
             &child.task,
             TaskState::Working,
             Some(note(&format!(
-                "attempt {}: {from} ran out of usage; the role {} gave the task to {}",
-                run.attempt, run.role, run.seat.id
+                "attempt {}: {} ran out of usage; the role {} gave the task to {}, {how}",
+                run.attempt, from.id, run.role, run.seat.id
             ))),
         );
         tell_served(session, child);
@@ -951,7 +1088,7 @@ fn again(
             engine,
             session,
             child,
-            (folder, &started_over(text, &from, &said), None),
+            (folder, &next, goes_on.as_deref()),
             choice,
             run.phrases.as_deref(),
         );

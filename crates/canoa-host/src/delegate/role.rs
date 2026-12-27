@@ -105,6 +105,17 @@ pub(crate) struct Run {
     pub(crate) attempt: u32,
     /// The seat of the current attempt.
     pub(crate) ticket: Option<std::sync::Arc<crate::run::seats::Ticket>>,
+    /// Where the task came from, when the member that has it is not the one that began it.
+    pub(crate) moved: Option<Moved>,
+}
+
+/// A task's move from one member to another.
+#[derive(Clone, Debug)]
+pub(crate) struct Moved {
+    /// The member it left.
+    pub(crate) from: String,
+    /// Why the agent's session could not go along, so the next one started from the task; `None` when it did.
+    pub(crate) lost: Option<String>,
 }
 
 impl Run {
@@ -117,6 +128,7 @@ impl Run {
             phrases: pick.phrases,
             attempt: 1,
             ticket: pick.ticket,
+            moved: None,
         }
     }
 
@@ -125,6 +137,17 @@ impl Run {
         let mut served = self.seat.json();
         served["role"] = json!(self.role);
         served["attempt"] = json!(self.attempt);
+        if let Some(moved) = &self.moved {
+            served["from"] = json!(moved.from);
+            served["history"] = json!(if moved.lost.is_some() {
+                "started over"
+            } else {
+                "carried"
+            });
+            if let Some(why) = &moved.lost {
+                served["historyLost"] = json!(why);
+            }
+        }
         served
     }
 }
@@ -349,6 +372,20 @@ pub(super) fn pick(
     );
     host.pick_role(role, &who, tried, left_out(session))
         .map_err(|none| none.error())
+}
+
+/// The member of `role` with the id `member`, as the role has it now; one the role no longer has is known by its id alone.
+pub(super) fn seat_of(engine: &Engine, session: &Session, role: &str, member: &str) -> Seat {
+    allowed(engine, session)
+        .into_iter()
+        .filter(|offer| offer.name == role)
+        .flat_map(|offer| offer.members)
+        .map(|(seat, _)| seat)
+        .find(|seat| seat.id == member)
+        .unwrap_or_else(|| Seat {
+            id: member.to_owned(),
+            ..Seat::default()
+        })
 }
 
 /// The members of `role` but `member`, by id: what a follow-up leaves out, so only the member that ran its session takes it.

@@ -678,8 +678,8 @@ pub(crate) fn drive(
             stopped.store(false, Ordering::SeqCst);
         }
         // The agent's session, which a follow-up goes on with.
-        if row.session_id.is_none()
-            && let Some(session) = bound.seat.agent_session(&task_id)
+        if let Some(session) = bound.seat.agent_session(&task_id)
+            && row.session_id.as_deref() != Some(session.as_str())
         {
             row.session_id = Some(session);
             unwritten = true;

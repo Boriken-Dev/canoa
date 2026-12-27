@@ -264,7 +264,8 @@ impl Moves {
             .transpose()
             .map_err(|(_, why)| why)?;
         let connection = target.connection(None, held.as_ref(), CacheLifetime::default());
-        let mut ask = SessionImport::new(session.clone(), cwd, text);
+        let mut ask =
+            SessionImport::new(session.clone(), cwd, text).environment(target.login_environment());
         if let Some(held) = &held {
             ask = ask.account(held.grant());
         }
@@ -273,7 +274,9 @@ impl Moves {
             .import_session(ask, connection.spawner)
             .map_err(|error| format!("{entry} did not take the history: {}", error.message()))?;
         drop(held);
-        if let Err(error) = self.store.seed(entry, &session, &moved) {
+        if self.store.recording()
+            && let Err(error) = self.store.seed(entry, &session, &moved)
+        {
             tracing::warn!("a moved session's history was not kept: {error}");
         }
         Ok((session, report))
@@ -393,7 +396,8 @@ impl Moves {
         let report = connection
             .harness
             .import_session(
-                SessionImport::new(session.clone(), cwd.clone(), text),
+                SessionImport::new(session.clone(), cwd.clone(), text)
+                    .environment(target.login_environment()),
                 connection.spawner,
             )
             .map_err(|error| {

@@ -11,6 +11,9 @@
 //! reached|<epoch>` said, then a failed result), asking nothing first; for Codex, a prompt that starts with `budget` ends it in
 //! `sessionBudgetExceeded`, a limit no other account helps with, and one that starts with `limit` in `usageLimitExceeded`.
 //! A `limit` prompt holding `half way` says `Half of it is done.` first.
+//! With `STANDIN_TRANSCRIPTS` set, each keeps its session's file as the program does (Claude Code's transcript under
+//! `CLAUDE_CONFIG_DIR`, Codex's rollout under `CODEX_HOME`, then with a UUID for a thread), so the session can be read back and
+//! made another's; a turn that says `Half of it is done.` also leaves a tool call and its result there.
 //!
 //! With `STANDIN_LIMIT_IN` set, only a Claude Code whose `CLAUDE_CONFIG_DIR` holds that text ends a `limit` prompt in the limit.
 //! With `STANDIN_DEFAULT_MODEL` set, Claude Code also lists the model `default`, which a session that chose none runs as.
@@ -137,6 +140,99 @@ fn record_start(harness: &str, args: &[String]) {
         &json!({"harness": harness, "pid": std::process::id(), "exe": std::env::current_exe().ok(), "args": args, "mcp_servers": servers,
         "plugin_skills": plugin_skills, "system_prompt": system_prompt, "env": env, "env_names": names, "config": config, "login": login}),
     );
+}
+
+/// A session's file, when `STANDIN_TRANSCRIPTS` asks for one; `None` writes nothing.
+struct Kept(Option<PathBuf>);
+
+impl Kept {
+    fn line(&self, entry: &Value) {
+        let Some(path) = &self.0 else {
+            return;
+        };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = file.write_all(format!("{entry}\n").as_bytes());
+        }
+    }
+
+    /// Claude Code's file of `session` run in `cwd`.
+    fn claude(cwd: &Path, session: &str) -> Self {
+        Self(
+            std::env::var_os("STANDIN_TRANSCRIPTS")
+                .and_then(|_| std::env::var_os("CLAUDE_CONFIG_DIR"))
+                .map(|config| {
+                    PathBuf::from(config)
+                        .join("projects")
+                        .join(coqui_acp_claude::project_directory(cwd))
+                        .join(format!("{session}.jsonl"))
+                }),
+        )
+    }
+
+    /// One message of Claude Code's transcript, chained to the last one written.
+    fn message(&self, cwd: &Path, session: &str, kind: &str, message: Value, refused: bool) {
+        let Some(path) = &self.0 else {
+            return;
+        };
+        let before = std::fs::read_to_string(path).unwrap_or_default();
+        let at = before.lines().count();
+        let parent = before
+            .lines()
+            .last()
+            .and_then(|line| serde_json::from_str::<Value>(line).ok())
+            .map(|line| line["uuid"].clone());
+        let mut entry = json!({"type": kind, "uuid": format!("{}-{at}", std::process::id()), "parentUuid": parent,
+            "sessionId": session, "cwd": cwd, "timestamp": "2026-12-27T00:00:00.000Z", "message": message});
+        if refused {
+            entry["isApiErrorMessage"] = json!(true);
+        }
+        self.line(&entry);
+    }
+
+    /// The rollout of the Codex thread `thread` begun here in `cwd`.
+    fn codex(cwd: &Path, thread: &str) -> Self {
+        let kept = Self(
+            std::env::var_os("STANDIN_TRANSCRIPTS")
+                .and_then(|_| std::env::var_os("CODEX_HOME"))
+                .map(|home| {
+                    PathBuf::from(home)
+                        .join("sessions/2026/12/27")
+                        .join(format!("rollout-2026-12-27T00-00-00-{thread}.jsonl"))
+                }),
+        );
+        kept.line(
+            &json!({"timestamp": "2026-12-27T00:00:00.000Z", "type": "session_meta",
+            "payload": {"id": thread, "cwd": cwd, "timestamp": "2026-12-27T00:00:00.000Z"}}),
+        );
+        kept
+    }
+
+    fn item(&self, payload: Value) {
+        self.line(&json!({"timestamp": "2026-12-27T00:00:00.000Z", "type": "response_item", "payload": payload}));
+    }
+
+    fn event(&self, payload: Value) {
+        self.line(&json!({"timestamp": "2026-12-27T00:00:00.000Z", "type": "event_msg", "payload": payload}));
+    }
+
+    /// Codex's message of `role`.
+    fn said(&self, role: &str, text: &str) {
+        let block = if role == "user" {
+            "input_text"
+        } else {
+            "output_text"
+        };
+        self.item(
+            json!({"type": "message", "role": role, "content": [{"type": block, "text": text}]}),
+        );
+    }
 }
 
 /// Whether this turn is one of the `STANDIN_PHANTOM` ones; the file that says `once` is removed by the first. It records that
@@ -271,6 +367,10 @@ fn claude(args: &[String]) {
         .unwrap_or("00000000-0000-4000-8000-000000000000")
         .to_owned();
     let cwd = std::env::current_dir().unwrap_or_default();
+    let kept = Kept::claude(&cwd, &session);
+    let keep = |kind: &str, message: &Value| {
+        kept.message(&cwd, &session, kind, message.clone(), false);
+    };
     let mut turn = 0_u32;
     let mut waiting: Option<(String, String)> = None;
     for line in std::io::stdin().lock().lines() {
@@ -337,6 +437,10 @@ fn claude(args: &[String]) {
                 if text == "die" {
                     std::process::exit(3);
                 }
+                keep(
+                    "user",
+                    &json!({"role": "user", "content": message["message"]["content"]}),
+                );
                 if flag(args, "resume").is_some() && phantom() {
                     // A turn of the program's own ends, and the message is never taken.
                     send(
@@ -351,18 +455,33 @@ fn claude(args: &[String]) {
                 if text.starts_with("limit") && limited_here() {
                     let said = format!("Claude AI usage limit reached|{LIMIT_RESET}");
                     if text.contains("half way") {
+                        let half = json!({"id": format!("msg_standin_{turn}_half"), "type": "message", "role": "assistant",
+                            "model": "standin-small", "content": [{"type": "text", "text": "Half of it is done."}],
+                            "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}});
+                        keep("assistant", &half);
+                        keep(
+                            "assistant",
+                            &json!({"id": format!("msg_standin_{turn}_work"), "role": "assistant", "model": "standin-small",
+                                "content": [{"type": "tool_use", "id": "toolu_half", "name": "Bash",
+                                    "input": {"command": "true"}}]}),
+                        );
+                        keep(
+                            "user",
+                            &json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_half",
+                                "content": "half the work is on disk"}]}),
+                        );
                         send(
                             &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
-                            "message": {"id": format!("msg_standin_{turn}_half"), "type": "message", "role": "assistant",
-                                "model": "standin-small", "content": [{"type": "text", "text": "Half of it is done."}],
-                                "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+                            "message": half}),
                         );
                     }
+                    let refusal = json!({"id": format!("msg_standin_{turn}_limit"), "type": "message", "role": "assistant",
+                        "model": "<synthetic>", "content": [{"type": "text", "text": said}],
+                        "stop_reason": "stop_sequence", "usage": {"input_tokens": 0, "output_tokens": 0}});
+                    kept.message(&cwd, &session, "assistant", refusal.clone(), true);
                     send(
                         &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
-                        "message": {"id": format!("msg_standin_{turn}_limit"), "type": "message", "role": "assistant",
-                            "model": "<synthetic>", "content": [{"type": "text", "text": said}],
-                            "stop_reason": "stop_sequence", "usage": {"input_tokens": 0, "output_tokens": 0}}}),
+                        "message": refusal}),
                     );
                     send(
                         &json!({"type": "result", "subtype": "success", "is_error": true, "result": said,
@@ -384,6 +503,11 @@ fn claude(args: &[String]) {
                 } else {
                     ("Write", json!({"file_path": file, "content": "standin\n"}))
                 };
+                keep(
+                    "assistant",
+                    &json!({"id": format!("msg_standin_{turn}"), "role": "assistant", "model": "standin-small",
+                        "content": [{"type": "tool_use", "id": tool, "name": name, "input": input}]}),
+                );
                 send(
                     &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
                     "message": {"id": format!("msg_standin_{turn}"), "type": "message", "role": "assistant",
@@ -423,11 +547,17 @@ fn claude(args: &[String]) {
                     );
                     format!("Refused: {text}")
                 };
+                keep(
+                    "user",
+                    &json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool, "content": "File created"}]}),
+                );
+                let last = json!({"id": format!("msg_standin_{turn}_end"), "type": "message", "role": "assistant",
+                    "model": "standin-small", "content": [{"type": "text", "text": said}],
+                    "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}});
+                keep("assistant", &last);
                 send(
                     &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
-                    "message": {"id": format!("msg_standin_{turn}_end"), "type": "message", "role": "assistant",
-                        "model": "standin-small", "content": [{"type": "text", "text": said}],
-                        "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+                    "message": last}),
                 );
                 send(
                     &json!({"type": "result", "subtype": "success", "is_error": false, "result": said,
@@ -444,7 +574,13 @@ fn claude(args: &[String]) {
 
 fn codex(args: &[String]) {
     record_start("codex", args);
-    let mut thread = String::from("th-standin");
+    // A thread kept in a file has a UUID, as Codex's own do.
+    let mut thread = if std::env::var_os("STANDIN_TRANSCRIPTS").is_some() {
+        format!("6f0d1c2e-0000-4000-8000-{:012x}", std::process::id())
+    } else {
+        String::from("th-standin")
+    };
+    let mut kept = Kept(None);
     let mut cwd = PathBuf::from(".");
     let mut turn = 0_u32;
     let mut waiting: Option<(u64, String)> = None;
@@ -487,6 +623,9 @@ fn codex(args: &[String]) {
                         if let Some(dir) = params["cwd"].as_str() {
                             cwd = PathBuf::from(dir);
                         }
+                        if method == "thread/start" {
+                            kept = Kept::codex(&cwd, &thread);
+                        }
                         // A resumed thread keeps the directory it was recorded in, which the request does not show.
                         let recorded = match (
                             params["threadId"].is_string(),
@@ -517,9 +656,17 @@ fn codex(args: &[String]) {
                             &json!({"method": "turn/started", "params": {"threadId": thread,
                             "turn": {"id": turn_id, "items": [], "status": "inProgress", "error": null}}}),
                         );
+                        kept.said("user", &text);
                         if text.starts_with("limit") {
                             // What was done before the limit, then the plan's allowance used up.
                             if text.contains("half way") {
+                                kept.said("assistant", "Half of it is done.");
+                                kept.item(json!({"type": "function_call", "name": "shell", "arguments": "{}",
+                                    "call_id": "call_half"}));
+                                kept.item(
+                                    json!({"type": "function_call_output", "call_id": "call_half",
+                                    "output": "half the work is on disk"}),
+                                );
                                 let item = format!("msg-{turn}-half");
                                 send(
                                     &json!({"method": "item/agentMessage/delta", "params": {"threadId": thread,
@@ -530,6 +677,9 @@ fn codex(args: &[String]) {
                                     "item": {"type": "agentMessage", "id": item, "text": "Half of it is done."}}}),
                                 );
                             }
+                            kept.event(json!({"type": "error",
+                                "message": "You've hit your usage limit. Try again at 4:47 AM."}));
+                            kept.event(json!({"type": "task_complete"}));
                             send(
                                 &json!({"method": "error", "params": {"threadId": thread, "turnId": turn_id,
                                 "willRetry": false, "error": {"message": "You've hit your usage limit. Try again at 4:47 AM.",
@@ -588,6 +738,8 @@ fn codex(args: &[String]) {
                     format!("Refused: {text}")
                 };
                 let item = format!("msg-{turn}");
+                kept.said("assistant", &said);
+                kept.event(json!({"type": "task_complete"}));
                 send(
                     &json!({"method": "item/agentMessage/delta", "params": {"threadId": thread, "turnId": turn_id,
                     "itemId": item, "delta": said}}),

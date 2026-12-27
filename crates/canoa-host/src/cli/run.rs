@@ -849,7 +849,7 @@ fn serve_run(
 }
 
 /// What a follow-up of the run `earlier` goes on with, as its request's metadata carries it: the agent's session, its context,
-/// and the member of its role that ran it.
+/// the member of its role that ran it, until when that one is out of usage, and what the run last wrote.
 fn goes_on(home: &Home, earlier: &str) -> Result<serde_json::Value, String> {
     let rows = runs_of(home).map_err(|failed| failed.why)?;
     let row = rows
@@ -861,13 +861,49 @@ fn goes_on(home: &Home, earlier: &str) -> Result<serde_json::Value, String> {
     let session = row.session_id.clone().ok_or_else(|| {
         format!("run {earlier} has no session of its agent to go on with: it ended before its agent opened one")
     })?;
+    let task = row
+        .task
+        .as_deref()
+        .and_then(|task| serde_json::from_str::<coqui_a2a::model::Task>(task).ok());
     serde_json::to_value(crate::delegate::run::GoesOn {
         session,
         context: row.context_id.clone(),
         member: member_of(&row).filter(|_| row.role.is_some()),
+        used_up_until: task.as_ref().and_then(|task| used_up_until(&row, task)),
+        said: task.as_ref().and_then(last_written),
     })
     .map_err(|error| error.to_string())
 }
+
+/// Until when the login of a run that ran out is out, while that is still to come.
+fn used_up_until(row: &Run, task: &coqui_a2a::model::Task) -> Option<i64> {
+    let ran_out = task.metadata.as_ref()?.get(crate::delegate::run::RAN_OUT)?;
+    let ran_out = serde_json::from_value::<crate::delegate::run::RanOut>(ran_out.clone()).ok()?;
+    let until = ran_out.refills_at.or_else(|| {
+        row.ended
+            .map(|ended| (ended / 1000).saturating_add(crate::roles::hub::UNTIMED_HIT))
+    })?;
+    (until > crate::usage_splice::unix_now()).then_some(until)
+}
+
+/// The last words of a run: its reply, else what it wrote before it stopped, cut short.
+fn last_written(task: &coqui_a2a::model::Task) -> Option<String> {
+    let kept = |name: &str| {
+        let artifact = task
+            .artifacts
+            .as_ref()?
+            .iter()
+            .find(|artifact| artifact.name.as_deref() == Some(name))?;
+        artifact.parts.iter().find_map(|part| part.text.clone())
+    };
+    let text = runner::result_text(task)
+        .filter(|text| !text.is_empty())
+        .or_else(|| kept(crate::delegate::run::PROGRESS))?;
+    Some(text.chars().take(SAID_CHARS).collect())
+}
+
+/// The most of an earlier run's words a follow-up carries.
+const SAID_CHARS: usize = 4096;
 
 /// The id of the role's member that ran `row`, as its task's `served` metadata names it (the row's `member` describes it).
 fn member_of(row: &Run) -> Option<String> {

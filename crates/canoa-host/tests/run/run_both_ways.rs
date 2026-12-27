@@ -791,7 +791,8 @@ fn a_follow_up_on_a_run_whose_runner_was_killed_goes_on_with_its_session() {
 }
 
 #[test]
-fn a_follow_up_whose_login_has_no_room_ends_with_4_is_never_moved_and_does_not_count_seats() {
+fn a_follow_up_whose_login_is_full_goes_to_another_member_and_with_none_is_refused_leaving_no_run()
+{
     let place = Place::new("");
     let state = format!("--state={}", place.scratch.0.join("agent.json").display());
     let program =
@@ -812,10 +813,12 @@ fn a_follow_up_whose_login_has_no_room_ends_with_4_is_never_moved_and_does_not_c
     let id = place.detached("Say first", &["--role", "r"]);
     assert_eq!(completed(&place, &id).trim(), "first");
     assert_eq!(place.tasks()[&id]["agent"], "ana");
-    // Another run of the role takes ana's one seat.
-    let busy = place.detached("Wait", &["--role", "r"]);
-    reaches(&place, &busy, "working");
-    assert_eq!(place.tasks()[&busy]["agent"], "ana");
+    // Two other runs of the role take ana's one seat and bea's.
+    let ana = place.detached("Wait", &["--role", "r"]);
+    reaches(&place, &ana, "working");
+    let bea = place.detached("Wait", &["--role", "r"]);
+    reaches(&place, &bea, "working");
+    assert_eq!(place.tasks()[&bea]["agent"], "bea");
     let output = place.run(&["task", &id, "--send", "Earlier"]);
     assert_eq!(
         output.status.code(),
@@ -825,18 +828,18 @@ fn a_follow_up_whose_login_has_no_room_ends_with_4_is_never_moved_and_does_not_c
         place.tasks()
     );
     let why = said(&output);
-    assert!(why.contains("ana") && why.contains("never moved"), "{why}");
-    // bea had room, and took nothing.
     assert!(
-        place.tasks().values().all(|row| row["agent"] != "bea"),
-        "{:?}",
-        place.tasks()
+        why.contains("was not followed up") && why.contains("ana"),
+        "{why}"
     );
-    let output = place.run(&["task", &busy, "--stop"]);
+    // The refused try is no run, and the first run is followed by none.
+    let rows = place.tasks();
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[&id]["followed_by"], Value::Null, "{rows:?}");
+    // Once bea has room the words go on there, ana's seat still taken. The stopped run's seat is given back as its runner ends,
+    // which may come just after its row said it was canceled.
+    let output = place.run(&["task", &bea, "--stop"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    // The follow-up that found no room never opened the session, so it does not count: once ana has room, the same words go
-    // on with the conversation. The stopped run's seat is given back as its runner ends, which may come just after its row
-    // said it was canceled: until then the login is still full, and each follow-up that found no room is replaced by the next.
     let until = Instant::now() + Duration::from_secs(60);
     let next = loop {
         let output = place.run(&["task", &id, "--send", "Earlier"]);
@@ -847,11 +850,12 @@ fn a_follow_up_whose_login_has_no_room_ends_with_4_is_never_moved_and_does_not_c
         assert_eq!(output.status.code(), Some(0), "{}", said(&output));
         break String::from_utf8_lossy(&output.stdout).trim().to_owned();
     };
-    let reply = completed(&place, &next);
-    assert!(reply.contains("earlier: Say first"), "{reply}");
+    completed(&place, &next);
     let rows = place.tasks();
-    assert_eq!(rows[&next]["agent"], "ana");
+    assert_eq!(rows[&next]["agent"], "bea");
     assert_eq!(rows[&id]["followed_by"], next.as_str());
+    let output = place.run(&["task", &ana, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
 #[test]
