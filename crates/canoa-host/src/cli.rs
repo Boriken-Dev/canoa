@@ -18,6 +18,7 @@ use crate::{HostLine, Origin, ProviderOptions, peers};
 
 mod args;
 mod bridge;
+mod browser;
 mod commands;
 mod history;
 mod link;
@@ -256,9 +257,22 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
             protocol,
             revoke,
         } => bridge::grant(&peer, &protocol, revoke, front),
-        Command::McpConfig { peer, name } => {
-            commands::print(front, &bridge::mcp_config(&peer, &name, front)?)
+        Command::McpConfig {
+            peer,
+            browser,
+            ssh,
+            name,
+        } => {
+            let printed = match (peer, browser) {
+                (Some(peer), _) => bridge::mcp_config(&peer, name.as_deref(), front)?,
+                (None, Some(browser)) => {
+                    browser::mcp_config(&browser, ssh.as_deref(), name.as_deref(), front)?
+                }
+                (None, None) => return Err(Failed::usage("--browser or --peer names whose tools")),
+            };
+            commands::print(front, &printed)
         }
+        Command::BrowserMcp { browser } => browser::serve(&browser, front),
         Command::McpShim { peer } => bridge::mcp_shim(peer.as_deref(), front),
         Command::AgentGuard { pid } => {
             bridge::agent_guard(pid);
@@ -472,6 +486,7 @@ impl Cli {
                 | Command::Agent(..)
                 | Command::Launch { .. }
                 | Command::McpBridge
+                | Command::BrowserMcp { .. }
                 | Command::NativeHost { .. }
                 | Command::Link(_)
                 | Command::McpShim { .. }

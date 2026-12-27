@@ -52,6 +52,9 @@ pub const TOOLS: &str = "@tools";
 /// `powerpoint`) to the host's sessions. No proof is made on it: the door is this user's own, and the host takes it only with
 /// `[host.web] office_local` on, the setting that already lets this user's own programs act for the Office pane.
 pub const OFFICE_TOOLS: &str = "@office-tools";
+/// What a program of this user opens to reach a browser's tools, with the name the browser's extension registered after it
+/// (`@browser:edge`). No proof is made on it: the door is this user's own. What such a program may do is the extension's to say.
+pub const BROWSER: &str = "@browser:";
 /// What the pairing door is opened as.
 pub const PAIR: &str = "@pair";
 /// How long a relay waits for the door to answer.
@@ -169,6 +172,51 @@ fn knock(home: &Path, origin: &str, open: &str) -> io::Result<Option<Stream>> {
     Ok(Some(stream))
 }
 
+/// Why the door did not open an entry.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Shut {
+    /// Nothing listens at the door.
+    NotRunning,
+    /// The door could not be reached or said no, with why.
+    Refused(String),
+}
+
+/// What the door answers a request with: that it is open, or why not.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct DoorAnswer {
+    opened: bool,
+    error: Option<String>,
+}
+
+/// Asks the door of the host that holds `home` for `entry`; the stream is the link, past the door's answer.
+pub(crate) fn open_entry(home: &Path, origin: &str, entry: &str) -> Result<Stream, Shut> {
+    let stream = match knock(home, origin, entry) {
+        Ok(Some(stream)) => stream,
+        Ok(None) => return Err(Shut::NotRunning),
+        Err(error) => {
+            return Err(Shut::Refused(format!(
+                "the door could not be reached: {error}"
+            )));
+        }
+    };
+    let answer: DoorAnswer = read_frame(&stream, MAX_PREAMBLE)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice::<DoorAnswer>(&bytes).ok())
+        .unwrap_or_default();
+    if let Some(error) = answer.error {
+        return Err(Shut::Refused(error.chars().take(200).collect()));
+    }
+    if !answer.opened {
+        return Err(Shut::Refused("the door gave no answer".to_owned()));
+    }
+    stream
+        .set_read_timeout(None)
+        .map_err(|error| Shut::Refused(error.to_string()))?;
+    Ok(stream)
+}
+
 /// The pairing door's side of its first message: the origin the browser reported, once the connection has asked for `@pair`.
 /// The answer that it is open is sent here.
 pub fn accept_pairing(channel: &pipe::PipeChannel) -> Option<String> {
@@ -198,7 +246,7 @@ pub(crate) fn note_door(db: &crate::host_db::HostDb, error: Option<&str>) {
 
 /// Why the host that holds `home` has no door, in the words it noted; none when it says the door is open, says nothing, or the
 /// database cannot be read.
-fn door_error(home: &Path) -> Option<String> {
+pub(crate) fn door_error(home: &Path) -> Option<String> {
     let db = crate::host_db::HostDb::open(Some(home)).ok()?;
     let status = db
         .store()
@@ -353,7 +401,7 @@ pub(crate) fn same_user(identity: &OsIdentity) -> io::Result<bool> {
 }
 
 /// Whether a host holds the home now.
-fn running(home: &Home) -> bool {
+pub(crate) fn running(home: &Home) -> bool {
     matches!(home.probe(), Err(LockError::Held { .. }))
 }
 
@@ -693,31 +741,13 @@ impl<W: Write + Send + 'static> Relay<W> {
         if entry.is_empty() || entry.len() > 256 {
             return Err("no such entry".to_owned());
         }
-        let stream = match knock(self.home.dir(), &self.origin, entry) {
-            Ok(Some(stream)) => stream,
-            Ok(None) if entry == PAIR => {
-                return Err(
-                    "Canoa is not waiting to pair a browser: ask it to show a PIN first".to_owned(),
-                );
+        open_entry(self.home.dir(), &self.origin, entry).map_err(|shut| match shut {
+            Shut::NotRunning if entry == PAIR => {
+                "Canoa is not waiting to pair a browser: ask it to show a PIN first".to_owned()
             }
-            Ok(None) => return Err("Canoa is not running".to_owned()),
-            Err(error) => return Err(format!("the door could not be reached: {error}")),
-        };
-        let reply = read_frame(&stream, MAX_PREAMBLE)
-            .ok()
-            .flatten()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .ok_or_else(|| "the door gave no answer".to_owned())?;
-        if let Some(error) = reply.get("error").and_then(Value::as_str) {
-            return Err(error.chars().take(200).collect());
-        }
-        if reply.get("opened") != Some(&Value::Bool(true)) {
-            return Err("the door gave no answer".to_owned());
-        }
-        stream
-            .set_read_timeout(None)
-            .map_err(|error| error.to_string())?;
-        Ok(stream)
+            Shut::NotRunning => "Canoa is not running".to_owned(),
+            Shut::Refused(why) => why,
+        })
     }
 }
 

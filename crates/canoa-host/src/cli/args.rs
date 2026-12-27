@@ -289,15 +289,29 @@ pub(super) enum Command {
         #[arg(long)]
         revoke: bool,
     },
-    /// Print the `mcpServers` entry that gives an MCP client on this machine a peer's tools, such as a browser's. It holds
-    /// nothing secret and stays good across restarts of either side.
+    /// Print the `mcpServers` entry that gives an MCP client on this machine a browser's tools through the host (--browser), or a
+    /// peer's (--peer). It holds nothing secret and stays good across restarts of either side.
     McpConfig {
         /// The peer whose tools to reach, by its id.
+        #[arg(long, required_unless_present = "browser", conflicts_with = "browser")]
+        peer: Option<String>,
+        /// The browser whose tools to reach, by the name its extension gives itself: `edge`, `chrome`.
         #[arg(long)]
-        peer: String,
+        browser: Option<String>,
+        /// The computer the browser is on, as `ssh` takes it: the entry runs this program there. Needs a key ssh uses without asking.
+        #[arg(long, requires = "browser")]
+        ssh: Option<String>,
         /// What the client calls this server.
-        #[arg(long, default_value = coqui_acp_bridge::standing::DEFAULT_NAME)]
-        name: String,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Serve a browser's tools as an MCP server on standard input and output, for an agent that runs outside any session: what
+    /// `mcp-config --browser` prints. Reaches the extension through the host of this computer, and starts the host, as the
+    /// extension's Start does, when a tool is called and none runs. Ends when standard input closes.
+    BrowserMcp {
+        /// The browser, by the name its extension gives itself: `edge`, `chrome`.
+        #[arg(long)]
+        browser: String,
     },
     /// The stdio MCP server that `mcp-offer/1` declares to an agent: carries its lines to the peer that offered it. With --peer,
     /// the one `mcp-config` prints, which finds that peer's standing stream.

@@ -465,17 +465,22 @@ pub(super) fn native(action: NativeAction, front: &dyn Front) -> Result<(), Fail
     }
 }
 
-/// What a browser starts: relays native messages on this process's standard streams to the host of the home.
-pub(super) fn native_host(origin: &str, front: &dyn Front) -> Result<(), Failed> {
-    let home = home_of(front)?;
-    let layers = Layers::resolve(
+/// canoa.cfg's files as the environment names them, for a command that takes no `--config`.
+pub(super) fn layers_in_environment() -> Result<Layers, Failed> {
+    Layers::resolve(
         std::env::var(canoa::brand::CONFIG)
             .ok()
             .as_deref()
             .filter(|value| !value.is_empty()),
         false,
     )
-    .map_err(Failed::usage)?;
+    .map_err(Failed::usage)
+}
+
+/// What a browser starts: relays native messages on this process's standard streams to the host of the home.
+pub(super) fn native_host(origin: &str, front: &dyn Front) -> Result<(), Failed> {
+    let home = home_of(front)?;
+    let layers = layers_in_environment()?;
     crate::native::relay(
         &home,
         &layers,

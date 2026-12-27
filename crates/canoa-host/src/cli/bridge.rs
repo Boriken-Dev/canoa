@@ -39,7 +39,7 @@ fn home_dir(front: &dyn Front) -> Result<PathBuf, Failed> {
 }
 
 /// The program that runs `agent-guard` and `mcp-shim`: the one that runs this host's own commands.
-fn helper(front: &dyn Front) -> Result<Helper, Failed> {
+pub(super) fn helper(front: &dyn Front) -> Result<Helper, Failed> {
     let program = front
         .program()
         .map_err(|error| Failed::run(format!("this program cannot find itself: {error}")))?;
@@ -202,7 +202,12 @@ pub(super) fn discover(seconds: u64) -> Result<(), Failed> {
     ended(discover::run(seconds))
 }
 
-pub(super) fn mcp_config(peer: &str, name: &str, front: &dyn Front) -> Result<String, Failed> {
+pub(super) fn mcp_config(
+    peer: &str,
+    name: Option<&str>,
+    front: &dyn Front,
+) -> Result<String, Failed> {
+    let name = name.unwrap_or(coqui_acp_bridge::standing::DEFAULT_NAME);
     mcp_shim::config(&helper(front)?, Some(&home_dir(front)?), peer, name).map_err(Failed::usage)
 }
 

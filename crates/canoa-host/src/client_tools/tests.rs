@@ -501,8 +501,10 @@ fn a_server_says_how_to_use_it_only_where_the_host_has_words_for_it_and_never_in
     let hub = hub();
     let (outlook, thread_outlook) = connect(&hub, "o", providing());
     register(&outlook, "outlook");
-    let (browser, thread_browser) = connect(&hub, "b", providing());
-    register(&browser, "browser");
+    let (notes, thread_notes) = connect(&hub, "n", providing());
+    register(&notes, "notes");
+    let (edge, thread_edge) = connect(&hub, "b", providing());
+    register(&edge, "edge");
     let link = ready(&hub);
     let _ = link.client_said(session_new(2));
     let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}});
@@ -526,14 +528,20 @@ fn a_server_says_how_to_use_it_only_where_the_host_has_words_for_it_and_never_in
     for word in ["outlook_open_item", "never its text"] {
         assert!(outlook_says.contains(word), "{word}: {outlook_says}");
     }
+    assert!(
+        said["edge"]
+            .as_deref()
+            .is_some_and(|words| words.contains("browser_snapshot"))
+    );
     assert_eq!(
-        said["browser"], None,
+        said["notes"], None,
         "nothing is said of a provider the host has no words for"
     );
     link.close();
-    drop((outlook, browser));
+    drop((outlook, notes, edge));
     thread_outlook.join().expect("ends");
-    thread_browser.join().expect("ends");
+    thread_notes.join().expect("ends");
+    thread_edge.join().expect("ends");
 }
 
 #[test]

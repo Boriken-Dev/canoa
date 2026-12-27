@@ -195,6 +195,7 @@ fn only_what_a_host_runs_for_itself_counts_as_its_own() {
     };
     assert!(own(&["launch", "x"]));
     assert!(own(&["mcp-bridge"]));
+    assert!(own(&["browser-mcp", "--browser", "edge"]));
     assert!(own(&["helper", "a-library", "--model", "m"]));
     assert!(own(&["hook-forward", "--channel", "x", "start"]));
     assert!(own(&["hook-forward", "--channel", "x", "env-tool"]));

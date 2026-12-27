@@ -121,6 +121,12 @@ fn meet(
         reply(channel, &json!({ "error": "not a native door request" }));
         return;
     };
+    if let Some(browser) = wanted.open.strip_prefix(native::BROWSER) {
+        // It proves nothing and stays as long as its program: it is no longer one of the connections still to prove a key.
+        drop(entered);
+        browser_link(shared, browser, channel);
+        return;
+    }
     let target = match wanted.open.as_str() {
         native::HELLO => {
             reply(channel, hello);
@@ -214,6 +220,28 @@ fn office_tools_link(shared: &Arc<Shared>, on: bool, channel: &pipe::PipeChannel
         channel,
         Some(&crate::client_tools::OFFICE_PROVIDERS),
     );
+}
+
+/// `@browser:NAME`: a program of this user that runs outside any session reaches the tools of the browser that registered as NAME.
+/// Whether it may do more than ask for one tab is the extension's to say, by what the person turned on there.
+fn browser_link(shared: &Arc<Shared>, browser: &str, channel: &Arc<pipe::PipeChannel>) {
+    use crate::client_tools::{MAX_MESSAGE, program};
+    if !program::is_browser(browser) {
+        say(
+            channel,
+            &Turned {
+                error: "no browser has such a name",
+            },
+        );
+        return;
+    }
+    if !say(channel, &Opened { opened: true }) {
+        return;
+    }
+    channel.set_max_message(MAX_MESSAGE);
+    shared
+        .client_tools
+        .serve_program(browser, channel, &shared.stopped);
 }
 
 /// The origin of the host's own web server as `hello` claims it, for a page on this computer that the extension serves: `http` or
