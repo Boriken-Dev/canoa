@@ -1324,6 +1324,21 @@ fn a_run_is_refused_without_a_guard_it_allows_and_says_what_else_it_started_with
         said(&output)
     );
     assert_eq!(row["left_out"], serde_json::json!([why]), "{row}");
+    // A wait says it too, on standard error: what it prints is the run.
+    let id = row["id"].as_str().expect("an id");
+    for args in [
+        &["task", id, "--wait"][..],
+        &["task", "wait", id],
+        &["task", "wait", id, "--json"],
+    ] {
+        let waited = place.run(args);
+        assert_eq!(waited.status.code(), Some(0), "{}", said(&waited));
+        assert!(
+            String::from_utf8_lossy(&waited.stderr).contains(why),
+            "{args:?}: {}",
+            said(&waited)
+        );
+    }
 
     set("allow_hooks = { gone = true }", "");
     let (output, row) = run_to_the_end(&place);

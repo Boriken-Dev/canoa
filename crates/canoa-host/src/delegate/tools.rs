@@ -376,7 +376,8 @@ fn state_name(state: &TaskState) -> String {
         .to_ascii_lowercase()
 }
 
-/// A task as `task_status` answers it, with the member and attempt a role gave it as they stand now.
+/// A task as `task_status` answers it, with the member and attempt a role gave it as they stand now, and the overlays its agent
+/// started without.
 fn described(engine: &Engine, session: &Session, task: &Task) -> Value {
     let mut out = describe(task, engine.config.result_bytes);
     if let Some(served) = session.served_of(&task.id) {
@@ -385,6 +386,10 @@ fn described(engine: &Engine, session: &Session, task: &Task) -> Value {
             out["source"] = agent.clone();
         }
         out["served"] = served;
+    }
+    let left_out = session.left_out_of(&task.id);
+    if !left_out.is_empty() {
+        out["left_out"] = Value::from(left_out);
     }
     out
 }

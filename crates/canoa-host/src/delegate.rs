@@ -702,6 +702,13 @@ impl Session {
         self.child_of(task)?.served()
     }
 
+    /// The overlays the agent of the task started without, each with why; none for a task that is not this session's.
+    fn left_out_of(&self, task: &str) -> Vec<String> {
+        self.child_of(task)
+            .map(|child| child.left_out())
+            .unwrap_or_default()
+    }
+
     /// The task `task` of this session, running or among the last that ended.
     pub(crate) fn child_of(&self, task: &str) -> Option<Arc<child::Child>> {
         lock(&self.children).get(task).cloned().or_else(|| {

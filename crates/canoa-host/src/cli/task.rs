@@ -473,6 +473,17 @@ fn not_an_option(question: &Question, said: &str) -> String {
     )
 }
 
+/// Says each overlay the run's agent started without, beside the reply, which a caller may be reading alone.
+fn say_left_out(front: &dyn Front, task: Option<&Task>) {
+    for line in task.into_iter().flat_map(runner::left_out) {
+        front.say(&format!(
+            "{}: {}",
+            canoa::brand::PROGRAM,
+            said::shown(&line)
+        ));
+    }
+}
+
 /// `read` of the runs, tried again for as long as a wait goes on trying: a database that is busy or briefly away says nothing of the
 /// run.
 ///
@@ -503,14 +514,7 @@ pub(super) fn finish(
     let now = read_again(|| rows.now())?;
     let shown = shown_of(home, row, now).to_owned();
     let task = task_of(row);
-    // Beside the reply, which a caller may be reading alone.
-    for line in task.iter().flat_map(runner::left_out) {
-        front.say(&format!(
-            "{}: {}",
-            canoa::brand::PROGRAM,
-            said::shown(&line)
-        ));
-    }
+    say_left_out(front, task.as_ref());
     let reply = task.as_ref().and_then(runner::result_text);
     if let (Some(out), Some(reply)) = (out, &reply) {
         std::fs::write(out, reply).map_err(Failed::run)?;
@@ -777,7 +781,9 @@ fn told(
 ) -> Result<(), Failed> {
     show(front, home, row, rows, (json, false))?;
     let (shown, failure) = standing_of(home, rows, row)?;
-    if !json && let Some(task) = task_of(row) {
+    let task = task_of(row);
+    say_left_out(front, task.as_ref());
+    if !json && let Some(task) = task {
         if let Some(question) = question_of(&task) {
             print(front, &question_lines(&question))?;
         }

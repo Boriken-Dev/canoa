@@ -2553,6 +2553,43 @@ fn a_task_asked_for_by_role_runs_on_the_first_member_and_a_limit_starts_it_again
 }
 
 #[test]
+fn task_status_says_which_overlays_the_agent_started_without() {
+    let dir = Scratch::new();
+    let work = directory(&dir.0, "work");
+    let host = Hosted::start(&format!(
+        "{}{}{}profiles = [\"p\"]\n[host.profiles.p]\noverlays = [\"gone\"]\n",
+        agent("parent", "default,manual,bypass", ""),
+        agent("plain", "default,manual,bypass", ""),
+        agent("child", "default,manual,bypass", ""),
+    ));
+    let link = host.local.open("parent").expect("a link");
+    let mut convo = Convo::new(&link);
+    let session = convo.open(true, &work);
+    let mut asked = |source: &str| {
+        let handed = called(
+            &mut convo,
+            &session,
+            "delegate_task",
+            &json!({"source": source, "task": "Say hello"}),
+        )
+        .expect("a task");
+        let status = convo.status(&session, handed["taskId"].as_str().expect("an id"), 20_000);
+        assert_eq!(status["state"], "completed", "{status}");
+        status
+    };
+    let status = asked("child");
+    let left_out = status["left_out"][0].as_str().unwrap_or_default();
+    assert!(
+        left_out.starts_with("overlay:gone: left out: it is not installed"),
+        "{status}"
+    );
+    let status = asked("plain");
+    assert!(status.get("left_out").is_none(), "{status}");
+    drop(link);
+    host.stop();
+}
+
+#[test]
 fn a_role_without_retry_fails_the_task_with_the_limit_and_one_with_no_member_left_says_so() {
     let dir = Scratch::new();
     let work = directory(&dir.0, "work");
