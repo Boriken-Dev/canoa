@@ -138,8 +138,8 @@ class _Body extends StatelessWidget {
                           kit: hub.kit(),
                           onDock: () => unawaited(hub.moveBack(session)),
                           renderers: switch (hub.speakerIn(windowId, session.id)) {
-                            final ReplySpeaker speaker => replyRenderers(speaker),
-                            null => chat.ChatRenderers.none,
+                            final ReplySpeaker speaker => replyRenderers(speaker).merge(hub.renderers()),
+                            null => hub.renderers(),
                           },
                           speaker: hub.speakerIn(windowId, session.id),
                         ),

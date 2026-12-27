@@ -198,6 +198,8 @@ extension SessionUpdates on SessionStore {
     unawaited(_contextSubscriptions.remove(session.id)?.cancel());
     _contextSubscriptions[session.id] = client.updates.listen((update) {
       if (update.sessionId != session.remoteSessionId) return;
+      // A turn carrying the person's answers is drawn as such, by every view of the conversation.
+      askTurns.heard(update.raw);
       if (a2uiCarried(update.raw['_meta']) case final carried?) {
         a2uiOf(session).carry(carried);
       }

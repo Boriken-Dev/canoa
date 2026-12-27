@@ -1,5 +1,5 @@
 import 'package:caney/shell.dart' show AppSection, ShellBreakpoints, ShellFrame, ShellFrameController, ShellNotices, ShellPanel;
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show TargetPlatform, ValueListenable, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -42,11 +42,13 @@ AppSection canoaSection({
   bool ownsLayoutToggles = false,
   ShellPanel? right,
   ShellPanel? bottom,
+  ValueListenable<int>? badge,
 }) => AppSection(
   id: id,
   label: label,
   tooltip: tooltip,
   icon: icon,
+  badge: badge,
   symbol: _RailMark(id: id, icon: icon, symbol: symbol),
   atFoot: atFoot,
   sideMin: CanoaLayout.minIndex,

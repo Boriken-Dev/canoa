@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:caney/shell.dart' show AppSection, PanelSlot, ShellForm, ShellFrameController, ShellPanel;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show KeyUpEvent;
 
 import '../assistant/assistant.dart';
 import '../assistant/assistant_panel.dart';
+import '../asks/asks_feature.dart';
+import '../asks/asks_view.dart';
 import '../chat/composer.dart' show ComposerKit;
 import '../chat/palette.dart' show shortcutTable;
 import '../l10n/app_text.dart';
@@ -87,11 +90,16 @@ class CanoaHome extends StatelessWidget {
     this.shortcutOverrides = const {},
     this.tasks,
     this.assistant,
+    this.asks,
   });
 
   /// The assistant: its button in the rail, its shortcut and its panel over the app; null where the app has none (a client with no
   /// host). The chat-only app has no panel: it lists the assistant first among its conversations.
   final AssistantController? assistant;
+
+  /// What the host's agents left for the person: the "For you" section and the marks on the conversations' rows; null where the app
+  /// has no host or may not read them.
+  final AsksFeature? asks;
 
   /// The host's installs, updates and removals, shown at the foot of the section rail.
   final StoreJobs? tasks;
@@ -142,6 +150,7 @@ class CanoaHome extends StatelessWidget {
 
   Widget _rail(BuildContext context) => SessionRail(
     store: store,
+    asks: asks,
     onNewSession: onNewSession,
     onReopen: onReopen,
     running: running,
@@ -166,6 +175,7 @@ class CanoaHome extends StatelessWidget {
     onNewSession: onNewSession,
     onSettings: onSettings,
     onStop: () => stopActiveSession(store),
+    onAsks: asks?.show,
     onHosts: onHosts,
     onLoadout: onLoadout,
     onLoadouts: onLoadouts,
@@ -269,8 +279,8 @@ class CanoaHome extends StatelessWidget {
 
   /// The sections, in the rail's order.
   List<AppSection> _sections(BuildContext context, {required bool narrow, required ConversationPanels? panels}) {
-    AppSection section(String id, String symbol, Widget main, {Widget? index, String? tooltip, bool atFoot = false, bool ownsLayoutToggles = false, ShellPanel? right, ShellPanel? bottom}) =>
-        canoaSection(id: id, label: context.t('nav.$id'), symbol: symbol, main: main, index: index, tooltip: tooltip, atFoot: atFoot, ownsLayoutToggles: ownsLayoutToggles, right: right, bottom: bottom);
+    AppSection section(String id, String symbol, Widget main, {Widget? index, String? tooltip, bool atFoot = false, bool ownsLayoutToggles = false, ShellPanel? right, ShellPanel? bottom, ValueListenable<int>? badge}) =>
+        canoaSection(id: id, label: context.t('nav.$id'), symbol: symbol, main: main, index: index, tooltip: tooltip, atFoot: atFoot, ownsLayoutToggles: ownsLayoutToggles, right: right, bottom: bottom, badge: badge);
     return [
       section(
         CanoaLayout.conversations,
@@ -304,6 +314,7 @@ class CanoaHome extends StatelessWidget {
         ),
       ),
       if (!chatOnly) ...[
+        if (asks case final asks?) section(AsksFeature.section, 'asks', AsksView(feature: asks), badge: asks.due),
         section(HostsController.section, 'hosts', hostsPage, index: hostsIndex),
         section('terminal', 'terminal', terminalMain, index: terminalIndex),
         if (usagePage case final page?) section('usage', 'usage', page, index: usageIndex),

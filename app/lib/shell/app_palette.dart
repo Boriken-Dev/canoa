@@ -98,6 +98,7 @@ Future<void> showAppPalette(
   required VoidCallback onNewSession,
   required VoidCallback onSettings,
   required VoidCallback onStop,
+  VoidCallback? onAsks,
   VoidCallback? onHosts,
   VoidCallback? onLoadout,
   VoidCallback? onLoadouts,
@@ -152,6 +153,7 @@ Future<void> showAppPalette(
                 CommandItem(label: t('start.open_in_app'), run: onSettings, detail: t('palette.open_in_app_detail'), icon: Icons.open_in_new)
               else ...[
                 CommandItem(label: t('nav.settings'), run: onSettings, icon: Icons.settings_outlined),
+                if (onAsks != null) CommandItem(label: t('nav.asks'), run: onAsks, icon: Icons.inbox_outlined),
                 if (onLoadouts != null) CommandItem(label: t('nav.loadouts'), run: onLoadouts, icon: Icons.inventory_2_outlined),
                 if (onLoadout != null) CommandItem(label: t('nav.store'), run: onLoadout, icon: Icons.storefront_outlined),
                 if (onHosts != null) CommandItem(label: t('nav.hosts'), run: onHosts, detail: t('palette.hosts_detail'), icon: Icons.lan_outlined),

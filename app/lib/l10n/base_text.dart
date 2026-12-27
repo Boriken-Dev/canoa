@@ -12,6 +12,7 @@ const Map<String, IconData> baseSymbols = {
   'loadouts': Icons.inventory_2_outlined,
   'store': Icons.storefront_outlined,
   'settings': Icons.settings_outlined,
+  'asks': Icons.inbox_outlined,
   'sign_out': Icons.logout_rounded,
   'account': Icons.person_outline,
   'switch_user': Icons.swap_horiz_rounded,

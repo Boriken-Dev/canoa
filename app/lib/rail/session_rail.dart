@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../asks/asks_feature.dart';
 import '../brand.dart';
 import '../l10n/app_text.dart';
+import '../listenable.dart';
 import '../ledger/ledger_list.dart';
 import '../ledger/running_sessions.dart';
 import '../ledger/session_ledger.dart';
@@ -40,6 +42,7 @@ class SessionRail extends StatefulWidget {
     this.onScroll,
     this.now = DateTime.now,
     this.touch,
+    this.asks,
   });
 
   final SessionStore store;
@@ -75,6 +78,9 @@ class SessionRail extends StatefulWidget {
 
   /// Whether the menu button always shows, as a touch screen needs; null follows the platform.
   final bool? touch;
+
+  /// What the agents left for the person, which a conversation's row marks while any waits; null where the app reads none.
+  final AsksFeature? asks;
 
   @override
   State<SessionRail> createState() => _SessionRailState();
@@ -227,6 +233,7 @@ class _SessionRailState extends State<SessionRail> {
                 active: session.id == store.selectedId,
                 now: now,
                 touch: widget.touch ?? _touchPlatform,
+                asks: widget.asks,
                 onOpen: () {
                   if (widget.opensInWindow && widget.onOpenWindow != null && !session.isDraft) {
                     unawaited(_openWindow(context, session));
@@ -369,8 +376,10 @@ class _SessionRow extends StatefulWidget {
     required this.onFork,
     required this.onClose,
     this.onOpenWindow,
+    this.asks,
   });
 
+  final AsksFeature? asks;
   final SessionStore store;
   final ChatSession session;
   final bool active;
@@ -398,6 +407,7 @@ typedef _RowView = ({
   bool bypass,
   String? location,
   String age,
+  int forYou,
 });
 
 class _SessionRowState extends State<_SessionRow> {
@@ -418,6 +428,10 @@ class _SessionRowState extends State<_SessionRow> {
       bypass: widget.store.inBypass(session),
       location: locationOf(session),
       age: ageLabel(widget.now, session.lastActivity),
+      forYou: switch (session.remoteSessionId) {
+        final remote? => widget.asks?.model.dueCount(remote) ?? 0,
+        null => 0,
+      },
     );
   }
 
@@ -489,7 +503,17 @@ class _SessionRowState extends State<_SessionRow> {
   }
 
   @override
-  Widget build(BuildContext context) => SelectedBuilder<_RowView>(listenable: widget.store, select: _view, builder: _content);
+  Widget build(BuildContext context) => SelectedBuilder<_RowView>(listenable: _followed(), select: _view, builder: _content);
+
+  /// The store, and the asks where there are any; the same object while both stay.
+  Listenable _followed() {
+    final asks = widget.asks;
+    if (asks == null) return widget.store;
+    if (_follows?.$1 != (widget.store, asks)) _follows = ((widget.store, asks), Listenable.merge([widget.store, asks.model.listenable]));
+    return _follows!.$2;
+  }
+
+  ((SessionStore, AsksFeature), Listenable)? _follows;
 
   Widget _content(BuildContext context, _RowView view) {
     final chat = context.chatLook;
@@ -527,6 +551,16 @@ class _SessionRowState extends State<_SessionRow> {
               title: Row(children: [
                 if (view.source != null) ...[SourceMark.of(view.source, size: 14), const SizedBox(width: 6)],
                 Expanded(child: Text(view.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                // Quiet, and apart from the state: a session that waits for no answer goes on working.
+                if (view.forYou > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Tooltip(
+                      message: context.t('asks.count', {'n': view.forYou}),
+                      excludeFromSemantics: true,
+                      child: Icon(Icons.inbox_outlined, key: const Key('row-for-you'), size: 13, color: chat.muted, semanticLabel: context.t('asks.count', {'n': view.forYou})),
+                    ),
+                  ),
                 if (view.pinned) Icon(Icons.push_pin, size: 12, color: chat.muted),
               ]),
               subtitle: Row(children: [

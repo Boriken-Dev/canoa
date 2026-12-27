@@ -19,7 +19,7 @@ import 'served/portal_sign_in.dart' show PortalSignInClient;
 import 'served/portal_sign_in_page.dart' show PortalSignInApp;
 import 'served/served_app.dart';
 import 'served/host_start.dart' show discoverServedStarting;
-import 'desktop/control_client.dart' show ControlFailed;
+import 'desktop/control_client.dart' show ControlFailed, hostWords;
 import 'desktop/host_services.dart';
 import 'config/canoa_config.dart';
 import 'config/connection.dart' show Connection, ConnectionKind, ConnectionTransport;
@@ -87,6 +87,13 @@ import 'chat/delegate_dialog.dart';
 import 'chat/git_changes.dart' show GitReader;
 import 'package:canoa_client/chat/timing_log.dart';
 import 'chat/inspector_surfaces.dart';
+import 'package:canoa_client/asks/ask.dart';
+import 'package:canoa_client/asks/asks_host.dart';
+import 'package:canoa_client/asks/asks_model.dart';
+import 'asks/ask_reference.dart' show referenceBytes;
+import 'asks/ask_turns.dart' show askTurnRenderers;
+import 'asks/asks_feature.dart';
+import 'surfaces/asks_surface.dart';
 import 'files/viewers/file_viewer.dart' show ViewerChoices, ViewerRegistry;
 import 'files/viewers/standard_viewers.dart';
 import 'surfaces/a2ui/overlay_views.dart' show OverlayView, OverlayViews;
@@ -775,7 +782,7 @@ class _CanoaAppState extends State<CanoaApp> {
 
   late final WorkSurfaces _surfaces = widget.surfaces == null
       ? WorkSurfaces(
-          [...builtInSurfaces(), FilesSurface(_filesOf, canWrite: () => _grants?.may(HostGrants.filesWrite) ?? (widget.served == null), viewers: _fileViewers), TerminalSurface(_terminalOf, kinds: () => _panelTabs?.terminals ?? const [])],
+          [...builtInSurfaces(), AsksSurface(() => _asks), FilesSurface(_filesOf, canWrite: () => _grants?.may(HostGrants.filesWrite) ?? (widget.served == null), viewers: _fileViewers), TerminalSurface(_terminalOf, kinds: () => _panelTabs?.terminals ?? const [])],
           added: () => [
             // A log is the host's own diagnostics: only a key that may change the host's settings reads it.
             if (_panelTabs case final kinds? when _grants?.may(HostGrants.hosting) ?? false)
@@ -790,7 +797,7 @@ class _CanoaAppState extends State<CanoaApp> {
             // The views an agent drew, each of the session it was drawn in.
             for (final (session, views, view) in store.a2uiViews()) A2uiViewSurface(session.id, views, view),
           ],
-          addedChanged: Listenable.merge([?_panelTabs, store.a2uiChanged]),
+          addedChanged: Listenable.merge([?_panelTabs, store.a2uiChanged, _asksMoved]),
         )
       : WorkSurfaces(widget.surfaces!);
 
@@ -1273,7 +1280,7 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// The conversations shown in a window of their own.
   late final AppWindows _windows = widget.popoutWindows ?? context.getInheritedWidgetOfExactType<AppWindowsScope>()?.windows ?? InlineWindows();
-  late final PopoutHub _popout = PopoutHub(store, _windows, reader: _reader, onVoiceMode: _voiceModeChanged, frame: _windowFrame, kit: () => _kit);
+  late final PopoutHub _popout = PopoutHub(store, _windows, reader: _reader, onVoiceMode: _voiceModeChanged, frame: _windowFrame, kit: () => _kit, renderers: () => _chatRenderers);
 
   /// The files and terminals shown in a window of their own.
   late final ItemWindows _itemWindows = ItemWindows(_windows, store: store, frame: _windowFrame);
@@ -1758,6 +1765,94 @@ class _CanoaAppState extends State<CanoaApp> {
   );
 
   HostControl? get _control => _services.control;
+
+  /// What the host's agents left for the person, where this key may read and answer it; none in the chat-only app.
+  AsksFeature? get _asks {
+    final control = _control;
+    if (_mode.chatOnly || control == null || !(_grants?.may(HostGrants.servicesSetup) ?? false)) return null;
+    return _asksHeld ??= _buildAsks(control);
+  }
+
+  AsksFeature? _asksHeld;
+
+  /// Bumped when which conversations have asks, or how many wait, changes: what the panels offer and mark.
+  final ValueNotifier<int> _asksMoved = ValueNotifier(0);
+
+  AsksFeature _buildAsks(HostControl control) {
+    final files = _services.hostFiles;
+    final feature = AsksFeature(
+      AsksModel(ControlAsksHost(control, language: _language)),
+      actions: AsksActions(
+        conversationTitle: _askConversation,
+        openConversation: _openAskConversation,
+        readFile: files == null ? null : (path) => files.readFile(path, maxBytes: referenceBytes),
+        workspaceName: _askWorkspaceName,
+      ),
+      show: () => _showSection(AsksFeature.section),
+    );
+    var marks = '';
+    feature.model.addListener(() {
+      final now = '${{for (final ask in feature.model.asks) ask.session}.join(',')}|${feature.model.dueCount()}';
+      if (now == marks) return;
+      marks = now;
+      _asksMoved.value++;
+    });
+    unawaited(feature.model.start());
+    return feature;
+  }
+
+  ChatSession? _askOpen(Ask ask) => store.sessions.where((session) => session.remoteSessionId == ask.session).firstOrNull;
+  LedgerEntry? _askEntry(Ask ask) => store.ledger?.entries.where((entry) => entry.sessionId == ask.session).firstOrNull;
+  RunningSession? _askRunning(Ask ask) => _running?.sessions.where((running) => running.sessionId == ask.session).firstOrNull;
+
+  /// What the conversation [ask] came from is called here, when this app has a way to it.
+  String? _askConversation(Ask ask) {
+    if (_askOpen(ask) case final session?) return session.title;
+    if (_askEntry(ask) case final entry?) return entry.title ?? entry.entry;
+    final running = _askRunning(ask);
+    return running == null ? null : running.title ?? running.entry;
+  }
+
+  Future<void> _openAskConversation(Ask ask) async {
+    _layout.select(CanoaLayout.conversations);
+    try {
+      if (_askOpen(ask) case final session?) {
+        store.select(session.id);
+      } else if (_askEntry(ask) case final entry?) {
+        await _reopen(entry);
+      } else if (_askRunning(ask) case final running?) {
+        await _attachRunning(running);
+      }
+    } on Object catch (error) {
+      _shellNotices.show(hostWords(error), kind: NoticeKind.error);
+    }
+  }
+
+  /// A workspace as a conversation of this app writes its folder, which the host spells its own way.
+  String? _askWorkspaceName(String workspace) {
+    String key(String folder) => folder.replaceAll(r'\', '/').replaceFirst(RegExp(r'/$'), '').toLowerCase();
+    final wanted = workspace.toLowerCase();
+    final spelled = [
+      for (final session in store.sessions) ?session.cwd,
+      for (final entry in store.ledger?.entries ?? const <LedgerEntry>[]) ?entry.cwd,
+    ].where((folder) => key(folder) == wanted).firstOrNull;
+    return spelled == null ? null : folderName(spelled);
+  }
+
+  (chat.ChatRenderers, AsksFeature?)? _renderersOf;
+  chat.ChatRenderers _renderersHeld = chat.ChatRenderers.none;
+
+  /// How every conversation draws: the app's drawing of the turns that carried answers, under the embedder's renderers. One object
+  /// while both stay, so a transcript is not drawn again for nothing.
+  chat.ChatRenderers get _chatRenderers {
+    final asks = _asks;
+    final of = (widget.renderers, asks);
+    if (_renderersOf != of) {
+      _renderersOf = of;
+      _renderersHeld = asks == null ? widget.renderers : askTurnRenderers(asks, store.askTurns).merge(widget.renderers);
+    }
+    return _renderersHeld;
+  }
   RunningSessions? get _running => _services.running;
   HostSpeechCatalog? get _hostSpeech => _services.hostSpeech;
   HostVoiceCatalog? get _hostVoices => _services.hostVoices;
@@ -3988,6 +4083,8 @@ class _CanoaAppState extends State<CanoaApp> {
     unawaited(_roleMoves?.cancel());
     unawaited(_roleAsks?.cancel());
     if (identical(store.roles, _rolesHeld)) store.roles = null;
+    _asksHeld?.dispose();
+    _asksMoved.dispose();
     _services.dispose();
     _dictation.dispose();
     _reader.stop();
@@ -4326,7 +4423,8 @@ class _CanoaAppState extends State<CanoaApp> {
           assistant: _services.assistant,
           grouping: _grouping,
           kit: _kit,
-          renderers: widget.renderers,
+          renderers: _chatRenderers,
+          asks: _asks,
           noAgent: _noAgent,
           welcome: _withRelated(WelcomeView(
             sources: _sources, checks: _checks, programs: _programs, historyImport: _historyImport(),

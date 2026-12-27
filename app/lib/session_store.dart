@@ -3,6 +3,7 @@ import 'package:canoa_client/acp/chat_connection.dart';
 import 'acp/client.dart';
 import 'acp/connect.dart' show plainOnLoopback;
 import 'acp/delegate.dart';
+import 'asks/ask_turns.dart' show AskTurns;
 import 'package:canoa_client/acp/delegate_targets.dart';
 import 'acp/local_agent.dart' show readLocalFile;
 import 'package:canoa_client/chat/timing_log.dart';
@@ -548,6 +549,8 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
 
   /// A view an agent just drew, with the session it belongs to, for the app to open where its target says.
   Stream<(ChatSession, A2uiView)> get a2uiOpened => _a2uiOpened.stream;
+  /// The turns that carried the person's answers to an agent's asks.
+  final AskTurns askTurns = AskTurns();
   final Map<String, VerifiedAgent> _clients = {};
   final Map<String, Future<McpInventory?>> _mcpLoading = {};
   final Expando<VerifiedChatConnection> _connections = Expando();

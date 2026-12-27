@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:caney/caney.dart' show AppWindowHandle, AppWindows;
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
 
@@ -18,6 +19,7 @@ import 'session_reply_speaker.dart';
 export 'popout_window.dart';
 
 ComposerKit _noKit() => const ComposerKit();
+chat.ChatRenderers _noRenderers() => chat.ChatRenderers.none;
 
 /// A window and the conversations it holds as tabs. Each tab draws the store's own conversation through a
 /// [LiveConversation] of its own, attached under the window's name.
@@ -48,6 +50,7 @@ class PopoutHub extends ChangeNotifier {
     this.onVoiceMode,
     this.frame,
     this.kit = _noKit,
+    this.renderers = _noRenderers,
   }) {
     store.addListener(_storeChanged);
     mainTabs.addListener(notifyListeners);
@@ -68,6 +71,9 @@ class PopoutHub extends ChangeNotifier {
 
   /// What a window's composer offers, asked again whenever one is drawn: the main window's own kit, which changes with the app.
   final ComposerKit Function() kit;
+
+  /// What the app adds to how a conversation draws, in a window as in the main one.
+  final chat.ChatRenderers Function() renderers;
 
   final SessionStore store;
   final AppWindows windows;
