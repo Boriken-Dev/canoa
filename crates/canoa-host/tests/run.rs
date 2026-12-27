@@ -1610,9 +1610,20 @@ fn a_run_of_an_agent_started_with_full_access_keeps_the_mode_it_opened_in() {
         let id = place.detached("Say hello", &["--role", role]);
         waits_for_hello(&place, &id);
     }
-    let id = place.detached("Say hello", &["--role", "held"]);
-    let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
-    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    // Not detached: a run refused this early may end before `--detach` has printed its id.
+    let brief = place.scratch.0.join("held.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place.run(&[
+        "run",
+        "--role",
+        "held",
+        "--cwd",
+        work.to_str().expect("text"),
+        "--brief",
+        brief.to_str().expect("text"),
+    ]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(said(&output).contains("lists no mode"), "{}", said(&output));
 }
 
