@@ -174,7 +174,7 @@ cargo build -p canoa-ffi --lib
 (cd clients/office && npm test)
 (cd bindings/js/canoa-sdk && npm test && node tools/write_kinds.mjs --check)   # typecheck, unit tests, and whether the kinds are current
 (cd bindings/python/canoa-sdk && python tools/write_kinds.py --check)
-# agents driving a real browser through the extension, headless on a profile of the run's own: every tool (CANOA_E2E_BUILD=plain for the build without the debugger), the install command and the extension's own reload, and `canoa mcp-config --browser` through a host the run starts (it registers `dev.boriken.canoa.e2e` for this user and removes it)
+# agents driving a real browser through the extension, headless on a profile of the run's own: every tool (CANOA_E2E_BUILD=plain for the build without the debugger), the install command and the extension's own reload, and `canoa mcp-config --browser` through a host the run starts (it registers `dev.boriken.canoa.e2e.p<its process id>` for this user and removes it, and what a killed run left)
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> node e2e/drive.mjs)
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PYTHON=<python> node e2e/self_update.mjs)
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> node e2e/browser_mcp.mjs)

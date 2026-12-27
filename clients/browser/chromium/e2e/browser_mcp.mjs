@@ -4,8 +4,8 @@
 //
 //   CANOA_E2E_BROWSER=path/to/edge CANOA_E2E_HOST=path/to/canoa [CANOA_E2E_NATIVE_BROWSER=edge|chrome|chromium] node e2e/browser_mcp.mjs
 //
-// The native host is registered as dev.boriken.canoa.e2e, which the copy of the extension that is loaded looks for, and removed at the
-// end; the host's home, its canoa.cfg and the browser's profile are the run's own.
+// The native host is registered under a name of the run's own (registration.mjs), which the copy of the extension that is loaded looks
+// for, and removed at the end, or by the next run when this one is killed; the host's home, its canoa.cfg and the browser's profile are the run's own.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { lastCall } from "./cdp.mjs";
 import { ownBrowser, waitFor, workFolder } from "./own_browser.mjs";
+import { isRun, leftBehind, nameOf, registeredNames } from "./registration.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extension = path.resolve(here, "..");
@@ -23,7 +24,7 @@ const browser = process.env.CANOA_E2E_BROWSER;
 const canoa = process.env.CANOA_E2E_HOST;
 if (!browser || !canoa) throw new Error("set CANOA_E2E_BROWSER and CANOA_E2E_HOST");
 const nativeBrowser = process.env.CANOA_E2E_NATIVE_BROWSER ?? "edge";
-const NAME = "dev.boriken.canoa.e2e";
+const NAME = nameOf(process.pid);
 
 const work = workFolder();
 const home = path.join(work, "home");
@@ -113,7 +114,10 @@ const done = (what) => {
 };
 let failed = false;
 try {
-  assert.deepEqual(JSON.parse(run(["native", "status", "--name", NAME])).registered, [], `${NAME} is registered already: remove it first`);
+  for (const name of leftBehind(registeredNames(), isRun)) {
+    run(["native", "uninstall", "--name", name]);
+    console.log(`     removed ${name}, which a run that was killed left`);
+  }
   registered = true;
   run(["native", "install", "--name", NAME, "--browser", nativeBrowser, "--profile", path.join(work, "profile"),
     "--launch", canoa, "--", "serve", "--allow-empty", "--method", "noise", "--config", config]);
