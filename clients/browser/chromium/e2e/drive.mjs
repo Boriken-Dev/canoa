@@ -32,6 +32,12 @@ const site = createServer((request, response) => {
     response.end('{"rows":3}');
     return;
   }
+  // An answer that leaves the tab where it was.
+  if (pathname === "/nothing") {
+    response.writeHead(204);
+    response.end();
+    return;
+  }
   try {
     const file = path.join(here, "drive_site", path.basename(pathname === "/" ? "index.html" : pathname));
     const body = readFileSync(file);
@@ -110,7 +116,7 @@ try {
     if (answer.isError) throw new Error(answer.content[0].text);
     return image ? answer.content[1] : answer.content[0].text;
   };
-  const value = (expression, options) => call("browser_evaluate", { expression }, options);
+  const value = (expression, { tabId, ...options } = {}) => call("browser_evaluate", { expression, ...(tabId === undefined ? {} : { tabId }) }, options);
   const said = () => value("document.querySelector('#said').textContent");
   const refIn = (snapshot, line) => {
     const found = snapshot.split("\n").find((text) => text.includes("[ref=") && (line instanceof RegExp ? line.test(text) : text.includes(line)));
@@ -126,7 +132,7 @@ try {
   };
 
   /** What the build without the debugger does as the other one does. */
-  const BOTH = ["on", "snapshot", "plain", "log", "page", "stop"];
+  const BOTH = ["on", "origin", "snapshot", "plain", "log", "page", "stop"];
   const check = async (name, run) => {
     if (plain ? !BOTH.includes(name.split(":")[0]) : name.startsWith("plain:")) return;
     if (only.length > 0 && !["on", ...only].includes(name.split(":")[0])) return;
@@ -311,6 +317,33 @@ try {
     await refused(() => call("browser_devtools", { method: "Page.navigate", params: { url: `chrome-extension://${id}/permissions.html` } }), /./);
     assert.match(await call("browser_devtools", { method: "Page.getLayoutMetrics" }), /cssLayoutViewport/);
     assert.equal(await worker.run("chrome.tabs.query({}).then((tabs) => tabs.filter((tab) => tab.groupId !== -1).length > 1)"), true);
+  });
+  await check("origin: no page an agent can bring a tab to is the extension's own", async () => {
+    const newTab = await worker.run("chrome.tabs.create({ active: false }).then((tab) => tab.id)");
+    const at = () => worker.run(`chrome.tabs.get(${newTab}).then((tab) => (tab.pendingUrl || tab.url) + " " + tab.status)`);
+    await waitFor("the new-tab page", async () => /^\w+:\/\/\S*new-?tab/.test(await at()));
+    await refused(() => call("browser_navigate", { url: `${home}nothing`, tabId: newTab }), /gave no page/);
+    assert.match(await at(), /new-?tab/);
+    await refused(() => call("browser_navigate", { url: "about:blank", tabId: newTab }), /browser_new_tab/);
+    assert.match(await call("browser_navigate", { url: home, tabId: newTab }), /^Went there\.[^]*Orders/);
+    // Where an empty page's code cannot be asked for its origin, the browser names it in the refusal.
+    const origin = (tabId) => value("self.origin", { tabId }).catch((error) => error.message);
+    const empty = Number(/tab (\d+)/i.exec(await call("browser_new_tab"))[1]);
+    assert.doesNotMatch(await origin(empty), /chrome-extension/);
+    for (const url of ["about:blank", "about:blank#x", "data:text/html,here"]) {
+      await fresh();
+      await call("browser_navigate", { url });
+      assert.doesNotMatch(await origin(), /chrome-extension/, url);
+    }
+    if (!plain) {
+      await fresh();
+      await refused(() => call("browser_devtools", { method: "Page.navigate", params: { url: " About:blank" } }), /browser_navigate/);
+      // Should one come about all the same, it is let go as the extension's pages are.
+      const [, tab] = /^Tab (\d+):/m.exec(await fresh());
+      await worker.run(`chrome.debugger.sendCommand({ tabId: ${tab} }, "Page.navigate", { url: "about:blank" })`);
+      await waitFor("the tab let go", () => worker.run(`chrome.debugger.getTargets().then((all) => all.some((target) => target.tabId === ${tab} && !target.attached))`), 5_000);
+    }
+    await worker.run(`chrome.tabs.remove(${newTab})`);
   });
   await check("plain: a page read, filled, clicked and waited for by its own scripts", async () => {
     await fresh("?frames");

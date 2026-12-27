@@ -269,8 +269,10 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
     } else if (method === "Target.detachedFromTarget") {
       tab.forgetSession(params.sessionId);
     } else if (method === "Runtime.executionContextCreated") {
-      const { auxData, uniqueId, id } = params.context;
-      if (auxData?.isDefault === true) tab.contexts.set(`${sessionId ?? ""}/${id}`, { sessionId, id, uniqueId, frameId: auxData.frameId });
+      const { auxData, uniqueId, id, origin } = params.context;
+      // An empty page can have the origin of an extension, whose code may do what only the person may: its address does not say so.
+      if (auxData?.isDefault === true && String(origin).startsWith("chrome-extension:")) forbid(tab);
+      else if (auxData?.isDefault === true) tab.contexts.set(`${sessionId ?? ""}/${id}`, { sessionId, id, uniqueId, frameId: auxData.frameId });
     } else if (method === "Runtime.executionContextDestroyed") {
       tab.contexts.delete(`${sessionId ?? ""}/${params.executionContextId}`);
     } else if (method === "Runtime.executionContextsCleared") {

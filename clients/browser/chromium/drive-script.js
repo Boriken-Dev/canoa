@@ -153,7 +153,10 @@ export function createScriptDriver({ tabs, scripting }) {
       await loaded(tab, 10_000);
     },
     async navigate(tab, args) {
-      await tabs.update(tab.tabId, { url: addressOf(args.url) });
+      const url = addressOf(args.url);
+      // An empty page has the origin of who asked for it, which must not be this extension.
+      if (url.startsWith("about:")) await run(tab, (to) => location.assign(to), [url]);
+      else await tabs.update(tab.tabId, { url });
       await sleep(120);
       await loaded(tab, seconds(args));
       return say("Went there.");

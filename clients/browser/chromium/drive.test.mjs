@@ -37,7 +37,7 @@ function standIn() {
         return { ...tabs.get(id) };
       },
       update: async (id, { url, active }) => {
-        if (url !== undefined) tabs.get(id).url = url;
+        if (url !== undefined) tabs.get(id).url = url === `${SITE}nothing` ? tabs.get(id).url : url;
         if (active) activate(id);
         return { ...tabs.get(id) };
       },
@@ -89,7 +89,7 @@ function setUp({ keep, on = [HERE] } = {}) {
     const { isError, content } = await drive.call({ principal: who, machine, label: who, local, name, args });
     return isError ? `ERROR ${content[0].text}` : content[0].text;
   };
-  return { browser, control, drive, driven, call, lines, marks, held };
+  return { browser, control, drive, driver, driven, call, lines, marks, held };
 }
 
 test("only a machine the person turned on may do anything, and it is asked at every call", async () => {
@@ -131,6 +131,22 @@ test("no agent acts on a page of the browser or of an extension, however the tab
   assert.match(await call("browser_click", { ref: "e1" }), /ERROR/);
   assert.match(await call("browser_navigate", { url: "file:///C:/notes.txt" }, { who: "far", local: false }), /ERROR No agent can go there/);
   assert.ok(!driven.some(([what]) => what === "click"));
+});
+
+test("a new-tab page goes straight to the address, never by an empty page, which would be this extension's own", async () => {
+  const { call, browser } = setUp();
+  const asked = [];
+  const { update } = browser.api.tabs;
+  browser.api.tabs.update = (id, change) => { if (change.url !== undefined) asked.push(change.url); return update(id, change); };
+  const newTab = (id) => browser.held.set(id, { id, windowId: 1, url: "chrome://newtab/", title: "New Tab", active: false });
+  newTab(8);
+  assert.match(await call("browser_navigate", { url: SITE, tabId: 8 }), /^Went there\./);
+  assert.deepEqual(asked, [SITE]);
+  newTab(9);
+  assert.match(await call("browser_navigate", { url: `${SITE}nothing`, tabId: 9 }), /ERROR .*gave no page/);
+  assert.match(await call("browser_evaluate", { expression: "1", tabId: 9 }), /ERROR Tab 9 is on one of the browser's own pages/);
+  assert.match(await call("browser_navigate", { url: "about:blank", tabId: 9 }), /ERROR .*browser_new_tab/);
+  assert.deepEqual(asked, [SITE, `${SITE}nothing`]);
 });
 
 test("two calls on one tab run after each other", async () => {
@@ -249,6 +265,20 @@ test("a tab that reaches a page no agent may act on is let go with no command in
   await assert.rejects(tabs.send(tab, "Runtime.evaluate"), Ended);
   const there = createTabs({ api: debuggerApi({ url: "chrome-extension://abc/permissions.html" }), allowed });
   await assert.rejects(there.attach(6), /own pages/);
+});
+
+test("an empty page of the extension's own origin is let go as its pages are", async () => {
+  const api = debuggerApi();
+  const tabs = createTabs({ api, allowed });
+  await tabs.attach(5);
+  const made = (origin) => api.onEvent.tell({ tabId: 5 }, "Runtime.executionContextCreated", { context: { id: 1, uniqueId: "1.1", origin, auxData: { isDefault: true, frameId: "TOP" } } });
+  made("https://site.example");
+  made("://");
+  assert.equal(tabs.has(5), true);
+  api.sent.length = 0;
+  made("chrome-extension://abc");
+  assert.deepEqual(api.sent, [["detach", 5]]);
+  assert.equal(tabs.has(5), false);
 });
 
 test("a command a dialog interrupts ends at once, and a dialog nobody answers is answered", async () => {

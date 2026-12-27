@@ -22,6 +22,11 @@ const MAX_PICTURE = 2_500_000;
 const MAX_PICTURE_SIDE = 16_000;
 /** Commands that act outside of the tab they are sent to, or take it somewhere without the check browser_navigate makes. */
 const NOT_THROUGH = /^(Target|Browser|Tethering|SystemInfo|Extensions|Storage)\.|^Page\.navigateToHistoryEntry$/;
+/**
+ * An empty page has the origin of who asked for it. The browser counts what comes over the debugger as asked by this extension, so the
+ * page a tab is on has to ask.
+ */
+const emptyPage = (url) => /^\s*about:/i.test(url);
 /** Commands that reach files of the computer the browser runs on. */
 const FILES = new Set(["DOM.setFileInputFiles", "Page.setDownloadBehavior"]);
 
@@ -325,6 +330,11 @@ export function createCdpDriver({ tabs, allowed, files = async () => true, apple
 
     async navigate(tab, args) {
       const url = addressOf(args.url);
+      if (emptyPage(url)) {
+        await send(tab, "Runtime.evaluate", { expression: `location.assign(${JSON.stringify(url)})` });
+        await settle(tab);
+        return say("Went there.");
+      }
       const reply = await send(tab, "Page.navigate", { url }, { ms: seconds(args) });
       if (reply.errorText !== undefined && !reply.isDownload && reply.errorText !== "net::ERR_ABORTED") throw new Error(`${url} did not open: ${reply.errorText}`);
       if (reply.loaderId !== undefined && reply.errorText === undefined) await loaded(tab, seconds(args));
@@ -672,6 +682,7 @@ export function createCdpDriver({ tabs, allowed, files = async () => true, apple
     async devtools(tab, args, { local }) {
       if (NOT_THROUGH.test(args.method)) throw new Error("That command acts outside of the tab: use the tools for tabs and history");
       if (!local && FILES.has(args.method)) throw new Error("Only an agent on the computer this browser runs on can reach its files");
+      if (args.method === "Page.navigate" && emptyPage(String(args.params?.url))) throw new Error("browser_navigate goes to an empty page");
       if (args.method === "Page.navigate" && !allowed(String(args.params?.url), { local })) throw new Error("No agent can go there");
       const reply = await send(tab, args.method, args.params ?? {}, { through: args.method === "Page.handleJavaScriptDialog", ms: 110_000 });
       return say(bounded(JSON.stringify(reply), { max: args.max_chars, offset: args.offset }));

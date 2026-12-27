@@ -8,7 +8,11 @@ import { checkArguments, driveTools } from "./drive-tools.js";
 const IDLE_MS = 10 * 60_000;
 /** The most any call takes, under what the host waits for an answer. */
 const CALL_MS = 170_000;
+/** How long the address that takes the place of a new-tab page has, when the call does not say. */
+const LEAVE_MS = 30_000;
 const STOPPED = "The person stopped agents in this browser. Do not go on; only they can turn it on again, on the extension's page.";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Each tool that acts on a tab: the driver's method, whether it acts on the page, and whether it goes past what is running there. */
 const ON_A_TAB = {
@@ -127,6 +131,28 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
     return tab;
   }
 
+  /**
+   * Takes a tab from the new-tab page, which no debugger may be attached to, straight to an address. Never to an empty page: one this
+   * extension asks for has the extension's own origin.
+   */
+  async function leaveNewTab(tabId, url, run, ms = LEAVE_MS) {
+    if (url.startsWith("about:")) throw new Error("The new-tab page is as empty as this one gets: open an empty page with browser_new_tab");
+    await browser.tabs.update(tabId, { url });
+    const until = now() + ms;
+    for (;;) {
+      if (run.over) throw new Ended(STOPPED);
+      const tab = await browser.tabs.get(tabId);
+      const left = !isNewTabPage(tab.url ?? "");
+      if (left && tab.status !== "loading") return "Went there.";
+      if (!left && !tab.pendingUrl && tab.status !== "loading") throw new Error(`${url} gave no page: a download, or an answer with nothing in it. The tab is still on the new-tab page.`);
+      if (now() > until) {
+        if (left) return `Went there. The page is still loading after ${Math.round(ms / 1000)} seconds.`;
+        throw new Error(`${url} did not open in ${Math.round(ms / 1000)} seconds`);
+      }
+      await sleep(50);
+    }
+  }
+
   /** One thing at a time on a tab: two calls at once would each act on a page the other is changing. */
   function inTurn(tabId, work) {
     const before = queues.get(tabId) ?? Promise.resolve();
@@ -161,14 +187,12 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
     }
     const tab = await tabOf(program, tabId);
     const bad = forbidden(program, tab);
-    if (bad !== undefined) {
-      if (name !== "browser_navigate" || !isNewTabPage(bad)) throw new Error(`Tab ${tabId} is on one of the browser's own pages, or a file, where no agent can act: open another with browser_new_tab`);
-      await browser.tabs.update(tabId, { url: "about:blank" });
-    }
+    if (bad !== undefined && (name !== "browser_navigate" || !isNewTabPage(bad))) throw new Error(`Tab ${tabId} is on one of the browser's own pages, or a file, where no agent can act: open another with browser_new_tab`);
     await own(program, tabId);
     const work = async () => {
       // Its turn may come after the person stopped it, or after its program was told it took too long.
       if (run.over || !control.allows(program.machine)) throw new Ended(STOPPED);
+      const went = bad === undefined ? undefined : await leaveNewTab(tabId, addressOf(args.url), run, args.timeout_seconds === undefined ? undefined : args.timeout_seconds * 1000);
       const held = await driver.attach(tabId);
       if (held.dialog && !beside) return { text: describe(held.dialog), isError: true, tabId };
       // The tab may have gone elsewhere while this waited for its turn.
@@ -176,7 +200,7 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
       if (there !== null && forbidden(program, there) !== undefined) throw new Error("The tab went to a page no agent can act on");
       let result;
       try {
-        result = await driver[method](held, args, { local: program.local });
+        result = went ?? (await driver[method](held, args, { local: program.local }));
         if (typeof result === "string") result = { text: result };
         if (acts && !goes) await driver.settle(held);
       } catch (error) {
