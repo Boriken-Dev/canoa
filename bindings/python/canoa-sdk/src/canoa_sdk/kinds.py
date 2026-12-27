@@ -2336,7 +2336,8 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=414632
     def without_own_mcp(self, request: Ref) -> ValueAnswer:
         """How the agent is started without the MCP servers its person gave it, which it loads by itself: a session a website opened gets
         none of them. Not asked of an agent whose provider can be held to `no_project_mcp`, which leaves them out. `None` when the
-        agent has no way, and it then starts with them. The default: none.
+        agent has no way, and it then starts with them. An error is a way that cannot be taken now, and refuses the website's session.
+        The default: none.
         """
         ...
 
