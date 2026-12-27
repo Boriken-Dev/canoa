@@ -215,14 +215,13 @@ impl Input {
 }
 
 impl Process {
-    /// Waits for the shell to end, ends what it left running, and tells the reader to finish. Its exit code, or 128 and the signal.
     /// The shell's process id.
     pub(super) fn id(&self) -> Option<u32> {
         self.group
             .and_then(|group| u32::try_from(group.as_raw_nonzero().get()).ok())
     }
 
-    /// Waits for the shell to end and says its status.
+    /// Waits for the shell to end, ends what it left running, and tells the reader to finish. Its exit code, or 128 and the signal.
     pub(super) fn wait(&self) -> i32 {
         // Learn that it ended without collecting it, so that its process id, which the tree below is found by, stays its own.
         if let Some(group) = self.group {

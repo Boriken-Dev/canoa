@@ -34,6 +34,8 @@ const POLL: Duration = Duration::from_millis(100);
 const REACH_WAIT: Duration = Duration::from_secs(30);
 /// What a host this command started says, in the home.
 const LOG: &str = "link-host.log";
+/// How often a link whose host ended before anything was sent is made to another.
+const LINKS_AGAIN: u32 = 3;
 /// The size past which that file is started again.
 const LOG_LIMIT: u64 = 4 * 1024 * 1024;
 
@@ -46,17 +48,33 @@ pub(super) fn link(args: &LinkArgs, front: &dyn Front) -> Result<(), Failed> {
     }
     let config = load(args, front)?;
     let home = home_of(front)?;
-    let asked = Instant::now();
+    let mut asked = Instant::now();
     let mut started: Option<Child> = None;
+    let input = read_input();
+    // A frame a host that had ended did not take, for the next one.
+    let mut unsent: Option<Vec<u8>> = None;
+    let mut again = 0;
     loop {
         let dialed = linked::dial(&home, |channel| {
             front.say(&format!("{PROGRAM}: linked to the host that is running"));
-            carry(channel, &read_input(), || channel.close())
+            carry(channel, &input, &mut unsent, || channel.close())
         });
         // Why the host that listens could not be linked to: one that is stopping, until another can start.
         let unproven = match dialed {
             Ok(Ended::Input) => return Ok(()),
-            Ok(Ended::Link) => {
+            // A host may end just as it is linked to, one that ends for being unused among them. With nothing said either way
+            // the program has lost nothing, so another is reached.
+            Ok(Ended::Link { quiet: true }) if again < LINKS_AGAIN => {
+                again += 1;
+                front.say(&format!(
+                    "{PROGRAM}: that host ended before anything was sent to it: linking again"
+                ));
+                started = None;
+                asked = Instant::now();
+                thread::sleep(POLL);
+                continue;
+            }
+            Ok(Ended::Link { .. }) => {
                 return Err(Failed::run(
                     "the host this was linked to has ended, and its links with it",
                 ));
@@ -259,16 +277,35 @@ fn read_input() -> Receiver<Input> {
 enum Ended {
     /// Standard input closed.
     Input,
-    /// The other end of the channel went.
-    Link,
+    /// The other end of the channel went; `quiet` when nothing had been carried either way.
+    Link { quiet: bool },
     /// Standard input held something else.
     Frames(String),
 }
 
-/// Carries frames from standard input to `channel` and from it to standard output until either ends. `ending` is run once
-/// standard input has closed, and has to end the channel: what it still says is written until then.
-fn carry<C: Channel + Sync>(channel: &C, input: &Receiver<Input>, ending: impl FnOnce()) -> Ended {
+impl Ended {
+    /// This end, where the host `said` something: a link it spoke on is not a quiet one.
+    fn after(self, said: bool) -> Self {
+        match self {
+            Self::Link { quiet } => Self::Link {
+                quiet: quiet && !said,
+            },
+            other => other,
+        }
+    }
+}
+
+/// Carries frames from standard input to `channel` and from it to standard output until either ends, `unsent` first. A frame
+/// the channel did not take, with none taken before it, is left in `unsent`. `ending` is run once standard input has closed,
+/// and has to end the channel: what it still says is written until then.
+fn carry<C: Channel + Sync>(
+    channel: &C,
+    input: &Receiver<Input>,
+    unsent: &mut Option<Vec<u8>>,
+    ending: impl FnOnce(),
+) -> Ended {
     let gone = AtomicBool::new(false);
+    let said = AtomicBool::new(false);
     thread::scope(|scope| {
         scope.spawn(|| {
             let mut output = std::io::stdout().lock();
@@ -277,6 +314,7 @@ fn carry<C: Channel + Sync>(channel: &C, input: &Receiver<Input>, ending: impl F
             loop {
                 match channel.receive(Some(POLL)) {
                     Ok(Some(message)) if !deaf => {
+                        said.store(true, Ordering::SeqCst);
                         deaf = frame::encode(&message, MAX_FRAME).map_or(true, |bytes| {
                             output
                                 .write_all(&bytes)
@@ -290,26 +328,39 @@ fn carry<C: Channel + Sync>(channel: &C, input: &Receiver<Input>, ending: impl F
             }
             gone.store(true, Ordering::SeqCst);
         });
+        let mut sent = false;
         let ended = loop {
-            match input.recv_timeout(POLL) {
+            let next = match unsent.take() {
+                Some(body) => Ok(Input::Frame(body)),
+                None => input.recv_timeout(POLL),
+            };
+            match next {
                 Ok(Input::Frame(body)) => {
                     if !send(channel, &body) {
-                        break Ended::Link;
+                        if !sent {
+                            *unsent = Some(body);
+                        }
+                        break Ended::Link { quiet: !sent };
                     }
+                    sent = true;
                 }
                 Ok(Input::End) | Err(RecvTimeoutError::Disconnected) => break Ended::Input,
                 Ok(Input::Bad(why)) => break Ended::Frames(why),
-                Err(RecvTimeoutError::Timeout) if gone.load(Ordering::SeqCst) => break Ended::Link,
+                Err(RecvTimeoutError::Timeout) if gone.load(Ordering::SeqCst) => {
+                    break Ended::Link { quiet: !sent };
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
         };
-        if matches!(ended, Ended::Link) {
+        if matches!(ended, Ended::Link { .. }) {
             channel.close();
         } else {
             ending();
         }
         ended
     })
+    // What the host said is known once the thread that writes it has ended.
+    .after(said.load(Ordering::SeqCst))
 }
 
 /// Sends one frame, waiting while the channel is full; `false` once it takes no more.

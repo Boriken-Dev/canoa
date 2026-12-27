@@ -696,6 +696,32 @@ fn a_restart_asked_for_is_not_held_up_by_a_link_that_is_not_read() {
     });
 }
 
+#[test]
+fn a_link_that_has_sent_nothing_goes_to_another_host_when_its_host_ends() {
+    let mut host = Host::start_with(&entry(""), 1, &["--until-stdin-closes"], &[]);
+    let home = host.home();
+    let _started = Started(home.clone());
+    let apart = Scratch::new();
+    let config = config(&apart, "");
+    let dir = cwd(&apart);
+    let pipes = Pipes::start(&apart.0, &home, &["--config", &config]);
+    pipes.said("linked to the host that is running");
+    host.close_input();
+    assert!(host.ended_within(WAIT).is_some(), "the host stops");
+    pipes.said("started one");
+    linked(&pipes, |mux| {
+        let stream = mux.open("shared").expect("a link");
+        let link = Acp(&stream);
+        let session = link.open(&dir);
+        link.prompt(3, &session, "one");
+        assert_eq!(link.answered(3), "echo: one");
+        link.request(4, "session/close", json!({"sessionId": session}));
+        pipes.close_input();
+    });
+    assert!(pipes.ended_within(WAIT).expect("it ends").success());
+    assert!(freed(&home), "the host stayed with nothing using it");
+}
+
 /// A host with one shared scripted agent, started with `env` too; the file is the empty canoa.cfg that what it starts reads.
 fn scripted_host(env: &[(&str, &str)]) -> (Scratch, Host) {
     let apart = Scratch::new();
