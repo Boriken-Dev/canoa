@@ -136,6 +136,9 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
     const tab = tabs.get(tabId);
     if (tab === undefined) return Promise.resolve();
     const { dialog } = tab;
+    // One that is still being attached is let go by `attach`, whichever step it is at.
+    const taken = attaching.get(tabId);
+    if (taken !== undefined) end(taken.tab, why);
     end(tab, why);
     const answered = dialog === null ? Promise.resolve() : api.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
     return answered.then(() => api.detach({ tabId })).catch(() => {});

@@ -81,6 +81,9 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
     return program;
   }
 
+  /** Whether the person stopped this program, or it went, since it was asked to do something. */
+  const gone = (program) => programs.get(program.principal) !== program || !control.allows(program.machine);
+
   const labelOf = (principal) => programs.get(principal)?.label ?? "another program";
 
   function own(program, tabId) {
@@ -127,6 +130,11 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
     const last = window ? null : await browser.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
     if (last === null || last === undefined) tab = (await browser.windows.create({ url: "about:blank", focused: front, type: "normal" })).tabs[0];
     else tab = await browser.tabs.create({ url: "about:blank", active: front, windowId: last.id });
+    if (gone(program)) {
+      // Nobody's, and nothing is in it.
+      browser.tabs.remove(tab.id).catch(() => {});
+      throw new Ended(STOPPED);
+    }
     await own(program, tab.id);
     return tab;
   }
@@ -191,9 +199,13 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
     await own(program, tabId);
     const work = async () => {
       // Its turn may come after the person stopped it, or after its program was told it took too long.
-      if (run.over || !control.allows(program.machine)) throw new Ended(STOPPED);
+      if (run.over || gone(program)) throw new Ended(STOPPED);
       const went = bad === undefined ? undefined : await leaveNewTab(tabId, addressOf(args.url), run, args.timeout_seconds === undefined ? undefined : args.timeout_seconds * 1000);
       const held = await driver.attach(tabId);
+      if (run.over || gone(program)) {
+        if (!owners.has(tabId)) await driver.detach(tabId, STOPPED);
+        throw new Ended(STOPPED);
+      }
       if (held.dialog && !beside) return { text: describe(held.dialog), isError: true, tabId };
       // The tab may have gone elsewhere while this waited for its turn.
       const there = await browser.tabs.get(tabId).catch(() => null);
@@ -344,6 +356,7 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
       const wrong = checkArguments(tools, name, args);
       if (wrong !== null) return { isError: true, content: [{ type: "text", text: wrong }] };
       const program = await programOf({ principal, machine, label, local });
+      if (gone(program)) return { isError: true, content: [{ type: "text", text: STOPPED }] };
       running += 1;
       lastCall = now();
       onChange();

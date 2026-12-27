@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTabs, Ended } from "./cdp-tabs.js";
 import { createDrive } from "./drive.js";
+import { createScriptDriver } from "./drive-script.js";
 import { createFullControl } from "./full-control.js";
 import { handleMcpRequest } from "./mcp.js";
 
@@ -172,6 +173,58 @@ test("the stop ends what runs, keeps what waits from beginning, and gives the ta
   assert.equal(drive.drivenTabs().size, 0);
 });
 
+test("the stop reaches a call whose tab is still being taken, and one whose tab is still being opened", async () => {
+  const { call, control, driver, driven, drive, browser } = setUp();
+  await call("browser_navigate", { url: SITE });
+  let taken;
+  const { attach } = driver;
+  driver.attach = (tabId) => new Promise((resolve) => { taken = () => resolve(attach(tabId)); });
+  const taking = call("browser_click", { ref: "e1" });
+  await tick();
+  await control.stop();
+  taken();
+  assert.match(await taking, /ERROR The person stopped/);
+  await tick();
+  assert.ok(!driven.some(([what]) => what === "click"), "nothing is done to the page");
+  assert.equal(driven.at(-1)[0], "detach");
+  driver.attach = attach;
+
+  await control.set(HERE, true);
+  const { create } = browser.api.tabs;
+  let opened;
+  browser.api.tabs.create = (options) => new Promise((resolve) => { opened = () => resolve(create(options)); });
+  const opening = call("browser_new_tab");
+  await tick();
+  const open = browser.held.size;
+  await control.stop();
+  opened();
+  assert.match(await opening, /ERROR The person stopped/);
+  await tick();
+  assert.equal(browser.held.size, open, "the empty tab is not left behind");
+  assert.equal(drive.drivenTabs().size, 0);
+});
+
+test("without a debugger, a form being filled stops at the field it is at", async () => {
+  const filled = [];
+  let go;
+  const driver = createScriptDriver({ tabs: {}, scripting: { executeScript: async ({ files, args }) => {
+    if (files !== undefined) return [];
+    filled.push(args[0].selector);
+    await new Promise((resolve) => { go = resolve; });
+    return [{ result: { name: "it" } }];
+  } } });
+  const tab = await driver.attach(5);
+  const filling = driver.fillForm(tab, { fields: [{ selector: "#a", value: "1" }, { selector: "#b", value: "2" }] });
+  filling.catch(() => {});
+  await tick();
+  await driver.detach(5, "stopped");
+  go();
+  await tick();
+  go();
+  await assert.rejects(filling, /stopped/);
+  assert.deepEqual(filled, ["#a"]);
+});
+
 test("a call that never ends is given up, and the tab goes on", async () => {
   const { call } = setUp();
   await call("browser_navigate", { url: SITE });
@@ -279,6 +332,21 @@ test("an empty page of the extension's own origin is let go as its pages are", a
   made("chrome-extension://abc");
   assert.deepEqual(api.sent, [["detach", 5]]);
   assert.equal(tabs.has(5), false);
+});
+
+test("a tab given back while it is still being taken is let go", async () => {
+  let answer;
+  const api = debuggerApi({ answers: { "Page.enable": () => new Promise((resolve) => { answer = resolve; }) } });
+  const tabs = createTabs({ api, allowed });
+  const taking = tabs.attach(5);
+  taking.catch(() => {});
+  await tick();
+  await tabs.detach(5, "stopped");
+  answer({});
+  await assert.rejects(taking, /stopped/);
+  await tick();
+  assert.equal(tabs.has(5), false);
+  assert.deepEqual(api.sent.at(-1), ["detach", 5]);
 });
 
 test("a command a dialog interrupts ends at once, and a dialog nobody answers is answered", async () => {

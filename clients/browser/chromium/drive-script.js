@@ -4,6 +4,7 @@
 import { bounded, holding, write } from "./ax-tree.js";
 import { addressOf } from "./addresses.js";
 import { callWebMcp, discoverMcp, listWebMcp } from "./browser-tools.js";
+import { Ended } from "./cdp-tabs.js";
 
 const FILES = ["page-functions.js", "page-tree.js"];
 const LOAD_MS = 30_000;
@@ -82,6 +83,7 @@ export function createScriptDriver({ tabs, scripting }) {
   const held = new Map();
 
   async function run(tab, func, args = [], { frameIds, allFrames, world = "ISOLATED" } = {}) {
+    if (tab.ended !== null) throw new Ended(tab.ended);
     const target = { tabId: tab.tabId, ...(frameIds === undefined ? { allFrames: allFrames === true } : { frameIds }) };
     if (world === "ISOLATED") await scripting.executeScript({ target, files: FILES });
     return (await scripting.executeScript({ target, func, args, world })).filter(({ result }) => result !== null && result !== undefined);
@@ -139,10 +141,12 @@ export function createScriptDriver({ tabs, scripting }) {
 
   return {
     async attach(tabId) {
-      if (!held.has(tabId)) held.set(tabId, { tabId, dialog: null, happened: [], usedAt: Date.now() });
+      if (!held.has(tabId)) held.set(tabId, { tabId, dialog: null, happened: [], usedAt: Date.now(), ended: null });
       return held.get(tabId);
     },
-    async detach(tabId) {
+    async detach(tabId, why = "The tab was given back.") {
+      // What takes several steps takes no other.
+      if (held.has(tabId)) held.get(tabId).ended = why;
       held.delete(tabId);
     },
     held: (tabId) => held.get(tabId),
