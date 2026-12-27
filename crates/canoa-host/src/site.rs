@@ -99,42 +99,57 @@ impl Request {
     }
 }
 
-/// Whether the first message of a connection says it is a website's, as the browser extension marks one: its agent is started
-/// without the MCP servers the person gave it. The extension's own pages are not a website's.
-pub(crate) fn is_website(first: &[u8]) -> bool {
-    if !first
-        .windows(SITE_META.len())
-        .any(|window| window == SITE_META.as_bytes())
-    {
-        return false;
+/// The `initialize` that opens a connection to an agent, as far as [`SITE_META`] is read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Opening {
+    /// The website the connection is for, as the browser extension marks one: its agent is started without the MCP servers the
+    /// person gave it. `None` for the person's own, which the extension's own pages are too.
+    pub(crate) website: Option<String>,
+}
+
+impl Opening {
+    /// Reads `message`; `None` for one that is no `initialize`, or whose mark cannot be read, neither of which starts an agent.
+    pub(crate) fn read(message: &[u8]) -> Option<Self> {
+        let first = serde_json::from_slice::<First>(message).ok()?;
+        let site = first.params.and_then(|params| params.meta?.site);
+        (first.method == "initialize").then(|| Self {
+            website: site
+                .filter(|site| !site.own)
+                .map(|site| site.site.unwrap_or_default()),
+        })
     }
-    serde_json::from_slice::<First>(first).is_ok_and(|message| {
-        message.method == "initialize" && message.params.meta.site.is_some_and(|site| !site.own)
-    })
+}
+
+/// Whether the first message of a connection says it is a website's.
+pub(crate) fn is_website(first: &[u8]) -> bool {
+    Opening::read(first).is_some_and(|opening| opening.website.is_some())
 }
 
 /// A client's first message, as far as [`SITE_META`] is read.
 #[derive(serde::Deserialize)]
 struct First {
     method: String,
-    params: FirstParams,
+    #[serde(default)]
+    params: Option<FirstParams>,
 }
 
 #[derive(serde::Deserialize)]
 struct FirstParams {
-    #[serde(rename = "_meta")]
-    meta: FirstMeta,
+    #[serde(rename = "_meta", default)]
+    meta: Option<FirstMeta>,
 }
 
 #[derive(serde::Deserialize)]
 struct FirstMeta {
     /// The key is [`SITE_META`].
-    #[serde(rename = "dev.boriken.canoa/site")]
+    #[serde(rename = "dev.boriken.canoa/site", default)]
     site: Option<Whose>,
 }
 
 #[derive(serde::Deserialize)]
 struct Whose {
+    #[serde(default)]
+    site: Option<String>,
     /// Whether it is the extension's own page and no website's.
     #[serde(default)]
     own: bool,

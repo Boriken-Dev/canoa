@@ -385,3 +385,43 @@ fn the_approval_token_is_in_the_answer_to_initialize_and_in_no_other() {
         "{again}"
     );
 }
+
+#[test]
+fn a_connection_opens_with_an_initialize_whose_mark_can_be_read() {
+    let read = |message: Value| Opening::read(&serde_json::to_vec(&message).expect("JSON"));
+    let site =
+        |mark: Value| json!({"method": "initialize", "params": {"_meta": {SITE_META: mark}}});
+    let website = |name: &str| {
+        Some(Opening {
+            website: Some(name.to_owned()),
+        })
+    };
+    assert_eq!(
+        read(site(json!({"site": "example.com"}))),
+        website("example.com")
+    );
+    // A mark that names nobody is a website's all the same.
+    assert_eq!(read(site(json!({}))), website(""));
+    let own = Some(Opening { website: None });
+    assert_eq!(
+        read(site(json!({"site": "canoa-extension", "own": true}))),
+        own
+    );
+    assert_eq!(read(json!({"method": "initialize"})), own);
+    assert_eq!(
+        read(json!({"method": "initialize", "params": {"_meta": {}}})),
+        own
+    );
+    for mark in [
+        json!("example.com"),
+        json!({"site": 1}),
+        json!({"own": "true"}),
+    ] {
+        assert_eq!(read(site(mark.clone())), None, "{mark}");
+    }
+    for method in ["session/new", "session/prompt", "initialized"] {
+        assert_eq!(read(json!({"method": method})), None, "{method}");
+    }
+    assert_eq!(Opening::read(b"[]"), None);
+    assert_eq!(Opening::read(b"not JSON"), None);
+}

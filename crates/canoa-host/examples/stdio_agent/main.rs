@@ -120,6 +120,9 @@ fn main() {
             }
             "_fixture/received" => json!({"methods": seen}),
             "_fixture/pid" => json!({"pid": std::process::id()}),
+            "_fixture/env" => {
+                json!({"value": params["name"].as_str().and_then(|name| std::env::var(name).ok())})
+            }
             _ => {
                 send(
                     json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "method not found"}}),

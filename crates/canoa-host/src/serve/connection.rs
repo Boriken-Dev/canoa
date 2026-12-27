@@ -21,7 +21,7 @@ use coqui_transport_web::Limits;
 use coqui_transport_web::websocket::{self, Frames};
 
 use super::{
-    Agent, Entered, FIRST_MESSAGE, MAX_WORKTREE_REQUESTS, PROOF_LIMIT, Process, Run, STOP_POLL,
+    Agent, Entered, FIRST_MESSAGE, MAX_BEFORE_INITIALIZE, PROOF_LIMIT, Process, Run, STOP_POLL,
     Served, Shared, UNPROVEN_PENDING,
 };
 use crate::accounts::{Gated, Held};
@@ -324,17 +324,25 @@ pub(super) fn serve_proven<C: Channel>(
             .hold_for(crate::activity::kind::CONNECTION, &served.name),
     };
     let mut first = sealed.receive(Some(FIRST_MESSAGE));
+    // An agent starts as its connection's `initialize` says (for a website, without the person's own MCP servers), so nothing else
+    // starts one, whoever sends it. The app's worktree requests come before it and start none.
     if let Run::Agent { worktrees, .. } = &served.run {
         let mut answered = 0;
         while let Ok(Some(message)) = &first
-            && Worktrees::is_request(message)
+            && !mux::starts_mux(message)
+            && crate::site::Opening::read(message).is_none()
         {
-            if answered == MAX_WORKTREE_REQUESTS {
-                tracing::info!(entry = served.name, %peer, "turned away: too many worktree requests");
+            if answered == MAX_BEFORE_INITIALIZE {
+                tracing::info!(entry = served.name, %peer, "turned away: too many messages before initialize");
                 return;
             }
             answered += 1;
-            if let Some(reply) = worktrees.answer(message)
+            let reply = if Worktrees::is_request(message) {
+                worktrees.answer(message)
+            } else {
+                error_answer(message, INVALID_REQUEST, "initialize first")
+            };
+            if let Some(reply) = reply
                 && sealed.send(&reply).is_err()
             {
                 return;
@@ -1234,6 +1242,9 @@ struct ErrorBody<'a> {
     code: i32,
     message: &'a str,
 }
+
+/// JSON-RPC's code for a request that is not one now, which an agent answers with before its `initialize`.
+const INVALID_REQUEST: i32 = -32600;
 
 /// The error reply to the request in `first`, or `None` when `first` is not a request with an id.
 fn error_answer(first: &[u8], code: i32, message: &str) -> Option<Vec<u8>> {

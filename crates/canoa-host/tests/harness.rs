@@ -1190,8 +1190,8 @@ program = {}
 
 /// The arguments each agent's program starts a session with, for a client on another machine whose `initialize` and `session/new`
 /// carry `meta`, the second with a folder its person typed too. The person here has a server of their own in each agent's
-/// configuration.
-fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
+/// configuration. `early` asks for a session before `initialize` too.
+fn started_with(meta: &Value, early: bool) -> (Vec<String>, Vec<String>) {
     let scratch = Scratch::new();
     let documents = scratch.0.join("documents");
     let (claude, codex) = (standin(&scratch, "claude"), standin(&scratch, "codex"));
@@ -1230,6 +1230,16 @@ fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
     let dir = cwd(&host.scratch);
     for entry in ["Claude", "Codex"] {
         with_link(host.url(entry), &client, host.peer, |rpc| {
+            if early {
+                asks_too_early(rpc, meta, &dir);
+                let harness = entry.to_lowercase();
+                assert!(
+                    records(&record)
+                        .iter()
+                        .all(|start| start["harness"] != harness.as_str()),
+                    "nothing started"
+                );
+            }
             rpc.request(
                 "initialize",
                 json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
@@ -1264,6 +1274,87 @@ fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
 
 const SITE: &str = "dev.boriken.canoa/site";
 
+/// Asks for a session and a turn, and sends a notification, on a connection that has not said `initialize`.
+fn asks_too_early(
+    rpc: &support::Rpc<'_, coqui_transport_web::websocket::Channel>,
+    meta: &Value,
+    dir: &str,
+) {
+    for (method, params) in [
+        (
+            "session/new",
+            json!({"cwd": dir, "mcpServers": [], "_meta": meta}),
+        ),
+        ("session/prompt", json!({"sessionId": "s1", "prompt": []})),
+    ] {
+        let refused = rpc.request(method, params).expect_err("refused");
+        assert_eq!(refused["code"], -32600, "{method}: {refused}");
+    }
+    rpc.send(&json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "s1"}}))
+        .expect("sent");
+}
+
+#[test]
+fn a_session_asked_for_before_initialize_starts_no_agent_and_the_mark_still_holds() {
+    let (claude, codex) = started_with(&json!({SITE: {"site": "example.com"}}), true);
+    assert!(
+        claude.iter().any(|arg| arg == "--strict-mcp-config"),
+        "{claude:?}"
+    );
+    assert!(
+        codex.iter().any(|arg| arg.contains("mcp_servers=")),
+        "{codex:?}"
+    );
+}
+
+/// Grok leaves servers out by variables, which is all the host gives a program entry; a shared entry starts its agent apart.
+#[test]
+fn a_session_asked_for_before_initialize_starts_no_program_either_nor_a_shared_one() {
+    const OFF: &str = "GROK_CLAUDE_MCPS_ENABLED";
+    for shared in ["", "shared = true\n"] {
+        let scratch = Scratch::new();
+        let documents = scratch.0.join("documents");
+        let config = format!(
+            "[host.agents.Grok]\nprogram = {}\n{shared}",
+            quoted(&example("stdio_agent", false).to_string_lossy())
+        );
+        let env = [("XDG_DOCUMENTS_DIR", documents.into_os_string())];
+        let host = Host::start_in(scratch, &config, 1, &env);
+        let client = support::key();
+        host.pair(&client);
+        let dir = cwd(&host.scratch);
+        let started = |meta: Value| {
+            with_link(host.url("Grok"), &client, host.peer, |rpc| {
+                asks_too_early(rpc, &meta, &dir);
+                rpc.request(
+                    "initialize",
+                    json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+                )
+                .expect("initialize is answered");
+                rpc.request(
+                    "session/new",
+                    json!({"cwd": dir, "mcpServers": [], "_meta": meta}),
+                )
+                .expect("a session opens");
+                rpc.request("_fixture/env", json!({"name": OFF}))
+                    .expect("the agent answers")["value"]
+                    .clone()
+            })
+            .expect("served")
+        };
+        assert_eq!(
+            started(json!({SITE: {"site": "example.com"}})),
+            "false",
+            "{shared}"
+        );
+        assert_eq!(
+            started(json!({})),
+            Value::Null,
+            "the person's own: {shared}"
+        );
+    }
+}
+
 #[test]
 fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent() {
     let strict = |args: &[String]| args.iter().any(|arg| arg == "--strict-mcp-config");
@@ -1275,7 +1366,7 @@ fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent(
                 .any(|arg| arg == "--config=features.plugins=false")
             && args.iter().any(|arg| arg == "--config=features.apps=false")
     };
-    let (claude, codex) = started_with(&json!({SITE: {"site": "example.com"}}));
+    let (claude, codex) = started_with(&json!({SITE: {"site": "example.com"}}), false);
     assert!(strict(&claude), "{claude:?}");
     assert!(off(&codex), "{codex:?}");
     // What the entry itself says of Codex's configuration stays.
@@ -1290,7 +1381,7 @@ fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent(
         json!({}),
         json!({SITE: {"site": "canoa-extension", "own": true}}),
     ] {
-        let (claude, codex) = started_with(&meta);
+        let (claude, codex) = started_with(&meta, false);
         assert!(!strict(&claude), "{claude:?}");
         assert!(
             !codex

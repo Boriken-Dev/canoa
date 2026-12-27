@@ -71,8 +71,8 @@ use connection::{accept_loop, accept_pipe_loop, accept_transport_loop, connectio
 pub(crate) use options::{Entered, Gate};
 pub use options::{Listening, ServeError, ServeOptions};
 
-/// Worktree requests one connection may make before its first ACP message.
-const MAX_WORKTREE_REQUESTS: usize = 16;
+/// Messages one connection to an agent may send before its `initialize`: worktree requests, and those answered with an error.
+const MAX_BEFORE_INITIALIZE: usize = 16;
 
 /// Connections at once that have not proven a key, across every entry; past it a new one is dropped.
 pub const MAX_UNPROVEN: usize = 64;
