@@ -2206,7 +2206,7 @@ class UsageReader(KindProtocol, Protocol, kind="usage_reader", floor_hash=166937
         ...
 
 
-class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=2085182844):
+class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=4146326327):
     """Describes an agent, and answers what Canoa does for it beyond its description. `describe` is the same answer on every call, with
     nothing run and no connection opened; every other method has a default that says the agent has nothing to add.
     """
@@ -2330,6 +2330,14 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=208518
     @fallible
     def session_history(self, request: Ref) -> ValueAnswer:
         """The standard session history of one session file's text. The default refuses: the agent has none to give."""
+        ...
+
+    @fallible
+    def without_own_mcp(self, request: Ref) -> ValueAnswer:
+        """How the agent is started without the MCP servers its person gave it, which it loads by itself: a session a website opened gets
+        none of them. Not asked of an agent whose provider can be held to `no_project_mcp`, which leaves them out. `None` when the
+        agent has no way, and it then starts with them. The default: none.
+        """
         ...
 
 

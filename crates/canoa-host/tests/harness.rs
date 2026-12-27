@@ -1188,6 +1188,103 @@ program = {}
     assert!(plain["unknown_because"].is_string());
 }
 
+/// The arguments each agent's program starts a session with, for a client whose `initialize` carries `meta`. The person has a
+/// server of their own in each agent's configuration.
+fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
+    let scratch = Scratch::new();
+    let (claude, codex) = (standin(&scratch, "claude"), standin(&scratch, "codex"));
+    let (claude_home, codex_home) = (scratch.0.join("claude-home"), scratch.0.join("codex-home"));
+    // With a login each: the host refuses a session on an agent nobody is signed in to.
+    for (home, login) in [
+        (&claude_home, ".credentials.json"),
+        (&codex_home, "auth.json"),
+    ] {
+        std::fs::create_dir_all(home).expect("a home");
+        std::fs::write(home.join(login), "{\"fixture\":true}").expect("a login");
+    }
+    std::fs::write(
+        claude_home.join(".claude.json"),
+        json!({"mcpServers": {"canoa-edge": {"type": "stdio", "command": "canoa", "args": ["browser-mcp"]}}})
+            .to_string(),
+    )
+    .expect("the person's servers");
+    std::fs::write(
+        codex_home.join("config.toml"),
+        "[mcp_servers.canoa-edge]\ncommand = \"canoa\"\nargs = [\"browser-mcp\"]\n",
+    )
+    .expect("the person's servers");
+    let (record, mut env) = env_of(&scratch);
+    env.push(("CLAUDE_CONFIG_DIR", claude_home.into_os_string()));
+    env.push(("CODEX_HOME", codex_home.into_os_string()));
+    let config = format!(
+        "[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\n[host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n[host.agents.Codex.settings.config]\nhide_agent_reasoning = \"true\"\n",
+        quoted(&claude.to_string_lossy()),
+        quoted(&codex.to_string_lossy())
+    );
+    let host = Host::start_in(scratch, &config, 2, &env);
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    for entry in ["Claude", "Codex"] {
+        with_link(host.url(entry), &client, host.peer, |rpc| {
+            rpc.request(
+                "initialize",
+                json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+            )
+            .expect("initialize is answered");
+            rpc.request("session/new", json!({"cwd": dir, "mcpServers": []}))
+                .expect("a session opens");
+        })
+        .expect("served");
+    }
+    let of = |harness: &str| {
+        records(&record)
+            .iter()
+            .rfind(|start| start["harness"] == harness)
+            .and_then(|start| serde_json::from_value(start["args"].clone()).ok())
+            .expect("the program started")
+    };
+    (of("claude"), of("codex"))
+}
+
+#[test]
+fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent() {
+    const SITE: &str = "dev.boriken.canoa/site";
+    let strict = |args: &[String]| args.iter().any(|arg| arg == "--strict-mcp-config");
+    let off = |args: &[String]| {
+        args.iter()
+            .any(|arg| arg == r#"--config=mcp_servers={"canoa-edge"={"enabled"=false}}"#)
+            && args
+                .iter()
+                .any(|arg| arg == "--config=features.plugins=false")
+            && args.iter().any(|arg| arg == "--config=features.apps=false")
+    };
+    let (claude, codex) = started_with(&json!({SITE: {"site": "example.com"}}));
+    assert!(strict(&claude), "{claude:?}");
+    assert!(off(&codex), "{codex:?}");
+    // What the entry itself says of Codex's configuration stays.
+    assert!(
+        codex
+            .iter()
+            .any(|arg| arg == "--config=hide_agent_reasoning=true"),
+        "{codex:?}"
+    );
+    // The person's own sessions have them, those of the extension's own pages too.
+    for meta in [
+        json!({}),
+        json!({SITE: {"site": "canoa-extension", "own": true}}),
+    ] {
+        let (claude, codex) = started_with(&meta);
+        assert!(!strict(&claude), "{claude:?}");
+        assert!(
+            !codex
+                .iter()
+                .any(|arg| arg.contains("mcp_servers=") || arg.contains("features.")),
+            "{codex:?}"
+        );
+    }
+}
+
 const TTL: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 const SUBAGENT_TTL: &str = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL";
 const CACHE_OFF: &str = "DISABLE_PROMPT_CACHING";

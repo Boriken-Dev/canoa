@@ -29,6 +29,18 @@ pub(crate) struct LoginDir {
 }
 
 impl LoginDir {
+    /// Whether `name` is the variable that names the folder, whatever this process has in it is then not passed on.
+    pub(crate) fn names(&self, name: &str) -> bool {
+        self.variable
+            .as_deref()
+            .is_some_and(|variable| alike(variable, name))
+    }
+
+    /// The folder; `None` for the program's usual place.
+    pub(crate) fn folder(&self) -> Option<&std::path::Path> {
+        self.folder.as_deref()
+    }
+
     /// `folder` named by `variable`; `removed` are the variables a credential is read from, which every start leaves out.
     pub(crate) fn new(variable: &str, folder: PathBuf, removed: Vec<String>) -> Self {
         Self {

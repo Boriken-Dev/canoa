@@ -265,6 +265,78 @@ fn a_connection_that_names_a_model_starts_on_it_through_the_entrys_one_instance(
 }
 
 #[test]
+fn an_agent_starts_without_its_persons_mcp_servers_by_the_requirement_or_by_its_vendors_word() {
+    use canoa::vendor::{OwnMcpRequest, WithoutOwnMcp};
+    use coqui_acp_api::NO_PROJECT_MCP;
+    let built = |id: &str, own: &Settings| harness(id, own, &Settings::default()).expect("builds");
+    let held = built("claude", &Settings::default())
+        .holding_own_mcp(&[])
+        .expect("Claude Code can be held to it");
+    assert_eq!(
+        held.iter()
+            .map(|each| each.name.as_str())
+            .collect::<Vec<_>>(),
+        [NO_PROJECT_MCP]
+    );
+    let without = |id: &str| -> Option<WithoutOwnMcp> {
+        assert_eq!(
+            built(id, &Settings::default()).holding_own_mcp(&[]),
+            None,
+            "{id}"
+        );
+        crate::vendors::behave(id, |vendor| {
+            vendor.without_own_mcp(OwnMcpRequest::default())
+        })
+        .expect("a bundled agent")
+        .expect("answers")
+    };
+    for id in ["antigravity", "opencode"] {
+        assert_eq!(
+            without(id),
+            None,
+            "{id} has no way, and starts all the same"
+        );
+    }
+    let start = |harness: &Harness| {
+        harness.connection_as(
+            None,
+            (&[], false),
+            None,
+            coqui_acp_api::CacheLifetime::Default,
+            None,
+            None,
+        )
+    };
+    // Settings make an instance for the one connection, and the entry's own stays as it is.
+    for id in ["codex", "pi"] {
+        let entry = built(id, &Settings::default());
+        let mut started = start(&entry);
+        entry.leave_out_own_mcp(&mut started, without(id).expect("a way"), None);
+        assert!(!Arc::ptr_eq(&started.harness, &entry.plain), "{id}");
+        assert!(Arc::ptr_eq(&start(&entry).harness, &entry.plain), "{id}");
+    }
+    // Variables go with the program, whose provider stays the entry's.
+    let grok = built("grok", &Settings::default());
+    let mut started = start(&grok);
+    grok.leave_out_own_mcp(&mut started, without("grok").expect("a way"), None);
+    assert!(Arc::ptr_eq(&started.harness, &grok.plain));
+    assert_eq!(
+        started
+            .request
+            .environment
+            .expose()
+            .get("GROK_CLAUDE_MCPS_ENABLED"),
+        Some("false")
+    );
+    // Settings the provider does not know refuse nothing.
+    let mut started = start(&grok);
+    let unknown = std::collections::BTreeMap::from([("no_such_setting".to_owned(), true)]);
+    let unknown = WithoutOwnMcp::by_settings(&unknown).expect("a value");
+    grok.leave_out_own_mcp(&mut started, unknown, None);
+    assert!(Arc::ptr_eq(&started.harness, &grok.plain));
+}
+
+#[test]
 fn an_environment_that_is_another_computer_has_an_instance_for_the_program_found_there() {
     use crate::environments::lookup::Program;
     let cache = coqui_acp_api::CacheLifetime::Default;

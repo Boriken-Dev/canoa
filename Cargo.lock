@@ -1288,7 +1288,9 @@ dependencies = [
  "coqui-acp-history",
  "guatiao",
  "guatiao-intake",
+ "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

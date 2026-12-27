@@ -926,5 +926,52 @@
       }
     },
     "additionalProperties": false
+  },
+  "OwnMcpRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "folder": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The folder the agent keeps its own files in, whose configuration names those servers; absent when the agent runs on another computer, whose files the host does not read, or when the host does not know it."
+      }
+    },
+    "additionalProperties": false
+  },
+  "WithoutOwnMcp": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "settings": {
+        "description": "The settings of the agent's harness provider that leave them out, as an object. A setting that is itself an object is added to the entry's own; any other takes the place of it."
+      },
+      "variables": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name."
+            },
+            "value": {
+              "type": "string",
+              "description": "Its value."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "value"
+          ]
+        },
+        "description": "The variables that leave them out, in the environment the agent starts with.",
+        "default": []
+      }
+    },
+    "additionalProperties": false
   }
 }

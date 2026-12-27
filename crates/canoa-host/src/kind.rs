@@ -20,7 +20,7 @@ use coqui_acp_api::guatiao::library::Object;
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::guatiao::library::kind::InstantiateError;
 use coqui_acp_api::guatiao::schema::{SchemaRef, differences, inline_refs};
-use coqui_acp_api::guatiao::{Map, Value};
+use coqui_acp_api::guatiao::{Map, Secret, TryAsRef, Value};
 use coqui_acp_api::{
     AccountCatalog, AccountKindInfo, AccountProvider, AccountsLink, AcpHarness, CacheLifetime,
     Environment, HARNESS_LOGIN, HarnessNotice, LOCAL_ACCOUNT, ProcessSpawner, SignedInCheck,
@@ -582,6 +582,24 @@ impl Harness {
         }
     }
 
+    /// `requirements` with `no_project_mcp` added where this harness can be held to it: it then starts with the MCP servers it is
+    /// given and none of its person's. `None` when it cannot.
+    pub(crate) fn holding_own_mcp(
+        &self,
+        requirements: &[coqui_acp_api::Requirement],
+    ) -> Option<Vec<coqui_acp_api::Requirement>> {
+        let mut held = requirements.to_vec();
+        if !held
+            .iter()
+            .any(|each| each.name == coqui_acp_api::NO_PROJECT_MCP)
+        {
+            held.push(coqui_acp_api::Requirement::new(
+                coqui_acp_api::NO_PROJECT_MCP,
+            ));
+        }
+        self.refusal_of(&held).is_none().then_some(held)
+    }
+
     /// The lifetime the process kept ahead is started for: the last one a connection asked, else the entry's, else the
     /// provider's own.
     fn warm_lifetime(&self) -> CacheLifetime {
@@ -1008,10 +1026,7 @@ impl Harness {
         placed: Option<&Placed<'_>>,
     ) -> Arc<dyn AcpHarness> {
         let environment = placed.map(|placed| placed.name);
-        let located = match placed.map(|placed| &placed.program) {
-            Some(Program::There(found)) if !self.pinned => Some(found),
-            _ => None,
-        };
+        let located = self.located(placed);
         if !(self.warms() && environment.is_some()) && located.is_none() {
             return Arc::clone(from);
         }
@@ -1031,19 +1046,7 @@ impl Harness {
         let build = |map: Map| {
             instance(&self._registry, &self.id, &Settings::new(map)).map(|(built, _)| built)
         };
-        let mut map = self.settings.as_map().clone();
-        if profiled {
-            map.set(CLIENT_PLUGINS, true);
-        }
-        match located {
-            Some(Some(file)) => {
-                map.set("executable", file.as_str());
-            }
-            Some(None) => {
-                map.remove("executable");
-            }
-            None => {}
-        }
+        let mut map = self.settings_there(profiled, located);
         let mut scoped = map.clone();
         if let (true, Some(environment)) = (self.warms(), environment) {
             let own = Settings::new(scoped.clone())
@@ -1066,6 +1069,111 @@ impl Harness {
         };
         kept.insert(key, Arc::clone(&built));
         built
+    }
+
+    /// The program found in the environment `placed`, when it takes the place of the entry's own.
+    fn located<'a>(&self, placed: Option<&'a Placed<'_>>) -> Option<&'a Option<String>> {
+        match placed.map(|placed| &placed.program) {
+            Some(Program::There(found)) if !self.pinned => Some(found),
+            _ => None,
+        }
+    }
+
+    /// The entry's settings for an instance: with client plugins allowed when it is the `profiled` one, and the program `located`.
+    fn settings_there(&self, profiled: bool, located: Option<&Option<String>>) -> Map {
+        let mut map = self.settings.as_map().clone();
+        if profiled {
+            map.set(CLIENT_PLUGINS, true);
+        }
+        match located {
+            Some(Some(file)) => {
+                map.set("executable", file.as_str());
+            }
+            Some(None) => {
+                map.remove("executable");
+            }
+            None => {}
+        }
+        map
+    }
+
+    /// Changes what `started` runs on so that the agent starts without its person's own MCP servers, as its vendor's `without`
+    /// says. One connection's alone: nothing is kept ahead for it. Settings the provider refuses are left out, and said in the log.
+    pub(crate) fn leave_out_own_mcp(
+        &self,
+        started: &mut Connection,
+        without: canoa::vendor::WithoutOwnMcp,
+        placed: Option<&Placed<'_>>,
+    ) {
+        if !without.variables.is_empty() {
+            let mut environment = started.request.environment.expose().clone();
+            for variable in without.variables {
+                environment.insert(variable.name, variable.value);
+            }
+            started.request.environment = Secret::new(environment);
+        }
+        let as_map = <Value as TryAsRef<Map>>::try_as_ref;
+        let Some(settings) = without.settings.as_ref().and_then(as_map) else {
+            return;
+        };
+        let is = |held: &Arc<dyn AcpHarness>| Arc::ptr_eq(held, &started.harness);
+        let profiled = self.profiled.as_ref().is_some_and(is)
+            || self
+                .placed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .any(|((_, profiled, _), held)| *profiled && is(held));
+        let mut map = self.settings_there(profiled, self.located(placed));
+        if self.warms() {
+            map.set("warm_ahead", 0_u64);
+        }
+        for setting in settings.iter() {
+            let (name, value) = (setting.key(), setting.value());
+            let joined = match (map.get(name).and_then(as_map), as_map(value)) {
+                (Some(own), Some(added)) => {
+                    let mut own = own.clone();
+                    for each in added.iter() {
+                        own.set(each.key(), each.value().clone());
+                    }
+                    Value::from(own)
+                }
+                _ => value.clone(),
+            };
+            map.set(name, joined);
+        }
+        match instance(&self._registry, &self.id, &Settings::new(map)) {
+            Ok((built, _)) => started.harness = built,
+            Err(error) => tracing::warn!(
+                "entry {}: a website's session keeps the agent's own MCP servers: {error}",
+                self.entry
+            ),
+        }
+    }
+
+    /// The folder this harness's agent keeps its own files in for a connection started with `started`, whose account sets
+    /// `account`; `None` when the host does not know it.
+    pub(crate) fn agent_folder(
+        &self,
+        started: &Connection,
+        account: &[(String, String)],
+    ) -> Option<String> {
+        let vendor = crate::vendors::by_agent(&self.id)?;
+        let folder = vendor.folder(crate::user_home().as_deref(), &|name| {
+            if let Some((_, value)) = account.iter().find(|(each, _)| each == name) {
+                return Some(value.into());
+            }
+            let login = self.login_dir.as_ref().filter(|login| login.names(name));
+            if let Some(folder) = login.and_then(LoginDir::folder) {
+                return Some(folder.into());
+            }
+            match started.request.environment.expose().get(name) {
+                Some(value) => Some(value.into()),
+                None if login.is_some() => None,
+                None => std::env::var_os(name),
+            }
+        })?;
+        Some(folder.to_string_lossy().into_owned())
     }
 
     /// The folder a session of this entry opens in when nothing names one: its first working root, else the person's home

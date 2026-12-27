@@ -28,8 +28,9 @@ use canoa::store::{
 };
 use canoa::vendor::{
     AccessTarget, AgentVendor, DeliveredFile, GatewayRoute, HistoryAnswer, HistoryRequest,
-    HookSupport, HookSupportRequest, LoginFile, ModeTitle, SessionListing, SessionsRequest,
-    ShellAdvice, ShellRequest, SkillsDelivery, SkillsRequest, StandardTitle, Variable, VendorInfo,
+    HookSupport, HookSupportRequest, LoginFile, ModeTitle, OwnMcpRequest, SessionListing,
+    SessionsRequest, ShellAdvice, ShellRequest, SkillsDelivery, SkillsRequest, StandardTitle,
+    Variable, VendorInfo, WithoutOwnMcp,
 };
 use coqui_acp_api::AccountGrant;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -129,6 +130,13 @@ impl AgentVendor for CodexVendor {
         request: HookSupportRequest,
     ) -> Result<Option<HookSupport>, ProviderError> {
         Ok(delivery::hook_support(&request))
+    }
+
+    fn without_own_mcp(
+        &self,
+        request: OwnMcpRequest,
+    ) -> Result<Option<WithoutOwnMcp>, ProviderError> {
+        behaviour::without_own_mcp(request.folder.as_deref()).map(Some)
     }
 
     fn access_target(&self) -> Result<Option<AccessTarget>, ProviderError> {

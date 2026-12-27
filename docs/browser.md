@@ -78,6 +78,18 @@ The client starts `{{ program }} browser-mcp --browser edge`, which reaches the 
 
 A client is told each time its tools change; one that does not listen needs its session started again once the browser is connected.
 
+**A session a website started does not get this entry**, or any other MCP server you gave the agent for yourself: the agent starts without them, as far as it can.
+
+| Agent | A website's session |
+| --- | --- |
+| Claude Code | has only the servers {{ name }} gives it (Claude Code's own `--strict-mcp-config`) |
+| Codex | has none of the servers in your `config.toml`, nor those of Codex's plugins and connectors. For a Codex on another computer {{ name }} does not read that file, so only the plugins' and connectors' are left out |
+| Pi | has none, and none of your extensions, which is where Pi's servers can come from |
+| Grok | has none that Grok takes from the files of Claude, Cursor and Codex, and none of its managed ones. Those in Grok's own `config.toml` start: Grok has no switch for them |
+| Antigravity, OpenCode, and an agent you added as a command | starts with yours: they have no way to leave them out of one session |
+
+If you let websites open sessions with an agent of the last two rows, leave the entry out of that agent's own configuration: a website's session with it could call the browser's tools.
+
 **A browser on another computer.** `{{ program }} mcp-config --browser edge --ssh HOST` prints an entry that runs the same command there over `ssh`, with a key that asks nothing. `{{ program }}` has to be on the `PATH` a command over ssh gets on that computer, and {{ name }} already running in its desktop: a program started over ssh has no desktop, so none is started and the agent is told to have {{ name }} opened there.
 
 **Who can use it.** Any program that runs as you: the door is a pipe that only your account can open, and {{ name }} cannot tell which program asks. That includes a shell command of an agent whose session a website started, if you let that agent run commands. The name a program gives itself is shown in the log as what it said, no more.

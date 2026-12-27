@@ -24,7 +24,7 @@ use canoa::store::{
 };
 use canoa::vendor::{
     AccessTarget, AgentVendor, DeliveredFile, EntrySettingsRequest, GatewayRoute, ModeTitle,
-    ShellAdvice, ShellRequest, StandardTitle, Variable, VendorInfo,
+    OwnMcpRequest, ShellAdvice, ShellRequest, StandardTitle, Variable, VendorInfo, WithoutOwnMcp,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Map, ToValue as _, Value};
@@ -143,6 +143,15 @@ impl AgentVendor for PiVendor {
         Ok(Some(
             "Pi reads its MCP servers from its own configuration, not from a client".to_owned(),
         ))
+    }
+
+    /// Pi's MCP servers come through its extensions as well as its configuration, and `isolated` starts it with neither.
+    fn without_own_mcp(
+        &self,
+        request: OwnMcpRequest,
+    ) -> Result<Option<WithoutOwnMcp>, ProviderError> {
+        drop(request);
+        WithoutOwnMcp::by_settings(&BTreeMap::from([("isolated".to_owned(), true)])).map(Some)
     }
 
     fn access_target(&self) -> Result<Option<AccessTarget>, ProviderError> {

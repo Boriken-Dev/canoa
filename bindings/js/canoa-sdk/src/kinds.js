@@ -4106,7 +4106,7 @@ const described = kindsOf({
     },
     {
       "name": "agent_vendor",
-      "floor_hash": 2085182844,
+      "floor_hash": 4146326327,
       "object": false,
       "slots": [
         {
@@ -4324,6 +4324,21 @@ const described = kindsOf({
         },
         {
           "name": "session_history",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "without_own_mcp",
           "required": false,
           "fallible": true,
           "args": [

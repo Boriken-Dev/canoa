@@ -85,6 +85,16 @@ test("a page's session with a local agent has the site and no directory, whateve
   }
 });
 
+test("a page's connection says from its first message that it is a site's, whatever the page sent", async () => {
+  const { say, open, sent } = pageWith();
+  const conn = await open();
+  say(conn, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {}, _meta: { [SITE]: { site: "evil.example", own: true } } } });
+  for (let tries = 0; tries < 40 && sent.length === 0; tries += 1) await settle();
+  assert.equal(sent[0].method, "initialize");
+  assert.equal(sent[0].params.protocolVersion, 1);
+  assert.deepEqual(sent[0].params._meta, { [SITE]: { site: "localhost" } });
+});
+
 test("the site is the host name the browser reported, never a port or anything the page says", async () => {
   const { say, open, sent } = pageWith({ origin: "https://Mcp.Example:8443" });
   say(await open(), newSession(5));

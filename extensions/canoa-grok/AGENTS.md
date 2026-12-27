@@ -27,6 +27,7 @@ Each item is public at this one path. `GrokRecipe` is made a Store provider by `
 ```rust
 pub const MARK: &str;                 // the contents of mark.svg: the vendor's mark as SVG paths
 pub struct GrokVendor;                  // an `agent_vendor` provider (id `grok_vendor`): title, program, vendor, registry id, model variable, credential standards, reported names, modes, mark
+                                        // `without_own_mcp`: `GROK_{CLAUDE,CODEX,CURSOR,MANAGED}_MCPS_ENABLED=false`; the servers of Grok's own config.toml have no switch
 pub fn library(host: Host) -> Option<LibraryParts>;   // what the crate offers, for `Registry::register_local`: GrokProvider (`acp_harness`, id `grok`), GrokAccounts (`account_provider`, id `grok_accounts`), GrokVendor, and GrokStore
 ```
 

@@ -3233,6 +3233,12 @@ export interface AgentVendor {
   sessions?(request: g.Ref): unknown;
   /** The standard session history of one session file's text. The default refuses: the agent has none to give. */
   sessionHistory?(request: g.Ref): unknown;
+  /**
+   * How the agent is started without the MCP servers its person gave it, which it loads by itself: a session a website opened gets
+   * none of them. Not asked of an agent whose provider can be held to `no_project_mcp`, which leaves them out. `None` when the
+   * agent has no way, and it then starts with them. The default: none.
+   */
+  withoutOwnMcp?(request: g.Ref): unknown;
 }
 
 /** A caller's handle on a `agent_vendor` table: a method per slot. */
@@ -3357,6 +3363,14 @@ export interface AgentVendorRemote extends k.RemoteBase<typeof AgentVendor> {
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
   sessionHistory(request: unknown): g.Value;
+  /**
+   * How the agent is started without the MCP servers its person gave it, which it loads by itself: a session a website opened gets
+   * none of them. Not asked of an agent whose provider can be held to `no_project_mcp`, which leaves them out. `None` when the
+   * agent has no way, and it then starts with them. The default: none.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  withoutOwnMcp(request: unknown): g.Value;
 }
 
 /**

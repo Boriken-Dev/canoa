@@ -99,6 +99,47 @@ impl Request {
     }
 }
 
+/// Whether the first message of a connection says it is a website's, as the browser extension marks one: its agent is started
+/// without the MCP servers the person gave it. The extension's own pages are not a website's.
+pub(crate) fn is_website(first: &[u8]) -> bool {
+    if !first
+        .windows(SITE_META.len())
+        .any(|window| window == SITE_META.as_bytes())
+    {
+        return false;
+    }
+    serde_json::from_slice::<First>(first).is_ok_and(|message| {
+        message.method == "initialize" && message.params.meta.site.is_some_and(|site| !site.own)
+    })
+}
+
+/// A client's first message, as far as [`SITE_META`] is read.
+#[derive(serde::Deserialize)]
+struct First {
+    method: String,
+    params: FirstParams,
+}
+
+#[derive(serde::Deserialize)]
+struct FirstParams {
+    #[serde(rename = "_meta")]
+    meta: FirstMeta,
+}
+
+#[derive(serde::Deserialize)]
+struct FirstMeta {
+    /// The key is [`SITE_META`].
+    #[serde(rename = "dev.boriken.canoa/site")]
+    site: Option<Whose>,
+}
+
+#[derive(serde::Deserialize)]
+struct Whose {
+    /// Whether it is the extension's own page and no website's.
+    #[serde(default)]
+    own: bool,
+}
+
 /// A folder chosen for a session.
 struct Placed {
     folder: PathBuf,

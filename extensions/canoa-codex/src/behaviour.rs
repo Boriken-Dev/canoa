@@ -16,7 +16,7 @@ use canoa::vendor::sessions::{
 };
 use canoa::vendor::{
     HistoryAnswer, HistoryRequest, LoginFile, SessionListing, SessionsRequest, ShellAdvice,
-    Variable,
+    Variable, WithoutOwnMcp,
 };
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -44,6 +44,44 @@ pub(crate) fn shell_advice() -> ShellAdvice {
     ShellAdvice::cannot(
         "Codex has no setting that names its shell: it looks for pwsh or powershell on the PATH on Windows and uses the account's login shell elsewhere",
     )
+}
+
+/// The part of Codex's `config.toml` that names its MCP servers.
+#[derive(serde::Deserialize, Default)]
+struct Named {
+    #[serde(default)]
+    mcp_servers: BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+/// A server of Codex's configuration, turned on or off.
+#[derive(serde::Serialize)]
+struct Switch {
+    enabled: bool,
+}
+
+/// Codex adds what it is started with to its `config.toml` and removes nothing for it, so each server the file of `folder` names is
+/// turned off by its name; those of Codex's own plugins and connectors go with the feature that brings them.
+pub(crate) fn without_own_mcp(folder: Option<&str>) -> Result<WithoutOwnMcp, ProviderError> {
+    let named: Named = folder
+        .and_then(|folder| std::fs::read_to_string(PathBuf::from(folder).join("config.toml")).ok())
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_default();
+    // Each member of the provider's `config` is a dotted key of Codex's and its value as JSON text.
+    let mut config = BTreeMap::from(
+        ["features.apps", "features.plugins"].map(|key| (key.to_owned(), "false".to_owned())),
+    );
+    if !named.mcp_servers.is_empty() {
+        let off: BTreeMap<String, Switch> = named
+            .mcp_servers
+            .into_keys()
+            .map(|name| (name, Switch { enabled: false }))
+            .collect();
+        let off = serde_json::to_string(&off).map_err(|error| {
+            ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &error.to_string())
+        })?;
+        config.insert("mcp_servers".to_owned(), off);
+    }
+    WithoutOwnMcp::by_settings(&BTreeMap::from([("config".to_owned(), config)]))
 }
 
 /// Where Codex looks for its sessions: `CODEX_HOME` or `.codex` in the home.
@@ -170,4 +208,49 @@ pub(crate) fn session_history(request: &HistoryRequest) -> Result<HistoryAnswer,
         String::from_utf8_lossy(&bytes).into_owned(),
         title,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use coqui_acp_api::guatiao::FromValue;
+
+    /// The `config` setting [`without_own_mcp`] answers with, each key with its JSON text.
+    fn config_of(folder: Option<&str>) -> BTreeMap<String, String> {
+        let settings = without_own_mcp(folder).expect("answers").settings;
+        let mut settings: BTreeMap<String, BTreeMap<String, String>> =
+            FromValue::from_value(&settings.expect("settings")).expect("a table of tables");
+        settings.remove("config").expect("the provider's setting")
+    }
+
+    #[test]
+    fn each_server_codexs_own_file_names_is_turned_off_by_name() {
+        let folder = std::env::temp_dir().join(format!("canoa-codex-mcp-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(
+            folder.join("config.toml"),
+            "model = \"m\"\n[mcp_servers.canoa-edge]\ncommand = \"canoa\"\n[mcp_servers.\"with.dot\"]\nurl = \"http://127.0.0.1:9/mcp\"\n",
+        )
+        .expect("the file");
+        let config = config_of(folder.to_str());
+        std::fs::remove_dir_all(&folder).expect("removed");
+        let servers: Value = serde_json::from_str(&config["mcp_servers"]).expect("JSON");
+        assert_eq!(
+            servers,
+            serde_json::json!({"canoa-edge": {"enabled": false}, "with.dot": {"enabled": false}})
+        );
+        assert_eq!(config["features.plugins"], "false");
+        assert_eq!(config["features.apps"], "false");
+    }
+
+    #[test]
+    fn with_no_file_to_read_no_server_is_named() {
+        for folder in [None, Some("/nowhere/at/all")] {
+            let config = config_of(folder);
+            assert_eq!(
+                config.keys().map(String::as_str).collect::<Vec<_>>(),
+                ["features.apps", "features.plugins"]
+            );
+        }
+    }
 }

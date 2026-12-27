@@ -454,9 +454,11 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
     } catch {
       return text;
     }
-    if (!["session/new", "session/load", "session/resume"].includes(message?.method)) return text;
     // Canoa's own pages say so, which no page can: its sessions are the person's own, not a site's.
     const own = link.entry.origin === ownOrigin;
+    // The host starts the agent at the first message, and starts a site's without the person's own MCP servers.
+    if (message?.method === "initialize" && !own) return JSON.stringify({ ...message, params: { ...message.params, _meta: { [SITE_META]: { site: link.site } } } });
+    if (!["session/new", "session/load", "session/resume"].includes(message?.method)) return text;
     const tools = own || link.entry.tabId === undefined ? undefined : pageTools.get(pageToolsKey(link.entry.origin, link.entry.tabId));
     const siteMeta = own ? { site: link.site, own: true } : tools ? { site: link.site, tools: tools.apps, pane: tools.pane } : { site: link.site };
     const params = { ...message.params, _meta: { [SITE_META]: siteMeta } };

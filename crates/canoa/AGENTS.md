@@ -87,6 +87,7 @@ VendorInfo::new(agent, title); .problem() -> Option<String>                     
     fn gateway_route(&self) -> Result<Option<GatewayRoute>, ProviderError>;                      // how it is given a gateway the host runs for a session (its own account kind, credential, address setting, suffix, fixed settings); default none
     fn gateway_files(&self, address: String) -> Result<Vec<DeliveredFile>, ProviderError>;       // the files it reads from its own folder to use a gateway at `address`; default none
     fn entry_settings(&self, request: EntrySettingsRequest) -> Result<Option<Value>, ProviderError>;   // the settings object of its harness provider the host's source for it is started with (a managed copy's launch, the person's protected places); default none
+    fn without_own_mcp(&self, request: OwnMcpRequest) -> Result<Option<WithoutOwnMcp>, ProviderError>;   // how it starts without the MCP servers its person gave it, for a website's session: settings of its harness provider, variables; not asked where the provider holds `no_project_mcp`; default: no way
     fn access_target(&self) -> Result<Option<AccessTarget>, ProviderError>;                      // the table of words (by registry id) for the access, and whether a program the host starts is given it at launch; default none
     fn sessions(&self, request: SessionsRequest) -> Result<Option<SessionListing>, ProviderError>;   // the sessions its program kept on this computer (None: cannot be brought in)
     fn session_history(&self, request: HistoryRequest) -> Result<HistoryAnswer, ProviderError>;     // one session file's text as a standard session history; default refuses UNSUPPORTED
@@ -99,7 +100,8 @@ VendorInfo::new(agent, title); .problem() -> Option<String>                     
 // RulesRequest { folder?, cwd }, PersonRule { decision: RuleDecision::{Deny, Ask}, access: RuleAccess::{Read, Write, Run}, pattern? }
 // HookSupportRequest { event, reason? }, HookSupport { fires, text } (`fires`, `cannot`), AccessTarget { harness, at_launch },
 // GatewayRoute { kind, credential, address?, suffix, fixed: [Variable] } (`GatewayRoute::new(kind, credential)`),
-// EntrySettingsRequest { managed: [Variable] (the launch settings of the Store's copy, as text), protected? } (`EntrySettingsRequest::new()`).
+// EntrySettingsRequest { managed: [Variable] (the launch settings of the Store's copy, as text), protected? } (`EntrySettingsRequest::new()`),
+// OwnMcpRequest { folder? (the agent's own folder; absent on another computer) }, WithoutOwnMcp { settings? (an object setting is added to the entry's own, any other replaces it), variables } (`by_settings(&impl ToValue)`, `by_variables`).
 // `canoa::vendor::sessions` holds what a crate listing session files needs: `tidy`, `folders`, `files`, `found`, `window_lines`, `json_lines`, `listing`.
 ```
 

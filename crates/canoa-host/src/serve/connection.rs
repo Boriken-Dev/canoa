@@ -783,6 +783,14 @@ pub(super) fn give_agent_flow<C: Channel>(
             return turn_away(channel, first, (&served.name, peer), why);
         }
     }
+    // A website's session gets none of the MCP servers the person gave the agent for themselves.
+    let website = crate::site::is_website(first);
+    let requirements = match agent {
+        Agent::Harness(harness) if website => harness
+            .holding_own_mcp(&requirements)
+            .unwrap_or(requirements),
+        _ => requirements,
+    };
     let settled;
     let (first, pool, model) = match agent {
         Agent::Harness(harness) => {
@@ -1017,6 +1025,21 @@ pub(super) fn give_agent_flow<C: Channel>(
         }
         identity.retain(|(each, _)| !each.eq_ignore_ascii_case(name));
         identity.push((name.clone(), value.clone()));
+    }
+    // A program's own variables are all the host can give it; a harness is given its provider's settings too, as it starts.
+    if website && let (Agent::Program { .. }, Some(aos)) = (agent, harness_id) {
+        let without = crate::vendors::behave_aos(aos, |vendor| {
+            vendor.without_own_mcp(canoa::vendor::OwnMcpRequest::default())
+        });
+        for variable in without
+            .and_then(Result::ok)
+            .flatten()
+            .map(|without| without.variables)
+            .unwrap_or_default()
+        {
+            identity.retain(|(each, _)| !each.eq_ignore_ascii_case(&variable.name));
+            identity.push((variable.name, variable.value));
+        }
     }
     let connection = attach_connection_tools(
         shared,
@@ -1311,6 +1334,11 @@ fn give_harness<C: Channel>(
     if harness.note_lifetime(lifetime) {
         super::warm::top_up(shared, served);
     }
+    let placed = run.map(|env| kind::Placed {
+        name: env.name(),
+        program: environments::lookup::of_harness(env, harness.id()),
+        local: env.info().local,
+    });
     let mut started = harness.connection_as(
         connection.map(|connection| {
             let environment = connection
@@ -1323,13 +1351,28 @@ fn give_harness<C: Channel>(
         (identity, plugins),
         account.as_ref(),
         lifetime,
-        run.map(|env| kind::Placed {
-            name: env.name(),
-            program: environments::lookup::of_harness(env, harness.id()),
-            local: env.info().local,
-        }),
+        placed.clone(),
         model,
     );
+    if crate::site::is_website(first)
+        && !requirements
+            .iter()
+            .any(|each| each.name == coqui_acp_api::NO_PROJECT_MCP)
+    {
+        // The files of an agent on another computer are not read.
+        let folder = placed
+            .is_none()
+            .then(|| {
+                harness.agent_folder(&started, &harness.account_environment(first, any_account))
+            })
+            .flatten();
+        let without = crate::vendors::behave(harness.id(), |vendor| {
+            vendor.without_own_mcp(canoa::vendor::OwnMcpRequest::new(folder))
+        });
+        if let Some(without) = without.and_then(Result::ok).flatten() {
+            harness.leave_out_own_mcp(&mut started, without, placed.as_ref());
+        }
+    }
     if let Some(spawner) = env_spawner {
         started.spawner = spawner;
     }

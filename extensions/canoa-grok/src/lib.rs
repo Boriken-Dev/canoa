@@ -14,7 +14,9 @@ use canoa::store::catalog::RELEASES_FORMAT;
 use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::Recipe;
 use canoa::store::{MANAGER_NATIVE, MANAGER_UNKNOWN, MANAGER_WINGET, StoreInfo, Updatable};
-use canoa::vendor::{AccessTarget, AgentVendor, StandardTitle, VendorInfo};
+use canoa::vendor::{
+    AccessTarget, AgentVendor, OwnMcpRequest, StandardTitle, Variable, VendorInfo, WithoutOwnMcp,
+};
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_harness::Target;
 
@@ -61,6 +63,18 @@ impl AgentVendor for GrokVendor {
         info.mark = Some(MARK.to_owned());
         info.look = None;
         Ok(info)
+    }
+
+    /// Grok can leave out the servers it takes from other programs' files and its managed ones. Nothing turns off, for one session,
+    /// those of its own `config.toml`.
+    fn without_own_mcp(
+        &self,
+        request: OwnMcpRequest,
+    ) -> Result<Option<WithoutOwnMcp>, ProviderError> {
+        drop(request);
+        let off = ["CLAUDE", "CODEX", "CURSOR", "MANAGED"]
+            .map(|from| Variable::new(format!("GROK_{from}_MCPS_ENABLED"), "false"));
+        Ok(Some(WithoutOwnMcp::by_variables(off.to_vec())))
     }
 
     fn access_target(&self) -> Result<Option<AccessTarget>, ProviderError> {

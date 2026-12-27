@@ -23,6 +23,8 @@ codex mcp add canoa-edge -- {{ program }} browser-mcp --browser edge
 codex mcp add laptop-edge -- ssh -T -o BatchMode=yes laptop {{ program }} browser-mcp --browser edge
 ```
 
+`--scope user` gives the entry to every session of Claude Code on this computer, but for those a website opens through {{ name }}: which agents start without your own servers there, and which cannot, is in [browser integration](browser.md#from-a-terminal-claude-code-codex-and-any-other-mcp-client).
+
 What an agent has when {{ name }} or the browser is not there, and who can use it, is in [browser integration](browser.md#agents-that-drive-the-whole-browser). A call whose connection ended before its answer is not sent again: the agent is told that whether it was done is not known.
 
 ## The tools of a machine that drives the browser

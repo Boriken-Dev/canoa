@@ -20,7 +20,9 @@ coqui-acp-harness.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
 coqui-acp-history.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+toml.workspace = true
 coqui-acp-codex.workspace = true
 coqui-acp-env.workspace = true
 

@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "agent_vendor",
-      "floor_hash": 2085182844,
+      "floor_hash": 4146326327,
       "object": false,
       "doc": "Describes an agent, and answers what Canoa does for it beyond its description. `describe` is the same answer on every call, with\nnothing run and no connection opened; every other method has a default that says the agent has nothing to add.",
       "slots": [
@@ -251,6 +251,22 @@
             "type": "value"
           },
           "doc": "The standard session history of one session file's text. The default refuses: the agent has none to give."
+        },
+        {
+          "name": "without_own_mcp",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "How the agent is started without the MCP servers its person gave it, which it loads by itself: a session a website opened gets\nnone of them. Not asked of an agent whose provider can be held to `no_project_mcp`, which leaves them out. `None` when the\nagent has no way, and it then starts with them. The default: none."
         }
       ]
     }

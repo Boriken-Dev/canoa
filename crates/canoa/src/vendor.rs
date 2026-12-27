@@ -853,6 +853,63 @@ impl Default for EntrySettingsRequest {
     }
 }
 
+/// Where the host asks how an agent starts without the MCP servers its person gave it.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct OwnMcpRequest {
+    /// The folder the agent keeps its own files in, whose configuration names those servers; absent when the agent runs on another
+    /// computer, whose files the host does not read, or when the host does not know it.
+    pub folder: Option<String>,
+}
+
+impl OwnMcpRequest {
+    /// A request for the agent whose own folder is `folder`.
+    #[must_use]
+    pub const fn new(folder: Option<String>) -> Self {
+        Self { folder }
+    }
+}
+
+/// What starts an agent without the MCP servers its person gave it.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct WithoutOwnMcp {
+    /// The settings of the agent's harness provider that leave them out, as an object. A setting that is itself an object is added
+    /// to the entry's own; any other takes the place of it.
+    pub settings: Option<Value>,
+    /// The variables that leave them out, in the environment the agent starts with.
+    #[map(default)]
+    pub variables: Vec<Variable>,
+}
+
+impl WithoutOwnMcp {
+    /// An agent that leaves them out by `settings` of its harness provider: a struct or a map whose members are the settings.
+    ///
+    /// # Errors
+    ///
+    /// When `settings` cannot be written as a value.
+    pub fn by_settings(settings: &impl ToValue) -> Result<Self, ProviderError> {
+        let settings = settings.to_value().map_err(|error| {
+            ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &error.to_string())
+        })?;
+        Ok(Self {
+            settings: Some(settings),
+            variables: Vec::new(),
+        })
+    }
+
+    /// An agent that leaves them out by `variables`.
+    #[must_use]
+    pub const fn by_variables(variables: Vec<Variable>) -> Self {
+        Self {
+            settings: None,
+            variables,
+        }
+    }
+}
+
 /// What a shell is said to do for an agent that has no word of its own.
 pub const NO_SHELL_SETTING: &str = "this agent documents no setting for its shell";
 
@@ -989,6 +1046,17 @@ pub trait AgentVendor: Send + Sync {
             "this agent's sessions cannot be brought in",
         ))
     }
+
+    /// How the agent is started without the MCP servers its person gave it, which it loads by itself: a session a website opened gets
+    /// none of them. Not asked of an agent whose provider can be held to `no_project_mcp`, which leaves them out. `None` when the
+    /// agent has no way, and it then starts with them. The default: none.
+    fn without_own_mcp(
+        &self,
+        request: OwnMcpRequest,
+    ) -> Result<Option<WithoutOwnMcp>, ProviderError> {
+        drop(request);
+        Ok(None)
+    }
 }
 
 #[cfg(test)]
@@ -1034,6 +1102,12 @@ mod tests {
         assert_eq!(
             plain
                 .entry_settings(EntrySettingsRequest::new())
+                .expect("answers"),
+            None
+        );
+        assert_eq!(
+            plain
+                .without_own_mcp(OwnMcpRequest::default())
                 .expect("answers"),
             None
         );
