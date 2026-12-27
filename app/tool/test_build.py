@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import build
+import install_extension
 from build import flutter_args, package_ui, package_debug_extension
 
 
@@ -439,6 +440,15 @@ class PackagingTests(unittest.TestCase):
             self.assertNotIn(
                 "debugger", (source / "manifest.json").read_text(),
             )
+            # It says which build it is, so a browser that has it can tell the next one.
+            self.assertIn("manifest.json", install_extension.stamped(base / "chromium-debug"))
+            self.assertIsNone(install_extension.stamped(source))
+
+    def test_install_is_for_the_extension_with_the_debugger(self):
+        for argv in (["chromium", "--install"], ["pwa", "--install"], ["desktop", "--debug", "--install"]):
+            with patch("sys.argv", ["build.py", *argv]), patch("sys.stderr"), self.assertRaises(SystemExit) as stopped:
+                build.main()
+            self.assertEqual(stopped.exception.code, 2, argv)
 
     def test_broken_bundle_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

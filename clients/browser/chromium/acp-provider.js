@@ -10,6 +10,7 @@ import { createToolProvider } from "./tool-provider.js";
 import { providerName } from "./browser-name.js";
 import { dispatchBrowserTool } from "./browser-tools.js";
 import { installDrive } from "./drive-install.js";
+import { installSelfUpdate } from "./self-update.js";
 import { markActing } from "./tab-marks.js";
 import { onGrantsChanged, readGrants, updateGrants } from "./browser-grants.js";
 import { handleMcpRequest } from "./mcp.js";
@@ -612,6 +613,7 @@ export async function pairedPeers() {
 
 export function installProvider() {
   installLocalHost();
+  installSelfUpdate({ busy: drive.busy });
   // Without this, a content script could read the agents' secret and turn on what only the person may.
   chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }).catch(() => {});
 

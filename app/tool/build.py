@@ -16,6 +16,7 @@ import sys
 
 import brand as brand_file
 import envfile
+import install_extension
 import shared_build
 import web_files
 
@@ -26,6 +27,8 @@ ROOT = APP.parent
 
 # The brand this build carries: app/brand.json unless `--brand` or BRAND_FILE names another (set in main).
 BRAND = brand_file.load()
+# `--install` with no folder named.
+INSTALL_DEFAULT = Path()
 
 
 # The repo's .env and the process environment (which wins): the SDK, the pub cache and the deps checkout.
@@ -534,13 +537,14 @@ def package_debug_extension(source: Path, destination: Path) -> None:
     shutil.copytree(
         source, destination,
         ignore=shutil.ignore_patterns(
-            "*.test.mjs", "node_modules", "ui/*.map",
+            "*.test.mjs", "node_modules", "ui/*.map", "e2e",
         ),
     )
     shutil.copyfile(
         destination / "manifest.debug.json",
         destination / "manifest.json",
     )
+    install_extension.stamp(destination)
 
 
 def main() -> None:
@@ -556,6 +560,9 @@ def main() -> None:
     )
     parser.add_argument("--debug", action="store_true",
         help="chromium: package a separate extension with CDP permission; desktop: a debug build")
+    parser.add_argument("--install", nargs="?", const=INSTALL_DEFAULT, type=Path, metavar="DIR",
+        help="chromium, with --debug: also put that extension in a folder of its own for browsers to load, or update the one there "
+             "(default: ~/.canoa/browser-extension; see install_extension.py)")
     parser.add_argument("--run", action="store_true", help="desktop: run the app with flutter run, not build it")
     parser.add_argument("--portable", action="store_true",
         help="desktop: also make the one-file form of a release build (Windows: the CanoaUI.exe launcher in "
@@ -572,11 +579,15 @@ def main() -> None:
     global BRAND
     try:
         BRAND = brand_file.load(opts.brand)
+        if opts.install is INSTALL_DEFAULT:
+            opts.install = install_extension.default_folder(BRAND)
     except brand_file.BrandError as error:
         parser.error(str(error))
     configure_environment()
     if opts.debug and opts.kind not in ("chromium", "desktop"):
         parser.error("--debug is only valid for chromium and desktop")
+    if opts.install and not (opts.kind == "chromium" and opts.debug):
+        parser.error("--install is only valid for chromium with --debug")
     if opts.base_href is not None:
         if opts.kind != "pwa":
             parser.error("--base-href is only valid for pwa: the extension's page is at /ui/ and the Office pane's at /office/app/")
@@ -626,6 +637,13 @@ def main() -> None:
                 ROOT / "build" / "chromium-debug",
             )
             print("Elevated debugger extension in build/chromium-debug")
+            if opts.install:
+                first = install_extension.stamped(opts.install.expanduser()) is None
+                try:
+                    build, changed = install_extension.install(ROOT / "build" / "chromium-debug", opts.install)
+                except (install_extension.InstallError, OSError) as error:
+                    sys.exit(f"build.py: {error}")
+                print(install_extension.say(opts.install.expanduser().resolve(), build, changed, first))
     else:
         print("Built standalone PWA in app/build/web")
         if opts.wasm:

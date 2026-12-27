@@ -8,14 +8,13 @@
 //
 // The browser is headless and muted, on a profile of the run's own that is deleted at its end.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { findCanoaWorker, lastCall, Session } from "./cdp.mjs";
+import { lastCall } from "./cdp.mjs";
+import { ownBrowser, sleep, waitFor, workFolder } from "./own_browser.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extension = path.resolve(here, "..");
@@ -24,17 +23,6 @@ if (!browser) throw new Error("set CANOA_E2E_BROWSER");
 const only = process.argv.slice(2);
 const plain = process.env.CANOA_E2E_BUILD === "plain";
 const MACHINE = `sha256:${"a".repeat(64)}`;
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function waitFor(what, test, ms = 15_000) {
-  const until = Date.now() + ms;
-  for (;;) {
-    const value = await test().catch(() => undefined);
-    if (value) return value;
-    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
-    await sleep(50);
-  }
-}
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript" };
 const site = createServer((request, response) => {
@@ -54,10 +42,10 @@ const site = createServer((request, response) => {
     response.end();
   }
 });
-await new Promise((resolve) => site.listen(0, resolve));
+await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
 const home = `http://127.0.0.1:${site.address().port}/`;
 
-const work = mkdtempSync(path.join(tmpdir(), "canoa-drive-"));
+const work = workFolder();
 const unpacked = path.join(work, "extension");
 cpSync(extension, unpacked, { recursive: true, filter: (from) => !/(node_modules|[/\\]e2e|[/\\]ui|\.test\.mjs)/.test(path.relative(extension, from) || "x") });
 const manifest = JSON.parse(readFileSync(path.join(extension, plain ? "manifest.json" : "manifest.debug.json"), "utf8"));
@@ -72,47 +60,12 @@ const wired = code.replace("installDrive({ machines: pairedMachines,", `globalTh
 assert.notEqual(wired, code);
 writeFileSync(provider, wired);
 
-const child = spawn(browser, [
-  "--headless=new", "--mute-audio", `--user-data-dir=${path.join(work, "profile")}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
-  `--load-extension=${unpacked}`, `--disable-extensions-except=${unpacked}`, "--disable-features=DisableLoadExtensionCommandLineSwitch",
-  "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps",
-  // A tab behind another starts at the lowest priority, which a busy computer leaves waiting.
-  "--disable-renderer-backgrounding", "--disable-gpu", "--disable-crashpad-for-testing", "--window-size=1200,900", "about:blank",
-], { stdio: "ignore", windowsHide: true });
-const ended = new Promise((resolve) => child.once("exit", resolve));
-
-/** Ends the browser's own processes, as it lists them itself, and deletes the run's folder. */
+const own = ownBrowser({ browser, extension: unpacked, work });
+/** Ends the browser and the site, and deletes the run's folder. */
 async function end() {
   site.closeAllConnections();
   site.close();
-  try {
-    const debug = readFileSync(path.join(work, "profile", "DevToolsActivePort"), "utf8").split("\n")[0];
-    const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${debug}/json/version`)).json();
-    const { processInfo } = await Promise.race([new Session(webSocketDebuggerUrl).call("SystemInfo.getProcessInfo"), sleep(3_000).then(() => ({ processInfo: [] }))]);
-    for (const { id } of processInfo) {
-      try {
-        process.kill(id);
-      } catch {
-        // It ended with another.
-      }
-    }
-  } catch {
-    // It never came up, or has gone.
-  }
-  await Promise.race([ended, sleep(3_000)]);
-  child.kill();
-  for (let left = 40; ; left -= 1) {
-    try {
-      rmSync(work, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      if (left === 0) {
-        console.error(`${work} could not be deleted: ${error.message}`);
-        return;
-      }
-      await sleep(200);
-    }
-  }
+  return own.end();
 }
 const watchdog = setTimeout(async () => {
   console.error(`gave up; last: ${lastCall()}`);
@@ -122,14 +75,10 @@ const watchdog = setTimeout(async () => {
 
 let failed = 0;
 try {
-  const debug = await waitFor("the browser", async () => readFileSync(path.join(work, "profile", "DevToolsActivePort"), "utf8").split("\n")[0]);
-  const targets = async () => (await fetch(`http://127.0.0.1:${debug}/json/list`)).json();
-  const worker = new Session((await waitFor("the worker", async () => findCanoaWorker(await targets()), 40_000)).webSocketDebuggerUrl);
-  await worker.call("Runtime.enable");
-  await waitFor("the extension", () => worker.run("typeof globalThis.canoaDrive === 'object'"));
+  await own.ready();
+  const worker = await own.worker("typeof globalThis.canoaDrive === 'object'");
   const id = await worker.run("chrome.runtime.id");
-  const opened = await (await fetch(`http://127.0.0.1:${debug}/json/new?${encodeURIComponent(`chrome-extension://${id}/permissions.html`)}`, { method: "PUT" })).json();
-  const options = new Session(opened.webSocketDebuggerUrl);
+  const options = await own.open(`chrome-extension://${id}/permissions.html`);
   const ask = (message) => options.run(`chrome.runtime.sendMessage(${JSON.stringify(message)})`);
   await waitFor("the page", async () => (await ask({ type: "canoa.drive.get" }))?.machines?.length === 1);
 
@@ -351,7 +300,8 @@ try {
     await Promise.all([call("browser_navigate", { url: `${home}second.html?bea` }, { who: "bea" }), fresh()]);
     assert.match(await value("location.search", { who: "bea" }), /bea/);
     assert.match(await call("browser_click", { selector: "a[target]" }), /opened tab/i);
-    assert.match(await call("browser_list_tabs"), /yours\][^\n]*Second/);
+    // The new tab has its title once it has loaded.
+    await waitFor("the new tab", async () => /yours\][^\n]*Second/.test(await call("browser_list_tabs")));
     const listed = await call("browser_list_tabs");
     const before = /^(\d+) \[[^\]]*in front/m.exec(listed);
     assert.ok(before, listed);

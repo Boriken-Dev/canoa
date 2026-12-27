@@ -76,6 +76,8 @@ function showLog({ entries }) {
 
 async function refresh() {
   await Promise.all([
+    // A checkout never updates itself, and has nobody to answer this.
+    chrome.runtime.sendMessage({ type: "canoa.update.get" }).then((reply) => { at("update").hidden = reply?.state !== true; }, () => {}),
     ask({ type: "canoa.host.status" }).then(showHere).catch(failed("here")),
     ask({ type: "canoa.drive.get" }).then(showMachines).catch(failed("drive-status")),
     at("drive-log").open ? ask({ type: "canoa.drive.log" }).then(showLog).catch(failed("drive-status")) : undefined,
@@ -97,6 +99,7 @@ at("here-pair").addEventListener("submit", async (event) => {
   }
 });
 at("here-unpair").addEventListener("click", () => ask({ type: "canoa.host.unpair" }).then(showHere).catch(failed("here")));
+at("update-now").addEventListener("click", () => ask({ type: "canoa.update.now" }).catch(failed("drive-status")));
 at("drive-stop").addEventListener("click", () => ask({ type: "canoa.drive.stop" }).then(showMachines).catch(failed("drive-status")));
 at("drive-log").addEventListener("toggle", () => refresh());
 at("log-clear").addEventListener("click", () => ask({ type: "canoa.drive.clear" }).then(showLog).catch(failed("drive-status")));
