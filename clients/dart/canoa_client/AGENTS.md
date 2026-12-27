@@ -77,6 +77,41 @@ SessionLedger(LedgerBackend backend, {LedgerSettings settings, DateTime Function
 // client/relation.dart: Relation, originRelation.  workspace/site.dart: siteFqdn, siteName, punycodeEncode.
 ```
 
+## Asks: what agents left for the person
+
+```dart
+// asks/ask.dart: one ask as `asks/*` answers it. Title, details, choices, meanwhile, neededBy, references and the agent's thread
+// lines are the agent's words: untrusted text.
+Ask? Ask.parse(Object? data);        // null for what this program cannot read
+  AskGroup get group;                // open | answered | settled (delivered, withdrawn, dismissed)
+  bool later(DateTime now);  bool due(DateTime now);  List<AskChoice> get picked;
+  AskKind kind;  AskState state;  AskDelivery delivery;  AskHold? hold;  String? held;  int revision;
+AskCounts, AskChange;                // `asks/list`'s counts; `asks/changed`: {id, revision}
+// The turn the host hands an agent with the person's answers:
+(String, List<String>)? askTurnOf(Map<String, Object?> update);      // its text and ask ids, from _meta["dev.boriken.canoa/turn"]
+Map<String, String?> askTurnBlocks(String turn, List<String> refs);  // what the text says of each ask
+
+// asks/asks_host.dart
+abstract interface class AsksHost { list, read, answer, reply, later, dismiss, reopen, sendAgain, continueNow, changes, reconnected, subscribe, dispose }
+ControlAsksHost(HostControl control, {String Function()? language});  // a change names the revision of the Ask given it
+
+// asks/asks_model.dart
+AsksModel(AsksHost host, {DateTime Function()? now});   // a ChatNotifier; dispose closes the host
+  Future<void> start();  Future<void> refresh();        // start subscribes, reads all, then follows pushes and reconnects
+  bool loaded, loading;  String? error;  List<Ask> get asks;  Ask? operator [](String id);
+  List<Ask> shown(AskGroup group, {String? workspace, String? session});
+  int dueCount([String? session]);  bool has(String session);  List<String> get workspaces;
+  AskDraft draft(String id);  write(id, text);  pick(id, choice, {on});  change(id);  keep(id);
+  Future<bool> answer(id), askBack(id), decideYourself(id), later(id, until), reopen(id), sendAgain(id), continueNow(id);
+  bool busy(id), continuing(id);  AskProblem? problem(id);
+```
+
+- What the person writes is held by ask id, so every view of one ask holds the same words.
+- `answer` sends nothing when the ask changed since the person began (`problem(id).moved`); the next call answers it as it is then.
+  A change the host refuses as stale reads the ask again and keeps the words. Picked choices are dropped when the agent offers
+  others (`draft.choicesChanged`): a choice is named by its place.
+- A host answers these methods to a key holding `services.setup`, and pushes only after `subscribe` (`notify/subscribe`).
+
 ## What is kept
 
 | Library | Holds |
