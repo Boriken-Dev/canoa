@@ -1582,6 +1582,8 @@ mod index_tests;
 mod moves;
 #[cfg(test)]
 mod network_tests;
+#[cfg(test)]
+mod overlay_folders_tests;
 mod overlays;
 #[cfg(test)]
 mod overlays_content_tests;

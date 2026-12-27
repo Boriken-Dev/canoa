@@ -5,8 +5,10 @@
     reason = "paths and JSON are std's"
 )]
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::worktree::Worktrees;
@@ -1283,20 +1285,35 @@ impl Control {
     /// there: `command` runs a program as the person and an extension's generator is code the host loaded, so choosing one is the
     /// same trust as naming a library.
     fn guard_sources(&self, caller: &Caller, params: &Value) -> Result<(), (i32, String)> {
-        if caller.may(Grant::Hosting)
-            || params.get("section").and_then(Value::as_str) != Some("store")
-        {
+        if caller.may(Grant::Hosting) {
             return Ok(());
         }
         let wanted = params.get("value").unwrap_or(&Value::Null);
-        if crate::store::catalogs::names_new_source(&self.store_section(), wanted) {
-            return Err((
-                DENIED,
-                "a catalog made by a generator, which may run a program, takes the hosting grant"
-                    .to_owned(),
-            ));
+        match params.get("section").and_then(Value::as_str) {
+            Some("store")
+                if crate::store::catalogs::names_new_source(&self.store_section(), wanted) =>
+            {
+                Err((
+                    DENIED,
+                    "a catalog made by a generator, which may run a program, takes the hosting grant"
+                        .to_owned(),
+                ))
+            }
+            Some("overlays") => {
+                let held = self.files.section_value("overlays").ok().flatten();
+                let held = Overlays::deserialize(held.unwrap_or(Value::Null)).unwrap_or_default();
+                if names_new_folder(&held, &Overlays::deserialize(wanted).unwrap_or_default()) {
+                    return Err((
+                        DENIED,
+                        "an overlay read from a folder runs what the folder holds: a new or changed dir, or its pin \
+                         changed or removed, takes the hosting grant"
+                            .to_owned(),
+                    ));
+                }
+                Ok(())
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// The content sources and generators this host offers: the built-in ones, and those of the extensions it loaded.
@@ -1357,6 +1374,49 @@ impl Control {
         rule.answer(&bytes)
             .unwrap_or_else(|| error_line(id, BAD_PARAMS, "that request cannot be answered"))
     }
+}
+
+/// An `[overlays]` table, by name.
+type Overlays = BTreeMap<String, OverlayEntry>;
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum OverlayEntry {
+    Table(Box<FolderKeys>),
+    Other(serde::de::IgnoredAny),
+}
+
+/// What of an `[overlays]` entry decides the folder it reads. The values are compared and never read, so one of any type
+/// counts; a null member is one the file will not have.
+#[derive(serde::Deserialize)]
+struct FolderKeys {
+    dir: Option<Value>,
+    source: Option<Value>,
+    pin: Option<Value>,
+}
+
+impl OverlayEntry {
+    /// The entry when it is read from a folder: a table with a `dir` and no `source`.
+    fn folder(&self) -> Option<&FolderKeys> {
+        match self {
+            Self::Table(keys) if keys.dir.is_some() && keys.source.is_none() => Some(keys),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the table `wanted` reads a folder that `held` does not let it: a folder under a name that had none, another
+/// `dir`, or a `pin` that `held` has and `wanted` changes or drops.
+fn names_new_folder(held: &Overlays, wanted: &Overlays) -> bool {
+    wanted
+        .iter()
+        .filter_map(|(name, entry)| Some((name, entry.folder()?)))
+        .any(|(name, entry)| {
+            held.get(name)
+                .and_then(OverlayEntry::folder)
+                .filter(|before| before.dir == entry.dir)
+                .is_none_or(|before| before.pin.is_some() && before.pin != entry.pin)
+        })
 }
 
 /// Every place on this computer a path can start: `/`, or each drive that is there.

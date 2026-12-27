@@ -676,7 +676,9 @@ allows a folder's at whatever it holds when a session starts, so whatever can wr
 decides what the next session runs; a digest instead of `true` allows only the files it names. `true` for an overlay
 that is not named by folder is refused. A `pin` written beside `dir` is kept: the folder applies only while its files have that
 digest. Only your own {{ config_file }}, and the files you name with `--config`, may name a folder; the installed copy,
-the system's file and an extension may not, and an overlay installed from a `source` keeps its digest rule.
+the system's file and an extension may not, and an overlay installed from a `source` keeps its digest rule. A paired key
+needs the `hosting` grant to name a folder, change one, or change or remove its `pin`; without it, a key that may write
+`overlays` can still save the entry as it is, pin it or remove it.
 
 An overlay's `[about]` `summary` shows beside it, as plain text. Its `icon`, a PNG or WebP file of the overlay (never
 SVG), shows only after its size (512 KiB) and the dimensions its header gives (1024 by 1024) are checked, before it is
