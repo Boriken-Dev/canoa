@@ -86,7 +86,8 @@ export function installDrive({ machines, onChanged }) {
 
   // The button is the stop while an agent works, and while the tab in front is an agent's; otherwise it opens the panel.
   let front;
-  let stops = false;
+  // Not known yet: a worker that ended while an agent worked left the button as the stop.
+  let stops;
   let again;
   function toolbar() {
     const { running, lastCall } = drive.activity();

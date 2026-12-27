@@ -109,6 +109,15 @@ test("the toolbar button opens the panel, and stops every agent while one works"
   assert.equal((await send({ type: "canoa.drive.get" })).machines[0].on, false);
 });
 
+test("a new worker puts right a button the last one left as the stop", async () => {
+  const stored = {};
+  const held = browser({ stored });
+  Object.assign(held.said, { title: "Stop agents in this browser", panel: false });
+  installDrive({ machines: async () => [], onChanged: () => {} });
+  await tick();
+  assert.deepEqual([held.said.panel, held.said.title], [true, "Canoa"]);
+});
+
 test("Cancel on the browser's bar about debugging is the person's stop", async () => {
   const { send, call, chrome, said } = setUp();
   await send({ type: "canoa.drive.set", peer: HERE, on: true });
