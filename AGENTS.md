@@ -174,6 +174,10 @@ cargo build -p canoa-ffi --lib
 (cd clients/office && npm test)
 (cd bindings/js/canoa-sdk && npm test && node tools/write_kinds.mjs --check)   # typecheck, unit tests, and whether the kinds are current
 (cd bindings/python/canoa-sdk && python tools/write_kinds.py --check)
+# agents driving a real browser through the extension, headless on a profile of the run's own: every tool (CANOA_E2E_BUILD=plain for the build without the debugger), the install command and the extension's own reload, and `canoa mcp-config --browser` through a host the run starts (it registers `dev.boriken.canoa.e2e` for this user and removes it)
+(cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> node e2e/drive.mjs)
+(cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PYTHON=<python> node e2e/self_update.mjs)
+(cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> node e2e/browser_mcp.mjs)
 # the built web app in a real browser: no service worker, every request to its own origin, symbols, emoji and CJK drawn from the fonts `build.py` copies in
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> CANOA_E2E_AGENT=<stdio_agent> CANOA_E2E_WEB=../../../app/build/web [CANOA_E2E_SHOT=<png>] node e2e/web_fonts.mjs)
 # a real voice's audio (Piper's `--output_raw`, 22050 Hz) played by the web app's own Web Audio player in a real browser; CANOA_E2E_TELL_RATE=44100 is the control that must fail

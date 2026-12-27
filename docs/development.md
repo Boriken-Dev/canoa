@@ -46,7 +46,7 @@ The app has one script with four targets:
 
 ```sh
 python app/tool/build.py pwa          # the web app
-python app/tool/build.py chromium     # the browser extension ([--debug] adds the one with CDP permission)
+python app/tool/build.py chromium     # the browser extension ([--debug] adds the one with CDP permission, [--install [DIR]] puts that one where a browser loads it)
 python app/tool/build.py office       # the Office add-in's pages
 python app/tool/build.py desktop [--portable] [--debug] [--run]   # the app with the host library; --portable makes the one file (an .exe on Windows, an AppImage on Linux)
 ```

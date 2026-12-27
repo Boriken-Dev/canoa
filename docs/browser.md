@@ -14,7 +14,7 @@ The extension now offers an **Ask {{ name }}** context-menu action for a page or
 
 ## Remote browser tools
 
-An agent that {{ name }}'s own chat started can use the browser's tools, when its bridge runs `serve --mcp-offers`. Nothing listens in the browser, and the agent needs nothing beyond what ACP already requires of it. A program with no session is [below](#a-program-on-a-paired-machine).
+An agent that {{ name }}'s own chat started can use the browser's tools, when its bridge runs `serve --mcp-offers`. Nothing listens in the browser, and the agent needs nothing beyond what ACP already requires of it. A program with no session is [below](#a-program-on-a-paired-machine-one-tab-at-a-time).
 
 1. The chat connects through the extension's service worker. For an agent whose record offers `mcp-offer/1`, the worker opens a proven link and runs ACP on one stream of it.
 2. For each session, the worker opens another stream, and the bridge answers with a stdio `mcpServers` entry that the worker adds to the session. The relay still reads no ACP.
@@ -34,7 +34,7 @@ An agent that {{ name }}'s own chat started can use the browser's tools, when it
 
 ## Agents of {{ name }} on this computer
 
-Every session that {{ name }} on this computer starts can use the browser's tools, with nothing set up per agent: a conversation in the {{ name }} app, in the page the host serves, in an Office pane, or the extension's own chat with the host's agents. Every key that reaches the host is the person's own, so no grant is asked of the key; what the person decides is each tab, in the extension's window. The extension is a **provider** of the host: once this browser is paired with {{ name }} on this computer, the extension's worker opens one more proven link to the host's door, as `@tools`, and registers as `browser`. The host then gives each session it starts an MCP server, `canoa-browser`, that carries that session's MCP messages to the extension over the link. The extension owns everything it decides; the host only carries messages and says whose session each one is.
+Every session that {{ name }} on this computer starts can use the browser's tools, with nothing set up per agent: a conversation in the {{ name }} app, in the page the host serves, in an Office pane, or the extension's own chat with the host's agents. Every key that reaches the host is the person's own, so no grant is asked of the key; what the person decides is each tab, in the extension's window. The extension is a **provider** of the host: once this browser is paired with {{ name }} on this computer, the extension's worker opens one more proven link to the host's door, as `@tools`, and registers under the browser's name, `edge` or `chrome` (another Chromium browser by its own name, or `browser`; a second profile of the same browser gets a few digits after it). The host then gives each session it starts an MCP server, `canoa-edge` or `canoa-chrome`, that carries that session's MCP messages to the extension over the link. The extension owns everything it decides; the host only carries messages and says whose session each one is.
 
 1. The worker looks for the host when it starts, when a window or the panel asks how {{ name }} is, and every 30 seconds while the host is not reached (the alarm exists only while this browser is paired). The link stays open as long as the host runs, which also keeps the worker awake. Unpairing ends it.
 2. For each session the host opens a stream and says which agent it is (the entry's name) and how it reached the host: the {{ name }} app in the host's own process, or a program paired with it. A session is its own principal: what the person allows is for that session, shown in the window as the agent's name and where it runs, and it ends with the session, its link, or a revocation, navigation or the time running out, as under "Remote browser tools".
@@ -44,14 +44,45 @@ Every session that {{ name }} on this computer starts can use the browser's tool
 | --- | --- |
 | The session ending, its connection closing or `session/close` | End its grants, close a window still asking, and tell the extension |
 | Closing the browser, stopping {{ name }} or unpairing | End the link and every session's grants. A {{ name }} that starts again, or a browser that returns, connects a new link, and no session has what it had |
-| A session starting before the extension has ever connected to this {{ name }} | It has no `canoa-browser`; one that starts later has it. A session that outlives the extension keeps the server, which says the browser is not connected until it returns |
+| A session starting before the extension has ever connected to this {{ name }} | It has no server for that browser; one that starts later has it. A session that outlives the extension keeps the server, which says the browser is not connected until it returns |
 | Refusing, or no answer in two minutes | No grant, and 30 seconds before that session can ask again |
 
-**Who has none of this.** A session a web page started (a site the person allowed to use their agents through `document.acp`): the host never gives one `canoa-browser`, whatever key it came through, so a page cannot steer an agent into driving the browser, and the page's own connection never opens `@tools`. A task another agent handed out has none. What opens `@tools` is the browser's own key: the one the extension's PIN pairing bound to its origin, and holding `tools.provide`, which the door gives such a key by default. A key paired another way (`{{ program }} accept`) is turned away from `@tools`, so no other program can pose as the browser, and it is still served the entries it was paired for: a program offering tools to a host answers for what its agents read there, so it is as much as access to the agent's context. A provider name held by one key is refused to another.
+**Who has none of this.** A session a web page started (a site the person allowed to use their agents through `document.acp`): the host never gives one a browser's server, whatever key it came through, so a page cannot steer an agent into driving the browser, and the page's own connection never opens `@tools`. A task another agent handed out has none. What opens `@tools` is the browser's own key: the one the extension's PIN pairing bound to its origin, and holding `tools.provide`, which the door gives such a key by default. A key paired another way (`{{ program }} accept`) is turned away from `@tools`, so no other program can pose as the browser, and it is still served the entries it was paired for: a program offering tools to a host answers for what its agents read there, so it is as much as access to the agent's context. A provider name held by one key is refused to another.
 
 **What stays true.** The browser-local checks decide every call, against the tab, its origin, the capability and the time left, as above. A grant is the session's: another session of the same agent, key or window holds nothing. The agent's own words are shown as its own, and the window says where it runs in the host's words (a claim: the host is the {{ name }} the person paired). What an agent reads on a page can still try to talk it into things.
 
-## A program on a paired machine
+## Agents that drive the whole browser
+
+Tab by tab is the default. For a machine you pair, you can instead let its agents drive the browser: every site and every tab, with nothing asked. On the extension's permissions page, under **Agents that drive this browser**, each paired machine has a switch, **Let agents on** NAME **drive this browser**, and the page says what it means: an agent there can act in every site you are signed in to. It stays on until you turn it off, over a restart of the browser and an update of the extension. Only that page can turn it on: no website, agent or message can.
+
+- **The tools** are those listed in [Browser MCP](browser-mcp.md#the-tools-of-a-machine-that-drives-the-browser): navigate, read the page as an accessibility tree with references, click, type, fill, upload, answer dialogs, take pictures, run JavaScript, read the console and the network, and more.
+- **Each program has tabs of its own.** A session or a program outside any session works in the tabs it opened, and says which other tab it takes. Tabs an agent uses are marked with a tab group.
+- **Stopping.** While an agent works, the toolbar button stops every agent at once and turns the switches off, as does **Stop agents now** on the page and **Stop agents in this browser** in the button's menu. With the debugger build, **Cancel** on the bar the browser shows is a stop too.
+- **What was done** is listed on the same page: the time, the agent, the tool, the tab and the site. What pages showed and what was typed is not kept.
+- **Files.** Handing a file to a page, and `file:` addresses, are for agents of this computer's {{ name }} alone, since the paths are this computer's.
+
+Which agents: every session of the paired {{ name }} but those a web page started or another agent handed out, as in the section above, and **programs outside any session**, as below.
+
+### From a terminal: Claude Code, Codex and any other MCP client
+
+`{{ program }} mcp-config --browser edge` (or `chrome`) prints an `mcpServers` entry, `canoa-edge`, for any client that starts stdio MCP servers. It holds no port and no secret. [Browser MCP](browser-mcp.md#an-agent-outside-any-session) has the forms for Claude Code and Codex.
+
+The client starts `{{ program }} browser-mcp --browser edge`, which reaches the extension through the door of the {{ name }} on that computer. Nothing listens on the network. Several clients at once are several programs, each with its own tabs.
+
+| When | What the agent has |
+| --- | --- |
+| {{ name }} is not running | One tool, `browser_connect`. Calling it starts the program `{{ program }} native install` recorded, as the extension's **Start** does, and waits up to 40 seconds for the browser. Listing tools starts nothing |
+| {{ name }} runs, the browser is closed or not paired | `browser_connect`, which says so |
+| The browser is connected, the switch is off | `browser_request_access`, for one tab at a time |
+| The switch is on | The tools above |
+
+A client is told each time its tools change; one that does not listen needs its session started again once the browser is connected.
+
+**A browser on another computer.** `{{ program }} mcp-config --browser edge --ssh HOST` prints an entry that runs the same command there over `ssh`, with a key that asks nothing. `{{ program }}` has to be on the `PATH` a command over ssh gets on that computer, and {{ name }} already running in its desktop: a program started over ssh has no desktop, so none is started and the agent is told to have {{ name }} opened there.
+
+**Who can use it.** Any program that runs as you: the door is a pipe that only your account can open, and {{ name }} cannot tell which program asks. That includes a shell command of an agent whose session a website started, if you let that agent run commands. The name a program gives itself is shown in the log as what it said, no more.
+
+## A program on a paired machine, one tab at a time
 
 An MCP client that {{ name }} did not start, such as an IDE or a CLI agent, can ask for a tab the same way, with no ACP session and nothing listening in the browser. It is off unless a person turns it on, for one machine.
 

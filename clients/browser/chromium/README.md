@@ -58,5 +58,21 @@ There is still no production peer pairing UI, installed user-script runtime, cro
 
 ## Build the elevated CDP variant
 
-Use `python app/tool/build.py chromium --debug`. This produces a **separate** unpacked directory at `build/chromium-debug` with the privileged `debugger` permission, leaving `clients/browser/chromium/manifest.json` unchanged. Load it explicitly using chrome://extensions → Developer mode → Load unpacked. The browser grants page is accessible under the extension Options menu. Installing the debug build and granting browser.debug is a high-privilege action; remote MCP transport and production peer approvals are not wired yet.
+Use `python app/tool/build.py chromium --debug`. This produces a **separate** unpacked directory at `build/chromium-debug` with the privileged `debugger` permission, leaving `clients/browser/chromium/manifest.json` unchanged. `--install [DIR]` also puts it in a folder of its own (`~/.canoa/browser-extension`), which a browser loads once with chrome://extensions → Developer mode → Load unpacked; from then on the extension loads each new build put there by itself (`self-update.js`: `build.json` names the build and every file's digest, `build-id.js` the build that runs, null in a checkout, which never reloads). The browser grants page is accessible under the extension Options menu.
+
+## A machine whose agents drive the browser
+
+`full-control.js` keeps the machines the person turned on (`canoa_full_control` in the extension's own storage, written only on the word of `permissions.html`), and `drive-install.js` gives their streams the tools of `drive-tools.js` in place of the tab-by-tab ones. `drive.js` holds who has which tab, one at a time per tab; `drive-cdp.js` (over `cdp-tabs.js`, one debugger session a tab with its frames') and `drive-script.js` (the build without `debugger`, over `chrome.scripting`) do the work; `drive-log.js` keeps the tool, the tab, the site and the time. `tool-provider.js` registers with the host as `edge`, `chrome` or the browser's own name (`browser-name.js`). `webNavigation` is there to tell a tab's frames and its loads.
+
+## Runs in a real browser
+
+Each starts a headless, muted browser on a profile of its own and deletes it at the end (`e2e/own_browser.mjs`):
+
+```sh
+CANOA_E2E_BROWSER=<Edge> [CANOA_E2E_BUILD=plain] node e2e/drive.mjs [name ...]              # every tool on a local site; `plain` is the build without the debugger
+CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PYTHON=<python> node e2e/self_update.mjs                 # the install command and the reload
+CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> node e2e/browser_mcp.mjs                    # `mcp-config --browser`, the host, the native host and the extension
+```
+
+The last registers the native host `dev.boriken.canoa.e2e` for this user while it runs, never the name the released extension looks for, and removes it.
 - The side panel opens `ui/index.html?view=panel&mode=chat`: the chat alone (`app/lib/client/`). It shows the conversation and, first, the sessions related to the page in front (its origin; "This page only" narrows to the page's path), with no workspace, terminal, Store or Settings and a link that opens the full-page view (`?view=full`). The relation is recorded with the session in the app's own list and is never sent to the agent. Beside New session the panel chooses the loadout and profile the next session starts with, from the person's canoa.cfg (read through the worker), and tells the host it is a `browser` client so `[defaults.clients]` can give it a loadout of its own. The same mode serves other clients: `mode=chat` with `relation=<kind>:<key>` (and `scope=`, `label=`) in the address, or a `RelationSource` given to `CanoaApp`, names what is in front by a key the client computes. The panel's identity to the worker is unchanged (`view=panel`).
