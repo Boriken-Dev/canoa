@@ -402,10 +402,10 @@ profile cannot be applied at all, your own devices and your runs are told why (a
 
 A run (`{{ program }} run`), and a task another agent hands out, does not start when an overlay its profile allows the
 hooks of (`allow_hooks`, or `[agents.NAME.hooks]`), listed or only required by a listed one, would be left out, or its
-files are no longer those of the digest named there (whether or not its hooks fail closed), since what you allowed is not
-there: it ends with the reason. Any other overlay left out, one whose hooks you never allowed included, does not stop it.
-The run's row lists each with why (`left_out` in `--json`), and the commands that print its reply say each on standard
-error.
+files are no longer those of the digest named there (whether or not its hooks fail closed), or when an allowed hook's
+program (`python`, `node`, PowerShell, `bash`, `sh`) is not on the host's `PATH`, since what you allowed is not there: it
+ends with the reason. Any other overlay left out, one whose hooks you never allowed included, does not stop it. The run's
+row lists each with why (`left_out` in `--json`), and the commands that print its reply say each on standard error.
 
 The names and the harness ids and vendors are dotagents'. One overlay then adapts to every harness:
 

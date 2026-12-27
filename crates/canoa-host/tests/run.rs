@@ -1414,6 +1414,58 @@ fn a_run_is_refused_when_an_overlay_changed_since_its_hooks_were_allowed() {
     }
 }
 
+/// An allowed hook whose program is not on the PATH would never run, so the run is refused, naming the program: a hook the
+/// manifest declares, failing closed or not, and a `hook.<ext>` alone. Hooks that were never allowed do not.
+#[test]
+fn a_run_is_refused_when_no_program_here_runs_an_allowed_hook() {
+    let declared = "\n[hooks]\nprompt = { run = \"hooks/guard.py\" }\n";
+    let closed = "\n[hooks]\nprompt = { run = \"hooks/guard.py\", on_failure = \"refuse\" }\n";
+    for (manifest, script) in [
+        (declared, "hooks/guard.py"),
+        (closed, "hooks/guard.py"),
+        ("", "hook.py"),
+    ] {
+        let place = Place::new("");
+        let folder = folder_overlay(&place, manifest);
+        written(&folder.join(script), "print()\n");
+        // A PATH with nothing on it: this host has no interpreter.
+        let nowhere = place.scratch.0.join("nowhere");
+        std::fs::create_dir_all(&nowhere).expect("made");
+        let brief = place.scratch.0.join("hello.txt");
+        written(&brief, "Say hello");
+        let run = |allowed: &str| {
+            let config = folder_config(&place, &folder, allowed);
+            std::fs::write(place.config(), config).expect("written");
+            place
+                .command(&[
+                    "run",
+                    "--agent",
+                    "claude-ana",
+                    "--cwd",
+                    place.work().to_str().expect("text"),
+                    "--brief",
+                    brief.to_str().expect("text"),
+                ])
+                .env("PATH", &nowhere)
+                .output()
+                .expect("the command runs")
+        };
+
+        let output = run("allow_hooks = { engineering = true }");
+        assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+        let why = format!("overlay:engineering: {script} needs python");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(&why),
+            "{}",
+            said(&output)
+        );
+
+        // Never allowed, it starts, and gets as far as the agent's question, which waits for an answer (status 5).
+        let output = run("");
+        assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    }
+}
+
 #[test]
 fn check_says_why_a_named_profile_cannot_be_offered_and_exits_non_zero() {
     let agent = quoted(&example("stdio_agent", false).to_string_lossy());

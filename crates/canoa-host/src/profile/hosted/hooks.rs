@@ -137,6 +137,29 @@ fn plan(
     (!plan.hooks.is_empty()).then_some(plan)
 }
 
+/// Each script of `all`, the hooks of `identity` were every interpreter here, that `here`, what they are with those this
+/// host has, cannot run: in words, naming the programs looked for.
+fn without_program(identity: &str, all: &HookPlan, here: Option<&HookPlan>) -> BTreeSet<String> {
+    let layer = LayerId::new(LayerKind::Overlay, identity.to_owned());
+    all.hooks
+        .iter()
+        .filter(|hook| {
+            !here.is_some_and(|here| {
+                here.hooks
+                    .iter()
+                    .any(|found| found.event == hook.event && found.runs)
+            })
+        })
+        .filter_map(|hook| {
+            let programs = programs_of(hook.interpreter.as_deref()?).join(" or ");
+            let path = hook.path.as_deref()?;
+            Some(format!(
+                "{layer}: {path} needs {programs}, which is not on the PATH"
+            ))
+        })
+        .collect()
+}
+
 /// Removes what a host that was killed mid-connection left in `dir`: copies of overlays' files (`canoa-hooks-*`) and the
 /// plugins and skills written for a connection (`canoa-profile-*`), those this user owns and no running host holds.
 pub(super) fn remove_stale(dir: &Path) {
@@ -150,6 +173,8 @@ pub(super) struct Hooks {
     settings: Settings,
     /// The interpreters found on the host's `PATH` when the connection started, by AOS name.
     interpreters: BTreeMap<&'static str, PathBuf>,
+    /// Each allowed hook no program here runs, in words.
+    unrunnable: Vec<String>,
     /// The environment the agent starts from, which a hook gets too: this process's, and the person's own layers' variables.
     base: Vec<(String, String)>,
     /// The places a hook's allow never answers for.
@@ -208,6 +233,7 @@ impl Hooks {
             .collect();
         let have: Vec<String> = interpreters.keys().map(|name| (*name).to_owned()).collect();
         let mut planned = Vec::new();
+        let mut unrunnable = Vec::new();
         for layer in layers {
             let Some(overlay) = overlays
                 .iter()
@@ -216,7 +242,12 @@ impl Hooks {
                 continue;
             };
             let named = host.hooks_allowed_at(&layer.identity, &layer.digest);
-            let Some(found) = plan(layer, overlay, named, Some(&have)) else {
+            let found = plan(layer, overlay, named, Some(&have));
+            // Planned with every interpreter too: a `hook.<ext>` none here runs is otherwise no hook at all.
+            if let Some(all) = plan(layer, overlay, named, None).filter(|all| all.on) {
+                unrunnable.extend(without_program(&layer.identity, &all, found.as_ref()));
+            }
+            let Some(found) = found else {
                 continue;
             };
             // What the plan reports once the hooks are on, which only a plan with them on gives.
@@ -246,6 +277,7 @@ impl Hooks {
             overlays: planned,
             settings: Settings::default(),
             interpreters,
+            unrunnable,
             base,
             refusals: allow::Refusals::new(host.protected.as_deref()),
             script_sets: Vec::new(),
@@ -261,6 +293,11 @@ impl Hooks {
             copies: Mutex::new(BTreeMap::new()),
             project: super::project_context::Names::read(lookup),
         }
+    }
+
+    /// Each allowed hook no program here runs, in words: the overlay, the script and the program that is missing.
+    pub(super) fn unrunnable(&self) -> &[String] {
+        &self.unrunnable
     }
 
     /// The variables that name the places and files of a project's context.

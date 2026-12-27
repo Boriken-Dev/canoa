@@ -316,7 +316,8 @@ pub(crate) struct Starting<'a> {
     /// take effect.
     pub(crate) account: Vec<(String, String)>,
     /// Whether the session is a task's: nobody reads its report before it works, so it does not start without an overlay
-    /// whose hooks the profile allows, or with one whose files changed since they were allowed.
+    /// whose hooks the profile allows, with one whose files changed since they were allowed, or when no program here runs
+    /// an allowed hook.
     pub(crate) task: bool,
 }
 
@@ -765,6 +766,12 @@ impl Connection {
             let seen = session.lookup(lookup);
             let lookup: &dyn Fn(&str) -> Option<String> = &seen;
             let mut hooks = Hooks::new(&host, &effective.aos, &overlays, lookup);
+            if starting_with.task && !hooks.unrunnable().is_empty() {
+                return Err(format!(
+                    "a hook allow_hooks allows has no program to run it, so this run does not start: {}",
+                    hooks.unrunnable().join("; ")
+                ));
+            }
             // Before the agent starts nobody can be asked, so only what canoa.cfg allows runs.
             let directory = host.directory.clone();
             let harness = harness_of(None, entry).unwrap_or("canoa");
