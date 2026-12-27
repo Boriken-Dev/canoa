@@ -6,6 +6,8 @@
     reason = "tests name what they use from std"
 )]
 
+#[path = "run/carried.rs"]
+mod carried;
 #[path = "run/limits.rs"]
 mod limits;
 #[path = "run/mcp_tasks.rs"]

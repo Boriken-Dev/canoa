@@ -198,43 +198,64 @@ impl Moves {
         )
     }
 
-    /// The whole history of `session` of the entry `entry`: as this host recorded it, else as the entry's own agent exports it from the
-    /// folder of `account` (the entry's login when `None`), in `cwd`.
+    /// The whole history of `session` of the entry `entry`: as the entry's own agent exports it from the folder of `account`
+    /// (the entry's login when `None`), in `cwd`, else as this host recorded it. The program's file knows what it compacted
+    /// and which words were a helper's; the record does not.
     ///
     /// # Errors
     ///
-    /// The entry is not one that runs a harness, or neither the record nor the agent has the session.
-    pub(crate) fn recorded_or_exported(
+    /// Neither the agent nor the record has the session.
+    pub(crate) fn exported_or_recorded(
         &self,
         entry: &str,
         account: Option<&str>,
         session: &str,
         cwd: &str,
     ) -> Result<coqui_acp_history::Document, String> {
-        if self.store.recording() {
-            match self.store.load(entry, session) {
-                Ok(doc) => return Ok(doc),
-                Err(StoreError::Missing) => {}
-                Err(other) => return Err(other.to_string()),
-            }
+        let why = match self.program_history(entry, account, session, cwd) {
+            Ok(doc) => return Ok(doc),
+            Err(why) => why,
+        };
+        if !self.store.recording() {
+            return Err(why);
         }
+        match self.store.load(entry, session) {
+            Ok(doc) => Ok(doc),
+            Err(StoreError::Missing) => Err(format!("{why}; the host has no record of it")),
+            Err(other) => Err(format!("{why}; {other}")),
+        }
+    }
+
+    fn program_history(
+        &self,
+        entry: &str,
+        account: Option<&str>,
+        session: &str,
+        cwd: &str,
+    ) -> Result<coqui_acp_history::Document, String> {
         let harness = self
             .targets
             .get(entry)
             .ok_or_else(|| format!("{entry} runs no harness whose sessions can be exported"))?;
-        let text =
-            super::account_move::export_from(harness, account, session, cwd).map_err(|failed| {
-                match failed {
-                    Ok((_, why)) => {
-                        format!("{entry} cannot export it, and the host has no record: {why}")
-                    }
-                    Err((_, why)) => why,
-                }
-            })?;
-        text.parse()
-            .map_err(|error: coqui_acp_history::HistoryError| {
-                format!("the exported history cannot be read: {error}")
-            })
+        let text = super::account_move::export_beside(harness, account, session, cwd).map_err(
+            |failed| match failed {
+                Ok((_, why)) => format!("{entry} cannot export it: {why}"),
+                Err((_, why)) => why,
+            },
+        )?;
+        let doc: coqui_acp_history::Document =
+            text.parse()
+                .map_err(|error: coqui_acp_history::HistoryError| {
+                    format!("the exported history cannot be read: {error}")
+                })?;
+        let asked = doc
+            .lines
+            .iter()
+            .any(|line| matches!(line.body, coqui_acp_history::Body::Prompt { .. }));
+        if !asked {
+            return Err(format!("{entry} exported a session with no turn in it"));
+        }
+        Ok(doc)
     }
 
     /// Imports `doc` into the entry `entry` at a new session id, on the account `account` when it has one, and keeps it as that

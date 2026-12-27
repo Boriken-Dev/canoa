@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use coqui_acp_api::guatiao::Status;
-use coqui_acp_api::{CacheLifetime, SessionExport, SessionImport};
+use coqui_acp_api::{AccountGrant, CacheLifetime, SessionExport, SessionImport};
 use serde_json::{Value, json};
 
 use super::moves::new_uuid;
@@ -56,14 +56,46 @@ pub(super) fn export_from(
         .map(|name| hold(harness, name))
         .transpose()
         .map_err(Err)?;
+    export(harness, held.as_ref(), None, session, cwd)
+}
+
+/// [`export_from`], but an account a live session holds is read beside it: an export starts and renews nothing.
+pub(super) fn export_beside(
+    harness: &kind::Harness,
+    from: Option<&str>,
+    session: &str,
+    cwd: &str,
+) -> Result<String, Result<(Status, String), Refused>> {
+    let Some(name) = from else {
+        return export(harness, None, None, session, cwd);
+    };
+    let refused = |why: Refusal| Err((REFUSED, why.client_reason()));
+    match harness.hold_account(name, "moving a conversation", true) {
+        Ok(held) => export(harness, Some(&held), None, session, cwd),
+        Err(Refusal::InUse(_)) => {
+            let grant = harness.read_account(name).map_err(refused)?;
+            export(harness, None, Some(grant), session, cwd)
+        }
+        Err(other) => Err(refused(other)),
+    }
+}
+
+/// The export itself, with the account `held`, or with the grant `read` beside whoever holds it.
+fn export(
+    harness: &kind::Harness,
+    held: Option<&Held>,
+    read: Option<AccountGrant>,
+    session: &str,
+    cwd: &str,
+) -> Result<String, Result<(Status, String), Refused>> {
     let mut text = String::new();
     let mut after: Option<String> = None;
     loop {
-        let connection = harness.connection(None, held.as_ref(), CacheLifetime::default());
+        let connection = harness.connection(None, held, CacheLifetime::default());
         // The session is where the entry's programs keep it: in its `login_dir` when it has one.
         let mut ask = SessionExport::new(session, cwd).environment(harness.login_environment());
-        if let Some(held) = &held {
-            ask = ask.account(held.grant());
+        if let Some(grant) = held.map(Held::grant).or_else(|| read.clone()) {
+            ask = ask.account(grant);
         }
         if let Some(position) = after.take() {
             ask = ask.after(position);

@@ -69,7 +69,7 @@ pub(crate) struct HostHands {
 impl Hands for HostHands {
     fn history(&self, from: &RoleMember, session: &str, cwd: &str) -> Result<Document, String> {
         self.moves
-            .recorded_or_exported(&from.agent, from.account.as_deref(), session, cwd)
+            .exported_or_recorded(&from.agent, from.account.as_deref(), session, cwd)
     }
 
     fn import(&self, to: &RoleMember, history: &Document, cwd: &str) -> Result<Imported, String> {

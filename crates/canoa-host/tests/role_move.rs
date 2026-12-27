@@ -325,17 +325,24 @@ static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn a_session_a_usage_limit_ended_moves_to_the_next_member_by_itself_and_a_session_budget_stays() {
-    scenario(false);
+    scenario(false, false);
 }
 
 #[test]
 fn a_limit_turn_from_before_the_role_served_the_session_is_not_carried_either() {
-    scenario(true);
+    scenario(true, false);
+}
+
+/// The program's own file says more of a session than the host's record of it can.
+#[test]
+fn a_move_carries_what_the_program_itself_kept() {
+    scenario(false, true);
 }
 
 /// The whole run. With `earlier_limit`, the session had a turn a limit ended before a role served it, and none of the limit's words
-/// reach the second member.
-fn scenario(earlier_limit: bool) {
+/// reach the second member. With `own_file`, the programs keep their session files and the first one's says something the
+/// record does not, which the second member is given.
+fn scenario(earlier_limit: bool, own_file: bool) {
     let _one = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -349,6 +356,11 @@ fn scenario(earlier_limit: bool) {
     env("CODEX_HOME", &codex_home);
     let record = scratch.0.join("record.jsonl");
     env("STANDIN_RECORD", &record);
+    // SAFETY: as in `env`.
+    unsafe { std::env::remove_var("STANDIN_TRANSCRIPTS") };
+    if own_file {
+        env("STANDIN_TRANSCRIPTS", Path::new("1"));
+    }
     // A session that chose no model runs as `default`, which the accounts must list for a move to be able to go there.
     env("STANDIN_DEFAULT_MODEL", Path::new("1"));
     let (claude, codex) = (standin(&scratch, "claude"), standin(&scratch, "codex"));
@@ -401,6 +413,20 @@ fn scenario(earlier_limit: bool) {
     // A session of the first member: one turn that went well, then the turn the plan's limit ends.
     let (first, session) = open(&host, "Claude1", &dir);
     assert_eq!(turn(&first, &session, ASKED), format!("Done: {ASKED}"));
+    if own_file {
+        let mut pending = vec![work.clone()];
+        while let Some(path) = pending.pop() {
+            if path.is_dir() {
+                let held = std::fs::read_dir(&path).expect("read");
+                pending.extend(held.flatten().map(|entry| entry.path()));
+            } else if path.extension().is_some_and(|ext| ext == "jsonl") {
+                let text = std::fs::read_to_string(&path).expect("read");
+                let done = format!("Done: {ASKED}");
+                let marked = text.replace(&done, &format!("{done}, as the program kept it"));
+                std::fs::write(&path, marked).expect("written");
+            }
+        }
+    }
     if earlier_limit {
         let ended = prompt(&first, &session, "limit now");
         assert_eq!(ended["stopReason"], "refusal", "{ended}");
@@ -473,6 +499,11 @@ fn scenario(earlier_limit: bool) {
         carried[0]
     );
     assert!(!carried[0].contains(LIMIT_WORDS), "{}", carried[0]);
+    assert!(
+        !own_file || carried[0].contains("as the program kept it"),
+        "{}",
+        carried[0]
+    );
 
     // Each turn is recorded under the member that ran it, in the columns of the session store's turns.
     let (one, two) = (
