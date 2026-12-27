@@ -460,6 +460,7 @@ A setting is a key of canoa.cfg, read and written through the configuration stor
 | `session-proxy.url` | the address and credentials of the proxy one session runs, beside its CA files, for tools outside the session | per session, removed with it |
 | `daemon.json` | Foundry Local's own record of its service | another program's file |
 | `settings.json`, `settings.local.json` | Claude Code's own settings, read for the person's deny and ask rules | another program's files, never written |
+| `config.toml` | Codex's own settings, read for the names of the MCP servers a website's session leaves out | another program's file, never written |
 | `config.json`, `tokenizer.json` | a speech model's files as its publisher ships them | content of the model, checked by digest |
 | `package.json`, `package-lock.json` | a profile's npm install of its tools | made by npm |
 | `launcher.log`, `office-addin.log` | what the Office launcher and add-in did | a log |

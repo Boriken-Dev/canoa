@@ -531,7 +531,7 @@ fn a_client_that_never_sent_initialize_is_refused_on_an_entry_with_a_profile() {
         json!({"cwd": dir, "mcpServers": []}),
     )
     .expect_err("a session needs initialize first");
-    assert!(refused.contains("initialize comes first"), "{refused}");
+    assert!(refused.contains("initialize first"), "{refused}");
     host.stop();
 }
 

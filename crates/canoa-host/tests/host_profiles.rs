@@ -190,15 +190,11 @@ fn a_client_picks_only_among_the_profiles_its_entry_offers() {
             .request("session/new", json!({"cwd": dir, "mcpServers": []}))
             .expect_err("refused");
         assert_eq!(refused["code"], -32600, "{refused}");
+        assert_eq!(refused["message"], "initialize first", "{refused}");
         rpc.next_message(std::time::Duration::from_secs(5))
     })
     .expect("served");
-    assert!(after.is_err(), "the link ends with no agent: {after:?}");
-    let written = log_holding(&log, &["first message was not initialize"]);
-    assert!(
-        written.contains("first message was not initialize"),
-        "{written}"
-    );
+    assert!(after.is_err(), "no agent answers: {after:?}");
 
     with_link(host.url("profiled"), &client, host.peer, |rpc| {
         rpc.initialize().expect("the default profile");
