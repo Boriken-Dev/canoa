@@ -43,7 +43,10 @@ pub(super) fn link(args: &LinkArgs, front: &dyn Front) -> Result<(), Failed> {
     // Before a host is dialled or started: an agent's program gets neither.
     if agent_mark::carried() {
         return Err(Failed::run(format!(
-            "`{PROGRAM} link` does not link a program an agent started: what an agent starts does not answer for the person"
+            "`{PROGRAM} link` does not link a program an agent started: what an agent starts does not answer for the person. \
+             {} is set here: in a shell of your own this means an agent started it, or what it runs in, so open a terminal of \
+             your own",
+            agent_mark::NAME
         )));
     }
     let config = load(args, front)?;

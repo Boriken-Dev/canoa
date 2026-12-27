@@ -952,6 +952,9 @@ fn a_program_that_carries_the_mark_neither_starts_a_host_nor_reaches_one() {
     let status = pipes.ended_within(WAIT).expect("it is refused at once");
     assert_eq!(status.code(), Some(1), "{status}");
     pipes.said("does not link");
+    // It says what it saw, and what the person does when the shell is their own.
+    pipes.said(canoa::brand::AGENT_STARTED);
+    pipes.said("open a terminal of your own");
     assert!(!home.exists(), "the home was touched");
 }
 
