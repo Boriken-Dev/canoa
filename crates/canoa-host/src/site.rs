@@ -6,12 +6,15 @@
 use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use coqui_db::records::Filter;
 use serde_json::{Map, Value, json};
 
+use crate::host_db::{HostDb, SiteSession};
 use crate::scope::{Scope, Verdict};
 use crate::share;
 
@@ -29,6 +32,11 @@ const MAX_LABEL: usize = 63;
 /// The session request methods a site may name.
 const NEW: &str = "session/new";
 const REOPEN: [&str; 2] = ["session/load", "session/resume"];
+/// Opens a session with what another holds.
+const FORK: &str = "session/fork";
+/// What a website is told of a session it may not open.
+pub(crate) const NOT_ITS_OWN: &str =
+    "this site did not open that session here, or somebody else has opened it since";
 
 /// The only modes a client may choose for a session a site opened: each still asks. Anything else, a mode that does not ask
 /// (`bypassPermissions`, `auto`, an agent's own name for one) and any value that is not a string, is refused.
@@ -60,6 +68,103 @@ pub(crate) struct Sites {
     approval: Option<String>,
     /// The ids of `initialize` requests waiting for their answer, which is where the token goes.
     initializing: Mutex<BTreeSet<String>>,
+    /// Which sessions the connection may open; `None` leaves that unjudged.
+    openings: Option<Openings>,
+    /// The ids of a website's `session/new` requests waiting for the answer that names the session.
+    opening: Mutex<BTreeSet<String>>,
+}
+
+/// Which sessions of an entry were started for a website, as one connection sees them. The agent of such a session never had the
+/// MCP servers the person gave it for themselves, and what it holds is the website's: so a website opens again only a session of
+/// its own, and only until anybody else opens it with an agent of theirs.
+#[derive(Clone, Debug)]
+pub(crate) struct Openings {
+    db: Arc<HostDb>,
+    entry: String,
+    /// The website the connection is for; `None` for the person's own.
+    website: Option<String>,
+}
+
+impl Openings {
+    pub(crate) fn new(db: Arc<HostDb>, entry: String, website: Option<String>) -> Self {
+        Self { db, entry, website }
+    }
+
+    /// Whether the connection may open `session` again; one that cannot be looked up is not a website's.
+    fn admits(&self, session: &str) -> bool {
+        self.website.is_none()
+            || may_open(self.website.as_deref(), self.site_of(session).as_deref())
+    }
+
+    fn site_of(&self, session: &str) -> Option<String> {
+        let key = [session.into(), self.entry.as_str().into()];
+        self.db
+            .store()
+            .read(|tx| tx.get(&self.db.tables().site_sessions, &key))
+            .inspect_err(|error| {
+                tracing::warn!("the websites' sessions could not be read: {error}")
+            })
+            .ok()?
+            .map(|stored| stored.row.site)
+    }
+
+    /// Records that `session` was started for the website; one that cannot be recorded is not opened again.
+    fn started(&self, session: &str) {
+        let Some(site) = self.website.as_deref().and_then(site_name) else {
+            return;
+        };
+        let row = SiteSession {
+            session: session.to_owned(),
+            entry: self.entry.clone(),
+            site: site.to_owned(),
+        };
+        let written = self
+            .db
+            .store()
+            .write(|tx| tx.put(&self.db.tables().site_sessions, &row).map(|_| ()));
+        if let Err(error) = written {
+            tracing::warn!(
+                "a website's session could not be recorded, so the website cannot open it again: {error}"
+            );
+        }
+    }
+
+    /// The person opens `session`, under whichever entry: it is no website's from here on.
+    fn taken(&self, session: &str) {
+        let table = &self.db.tables().site_sessions;
+        let of_it = Filter::eq("session", session);
+        let store = self.db.store();
+        let taken = match store.read(|tx| tx.count(table, &of_it)) {
+            Ok(0) => return,
+            Ok(_) => store.write(|tx| tx.delete_where(table, &of_it).map(|_| ())),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = taken {
+            tracing::warn!("a website may still open a session the person has opened: {error}");
+        }
+    }
+}
+
+/// Whether a connection for `asking` (`None` for the person's own) may open a session started for `site`.
+pub(crate) fn may_open(asking: Option<&str>, site: Option<&str>) -> bool {
+    asking.is_none_or(|asking| site_name(asking).is_some() && site == Some(asking))
+}
+
+/// A client's request, as far as the session it opens is read.
+#[derive(serde::Deserialize)]
+struct Opens {
+    #[serde(default)]
+    id: Option<Value>,
+    #[serde(default)]
+    method: Option<String>,
+    #[serde(default)]
+    params: Option<OpensParams>,
+}
+
+#[derive(serde::Deserialize)]
+struct OpensParams {
+    #[serde(rename = "sessionId", default)]
+    session: Option<Value>,
 }
 
 /// A client message that names a site.
@@ -175,7 +280,49 @@ impl Sites {
             categories: Mutex::new(BTreeMap::new()),
             approval: new_id(),
             initializing: Mutex::new(BTreeSet::new()),
+            openings: None,
+            opening: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    /// These sites judging which sessions the connection opens by `openings`.
+    #[must_use]
+    pub(crate) fn opening(mut self, openings: Option<Openings>) -> Self {
+        self.openings = openings;
+        self
+    }
+
+    /// What `scope` makes of `message`, with a website's request for a session that is not its own refused.
+    fn passed(&self, scope: &Scope, message: &[u8]) -> Verdict {
+        let verdict = scope.check(message);
+        let (Some(openings), Verdict::Forward(bytes)) = (&self.openings, &verdict) else {
+            return verdict;
+        };
+        // What cannot be read here opens nothing: the scope has made it one object, whose parameters are one too.
+        // typed-boundary: free-form the client's own request, passed on as it is
+        let Ok(asked) = serde_json::from_slice::<Opens>(bytes) else {
+            return verdict;
+        };
+        let method = asked.method.as_deref().unwrap_or_default();
+        if method == NEW {
+            if let (Some(_), Some(id)) = (&openings.website, &asked.id) {
+                lock(&self.opening).insert(id.to_string());
+            }
+        } else if REOPEN.contains(&method) || method == FORK {
+            let session = asked.params.and_then(|params| params.session);
+            let session = session.as_ref().and_then(Value::as_str).unwrap_or_default();
+            if !openings.admits(session) {
+                return Verdict::Refuse(
+                    asked
+                        .id
+                        .map(|id| crate::scope::error(&id, INVALID_PARAMS, NOT_ITS_OWN)),
+                );
+            }
+            if openings.website.is_none() && method != FORK {
+                openings.taken(session);
+            }
+        }
+        verdict
     }
 
     /// A request to change a placed session's mode, or an option that could be one, to anything but a mode that still asks. A
@@ -275,7 +422,7 @@ impl Sites {
         }
         self.note_initialize(message);
         let Some(request) = Request::read(message) else {
-            return scope.check(message);
+            return self.passed(scope, message);
         };
         let refuse = |why: &str| {
             Verdict::Refuse(request.id.as_ref().map(|id| {
@@ -302,8 +449,9 @@ impl Sites {
         let Ok(rewritten) = serde_json::to_vec(&value) else {
             return refuse("the request could not be written");
         };
-        let Verdict::Forward(bytes) = scope.check(&rewritten) else {
-            return scope.check(&rewritten);
+        let bytes = match self.passed(scope, &rewritten) {
+            Verdict::Forward(bytes) => bytes,
+            refused @ Verdict::Refuse(_) => return refused,
         };
         if request.method != NEW
             && !request.own
@@ -420,6 +568,7 @@ impl Sites {
             && !token
             && lock(&self.pending).is_empty()
             && lock(&self.initializing).is_empty()
+            && lock(&self.opening).is_empty()
         {
             return Cow::Borrowed(message);
         }
@@ -438,9 +587,17 @@ impl Sites {
         let told = value
             .get("id")
             .and_then(|id| lock(&self.pending).remove(&id.to_string()));
+        let opened = value
+            .get("id")
+            .is_some_and(|id| lock(&self.opening).remove(&id.to_string()));
         let Some(result) = value.get_mut("result").and_then(Value::as_object_mut) else {
             return Cow::Borrowed(message);
         };
+        let session = result.get("sessionId").and_then(Value::as_str);
+        // Before the website hears the session's name, so that it may open it again as soon as it does.
+        if opened && let (Some(openings), Some(session)) = (&self.openings, session) {
+            openings.started(session);
+        }
         let told = told.map(|mut told| {
             (
                 told.as_object_mut().and_then(|fields| fields.remove("own"))
@@ -450,7 +607,7 @@ impl Sites {
         });
         if let Some((own, _)) = &told
             && !own
-            && let Some(session) = result.get("sessionId").and_then(Value::as_str)
+            && let Some(session) = session
         {
             lock(&self.placed).insert(session.to_owned());
         }

@@ -792,9 +792,9 @@ pub(super) fn give_agent_flow<C: Channel>(
         }
     }
     // A website's session gets none of the MCP servers the person gave the agent for themselves.
-    let website = crate::site::is_website(first);
+    let website = crate::site::Opening::read(first).and_then(|opening| opening.website);
     let requirements = match agent {
-        Agent::Harness(harness) if website => harness
+        Agent::Harness(harness) if website.is_some() => harness
             .holding_own_mcp(&requirements)
             .unwrap_or(requirements),
         _ => requirements,
@@ -818,14 +818,15 @@ pub(super) fn give_agent_flow<C: Channel>(
         }
         Agent::Program { .. } => (first, None, None),
     };
-    let child_scope;
-    let scope = match context.and_then(|context| context.parent_session.clone()) {
-        Some(parent) => {
-            child_scope = scope.child_of(Some(parent));
-            &child_scope
-        }
-        None => scope,
-    };
+    let scope = &match context.and_then(|context| context.parent_session.clone()) {
+        Some(parent) => scope.child_of(Some(parent)),
+        None => scope.clone(),
+    }
+    .opening(crate::site::Openings::new(
+        Arc::clone(&shared.state_db),
+        served.name.clone(),
+        website.clone(),
+    ));
     let conn = shared
         .delegation
         .as_ref()
@@ -1035,7 +1036,7 @@ pub(super) fn give_agent_flow<C: Channel>(
         identity.push((name.clone(), value.clone()));
     }
     // A program's own variables are all the host can give it; a harness is given its provider's settings too, as it starts.
-    if website
+    if website.is_some()
         && matches!(agent, Agent::Program { .. })
         && let Some(known) = harness_id.and_then(crate::vendors::by_aos)
     {
@@ -1247,7 +1248,7 @@ struct ErrorBody<'a> {
 const INVALID_REQUEST: i32 = -32600;
 
 /// The error reply to the request in `first`, or `None` when `first` is not a request with an id.
-fn error_answer(first: &[u8], code: i32, message: &str) -> Option<Vec<u8>> {
+pub(super) fn error_answer(first: &[u8], code: i32, message: &str) -> Option<Vec<u8>> {
     let asked = serde_json::from_slice::<Asked>(first).ok()?;
     serde_json::to_vec(&ErrorReply {
         jsonrpc: "2.0",

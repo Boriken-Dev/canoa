@@ -425,3 +425,91 @@ fn a_connection_opens_with_an_initialize_whose_mark_can_be_read() {
     assert_eq!(Opening::read(b"[]"), None);
     assert_eq!(Opening::read(b"not JSON"), None);
 }
+
+fn asks(id: u64, method: &str, session: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "method": method,
+        "params": {"sessionId": session, "cwd": "/w", "mcpServers": []}}))
+    .expect("JSON")
+}
+
+#[test]
+fn a_website_opens_again_only_a_session_started_for_it_until_the_person_opens_it() {
+    let db = HostDb::open(None).expect("a database");
+    let scope = Scope::new(Vec::new());
+    let on = |entry: &str, website: Option<&str>| {
+        scope
+            .clone()
+            .opening(Openings::new(
+                Arc::clone(&db),
+                entry.to_owned(),
+                website.map(str::to_owned),
+            ))
+            .sites()
+    };
+    let passes = |sites: &Sites, method: &str, session: &str| match sites
+        .check(&scope, &asks(7, method, session))
+    {
+        Verdict::Forward(_) => true,
+        Verdict::Refuse(answer) => {
+            let answer: Value =
+                serde_json::from_slice(&answer.expect("a request is answered")).expect("JSON");
+            assert_eq!(answer["error"]["code"], INVALID_PARAMS, "{answer}");
+            assert_eq!(answer["id"], 7, "{answer}");
+            false
+        }
+    };
+    let starts = |sites: &Sites, session: &str| {
+        let asked = json!({"jsonrpc": "2.0", "id": 3, "method": "session/new", "params": {"cwd": "/w", "mcpServers": []}});
+        let asked = sites.check(&scope, &serde_json::to_vec(&asked).expect("JSON"));
+        assert!(matches!(asked, Verdict::Forward(_)));
+        let answer = json!({"jsonrpc": "2.0", "id": 3, "result": {"sessionId": session}});
+        sites.annotate(&serde_json::to_vec(&answer).expect("JSON"));
+    };
+    let site = on("Claude", Some("example.com"));
+    starts(&site, "of-the-site");
+    starts(&on("Claude", None), "of-the-person");
+    starts(&on("Claude", Some("")), "of-nobody");
+    let again = on("Claude", Some("example.com"));
+    for method in ["session/load", "session/resume", "session/fork"] {
+        assert!(passes(&again, method, "of-the-site"), "{method}");
+        for (sites, session) in [
+            (&again, "of-the-person"),
+            (&again, "never-seen"),
+            (&again, ""),
+            (&on("Claude", Some("other.example")), "of-the-site"),
+            (&on("Codex", Some("example.com")), "of-the-site"),
+            (&on("Claude", Some("")), "of-nobody"),
+        ] {
+            assert!(!passes(sites, method, session), "{method} {session}");
+        }
+    }
+    // The person opens what they like, and what they opened is no website's any more.
+    let person = on("Claude again", None);
+    assert!(passes(&person, "session/load", "of-the-person"));
+    assert!(passes(&person, "session/load", "of-the-site"));
+    assert!(!passes(&again, "session/resume", "of-the-site"));
+}
+
+#[test]
+fn a_session_whose_answer_is_an_error_is_nobodys() {
+    let db = HostDb::open(None).expect("a database");
+    let scope = Scope::new(Vec::new()).opening(Openings::new(
+        db,
+        "Claude".to_owned(),
+        Some("example.com".to_owned()),
+    ));
+    let sites = scope.sites();
+    let asked = json!({"jsonrpc": "2.0", "id": 3, "method": "session/new", "params": {"cwd": "/w", "mcpServers": []}});
+    sites.check(&scope, &serde_json::to_vec(&asked).expect("JSON"));
+    for answer in [
+        json!({"jsonrpc": "2.0", "id": 3, "error": {"code": -32000, "message": "no"}}),
+        // A later answer under the same id is not to the request for a session.
+        json!({"jsonrpc": "2.0", "id": 3, "result": {"sessionId": "s1"}}),
+    ] {
+        sites.annotate(&serde_json::to_vec(&answer).expect("JSON"));
+    }
+    assert!(matches!(
+        sites.check(&scope, &asks(4, "session/load", "s1")),
+        Verdict::Refuse(Some(_))
+    ));
+}

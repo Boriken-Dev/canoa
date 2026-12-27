@@ -32,10 +32,12 @@ use serde_json::{Value, json};
 use super::kept::{Keeper, Kept, Lasting};
 use super::watch::{self, Check, Watch};
 mod turns;
+use super::connection::error_answer;
 use super::{FIRST_MESSAGE, Served, Shared};
 use crate::approve::shared::{Answers, Decided};
 use crate::control::{self, Grant, SharedSessions};
 use crate::local::{self, Link};
+use crate::site::{NOT_ITS_OWN, Opening, may_open};
 use crate::usage_splice::TreeUse;
 use turns::HostTurn;
 pub(super) use turns::Port;
@@ -455,6 +457,8 @@ struct Watching {
 /// One agent session, its agent and the clients attached.
 pub(super) struct Session {
     entry: String,
+    /// The website the session's agent was started for; `None` for one with the person's own MCP servers.
+    site: Option<String>,
     epoch: Instant,
     idle: Option<Duration>,
     /// The sessions that never go idle, the host's.
@@ -1588,6 +1592,16 @@ pub(super) fn serve<C: Channel>(
                         .and_then(Value::as_str)
                         .unwrap_or_default();
                     if let Some(session) = shared.hosted.find(&served.name, named) {
+                        let asking = Opening::read(first).and_then(|opening| opening.website);
+                        if !may_open(asking.as_deref(), session.site.as_deref()) {
+                            tracing::info!(entry = served.name, %peer, "a website asked for a session that is not its own");
+                            if let Some(refusal) =
+                                error_answer(&next, control::BAD_PARAMS, NOT_ITS_OWN)
+                            {
+                                let _ = channel.send(&refusal);
+                            }
+                            return;
+                        }
                         return attach(&session, who, channel, &next, request);
                     }
                     replay.push(next);
@@ -1684,6 +1698,7 @@ fn open<C: Channel>(
     let id = who.id.clone();
     let session = Arc::new(Session {
         entry: served.name.clone(),
+        site: Opening::read(first).and_then(|opening| opening.website),
         epoch: Instant::now(),
         idle: keep.idle,
         lasting: Arc::clone(&shared.hosted.lasting),
@@ -1935,6 +1950,7 @@ mod tests {
         let (driver, host) = local::pair(1024, Arc::new(AtomicBool::new(false)));
         let who = Client::new("key".to_owned());
         let session = Arc::new(Session {
+            site: None,
             entry: "shared".to_owned(),
             epoch: Instant::now(),
             idle: None,

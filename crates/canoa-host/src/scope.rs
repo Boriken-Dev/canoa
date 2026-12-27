@@ -66,6 +66,8 @@ pub(crate) struct Scope {
     policy: Option<Arc<canoa::policy::Policy>>,
     /// The session services, which a web page sent with a prompt is told to as something its session was exposed to.
     services: Option<Arc<crate::services::Services>>,
+    /// Which sessions one connection may open, by whether it is a website's.
+    openings: Option<crate::site::Openings>,
 }
 
 /// A request that has the parameters of a prompt.
@@ -150,7 +152,15 @@ impl Scope {
             ends: None,
             entry: None,
             services: None,
+            openings: None,
         }
+    }
+
+    /// This scope for one connection, whose sessions `openings` judges.
+    #[must_use]
+    pub(crate) fn opening(mut self, openings: crate::site::Openings) -> Self {
+        self.openings = Some(openings);
+        self
     }
 
     /// This scope's connections telling `services` which sessions had a web page sent with a prompt.
@@ -234,7 +244,7 @@ impl Scope {
 
     /// One connection's webpage sessions.
     pub(crate) fn sites(&self) -> Sites {
-        Sites::new(self.documents.clone())
+        Sites::new(self.documents.clone()).opening(self.openings.clone())
     }
 
     /// One connection's share in the entry's inferred usage.
@@ -517,7 +527,7 @@ fn strip_value(value: &mut Value) {
     }
 }
 
-fn error(id: &Value, code: i64, message: &str) -> Vec<u8> {
+pub(crate) fn error(id: &Value, code: i64, message: &str) -> Vec<u8> {
     let reply = json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}});
     serde_json::to_vec(&reply).unwrap_or_default()
 }

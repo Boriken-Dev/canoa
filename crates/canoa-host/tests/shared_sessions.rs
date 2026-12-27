@@ -1074,3 +1074,131 @@ fn a_hook_of_a_shared_entrys_profile_answers_for_every_client() {
     })
     .expect("A's link");
 }
+
+const SITE: &str = "dev.boriken.canoa/site";
+
+/// Says `initialize` for `site` (`None` for the person) and sends the session request, whose answer it returns.
+fn opened_for(
+    rpc: &Link<'_>,
+    site: Option<&str>,
+    method: &str,
+    mut params: Value,
+) -> Result<Value, Value> {
+    let meta = site.map_or_else(|| json!({}), |site| json!({SITE: {"site": site}}));
+    rpc.request(
+        "initialize",
+        json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+    )
+    .expect("initialize is answered");
+    params["mcpServers"] = json!([]);
+    params["_meta"] = meta;
+    rpc.request(method, params)
+}
+
+#[test]
+fn a_website_opens_again_only_its_own_sessions_and_none_the_person_has_opened_since() {
+    for shared in ["shared = true\n", ""] {
+        let config = format!(
+            "[host.agents.shared]\nprogram = {}\nargs = [\"--reopens\"]\n{shared}",
+            quoted(&example("stdio_agent", false).to_string_lossy())
+        );
+        let scratch = support::Scratch::new();
+        let env = [(
+            "XDG_DOCUMENTS_DIR",
+            scratch.0.join("documents").into_os_string(),
+        )];
+        // One key, as the browser extension's pages and the person's side panel share one.
+        let key = support::key();
+        let mut host = Host::start_in(scratch, &config, 1, &env);
+        host.pair(&key);
+        let asks = |host: &Host, site: Option<&str>, method: &str, params: Value| {
+            with_link(host.url("shared"), &key, host.peer, |rpc| {
+                opened_for(rpc, site, method, params)
+            })
+            .expect("a link")
+        };
+        let refused = |answer: Result<Value, Value>, why: &str| {
+            let error = answer.expect_err(why);
+            assert_eq!(error["code"], -32602, "{why}: {error}");
+        };
+        let again = |host: &mut Host| {
+            host.kill();
+            let scratch = std::mem::replace(&mut host.scratch, support::Scratch::new());
+            *host = Host::start_in(scratch, &config, 1, &env);
+        };
+        let started = asks(
+            &host,
+            Some("example.com"),
+            "session/new",
+            json!({"cwd": cwd(&host.scratch)}),
+        )
+        .expect("a session opens");
+        let named =
+            json!({"sessionId": started["sessionId"], "cwd": started["_meta"][SITE]["folder"]});
+
+        for restarts in [false, true] {
+            if restarts {
+                again(&mut host);
+            }
+            refused(
+                asks(
+                    &host,
+                    Some("other.example"),
+                    "session/resume",
+                    named.clone(),
+                ),
+                "another website",
+            );
+            asks(&host, Some("example.com"), "session/resume", named.clone())
+                .expect("the website's own session");
+        }
+        // The person opens it with an agent of their own, which has their servers.
+        again(&mut host);
+        asks(&host, None, "session/load", named.clone()).expect("the person opens it");
+        for restarts in [false, true] {
+            if restarts {
+                again(&mut host);
+            }
+            refused(
+                asks(&host, Some("example.com"), "session/resume", named.clone()),
+                "the person has opened it since",
+            );
+        }
+        asks(&host, None, "session/load", named.clone()).expect("the person's still");
+    }
+}
+
+#[test]
+fn the_person_joins_a_websites_running_session_which_keeps_its_agent() {
+    let scratch = support::Scratch::new();
+    let env = [(
+        "XDG_DOCUMENTS_DIR",
+        scratch.0.join("documents").into_os_string(),
+    )];
+    let host = Host::start_in(scratch, &reopening_entry(""), 1, &env);
+    let (site, person) = (support::key(), support::key());
+    host.pair(&site);
+    host.pair(&person);
+    let dir = cwd(&host.scratch);
+    with_link(host.url("shared"), &site, host.peer, |page| {
+        let started = opened_for(
+            page,
+            Some("example.com"),
+            "session/new",
+            json!({"cwd": dir}),
+        )
+        .expect("a session opens");
+        let pid = agent_pid(page);
+        let named = json!({"sessionId": started["sessionId"], "cwd": dir});
+        with_link(host.url("shared"), &person, host.peer, |rpc| {
+            opened_for(rpc, None, "session/load", named).expect("the person joins");
+            assert_eq!(
+                agent_pid(rpc),
+                pid,
+                "the agent the website's session began with"
+            );
+        })
+        .expect("a link");
+    })
+    .expect("a link");
+}

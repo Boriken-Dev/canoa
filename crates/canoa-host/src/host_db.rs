@@ -191,6 +191,18 @@ pub(crate) struct DoorOrigin {
     pub(crate) paired_at: i64,
 }
 
+/// A session an agent was started for a website with, and that nobody but the website has opened since.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct SiteSession {
+    /// The session's id.
+    pub(crate) session: String,
+    /// The entry that runs it.
+    pub(crate) entry: String,
+    /// The website's host name.
+    pub(crate) site: String,
+}
+
 /// The tables, each the one place its rows are declared.
 #[derive(Clone, Debug)]
 pub(crate) struct Tables {
@@ -218,6 +230,8 @@ pub(crate) struct Tables {
     pub(crate) door_origins: Table<DoorOrigin>,
     /// One row for each turn the host made of its own, by entry, session and the digest of its words (version 5).
     pub(crate) host_turns: Table<HostTurn>,
+    /// One row for each website's session, by its id and entry (version 6).
+    pub(crate) site_sessions: Table<SiteSession>,
 }
 
 impl Tables {
@@ -242,6 +256,7 @@ impl Tables {
             own_keys: Table::new::<OwnKey>("own_keys").key(&["peer"]),
             door_origins: Table::new::<DoorOrigin>("door_origins").key(&["peer"]),
             host_turns: Table::new::<HostTurn>("host_turns").key(&["entry", "session", "digest"]),
+            site_sessions: Table::new::<SiteSession>("site_sessions").key(&["session", "entry"]),
         }
     }
 
@@ -259,6 +274,7 @@ impl Tables {
             .table(&self.own_keys)
             .table(&self.door_origins)
             .table(&self.host_turns)
+            .table(&self.site_sessions)
             .step(2, Step::add_table("assistant_session"))
             .step(2, Step::add_table("limit_announcements"))
             .step(3, Step::add_table("admitted_pages"))
@@ -270,6 +286,7 @@ impl Tables {
             .step(4, Step::add_table("own_keys"))
             .step(4, Step::add_table("door_origins"))
             .step(5, Step::add_table("host_turns"))
+            .step(6, Step::add_table("site_sessions"))
             .build()
     }
 }
