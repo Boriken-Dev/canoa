@@ -1,4 +1,4 @@
-// What agents that drive this browser did, for the person to read afterwards: when, which program, which tool, on which tab and site, and
+// What agents that drive this browser did, for the person to read afterwards: when, which program and from where, which tool, on which tab and site, and
 // whether it worked. Never what a page held, an address past its site, or what was typed. No chrome.* here.
 
 const PART = 200;
@@ -22,7 +22,7 @@ export function createDriveLog({ storage, now = Date.now }) {
   const partsOf = async () => get(INDEX, { first: 0, last: 0 });
 
   return {
-    add: ({ who, tool, tabId, site, ok }) => serial(async () => {
+    add: ({ who, where, tool, tabId, site, ok }) => serial(async () => {
       const index = await partsOf();
       let part = await get(PREFIX + index.last, []);
       if (part.length >= PART) {
@@ -34,7 +34,7 @@ export function createDriveLog({ storage, now = Date.now }) {
         }
         await storage.set({ [INDEX]: index });
       }
-      part.push({ at: now(), who, tool, ...(tabId === undefined ? {} : { tabId }), site: site ?? "", ok });
+      part.push({ at: now(), who, ...(where === undefined ? {} : { where }), tool, ...(tabId === undefined ? {} : { tabId }), site: site ?? "", ok });
       await storage.set({ [PREFIX + index.last]: part });
     }),
     /** The newest first. */

@@ -171,13 +171,13 @@ export function installDrive({ machines, onChanged }) {
 
   return {
     /** What a program on this machine is given in place of the tools for one tab, or undefined while the person has not said so. */
-    async toolsFor({ principal, machine, label, local }) {
+    async toolsFor({ principal, machine, label, where, local }) {
       await control.ready;
       if (!control.allows(machine)) return undefined;
       return {
         tools: drive.tools,
         instructions: DRIVE_INSTRUCTIONS,
-        call: (name, args) => drive.call({ principal, machine, label, local, name, args }),
+        call: (name, args) => drive.call({ principal, machine, label, where, local, name, args }),
       };
     },
     /** A program is gone. */

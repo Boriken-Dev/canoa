@@ -63,9 +63,9 @@ async function turn({ peer }, on, debuggerBuild) {
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
 function showLog({ entries }) {
-  at("log").tBodies[0].replaceChildren(...entries.map(({ at: when, who, tool, tabId, site, ok }) => {
+  at("log").tBodies[0].replaceChildren(...entries.map(({ at: when, who, where, tool, tabId, site, ok }) => {
     const row = document.createElement("tr");
-    for (const text of [time.format(when), who, tool.replace(/^browser_/, "").replaceAll("_", " "), tabId ?? "", site, ok ? "" : "did not work"]) {
+    for (const text of [time.format(when), who, where ?? "", tool.replace(/^browser_/, "").replaceAll("_", " "), tabId ?? "", site, ok ? "" : "did not work"]) {
       const cell = document.createElement("td");
       cell.textContent = String(text);
       row.append(cell);

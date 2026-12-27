@@ -107,7 +107,7 @@ try {
   /** One tool call of a program: its text, or a throw with it. */
   const call = async (name, args = {}, { who = "ana", image = false } = {}) => {
     const began = Date.now();
-    const answer = await worker.run(`canoaDrive.toolsFor({ principal: ${JSON.stringify(who)}, machine: "${MACHINE}", label: ${JSON.stringify(who)}, local: true })
+    const answer = await worker.run(`canoaDrive.toolsFor({ principal: ${JSON.stringify(who)}, machine: "${MACHINE}", label: ${JSON.stringify(who)}, where: "a phone", local: true })
       .then((given) => given === undefined ? { isError: true, content: [{ text: "not allowed" }] } : given.call(${JSON.stringify(name)}, ${JSON.stringify(args)}))`);
     if (Date.now() - began > 1_500) {
       console.log(`     ${name} took ${Date.now() - began} ms: ${JSON.stringify(args).slice(0, 120)}`);
@@ -400,6 +400,7 @@ try {
     const { entries } = await ask({ type: "canoa.drive.log" });
     const text = JSON.stringify(entries);
     assert.match(text, /browser_fill/);
+    assert.equal(entries[0].where, "a phone");
     assert.doesNotMatch(text, /private word|old name|second\.html/);
     assert.ok(entries[0].at >= entries.at(-1).at);
   });
@@ -410,10 +411,10 @@ try {
       return box?.checked && { words: document.querySelector("#machines label").textContent, warn: document.querySelector("#machines").previousElementSibling.textContent, stop: document.querySelector("#drive-stop").hidden };
     })()`));
     assert.equal(page.words, "Let agents on ana's laptop drive this browser (this computer)");
-    assert.match(page.warn, /every site you are signed in to/);
+    assert.match(page.warn, /every site you are signed in to[^]*such as a phone/);
     assert.equal(page.stop, false);
     await options.run("document.querySelector('#drive-log').open = true");
-    await waitFor("the log", () => options.run("[...document.querySelectorAll('#log tbody tr')].some((row) => /list tabs/.test(row.textContent))"));
+    await waitFor("the log", () => options.run("[...document.querySelectorAll('#log tbody tr')].some((row) => /a phonelist tabs/.test(row.textContent))"));
     assert.equal(await worker.run("chrome.action.getTitle({})"), "Stop agents in this browser");
     assert.equal(await worker.run("chrome.action.getBadgeText({})"), "■");
     assert.equal(await worker.run("chrome.sidePanel.getPanelBehavior().then((held) => held.openPanelOnActionClick)"), false);
@@ -438,7 +439,6 @@ try {
     await ask({ type: "canoa.drive.set", peer: MACHINE, on: true });
     assert.match(await fresh(), /Orders/);
   });
-  await traced();
   await check("unpair: ends the agents at once, whatever the host does", async () => {
     // A host that is there and never answers.
     await worker.run(`(() => {
@@ -455,6 +455,7 @@ try {
     assert.ok(Date.now() - began < 3_000, `${Date.now() - began} ms`);
     await refused(() => call("browser_list_tabs"), /not allowed/);
   });
+  await traced();
   if (failed > 0) console.log(worker.logs.slice(-20).join("\n"));
 } catch (error) {
   failed += 1;

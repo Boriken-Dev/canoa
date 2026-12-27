@@ -32,7 +32,8 @@
   <p id="update" hidden>A new version of this extension is in its folder. It starts by itself once no page of the extension is open and no
     agent works in this browser. <button type="button" id="update-now">Start it now</button> closes this page.</p>
   <h2>Agents that drive this browser</h2>
-  <p class="warn">An agent on a machine you turn on here can act in every site you are signed in to, without asking you.</p>
+  <p class="warn">An agent on a machine you turn on here can act in every site you are signed in to, without asking you.
+    That is every agent the Canoa there runs, also one that is started from any device paired with that Canoa, such as a phone.</p>
   <ul id="machines"></ul>
   <p id="no-machines" hidden>No machine is paired yet.</p>
   <p>It stays on until you turn it off, here or with Canoa's toolbar button, which stops agents while one is working. Tabs an agent uses
@@ -45,8 +46,8 @@
   <p role="status" id="drive-status"></p>
   <details id="drive-log">
     <summary>What agents did</summary>
-    <p>The tool, the tab and the site. What pages showed and what was typed is not kept.</p>
-    <table id="log"><thead><tr><th>When</th><th>Agent</th><th>Tool</th><th>Tab</th><th>Site</th><th></th></tr></thead><tbody></tbody></table>
+    <p>Which agent, where it was started from, the tool, the tab and the site. What pages showed and what was typed is not kept.</p>
+    <table id="log"><thead><tr><th>When</th><th>Agent</th><th>From</th><th>Tool</th><th>Tab</th><th>Site</th><th></th></tr></thead><tbody></tbody></table>
     <button type="button" class="quiet" id="log-clear">Clear</button>
   </details>
   <h2>One tab at a time</h2>

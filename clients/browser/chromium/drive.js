@@ -347,10 +347,10 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
   return {
     tools,
     /**
-     * Runs one tool for a program. `principal` is the one the browser knows it by, `machine` the key it is on, and `local` whether that is
-     * this computer. The answer is what MCP gives an agent.
+     * Runs one tool for a program. `principal` is the one the browser knows it by, `machine` the key it is on, `where` what its
+     * host says of who started it, and `local` whether the machine is this computer. The answer is what MCP gives an agent.
      */
-    async call({ principal, machine, label, local, name, args = {} }) {
+    async call({ principal, machine, label, where, local, name, args = {} }) {
       await control.ready;
       if (!control.allows(machine)) return { isError: true, content: [{ type: "text", text: STOPPED }] };
       const wrong = checkArguments(tools, name, args);
@@ -371,7 +371,7 @@ export function createDrive({ browser, control, driver, debuggerBuild, log, mark
         onChange();
       }
       const tab = result.tabId === undefined ? null : await browser.tabs.get(result.tabId).catch(() => null);
-      log.add({ who: label, tool: name, tabId: result.tabId, site: siteOf(tab?.url), ok: result.isError !== true }).catch(() => {});
+      log.add({ who: label, where, tool: name, tabId: result.tabId, site: siteOf(tab?.url), ok: result.isError !== true }).catch(() => {});
       return {
         isError: result.isError === true,
         content: [{ type: "text", text: result.text }, ...(result.image === undefined ? [] : [{ type: "image", ...result.image }])],

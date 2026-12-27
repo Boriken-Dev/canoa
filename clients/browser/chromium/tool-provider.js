@@ -20,7 +20,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error:
 /** What the person is told of where an agent runs, from what the host said of the session: the host's claim, shown as such. */
 export function whereOf(session) {
   if (session?.via === "program") return "a program on this computer";
-  if (session?.via === "paired") return "a program paired with Canoa on this computer";
+  if (session?.via === "paired") return "a device or program paired with Canoa on this computer";
   return "the Canoa app on this computer";
 }
 

@@ -258,7 +258,6 @@ function installLocalHost() {
             notice = `This browser forgot Canoa, but Canoa on this computer still lists its key (${String(error?.message ?? error)}). Remove it there with canoa revoke.`;
           }
         }
-        const before = await pinnedHost();
         await write("local", LOCAL_PIN, null);
         // Nothing of this browser stays offered to a Canoa it no longer trusts.
         localTools.stop();
@@ -376,7 +375,7 @@ function browserHandler({ peer, principal = peer, machine, label, via, where, lo
   const capabilities = askableCapabilities(debuggerBuild());
   return async (request) => handleMcpRequest({
     request,
-    drive: await drive.toolsFor({ principal, machine, label, local: machine === (await pinnedHost())?.peer }),
+    drive: await drive.toolsFor({ principal, machine, label, where, local: machine === (await pinnedHost())?.peer }),
     peerId: peer,
     trustedPeers: new Set([peer]),
     grants: await readGrants(),

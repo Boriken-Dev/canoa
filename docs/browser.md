@@ -57,11 +57,11 @@ Tab by tab is the default. For a machine you pair, you can instead let its agent
 
 - **The tools** are those listed in [Browser MCP](browser-mcp.md#the-tools-of-a-machine-that-drives-the-browser): navigate, read the page as an accessibility tree with references, click, type, fill, upload, answer dialogs, take pictures, run JavaScript, read the console and the network, and more.
 - **Each program has tabs of its own.** A session or a program outside any session works in the tabs it opened, and says which other tab it takes. Tabs an agent uses are marked with a tab group.
-- **Stopping.** While an agent works, the toolbar button stops every agent at once and turns the switches off, as does **Stop agents now** on the page and **Stop agents in this browser** in the button's menu. With the debugger build, **Cancel** on the bar the browser shows is a stop too.
-- **What was done** is listed on the same page: the time, the agent, the tool, the tab and the site. What pages showed and what was typed is not kept.
+- **Stopping.** While an agent works, the toolbar button stops every agent at once and turns the switches off, as does **Stop agents now** on the page and **Stop agents in this browser** in the button's menu. With the debugger build, **Cancel** on the bar the browser shows is a stop too. It ends the calls that run and lets go of the tabs. A page stays as the agent left it: a script the agent started in it goes on, as the page's own do, until the page is loaded again.
+- **What was done** is listed on the same page: the time, the agent, where it was started from, the tool, the tab and the site. What pages showed and what was typed is not kept.
 - **Files.** Handing a file to a page, and `file:` addresses, are for agents of this computer's {{ name }} alone, since the paths are this computer's.
 
-Which agents: every session of the paired {{ name }} but those a web page started or another agent handed out, as in the section above, and **programs outside any session**, as below.
+Which agents: every session of the paired {{ name }}, whichever device opened it (any key paired with that {{ name }}, a phone's included), but those a web page started or another agent handed out, as in the section above, and **programs outside any session**, as below.
 
 ### From a terminal: Claude Code, Codex and any other MCP client
 
