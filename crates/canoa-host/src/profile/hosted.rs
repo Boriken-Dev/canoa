@@ -143,16 +143,15 @@ fn refused_overlays(notes: &[Item]) -> impl Iterator<Item = &Item> {
         .filter(|note| note.key == "overlay" && note.state == State::Refused)
 }
 
-/// Each overlay of `host` whose hooks it allows and that `notes` leave out, in words. An allowance naming an overlay the
-/// profile does not list asks for nothing.
+/// Each overlay `host` allows the hooks of and that `notes` leave out, in words. An allowance naming an overlay the profile
+/// does not list and none of its overlays requires asks for nothing.
 fn guards_left_out(host: &HostProfile, notes: &[Item]) -> Vec<String> {
-    host.overlays
+    host.allow_any_hooks
         .iter()
-        .filter(|name| host.allow_any_hooks.contains(*name) || host.allow_hooks.contains_key(*name))
+        .chain(host.allow_hooks.keys())
         .filter_map(|name| {
-            let layer = LayerId::new(LayerKind::Overlay, name.clone()).to_string();
             refused_overlays(notes)
-                .find(|note| note.layer == layer)
+                .find(|note| requires::is_about(note, &aos::normalize_name(name)))
                 .map(Item::said)
         })
         .collect()

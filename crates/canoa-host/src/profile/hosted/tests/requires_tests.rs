@@ -156,6 +156,25 @@ fn overlays_in_a_cycle_are_left_out_with_the_chain_and_the_others_apply() {
     assert_eq!(said(&notes, "a").state, State::Refused, "both are reported");
 }
 
+/// A run does not start without a guard the person allowed, also where the overlay holding it is only required.
+#[test]
+fn a_task_does_not_start_without_a_required_overlay_whose_hooks_are_allowed() {
+    let temp = temp_with_skill();
+    manifest(&temp, "python", "requires = [\"Engineering\"]\n");
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let listed = "overlays = [\"python\"]\n";
+    let allowed = format!("{listed}allow_hooks = {{ engineering = \"{digest}\" }}\n");
+    let refused =
+        prepared(&offer_of(&temp, &config_with(&allowed)), None, true).expect_err("refused");
+    assert!(
+        refused.contains("allow_hooks") && refused.contains("required by python"),
+        "{refused}"
+    );
+    // Without the allowance, and in a session a person reads the report of, it starts and says so.
+    assert!(prepared(&offer_of(&temp, &config_with(listed)), None, true).is_ok());
+    assert!(prepared(&offer_of(&temp, &config_with(&allowed)), None, false).is_ok());
+}
+
 const GUARD: &str = "[hooks]\npre-tool = { run = \"guard.py\", on_failure = \"refuse\" }\n";
 
 /// A required overlay's hooks and servers are off until the same settings allow them as for one the profile lists.
