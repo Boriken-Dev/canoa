@@ -1161,6 +1161,61 @@ fn a_pre_tool_hook_runs_for_the_kinds_of_tool_its_match_names() {
     assert!(!mark.is_file(), "the guard did not run");
 }
 
+/// An installed overlay's folder gives a run its skill, its root variable and its guard, and what another tool changes in
+/// it reaches the next run with no other step.
+#[test]
+fn a_run_gets_a_folder_overlays_skill_root_and_guard_as_the_folder_now_stands() {
+    let place = Place::new("");
+    let folder = folder_overlay(&place, GUARD);
+    guard(&folder, "first");
+    let config = folder_config(&place, &folder, "allow_hooks = { engineering = true }");
+    std::fs::write(place.config(), config).expect("written");
+    let mark = place.work().join("hook-ran.txt");
+    let run = |name: &str| {
+        let lines = run_recorded(&place, name, "command, please", |lines| {
+            allowed(lines).is_some() && session_start(lines).is_some()
+        });
+        assert_eq!(allowed(&lines), Some(false), "{lines:?}");
+        session_start(&lines).expect("a session").clone()
+    };
+
+    let first = run("first.jsonl");
+    assert!(
+        same_folder(&first["env"]["ENGINEERING_OVERLAY_ROOT"], &folder),
+        "{first}"
+    );
+    assert_eq!(
+        first["plugin_skills"],
+        serde_json::json!(["checks"]),
+        "{first}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&mark).ok().as_deref(),
+        Some("first")
+    );
+
+    std::fs::rename(
+        folder.join("skills").join("checks"),
+        folder.join("skills").join("gates"),
+    )
+    .expect("renamed");
+    written(
+        &folder.join("skills").join("gates").join("SKILL.md"),
+        "---\nname: gates\ndescription: Runs the gates.\n---\nRun them.\n",
+    );
+    guard(&folder, "second");
+    let second = run("second.jsonl");
+    assert_eq!(
+        second["plugin_skills"],
+        serde_json::json!(["gates"]),
+        "{second}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&mark).ok().as_deref(),
+        Some("second")
+    );
+}
+
 #[test]
 fn check_says_why_a_named_profile_cannot_be_offered_and_exits_non_zero() {
     let agent = quoted(&example("stdio_agent", false).to_string_lossy());
