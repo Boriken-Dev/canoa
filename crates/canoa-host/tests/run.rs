@@ -227,7 +227,11 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, (u64, Option<SystemTime>)> {
 fn waits_for_hello(place: &Place, id: &str) {
     let output = place.run(&["task", id, "--wait", "--timeout", "60"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        shown.starts_with(id) && shown.ends_with("\nhello\n"),
+        "{shown}"
+    );
 }
 
 /// Whether a process runs as `pid`.
@@ -1809,10 +1813,10 @@ fn a_runs_reply_is_what_its_agent_said_after_its_last_tool_call() {
     );
     let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        "The file is there."
-    );
+    let shown = String::from_utf8_lossy(&output.stdout);
+    // The first line is the run's row, whose title is the brief.
+    let (_, after) = shown.split_once('\n').expect("the row");
+    assert_eq!(after, "The file is there.\n", "{shown}");
     let kept = row(&id);
     assert_eq!(kept["reply"], "The file is there.", "{kept}");
     assert_eq!(

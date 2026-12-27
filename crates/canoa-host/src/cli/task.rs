@@ -619,7 +619,7 @@ fn print_artifact(front: &dyn Front, row: &Run, wanted: &str) -> Result<(), Fail
     print(front, &said::shown(&text))
 }
 
-/// Prints a run as `task ID` does: its line, then the question it waits on and, once it ended, what it left; `--json` its row.
+/// Prints a run as `task ID` and a wait do: its line, then the question it waits on and, once it ended, what it left; `--json` its row.
 /// Ends with the status the run's state gives.
 fn told(
     front: &dyn Front,
@@ -798,7 +798,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
                 canceled: None,
             };
             let ended = wait_for(&home, &rows, &ids, limits, Until::EndOrQuestion)?;
-            return finish(front, &home, &ended, &rows, (*json, None));
+            return told(front, (&home, &rows), &ended, *json);
         }
         None => {}
     }
@@ -848,7 +848,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
             canceled: None,
         };
         let ended = wait_for(&home, &rows, &[id.to_owned()], limits, Until::EndOrQuestion)?;
-        return finish(front, &home, &ended, &rows, (args.json, None));
+        return told(front, (&home, &rows), &ended, args.json);
     }
     told(front, (&home, &rows), &row, args.json)
 }

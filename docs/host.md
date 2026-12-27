@@ -1314,7 +1314,7 @@ A task may also go to an agent on another machine. `[agents.NAME] a2a = { url = 
 ```sh
 {{ program }} run --role review --cwd ~/work/site --brief brief.md --detach   # prints the run's id
 {{ program }} tasks                                                         # the runs running and those that ended in the last day
-{{ program }} task ID --wait --timeout 600                                  # the reply, once the agent ended its turn
+{{ program }} task ID --wait --timeout 600                                  # once the agent ended its turn, what `task ID` prints
 {{ program }} task ID                                                       # its line; once it ended, what it left
 {{ program }} task ID --stop
 ```
@@ -1375,7 +1375,7 @@ A run can be followed, told more and asked, while it runs and after it ended:
 {{ program }} task ID --answer allow         # one of the options of the permission the agent waits on
 ```
 
-`task wait` prints the question with its options, and `task ID` shows it under the run's header, which also says that a run waiting in `input_required` keeps its seat on the login. `--answer` takes one of the options the agent offered, the single allow or a refusal (never an "always"); a permission nobody answers in 15 minutes is cancelled, and the agent is told. One question waits at a time: a permission the agent asks while another question waits (tools run in parallel) takes its turn behind it, and its 15 minutes start when it is put. An answer `--send` or `--answer` was told it gave always reaches the agent, even one that came as the question's time ran out. Of two answers sent at once one is taken and the other is told the question was already answered; an answer to a question that has ended, or to a run that has, is refused (status 2). `--send` to a run that waits on its own question answers it; to a run that works, it is the agent's next prompt, up to 16 queued.
+`task wait` and `task ID --wait` print what `task ID` does: at a run's end its reply and what it attached, so a parent that waited in the background needs no second call, and at a question the question with its options, under the run's header, which also says that a run waiting in `input_required` keeps its seat on the login. `--answer` takes one of the options the agent offered, the single allow or a refusal (never an "always"); a permission nobody answers in 15 minutes is cancelled, and the agent is told. One question waits at a time: a permission the agent asks while another question waits (tools run in parallel) takes its turn behind it, and its 15 minutes start when it is put. An answer `--send` or `--answer` was told it gave always reaches the agent, even one that came as the question's time ran out. Of two answers sent at once one is taken and the other is told the question was already answered; an answer to a question that has ended, or to a run that has, is refused (status 2). `--send` to a run that waits on its own question answers it; to a run that works, it is the agent's next prompt, up to 16 queued.
 
 What a child says is shown as data: `watch`, `wait`, `task` and `tasks` escape every character a terminal acts on in a report, a question, an option and an artifact's name, and `--json` keeps what the agent said under `reply`, `from_agent` and `task`, apart from what the host says.
 

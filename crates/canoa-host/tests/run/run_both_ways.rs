@@ -173,7 +173,8 @@ fn a_run_waiting_on_a_permission_takes_the_first_of_two_answers_and_tells_the_ot
     // The queued prompt ran after the turn the answer let end, and its reply is the run's.
     let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "after");
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(shown.ends_with("\nafter\n"), "{shown}");
     // An answer to a question of a run that has ended is refused in words.
     let output = place.run(&["task", &id, "--answer", "yes"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
@@ -243,9 +244,11 @@ pub(super) fn tool(tool: &str, arguments: &Value) -> String {
     format!("CallOn {} {tool} {arguments}", canoa::brand::TASK_SERVER)
 }
 
-/// `canoa task ID --wait`'s reply, once the run completed.
+/// The reply of run `id`, once `canoa task ID --wait` saw it complete.
 fn completed(place: &Place, id: &str) -> String {
     let output = place.run(&["task", id, "--wait", "--timeout", "90"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let output = place.run(&["task", id, "--artifact", "result"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -466,6 +469,9 @@ fn an_ended_run_shows_its_reply_and_what_it_attached_and_its_task_is_json() {
     };
     let shown = printed(&["task", &id]);
     assert!(shown.starts_with(&id), "{shown}");
+    // A wait that ends at the run's end needs no second call.
+    assert_eq!(printed(&["task", "wait", &id]), shown);
+    assert_eq!(printed(&["task", &id, "--wait"]), shown);
     assert!(shown.contains("attached as attached-1"), "{shown}");
     assert!(
         shown.contains("--- attached-1: Audit\nUpdated 25 records.\n"),
@@ -547,10 +553,7 @@ fn text_outside_ascii_comes_back_as_it_was_given_on_a_pipe() {
         shown.contains(&format!("--- attached-1: {name}\n{text}\n")),
         "{shown}"
     );
-    assert_eq!(
-        printed(&["task", &id, "--artifact", name]).trim_end(),
-        text
-    );
+    assert_eq!(printed(&["task", &id, "--artifact", name]).trim_end(), text);
     let row: Value = serde_json::from_str(&printed(&["task", &id, "--json"])).expect("JSON");
     let kept = &row["task"]["artifacts"][0];
     assert_eq!(kept["name"], name, "{row}");
