@@ -235,7 +235,9 @@ function installLocalHost() {
       // The PIN the person read on their own computer, typed here: the key that proves itself through it is the one that is kept.
       answer = pairWithPin({ native: true, pin: String(message.pin ?? "") })
         .then(async (peer) => {
+          const before = await pinnedHost();
           await write("local", LOCAL_PIN, { peer, method: "noise" });
+          if (before !== null && before.peer !== peer) await drive.unpaired(before.peer);
           await syncLocalAlarm().catch(() => {});
           return view();
         });

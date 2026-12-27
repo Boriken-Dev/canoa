@@ -177,7 +177,7 @@ try {
   };
 
   /** What the build without the debugger does as the other one does. */
-  const BOTH = ["on", "snapshot", "plain", "log", "stop"];
+  const BOTH = ["on", "snapshot", "plain", "log", "page", "stop"];
   const check = async (name, run) => {
     if (plain ? !BOTH.includes(name.split(":")[0]) : name.startsWith("plain:")) return;
     if (only.length > 0 && !["on", ...only].includes(name.split(":")[0])) return;
@@ -393,7 +393,31 @@ try {
     assert.doesNotMatch(text, /private word|old name|second\.html/);
     assert.ok(entries[0].at >= entries.at(-1).at);
   });
+  await check("page: the switch, its sentence, the log and the toolbar button", async () => {
+    await call("browser_list_tabs");
+    const page = await waitFor("the page", () => options.run(`(() => {
+      const box = document.querySelector("#machines input");
+      return box?.checked && { words: document.querySelector("#machines label").textContent, warn: document.querySelector("#machines").previousElementSibling.textContent, stop: document.querySelector("#drive-stop").hidden };
+    })()`));
+    assert.equal(page.words, "Let agents on ana's laptop drive this browser (this computer)");
+    assert.match(page.warn, /every site you are signed in to/);
+    assert.equal(page.stop, false);
+    await options.run("document.querySelector('#drive-log').open = true");
+    await waitFor("the log", () => options.run("[...document.querySelectorAll('#log tbody tr')].some((row) => /list tabs/.test(row.textContent))"));
+    assert.equal(await worker.run("chrome.action.getTitle({})"), "Stop agents in this browser");
+    assert.equal(await worker.run("chrome.action.getBadgeText({})"), "■");
+    assert.equal(await worker.run("chrome.sidePanel.getPanelBehavior().then((held) => held.openPanelOnActionClick)"), false);
+    // Off by the box, as a person does it.
+    await options.run("document.querySelector('#machines input').click()", { gesture: true });
+    await waitFor("off", async () => (await ask({ type: "canoa.drive.get" })).machines[0].on === false);
+    await refused(() => call("browser_list_tabs"), /not allowed/);
+    await waitFor("the button to open the panel again", async () => (await worker.run("chrome.action.getTitle({})")) === "Canoa");
+    if (!plain) await options.run("document.querySelector('#machines input').click()", { gesture: true });
+    else await ask({ type: "canoa.drive.set", peer: MACHINE, on: true });
+    await waitFor("on", async () => (await ask({ type: "canoa.drive.get" })).machines[0].on === true);
+  });
   await check("stop: ends what runs and turns it off, until the person says so again", async () => {
+    await fresh();
     const waiting = call("browser_wait", { text: "never", timeout_seconds: 60 }).then(() => null, (error) => error);
     await sleep(300);
     const view = await ask({ type: "canoa.drive.stop" });

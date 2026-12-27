@@ -12,11 +12,42 @@
     button{border:0;cursor:pointer;margin-top:1rem}
     #grants li{margin:1rem 0}p{line-height:1.6}
     code{word-break:break-all}
+    #machines{list-style:none;padding:0}#machines label{display:flex;gap:.6rem;align-items:flex-start;color:var(--text)}
+    #machines input{width:auto;margin-top:.3rem}#log{border-collapse:collapse;width:100%}
+    #log td,#log th{text-align:left;padding:.3rem .6rem .3rem 0;border-bottom:1px solid var(--border);vertical-align:top}
   </style>
 </head>
 <body>
 <main>
   <h1>Canoa browser permissions</h1>
+  <h2>Canoa on this computer</h2>
+  <p role="status" id="here"></p>
+  <button type="button" id="here-start" hidden>Start Canoa</button>
+  <form id="here-pair" hidden>
+    <label for="pin">PIN from <code>canoa pair --native</code>, run on this computer</label>
+    <input id="pin" inputmode="numeric" autocomplete="off" required>
+    <button type="submit">Pair</button>
+  </form>
+  <button type="button" class="quiet" id="here-unpair" hidden>Unpair</button>
+  <h2>Agents that drive this browser</h2>
+  <p class="warn">An agent on a machine you turn on here can act in every site you are signed in to, without asking you.</p>
+  <ul id="machines"></ul>
+  <p id="no-machines" hidden>No machine is paired yet.</p>
+  <p>It stays on until you turn it off, here or with Canoa's toolbar button, which stops agents while one is working. Tabs an agent uses
+    are in a group with its name.</p>
+  <p id="drive-build" hidden>This build of the extension has no debugger: agents click and type through the page's own scripts, and have no
+    pictures, file uploads or answers to a page's dialogs. The build with the debugger has them.</p>
+  <p id="drive-files" hidden>For agents to hand files to a page, turn on “Allow access to file URLs” in this extension's details, on the
+    browser's extensions page.</p>
+  <button type="button" id="drive-stop" hidden>Stop agents now</button>
+  <p role="status" id="drive-status"></p>
+  <details id="drive-log">
+    <summary>What agents did</summary>
+    <p>The tool, the tab and the site. What pages showed and what was typed is not kept.</p>
+    <table id="log"><thead><tr><th>When</th><th>Agent</th><th>Tool</th><th>Tab</th><th>Site</th><th></th></tr></thead><tbody></tbody></table>
+    <button type="button" class="quiet" id="log-clear">Clear</button>
+  </details>
+  <h2>One tab at a time</h2>
   <p>Grant a verified agent limited browser access to one tab and origin. A grant does
     not pair or authenticate an agent. Navigation, revocation, or expiry removes access.</p>
   <p><a href="welcome.html">What an agent can do with a tab</a></p>
@@ -57,6 +88,7 @@
     program's MCP settings:</p>
   <p><code id="standing-command"></code></p>
 </main>
+<script type="module" src="drive-ui.js"></script>
 <script type="module" src="permissions-ui.js"></script>
 </body>
 </html>

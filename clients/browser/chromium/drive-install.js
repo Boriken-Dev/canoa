@@ -133,6 +133,7 @@ export function installDrive({ machines, onChanged }) {
     const on = control.machines();
     return {
       debuggerBuild,
+      files: !debuggerBuild || (await chrome.extension.isAllowedFileSchemeAccess()),
       machines: (await machines()).map((machine) => ({ ...machine, on: on[machine.peer] !== undefined, since: on[machine.peer]?.since ?? null })),
       tabs: drive.drivenTabs().size,
     };
