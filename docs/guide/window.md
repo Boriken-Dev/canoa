@@ -98,6 +98,19 @@ The assistant keeps what it learns about you as memories, and you can see all of
 
 If the host has no memory service, the list is replaced by the host's own words saying so, with **Try again**.
 
+## For you
+
+An agent does not have to stop to ask you something. It can leave a question, a thing only you can do, or something to look over, say what it assumes meanwhile, and go on working. **For you**, in the rail, lists what every conversation left, with a count of the ones waiting for you; the **For you** panel beside a conversation lists that conversation's. A conversation with something open has a small inbox mark on its row. That is not **Needs you**, which means the session is stopped until you answer.
+
+Open a card to read everything the agent wrote for you to decide with: the details, what it does meanwhile, when it needs the answer, and the files and addresses it names, which open there. Pick an option (the agent's suggestion is marked **Recommended**), write what you want, or both, and:
+
+- **Answer** sends it. The agent gets it with its next step, or, when its conversation is idle, in a turn of its own that the conversation shows as your answer with a link back to the card. The card says which happened. If it is not known whether the answer arrived, **Send again** sends it; if it waits because the conversation is closed, **Continue now** opens it.
+- **Ask back** sends the agent a question about the question.
+- **Later** takes it out of the count until the time you choose.
+- **Decide yourself** tells the agent to choose.
+
+You never have to open the conversation, though **Open conversation** takes you to it. The lists **Open**, **Answered** and **Settled** keep every ask readable, and a menu narrows them to one folder. An answer you have not sent stays in its card, and one given in another window is shown to you before yours can replace it. The answer is your word on that question only: it gives the agent no permission.
+
 ## On a phone-sized window
 
 Everything above works at phone width. The conversation takes the whole window, the list becomes a drawer, and a panel opens over the whole window, with an arrow back to the conversation.
