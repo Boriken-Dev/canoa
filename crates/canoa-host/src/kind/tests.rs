@@ -142,6 +142,26 @@ harness = \"pi\"
 }
 
 #[test]
+fn every_start_of_a_harness_says_it_is_an_agents() {
+    let built = harness("claude", &Settings::default(), &Settings::default()).expect("builds");
+    let cache = coqui_acp_api::CacheLifetime::Default;
+    // A profile's environment that says something else is overridden.
+    let mut layered = coqui_acp_api::Environment::new();
+    layered.insert(crate::agent_mark::NAME.to_owned(), "no".to_owned());
+    for profile in [None, Some((layered, std::path::Path::new("skills")))] {
+        let started = built.connection_as(profile, (&[], false), None, cache, None, None);
+        assert_eq!(
+            started
+                .request
+                .environment
+                .expose()
+                .get(crate::agent_mark::NAME),
+            Some(crate::agent_mark::VALUE)
+        );
+    }
+}
+
+#[test]
 fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm_processes_apart() {
     let warmed = harness(
         "claude",

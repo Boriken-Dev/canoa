@@ -73,6 +73,8 @@ pub struct Command {
     own_group: bool,
     /// Whether the host runs it for itself, so that it is no use of the host.
     own: bool,
+    /// Whether it is started for the person, so that what it starts is theirs.
+    persons: bool,
     /// The URLs the program will use, when the caller knows them: a PAC script is asked about these for its proxy variables.
     reaches: Option<Vec<String>>,
     /// The network whose proxy it is given; the process's when `None`.
@@ -98,6 +100,7 @@ impl Command {
             stderr: Stdio::Inherit,
             own_group: false,
             own: false,
+            persons: false,
             reaches: None,
             network: None,
             #[cfg(windows)]
@@ -192,6 +195,13 @@ impl Command {
         self
     }
 
+    /// Says the program is started for the person (an editor, the file manager): what it starts is theirs, so it does not carry
+    /// the mark of an agent's.
+    pub(crate) const fn for_the_person(&mut self) -> &mut Self {
+        self.persons = true;
+        self
+    }
+
     /// Names the URLs the program will use. A program started with no proxy variable of its own is given the system's proxy for these
     /// (a PAC script is asked about each) instead of for the host's own list of what programs reach.
     pub fn reaches(&mut self, urls: impl IntoIterator<Item = impl Into<String>>) -> &mut Self {
@@ -221,11 +231,30 @@ impl Command {
         self.put_contributions();
         self.put_runtimes_on_path(&crate::sources::program_dirs());
         self.put_proxy_variables();
+        self.put_mark();
         #[cfg(unix)]
         if let Some(link) = apart::link()? {
-            return link.spawn(self).map(|child| child.holding(self.own));
+            return link.spawn(self).map(|child| self.held(child));
         }
-        self.spawn_own().map(|child| child.holding(self.own))
+        self.spawn_own().map(|child| self.held(child))
+    }
+
+    /// The last word on the mark of an agent's: on everything the host starts but what it starts for the person.
+    fn put_mark(&mut self) {
+        if self.persons {
+            self.env_remove(crate::agent_mark::NAME);
+        } else {
+            self.env(crate::agent_mark::NAME, crate::agent_mark::VALUE);
+        }
+    }
+
+    /// `child`, just started by this command, holding the host up as this command says.
+    fn held(&self, child: Child) -> Child {
+        let mut child = child.holding(self.own);
+        if self.persons {
+            child.for_the_person();
+        }
+        child
     }
 
     /// Runs the process to its end and collects its output. Standard output and error are piped unless set otherwise, and
@@ -606,8 +635,8 @@ impl Child {
         self
     }
 
-    /// Says this process was started for the person, so what it starts is theirs: an editor or the file manager.
-    pub(crate) fn for_the_person(&mut self) {
+    /// Says this process was started for the person, so what it starts is theirs.
+    fn for_the_person(&mut self) {
         let id = self.id();
         if let Some(hold) = &mut self.hold {
             hold.for_person(id);
@@ -794,6 +823,7 @@ impl Spawner for Agents {
                 .stdout(Stdio::Piped)
                 .stderr(Stdio::Inherit)
                 .own_group();
+            command.put_mark();
             let mut child = link.spawn(&command)?;
             let input = child
                 .stdin
@@ -900,6 +930,22 @@ fn lost() -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_started_for_the_person_loses_the_mark_of_an_agents_and_everything_else_gets_it() {
+        let last = |command: &Command| command.env.last().cloned().expect("a variable");
+        let name = OsString::from(crate::agent_mark::NAME);
+        let mut agents = Command::new("x");
+        agents.env(crate::agent_mark::NAME, "");
+        agents.put_mark();
+        assert_eq!(
+            last(&agents),
+            (name.clone(), Some(crate::agent_mark::VALUE.into()))
+        );
+        let mut persons = Command::new("x");
+        persons.for_the_person().put_mark();
+        assert_eq!(last(&persons), (name, None));
+    }
 
     #[test]
     #[cfg(unix)]

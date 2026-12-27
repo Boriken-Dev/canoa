@@ -100,14 +100,20 @@ pub(crate) fn from_groups(
         .collect()
 }
 
-/// [`variables`] from what this process holds.
+/// [`variables`] from what this process holds, and the mark of an agent's: these starts are for an agent or for the host.
 pub(crate) fn current_variables(place: Place<'_>, start: Start) -> Vec<(String, Option<String>)> {
-    variables(
+    let mut set = variables(
         &crate::contributions::current(),
         &crate::contributions::host_env(),
         place,
         start,
-    )
+    );
+    set.retain(|(name, _)| !name.eq_ignore_ascii_case(crate::agent_mark::NAME));
+    set.push((
+        crate::agent_mark::NAME.to_owned(),
+        Some(crate::agent_mark::VALUE.to_owned()),
+    ));
+    set
 }
 
 #[cfg(test)]
@@ -178,6 +184,15 @@ mod tests {
 
     fn value<'a>(set: &'a [(String, Option<String>)], name: &str) -> Option<&'a Option<String>> {
         set.iter().find(|(held, _)| held == name).map(|(_, v)| v)
+    }
+
+    #[test]
+    fn a_start_in_an_environment_says_it_is_an_agents() {
+        let set = current_variables(place("box", false), Start::Program);
+        assert_eq!(
+            value(&set, crate::agent_mark::NAME),
+            Some(&Some(crate::agent_mark::VALUE.to_owned()))
+        );
     }
 
     #[test]

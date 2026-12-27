@@ -18,6 +18,8 @@ pub(crate) fn start(program: &OsStr, cwd: &Path, slave: &OwnedFd) -> io::Result<
         .current_dir(cwd)
         .env("TERM", "xterm-256color")
         .env("COLORTERM", "truecolor")
+        // The person's shell is no agent's, even under a host an agent started.
+        .env_remove(crate::agent_mark::NAME)
         .stdin(Stdio::from(slave.try_clone()?))
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave.try_clone()?));

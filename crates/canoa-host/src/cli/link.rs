@@ -24,10 +24,10 @@ use coqui_transport_web::frame;
 use super::args::{ConfigArgs, Format, LinkArgs};
 use super::run::absolute_config;
 use super::{Failed, Front, STATUS_HELD, commands, home_of};
-use crate::Config;
 use crate::home::{Home, LockError};
 use crate::run::detach;
 use crate::serve::linked::{self, DialError, MAX_FRAME};
+use crate::{Config, agent_mark};
 
 const POLL: Duration = Duration::from_millis(100);
 /// How long a host that holds the home has to take the link, beside the time it may wait for its daemons before it serves.
@@ -38,6 +38,12 @@ const LOG: &str = "link-host.log";
 const LOG_LIMIT: u64 = 4 * 1024 * 1024;
 
 pub(super) fn link(args: &LinkArgs, front: &dyn Front) -> Result<(), Failed> {
+    // Before a host is dialled or started: an agent's program gets neither.
+    if agent_mark::carried() {
+        return Err(Failed::run(format!(
+            "`{PROGRAM} link` does not link a program an agent started: what an agent starts does not answer for the person"
+        )));
+    }
     let config = load(args, front)?;
     let home = home_of(front)?;
     let asked = Instant::now();
@@ -152,6 +158,8 @@ fn start_host(
         // A host started from a run's agent's shell hands its task's bearer to nothing it starts.
         .env_remove(canoa::brand::TASK_URL)
         .env_remove(canoa::brand::TASK_TOKEN)
+        // The host is nobody's agent.
+        .env_remove(agent_mark::NAME)
         .env(agentic_peer::home::HOME_ENV, &dir)
         // It keeps no folder of the caller's in use.
         .current_dir(&dir)

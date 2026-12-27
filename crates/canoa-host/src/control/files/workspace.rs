@@ -146,12 +146,12 @@ impl Machine for Real {
             .args(&plan.args)
             .stdin(Stdio::Null)
             .stdout(Stdio::Null)
-            .stderr(Stdio::Null);
+            .stderr(Stdio::Null)
+            // The person asked for it, and a terminal of an editor is theirs.
+            .for_the_person();
         let mut child = command
             .spawn()
             .map_err(|error| format!("could not start {}: {error}", plan.program))?;
-        // The person asked for it, and a terminal of an editor is theirs.
-        child.for_the_person();
         std::thread::spawn(move || {
             let _ = child.wait();
         });

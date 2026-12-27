@@ -168,6 +168,27 @@ fn command(program: &OsStr, args: &[OsString], line: &[u8]) -> io::Result<Comman
         program.to_owned()
     };
     let mut command = Command::new(program);
-    command.args(args).args(more).envs(env);
+    // What `launch` starts is an agent, whatever its line says.
+    command
+        .args(args)
+        .args(more)
+        .envs(env)
+        .env(crate::agent_mark::NAME, crate::agent_mark::VALUE);
     Ok(command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_launch_starts_says_it_is_an_agents_whatever_its_line_says() {
+        let mark = OsStr::new(crate::agent_mark::NAME);
+        let line = plain_launch_line(&[(crate::agent_mark::NAME.to_owned(), String::new())]);
+        let command = command(OsStr::new("agent"), &[], &line).expect("a command");
+        assert_eq!(
+            command.get_envs().find(|(name, _)| *name == mark),
+            Some((mark, Some(OsStr::new(crate::agent_mark::VALUE))))
+        );
+    }
 }

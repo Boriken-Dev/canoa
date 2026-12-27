@@ -6,6 +6,7 @@ extern crate alloc;
 mod accounts;
 mod activity;
 mod addresses;
+mod agent_mark;
 pub mod approve;
 mod assist;
 mod assistant;

@@ -1136,6 +1136,14 @@ impl Harness {
             request = request.working_root(root.clone());
         }
         let mut source = self.accounts.as_ref().map_or(0, |offer| offer.sources.0);
+        // Every process of the harness is an agent's, so each environment it is started with says so, over what a layer or the
+        // shell says.
+        let mark = |environment: &mut Environment| {
+            environment.insert(
+                crate::agent_mark::NAME.to_owned(),
+                crate::agent_mark::VALUE.to_owned(),
+            );
+        };
         let harness = match profile {
             Some((mut environment, skills)) => {
                 if self.profiled.is_some() {
@@ -1146,6 +1154,7 @@ impl Harness {
                         environment.insert(name.clone(), value.clone());
                     }
                 }
+                mark(&mut environment);
                 request = request.environment(environment);
                 if !self.roots.is_empty() {
                     request = request.working_root(skills.to_string_lossy().into_owned());
@@ -1159,9 +1168,8 @@ impl Harness {
                         environment.insert(name.clone(), value.clone());
                     }
                 }
-                if !environment.is_empty() {
-                    request = request.environment(environment);
-                }
+                mark(&mut environment);
+                request = request.environment(environment);
                 match &self.profiled {
                     Some(profiled) if plugins => {
                         source = self.accounts.as_ref().map_or(0, |offer| offer.sources.1);

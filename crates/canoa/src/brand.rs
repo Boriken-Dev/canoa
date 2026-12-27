@@ -190,6 +190,11 @@ variable!(
     RUN_DEPTH,
     "RUN_DEPTH"
 );
+variable!(
+    /// Set in what a host or a runner starts for an agent: a program that sees it was started by one and gets no link.
+    AGENT_STARTED,
+    "AGENT_STARTED"
+);
 
 #[cfg(test)]
 mod tests {
@@ -208,6 +213,7 @@ mod tests {
             (TASK_URL, "TASK_URL"),
             (TASK_TOKEN, "TASK_TOKEN"),
             (RUN_DEPTH, "RUN_DEPTH"),
+            (AGENT_STARTED, "AGENT_STARTED"),
             (SAY_VOICE, "SAY_VOICE"),
             (SAY_MODEL, "SAY_MODEL"),
             (SAY_STYLE, "SAY_STYLE"),

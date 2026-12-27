@@ -3,7 +3,7 @@
 //! This is `unsafe` for the calls that make the console and start a process attached to it, each below with what it needs.
 #![allow(unsafe_code, reason = "the pseudo-console calls")]
 
-use std::ffi::{OsStr, c_void};
+use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
 use std::os::windows::ffi::OsStrExt as _;
@@ -18,8 +18,8 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CREATE_SUSPENDED, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-    GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
+    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
     PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES,
     STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
 };
@@ -152,10 +152,13 @@ fn start(program: &OsStr, cwd: &Path, console: HPCON) -> io::Result<Process> {
     line.push(u16::from(b'"'));
     line.push(0);
     let directory: Vec<u16> = cwd.as_os_str().encode_wide().chain([0]).collect();
+    // The person's shell is no agent's, even under a host an agent started.
+    let environment = crate::agent_mark::carried().then(|| block_without_mark(std::env::vars_os()));
     // SAFETY: an all-zero PROCESS_INFORMATION is a valid value for the call to fill.
     let mut info: PROCESS_INFORMATION = unsafe { core::mem::zeroed() };
     // The process starts suspended so that it is in its job before it can start another.
-    // SAFETY: `line` and `directory` end in a zero and outlive the call; `startup` holds a live list; `info` is written.
+    // SAFETY: `line` and `directory` end in a zero and outlive the call, as does `environment`, a block that ends in two;
+    // `startup` holds a live list; `info` is written.
     let created = unsafe {
         CreateProcessW(
             application.as_ptr(),
@@ -163,8 +166,10 @@ fn start(program: &OsStr, cwd: &Path, console: HPCON) -> io::Result<Process> {
             null(),
             null(),
             0,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
-            null(),
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            environment
+                .as_ref()
+                .map_or(null(), |block| block.as_ptr().cast()),
             directory.as_ptr(),
             &raw const startup.StartupInfo,
             &raw mut info,
@@ -203,6 +208,34 @@ fn start(program: &OsStr, cwd: &Path, console: HPCON) -> io::Result<Process> {
         job: Mutex::new(Some(job)),
         id: info.dwProcessId,
     })
+}
+
+/// `vars` without the mark of an agent's, as the block a process starts with: each `name=value` ended by a zero, then one more.
+fn block_without_mark(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<u16> {
+    let mut block = Vec::new();
+    for (name, value) in
+        vars.filter(|(name, _)| !name.eq_ignore_ascii_case(crate::agent_mark::NAME))
+    {
+        block.extend(name.encode_wide());
+        block.push(u16::from(b'='));
+        block.extend(value.encode_wide());
+        block.push(0);
+    }
+    block.push(0);
+    block
+}
+
+#[cfg(test)]
+#[test]
+fn the_block_of_the_persons_shell_holds_every_variable_but_the_mark() {
+    let vars = [
+        ("A", "1"),
+        (crate::agent_mark::NAME, "1"),
+        ("B", "two words"),
+    ]
+    .map(|(name, value)| (OsString::from(name), OsString::from(value)));
+    let block: Vec<u16> = "A=1\0B=two words\0\0".encode_utf16().collect();
+    assert_eq!(block_without_mark(vars.into_iter()), block);
 }
 
 /// A process attribute list, deleted when it goes out of scope.

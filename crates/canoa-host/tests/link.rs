@@ -42,6 +42,11 @@ struct Pipes {
 impl Pipes {
     /// Runs `canoa link` on the home `home`, with `args` after it.
     fn start(scratch: &Path, home: &Path, args: &[&str]) -> Self {
+        Self::start_with(scratch, home, args, &[])
+    }
+
+    /// [`Self::start`] with `env` in its environment too.
+    fn start_with(scratch: &Path, home: &Path, args: &[&str], env: &[(&str, &str)]) -> Self {
         let mut command = support::host_command();
         // With no file named, it reads an empty one of the test's and never the person's.
         if args.contains(&"--config") {
@@ -55,6 +60,7 @@ impl Pipes {
             .env("AGENTIC_PEER_HOME", home)
             .env("XDG_DATA_HOME", scratch.join("data"))
             .env("CANOA_LOG", "info")
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -597,11 +603,12 @@ fn a_running_host_that_stops_ends_the_links_and_says_why() {
     assert!(!pipes.said("has ended").contains("started one"));
 }
 
-#[test]
-fn a_program_an_agent_starts_is_refused_a_link_and_one_in_the_persons_terminal_is_not() {
-    // What the agent and the terminal start names no file, and inherits this one of the host's environment.
+/// A host with one shared scripted agent, started with `env` too; the file is the empty canoa.cfg that what it starts reads.
+fn scripted_host(env: &[(&str, &str)]) -> (Scratch, Host) {
     let apart = Scratch::new();
-    let named = empty_config(&apart.0);
+    let named = empty_config(&apart.0).to_string_lossy().into_owned();
+    let mut with = vec![("CANOA_CONFIG", named.as_str())];
+    with.extend_from_slice(env);
     let host = Host::start_with(
         &format!(
             "[host.agents.shared]\nprogram = {}\nargs = [\"--scripted\"]\nshared = true\n",
@@ -609,8 +616,143 @@ fn a_program_an_agent_starts_is_refused_a_link_and_one_in_the_persons_terminal_i
         ),
         1,
         &[],
-        &[("CANOA_CONFIG", &named.to_string_lossy())],
+        &with,
     );
+    (apart, host)
+}
+
+/// Opens a terminal of the host, as the person would, and has its shell run `canoa link`, which must link.
+fn the_persons_terminal_links(control: &Acp, scratch: &Path, dir: &str) {
+    let out = scratch.join("terminal-link.txt");
+    // A script the terminal's shell runs: `canoa link` with no input, what it says kept in a file.
+    let program = support::host_binary();
+    let (script, body, open) = if cfg!(windows) {
+        (
+            scratch.join("terminal-link.cmd"),
+            format!("@\"{program}\" link <NUL 2>\"{}\"\r\n", out.display()),
+            json!({"cwd": dir, "shell": "powershell", "cols": 200, "rows": 50}),
+        )
+    } else {
+        (
+            scratch.join("terminal-link.sh"),
+            format!("'{program}' link </dev/null 2>'{}'\n", out.display()),
+            json!({"cwd": dir, "cols": 200, "rows": 50}),
+        )
+    };
+    std::fs::write(&script, body).expect("the script");
+    let line = if cfg!(windows) {
+        format!("& \"{}\"\r", script.display())
+    } else {
+        format!("sh '{}'\r", script.display())
+    };
+    let (opened, _) = control.request(1, "terminal/open", open);
+    control.request(
+        2,
+        "terminal/write",
+        json!({"id": opened["id"], "data": data_encoding::BASE64.encode(line.as_bytes())}),
+    );
+    let until = Instant::now() + WAIT;
+    loop {
+        let said = std::fs::read_to_string(&out).unwrap_or_default();
+        if said.contains("linked to the host that is running") {
+            break;
+        }
+        assert!(
+            !said.contains("does not link") && Instant::now() < until,
+            "the person's terminal was not linked: {said}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    control.request(3, "terminal/close", json!({"id": opened["id"]}));
+}
+
+/// Git for Windows' Bash, beside the `git` this computer has, written as Bash reads a path.
+#[cfg(windows)]
+fn git_bash() -> String {
+    let told = Command::new("git")
+        .arg("--exec-path")
+        .output()
+        .expect("git is on PATH");
+    PathBuf::from(String::from_utf8_lossy(&told.stdout).trim())
+        .ancestors()
+        .map(|dir| dir.join("bin").join("bash.exe"))
+        .find(|file| file.is_file())
+        .expect("Git's Bash beside git")
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Commands an agent's tool may run `canoa link` by. Each but the first leaves the line of parents on some system: the program
+/// that started the link has ended, or was never its parent as the system counts it.
+#[cfg(windows)]
+fn ways_to_link(_scratch: &Path) -> Vec<(&'static str, Value)> {
+    let bash = git_bash();
+    let program = support::host_binary().replace('\\', "/");
+    let shell = |script: String| json!([bash, "-c", script]);
+    vec![
+        ("by name", json!([support::host_binary(), "link"])),
+        // A command follows each, so that Bash starts a process for it instead of becoming it.
+        ("env", shell(format!("env A=1 '{program}' link; exit $?"))),
+        (
+            "timeout",
+            shell(format!("timeout 60 '{program}' link; exit $?")),
+        ),
+        (
+            "a shell in a shell",
+            shell(format!(
+                "bash -c \"bash -c \\\"'{program}' link\\\"\"; exit $?"
+            )),
+        ),
+    ]
+}
+
+/// As the Windows one.
+#[cfg(unix)]
+fn ways_to_link(scratch: &Path) -> Vec<(&'static str, Value)> {
+    let program = support::host_binary();
+    let out = scratch.join("background.txt");
+    let out = out.display();
+    vec![
+        ("by name", json!([program, "link"])),
+        ("env", json!(["env", "A=1", program, "link"])),
+        // The shell ends at once; what it left runs after, under another parent, and says how it went in a file.
+        (
+            "a background job of an ended shell",
+            json!([
+                "sh",
+                "-c",
+                format!(
+                    "( sleep 1; '{program}' link </dev/null >'{out}' 2>&1; echo \"ended $?\" >>'{out}' ) >/dev/null 2>&1 & exit 0"
+                )
+            ]),
+        ),
+    ]
+}
+
+/// A command that takes the mark off and then runs `canoa link` from a shell that stays its parent.
+fn without_the_mark(scratch: &Path) -> Value {
+    let program = support::host_binary();
+    let mark = canoa::brand::AGENT_STARTED;
+    if cfg!(windows) {
+        let script = scratch.join("unmarked.cmd");
+        std::fs::write(
+            &script,
+            format!("@set {mark}=\r\n@\"{program}\" link <NUL\r\n"),
+        )
+        .expect("the script");
+        json!(["cmd", "/d", "/c", script])
+    } else {
+        json!([
+            "sh",
+            "-c",
+            format!("unset {mark}; '{program}' link </dev/null; exit $?")
+        ])
+    }
+}
+
+#[test]
+fn a_program_an_agent_starts_is_refused_a_link_and_one_in_the_persons_terminal_is_not() {
+    let (_apart, host) = scripted_host(&[]);
     let dir = cwd(&host.scratch);
     let pipes = Pipes::start(&host.scratch.0, &host.home(), &[]);
     linked(&pipes, |mux| {
@@ -618,58 +760,80 @@ fn a_program_an_agent_starts_is_refused_a_link_and_one_in_the_persons_terminal_i
         let link = Acp(&stream);
         let session = link.open(&dir);
         // The agent runs `canoa link` as a tool of its own would.
-        let run = json!([support::host_binary(), "link"]);
-        link.prompt(3, &session, &format!("Run {run}"));
-        let answer = link.answered(3);
-        assert!(answer.starts_with("exit 1: "), "{answer}");
-        assert!(answer.contains("does not link"), "{answer}");
+        let mut answers = Vec::new();
+        for (id, (way, run)) in (3..).zip(ways_to_link(&host.scratch.0)) {
+            link.prompt(id, &session, &format!("Run {run}"));
+            let mut answer = link.answered(id);
+            if way == "a background job of an ended shell" {
+                answer = ended_in(&host.scratch.0.join("background.txt"));
+            }
+            answers.push((way, answer));
+        }
+        let linked: Vec<_> = answers
+            .iter()
+            .filter(|(_, answer)| {
+                !answer.contains("does not link") || answer.contains("linked to the host")
+            })
+            .collect();
+        assert!(linked.is_empty(), "these linked: {linked:#?}");
+
+        // The host reads the line of parents too, which holds for a program that has lost the mark and not its parents.
+        link.prompt(
+            20,
+            &session,
+            &format!("Run {}", without_the_mark(&host.scratch.0)),
+        );
+        let answer = link.answered(20);
+        assert!(answer.contains("this host does not link"), "{answer}");
 
         // What the person starts in a terminal of the host is theirs.
         let control = mux.open("@control").expect("a link");
-        let control = Acp(&control);
-        let out = host.scratch.0.join("terminal-link.txt");
-        // A script the terminal's shell runs: `canoa link` with no input, what it says kept in a file.
-        let program = support::host_binary();
-        let (script, body, open) = if cfg!(windows) {
-            (
-                host.scratch.0.join("terminal-link.cmd"),
-                format!("@\"{program}\" link <NUL 2>\"{}\"\r\n", out.display()),
-                json!({"cwd": dir, "shell": "powershell", "cols": 200, "rows": 50}),
-            )
-        } else {
-            (
-                host.scratch.0.join("terminal-link.sh"),
-                format!("'{program}' link </dev/null 2>'{}'\n", out.display()),
-                json!({"cwd": dir, "cols": 200, "rows": 50}),
-            )
-        };
-        std::fs::write(&script, body).expect("the script");
-        let line = if cfg!(windows) {
-            format!("& \"{}\"\r", script.display())
-        } else {
-            format!("sh '{}'\r", script.display())
-        };
-        let (opened, _) = control.request(1, "terminal/open", open);
-        control.request(
-            2,
-            "terminal/write",
-            json!({"id": opened["id"], "data": data_encoding::BASE64.encode(line.as_bytes())}),
-        );
-        let until = Instant::now() + WAIT;
-        loop {
-            let said = std::fs::read_to_string(&out).unwrap_or_default();
-            if said.contains("linked to the host that is running") {
-                break;
-            }
-            assert!(
-                !said.contains("does not link") && Instant::now() < until,
-                "the person's terminal was not linked: {said}"
-            );
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        control.request(3, "terminal/close", json!({"id": opened["id"]}));
+        the_persons_terminal_links(&Acp(&control), &host.scratch.0, &dir);
         pipes.close_input();
     });
+}
+
+/// What `file` holds once the program writing it has ended.
+fn ended_in(file: &Path) -> String {
+    let until = Instant::now() + WAIT;
+    loop {
+        let said = std::fs::read_to_string(file).unwrap_or_default();
+        if said.contains("ended ") {
+            return said;
+        }
+        assert!(Instant::now() < until, "it has not ended: {said}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn the_persons_terminal_is_no_agents_under_a_host_an_agent_started() {
+    let (_apart, host) = scripted_host(&[(canoa::brand::AGENT_STARTED, "1")]);
+    let dir = cwd(&host.scratch);
+    let pipes = Pipes::start(&host.scratch.0, &host.home(), &[]);
+    linked(&pipes, |mux| {
+        let control = mux.open("@control").expect("a link");
+        the_persons_terminal_links(&Acp(&control), &host.scratch.0, &dir);
+        pipes.close_input();
+    });
+}
+
+#[test]
+fn a_program_that_carries_the_mark_neither_starts_a_host_nor_reaches_one() {
+    let scratch = Scratch::new();
+    let home = scratch.0.join("home");
+    let _started = Started(home.clone());
+    let config = config(&scratch, "");
+    let pipes = Pipes::start_with(
+        &scratch.0,
+        &home,
+        &["--config", &config],
+        &[(canoa::brand::AGENT_STARTED, "1")],
+    );
+    let status = pipes.ended_within(WAIT).expect("it is refused at once");
+    assert_eq!(status.code(), Some(1), "{status}");
+    pipes.said("does not link");
+    assert!(!home.exists(), "the home was touched");
 }
 
 #[test]

@@ -88,6 +88,8 @@ pub fn host_command() -> Command {
         std::fs::create_dir_all(&folder).expect("a folder for logins");
         command.env(name, folder);
     }
+    // A test run by an agent's program is not one itself.
+    command.env_remove(canoa::brand::AGENT_STARTED);
     command
 }
 
