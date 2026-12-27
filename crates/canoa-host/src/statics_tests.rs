@@ -109,6 +109,8 @@ const ALLOWED: &[(&str, &str)] = &[
     // The round-robin memory every role of the process shares, and the per-hub cells the host fills once it can move sessions
     ("roles.rs", "pub(crate) static MEMORY:"),
     ("roles/hub.rs", "backing: OnceLock::new(),"),
+    // The home's seats, given to the hub once when the host starts
+    ("roles/hub.rs", "book: OnceLock::new(),"),
     ("roles/hub.rs", "opener: OnceLock::new(),"),
     // What the setup reads moved: a counter and the condition its watcher waits on, process-wide like the parts that say it
     ("setup.rs", "static MOVES:"),
