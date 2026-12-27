@@ -1,0 +1,106 @@
+//! A turn that ends without the agent having said or done anything since the message is no completed run. A resumed program
+//! can end such a turn before it takes the message, on a notice of its own.
+
+use serde_json::Value;
+
+use super::run_both_ways::reaches;
+use super::{FULL_ACCESS, Place, claude_entry, claude_login, claude_program, recorded, said};
+
+/// A role `r` of one Claude Code member on the stand-in.
+fn claude_place() -> Place {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let login = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}[host.roles.r]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
+            claude_entry("claude-ana", &program, &login, "http://127.0.0.1:9")
+        ),
+    )
+    .expect("written");
+    place
+}
+
+/// Sends `text` to the ended run `id` with the stand-in's resumed turns ending before they take it, `phantom` times; the
+/// follow-up's id and the stand-in's record.
+fn follow_up(place: &Place, id: &str, text: &str, phantom: &str) -> (String, std::path::PathBuf) {
+    let marker = place.scratch.0.join("phantom");
+    std::fs::write(&marker, phantom).expect("written");
+    let record = place.scratch.0.join(format!("record-{phantom}.jsonl"));
+    let output = place
+        .command(&["task", id, "--send", text])
+        .env("STANDIN_PHANTOM", &marker)
+        .env("STANDIN_RECORD", &record)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let tasks = place.tasks();
+    let next = tasks
+        .iter()
+        .find(|(_, row)| row["follows"] == id)
+        .expect("a follow-up");
+    (next.0.clone(), record)
+}
+
+#[test]
+fn a_follow_up_is_not_completed_by_a_turn_that_never_took_its_message() {
+    // However the earlier run ended: stopped while it waited, or completed.
+    for ending in ["stop", "answer"] {
+        let place = claude_place();
+        let id = place.detached("Say hello", &["--role", "r"]);
+        reaches(&place, &id, "input_required");
+        if ending == "stop" {
+            let output = place.run(&["task", &id, "--stop"]);
+            assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+            reaches(&place, &id, "canceled");
+        } else {
+            let output = place.run(&["task", &id, "--answer", "Allow"]);
+            assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+            reaches(&place, &id, "completed");
+        }
+        let (next, record) = follow_up(&place, &id, "and now this", "once");
+        // The program is started once more and takes the message, whose turn asks before it writes.
+        reaches(&place, &next, "input_required");
+        let lines = recorded(&record, |lines| {
+            lines.iter().any(|line| {
+                line["prompt"]
+                    .as_str()
+                    .is_some_and(|prompt| prompt.starts_with("and now this"))
+            })
+        });
+        assert!(
+            lines
+                .iter()
+                .any(|line| line["phantom"] == Value::Bool(true)),
+            "{lines:?}"
+        );
+        let output = place.run(&["task", &next, "--stop"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    }
+}
+
+#[test]
+fn a_run_whose_turns_end_with_nothing_said_or_done_fails_and_says_so() {
+    let place = claude_place();
+    let id = place.detached("Say hello", &["--role", "r"]);
+    reaches(&place, &id, "input_required");
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    reaches(&place, &id, "canceled");
+    let (next, _) = follow_up(&place, &id, "and now this", "always");
+    let row = reaches(&place, &next, "failed");
+    assert!(
+        row["why"]
+            .as_str()
+            .or_else(|| row["from_agent"]["status"].as_str())
+            .is_some_and(|why| why.contains("no text and no tool call")),
+        "{row}"
+    );
+    let output = place.run(&["task", &next]);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+}

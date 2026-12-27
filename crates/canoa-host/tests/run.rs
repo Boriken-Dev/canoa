@@ -12,6 +12,8 @@ mod limits;
 mod mcp_tasks;
 #[path = "run/run_both_ways.rs"]
 mod run_both_ways;
+#[path = "run/silent.rs"]
+mod silent;
 mod support;
 #[path = "run/used_up.rs"]
 mod used_up;

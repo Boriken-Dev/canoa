@@ -20,6 +20,8 @@
 //! With `STANDIN_SESSION_DELAY_MS` set, the Claude Code that runs a session (not the one that only lists its models) answers `initialize` that
 //! many milliseconds late, and the record has a line `{"initialized_at_ms": T}` for the moment it did. With `STANDIN_RECORD_VERSION` set,
 //! each `--version` the program is asked is a record line `{"version_asked": true}`; unset, the record's first line is a start.
+//! `STANDIN_PHANTOM` names a file: a resumed Claude Code answers a prompt with a bare `result`, taking nothing, while it is there;
+//! it is removed by the first such turn unless it says `always`.
 //! With `STANDIN_SILENT_STARTS=N` set, the first N Claude Code processes asked to start a session never answer `initialize`; each
 //! is a record line `{"silent": PID}`, which is what counts them, so it needs `STANDIN_RECORD`.
 //!
@@ -135,6 +137,22 @@ fn record_start(harness: &str, args: &[String]) {
         &json!({"harness": harness, "pid": std::process::id(), "exe": std::env::current_exe().ok(), "args": args, "mcp_servers": servers,
         "plugin_skills": plugin_skills, "system_prompt": system_prompt, "env": env, "env_names": names, "config": config, "login": login}),
     );
+}
+
+/// Whether this turn is one of the `STANDIN_PHANTOM` ones; the file that says `once` is removed by the first. It records that
+/// it is.
+fn phantom() -> bool {
+    let Ok(marker) = std::env::var("STANDIN_PHANTOM") else {
+        return false;
+    };
+    let Ok(times) = std::fs::read_to_string(&marker) else {
+        return false;
+    };
+    if times != "always" {
+        let _ = std::fs::remove_file(&marker);
+    }
+    record(&json!({"phantom": true}));
+    true
 }
 
 /// Whether a `limit` prompt ends this process's turn in the limit: always, unless `STANDIN_LIMIT_IN` names a part of the Claude Code
@@ -318,6 +336,17 @@ fn claude(args: &[String]) {
                 );
                 if text == "die" {
                     std::process::exit(3);
+                }
+                if flag(args, "resume").is_some() && phantom() {
+                    // A turn of the program's own ends, and the message is never taken.
+                    send(
+                        &json!({"type": "result", "subtype": "success", "is_error": false, "result": "",
+                        "stop_reason": "end_turn", "session_id": session, "total_cost_usd": 0.0,
+                        "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 0},
+                        "modelUsage": {}, "permission_denials": []}),
+                    );
+                    continue;
                 }
                 if text.starts_with("limit") && limited_here() {
                     let said = format!("Claude AI usage limit reached|{LIMIT_RESET}");

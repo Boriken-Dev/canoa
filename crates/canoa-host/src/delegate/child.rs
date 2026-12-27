@@ -57,6 +57,8 @@ pub(crate) enum Outcome {
         progress: String,
         hit: Box<LimitHit>,
     },
+    /// The agent ended its turn having said nothing and called no tool since the message: it was not acted on.
+    Silent,
     /// The task was cancelled; the store has said so.
     Cancelled,
     /// The work failed.
@@ -76,7 +78,12 @@ struct Said {
     cut: bool,
     /// The message and thought chunks heard in the turn, which is how a limit names its own.
     chunks: u32,
+    /// Whether the agent called a tool or asked to in the turn.
+    acted: bool,
 }
+
+/// What Claude Code writes by itself where a message of its session had no answer; nothing the agent said.
+const NO_ANSWER: &str = "No response requested.";
 
 /// What was said between two tool calls, and each chunk of it: its place in the turn, its message and its length.
 #[derive(Default)]
@@ -114,6 +121,16 @@ impl Said {
     /// A tool call: what is said next is another part.
     fn tool(&mut self) {
         self.closed = true;
+        self.acted = true;
+    }
+
+    /// Whether the agent neither said anything nor acted in the turn.
+    fn silent(&self) -> bool {
+        !self.acted
+            && self
+                .parts
+                .iter()
+                .all(|part| matches!(part.text.trim(), "" | NO_ANSWER))
     }
 
     /// A chunk of thought, which counts among the chunks a limit names.
@@ -164,16 +181,19 @@ impl Said {
     fn take(&mut self) -> (String, bool, Option<String>) {
         let taken = core::mem::take(self);
         let mut parts = taken.parts;
+        // Nothing said after the last tool call: there is no reply, whatever was said before it.
+        let unsaid = taken.closed || parts.last().is_some_and(|part| part.text.trim().is_empty());
         parts.retain(|part| !part.text.trim().is_empty());
-        let all = (parts.len() > 1).then(|| {
+        let all = (parts.len() > 1 || unsaid && !parts.is_empty()).then(|| {
             let each: Vec<&str> = parts.iter().map(|part| part.text.trim_end()).collect();
             each.join("\n\n")
         });
-        (
-            parts.pop().map(|part| part.text).unwrap_or_default(),
-            taken.cut,
-            all,
-        )
+        let reply = if unsaid {
+            None
+        } else {
+            parts.pop().map(|part| part.text)
+        };
+        (reply.unwrap_or_default(), taken.cut, all)
     }
 }
 
@@ -1089,13 +1109,24 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
             );
             store.update_status(task, TaskState::Failed, Some(note(&why)))
         }
+        Outcome::Silent => store.update_status(
+            task,
+            TaskState::Failed,
+            Some(note(
+                "the agent's turn ended with no text and no tool call since the message: it was not acted on",
+            )),
+        ),
         Outcome::Reply {
             text,
-            all,
+            mut all,
             stop,
             cut,
             ..
         } => {
+            let text_was_empty = text.is_empty();
+            if text_was_empty && let Some(earlier) = all.take() {
+                keep_progress(store, task, earlier);
+            }
             if !text.is_empty() {
                 let artifact = Artifact {
                     artifact_id: "result".to_owned(),
@@ -1115,6 +1146,9 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
             }
             if cut {
                 said.push("the reply was cut at history_bytes".to_owned());
+            }
+            if text_was_empty {
+                said.push("the agent gave no final message".to_owned());
             }
             let message = (!said.is_empty()).then(|| note(&said.join("; ")));
             store.update_status(task, TaskState::Completed, message)
@@ -1164,7 +1198,11 @@ fn drive(
     );
     // A run's own agent that failed before it was sent anything is started once more, on the same member and login: a program
     // slow to answer on a loaded computer is ended with its link and another asked. A limit is another member's to take.
-    if !unstarted || session.run().is_none() || matches!(outcome, Outcome::Limited { .. }) {
+    let unstarted =
+        unstarted && session.run().is_some() && !matches!(outcome, Outcome::Limited { .. });
+    // A resumed program can end a turn of its own before it takes the message: it is started and asked once more.
+    let untaken = goes_on.is_some() && matches!(outcome, Outcome::Silent);
+    if !unstarted && !untaken {
         return outcome;
     }
     if let Some(link) = lock(&child.link).take() {
@@ -1174,7 +1212,21 @@ fn drive(
     if child.cancelled() {
         return Outcome::Cancelled;
     }
-    if let Outcome::Failed(why) | Outcome::Rejected(why) = &outcome {
+    if untaken {
+        tracing::warn!(
+            source = child.source(),
+            task = child.task,
+            "the agent's turn ended before it took the message, asking once more"
+        );
+        let _ = session.store.update_status(
+            &child.task,
+            TaskState::Working,
+            Some(note(&format!(
+                "{} ended its turn before it took the message, asking once more",
+                child.source()
+            ))),
+        );
+    } else if let Outcome::Failed(why) | Outcome::Rejected(why) = &outcome {
         tracing::warn!(
             source = child.source(),
             task = child.task,
@@ -1561,6 +1613,9 @@ impl Work<'_> {
                 });
             }
         }
+        if stop != "refusal" && self.said.silent() {
+            return Ok(Outcome::Silent);
+        }
         let (text, cut, all) = self.said.take();
         Ok(Outcome::Reply {
             text,
@@ -1841,6 +1896,7 @@ impl Work<'_> {
     /// Passes a question of the task's agent to the person on the delegating session's connection. The task reads as waiting on
     /// the person until they answer; no answer, or a connection that ends first, cancels the question.
     fn permission(&mut self, id: &Value, params: &Value) {
+        self.said.acted = true;
         // A run's holder is asked as a key from another machine is: through the task's state, never a person's card.
         if self.session.is_remote() || self.session.run().is_some() {
             return self.key_permission(id, params);
