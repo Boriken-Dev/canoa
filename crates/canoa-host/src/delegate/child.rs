@@ -797,8 +797,9 @@ fn run(job: Job) {
     // Nothing more is taken for the agent, however its work ended.
     lock(&child.inbox).closed = true;
     // The agent ends before the task is called done, so a task that reads as ended has no process.
-    if let Some(link) = lock(&child.link).as_ref() {
-        link.close();
+    let link = lock(&child.link).clone();
+    if let Some(link) = link {
+        link.end();
     }
     settle(&session, &child, outcome, no_other);
     if child.served().is_some() {
@@ -1017,7 +1018,7 @@ fn again(
         }
         // The agent that stopped is gone before the next starts.
         if let Some(link) = lock(&child.link).take() {
-            link.close();
+            link.end();
         }
         // Its seat goes with it, before the next member is counted.
         run.ticket = None;
@@ -1343,7 +1344,7 @@ fn drive(
         return outcome;
     }
     if let Some(link) = lock(&child.link).take() {
-        link.close();
+        link.end();
     }
     *lock(&child.session) = None;
     if child.cancelled() {
@@ -1453,7 +1454,7 @@ fn attempt(
         Some(pass) => {
             // An agent that takes no MCP server is started again with the address and the bearer in its environment, which its
             // shell's `canoa task` reads: only such an agent is ever given the bearer there.
-            work.link.close();
+            work.link.end();
             env.0
                 .push((canoa::brand::TASK_URL.to_owned(), pass.url.clone()));
             env.0

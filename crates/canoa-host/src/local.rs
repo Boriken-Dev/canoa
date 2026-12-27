@@ -23,6 +23,8 @@ const QUEUED: usize = 256;
 const SEND_LIMIT: Duration = Duration::from_secs(30);
 /// How often a waiting reader looks up to see whether the host stopped.
 const POLL: Duration = Duration::from_millis(50);
+/// The longest [`Link::end`] waits for the host's end: its agent's program is ended in far less.
+const END_WAIT: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 struct State {
@@ -181,6 +183,21 @@ impl Link {
                 .changed
                 .wait_while(self.inbox.lock(), |state| !state.writer_finished)
                 .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Ends both ends and waits, on any client link, until the host has finished serving it: whatever starts next in the same
+    /// folder or on the same login finds the program gone.
+    pub(crate) fn end(&self) {
+        self.shut();
+        let (state, waited) = self
+            .inbox
+            .changed
+            .wait_timeout_while(self.inbox.lock(), END_WAIT, |state| !state.writer_finished)
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(state);
+        if waited.timed_out() {
+            tracing::warn!("a connection was still being served {END_WAIT:?} after it was closed");
         }
     }
 }
@@ -343,6 +360,17 @@ mod tests {
         closing.join().expect("closed");
         assert_eq!(client.receive(None), Ok(None));
         assert!(client.is_closed());
+    }
+
+    #[test]
+    fn ending_a_link_waits_for_the_host_to_finish_with_it() {
+        let (client, host, _) = ends();
+        let ending = std::thread::spawn(move || client.end());
+        assert_eq!(host.receive(None), Ok(None));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!ending.is_finished(), "the host still has its end");
+        drop(host);
+        ending.join().expect("ended");
     }
 
     #[test]
