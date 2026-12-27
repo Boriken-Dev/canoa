@@ -31,6 +31,8 @@ use crate::run::{self as runs, clock, link, runner, said};
 
 /// How long `task --stop` waits for the run to end after its cancel.
 const STOP_WAIT: Duration = Duration::from_secs(30);
+/// How long a wait goes on trying to read the runs when they cannot be read.
+const READ_RETRY: Duration = Duration::from_secs(60);
 /// The longest an answered run's row may go on showing the question it answered.
 const ANSWER_SEEN: Duration = Duration::from_secs(30);
 /// The longest the row of a run whose task ended may take to say so: its agent's processes are ended first.
@@ -200,6 +202,8 @@ pub(super) fn wait_for(
     until: Until,
 ) -> Result<Run, Failed> {
     let started = clock::now_ms();
+    // Since when the runs could not be read.
+    let mut unread_since = None;
     loop {
         if limits
             .canceled
@@ -208,12 +212,17 @@ pub(super) fn wait_for(
             return Err(Failed::run("the wait was canceled by its caller"));
         }
         let mut going = Vec::with_capacity(ids.len());
+        let mut unread = None;
         for id in ids {
-            let row = rows
-                .get(id)
-                .map_err(Failed::run)?
-                .ok_or_else(|| ending(runs::EXIT_USAGE, format!("no run {id}")))?;
-            let now = rows.now().map_err(Failed::run)?;
+            let read = rows.get(id).and_then(|row| Ok((row, rows.now()?)));
+            let (row, now) = match read {
+                Ok((Some(row), now)) => (row, now),
+                Ok((None, _)) => return Err(ending(runs::EXIT_USAGE, format!("no run {id}"))),
+                Err(error) => {
+                    unread = Some(error);
+                    break;
+                }
+            };
             let shown = shown_of(home, &row, now).to_owned();
             if state::is_final(&shown)
                 || (until == Until::EndOrQuestion && shown == state::INPUT_REQUIRED)
@@ -223,6 +232,25 @@ pub(super) fn wait_for(
             going.push((row, shown));
         }
         let now = clock::now_ms();
+        let timed_out = limits
+            .timeout
+            .is_some_and(|timeout| now.saturating_sub(started) >= millis(timeout));
+        if let Some(error) = unread {
+            // A database that is busy or briefly away says nothing of the run.
+            let since = *unread_since.get_or_insert_with(std::time::Instant::now);
+            if timed_out {
+                return Err(ending(
+                    runs::EXIT_TIMEOUT,
+                    format!("--timeout passed; the runs could not be read: {error}"),
+                ));
+            }
+            if since.elapsed() >= READ_RETRY {
+                return Err(Failed::run(error));
+            }
+            std::thread::sleep(POLL);
+            continue;
+        }
+        unread_since = None;
         if let Some(idle) = limits.idle {
             for (row, shown) in &going {
                 let at = row.last_at.unwrap_or(row.created);
@@ -239,10 +267,7 @@ pub(super) fn wait_for(
                 }
             }
         }
-        if limits
-            .timeout
-            .is_some_and(|timeout| now.saturating_sub(started) >= millis(timeout))
-        {
+        if timed_out {
             let each: Vec<String> = going
                 .iter()
                 .map(|(row, shown)| {
@@ -1536,5 +1561,50 @@ pub(super) fn follow(
             }
             Err(link::DialError::Failed(why)) => return Err(Failed::run(why)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_whose_runs_cannot_be_read_for_a_moment_goes_on() {
+        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let home = Home::at(&dir);
+        let rows = Runs::open(&runs::dir(&dir)).expect("opens");
+        let row = Run {
+            id: "a".to_owned(),
+            folder: ".".to_owned(),
+            state: state::COMPLETED.to_owned(),
+            ..Run::default()
+        };
+        rows.put_new(&row).expect("written");
+        let other = Runs::open(&runs::dir(&dir)).expect("opens");
+        let rename = |from: &str, to: &str| {
+            let text = format!("ALTER TABLE {from} RENAME TO {to}");
+            other
+                .store()
+                .write(|tx| tx.sql(|tx| tx.batch(&text)))
+                .expect("renamed");
+        };
+        // The table is away for a moment, so every read in it fails.
+        rename("runs", "runs_away");
+        assert!(rows.get("a").is_err());
+        let waited = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(700));
+                rename("runs_away", "runs");
+            });
+            wait_for(
+                &home,
+                &rows,
+                &["a".to_owned()],
+                Limits::default(),
+                Until::End,
+            )
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(waited.map(|row| row.id).ok().as_deref(), Some("a"));
     }
 }
