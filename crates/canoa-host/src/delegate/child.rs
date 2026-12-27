@@ -17,6 +17,7 @@ use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
 use coqui_a2a::tasks::TaskStore;
 use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, infer_limit};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::choice::Choice;
@@ -204,6 +205,8 @@ pub(crate) struct Child {
     source: Mutex<String>,
     /// What a role chose for the task, as `served` in its metadata, for the attempt it is on.
     served: Mutex<Option<Value>>,
+    /// The overlays the agent's session started without, each with why, for the attempt it is on.
+    left_out: Mutex<Vec<String>>,
     cancelling: AtomicBool,
     link: Mutex<Option<Arc<Link>>>,
     /// Ends the task's work when it runs on another machine, where there is no process of ours to end.
@@ -233,6 +236,7 @@ impl Child {
             title,
             source: Mutex::new(source),
             served: Mutex::new(None),
+            left_out: Mutex::new(Vec::new()),
             cancelling: AtomicBool::new(false),
             link: Mutex::new(None),
             closer: Mutex::new(None),
@@ -273,6 +277,11 @@ impl Child {
     /// Records what a role chose for the task, for the attempt it is on.
     pub(crate) fn serve(&self, served: Value) {
         *lock(&self.served) = Some(served);
+    }
+
+    /// The overlays the task's session started without.
+    pub(crate) fn left_out(&self) -> Vec<String> {
+        lock(&self.left_out).clone()
     }
 
     pub(super) fn cancelled(&self) -> bool {
@@ -1104,6 +1113,48 @@ fn initialize_params(choice: &Choice) -> Value {
     initialize
 }
 
+/// What an `initialize` answer says of the session's profile, as far as a task reads it.
+#[derive(serde::Deserialize)]
+struct Initialized {
+    #[serde(rename = "_meta")]
+    meta: InitializedMeta,
+}
+
+#[derive(serde::Deserialize)]
+struct InitializedMeta {
+    /// [`crate::profile::hosted::PROFILE_META`].
+    #[serde(rename = "dev.boriken.canoa/profile")]
+    profile: ProfileReport,
+}
+
+#[derive(serde::Deserialize)]
+struct ProfileReport {
+    items: Vec<ReportedItem>,
+}
+
+#[derive(serde::Deserialize)]
+struct ReportedItem {
+    key: String,
+    layer: String,
+    state: String,
+    how: String,
+}
+
+/// The overlays the report in an `initialize` answer says the session starts without.
+fn left_out_of(initialized: &Value) -> Vec<String> {
+    let Ok(initialized) = Initialized::deserialize(initialized) else {
+        return Vec::new();
+    };
+    initialized
+        .meta
+        .profile
+        .items
+        .into_iter()
+        .filter(|item| item.key == "overlay" && item.state == "refused")
+        .map(|item| format!("{}: {}", item.layer, item.how))
+        .collect()
+}
+
 /// A text block of a prompt.
 #[derive(serde::Serialize)]
 struct TextBlock<'a> {
@@ -1154,6 +1205,7 @@ impl Work<'_> {
         // The account, profile and loadout are the entry's to accept: its host refuses one it does not offer, and the task then
         // ends saying so.
         let result = self.call("initialize", initialize_params(self.choice))?;
+        *lock(&self.child.left_out) = left_out_of(&result);
         let takes = Takes::of(&result);
         self.takes = Some(takes);
         Ok(takes)

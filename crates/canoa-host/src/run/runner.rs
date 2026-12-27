@@ -312,6 +312,21 @@ pub(crate) fn status_text(task: &Task) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
+/// The key of a task's metadata that lists the overlays its session started without.
+const LEFT_OUT: &str = "left_out";
+
+/// The overlays the task's session started without, each with why.
+pub(crate) fn left_out(task: &Task) -> Vec<String> {
+    task.metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get(LEFT_OUT))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|line| line.as_str().map(str::to_owned))
+        .collect()
+}
+
 /// Who a role task was given to, from the task's `served` metadata.
 struct Served {
     agent: Option<String>,
@@ -657,6 +672,12 @@ pub(crate) fn drive(
         if let Some(mut task) = bound.seat.snapshot(&task_id) {
             // The history begins with the brief, of which no file keeps more than the run's title.
             task.history = None;
+            let left_out = bound.seat.left_out(&task_id);
+            if !left_out.is_empty() {
+                task.metadata
+                    .get_or_insert_with(Map::new)
+                    .insert(LEFT_OUT.to_owned(), Value::from(left_out));
+            }
             let text = serde_json::to_string(&task).unwrap_or_default();
             if text != seen {
                 seen = text.clone();

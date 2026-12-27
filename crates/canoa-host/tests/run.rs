@@ -1216,6 +1216,102 @@ fn a_run_gets_a_folder_overlays_skill_root_and_guard_as_the_folder_now_stands() 
     );
 }
 
+/// One run of `claude-ana` to its end: what the command said, and the run's row. The command it asks about is for a guard
+/// to answer, so nothing waits for a person.
+fn run_to_the_end(place: &Place) -> (Output, Value) {
+    let work = place.work();
+    let brief = place.scratch.0.join(format!("brief-{}.txt", nanos()));
+    written(&brief, "command, please");
+    let before = place.tasks();
+    let output = place.run(&[
+        "run",
+        "--agent",
+        "claude-ana",
+        "--cwd",
+        work.to_str().expect("text"),
+        "--brief",
+        brief.to_str().expect("text"),
+    ]);
+    let row = place
+        .tasks()
+        .into_iter()
+        .find(|(id, _)| !before.contains_key(id))
+        .map(|(_, row)| row)
+        .expect("a row");
+    (output, row)
+}
+
+/// The folder overlay `engineering` beside `gone`, whose folder is not there, both in the profile `claude-ana` names.
+fn config_with_one_gone(place: &Place, folder: &Path, allowed: &str, pin: &str) -> String {
+    let gone = place.scratch.0.join("installed").join("gone");
+    folder_config(place, folder, allowed)
+        .replace(
+            "[overlays]\n",
+            &format!(
+                "[overlays]\ngone = {{ dir = {} }}\n",
+                quoted(&gone.to_string_lossy())
+            ),
+        )
+        .replace(
+            "overlays = [\"engineering\"]",
+            "overlays = [\"engineering\", \"gone\"]",
+        )
+        .replace(
+            "engineering = { dir = ",
+            &format!("engineering = {{ {pin}dir = "),
+        )
+}
+
+/// A guard the person asked for that is not there refuses the run; another overlay that is left out lets it go on, and the
+/// run says why in its output and its row.
+#[test]
+fn a_run_is_refused_without_a_guard_it_allows_and_says_what_else_it_started_without() {
+    let place = Place::new("");
+    let folder = folder_overlay(&place, GUARD);
+    guard(&folder, "ran");
+    let set = |allowed: &str, pin: &str| {
+        let config = config_with_one_gone(&place, &folder, allowed, pin);
+        std::fs::write(place.config(), config).expect("written");
+    };
+
+    set("allow_hooks = { engineering = true }", "");
+    let (output, row) = run_to_the_end(&place);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let why = "overlay:gone: left out: [overlays] dir names no folder that is there";
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(why),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(row["left_out"], serde_json::json!([why]), "{row}");
+
+    set("allow_hooks = { gone = true }", "");
+    let (output, row) = run_to_the_end(&place);
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("allow_hooks") && stderr.contains(why),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(row["state"], "failed", "{row}");
+
+    // A folder that is not what its pin names is left out too.
+    set(
+        "allow_hooks = { engineering = true }",
+        &format!("pin = \"sha256:{}\", ", "0".repeat(64)),
+    );
+    let (output, row) = run_to_the_end(&place);
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("overlay:engineering: left out") && stderr.contains("pin"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(row["state"], "failed", "{row}");
+}
+
 #[test]
 fn check_says_why_a_named_profile_cannot_be_offered_and_exits_non_zero() {
     let agent = quoted(&example("stdio_agent", false).to_string_lossy());

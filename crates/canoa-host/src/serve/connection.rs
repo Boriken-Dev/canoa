@@ -934,6 +934,7 @@ pub(super) fn give_agent_flow<C: Channel>(
                         Agent::Harness(harness) => harness.account_environment(first, any_account),
                         Agent::Program { .. } => Vec::new(),
                     },
+                    task: context.is_some(),
                 },
                 route_owner.as_ref(),
                 *peer == shared.method.peer_id() || shared.is_own(peer),

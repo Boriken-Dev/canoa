@@ -132,10 +132,28 @@ pub(crate) fn left_out(host: &HostProfile) -> Vec<String> {
     let mut notes = Vec::new();
     let overlays = read_overlays(host, &mut notes);
     let _ = layers_of(host, &overlays, &Default::default(), None, &mut notes);
+    refused_overlays(&notes).map(Item::said).collect()
+}
+
+/// The notes of the overlays a session starts without.
+fn refused_overlays(notes: &[Item]) -> impl Iterator<Item = &Item> {
     notes
         .iter()
         .filter(|note| note.key == "overlay" && note.state == State::Refused)
-        .map(|note| format!("{}: {}", note.layer, note.how))
+}
+
+/// Each overlay of `host` whose hooks it allows and that `notes` leave out, in words. An allowance naming an overlay the
+/// profile does not list asks for nothing.
+fn guards_left_out(host: &HostProfile, notes: &[Item]) -> Vec<String> {
+    host.overlays
+        .iter()
+        .filter(|name| host.allow_any_hooks.contains(*name) || host.allow_hooks.contains_key(*name))
+        .filter_map(|name| {
+            let layer = LayerId::new(LayerKind::Overlay, name.clone()).to_string();
+            refused_overlays(notes)
+                .find(|note| note.layer == layer)
+                .map(Item::said)
+        })
         .collect()
 }
 
@@ -191,6 +209,11 @@ impl Item {
             value: None,
             offer: None,
         }
+    }
+
+    /// The note as one line: its layer and what became of it.
+    fn said(&self) -> String {
+        format!("{}: {}", self.layer, self.how)
     }
 
     fn json(&self) -> Value {
@@ -275,6 +298,9 @@ pub(crate) struct Starting<'a> {
     /// the provider applies them after the profile's own environment, so a layer that sets one of them is told it does not
     /// take effect.
     pub(crate) account: Vec<(String, String)>,
+    /// Whether the session is a task's: nobody reads its report before it works, so it does not start without an overlay
+    /// whose hooks the profile allows.
+    pub(crate) task: bool,
 }
 
 struct NarrowedChoices {
@@ -653,6 +679,15 @@ impl Connection {
         let overlays = read_overlays(&host, &mut notes);
         let chosen = read_chosen(&host, &mut notes);
         let layers = layers_of(&host, &overlays, &chosen, None, &mut notes);
+        if starting_with.task {
+            let missing = guards_left_out(&host, &notes);
+            if !missing.is_empty() {
+                return Err(format!(
+                    "allow_hooks names an overlay this run would start without, so it does not start: {}",
+                    missing.join("; ")
+                ));
+            }
+        }
         let model = starting(&layers, Scalar::Model);
         let effort = starting(&layers, Scalar::Effort);
         let effective = merge(&layers);

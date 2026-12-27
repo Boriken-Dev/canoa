@@ -235,6 +235,14 @@ impl RunSeat {
         self.session.child_of(id)?.agent_session()
     }
 
+    /// The overlays the session of task `id` started without, each with why.
+    pub(crate) fn left_out(&self, id: &str) -> Vec<String> {
+        self.session
+            .child_of(id)
+            .map(|child| child.left_out())
+            .unwrap_or_default()
+    }
+
     /// Ends every task of the run now, with no grace.
     pub(crate) fn stop_now(&self) {
         self.session.stop_children();

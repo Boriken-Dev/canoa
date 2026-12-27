@@ -442,6 +442,14 @@ pub(super) fn finish(
     let now = rows.now().map_err(Failed::run)?;
     let shown = shown_of(home, row, now).to_owned();
     let task = task_of(row);
+    // Beside the reply, which a caller may be reading alone.
+    for line in task.iter().flat_map(runner::left_out) {
+        front.say(&format!(
+            "{}: {}",
+            canoa::brand::PROGRAM,
+            said::shown(&line)
+        ));
+    }
     let reply = task.as_ref().and_then(runner::result_text);
     if let (Some(out), Some(reply)) = (out, &reply) {
         std::fs::write(out, reply).map_err(Failed::run)?;
@@ -536,6 +544,8 @@ struct Printed<'a> {
     reply: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     from_agent: Option<FromAgent>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    left_out: Vec<String>,
     #[serde(flatten)]
     row: serde_json::Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -561,6 +571,7 @@ pub(super) fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
         state: shown,
         reply: task.as_ref().and_then(runner::result_text),
         from_agent: task.as_ref().map(from_agent),
+        left_out: task.as_ref().map(runner::left_out).unwrap_or_default(),
         row: fields,
         task,
     };
