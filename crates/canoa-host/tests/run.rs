@@ -982,8 +982,14 @@ fn run_recorded(
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let lines = recorded(&record, done);
+    // A run nothing is left to ask of ends by itself, before or while it is told to stop.
     let output = place.run(&["task", &id, "--stop"]);
-    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let ended = ["is not running", "the task has ended", "had already ended"];
+    assert!(
+        output.status.code() == Some(0) || ended.iter().any(|why| said(&output).contains(why)),
+        "{}",
+        said(&output)
+    );
     lines
 }
 
@@ -1093,6 +1099,66 @@ fn a_folder_overlays_hooks_run_when_allowed_with_true_or_at_their_digest() {
     hook("second");
     assert_eq!(ran("changed.jsonl", &pinned), None);
     assert_eq!(ran("changed-any.jsonl", any).as_deref(), Some("second"));
+}
+
+/// The `pre-tool` hook of the overlays these tests make, as a guard is declared: the kinds of tool it runs for.
+const GUARD: &str = if cfg!(windows) {
+    "\n[hooks]\npre-tool = { run = \"hooks/guard.ps1\", match = [\"execute\", \"other\"], timeout = 10 }\n"
+} else {
+    "\n[hooks]\npre-tool = { run = \"hooks/guard.sh\", match = [\"execute\", \"other\"], timeout = 10 }\n"
+};
+
+/// `hooks/guard` of `folder`: it leaves `says` in the session's folder and refuses the call.
+fn guard(folder: &Path, says: &str) {
+    mark_hook(
+        folder,
+        "guard",
+        says,
+        r#"{"decision":"deny","reason":"not here"}"#,
+    );
+}
+
+/// Whether the host refused the call the stand-in asked about; none until it was answered.
+fn allowed(lines: &[Value]) -> Option<bool> {
+    lines
+        .iter()
+        .find(|line| line["answered"].is_string())
+        .and_then(|line| line["allowed"].as_bool())
+}
+
+/// `match` names the kinds of tool a `pre-tool` hook runs for: a command is one of them, a file write is not.
+#[test]
+fn a_pre_tool_hook_runs_for_the_kinds_of_tool_its_match_names() {
+    let place = Place::new("");
+    let folder = folder_overlay(&place, GUARD);
+    guard(&folder, "ran");
+    let config = folder_config(&place, &folder, "allow_hooks = { engineering = true }");
+    std::fs::write(place.config(), config).expect("written");
+    let mark = place.work().join("hook-ran.txt");
+
+    let lines = run_recorded(&place, "command.jsonl", "command, please", |lines| {
+        allowed(lines).is_some()
+    });
+    assert_eq!(allowed(&lines), Some(false), "{lines:?}");
+    assert!(mark.is_file(), "the guard ran");
+
+    // An MCP server's tool is of kind `other`, so it reaches the guard: it could be a shell.
+    std::fs::remove_file(&mark).expect("removed");
+    let lines = run_recorded(&place, "server.jsonl", "server, please", |lines| {
+        allowed(lines).is_some()
+    });
+    assert_eq!(allowed(&lines), Some(false), "{lines:?}");
+    assert!(mark.is_file(), "the guard ran for the server's tool");
+
+    std::fs::remove_file(&mark).expect("removed");
+    // No hook answers a write, so the question waits for whoever holds the run.
+    let lines = run_recorded(&place, "write.jsonl", "write, please", |_| {
+        let output = place.run(&["tasks", "--json", "--all"]);
+        serde_json::from_slice::<Vec<Value>>(&output.stdout)
+            .is_ok_and(|rows| rows.iter().any(|row| row["state"] == "input_required"))
+    });
+    assert_eq!(allowed(&lines), None, "{lines:?}");
+    assert!(!mark.is_file(), "the guard did not run");
 }
 
 #[test]

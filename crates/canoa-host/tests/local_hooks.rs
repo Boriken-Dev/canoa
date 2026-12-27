@@ -1004,6 +1004,29 @@ fn a_hook_and_a_delegation_tool_share_one_connection_and_each_does_its_part() {
     setup.host.stop();
 }
 
+/// A tool the host cannot place, of kind `other` or of a kind the specification does not list, reaches a guard whose
+/// `match` does not name it.
+#[test]
+fn a_call_of_unknown_kind_reaches_a_guard_whose_match_names_other_kinds() {
+    for prompt in ["McpCall", "McpCall run_command"] {
+        let setup = start(
+            &hooks("pre-tool = { match = [\"execute\"] }"),
+            &[("pre-tool", print(DENY))],
+            &Allow::Digest,
+            &[],
+        );
+        setup.initialize(false);
+        let session = session_id(&setup.new_session(2).expect("a session opens"));
+        let (turn, seen) = setup.turn(3, &session, prompt, "yes");
+        turn.expect("the turn ends");
+        assert!(!asked(&seen), "{prompt}: {seen:?}");
+        assert!(!ran(&seen), "{prompt}: {seen:?}");
+        let events = setup.events("pre-tool", 1);
+        assert_eq!(events[0]["tool"]["kind"], "other", "{prompt}");
+        setup.host.stop();
+    }
+}
+
 #[test]
 fn a_hook_scoped_to_other_kinds_cannot_allow_a_call_of_kind_other_and_an_unscoped_one_can() {
     // An MCP tool's call is of kind `other`: a hook that matches only `read` still runs for it, and may deny or ask, but

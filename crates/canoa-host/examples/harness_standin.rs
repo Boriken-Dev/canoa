@@ -26,7 +26,8 @@
 //! With `STANDIN_SIGNED_OUT` set, Claude Code's `initialize` names no account's token or key and Codex's `account/read` answers that nobody is
 //! signed in; unset, Claude Code names no account and Codex has one.
 //!
-//! Each prompt asks one permission, a file write for Claude Code and a command for Codex, then answers `Done: <prompt>`
+//! Each prompt asks one permission, a file write for Claude Code (a command for a prompt that starts with `command`, an MCP
+//! server's tool for one that starts with `server`) and a command for Codex, then answers `Done: <prompt>`
 //! when it was allowed, writing `standin.txt` in its directory, or `Refused: <prompt>`. When `STANDIN_RECORD` names a file,
 //! one JSON line is appended to it per process and per thing it was given: its arguments, the MCP servers its
 //! configuration file names, the skills in each plugin directory, the text of the file `--append-system-prompt-file` names, the variables `STANDIN_ENV` names (comma-separated) with
@@ -336,17 +337,25 @@ fn claude(args: &[String]) {
                 }
                 let tool = format!("toolu_standin_{turn}");
                 let file = cwd.join("standin.txt");
-                let input = json!({"file_path": file, "content": "standin\n"});
+                // A prompt that starts with `command` asks to run one, a tool of another kind than the write.
+                // One that starts with `server` asks for an MCP server's tool, of no kind Claude Code knows.
+                let (name, input) = if text.starts_with("command") {
+                    ("Bash", json!({"command": "echo standin"}))
+                } else if text.starts_with("server") {
+                    ("mcp__ops__run_command", json!({"command": "echo standin"}))
+                } else {
+                    ("Write", json!({"file_path": file, "content": "standin\n"}))
+                };
                 send(
                     &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
                     "message": {"id": format!("msg_standin_{turn}"), "type": "message", "role": "assistant",
-                        "model": "standin-small", "content": [{"type": "tool_use", "id": tool, "name": "Write", "input": input}],
+                        "model": "standin-small", "content": [{"type": "tool_use", "id": tool, "name": name, "input": input}],
                         "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
                 );
                 let request = format!("perm-{turn}");
                 send(
                     &json!({"type": "control_request", "request_id": request, "request": {
-                    "subtype": "can_use_tool", "tool_name": "Write", "display_name": "Write", "input": input,
+                    "subtype": "can_use_tool", "tool_name": name, "display_name": name, "input": input,
                     "description": "standin.txt", "permission_suggestions": [], "tool_use_id": tool}}),
                 );
                 waiting = Some((request, text));

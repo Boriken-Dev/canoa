@@ -247,6 +247,28 @@ fn append_system(params: &mut Map<String, Value>, blocks: Vec<Value>) {
     }
 }
 
+/// The kinds a hook's `match` can name, ACP's own.
+const KINDS: [&str; 10] = [
+    "read",
+    "edit",
+    "delete",
+    "move",
+    "search",
+    "execute",
+    "think",
+    "fetch",
+    "switch_mode",
+    "other",
+];
+
+/// The kind a call, or an update of one, names. None for no kind and for one outside [`KINDS`]: a tool the host cannot
+/// place is `other`, which every guard runs for.
+fn kind_of(call: &Value) -> Option<&str> {
+    call.get("kind")
+        .and_then(Value::as_str)
+        .filter(|kind| KINDS.contains(kind))
+}
+
 /// The tool of a tool call: the name the agent keeps in the call's `_meta` at `pointer` (its description's) when it has one, else the
 /// call's title.
 fn tool_of(call: &Value, pointer: Option<&str>) -> Tool {
@@ -256,11 +278,7 @@ fn tool_of(call: &Value, pointer: Option<&str>) -> Tool {
         .or_else(|| call.get("title").and_then(Value::as_str))
         .unwrap_or("tool");
     Tool {
-        kind: call
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("other")
-            .to_owned(),
+        kind: kind_of(call).unwrap_or("other").to_owned(),
         name: name.chars().take(256).collect(),
         input: call.get("rawInput").cloned().unwrap_or_else(|| json!({})),
     }
@@ -1133,7 +1151,7 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                     .remove(&key)
                     .unwrap_or_else(|| tool_of(update, pointer));
                 if tool.kind == "other"
-                    && let Some(kind) = update.get("kind").and_then(Value::as_str)
+                    && let Some(kind) = kind_of(update)
                 {
                     kind.clone_into(&mut tool.kind);
                 }
