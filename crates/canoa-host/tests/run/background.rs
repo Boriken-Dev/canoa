@@ -163,12 +163,8 @@ fn work_that_ends_with_no_turn_of_its_own_ends_the_run() {
     release(&place);
     let output = finished(&place, &id);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        "Started it.",
-        "{}",
-        said(&output)
-    );
+    let row = row(&place, &id);
+    assert_eq!(row["reply"], "Started it.", "{row}");
 }
 
 #[test]
