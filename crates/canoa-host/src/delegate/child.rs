@@ -760,8 +760,16 @@ fn run(job: Job) {
         limit,
     } = job;
     let mut text = text;
+    let follows = goes_on.is_some();
     if let (Some(from), Some(run)) = (moved_from, role.as_mut()) {
         // The earlier session goes along; a member that cannot be given it is told what it was about.
+        let start_over = |history: Option<&Document>, words: &str| {
+            let task = task_of(history, None, &child.title);
+            format!(
+                "{}\n\n{words}",
+                started_over(&task, said.as_deref().unwrap_or_default())
+            )
+        };
         let lost = match carry_over(
             &engine,
             (&from, &run.seat),
@@ -775,12 +783,7 @@ fn run(job: Job) {
                 None
             }
             Err(unconverted) => {
-                text = taken_up(
-                    unconverted.history.as_deref(),
-                    &child.title,
-                    said.as_deref(),
-                    &text,
-                );
+                text = start_over(unconverted.history.as_deref(), &text);
                 Some(unconverted.why)
             }
         };
@@ -805,7 +808,7 @@ fn run(job: Job) {
         (outcome, no_other) = again(
             (&engine, &session, &child),
             &mut run,
-            (&folder, &text),
+            (&folder, &text, follows),
             &mut choice,
             outcome,
         );
@@ -977,21 +980,23 @@ fn started_over(text: &str, said: &str) -> String {
     )
 }
 
-/// What a follow-up's words go with when its session could not: the earlier task (its first prompt, else its title) and what was
-/// last written of it.
-fn taken_up(history: Option<&Document>, title: &str, said: Option<&str>, words: &str) -> String {
-    let task = history
-        .and_then(|history| {
-            history.lines.iter().find_map(|line| match &line.body {
-                // typed-boundary: free-form an ACP content block, as the history keeps it
-                Body::Prompt { prompt } => prompt.first()?.get("text")?.as_str(),
-                _ => None,
-            })
+/// The task an agent that starts over is told: the brief of a run begun by it, else the first prompt of the history, else
+/// the title, saying that it is all that is known.
+fn task_of(history: Option<&Document>, brief: Option<&str>, title: &str) -> String {
+    let first = || {
+        history?.lines.iter().find_map(|line| match &line.body {
+            // typed-boundary: free-form an ACP content block, as the history keeps it
+            Body::Prompt { prompt } => prompt.first()?.get("text")?.as_str(),
+            _ => None,
         })
-        .unwrap_or(title);
-    format!(
-        "{}\n\n{words}",
-        started_over(task, said.unwrap_or_default())
+    };
+    brief.or_else(first).map_or_else(
+        || {
+            format!(
+                "{title}\n\n[Only the title of the task is known: the rest of it could not be read.]"
+            )
+        },
+        str::to_owned,
     )
 }
 
@@ -1043,7 +1048,7 @@ fn carry_over(
 fn again(
     (engine, session, child): (&Arc<Engine>, &Arc<Session>, &Arc<Child>),
     run: &mut super::role::Run,
-    (folder, text): (&Path, &str),
+    (folder, text, follows): (&Path, &str, bool),
     choice: &mut Choice,
     mut outcome: Outcome,
 ) -> (Outcome, Option<String>) {
@@ -1089,14 +1094,29 @@ fn again(
         choice.account.clone_from(&run.seat.account);
         choice.profile.clone_from(&run.seat.profile);
         *lock(&child.source) = run.seat.agent.clone();
-        let (goes_on, next, lost) = match carry_over(
+        let carried = carry_over(
             engine,
             (&from, &run.seat),
             old.as_deref(),
             folder,
             run.phrases.as_deref(),
             (Some(true), Some(&hit)),
-        ) {
+        );
+        // From the task: this run's brief, or for a follow-up the history's first prompt and then the words it came with.
+        let start_over = |history: Option<&Document>| {
+            let task = task_of(history, (!follows).then_some(text), &child.title);
+            let mut over = started_over(&task, &said);
+            if follows {
+                over.push_str("\n\n");
+                over.push_str(text);
+            }
+            for words in lock(&child.given).iter() {
+                over.push_str("\n\nThe one who started you also said: ");
+                over.push_str(words);
+            }
+            over
+        };
+        let (goes_on, next, lost) = match carried {
             Ok(done) => {
                 // With nothing of the agent's in the turn, what it was asked in it is asked again.
                 let next = if done.cleaned.had_work {
@@ -1111,11 +1131,7 @@ fn again(
                 (Some(done.imported.session), next.to_owned(), None)
             }
             Err(unconverted) => {
-                let mut next = started_over(text, &said);
-                for words in lock(&child.given).iter() {
-                    next.push_str("\n\nThe one who started you also said: ");
-                    next.push_str(words);
-                }
+                let next = start_over(unconverted.history.as_deref());
                 (None, next, Some(unconverted.why))
             }
         };

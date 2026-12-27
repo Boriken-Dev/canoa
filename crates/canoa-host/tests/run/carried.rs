@@ -5,7 +5,7 @@ use std::process::Output;
 use super::run_both_ways::reaches;
 use super::silent::claude_place;
 use super::used_up::{both, finished, kept_run, sessions};
-use super::{Place, said};
+use super::{Place, example, quoted, said};
 
 /// A role of Claude Code and then Codex that keeps a run where it started, run until Claude Code's limit: the run's id.
 fn out_of_claude(brief: &str) -> (Place, String) {
@@ -69,6 +69,36 @@ fn a_message_after_a_limit_said_plainly_carries_none_of_its_words() {
     assert!(
         held.contains("Half of it is done.") && !held.contains("hit your limit"),
         "{held}"
+    );
+}
+
+#[test]
+fn a_follow_up_that_cannot_take_the_session_starts_from_the_first_task() {
+    let place = both("codex", "claude");
+    // An agent that runs no harness takes no history.
+    let agent = quoted(&example("stdio_agent", false).to_string_lossy());
+    let config = std::fs::read_to_string(place.config()).expect("read");
+    let (agents, _) = config.split_once("[host.roles.r]").expect("a role");
+    std::fs::write(
+        place.config(),
+        format!(
+            "{agents}[host.agents.plain]\nprogram = {agent}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\n\
+             listen = \"127.0.0.1:0\"\n\n[host.roles.r]\n\
+             members = [{{ agent = \"codex\", priority = 2 }}, {{ agent = \"plain\", priority = 1 }}]\n"
+        ),
+    )
+    .expect("written");
+    let output = kept_run(&place, "Say hello", &[]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let id = place.tasks().into_keys().next().expect("the run");
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // The scripted agent says back what follows `Say `: the first task, when that is what it was given.
+    let waited = send_on(&place, &id, "limit, half way");
+    assert!(
+        String::from_utf8_lossy(&waited.stdout).contains("Another agent began it"),
+        "{}",
+        said(&waited)
     );
 }
 
