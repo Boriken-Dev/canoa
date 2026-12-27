@@ -82,7 +82,7 @@ fn a_run_that_ran_out_with_nobody_to_go_on_fails_with_10_and_no_word_of_the_limi
 
 /// A role of Claude Code and Codex, each a stand-in with a login of its own that keeps its sessions; the one named first is taken
 /// while it has room.
-fn both(first: &str, second: &str) -> Place {
+pub(super) fn both(first: &str, second: &str) -> Place {
     let place = Place::new("");
     let mut text = FULL_ACCESS.to_owned();
     for harness in ["claude", "codex"] {
@@ -117,7 +117,7 @@ fn both(first: &str, second: &str) -> Place {
 }
 
 /// `canoa run --role r` of `brief` with `more` arguments, waited for, its stand-ins keeping their sessions.
-fn kept_run(place: &Place, brief: &str, more: &[&str]) -> std::process::Output {
+pub(super) fn kept_run(place: &Place, brief: &str, more: &[&str]) -> std::process::Output {
     let file = place.scratch.0.join("brief.txt");
     std::fs::write(&file, brief).expect("written");
     let work = place.work();
@@ -139,7 +139,7 @@ fn kept_run(place: &Place, brief: &str, more: &[&str]) -> std::process::Output {
 }
 
 /// Waits for the run `id` to end, allowing what its agent asks to do.
-fn finished(place: &Place, id: &str) -> std::process::Output {
+pub(super) fn finished(place: &Place, id: &str) -> std::process::Output {
     loop {
         let waited = place
             .command(&["task", "wait", id, "--timeout", "60"])
@@ -155,7 +155,7 @@ fn finished(place: &Place, id: &str) -> std::process::Output {
 }
 
 /// The session files the stand-in of `harness` holds, joined.
-fn sessions(place: &Place, harness: &str) -> String {
+pub(super) fn sessions(place: &Place, harness: &str) -> String {
     let mut waiting = vec![place.scratch.0.join(format!("{harness}-home"))];
     let mut all = String::new();
     while let Some(dir) = waiting.pop() {
@@ -206,7 +206,11 @@ fn a_limit_mid_run_takes_the_session_to_the_next_member_in_both_directions() {
             "{from}: {}",
             said(&output)
         );
-        carried(&place, to, &place.tasks()[id]);
+        let row = place.tasks()[id].clone();
+        carried(&place, to, &row);
+        // A follow-up goes on with the session of whoever has the run now.
+        let session = row["session_id"].as_str().expect("a session");
+        assert!(sessions(&place, to).contains(session), "{row}");
     }
 }
 
@@ -214,8 +218,11 @@ fn a_limit_mid_run_takes_the_session_to_the_next_member_in_both_directions() {
 fn a_message_to_a_run_whose_login_ran_out_goes_to_the_next_member_with_the_session() {
     for (from, to) in [("claude", "codex"), ("codex", "claude")] {
         let place = both(from, to);
-        // With the other member left out, the run ends on the first one's limit.
-        let output = kept_run(&place, "limit, half way", &["--not", to]);
+        // A role that keeps a run where it started ends it on the limit; a message still goes on with another member.
+        let config = std::fs::read_to_string(place.config()).expect("read");
+        let kept = config.replace("[host.roles.r]\n", "[host.roles.r]\nretry_task = false\n");
+        std::fs::write(place.config(), kept).expect("written");
+        let output = kept_run(&place, "limit, half way", &[]);
         assert_eq!(output.status.code(), Some(10), "{from}: {}", said(&output));
         let tasks = place.tasks();
         let (id, _) = tasks.first_key_value().expect("the run");
@@ -240,12 +247,8 @@ fn a_message_to_a_run_whose_login_ran_out_goes_to_the_next_member_with_the_sessi
 #[test]
 fn a_message_no_member_can_take_is_refused_as_out_of_usage_and_leaves_no_run() {
     let place = both("claude", "codex");
-    // A role of the one login that runs out.
-    let config = std::fs::read_to_string(place.config()).expect("read");
-    let alone = config.replace(", { agent = \"codex\", priority = 1 }", "");
-    assert_ne!(alone, config);
-    std::fs::write(place.config(), alone).expect("written");
-    let output = kept_run(&place, "limit, half way", &[]);
+    // With the other member left out, the run and its follow-up have the one login that runs out.
+    let output = kept_run(&place, "limit, half way", &["--not", "codex"]);
     assert_eq!(output.status.code(), Some(10), "{}", said(&output));
     let tasks = place.tasks();
     let (id, _) = tasks.first_key_value().expect("the run");

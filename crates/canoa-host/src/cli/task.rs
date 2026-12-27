@@ -1567,12 +1567,17 @@ fn follow_up(
             ));
         }
     }
+    // What the run was told to leave out, its follow-up leaves out too.
+    let left_out: Vec<String> = task_of(row)
+        .and_then(|task| task.metadata?.remove(crate::delegate::run::LEFT_OUT))
+        .and_then(|names| serde_json::from_value(names).ok())
+        .unwrap_or_default();
     super::run::begin(
         front,
         (home, rows),
         &follow_up,
         text,
-        (follow_up.config.as_deref(), true, &[]),
+        (follow_up.config.as_deref(), true, &left_out),
     )
 }
 

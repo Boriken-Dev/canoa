@@ -700,6 +700,15 @@ pub(crate) fn drive(
                 row.last_kind = Some(row.state.clone());
                 row.last_at = Some(now_ms());
                 if let Some(who) = served(&task) {
+                    // A member that took the task over has a session and a model of its own, never the earlier one's.
+                    if row
+                        .member
+                        .as_deref()
+                        .is_some_and(|member| member != who.member)
+                    {
+                        row.session_id = bound.seat.agent_session(&task_id);
+                        row.model = None;
+                    }
                     if who.agent.is_some() {
                         row.agent = who.agent;
                     }

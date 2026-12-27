@@ -15,6 +15,8 @@ mod run_both_ways;
 #[path = "run/silent.rs"]
 mod silent;
 mod support;
+#[path = "run/turns.rs"]
+mod turns;
 #[path = "run/used_up.rs"]
 mod used_up;
 

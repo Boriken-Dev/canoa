@@ -19,6 +19,7 @@ use coqui_a2a::tasks::TaskStore;
 use coqui_acp_api::{
     DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, Source, infer_limit,
 };
+use coqui_acp_harness::acp::CHILD_META_KEY;
 use coqui_acp_history::{Body, Document};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -136,7 +137,7 @@ impl Said {
                 .all(|part| matches!(part.text.trim(), "" | NO_ANSWER))
     }
 
-    /// A chunk of thought, which counts among the chunks a limit names.
+    /// A chunk of thought or of a subagent's, which counts among the chunks a limit names.
     fn thought(&mut self) {
         self.chunks += 1;
     }
@@ -315,6 +316,10 @@ pub(crate) struct Child {
     inbox: Mutex<Inbox>,
     /// Set when the agent was given no task tools, so nothing but its next prompt can bring it what is queued.
     untooled: AtomicBool,
+    /// What was given to an agent after its task, by a prompt or a tool's answer: whoever starts the task over is told too.
+    given: Mutex<Vec<String>>,
+    /// What each turn that another followed replied, in order.
+    replies: Mutex<Vec<String>>,
     session: Mutex<Option<String>>,
     done: Mutex<bool>,
     ended: Condvar,
@@ -341,6 +346,8 @@ impl Child {
             asked: core::sync::atomic::AtomicU64::new(0),
             inbox: Mutex::new(Inbox::default()),
             untooled: AtomicBool::new(false),
+            given: Mutex::new(Vec::new()),
+            replies: Mutex::new(Vec::new()),
             session: Mutex::new(None),
             done: Mutex::new(false),
             ended: Condvar::new(),
@@ -581,15 +588,18 @@ impl Child {
 
     /// Takes every message that waits, for a tool's answer: none of them is a prompt afterwards.
     pub(super) fn take_queued(&self) -> Vec<String> {
-        lock(&self.inbox).prompts.drain(..).collect()
+        let taken: Vec<String> = lock(&self.inbox).prompts.drain(..).collect();
+        lock(&self.given).extend(taken.iter().cloned());
+        taken
     }
 
     /// The prompt that waits longest, or `None`, after which nothing more is queued: the task's work ends.
     fn next_prompt(&self) -> Option<String> {
         let mut inbox = lock(&self.inbox);
         let next = inbox.prompts.pop_front();
-        if next.is_none() {
-            inbox.closed = true;
+        match &next {
+            Some(words) => lock(&self.given).push(words.clone()),
+            None => inbox.closed = true,
         }
         next
     }
@@ -1053,15 +1063,25 @@ fn again(
             (Some(true), Some(&hit)),
         ) {
             Ok(done) => {
-                // With nothing of the agent's in the turn, the task itself is asked again.
+                // With nothing of the agent's in the turn, what it was asked in it is asked again.
                 let next = if done.cleaned.had_work {
                     CONTINUE
                 } else {
-                    text
+                    let asked = done.cleaned.prompt.as_deref();
+                    asked
+                        .and_then(|blocks| blocks.first()?.get("text")?.as_str())
+                        .unwrap_or(text)
                 };
                 (Some(done.imported.session), next.to_owned(), None)
             }
-            Err(unconverted) => (None, started_over(text, &said), Some(unconverted.why)),
+            Err(unconverted) => {
+                let mut next = started_over(text, &said);
+                for words in lock(&child.given).iter() {
+                    next.push_str("\n\nThe one who started you also said: ");
+                    next.push_str(words);
+                }
+                (None, next, Some(unconverted.why))
+            }
         };
         if let Some(why) = &lost {
             tracing::warn!(task = child.task, "the session could not be carried: {why}");
@@ -1215,6 +1235,12 @@ fn keep_progress(store: &TaskStore, task: &str, text: String) {
 fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<String>) {
     let store = &session.store;
     let task = &child.task;
+    let earlier = core::mem::take(&mut *lock(&child.replies));
+    // A reply a turn gave stays the task's, however its work ended after it.
+    let completes = matches!(&outcome, Outcome::Reply { stop, .. } if stop == "end_turn");
+    if !completes && !matches!(outcome, Outcome::Cancelled) {
+        keep_reply(store, task, earlier.clone(), None);
+    }
     let ended = match outcome {
         Outcome::Cancelled => return,
         Outcome::Limited { progress, hit } => {
@@ -1234,17 +1260,16 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
             stop,
             limit,
             ..
-        } if stop == "refusal" => {
+        } if stop != "end_turn" => {
             keep_progress(store, task, all.unwrap_or(text));
-            let why = limit.map_or_else(
-                || "the agent's turn ended in a refusal".to_owned(),
-                |hit| {
-                    format!(
-                        "the agent's turn ended on a limit that follows the work: {}",
-                        what_ran_out(&hit)
-                    )
-                },
-            );
+            let why = match limit {
+                Some(hit) if stop == "refusal" => format!(
+                    "the agent's turn ended on a limit that follows the work: {}",
+                    what_ran_out(&hit)
+                ),
+                None if stop == "refusal" => "the agent's turn ended in a refusal".to_owned(),
+                _ => format!("the agent stopped before its reply was done: {stop}"),
+            };
             store.update_status(task, TaskState::Failed, Some(note(&why)))
         }
         Outcome::Silent => store.update_status(
@@ -1255,33 +1280,18 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
             )),
         ),
         Outcome::Reply {
-            text,
-            mut all,
-            stop,
-            cut,
-            ..
+            text, mut all, cut, ..
         } => {
             let text_was_empty = text.is_empty();
-            if text_was_empty && let Some(earlier) = all.take() {
-                keep_progress(store, task, earlier);
+            if text_was_empty && let Some(before) = all.take() {
+                keep_progress(store, task, before);
             }
-            if !text.is_empty() {
-                let artifact = Artifact {
-                    artifact_id: "result".to_owned(),
-                    name: Some("result".to_owned()),
-                    parts: vec![Part::text(text)],
-                    metadata: all.map(|all| {
-                        core::iter::once((crate::run::runner::SAID.to_owned(), Value::String(all)))
-                            .collect()
-                    }),
-                    ..Artifact::default()
-                };
-                let _ = store.add_artifact(task, artifact, false, true);
+            let mut replies = earlier;
+            if !text_was_empty {
+                replies.push(text);
             }
+            keep_reply(store, task, replies, all);
             let mut said = Vec::new();
-            if stop != "end_turn" {
-                said.push(format!("the agent stopped: {stop}"));
-            }
             if cut {
                 said.push("the reply was cut at history_bytes".to_owned());
             }
@@ -1296,6 +1306,37 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
     };
     // A task cancelled meanwhile is already over, and says so.
     drop(ended);
+}
+
+/// The task's reply, the artifact `result`: each turn's a part of its own, in order. `all` is all that the last turn said,
+/// when that is more than its reply.
+fn keep_reply(store: &TaskStore, task: &str, replies: Vec<String>, all: Option<String>) {
+    let last = replies.len().saturating_sub(1);
+    let parts: Vec<Part> = replies
+        .into_iter()
+        .enumerate()
+        .map(|(at, reply)| {
+            // The parts read as one text where they are joined.
+            Part::text(if at < last {
+                format!("{}\n\n", reply.trim_end())
+            } else {
+                reply
+            })
+        })
+        .collect();
+    if parts.is_empty() {
+        return;
+    }
+    let artifact = Artifact {
+        artifact_id: "result".to_owned(),
+        name: Some("result".to_owned()),
+        parts,
+        metadata: all.map(|all| {
+            core::iter::once((crate::run::runner::SAID.to_owned(), Value::String(all))).collect()
+        }),
+        ..Artifact::default()
+    };
+    let _ = store.add_artifact(task, artifact, false, true);
 }
 
 fn drive(
@@ -1735,7 +1776,11 @@ impl Work<'_> {
             let Some(next) = self.child.next_prompt() else {
                 break stop;
             };
-            self.said = Said::default();
+            // This turn's reply stays the task's: the next one's does not take its place.
+            let (reply, _, _) = self.said.take();
+            if !reply.is_empty() {
+                lock(&self.child.replies).push(reply);
+            }
             turn = self.prompt(&id, &next, None)?;
         };
         let limit = limit_meta(&turn);
@@ -1946,6 +1991,16 @@ impl Work<'_> {
                 json!({"sessionId": session, "taskId": self.child.task, "update": update}),
                 true,
             );
+        }
+        // A subagent's words and calls are its own, not the reply's; its chunks count among those a limit names.
+        if update
+            .get("_meta")
+            .is_some_and(|meta| meta.get(CHILD_META_KEY).is_some())
+        {
+            if kind == "agent_message_chunk" || kind == "agent_thought_chunk" {
+                self.said.thought();
+            }
+            return;
         }
         if kind == "tool_call" {
             self.said.tool();

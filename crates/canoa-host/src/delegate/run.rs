@@ -28,6 +28,8 @@ use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 
 /// The key of a task's metadata that says why it failed for lack of usage.
 pub(crate) const RAN_OUT: &str = "ranOut";
+/// The key of a run's task's metadata that names the members it left out, which its follow-ups leave out too.
+pub(crate) const LEFT_OUT: &str = "leftOut";
 pub(crate) use super::child::{PROGRESS, RanOut};
 
 /// The key of a message's metadata that names the question it answers (the id of the status message that asked it).
@@ -233,6 +235,12 @@ impl RunSeat {
     /// The task `id` as it stands, with its artifacts, whoever asks: the runner's own view.
     pub(crate) fn snapshot(&self, id: &str) -> Option<Task> {
         let mut task = self.session.store.snapshot(id)?;
+        if let Some(rule) = self.session.run()
+            && !rule.left_out.is_empty()
+        {
+            let metadata = task.metadata.get_or_insert_with(Default::default);
+            metadata.insert(LEFT_OUT.to_owned(), rule.left_out.clone().into());
+        }
         // The member that has the task now, which going on with another one changes, and why it ran out.
         if let Some(child) = self.session.child_of(id) {
             let metadata = task.metadata.get_or_insert_with(Default::default);

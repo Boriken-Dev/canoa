@@ -11,6 +11,8 @@
 //! reached|<epoch>` said, then a failed result), asking nothing first; for Codex, a prompt that starts with `budget` ends it in
 //! `sessionBudgetExceeded`, a limit no other account helps with, and one that starts with `limit` in `usageLimitExceeded`.
 //! A `limit` prompt holding `half way` says `Half of it is done.` first.
+//! For Claude Code, a prompt that starts with `hold` waits for a file `release` in its directory (`hold the limit` then ends in
+//! the limit), `cut short` ends at `max_tokens`, and `subagent` has a subagent speak before the turn's own last words.
 //! With `STANDIN_TRANSCRIPTS` set, each keeps its session's file as the program does (Claude Code's transcript under
 //! `CLAUDE_CONFIG_DIR`, Codex's rollout under `CODEX_HOME`, then with a UUID for a thread), so the session can be read back and
 //! made another's; a turn that says `Half of it is done.` also leaves a tool call and its result there.
@@ -452,7 +454,74 @@ fn claude(args: &[String]) {
                     );
                     continue;
                 }
-                if text.starts_with("limit") && limited_here() {
+                // Holds the turn until the test lets it go.
+                if text.starts_with("hold") {
+                    let release = cwd.join("release");
+                    for _ in 0..1200 {
+                        if release.exists() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                }
+                if text.starts_with("cut short") {
+                    send(
+                        &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
+                        "message": {"id": format!("msg_standin_{turn}"), "type": "message", "role": "assistant",
+                            "model": "standin-small", "content": [{"type": "text", "text": "Part of it."}],
+                            "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+                    );
+                    send(
+                        &json!({"type": "result", "subtype": "success", "is_error": false, "result": "Part of it.",
+                        "stop_reason": "max_tokens", "session_id": session, "total_cost_usd": 0.0,
+                        "usage": {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 0},
+                        "modelUsage": {}, "permission_denials": []}),
+                    );
+                    continue;
+                }
+                if text.starts_with("subagent") {
+                    let message = |id: &str, parent: Value, content: Value| {
+                        send(
+                            &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": parent,
+                            "message": {"id": id, "type": "message", "role": "assistant", "model": "standin-small",
+                                "content": content, "stop_reason": null,
+                                "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+                        );
+                    };
+                    message(
+                        "msg_helper",
+                        Value::Null,
+                        json!([{"type": "tool_use", "id": "toolu_helper", "name": "Task",
+                            "input": {"description": "help", "prompt": "help"}}]),
+                    );
+                    message(
+                        "msg_from_helper",
+                        json!("toolu_helper"),
+                        json!([{"type": "text", "text": "The helper's words."}]),
+                    );
+                    send(
+                        &json!({"type": "user", "session_id": session, "parent_tool_use_id": null,
+                        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_helper",
+                            "content": "helped"}]}}),
+                    );
+                    message(
+                        "msg_mine",
+                        Value::Null,
+                        json!([{"type": "text", "text": "Mine alone."}]),
+                    );
+                    send(
+                        &json!({"type": "result", "subtype": "success", "is_error": false, "result": "Mine alone.",
+                        "stop_reason": "end_turn", "session_id": session, "total_cost_usd": 0.0,
+                        "usage": {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 0},
+                        "modelUsage": {}, "permission_denials": []}),
+                    );
+                    continue;
+                }
+                if (text.starts_with("limit") || text.starts_with("hold the limit"))
+                    && limited_here()
+                {
                     let said = format!("Claude AI usage limit reached|{LIMIT_RESET}");
                     if text.contains("half way") {
                         let half = json!({"id": format!("msg_standin_{turn}_half"), "type": "message", "role": "assistant",
