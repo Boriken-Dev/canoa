@@ -1,0 +1,182 @@
+// "For you" against the real host: the scripted agent leaves an ask through the host's own tool server and goes on, two windows
+// read it and answer at once, and the answer reaches the idle agent in a turn the app marks with its ask. Everything the host
+// writes is in a folder of this test, with a home, a data folder and vendor login folders of its own.
+//
+// CANOA_TEST_HOST names a built canoa, with its examples (stdio_agent, web_peer) in examples/ beside it, as
+// `cargo build -p canoa-host --bin canoa --examples` leaves them; CANOA_TEST_METHOD (`noise` or `webcrypto`) is the method the host
+// proves by, `noise` unless set. Without CANOA_TEST_HOST the test is skipped.
+@Timeout(Duration(minutes: 3))
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:canoa/acp/client.dart';
+import 'package:canoa/acp/connect.dart';
+import 'package:canoa/acp/served_host.dart';
+import 'package:canoa/auth/peer_proof.dart';
+import 'package:canoa/desktop/host_tool_io.dart' show freeLoopbackPort;
+import 'package:canoa/ledger/session_ledger.dart';
+import 'package:canoa/served/served_control.dart';
+import 'package:canoa/session_store.dart';
+import 'package:canoa_client/asks/ask.dart';
+import 'package:canoa_client/asks/asks_host.dart';
+import 'package:canoa_client/asks/asks_model.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fixtures/examples.dart';
+import 'fixtures/served_process.dart';
+import 'fixtures/web_peer_bridge.dart';
+
+final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
+  final String path when path.isNotEmpty => File(path).absolute.path,
+  _ => null,
+};
+
+Future<void> _until(bool Function() done, String what) async {
+  final limit = DateTime.now().add(const Duration(seconds: 30));
+  while (!done()) {
+    if (DateTime.now().isAfter(limit)) fail('timed out waiting for $what');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  final skip = _hostBinary == null ? 'CANOA_TEST_HOST names a built canoa' : exampleMissing('web_peer') ?? exampleMissing('stdio_agent');
+
+  test('an ask the agent leaves is read, answered by one of two windows, and given to the agent with no prompt', skip: skip, () async {
+    final dir = await Directory.systemTemp.createTemp('canoa-asks-app-');
+    final root = dir.path.replaceAll(r'\', '/');
+    for (final folder in ['host/cfg', 'host/home', 'host/data', 'host/bin', 'host/claude', 'host/codex', 'host/pi', 'work']) {
+      Directory('$root/$folder').createSync(recursive: true);
+    }
+    final method = PeerMethod.parse(Platform.environment['CANOA_TEST_METHOD'] ?? 'noise');
+    final browser = await WebPeerBridge.start();
+    Future<VerifiedPeer> prove(channel, expected) => provePeer(browser, channel, expected, method: method);
+    final browserId = await browser.localId(method);
+    final config = File('$root/host/cfg/canoa.cfg')
+      ..writeAsStringSync('''
+[host.control]
+listen = "127.0.0.1:${await freeLoopbackPort()}"
+grants = { ${jsonEncode(browserId)} = ["services", "services.setup", "notify"] }
+
+[host.services.asks]
+tick_ms = 50
+together_seconds = 0
+
+[host.agents.scripted]
+program = ${jsonEncode(exampleBinary('stdio_agent'))}
+args = ["--scripted", "--mcp-http"]
+shared = true
+listen = "127.0.0.1:${await freeLoopbackPort()}"
+peers = [${jsonEncode(browserId)}]
+''');
+    final host = ServedProcess(
+      binary: _hostBinary!,
+      dir: Directory('$root/host'),
+      config: config,
+      method: method.id,
+      environment: {
+        'CLAUDE_CONFIG_DIR': '$root/host/claude',
+        'CODEX_HOME': '$root/host/codex',
+        'PI_CODING_AGENT_DIR': '$root/host/pi',
+        'LOCALAPPDATA': '$root/host/data',
+        'XDG_DATA_HOME': '$root/host/data',
+        'PATH': '$root/host/bin${Platform.isWindows ? ';' : ':'}${Platform.environment['SystemRoot'] ?? '/usr/bin'}',
+      },
+    );
+    await host.start();
+    final controls = [for (var i = 0; i < 2; i++) servedControl(ServedHost.parse(host.listing(method))!, verify: prove)];
+    // Two windows of the person's, each with its own link to the host.
+    final windows = [for (final control in controls) AsksModel(ControlAsksHost(control))];
+    final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
+    VerifiedAgent? client;
+    addTearDown(() async {
+      for (final window in windows) {
+        window.dispose();
+      }
+      for (final control in controls) {
+        await control.close();
+      }
+      await client?.close();
+      store.dispose();
+      browser.kill();
+      await host.stop();
+      for (var tries = 0; tries < 10; tries++) {
+        try {
+          dir.deleteSync(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+      }
+    });
+
+    // The key is turned away until the person accepts it on the host.
+    await expectLater(controls.first.ready(wait: false).then((each) => each.call('asks/list', const {})), throwsA(anything));
+    final accepted = await host.command(['accept', browserId]);
+    expect(accepted.exitCode, 0, reason: '${accepted.stderr}');
+
+    final connected = client = await connectVerifiedAcp(
+      chatEndpoints(webSocket: host.urls['scripted']!),
+      expectedPeerId: host.peer,
+      verifyPeer: prove,
+      decider: store.askPermission,
+    );
+    final opened = await connected.openSession(cwd: '$root/work');
+    final session = store.addProviderSession(
+      title: 'Portal', agent: 'scripted', peerId: connected.peerId, remoteSessionId: opened.id, cwd: '$root/work',
+    );
+    store.attachVerifiedClient(session.id, connected);
+
+    for (final window in windows) {
+      await window.start();
+      expect(window.error, isNull);
+      expect(window.asks, isEmpty);
+    }
+
+    // The agent leaves the ask and its turn ends; nobody is asked to do anything first.
+    final left = jsonEncode({
+      'title': 'Which database should the portal use?',
+      'details': 'It keeps **accounts** and sessions.',
+      'choices': [
+        {'label': 'SQLite'},
+        {'label': 'PostgreSQL', 'recommended': true},
+      ],
+      'meanwhile': 'I use SQLite for now.',
+    });
+    await store.sendTextTo(session, 'CallOn canoa-asks ask_add $left');
+    expect(session.pendingPermissions, isEmpty);
+    await _until(() => windows.every((window) => window.asks.length == 1), 'the push to reach both windows');
+    final ask = windows.first.asks.single;
+    expect(ask.session, opened.id);
+    expect(ask.workspace, isNotEmpty);
+    expect(ask.meanwhile, 'I use SQLite for now.');
+    expect(ask.choices.map((each) => (each.label, each.recommended)), [('SQLite', false), ('PostgreSQL', true)]);
+
+    // The agent goes on working while the ask stays open.
+    await store.sendTextTo(session, 'Say going on');
+    await _until(() => session.messages.any((message) => message.text == 'going on'), 'the next turn');
+    expect(windows.first[ask.id]!.state, AskState.open);
+
+    windows.first
+      ..pick(ask.id, '2')
+      ..write(ask.id, 'for the portal');
+    windows.last.pick(ask.id, '1');
+    final answered = await Future.wait([for (final window in windows) window.answer(ask.id)]);
+    expect(answered.where((each) => each), hasLength(1), reason: 'two windows answering at once give one answer');
+    final winner = windows[answered.indexOf(true)], other = windows[answered.indexOf(false)];
+    expect(other.problem(ask.id)!.moved, isTrue);
+
+    // The idle agent is handed the turn, which the app knows by what the host marked it with.
+    await _until(() => session.messages.any((message) => store.askTurns.refsOf(message.text)?.contains(ask.id) ?? false), 'the turn with the answer');
+    final turn = session.messages.firstWhere((message) => store.askTurns.refsOf(message.text) != null);
+    expect(turn.text, contains(winner == windows.first ? 'PostgreSQL' : 'SQLite'));
+    expect(askTurnBlocks(turn.text, [ask.id])[ask.id], isNotNull, reason: turn.text);
+
+    // Both windows follow to "given" by the host's pushes alone.
+    await _until(() => windows.every((window) => window[ask.id]!.delivery == AskDelivery.given), 'the delivery to be told');
+    expect(windows.map((window) => window[ask.id]!.state), everyElement(AskState.delivered));
+    expect(other[ask.id]!.answer!.choices, winner[ask.id]!.answer!.choices);
+  });
+}
