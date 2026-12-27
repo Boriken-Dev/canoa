@@ -8,6 +8,20 @@ import { createGateway, sameGrant, supersedes } from "./acp-gateway.js";
 const PAGE = readFileSync(new URL("./acp-page.js", import.meta.url), "utf8");
 const CONTENT = readFileSync(new URL("./acp-content.js", import.meta.url), "utf8");
 
+const SITE = "dev.boriken.canoa/site";
+
+/**
+ * A message as the agent behind the host gets it: the host takes off the mark this extension puts on what a website opens. The mark
+ * alone, and only as the extension writes it: anything of the page's that got into `_meta` stays, for a check to find.
+ */
+function pastTheHost(message) {
+  const meta = message.params?._meta;
+  const mark = meta?.[SITE];
+  if (mark === undefined || Object.keys(meta).length !== 1 || Object.keys(mark).join() !== "site" || !/^[a-z0-9.-]+$/.test(mark.site)) return message;
+  const { _meta: _mark, ...params } = message.params;
+  return { ...message, params };
+}
+
 class FakeWindow extends EventTarget {
   document = {};
   postMessage(data, _origin, transfer = []) {
@@ -35,7 +49,7 @@ export class Agent {
     for (const listen of this.listeners) listen(JSON.stringify(message));
   }
   deliver(text) {
-    const message = JSON.parse(text);
+    const message = pastTheHost(JSON.parse(text));
     this.received_.push(message);
     if (message.id === undefined || message.method === undefined) return;
     const result = message.method === "session/new" ? { sessionId: `s${(this.next += 1)}` } : {};

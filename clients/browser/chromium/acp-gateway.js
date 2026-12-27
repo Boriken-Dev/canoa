@@ -282,6 +282,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
           agent: key,
           tabId,
           lifetime: decision.lifetime === "always" ? "always" : "once",
+          // For an agent elsewhere that is not Canoa's, or an earlier Canoa: one that knows the site's mark makes the folder itself.
           cwd: !folder && typeof decision.cwd === "string" ? decision.cwd : null,
           ...(folder ? { folder: "provider", peer: agent.peer } : {}),
           // The chat is where a person answers, so it needs no separate say. Nobody else can answer for the agents on this computer,
@@ -290,7 +291,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
           mcpOrigins: origins(decision.mcpOrigins),
           // A grant made again for another key starts empty: its sessions were another computer's.
           sessions: (folder && earlier?.peer !== agent.peer ? undefined : earlier?.sessions) ?? [],
-          ...(folder ? { folders: (earlier?.peer === agent.peer ? earlier.folders : undefined) ?? {} } : {}),
+          ...(own ? {} : { folders: (!folder || earlier?.peer === agent.peer ? earlier?.folders : undefined) ?? {} }),
         };
         // The terms the person has just chosen replace the old ones for connections already open too: they end here, so none
         // holds the old grant or can write it back.
@@ -308,11 +309,13 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
     async connect(entry, { id } = {}, call) {
       const { origin, port, tabId } = entry;
       const { grant, agent } = await find(origin, tabId, id);
-      // A page's session with a local entry is placed by the host, in a folder for the site the browser reported. That is settled,
-      // and the origin's share of connections is checked, before anything is dialled.
-      const placedByHost = grant.folder === "provider" || (agent.local === true && origin !== ownOrigin);
-      const site = placedByHost ? siteOf(origin) : grant.site;
-      if (placedByHost && site === undefined) throw NOT_ALLOWED();
+      // A page asked for this connection, so its host is told which site, wherever the agent runs: that host starts the agent
+      // without its person's own MCP servers and makes the folder. That is settled, and the origin's share of connections is
+      // checked, before anything is dialled.
+      const website = origin !== ownOrigin;
+      const placedByHost = grant.folder === "provider" || (agent.local === true && website);
+      const site = website ? siteOf(origin) : grant.site;
+      if (website && site === undefined) throw NOT_ALLOWED();
       const holding = [...live].filter((held) => held.grant.origin === origin).length + (dialing.get(origin) ?? 0);
       if (origin !== ownOrigin && holding >= MAX_LINKS_PER_ORIGIN) throw NOT_ALLOWED();
       // Counted until the connection is in `live`, or it failed: a dial is not free.
@@ -346,12 +349,14 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
       const sessions = new Set(grant.sessions ?? []);
       // The host makes the folder of a session of Canoa's own chat too, for the site its grant names, so the chat does not name one:
       // the host is given the folder it made when the session is opened again. Only a page's links are held to its mode rules.
-      const keepsFolders = placedByHost || (origin === ownOrigin && typeof grant.site === "string");
+      const keepsFolders = website || typeof grant.site === "string";
       const folders = new Map(keepsFolders ? Object.entries(grant.folders ?? {}) : []);
       // Whatever the stored grant says, a site cannot approve for the agents on this computer.
       const { names, peers } = await hereOf(store);
+      // A folder the person typed goes with the site's mark, for an agent elsewhere that does not know the mark.
+      const folder = placedByHost || (keepsFolders && !(website && typeof grant.cwd === "string")) ? "provider" : undefined;
       // Canoa's own pages are the one grant that may pass more than a page does in a session request.
-      const scope = new Scope({ ...grant, folder: keepsFolders ? "provider" : undefined, own: origin === ownOrigin, permissions: origin !== ownOrigin && (placedByHost || runsHere(agent, names, peers)) ? false : grant.permissions, sessions }, origin);
+      const scope = new Scope({ ...grant, folder, own: origin === ownOrigin, permissions: origin !== ownOrigin && (placedByHost || runsHere(agent, names, peers)) ? false : grant.permissions, sessions }, origin);
       const conn = entry.nextConn++;
       const link = {
         conn, entry, channel, scope, grant, sessions, site, placedByHost, keepsFolders, folders, label: agent.label, categories: new Map(), names: new Map(), approval: undefined, initId: undefined, denied: false,
@@ -444,8 +449,9 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
   }
 
   /**
-   * A session of the person's own Canoa runs in a scratch folder the host makes for `site`, never in one this side names. A page's
-   * session is reopened in the folder the host reported for it, which only this side knows: the page never sees a path.
+   * Marks what opens a connection or a session with the site that asks. A Canoa runs that session in a scratch folder it makes for
+   * `site`, never in one this side names. A page's session is reopened in the folder the host reported for it, which only this side
+   * knows: the page never sees a path.
    */
   function inSite(link, text) {
     let message;
@@ -459,7 +465,8 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
     // The host starts the agent at the first message, and starts a site's without the person's own MCP servers.
     if (message?.method === "initialize" && !own) return JSON.stringify({ ...message, params: { ...message.params, _meta: { [SITE_META]: { site: link.site } } } });
     if (!["session/new", "session/load", "session/resume"].includes(message?.method)) return text;
-    const tools = own || link.entry.tabId === undefined ? undefined : pageTools.get(pageToolsKey(link.entry.origin, link.entry.tabId));
+    // The pane is this computer's, so only its own Canoa is given the token.
+    const tools = !link.placedByHost || link.entry.tabId === undefined ? undefined : pageTools.get(pageToolsKey(link.entry.origin, link.entry.tabId));
     const siteMeta = own ? { site: link.site, own: true } : tools ? { site: link.site, tools: tools.apps, pane: tools.pane } : { site: link.site };
     const params = { ...message.params, _meta: { [SITE_META]: siteMeta } };
     if (link.keepsFolders && message.method !== "session/new") {

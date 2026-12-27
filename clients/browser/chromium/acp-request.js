@@ -304,7 +304,9 @@ function grantView(details) {
       added.push(agent);
       row(agent, true, true);
     }),
-    element("label", { textContent: "Working directory for its sessions (for agents added by hand; Canoa on this computer makes its own)" }), cwd,
+    element("label", { textContent: details.own
+      ? "Working directory for its sessions (for agents added by hand; Canoa on this computer makes its own)"
+      : "Working directory for its sessions (only for an agent that is not Canoa's: a Canoa, here or on another machine, makes its own for this site)" }), cwd,
     element("label", { textContent: "For how long" }), lifetime,
     ...(details.own ? [] : [element("label", { className: "pick" }, approve,
       element("span", { className: "warn", textContent: "This site can approve what the agent does for me" })),

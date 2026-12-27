@@ -1188,10 +1188,12 @@ program = {}
     assert!(plain["unknown_because"].is_string());
 }
 
-/// The arguments each agent's program starts a session with, for a client whose `initialize` carries `meta`. The person has a
-/// server of their own in each agent's configuration.
+/// The arguments each agent's program starts a session with, for a client on another machine whose `initialize` and `session/new`
+/// carry `meta`, the second with a folder its person typed too. The person here has a server of their own in each agent's
+/// configuration.
 fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
     let scratch = Scratch::new();
+    let documents = scratch.0.join("documents");
     let (claude, codex) = (standin(&scratch, "claude"), standin(&scratch, "codex"));
     let (claude_home, codex_home) = (scratch.0.join("claude-home"), scratch.0.join("codex-home"));
     // With a login each: the host refuses a session on an agent nobody is signed in to.
@@ -1216,6 +1218,7 @@ fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
     let (record, mut env) = env_of(&scratch);
     env.push(("CLAUDE_CONFIG_DIR", claude_home.into_os_string()));
     env.push(("CODEX_HOME", codex_home.into_os_string()));
+    env.push(("XDG_DOCUMENTS_DIR", documents.clone().into_os_string()));
     let config = format!(
         "[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\n[host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n[host.agents.Codex.settings.config]\nhide_agent_reasoning = \"true\"\n",
         quoted(&claude.to_string_lossy()),
@@ -1232,8 +1235,20 @@ fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
                 json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
             )
             .expect("initialize is answered");
-            rpc.request("session/new", json!({"cwd": dir, "mcpServers": []}))
+            let opened = rpc
+                .request(
+                    "session/new",
+                    json!({"cwd": dir, "mcpServers": [], "_meta": meta}),
+                )
                 .expect("a session opens");
+            let told = &opened["_meta"][SITE];
+            assert_eq!(
+                told["folder"]
+                    .as_str()
+                    .is_some_and(|folder| Path::new(folder).starts_with(&documents)),
+                meta.get(SITE).is_some(),
+                "a site's session is in a folder of the host's, not the typed one: {opened}"
+            );
         })
         .expect("served");
     }
@@ -1247,9 +1262,10 @@ fn started_with(meta: &Value) -> (Vec<String>, Vec<String>) {
     (of("claude"), of("codex"))
 }
 
+const SITE: &str = "dev.boriken.canoa/site";
+
 #[test]
 fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent() {
-    const SITE: &str = "dev.boriken.canoa/site";
     let strict = |args: &[String]| args.iter().any(|arg| arg == "--strict-mcp-config");
     let off = |args: &[String]| {
         args.iter()
