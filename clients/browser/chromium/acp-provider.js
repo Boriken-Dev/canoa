@@ -247,7 +247,11 @@ function installLocalHost() {
       // here all the same, and the person is told the host still lists the key.
       answer = (async () => {
         let notice;
-        if ((await pinnedHost()) !== null) {
+        // First of all what the person asked for: the host may take its time, or never answer.
+        const before = await pinnedHost();
+        if (before !== null) {
+          await drive.unpaired(before.peer);
+          localTools.stop();
           try {
             await controlCall("peer/forget", {});
           } catch (error) {
@@ -256,7 +260,6 @@ function installLocalHost() {
         }
         const before = await pinnedHost();
         await write("local", LOCAL_PIN, null);
-        if (before !== null) await drive.unpaired(before.peer);
         // Nothing of this browser stays offered to a Canoa it no longer trusts.
         localTools.stop();
         await syncLocalAlarm().catch(() => {});

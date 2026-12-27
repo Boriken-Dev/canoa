@@ -132,7 +132,7 @@ try {
   };
 
   /** What the build without the debugger does as the other one does. */
-  const BOTH = ["on", "origin", "snapshot", "plain", "log", "page", "stop"];
+  const BOTH = ["on", "origin", "snapshot", "plain", "log", "page", "stop", "unpair"];
   const check = async (name, run) => {
     if (plain ? !BOTH.includes(name.split(":")[0]) : name.startsWith("plain:")) return;
     if (only.length > 0 && !["on", ...only].includes(name.split(":")[0])) return;
@@ -439,6 +439,22 @@ try {
     assert.match(await fresh(), /Orders/);
   });
   await traced();
+  await check("unpair: ends the agents at once, whatever the host does", async () => {
+    // A host that is there and never answers.
+    await worker.run(`(() => {
+      const none = { addListener() {} };
+      chrome.runtime.connectNative = () => ({ postMessage() {}, disconnect() {}, onMessage: none, onDisconnect: none });
+      return chrome.storage.local.set({ canoa_local_host: { peer: "${MACHINE}", method: "noise" } });
+    })()`);
+    await fresh();
+    const began = Date.now();
+    const waiting = call("browser_wait", { text: "never", timeout_seconds: 60 }).then(() => null, (error) => error);
+    await sleep(300);
+    await options.run('void chrome.runtime.sendMessage({ type: "canoa.host.unpair" })');
+    assert.match((await waiting).message, /person stopped/);
+    assert.ok(Date.now() - began < 3_000, `${Date.now() - began} ms`);
+    await refused(() => call("browser_list_tabs"), /not allowed/);
+  });
   if (failed > 0) console.log(worker.logs.slice(-20).join("\n"));
 } catch (error) {
   failed += 1;
