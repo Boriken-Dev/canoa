@@ -808,7 +808,7 @@ fn raw_status(info: &rustix::process::WaitIdStatus) -> i32 {
 }
 
 /// Starts the agents a [`coqui_acp_bridge::agent::Agent`] runs: as children of the host's own process starter when one is
-/// installed, and as this process's own otherwise.
+/// installed, and as this process's own otherwise, which puts no mark of an agent's on them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Agents;
 
