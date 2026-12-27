@@ -535,6 +535,17 @@ fn with_no_host_running_the_command_starts_one_that_listens_as_usual_and_ends_wh
         assert!(held(&home), "the host ended with a client linked");
         third.close_input();
     });
+    // So does a session it keeps, with no turn running and nobody attached: its agent may have left work running.
+    std::thread::sleep(Duration::from_secs(IDLE * 3));
+    assert!(held(&home), "the host ended with a session kept");
+    let fourth = Pipes::start(&scratch.0, &home, &["--config", &config]);
+    linked(&fourth, |mux| {
+        let stream = mux.open("shared").expect("a link");
+        let link = Acp(&stream);
+        link.attach(&session, &dir);
+        link.request(3, "session/close", json!({"sessionId": session}));
+        fourth.close_input();
+    });
     assert!(freed(&home), "the host stayed with nothing using it");
     assert!(TcpStream::connect(address).is_err(), "it still listens");
 }
@@ -560,6 +571,7 @@ fn two_links_started_at_once_reach_one_host() {
             assert_eq!(said(&beside.attach(&session, &dir)), "echo: one");
             second.close_input();
         });
+        link.request(4, "session/close", json!({"sessionId": session}));
         first.close_input();
     });
     for pipes in [&first, &second] {

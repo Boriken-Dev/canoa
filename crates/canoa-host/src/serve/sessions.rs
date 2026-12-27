@@ -1772,10 +1772,11 @@ fn open<C: Channel>(
     };
     let driving = {
         let (shared, session) = (Arc::clone(shared), Arc::clone(&session));
-        // The session kept is the host's own: a turn of it is what uses the host.
+        // A session kept uses the host for as long as it is kept: its agent may have left work running, which a host that ends
+        // for being unused must not end.
         let kept = shared
             .activity
-            .hold_own_for(crate::activity::kind::SESSION, &served.name);
+            .hold_for(crate::activity::kind::SESSION, &served.name);
         thread::Builder::new()
             .name("canoa-session".to_owned())
             .spawn(move || {

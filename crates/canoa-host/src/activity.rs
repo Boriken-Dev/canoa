@@ -297,7 +297,7 @@ mod tests {
     fn what_the_host_holds_for_itself_keeps_it_busy_and_leaves_it_unused() {
         let ledger = ActivityLedger::new();
         let _awake = ledger.hold_own(kind::AWAKE);
-        let kept = ledger.hold_own_for(kind::SESSION, "Claude");
+        let kept = ledger.hold_own_for(kind::CONNECTION, "Claude");
         std::thread::sleep(Duration::from_millis(60));
         assert!(ledger.activity().busy);
         assert!(ledger.unused_for() >= Duration::from_millis(60));
