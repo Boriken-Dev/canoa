@@ -3159,8 +3159,12 @@ fn the_browsers_address_is_read_past_trusted_networks_and_a_hop_that_is_no_addre
     );
     // The first hop not ours does not read: what stands left of it is the browser's own text, never a reason to look further.
     assert_eq!(seen("198.51.100.79, junk, 10.0.0.9"), unknown);
-    assert_eq!(seen("198.51.100.79, 203.0.113.5:443, 10.0.0.9"), unknown);
     assert_eq!(seen("198.51.100.79, , 10.0.0.9"), unknown);
+    // Some proxies write a port after the address; it is dropped.
+    assert_eq!(
+        seen("198.51.100.79, 203.0.113.5:443, 10.0.0.9"),
+        "203.0.113.5".parse::<IpAddr>().unwrap()
+    );
     // Every hop ours, or no header: not known, never the proxy's address.
     assert_eq!(seen("10.0.0.9"), unknown);
 }

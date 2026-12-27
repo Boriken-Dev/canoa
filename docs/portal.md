@@ -535,9 +535,9 @@ is enough alone, from anywhere.
   proxy_set_header X-Real-IP $remote_addr;      # with client_address_header = "x-real-ip"
   ```
 
-  When the header is missing, every hop in it is in `trusted_proxies`, or the first hop that is not is no address (text, an
-  address with a port, an empty item), the address is **unknown**; what stands left of that hop is the browser's own text and is
-  never read. An unknown address matches no
+  A port after an address (`203.0.113.5:443`, `[2001:db8::1]:443`) is dropped. When the header is missing, every hop in it is in
+  `trusted_proxies`, or the first hop that is not is no address (text, an empty item), the address is **unknown**; what stands
+  left of that hop is the browser's own text and is never read. An unknown address matches no
   network, and the policy is told so, never a placeholder. Addresses are compared as the address they are
   (`::ffff:10.0.0.1` is `10.0.0.1`). **List every proxy in front of the portal in `trusted_proxies`.** With HAProxy in front of
   nginx, nginx puts the address it was connected from in the header, and that is HAProxy's own, inside your network, whenever

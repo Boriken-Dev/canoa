@@ -736,6 +736,14 @@ impl Settings {
     /// A message naming the setting and the entry refused, for an entry of `trusted_proxies` that is no address or network, `any`
     /// or a network of prefix 0, a header name that is none, or a `client_address_header` of `forwarded`.
     pub fn proxies(&self) -> Result<coqui_access_claims::forwarded::Proxies, String> {
+        // The shared reader takes RFC 7239; the portal's setting names a header that lists bare addresses.
+        if self
+            .client_address_header
+            .trim()
+            .eq_ignore_ascii_case("forwarded")
+        {
+            return Err("client_address_header: `forwarded` is not read".to_owned());
+        }
         let mut trust = coqui_access_claims::forwarded::ProxyTrust::default();
         trust.trusted.clone_from(&self.trusted_proxies);
         trust.address_header.clone_from(&self.client_address_header);
