@@ -3295,9 +3295,13 @@ fn a_role_is_a_name_for_agents_with_an_account_a_model_an_effort_and_a_profile_i
         role.strategies.as_slice(),
         [coqui_acp_pool::Strategy::Priority]
     );
-    assert!(role.stick && !role.retry_task);
+    assert!(role.stick && role.retry_task);
     assert_eq!(role.handover, crate::config::Handover::Auto);
     assert!(role.resume_prompt.is_none() && role.needs.is_empty());
+    // A role that says so keeps its task where it started.
+    let kept = parse("[host.roles.executor]\nretry_task = false\nmembers = [{ agent = \"Pi\" }]\n")
+        .expect("parses");
+    assert!(!kept.roles["executor"].retry_task);
 }
 
 #[test]

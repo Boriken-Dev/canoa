@@ -447,7 +447,7 @@ pub(super) fn role_of(
         stick: raw.stick.unwrap_or(true),
         handover,
         resume_prompt: raw.resume_prompt.filter(|text| !text.trim().is_empty()),
-        retry_task: raw.retry_task.unwrap_or(false),
+        retry_task: raw.retry_task.unwrap_or(true),
         run,
         members,
     };

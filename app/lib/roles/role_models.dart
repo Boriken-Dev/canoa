@@ -134,7 +134,7 @@ final class RoleInfo {
     this.stick = true,
     this.handover = 'auto',
     this.resumePrompt,
-    this.retryTask = false,
+    this.retryTask = true,
     this.runLimits = const {},
     this.serving,
     this.members = const [],
@@ -151,7 +151,7 @@ final class RoleInfo {
       stick: json['stick'] != false,
       handover: _text(json['handover']) ?? 'auto',
       resumePrompt: _text(json['resume_prompt']),
-      retryTask: json['retry_task'] == true,
+      retryTask: json['retry_task'] != false,
       runLimits: {
         if (json['run_limits'] is Map)
           for (final MapEntry(:key, :value) in (json['run_limits'] as Map).entries)
@@ -195,7 +195,7 @@ final class RoleInfo {
     'stick': stick,
     'handover': handover,
     'resume_prompt': ?resumePrompt,
-    if (retryTask) 'retry_task': true,
+    if (!retryTask) 'retry_task': false,
     ...runLimits,
     'members': [for (final each in members) each.toTable()],
   };

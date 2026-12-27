@@ -267,7 +267,7 @@ class _RoleDialogState extends State<RoleDialog> {
   late final bool _bytesToo = _attachUnit == 'b';
   late String _handover = widget.role?.handover ?? 'auto';
   late bool _stick = widget.role?.stick ?? true;
-  late bool _retry = widget.role?.retryTask ?? false;
+  late bool _retry = widget.role?.retryTask ?? true;
   late final List<_MemberDraft> _members = [for (final each in widget.role?.members ?? const <RoleMember>[]) _MemberDraft(each)];
   bool _saving = false;
   String? _problem;

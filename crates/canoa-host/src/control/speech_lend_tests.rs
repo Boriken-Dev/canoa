@@ -1467,7 +1467,7 @@ fn a_task_asking_for_a_role_is_given_the_member_with_usage_left_and_never_one_th
     assert_eq!(first.seat.agent, "Claude");
     assert_eq!(first.seat.account.as_deref(), Some("moved"));
     assert_eq!(first.why, "start");
-    assert!(!first.retry, "a role retries a task only when it says so");
+    assert!(first.retry, "a role retries a task unless it says not to");
     // A member that has had the task is left out, so the next takes it; once each has had it, none is left.
     let second = control
         .delegation_pick("planner", &none, std::slice::from_ref(&first.seat.id), &[])

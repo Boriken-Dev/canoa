@@ -115,6 +115,26 @@ void main() {
     expect(find.byKey(const Key('role executor')), findsOneWidget, reason: 'the list is read again after the write');
   });
 
+  testWidgets('a new role goes on with its next member unless the switch is turned off, and only off is written', (tester) async {
+    final (_, host) = await showRoles(tester, host: FakeRolesHost());
+    await tester.tap(find.byKey(const Key('add-role')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byKey(const Key('role-name')), 'executor');
+    await tester.tap(find.byKey(const Key('role-add-member')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('role-retry')));
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('role-retry'))).value, isTrue);
+    await tester.tap(find.byKey(const Key('role-retry')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('role-save')));
+    await tester.tap(find.byKey(const Key('role-save')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(host.written.single.$2['retry_task'], false);
+  });
+
   testWidgets('a name the host would refuse is not sent, and the host\'s own refusal is shown as it wrote it', (tester) async {
     final (_, host) = await showRoles(tester, host: FakeRolesHost());
     await tester.tap(find.byKey(const Key('add-role')));

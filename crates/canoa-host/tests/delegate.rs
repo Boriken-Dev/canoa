@@ -2444,7 +2444,7 @@ fn roled() -> String {
     format!(
         "{}{}{}\
          [host.roles.work]\nretry_task = true\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n\
-         [host.roles.once]\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n\
+         [host.roles.once]\nretry_task = false\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n\
          [host.roles.nothing]\nretry_task = true\nmembers = [{{ agent = \"spent\" }}]\n",
         agent("parent", "default,manual,bypass", ""),
         agent(
