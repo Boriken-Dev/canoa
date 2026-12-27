@@ -2170,6 +2170,36 @@ fn a_run_with_every_member_left_out_or_full_ends_with_4_and_says_which() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
+/// A name the role has no member on would leave nothing out either.
+#[test]
+fn a_name_left_out_that_no_member_of_the_role_runs_on_is_refused() {
+    let agent = quoted(&example("stdio_agent", false).to_string_lossy());
+    let place = Place::new(&format!(
+        "{}[host.agents.cy]\nprogram = {agent}\nargs = [\"--scripted\"]\nlisten = \"127.0.0.1:0\"\n",
+        two_members()
+    ));
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let output = place.run(&[
+        "run",
+        "--role",
+        "r",
+        "--not",
+        "cy",
+        "--cwd",
+        place.work().to_str().expect("text"),
+        "--brief",
+        brief.to_str().expect("text"),
+    ]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("no member of role r runs on \"cy\""),
+        "{}",
+        said(&output)
+    );
+    assert!(place.tasks().is_empty());
+}
+
 /// A name canoa.cfg does not have would leave nothing out, and `--not` is a role's.
 #[test]
 fn a_name_left_out_that_nothing_has_is_refused_and_an_agent_run_takes_none() {

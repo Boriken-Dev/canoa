@@ -268,6 +268,21 @@ pub(super) fn prepare(
             canoa::brand::CONFIG_FILE
         )));
     }
+    // So would a name no member of the role runs on. The role `default` made for a run that names none is not in canoa.cfg,
+    // and its members are not checked.
+    if let Some((role, members)) = role
+        .as_deref()
+        .and_then(|role| Some((role, &config.roles.get(role)?.members)))
+        && let Some(name) = start.left_out.iter().find(|name| {
+            !members
+                .iter()
+                .any(|member| crate::roles::runs_on(&config, member, name))
+        })
+    {
+        return Err(Failed::usage(format!(
+            "no member of role {role} runs on {name:?}, so leaving it out would change nothing"
+        )));
+    }
     let home = home_of(front)?;
     // A home a run makes is this user's alone, as the runs in it are.
     if !home.dir().exists() {
