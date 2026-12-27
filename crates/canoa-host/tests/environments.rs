@@ -742,6 +742,16 @@ fn nothing_about_the_agents_mark_is_sent_to_an_environment_on_another_computer()
             if cfg!(windows) {
                 std::fs::copy(&installed, bin.join("claude.exe")).expect("and here");
             }
+            // The stand-in for another computer runs an absolute path as the file of that path under its folder, so what
+            // the entry and the terminal name is there too. A Windows path is not rewritten.
+            #[cfg(unix)]
+            for program in [example("stdio_agent", false), PathBuf::from("/bin/sh")] {
+                let there = path
+                    .join("alpha")
+                    .join(program.strip_prefix("/").expect("an absolute path"));
+                std::fs::create_dir_all(there.parent().expect("a folder")).expect("a folder");
+                std::os::unix::fs::symlink(&program, there).expect("the program is there");
+            }
             let flags = "args = [\"--scripted\", \"--mcp-http\"]";
             format!(
                 "{alpha}{}{}{}[host.agents.Claude]\nharness = \"claude\"\nlisten = \"127.0.0.1:0\"\nenvironment = \"alpha\"\n",
