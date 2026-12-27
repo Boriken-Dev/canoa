@@ -608,8 +608,13 @@ problem in `[about]`, store metadata, never does. {{ name }} applies:
   `routing` or a skill fetched from elsewhere. An option's value is the one in `[overlays.NAME] options`, else the
   manifest's `default`; a **sensitive** option is never put in text, and a value of another type than the option declares
   refuses the text that reads it (the report names the option, never the value);
-- `requires`, among the overlays `[overlays]` names: a missing one is noted and the overlay applies without it, and
-  overlays in a cycle are left out.
+- `requires`: each overlay it names comes in with the overlay that requires it, once, from the folder `[overlays]` names
+  for it or else its installed copy, also when the profile, the loadout or the session's choice does not list it. The
+  session's report says which overlay requires it. Its MCP servers, hooks and variables follow the same rules as those of a
+  listed overlay, and stay off until the same settings allow them (`allow_mcp`, `allow_hooks`). `requires` does not change
+  the order overlays apply in, which is by `priority` and then name. Nothing is installed by itself: a required overlay
+  that is not installed, or does not match its `pin` or its record, is reported with the overlay that requires it and how
+  to install it, and that overlay applies without it. Overlays in a cycle are left out, and the report gives the chain.
 
 What an overlay needs of the computer it runs on (`runtime`: the operating systems it supports, a Python or Node.js of a
 minimum version, commands, and the interpreters its scripts name) is checked when a session starts, against the `PATH` the

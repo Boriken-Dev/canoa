@@ -14,7 +14,7 @@ use super::super::{
     AosLayer, Change, Layer, LayerId, LayerKind, OverlayInput, Secret, Skill, overlay_layer,
 };
 use super::super::{commands, needs, overlay, prepare};
-use super::{Item, State, cache, fetched, hooks};
+use super::{Item, State, cache, fetched, hooks, requires};
 use crate::config::{HostProfile, OverlayFolder};
 
 /// The longest initial context a session is given, in UTF-8 bytes, every layer's together.
@@ -94,6 +94,12 @@ pub(super) struct ReadOverlay {
     /// The skills it names from elsewhere that the app fetched and that passed the checks, by the name it gives each:
     /// their files by path.
     pub(super) fetched: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
+    /// Its manifest, when it can be read.
+    pub(super) manifest: Option<aos::Document>,
+    /// Whether the profile lists it, rather than an overlay that requires it bringing it in.
+    pub(super) listed: bool,
+    /// The overlays applied with it that require it.
+    pub(super) required_by: Vec<String>,
 }
 
 impl ReadOverlay {
@@ -176,47 +182,59 @@ fn read_installed(store: &Path, identity: &str) -> Result<(OverlayTree, String),
     Ok((tree, expected))
 }
 
-/// Each overlay `host` names, read for this connection: from the folder `[overlays]` names for it, else from
-/// `overlays/NAME` beside canoa.cfg, checked against the digest of the record the app wrote when it installed it,
-/// `overlays/NAME.json`. One that cannot be read or does not match is left out.
+/// The overlay `identity`, read for this connection: from the folder `[overlays]` names for it, else from `overlays/NAME`
+/// beside canoa.cfg, checked against the digest of the record the app wrote when it installed it, `overlays/NAME.json`.
+///
+/// # Errors
+///
+/// Why it is left out: it cannot be read or does not match.
+pub(super) fn read_one(
+    host: &HostProfile,
+    identity: &str,
+    notes: &mut Vec<Item>,
+) -> Result<ReadOverlay, String> {
+    let layer = LayerId::new(LayerKind::Overlay, identity.to_owned());
+    let store = host.directory.join("overlays");
+    let (root, (tree, digest)) = match host.overlay_folders.get(identity) {
+        Some(folder) => (folder.dir.clone(), read_folder(folder)?),
+        None => (store.join(identity), read_installed(&store, identity)?),
+    };
+    let fetched = fetched_skills(&store, identity, &tree, &layer, &host.skill_pins, notes);
+    let manifest = aos::read_overlay(&tree, &Settings::default())
+        .ok()
+        .map(|read| read.manifest);
+    let serve = manifest.as_ref().is_some_and(|manifest| {
+        aos::knowledge_plan(manifest, &tree, host.kb_choice.get(identity).copied()).served
+    });
+    Ok(ReadOverlay {
+        identity: identity.to_owned(),
+        root: root.to_string_lossy().into_owned(),
+        digest,
+        tree,
+        serve,
+        fetched,
+        manifest,
+        listed: true,
+        required_by: Vec::new(),
+    })
+}
+
+/// Each overlay `host` names and each one those require (`requires`), read for this connection. One that cannot be had is
+/// left out and said in `notes`.
 pub(super) fn read_overlays(host: &HostProfile, notes: &mut Vec<Item>) -> Vec<ReadOverlay> {
     let mut out = Vec::new();
-    let store = host.directory.join("overlays");
     for identity in &host.overlays {
-        let layer = LayerId::new(LayerKind::Overlay, identity.clone());
-        let read = match host.overlay_folders.get(identity) {
-            Some(folder) => {
-                read_folder(folder).map(|(tree, digest)| (folder.dir.clone(), tree, digest))
-            }
-            None => read_installed(&store, identity)
-                .map(|(tree, digest)| (store.join(identity), tree, digest)),
-        };
-        let (root, tree, digest) = match read {
-            Ok(read) => read,
-            Err(why) => {
-                notes.push(Item::new(
-                    "overlay",
-                    &layer,
-                    State::Refused,
-                    format!("left out: {why}"),
-                ));
-                continue;
-            }
-        };
-        let fetched = fetched_skills(&store, identity, &tree, &layer, &host.skill_pins, notes);
-        let serve = aos::read_overlay(&tree, &Settings::default()).is_ok_and(|read| {
-            aos::knowledge_plan(&read.manifest, &tree, host.kb_choice.get(identity).copied()).served
-        });
-        out.push(ReadOverlay {
-            identity: identity.clone(),
-            root: root.to_string_lossy().into_owned(),
-            digest,
-            tree,
-            serve,
-            fetched,
-        });
+        match read_one(host, identity, notes) {
+            Ok(overlay) => out.push(overlay),
+            Err(why) => notes.push(Item::new(
+                "overlay",
+                LayerId::new(LayerKind::Overlay, identity.clone()),
+                State::Refused,
+                format!("left out: {why}"),
+            )),
+        }
     }
-    out
+    requires::follow(host, out, notes)
 }
 
 /// What each of `layers` needs of this computer, what preparing it made, and the commands it exposes, as report lines in `notes`;
@@ -503,12 +521,23 @@ pub(super) fn layers_of(
                         "overlay",
                         LayerId::new(LayerKind::Overlay, overlay.identity.clone()),
                         State::Refused,
-                        format!("left out: a hook of it fails closed and its hooks are not allowed; {CONFIG_FILE}'s allow_hooks of a profile, or agents.NAME.hooks, {}", if host.overlay_folders.contains_key(&overlay.identity) { "allows them with true or names the digest that does" } else { "names the digest that allows them" }),
+                        format!("left out: a hook of it fails closed and its hooks are not allowed; {CONFIG_FILE}'s allow_hooks of a profile, or agents.NAME.hooks, {}{}", if host.overlay_folders.contains_key(&overlay.identity) { "allows them with true or names the digest that does" } else { "names the digest that allows them" }, requires::needed(&overlay.required_by)),
                     ));
                 }
             }
             Ok(mut layer) => {
                 let key = aos::normalize_name(&overlay.identity);
+                if harness.is_none() && !overlay.listed {
+                    notes.push(Item::new(
+                        "overlay",
+                        &layer.id,
+                        State::Applied,
+                        format!(
+                            "applied because {} requires it",
+                            overlay.required_by.join(", ")
+                        ),
+                    ));
+                }
                 if let Some(aos) = layer.aos.as_mut() {
                     aos.allowed = host
                         .hooks_allowed_at(&overlay.identity, &aos.digest)
@@ -553,7 +582,10 @@ pub(super) fn layers_of(
                         "overlay",
                         LayerId::new(LayerKind::Overlay, overlay.identity.clone()),
                         State::Refused,
-                        format!("left out: {refusal}"),
+                        format!(
+                            "left out: {refusal}{}",
+                            requires::needed(&overlay.required_by)
+                        ),
                     ));
                 }
             }

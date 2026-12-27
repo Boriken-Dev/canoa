@@ -236,7 +236,12 @@ command = "/usr/local/bin/lint-mcp"
   which the host answers itself with git, may come before it. A client never sends a
   profile's contents: every value comes from {{ config_file }}. It may narrow which of the profile's overlays one connection
   starts with, as a list of names in `_meta["dev.boriken.canoa/overlays"]`: a name the profile does not list adds
-  nothing, and the report says which overlays were not chosen.
+  nothing, and the report says which overlays were not chosen. One that a chosen overlay requires still comes in.
+- **What an overlay requires** (`requires` in its manifest) comes in with it when this computer has it: the folder
+  `[overlays]` names, else the installed copy. The profile does not have to list it. The report says
+  `applied because NAME requires it`, and its servers, hooks and env scripts stay off until the settings below allow
+  them, as for a listed overlay. One that is missing is reported and what requires it applies without it; overlays in a
+  cycle are left out.
 - **The environment** reaches the agent's process when it starts, on the first line of its standard input through
   `{{ program }} launch`, never on a command line. A reference (`from_env`, `from_file`) is read from the host's own
   environment and files when the connection starts; one that cannot be read starts no agent.

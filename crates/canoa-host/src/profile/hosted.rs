@@ -36,6 +36,7 @@ mod parts;
 mod private;
 pub(crate) use private::Private;
 mod project_context;
+mod requires;
 mod template;
 
 #[cfg(test)]

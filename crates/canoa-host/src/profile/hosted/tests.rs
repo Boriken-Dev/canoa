@@ -6,6 +6,8 @@ use super::*;
 use crate::config::Config;
 use crate::scope::Scope;
 
+mod requires_tests;
+
 /// Where Codex looks for the skills of a directory it is given, which its description says.
 const AGENT_SKILLS: &str = ".agents/skills";
 
