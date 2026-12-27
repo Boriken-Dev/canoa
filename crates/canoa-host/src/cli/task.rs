@@ -1446,7 +1446,10 @@ fn follow_up_when(
         let refused = match &begun {
             super::run::Begun::Ended(new)
                 if new.state == state::REJECTED
-                    && new.last_kind.as_deref() == Some(runs::refusal::NO_ROOM) =>
+                    && matches!(
+                        new.last_kind.as_deref(),
+                        Some(runs::refusal::NO_ROOM | runs::refusal::USED_UP)
+                    ) =>
             {
                 new
             }
@@ -1462,8 +1465,8 @@ fn follow_up_when(
             || "the run's login".to_owned(),
             |login| format!("login {}", runs::seats::shown_login(login)),
         );
-        // The pick's reasons say whether usage is what keeps the members out.
-        let used_up = why.contains(": UsedUp") || why.contains(": Refused");
+        // The kind of the pick's refusal says whether usage is what keeps the members out.
+        let used_up = refused.last_kind.as_deref() == Some(runs::refusal::USED_UP);
         if wait {
             if !said {
                 said = true;

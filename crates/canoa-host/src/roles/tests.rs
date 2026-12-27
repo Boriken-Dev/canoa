@@ -397,7 +397,7 @@ fn a_session_whose_turn_a_limit_ended_moves_to_the_next_member_cleaned_and_goes_
     assert_eq!(sent[0].0, "Claude/work2///:moved-session");
     assert_eq!(
         sent[0].1,
-        [json!({"type": "text", "text": coqui_acp_pool::DEFAULT_CONTINUATION})]
+        [json!({"type": "text", "text": crate::roles::switch::CONTINUE})]
     );
     assert!(matches!(moved.resume, Resume::Continue(_)));
 }

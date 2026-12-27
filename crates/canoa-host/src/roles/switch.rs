@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LimitHit};
-use coqui_acp_history::{Body, Document, LossReport, Stop, StopReason, TurnRecord};
+use coqui_acp_history::{Body, Document, Line, LossReport, Stop, StopReason, TurnRecord};
 use coqui_acp_pool::{
     AtTurn, Carried, Carry, Cleaning, Ended, Member, Pool, Resume, Started, Starter, Switchboard,
 };
@@ -31,12 +31,19 @@ use crate::delegate::{self, ChildContext};
 /// never reaches an agent, since the cleaner drops every line that holds it.
 pub(crate) const NOTICE_META: &str = "dev.boriken.canoa/notice";
 
+/// What a session that went along is told to go on with.
+pub(crate) const CONTINUE: &str = "Continue from where you left off.";
+
 /// The words the programs themselves say a limit with: narrow enough to take out of an agent's work.
 const PROGRAMS_LIMIT_WORDS: [&str; 3] = [
     "usage limit reached",
     "hit your limit",
     "hit your usage limit",
 ];
+
+/// What a call the limit left open is closed with: a push or a migration must not run twice.
+const UNFINISHED: &str =
+    "Did not finish: the turn ended while it ran. Check what it did before repeating it.";
 
 /// How long the turn that continues a moved session may run before the host gives up waiting for it.
 const CONTINUE_FOR: Duration = Duration::from_secs(3600);
@@ -184,7 +191,7 @@ pub(crate) fn convert(
     phrases: &[&str],
     (ended, report): (Option<bool>, Option<&LimitHit>),
 ) -> Result<Converted, Unconverted> {
-    let history = hands
+    let mut history = hands
         .history(from, session, cwd)
         .map_err(|why| Unconverted { why, history: None })?;
     let ended = ended.unwrap_or_else(|| {
@@ -200,6 +207,9 @@ pub(crate) fn convert(
             })
             .unwrap_or(false)
     });
+    if ended {
+        close_open_calls(&mut history);
+    }
     let cleaned = cleaned_of(&history, phrases, ended, report);
     match hands.import(to, &cleaned.document, cwd) {
         Ok(imported) => Ok(Converted { imported, cleaned }),
@@ -231,7 +241,99 @@ fn cleaned_of(
     let again = Cleaning::new(&PROGRAMS_LIMIT_WORDS).notice_key(NOTICE_META);
     let mut cleaned = coqui_acp_pool::clean(&first.document, &again);
     cleaned.limit_text_left = first.limit_text_left && cleaned.removed.limit_text == 0;
+    scrub_results(&mut cleaned.document);
     cleaned
+}
+
+/// Where the last turn of `history` begins.
+fn last_turn(history: &Document) -> usize {
+    history
+        .lines
+        .iter()
+        .rposition(|line| matches!(line.body, Body::Prompt { .. }))
+        .map_or(0, |at| at + 1)
+}
+
+/// The id of the tool call `update` is about, and whether it says the call is over.
+fn call_of(update: &Value) -> Option<(&str, bool)> {
+    // typed-boundary: free-form an ACP update
+    let kind = update.get("sessionUpdate")?.as_str()?;
+    // typed-boundary: free-form an ACP update
+    let id = update.get("toolCallId")?.as_str()?;
+    // typed-boundary: free-form an ACP update
+    let status = update.get("status").and_then(Value::as_str);
+    matches!(kind, "tool_call" | "tool_call_update")
+        .then_some((id, matches!(status, Some("completed" | "failed"))))
+}
+
+/// Closes the calls the last turn left open as failed ones that say so; the cleaner would take them out, and the next agent
+/// would not know they ran.
+fn close_open_calls(history: &mut Document) {
+    let start = last_turn(history);
+    let mut open: Vec<String> = Vec::new();
+    let mut done: Vec<String> = Vec::new();
+    for line in &history.lines[start..] {
+        if let Body::Update { update } = &line.body
+            && let Some((id, over)) = call_of(update)
+        {
+            if over {
+                done.push(id.to_owned());
+            } else if !open.iter().any(|each| each == id) {
+                open.push(id.to_owned());
+            }
+        }
+    }
+    open.retain(|id| !done.contains(id));
+    let end = history.lines[start..]
+        .iter()
+        .position(|line| matches!(line.body, Body::TurnEnd { .. }))
+        .map_or(history.lines.len(), |at| start + at);
+    for (place, id) in open.into_iter().enumerate() {
+        // typed-boundary: free-form an ACP update
+        let update = json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "failed",
+            "content": [{"type": "content", "content": {"type": "text", "text": UNFINISHED}}]});
+        history
+            .lines
+            .insert(end + place, Line::new(Body::Update { update }));
+    }
+}
+
+/// Takes the lines in which a program says its limit out of what the last turn's calls answered: a helper stopped by the
+/// limit leaves them there.
+fn scrub_results(history: &mut Document) {
+    let start = last_turn(history);
+    for line in &mut history.lines[start..] {
+        if let Body::Update { update } = &mut line.body
+            && call_of(update).is_some()
+        {
+            for member in ["content", "rawOutput"] {
+                if let Some(value) = update.get_mut(member) {
+                    scrub(value);
+                }
+            }
+        }
+    }
+}
+
+fn scrub(value: &mut Value) {
+    let names_limit = |line: &str| {
+        let lower = line.to_ascii_lowercase();
+        PROGRAMS_LIMIT_WORDS
+            .iter()
+            .any(|words| lower.contains(words))
+    };
+    match value {
+        Value::String(text) if text.lines().any(names_limit) => {
+            *text = text
+                .lines()
+                .filter(|line| !names_limit(line))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        Value::Array(items) => items.iter_mut().for_each(scrub),
+        Value::Object(members) => members.values_mut().for_each(scrub),
+        _ => {}
+    }
 }
 
 /// The host's [`Starter`] for one session that moves: the session's folder, the words that name a limit, and, once the import is made,
@@ -413,9 +515,11 @@ impl Switch<'_> {
         if let Some(model) = end.model {
             ended = ended.model(model);
         }
-        if let Some(text) = &config.resume_prompt {
-            ended = ended.resume_text(text);
-        }
+        let resume = config
+            .resume_prompt
+            .as_deref()
+            .filter(|text| !text.trim().is_empty());
+        ended = ended.resume_text(resume.unwrap_or(CONTINUE));
         if let Some(report) = &end.report {
             ended = ended.report(report.clone());
         }

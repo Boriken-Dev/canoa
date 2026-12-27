@@ -280,15 +280,20 @@ impl DelegationAgent {
                 Ok(pick) => pick,
                 // Its login has no room: another member takes the follow-up, and the session with it.
                 Err(error) => {
-                    let (Some(member), true) = (
-                        pinned,
-                        crate::run::runner::refusal_of(&error) == crate::run::refusal::NO_ROOM,
-                    ) else {
+                    let kind = crate::run::runner::refusal_of(&error);
+                    let used_up = kind == crate::run::refusal::USED_UP;
+                    let (Some(member), true) =
+                        (pinned, used_up || kind == crate::run::refusal::NO_ROOM)
+                    else {
                         return Err(error);
                     };
                     let pick = role::pick(&engine, &session, &role, &[member.to_owned()]).map_err(
                         |mut other| {
-                            other.message = format!("{}; {}", error.message, other.message);
+                            let why = format!("{}; {}", error.message, other.message);
+                            if used_up {
+                                return role::NoPick::UsedUp(why).error();
+                            }
+                            other.message = why;
                             other
                         },
                     )?;

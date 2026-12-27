@@ -91,7 +91,7 @@ strategy = "priority"                 # optional: `priority` (the default: the f
 needs = ["chat"]                      # optional: capability names a member's model has to report; a model that reports none passes
 stick = true                          # optional: a running session stays on its member while it can serve
 handover = "auto"                     # optional: `auto` or `ask`: a move to a member of another harness waits for the person's yes
-resume_prompt = "Go on."              # optional: what continues a session that moved; absent is one line saying the previous agent's usage ran out
+resume_prompt = "Go on."              # optional: what continues a session that moved; absent is `Continue from where you left off.`
 retry_task = true                     # optional (default true): a task or run that hit a limit goes on with the next member
 members = [                           # in order; every value is what the host discovers, none is named by the host
   { agent = "Claude", account = "work", model = "opus", effort = "high", profile = "plan", priority = 0, max_concurrent = 1, stop_permille = 1000 },

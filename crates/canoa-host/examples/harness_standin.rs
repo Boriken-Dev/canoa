@@ -564,6 +564,40 @@ fn claude(args: &[String]) {
                             "message": half}),
                         );
                     }
+                    // Thinking, a helper the limit stopped, and a call the limit left with no result.
+                    if text.contains("left open") {
+                        let part = |id: &str, content: Value| {
+                            let message = json!({"id": format!("msg_standin_{turn}_{id}"), "type": "message",
+                                "role": "assistant", "model": "standin-small", "content": [content],
+                                "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}});
+                            keep("assistant", &message);
+                            send(
+                                &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
+                                "message": message}),
+                            );
+                        };
+                        part(
+                            "thought",
+                            json!({"type": "thinking", "thinking": "Plan it.", "signature": "sig"}),
+                        );
+                        part(
+                            "help",
+                            json!({"type": "tool_use", "id": "toolu_help", "name": "Task",
+                                "input": {"description": "help", "prompt": "help"}}),
+                        );
+                        let answered = json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_help",
+                            "content": "the helper got this far\nYou've hit your limit"}]});
+                        keep("user", &answered);
+                        send(
+                            &json!({"type": "user", "session_id": session, "parent_tool_use_id": null,
+                            "message": answered}),
+                        );
+                        part(
+                            "push",
+                            json!({"type": "tool_use", "id": "toolu_open", "name": "Bash",
+                                "input": {"command": "git push"}}),
+                        );
+                    }
                     let refusal = json!({"id": format!("msg_standin_{turn}_limit"), "type": "message", "role": "assistant",
                         "model": "<synthetic>", "content": [{"type": "text", "text": said}],
                         "stop_reason": "stop_sequence", "usage": {"input_tokens": 0, "output_tokens": 0}});

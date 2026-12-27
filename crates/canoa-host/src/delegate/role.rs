@@ -116,6 +116,8 @@ pub(crate) struct Moved {
     pub(crate) from: String,
     /// Why the agent's session could not go along, so the next one started from the task; `None` when it did.
     pub(crate) lost: Option<String>,
+    /// What a session that went along went without.
+    pub(crate) without: Vec<String>,
 }
 
 impl Run {
@@ -140,12 +142,15 @@ impl Run {
         if let Some(moved) = &self.moved {
             // typed-boundary: free-form A2A task metadata is an open map
             served["from"] = json!(moved.from);
-            // typed-boundary: free-form A2A task metadata is an open map
-            served["history"] = json!(if moved.lost.is_some() {
-                "started over"
+            let history = if moved.lost.is_some() {
+                "started over".to_owned()
+            } else if moved.without.is_empty() {
+                "carried".to_owned()
             } else {
-                "carried"
-            });
+                format!("carried, without: {}", moved.without.join(", "))
+            };
+            // typed-boundary: free-form A2A task metadata is an open map
+            served["history"] = json!(history);
             if let Some(why) = &moved.lost {
                 // typed-boundary: free-form A2A task metadata is an open map
                 served["historyLost"] = json!(why);
@@ -169,6 +174,8 @@ pub(crate) enum NoPick {
     Refused(String),
     /// Every member the caller may use is out of room, or has had the task.
     NoRoom(String),
+    /// Out of room, with usage among the reasons.
+    UsedUp(String),
     /// The choice could not be made (the accounts could not be read, the host is stopping).
     Failed(String),
 }
@@ -177,7 +184,7 @@ impl NoPick {
     /// The reason, in words.
     pub(crate) fn why(&self) -> &str {
         match self {
-            Self::Refused(why) | Self::NoRoom(why) | Self::Failed(why) => why,
+            Self::Refused(why) | Self::NoRoom(why) | Self::UsedUp(why) | Self::Failed(why) => why,
         }
     }
 
@@ -186,6 +193,7 @@ impl NoPick {
         match self {
             Self::Refused(_) => "refused",
             Self::NoRoom(_) => "no_room",
+            Self::UsedUp(_) => "used_up",
             Self::Failed(_) => "failed",
         }
     }
@@ -194,7 +202,7 @@ impl NoPick {
     /// failed, the reason's name in its metadata.
     pub(crate) fn error(&self) -> A2aError {
         let kind = match self {
-            Self::Refused(_) | Self::NoRoom(_) => ErrorKind::InvalidParams,
+            Self::Refused(_) | Self::NoRoom(_) | Self::UsedUp(_) => ErrorKind::InvalidParams,
             Self::Failed(_) => ErrorKind::Internal,
         };
         A2aError::new(kind, self.why()).with_metadata(NO_PICK, self.name())

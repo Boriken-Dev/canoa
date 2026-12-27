@@ -571,7 +571,7 @@ impl Control {
             }
             let assigned = board()
                 .assign(&ask, coqui_acp_history::TurnRecord::new(now))
-                .map_err(|none| NoPick::NoRoom(no_room(&none.0) + &note))?;
+                .map_err(|none| none_left(&none.0, &note))?;
             return Ok(pick(&assigned.chosen, None));
         };
         let candidates: Vec<String> = usable
@@ -639,11 +639,20 @@ impl Control {
                 let ticket = crate::run::seats::Ticket::new(book, run);
                 Ok(pick(&chosen, Some(std::sync::Arc::new(ticket))))
             }
-            Err(crate::run::seats::Refused::Choice(none)) => {
-                Err(NoPick::NoRoom(no_room(&none) + &note))
-            }
+            Err(crate::run::seats::Refused::Choice(none)) => Err(none_left(&none, &note)),
             Err(crate::run::seats::Refused::Failed(why)) => Err(NoPick::Failed(why)),
         }
+    }
+}
+
+/// Why no member of a role has room, with usage told apart from the rest.
+fn none_left(none: &NoneLeft, note: &str) -> crate::delegate::role::NoPick {
+    use crate::delegate::role::NoPick;
+    let why = no_room(none) + note;
+    if none.reasons.iter().any(|each| each.reason.is_allowance()) {
+        NoPick::UsedUp(why)
+    } else {
+        NoPick::NoRoom(why)
     }
 }
 

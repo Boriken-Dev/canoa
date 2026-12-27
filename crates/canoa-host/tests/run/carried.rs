@@ -73,6 +73,29 @@ fn a_message_after_a_limit_said_plainly_carries_none_of_its_words() {
 }
 
 #[test]
+fn a_carried_session_keeps_the_call_left_open_and_says_what_it_went_without() {
+    let place = both("claude", "codex");
+    let output = kept_run(&place, "limit, half way, left open", &[]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let id = place.tasks().into_keys().next().expect("the run");
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let held = sessions(&place, "codex");
+    let shown = json_of(&place, &id);
+    let mut wrong = Vec::new();
+    if !held.contains("Did not finish") {
+        wrong.push("the call left open is gone");
+    }
+    if held.contains("hit your limit") {
+        wrong.push("the limit's words are in a call's result");
+    }
+    if !shown.contains("carried, without:") {
+        wrong.push("nothing says what was lost");
+    }
+    assert!(wrong.is_empty(), "{wrong:?}\n{shown}\n{held}");
+}
+
+#[test]
 fn a_member_that_cannot_resume_the_carried_session_starts_from_the_task() {
     let place = both("codex", "claude");
     std::fs::write(place.work().join("no-resume"), "").expect("written");

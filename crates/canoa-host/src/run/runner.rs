@@ -563,6 +563,7 @@ pub(crate) fn refusal_of(error: &A2aError) -> &'static str {
         .and_then(Value::as_str);
     match (named, error.kind()) {
         (Some("no_room"), _) => super::refusal::NO_ROOM,
+        (Some("used_up"), _) => super::refusal::USED_UP,
         (Some("failed"), _) | (None, Some(ErrorKind::Internal)) => super::refusal::FAILED,
         _ => super::refusal::REFUSED,
     }

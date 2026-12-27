@@ -137,6 +137,8 @@ pub(crate) mod refusal {
     pub(crate) const REFUSED: &str = "refused";
     /// No member of the role had room.
     pub(crate) const NO_ROOM: &str = "no_room";
+    /// The same, with usage among the reasons.
+    pub(crate) const USED_UP: &str = "used_up";
     /// The choice of a member failed (the accounts could not be read, the serving was stopping).
     pub(crate) const FAILED: &str = "pick_failed";
 }
@@ -164,7 +166,7 @@ pub(crate) fn exit_of(state: &str, last_kind: Option<&str>) -> Option<i32> {
         (state::FAILED, _) => Some(EXIT_FAILED),
         (state::LOST, _) => Some(EXIT_LOST),
         (state::INPUT_REQUIRED, _) => Some(EXIT_INPUT),
-        (state::REJECTED, Some(refusal::NO_ROOM)) => Some(EXIT_NO_ROOM),
+        (state::REJECTED, Some(refusal::NO_ROOM | refusal::USED_UP)) => Some(EXIT_NO_ROOM),
         (state::REJECTED, Some(refusal::FAILED)) | (state::CANCELED, _) => Some(EXIT_CANCELED),
         (state::REJECTED, _) => Some(EXIT_USAGE),
         _ => None,

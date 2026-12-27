@@ -34,7 +34,7 @@ use super::{
 use crate::config::RoleMember;
 use crate::local::{Link, LinkError};
 use crate::profile::{APPROVALS_AT_START, PROFILE_META};
-use crate::roles::switch;
+use crate::roles::switch::{self, CONTINUE};
 
 /// How long a task's agent has to end its turn after it was told to cancel, before its process is ended.
 pub(crate) const GRACE: Duration = Duration::from_secs(3);
@@ -775,7 +775,7 @@ fn run(job: Job) {
                 started_over(&task, said.as_deref().unwrap_or_default())
             )
         };
-        let lost = match carry_over(
+        let (lost, without) = match carry_over(
             &engine,
             (&from, &run.seat),
             goes_on.take().as_deref(),
@@ -785,17 +785,19 @@ fn run(job: Job) {
         ) {
             Ok(done) => {
                 over = Some(start_over(Some(&done.cleaned.document), &text));
+                let without = without(&done.imported);
                 goes_on = Some(done.imported.session);
-                None
+                (None, without)
             }
             Err(unconverted) => {
                 text = start_over(unconverted.history.as_deref(), &text);
-                Some(unconverted.why)
+                (Some(unconverted.why), Vec::new())
             }
         };
         run.moved = Some(super::role::Moved {
             from: from.id,
             lost,
+            without,
         });
     }
     if let Some(run) = &role {
@@ -977,9 +979,6 @@ fn what_ran_out(hit: &LimitHit) -> String {
     }
 }
 
-/// What a session that went along is told to go on with.
-const CONTINUE: &str = "Continue from where you left off.";
-
 /// What an agent that starts from the task is told: the task as it was given, that another agent began it, and what that one last
 /// wrote. Nothing of why it stopped.
 fn started_over(text: &str, said: &str) -> String {
@@ -1017,6 +1016,23 @@ fn task_of(history: Option<&Document>, brief: Option<&str>, title: &str) -> Stri
         },
         str::to_owned,
     )
+}
+
+/// What a session that went along went without, as the import told it.
+fn without(imported: &switch::Imported) -> Vec<String> {
+    let mut out: Vec<String> = imported
+        .loss
+        .losses()
+        .iter()
+        .map(|lost| match lost.count {
+            0 | 1 => lost.kind.clone(),
+            count => format!("{count} {}", lost.kind),
+        })
+        .collect();
+    if imported.replayed {
+        out.push("all but the newest turns".to_owned());
+    }
+    out
 }
 
 /// Why the agent given a carried session could not take it: it cannot reopen it, or it does not fit the model's context
@@ -1182,7 +1198,7 @@ fn again(
             }
             over
         };
-        let (goes_on, next, over, lost) = match carried {
+        let (goes_on, next, over, lost, without) = match carried {
             Ok(done) => {
                 // With nothing of the agent's in the turn, what it was asked in it is asked again.
                 let next = if done.cleaned.had_work {
@@ -1195,11 +1211,18 @@ fn again(
                         .unwrap_or(text)
                 };
                 let over = start_over(Some(&done.cleaned.document));
-                (Some(done.imported.session), next.to_owned(), Some(over), None)
+                let without = without(&done.imported);
+                (
+                    Some(done.imported.session),
+                    next.to_owned(),
+                    Some(over),
+                    None,
+                    without,
+                )
             }
             Err(unconverted) => {
                 let next = start_over(unconverted.history.as_deref());
-                (None, next, None, Some(unconverted.why))
+                (None, next, None, Some(unconverted.why), Vec::new())
             }
         };
         if let Some(why) = &lost {
@@ -1213,6 +1236,7 @@ fn again(
         run.moved = Some(super::role::Moved {
             from: from.id.clone(),
             lost,
+            without,
         });
         child.serve(run.served());
         let _ = session.store.update_status(
