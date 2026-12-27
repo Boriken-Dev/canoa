@@ -337,7 +337,7 @@ fn not_started(task: &Task) -> bool {
 /// Why a task failed for lack of usage, from its metadata.
 fn ran_out(task: &Task) -> Option<RanOut> {
     let kept = task.metadata.as_ref()?.get(RAN_OUT)?;
-    serde_json::from_value(kept.clone()).ok()
+    serde_json::from_value::<RanOut>(kept.clone()).ok()
 }
 
 /// The line that says a run ran out of usage: the login, what ran out, when it refills.

@@ -967,6 +967,7 @@ fn taken_up(history: Option<&Document>, title: &str, said: Option<&str>, words: 
     let task = history
         .and_then(|history| {
             history.lines.iter().find_map(|line| match &line.body {
+                // typed-boundary: free-form an ACP content block, as the history keeps it
                 Body::Prompt { prompt } => prompt.first()?.get("text")?.as_str(),
                 _ => None,
             })
@@ -1087,6 +1088,7 @@ fn again(
                 } else {
                     let asked = done.cleaned.prompt.as_deref();
                     asked
+                        // typed-boundary: free-form an ACP content block, as the history keeps it
                         .and_then(|blocks| blocks.first()?.get("text")?.as_str())
                         .unwrap_or(text)
                 };

@@ -138,13 +138,16 @@ impl Run {
         served["role"] = json!(self.role);
         served["attempt"] = json!(self.attempt);
         if let Some(moved) = &self.moved {
+            // typed-boundary: free-form A2A task metadata is an open map
             served["from"] = json!(moved.from);
+            // typed-boundary: free-form A2A task metadata is an open map
             served["history"] = json!(if moved.lost.is_some() {
                 "started over"
             } else {
                 "carried"
             });
             if let Some(why) = &moved.lost {
+                // typed-boundary: free-form A2A task metadata is an open map
                 served["historyLost"] = json!(why);
             }
         }

@@ -1577,7 +1577,7 @@ fn follow_up(
         .unwrap_or_default();
     let left_out: Vec<String> = kept
         .get(crate::delegate::run::LEFT_OUT)
-        .and_then(|names| serde_json::from_value(names.clone()).ok())
+        .and_then(|names| serde_json::from_value::<Vec<String>>(names.clone()).ok())
         .unwrap_or_default();
     let out = kept
         .get(crate::delegate::run::OUT_FILE)
