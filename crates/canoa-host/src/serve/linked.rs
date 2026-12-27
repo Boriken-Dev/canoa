@@ -36,7 +36,7 @@ const WELCOME: &[u8] = b"welcome";
 const POLL: Duration = Duration::from_millis(100);
 
 fn name(home: &Path) -> Result<PipeName, pipe::Error> {
-    crate::native::name_in(home, "links.sock", "-links")
+    crate::native::name_in(home, "links", "-links")
 }
 
 fn key(home: &Home) -> Result<Identity, String> {

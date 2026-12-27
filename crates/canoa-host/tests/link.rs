@@ -380,6 +380,11 @@ fn a_conversation_begun_over_a_link_is_the_running_hosts_and_the_first_answer_se
     let owned = host.command(&["own", &key.peer_id().to_string()]);
     assert!(owned.status.success(), "{owned:?}");
     let dir = cwd(&host.scratch);
+    #[cfg(unix)]
+    assert!(
+        host.home().join("links.sock").exists(),
+        "the socket the home's table names"
+    );
     let pipes = Pipes::start(&host.scratch.0, &host.home(), &[]);
     linked(&pipes, |mux| {
         let stream = mux.open("shared").expect("a link");
