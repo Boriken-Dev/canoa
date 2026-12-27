@@ -524,7 +524,9 @@ fn a_stop_returns_while_a_linked_program_reads_nothing_of_an_answer() {
     .expect("a configuration");
     let identity = Identity::generate(Method::Noise).expect("a key");
     let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
-    let options = crate::ServeOptions::new("canoa").with_state_dir(&dir);
+    // The host starts a program entry through its own program, as `launch -- <program>`; the echo agent stands in for that too,
+    // taking the line it is given and echoing what follows.
+    let options = crate::ServeOptions::new(&agent).with_state_dir(&dir);
     let serving = crate::Serving::bind(&config, identity, store, &options).expect("bound");
     // The link below is asked for by this process, which is the host: a host takes none from itself unless it is the person's.
     let mut own = crate::activity::ledger().hold_own(crate::activity::kind::PROGRAM);
@@ -548,10 +550,16 @@ fn a_stop_returns_while_a_linked_program_reads_nothing_of_an_answer() {
             let answer = |id: u64| loop {
                 let message = stream
                     .receive(Some(core::time::Duration::from_secs(60)))
-                    .expect("in time")
-                    .expect("the link stays");
+                    .expect("in time");
+                let Some(message) = message else {
+                    panic!(
+                        "the link ended before the answer to {id}: {:?}",
+                        stream.end()
+                    );
+                };
                 let message: Value = serde_json::from_slice(&message).expect("JSON");
                 if message.get("method").is_none() && message["id"] == id {
+                    assert!(message.get("error").is_none(), "{message}");
                     return message;
                 }
             };
