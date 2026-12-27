@@ -1307,15 +1307,20 @@ fn a_reply_given_while_an_answer_is_on_its_way_is_not_lost() {
 
 #[test]
 fn a_session_that_cannot_take_a_turn_says_why_and_is_given_it_when_it_can() {
-    for (status, why) in [
-        (SessionStatus::at(Seat::Closed), "closed"),
-        (SessionStatus::at(Seat::Unkept), "ends with its connection"),
+    for (status, why, code) in [
+        (SessionStatus::at(Seat::Closed), "closed", "closed"),
+        (
+            SessionStatus::at(Seat::Unkept),
+            "ends with its connection",
+            "unkept",
+        ),
         (
             {
                 let mut status = SessionStatus::at(Seat::Open);
                 status.permissions = 1;
                 status
             },
+            "permission",
             "permission",
         ),
         (
@@ -1324,6 +1329,7 @@ fn a_session_that_cannot_take_a_turn_says_why_and_is_given_it_when_it_can() {
                 status.queued = 1;
                 status
             },
+            "queued",
             "queued",
         ),
     ] {
@@ -1334,6 +1340,7 @@ fn a_session_that_cannot_take_a_turn_says_why_and_is_given_it_when_it_can() {
         assert!(rig.turns().is_empty(), "{why}");
         let held = rig.ask_now(&id);
         assert!(held["held"].as_str().expect(why).contains(why), "{held}");
+        assert_eq!(held["held_code"], code, "{held}");
         assert_eq!(held["delivery"], "waiting");
 
         rig.seat("s1", SessionStatus::at(Seat::Open));
@@ -1356,6 +1363,9 @@ fn with_continue_off_no_turn_is_made_and_the_tools_still_carry_the_answer() {
             .unwrap()
             .contains("continue = false")
     );
+    assert_eq!(rig.ask_now(&id)["held_code"], "off");
+    rig.step(r#"{"continue":false,"language":"es"}"#, later());
+    assert_eq!(rig.ask_now(&id)["held_code"], "off");
     assert_eq!(rig.tool("s1", None, "ask_list", "{}").told().len(), 1);
 }
 
@@ -1373,6 +1383,8 @@ fn a_turn_a_limit_refused_waits_for_the_limit_and_continue_now_tries_at_once() {
         held["held"].as_str().unwrap().contains("limit daily"),
         "{held}"
     );
+    // A limit's words are its own, so a client shows them as they are.
+    assert!(held["held_code"].is_null(), "{held}");
 
     // Past the retry time of the settings, before the limit's end.
     rig.step("{}", later() + 3_600_000);

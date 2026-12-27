@@ -74,6 +74,25 @@ pub enum Delivery {
     Given,
 }
 
+/// Why the host has not sent the person's word in a turn of its own, when the reason is one of its fixed ones, which a client can
+/// say in its own words and language.
+#[derive(ToValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+pub enum Hold {
+    /// The host is set to start no turns.
+    Off,
+    /// The agent the session runs on is not known.
+    NoAgent,
+    /// The session ends with its connection and can be handed no turn.
+    Unkept,
+    /// The session is closed.
+    Closed,
+    /// A permission question is open in the session.
+    Permission,
+    /// A message of the person's is queued in the session.
+    Queued,
+}
+
 /// Who wrote a line of an ask's thread.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
@@ -303,6 +322,8 @@ pub struct AskView {
     pub delivery: Delivery,
     /// Why the host has not sent the person's word to the agent in a turn of its own, when it has not.
     pub held: Option<String>,
+    /// The same reason by name, when it is one of the host's fixed ones.
+    pub held_code: Option<Hold>,
 }
 
 impl From<&Ask> for AskView {
@@ -332,6 +353,7 @@ impl From<&Ask> for AskView {
             agent: ask.agent.clone(),
             delivery: ask.delivery(),
             held: ask.held.clone(),
+            held_code: ask.held.as_deref().and_then(crate::delivery::hold_of),
         }
     }
 }

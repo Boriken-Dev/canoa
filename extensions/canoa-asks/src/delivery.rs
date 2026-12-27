@@ -19,7 +19,7 @@ use std::fmt::Write as _;
 use canoa::session_service::{Seat, ServiceHost, Turn, TurnResult};
 
 use crate::config::Config;
-use crate::model::{Ask, Author, Changed, Word};
+use crate::model::{Ask, Author, Changed, Hold, Word};
 use crate::store::{Asks, Fail};
 use crate::tools::told_of;
 
@@ -148,6 +148,24 @@ fn moved_by_host(ask: &Ask) -> Changed {
         state: ask.state,
         by: Author::Agent,
     }
+}
+
+/// The reason `held` is, when it is one of the fixed ones in either language; a limit's or a refusal's own words are none.
+#[must_use]
+pub fn hold_of(held: &str) -> Option<Hold> {
+    [false, true].into_iter().find_map(|spanish| {
+        let words = Words::new(spanish);
+        [
+            (words.off, Hold::Off),
+            (words.no_agent, Hold::NoAgent),
+            (words.unkept, Hold::Unkept),
+            (words.closed, Hold::Closed),
+            (words.permission, Hold::Permission),
+            (words.queued, Hold::Queued),
+        ]
+        .into_iter()
+        .find_map(|(said, hold)| (said == held).then_some(hold))
+    })
 }
 
 /// The fixed words of a turn and of the reasons it waits, in the person's language.
