@@ -807,7 +807,7 @@ pub trait GatewayLease {   // object kind `gateway_lease`; destroying it ends th
 The loopback HTTP server behind what the host gives an agent (its tools over MCP, a model's API): one request a connection, a request served only when its connection comes from a process of this user (checked where the kernel can say: Linux), with a bearer minted for one session, a `Host` that names this socket and no `Origin`.
 
 ```rust
-pub trait Service { type Caller: Caller; const NAME: &'static str; const MAX_PER_CALLER: usize; const WATCHES_CLIENT: bool; fn caller(&self, token: &str) -> Option<Arc<Self::Caller>>; fn body_limit(&self) -> usize; fn route(&self, method: &str, path: &str) -> Route; fn respond(self: &Arc<Self>, caller: &Arc<Self::Caller>, request: &Request<'_>) -> Reply; /* answer: a JSON message, for the default respond */ }
+pub trait Service { type Caller: Caller; const NAME: &'static str; const MAX_PER_CALLER: usize; const WATCHES_CLIENT: bool = false; const EVENTS_AFTER: Duration = 10 s; const PROGRESS_EVERY: Duration = 15 s; fn caller(&self, token: &str) -> Option<Arc<Self::Caller>>; fn body_limit(&self) -> usize; fn route(&self, method: &str, path: &str) -> Route; fn respond(self: &Arc<Self>, caller: &Arc<Self::Caller>, request: &Request<'_>) -> Reply; /* answer: a JSON message, for the default respond */ }
 pub trait Caller { fn calls(&self) -> &AtomicUsize; }
 pub enum Route { Serve, NotFound, Method(&'static str) }
 pub struct Request<'a> { pub method, pub path, pub body, pub closed: &'a Closed }   // closed.on_close(hook): runs when the client hangs up (WATCHES_CLIENT)
@@ -817,6 +817,8 @@ pub struct Listener;   // Listener::start(&service) -> io::Result<Listener>; .ad
 pub fn digest(token: &str) -> [u8; 32];   // the key a table of bearers uses: a token is never kept
 pub fn ours(peer: SocketAddr, local: SocketAddr) -> bool;
 ```
+
+A `tools/call` of a client whose `Accept` names `text/event-stream`, still unanswered after `EVENTS_AFTER`, is answered as that stream: `notifications/progress` every `PROGRESS_EVERY` for the call's `_meta.progressToken` (a comment line with none), then the answer as the last `data:` event. A `respond` that returns `Reply::Stream` or `Reply::Whole` keeps its own shape only when it returns before that. A `Reply::Noted` whose client has hung up is told `written(false)` and nothing is written.
 
 ## `store_extension` (`canoa::store::extension`, feature `store`)
 

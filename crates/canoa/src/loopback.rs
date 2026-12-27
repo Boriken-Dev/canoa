@@ -2,6 +2,9 @@
 //! connection, JSON answers or a stream the service writes. Every program on the computer and every web page can reach a loopback port, so a request is served only when its
 //! connection comes from a process of this user, with a bearer minted for one session, a `Host` that names this socket and no
 //! `Origin`; nothing is read from a request before it has shown a bearer. What a server adds is a [`Service`].
+//!
+//! A tool call that takes long, from a client that takes an event stream, is answered as one that says something while the
+//! call is under way: an MCP client ends a request that has had no answer, or has been silent, for a time of its own.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -12,9 +15,11 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -55,6 +60,11 @@ pub trait Service: Send + Sync + 'static {
     /// Whether a request that takes long watches for its client to hang up, so that [`Request::closed`] runs what the service
     /// registered. It costs a thread for each request, so only a server whose answers take minutes asks for it.
     const WATCHES_CLIENT: bool = false;
+    /// How long a `tools/call` of a client that takes `text/event-stream` may take before its answer becomes an event stream.
+    const EVENTS_AFTER: Duration = Duration::from_secs(10);
+    /// How often that stream says the call is under way: a `notifications/progress` under the call's `progressToken`, else a
+    /// comment line.
+    const PROGRESS_EVERY: Duration = Duration::from_secs(15);
 
     /// What the bearer `token` opens, if anything. The table is to be keyed by [`digest`], so no comparison of the secret itself
     /// is timed.
@@ -488,6 +498,8 @@ struct Head {
     lengths: Vec<String>,
     framed: bool,
     from_page: bool,
+    /// The client takes an event stream in answer.
+    events: bool,
 }
 
 enum Refusal {
@@ -506,7 +518,9 @@ fn serve<S: Service>(mut stream: TcpStream, service: &Arc<S>, port: u16, mut slo
         Err(Refusal::Status(code, reason)) => reply(code, reason, &[], ""),
         Err(Refusal::Closed) => return,
     };
-    let sent = stream.write_all(answer.as_bytes()).is_ok() && stream.flush().is_ok();
+    // An answer somebody is to be told of is not written to a client that has gone: the write would seem to succeed.
+    let gone = written.is_some() && hung_up(&stream);
+    let sent = !gone && stream.write_all(answer.as_bytes()).is_ok() && stream.flush().is_ok();
     if let Some(written) = written {
         written(sent);
     }
@@ -543,6 +557,7 @@ fn request<S: Service>(
                         "host" => head.hosts.push(value),
                         "authorization" => head.bearers.push(value),
                         "content-length" => head.lengths.push(value),
+                        "accept" => head.events |= value.contains("text/event-stream"),
                         "transfer-encoding" | "content-encoding" => head.framed = true,
                         "origin" => head.from_page = true,
                         // A browser sets this on every request and a page cannot change it; Node's `fetch` sends only
@@ -627,7 +642,21 @@ fn request<S: Service>(
         body: &buffer[body_start..end],
         closed: &watch.closed,
     };
-    Ok(match service.respond(&caller, &request) {
+    let long = head.events.then(|| long_call(request.body)).flatten();
+    let answered = match &long {
+        None => service.respond(&caller, &request),
+        Some(call) => {
+            let (held, streaming) =
+                holding(stream, call, (S::EVENTS_AFTER, S::PROGRESS_EVERY), || {
+                    service.respond(&caller, &request)
+                });
+            if streaming {
+                return Ok(last_event(call, held, written));
+            }
+            held
+        }
+    };
+    Ok(match answered {
         Reply::Answer(Answer::Json(answer)) => json_reply(&answer),
         Reply::Noted {
             answer,
@@ -663,6 +692,155 @@ fn request<S: Service>(
             String::new()
         }
     })
+}
+
+/// A `tools/call` request, whose answer may be a while.
+#[derive(Deserialize)]
+struct LongCall {
+    method: String,
+    id: Value,
+    #[serde(default)]
+    params: LongParams,
+}
+
+#[derive(Default, Deserialize)]
+struct LongParams {
+    #[serde(default, rename = "_meta")]
+    meta: Option<LongMeta>,
+}
+
+#[derive(Deserialize)]
+struct LongMeta {
+    #[serde(default, rename = "progressToken")]
+    token: Option<Token>,
+}
+
+/// A call's `progressToken`, sent back as it came.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Token {
+    Number(serde_json::Number),
+    Text(String),
+}
+
+fn long_call(body: &[u8]) -> Option<LongCall> {
+    serde_json::from_slice::<LongCall>(body)
+        .ok()
+        .filter(|call| call.method == "tools/call" && !call.id.is_null())
+}
+
+#[derive(Serialize)]
+struct Progress<'a> {
+    jsonrpc: &'static str,
+    method: &'static str,
+    params: ProgressParams<'a>,
+}
+
+#[derive(Serialize)]
+struct ProgressParams<'a> {
+    #[serde(rename = "progressToken")]
+    token: &'a Token,
+    progress: u64,
+}
+
+/// One server-sent event holding `message`, which JSON writes on one line.
+fn event(message: &str) -> String {
+    format!("event: message\ndata: {message}\n\n")
+}
+
+/// Runs `respond` for `call`, and when it outlasts `after`, begins an event stream on `stream` that says something every
+/// `every` until `respond` returns. What it returned, and whether the stream was begun.
+fn holding(
+    stream: &TcpStream,
+    call: &LongCall,
+    (after, every): (Duration, Duration),
+    respond: impl FnOnce() -> Reply,
+) -> (Reply, bool) {
+    let token = call
+        .params
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.token.as_ref());
+    let (answered, done) = std::sync::mpsc::channel::<()>();
+    std::thread::scope(|scope| {
+        let beat = std::thread::Builder::new()
+            .name("canoa-call-progress".to_owned())
+            .spawn_scoped(scope, move || beat(stream, token, &done, (after, every)));
+        let reply = respond();
+        drop(answered);
+        let streaming = beat.is_ok_and(|beat| beat.join().unwrap_or(false));
+        (reply, streaming)
+    })
+}
+
+/// The stream's head and then its progress, until `done` closes. Whether the head was begun.
+fn beat(
+    mut out: &TcpStream,
+    token: Option<&Token>,
+    done: &Receiver<()>,
+    (after, every): (Duration, Duration),
+) -> bool {
+    if done.recv_timeout(after) != Err(RecvTimeoutError::Timeout) {
+        return false;
+    }
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    let mut said = head.to_owned();
+    let mut progress = 0;
+    loop {
+        progress += 1;
+        said.push_str(&match token {
+            Some(token) => event(
+                &serde_json::to_string(&Progress {
+                    jsonrpc: "2.0",
+                    method: "notifications/progress",
+                    params: ProgressParams { token, progress },
+                })
+                .unwrap_or_default(),
+            ),
+            None => ": waiting\n\n".to_owned(),
+        });
+        // A client that went away hears nothing more: the answer's own writing finds that out.
+        if out.write_all(said.as_bytes()).is_err() || out.flush().is_err() {
+            return true;
+        }
+        said.clear();
+        if done.recv_timeout(every) != Err(RecvTimeoutError::Timeout) {
+            return true;
+        }
+    }
+}
+
+/// The event that ends the stream of `call`: its answer.
+fn last_event(call: &LongCall, reply: Reply, written: &mut Option<Written>) -> String {
+    let answer = match reply {
+        Reply::Answer(Answer::Json(answer)) => answer,
+        Reply::Noted {
+            answer,
+            written: told,
+        } => {
+            *written = Some(told);
+            answer
+        }
+        // The head has said 200: what else there is to say is an error in the call's own envelope.
+        _ => error(&call.id, -32603, "the call could not be answered"),
+    };
+    event(&answer.to_string())
+}
+
+/// Whether the client has closed its end, which a write does not yet tell.
+fn hung_up(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return false;
+    }
+    let gone = match stream.peek(&mut [0_u8; 1]) {
+        Ok(read) => read == 0,
+        Err(error) => !matches!(
+            error.kind(),
+            ErrorKind::WouldBlock | ErrorKind::Interrupted | ErrorKind::TimedOut
+        ),
+    };
+    let _ = stream.set_nonblocking(false);
+    gone
 }
 
 fn read_more(
@@ -840,6 +1018,150 @@ Host: 127.0.0.1:{port}
             said.starts_with("HTTP/1.1 401"),
             "over a dual-stack socket: {said}"
         );
+    }
+
+    /// A server whose tool takes `TOOK` to answer, and says so often.
+    struct Slow;
+
+    const TOOK: Duration = Duration::from_millis(600);
+
+    impl Service for Slow {
+        type Caller = Anyone;
+        const NAME: &'static str = "canoa-test";
+        const MAX_PER_CALLER: usize = 4;
+        const EVENTS_AFTER: Duration = Duration::from_millis(100);
+        const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+
+        fn caller(&self, token: &str) -> Option<Arc<Anyone>> {
+            (token == "t").then(|| Arc::new(Anyone(AtomicUsize::new(0))))
+        }
+
+        fn body_limit(&self) -> usize {
+            1024
+        }
+
+        fn answer(self: &Arc<Self>, _: &Arc<Anyone>, message: &Value) -> Answer {
+            std::thread::sleep(TOOK);
+            Answer::Json(json!({"jsonrpc": "2.0", "id": message["id"], "result": "done"}))
+        }
+    }
+
+    fn call(server: &Listener, accept: &str, body: &str) -> String {
+        let port = server.addr().port();
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connects");
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer t\r\nAccept: {accept}\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).expect("writes");
+        let mut said = String::new();
+        let _ = stream.read_to_string(&mut said);
+        said
+    }
+
+    const BOTH: &str = "application/json, text/event-stream";
+
+    #[test]
+    fn a_long_tool_call_is_a_stream_that_says_it_is_under_way_and_ends_with_the_answer() {
+        let server = Listener::start(&Arc::new(Slow)).expect("the server starts");
+        let body = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"t","_meta":{"progressToken":"p"}}}"#;
+        let said = call(&server, BOTH, body);
+        let (head, events) = said.split_once("\r\n\r\n").expect("a head");
+        assert!(head.contains("Content-Type: text/event-stream"), "{head}");
+        let events: Vec<Value> = events
+            .split("\n\n")
+            .filter(|event| !event.is_empty())
+            .map(|event| {
+                let data = event.strip_prefix("event: message\ndata: ").expect(event);
+                serde_json::from_str(data).expect("JSON")
+            })
+            .collect();
+        let (last, beats) = events.split_last().expect("events");
+        assert_eq!(last, &json!({"jsonrpc": "2.0", "id": 7, "result": "done"}));
+        assert!(beats.len() >= 2, "{events:?}");
+        for (at, beat) in beats.iter().enumerate() {
+            assert_eq!(beat["method"], "notifications/progress");
+            assert_eq!(beat["params"]["progressToken"], "p");
+            assert_eq!(beat["params"]["progress"], at + 1);
+        }
+
+        // With no token to report under, comment lines keep the connection busy.
+        let body = r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"t"}}"#;
+        let said = call(&server, BOTH, body);
+        assert!(said.contains(": waiting\n\n"), "{said}");
+        assert!(said.ends_with("\"result\":\"done\"}\n\n"), "{said}");
+    }
+
+    #[test]
+    fn a_client_that_takes_no_stream_and_a_call_that_is_no_tool_are_answered_whole() {
+        let server = Listener::start(&Arc::new(Slow)).expect("the server starts");
+        let tool = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"t"}}"#;
+        let list = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+        for (accept, body) in [("application/json", tool), (BOTH, list)] {
+            let said = call(&server, accept, body);
+            assert!(said.contains("Content-Type: application/json"), "{said}");
+            assert!(said.contains("Content-Length: "), "{said}");
+        }
+    }
+
+    /// What was told of an answer's writing, sent to the test.
+    struct Noting {
+        told: std::sync::Mutex<std::sync::mpsc::Sender<bool>>,
+        release: std::sync::Mutex<Receiver<()>>,
+        entered: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
+    }
+
+    impl Service for Noting {
+        type Caller = Anyone;
+        const NAME: &'static str = "canoa-test";
+        const MAX_PER_CALLER: usize = 4;
+
+        fn caller(&self, _: &str) -> Option<Arc<Anyone>> {
+            Some(Arc::new(Anyone(AtomicUsize::new(0))))
+        }
+
+        fn body_limit(&self) -> usize {
+            1024
+        }
+
+        fn respond(self: &Arc<Self>, _: &Arc<Anyone>, _: &Request<'_>) -> Reply {
+            let told = self.told.lock().expect("held").clone();
+            let _ = self.entered.lock().expect("held").send(());
+            let _ = self.release.lock().expect("held").recv();
+            Reply::Noted {
+                answer: json!({}),
+                written: Box::new(move |sent| {
+                    let _ = told.send(sent);
+                }),
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_for_a_client_that_hung_up_is_told_as_not_written() {
+        let (told, heard) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        let (entered, served) = std::sync::mpsc::channel();
+        let server = Listener::start(&Arc::new(Noting {
+            entered: std::sync::Mutex::new(entered),
+            told: std::sync::Mutex::new(told),
+            release: std::sync::Mutex::new(held),
+        }))
+        .expect("the server starts");
+        let port = server.addr().port();
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connects");
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer t\r\nContent-Length: 2\r\n\r\n{{}}"
+        );
+        stream.write_all(request.as_bytes()).expect("writes");
+        served
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request is served");
+        drop(stream);
+        std::thread::sleep(Duration::from_millis(200));
+        release.send(()).expect("the server waits");
+        assert_eq!(heard.recv_timeout(Duration::from_secs(10)), Ok(false));
     }
 
     #[test]

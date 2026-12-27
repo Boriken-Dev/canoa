@@ -1807,7 +1807,15 @@ fn post(
         .nth(1)
         .and_then(|code| code.parse().ok())
         .unwrap_or(0);
-    let body = answer.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    let (head, mut body) = answer.split_once("\r\n\r\n").unwrap_or((&answer, ""));
+    // A call that took long is answered as an event stream, whose last event is the answer.
+    if head.contains("text/event-stream") {
+        body = body
+            .lines()
+            .rev()
+            .find_map(|line| line.strip_prefix("data: "))
+            .unwrap_or("");
+    }
     Ok((status, body.to_owned()))
 }
 
