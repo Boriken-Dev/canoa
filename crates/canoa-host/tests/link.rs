@@ -551,6 +551,60 @@ fn with_no_host_running_the_command_starts_one_that_listens_as_usual_and_ends_wh
 }
 
 #[test]
+fn a_host_a_link_starts_is_no_runs_whoever_started_the_link() {
+    let scratch = Scratch::new();
+    let home = scratch.0.join("home");
+    let _started = Started(home.clone());
+    let config = config(&scratch, "");
+    let dir = cwd(&scratch);
+    let depth = canoa::brand::RUN_DEPTH;
+    let pipes = Pipes::start_with(&scratch.0, &home, &["--config", &config], &[(depth, "2")]);
+    pipes.said("started one");
+    linked(&pipes, |mux| {
+        let control = mux.open("@control").expect("a link");
+        let control = Acp(&control);
+        let out = scratch.0.join("depth.txt");
+        // A terminal's shell has the host's environment.
+        let (script, body, line, open) = if cfg!(windows) {
+            let script = scratch.0.join("depth.cmd");
+            (
+                script.clone(),
+                format!("@echo depth=[%{depth}%]>\"{}\"\r\n", out.display()),
+                format!("& \"{}\"\r", script.display()),
+                json!({"cwd": dir, "shell": "powershell", "cols": 200, "rows": 50}),
+            )
+        } else {
+            let script = scratch.0.join("depth.sh");
+            (
+                script.clone(),
+                format!("echo \"depth=[${{{depth}-}}]\" >'{}'\n", out.display()),
+                format!("sh '{}'\r", script.display()),
+                json!({"cwd": dir, "cols": 200, "rows": 50}),
+            )
+        };
+        std::fs::write(&script, body).expect("the script");
+        let (opened, _) = control.request(1, "terminal/open", open);
+        control.request(
+            2,
+            "terminal/write",
+            json!({"id": opened["id"], "data": data_encoding::BASE64.encode(line.as_bytes())}),
+        );
+        let until = Instant::now() + WAIT;
+        let said = loop {
+            let said = std::fs::read_to_string(&out).unwrap_or_default();
+            if said.contains(']') {
+                break said;
+            }
+            assert!(Instant::now() < until, "the shell said nothing");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert_eq!(said.trim(), "depth=[]");
+        control.request(3, "terminal/close", json!({"id": opened["id"]}));
+        pipes.close_input();
+    });
+}
+
+#[test]
 fn two_links_started_at_once_reach_one_host() {
     let scratch = Scratch::new();
     let home = scratch.0.join("home");

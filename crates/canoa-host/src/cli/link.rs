@@ -158,8 +158,9 @@ fn start_host(
         // A host started from a run's agent's shell hands its task's bearer to nothing it starts.
         .env_remove(canoa::brand::TASK_URL)
         .env_remove(canoa::brand::TASK_TOKEN)
-        // The host is nobody's agent.
+        // The host is nobody's agent and no run's.
         .env_remove(agent_mark::NAME)
+        .env_remove(canoa::brand::RUN_DEPTH)
         .env(agentic_peer::home::HOME_ENV, &dir)
         // It keeps no folder of the caller's in use.
         .current_dir(&dir)
