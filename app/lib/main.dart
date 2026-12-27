@@ -3335,7 +3335,10 @@ class _CanoaAppState extends State<CanoaApp> {
     if (above == null || (ask.servers.isEmpty && ask.hooks.isEmpty)) return noApproval;
     final choice = await showSelectableDialog<ApprovalChoice>(
       context: above,
-      builder: (_) => ProfileApprovalDialog(ask: ask, agent: agent),
+      builder: (_) => ProfileApprovalDialog(ask: ask, agent: agent, anyHooks: [
+        for (final MapEntry(:key, :value) in (config.agentHooks[agent] ?? const <String, Object>{}).entries)
+          if (value == true) key,
+      ]),
     );
     if (choice == null) return noApproval;
     if (choice.remember && (choice.allow.isNotEmpty || choice.hooks.isNotEmpty) && mounted) {
@@ -3344,7 +3347,7 @@ class _CanoaAppState extends State<CanoaApp> {
         for (final server in ask.servers)
           if (choice.allow.contains(server.name)) server.name: server.digest,
       };
-      final keptHooks = <String, String>{
+      final keptHooks = <String, Object>{
         ...?config.agentHooks[agent],
         for (final hook in ask.hooks)
           if (choice.hooks.contains(hook.overlay)) hook.overlay: hook.digest,

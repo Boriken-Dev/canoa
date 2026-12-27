@@ -563,6 +563,10 @@ team = "sha256:..."          # an overlay's hooks, allowed at the digest of its 
 mine = true                  # a folder overlay's hooks, allowed at whatever its folder holds
 ```
 
+The app keeps a `true` you wrote when it saves the file, and refuses one only where the host does: for an overlay that is
+not named by folder. **Settings → Profiles** says under such a folder what `true` means, and the dialog names the overlays
+it already allows for that agent.
+
 ### Overlays
 
 An overlay is an [Agent Overlay Specification](https://github.com/Boriken-Dev/agent-overlay-spec) (AOS) v0 overlay: a

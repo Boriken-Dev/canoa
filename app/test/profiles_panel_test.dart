@@ -170,6 +170,37 @@ model = "claude-x"
     return (home, pins);
   }
 
+  testWidgets('a folder overlay whose hooks true allows says what that means and where it is written', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final digest = 'sha256:${'a' * 64}';
+    final folders = CanoaConfig.parse('''
+[overlays]
+mine = { dir = "/mine" }
+held = { dir = "/held", pin = "$digest" }
+quiet = { dir = "/quiet" }
+[agents.Claude.hooks]
+mine = true
+held = true
+quiet = "$digest"
+[host.profiles.full]
+overlays = ["mine"]
+allow_hooks = { mine = true }
+''');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ProfilesPanel(
+      config: folders,
+      agents: const ['Claude'],
+      home: FakeHome(const {}),
+      workingDirectory: '/work',
+    ))));
+    await tester.pumpAndSettle();
+    final said = find.textContaining('Anything that can write in the folder');
+    expect(said, findsOneWidget, reason: 'a digest and a pin hold the files, so only mine is said');
+    expect(tester.widget<Text>(said).data,
+        allOf(contains('The directory /mine'), contains('agents.Claude.hooks, host.profiles.full.allow_hooks')));
+  });
+
   testWidgets('every value names its layer, and a reference shows as a reference', (tester) async {
     final (home, _) = await open(tester);
     expect(layerOf(tester, 'model'), 'agent:Claude');

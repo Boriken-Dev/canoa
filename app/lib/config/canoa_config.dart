@@ -1263,31 +1263,47 @@ final class CanoaConfig {
   }
 
   /// `[agents.NAME.hooks]`: for each agent, by label, the overlays whose hooks the person allowed, each at the digest of the
-  /// overlay's files (`sha256:...`) it was shown.
-  Map<String, Map<String, String>> get agentHooks => _agentHooks(tables['agents']);
+  /// overlay's files (`sha256:...`) it was shown, or `true` for a folder overlay, whose hooks run whatever its folder holds.
+  Map<String, Map<String, Object>> get agentHooks => _agentHooks(tables['agents'], overlays);
 
-  static Map<String, Map<String, String>> _agentHooks(Object? agents) {
-    final out = <String, Map<String, String>>{};
+  static Map<String, Map<String, Object>> _agentHooks(Object? agents, Map<String, OverlaySource> overlays) {
+    final out = <String, Map<String, Object>>{};
     if (agents is! Map) return out;
     for (final MapEntry(key: agent, :value) in agents.entries) {
       final table = value is Map ? value['hooks'] : null;
       if (table == null) continue;
       if (table is! Map) throw FormatException('${Brand.configFile}: agents.$agent.hooks must be a table');
-      final allowed = <String, String>{};
-      for (final MapEntry(:key, value: digest) in table.entries) {
-        if (!isEntryName('$key') || digest is! String || !RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(digest)) {
-          throw FormatException('${Brand.configFile}: agents.$agent.hooks.$key is the sha256: digest of the overlay\'s files that were '
-              'allowed');
+      final allowed = <String, Object>{};
+      for (final MapEntry(:key, value: choice) in table.entries) {
+        final digest = choice is String && RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(choice);
+        if (!isEntryName('$key') || !(digest || choice == true)) {
+          throw FormatException('${Brand.configFile}: agents.$agent.hooks.$key is true, or the sha256: digest of the overlay\'s '
+              'files that were allowed');
         }
-        allowed['$key'] = digest;
+        if (choice == true && overlays['$key'] is! DirOverlay) {
+          throw FormatException('${Brand.configFile}: agents.$agent.hooks.$key = true is only for an overlay [overlays] names '
+              'by folder (dir); one installed from a source is allowed at its digest');
+        }
+        allowed['$key'] = choice as Object;
       }
       out['$agent'] = allowed;
     }
     return out;
   }
 
+  /// The settings that allow the hooks of the overlay [name] with `true`: `agents.NAME.hooks` and
+  /// `host.profiles.NAME.allow_hooks`.
+  List<String> anyHooksOf(String name) => [
+    for (final MapEntry(key: agent, :value) in agentHooks.entries)
+      if (value[name] == true) 'agents.$agent.hooks',
+    if (host?['profiles'] case final Map<dynamic, dynamic> profiles)
+      for (final MapEntry(key: profile, :value) in profiles.entries)
+        if (value case {'allow_hooks': final Map<dynamic, dynamic> allowed} when allowed[name] == true)
+          'host.profiles.$profile.allow_hooks',
+  ];
+
   /// This configuration with [allowed] as `[agents.NAME.hooks]` of [agent], as [agentHooks] reads them.
-  CanoaConfig withAgentHooks(String agent, Map<String, String> allowed) {
+  CanoaConfig withAgentHooks(String agent, Map<String, Object> allowed) {
     final raw = _deepCopy((tables['agents'] as Map?) ?? const {});
     final entry = (raw[agent] as Map<String, dynamic>?) ?? <String, dynamic>{};
     if (allowed.isEmpty) {
@@ -1300,7 +1316,7 @@ final class CanoaConfig {
     } else {
       raw[agent] = entry;
     }
-    _agentHooks(raw);
+    _agentHooks(raw, overlays);
     return _withTable('agents', raw);
   }
 
@@ -1780,7 +1796,7 @@ final class CanoaConfig {
       }
     }
     _agentMcp(agentTables);
-    _agentHooks(agentTables);
+    _agentHooks(agentTables, overlays);
     final protectedPaths = permissions['protected'] == null ? null : protectedLinesOf(permissions['protected']);
     if (permissions['protected'] != null && protectedPaths == null) {
       throw const FormatException('${Brand.configFile}: permissions.protected must be text, or a list of text, with a path pattern a line');

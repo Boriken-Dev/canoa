@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:canoa_client/acp/usage_wire.dart';
 import '../brand.dart';
+import '../l10n/app_text.dart';
 import 'profiles_panel.dart' show visible;
 
 /// The host's two minutes to answer, less a margin for the answer to arrive.
@@ -22,9 +23,13 @@ final class ApprovalChoice {
 /// layer it comes from and the digest of its definition, and each overlay's hooks, the events they are bound to and the digest of
 /// the overlay's files, each with a switch (off until the person allows it).
 class ProfileApprovalDialog extends StatefulWidget {
-  const ProfileApprovalDialog({super.key, required this.ask, required this.agent, this.expires = approvalWait});
+  const ProfileApprovalDialog(
+      {super.key, required this.ask, required this.agent, this.anyHooks = const [], this.expires = approvalWait});
   final ProfileApproval ask;
   final String agent;
+
+  /// The overlays whose hooks canoa.cfg already allows for this agent with `true`, which the host does not ask about.
+  final List<String> anyHooks;
 
   /// How long the question stays open: the host gives up on it after two minutes, and an answer later counts for nothing.
   final Duration expires;
@@ -70,6 +75,12 @@ class _ProfileApprovalDialogState extends State<ProfileApprovalDialog> {
               subtitle: Text(visible('${server.layer}\n${server.digest}')),
               value: _on.contains(server.name),
               onChanged: (value) => setState(() => value ? _on.add(server.name) : _on.remove(server.name)),
+            ),
+          if (widget.anyHooks.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(visible(context.t('hooks.any_already', {'names': widget.anyHooks.join(', '), 'file': Brand.configFile})),
+                  key: const Key('approve-hooks-any')),
             ),
           if (widget.ask.hooks.isNotEmpty) ...[
             const Padding(

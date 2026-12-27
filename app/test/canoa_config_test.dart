@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/config/config_layers.dart' show ConfigOrigin;
 import 'package:canoa/popout/open_in.dart';
-import 'package:canoa/profile/profile.dart' show GitOverlay;
+import 'package:canoa/profile/profile.dart' show DirOverlay, GitOverlay;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:toml/toml.dart';
 
 void main() {
   test('config roundtrip', () {
@@ -313,10 +317,60 @@ provider = "echo_provider"
     expect(CanoaConfig.parse(changed.encode()).agentHooks, {'Claude': {'team': other, 'mine': digest}});
     expect(changed.withAgentHooks('Claude', const {}).agentHooks, isEmpty);
     expect(config.withAgentMcp('Claude', {'files': false}).agentHooks['Claude'], {'team': digest}, reason: 'mcp is separate');
-    for (final bad in ['team = true', 'team = "sha256:12"', 'team = "yes"']) {
+    for (final bad in ['team = true', 'team = false', 'team = "sha256:12"', 'team = "yes"']) {
       expect(() => CanoaConfig.parse('[agents.Claude.hooks]\n$bad\n'), throwsFormatException, reason: bad);
     }
     expect(() => CanoaConfig.parse('[agents.Claude]\nhooks = 3\n'), throwsFormatException);
+  });
+  test('true allows a folder overlay\'s hooks, as the host reads it, and nothing else\'s', () {
+    const hooks = '[agents.Claude.hooks]\nmine = true\n';
+    for (final other in [
+      '',
+      '[overlays]\nmine = "https://example.invalid/o.git@main"\n',
+      '[overlays]\nmine = { source = "https://example.invalid/o.git@main" }\n',
+    ]) {
+      expect(() => CanoaConfig.parse('$other$hooks'),
+          throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('by folder'))), reason: other);
+    }
+    // The folder may be named by a layer below the person's file.
+    final below = (origin: ConfigOrigin.system, data: <String, dynamic>{'overlays': {'mine': {'dir': '/mine'}}});
+    expect(CanoaConfig.parse(hooks, below: [below]).agentHooks, {'Claude': {'mine': true}});
+  });
+  test('everything a person may write for a folder overlay survives the app\'s own save', () {
+    final digest = 'sha256:${'a' * 64}';
+    final toml = '''
+[overlays]
+mine = { dir = "/mine", pin = "$digest", options = { level = "high" }, kb = "files" }
+open = { dir = "open" }
+
+[agents.Claude.hooks]
+mine = true
+open = "$digest"
+
+[agents.Codex]
+program = "codex"
+hooks = { open = true }
+
+[host.profiles.full]
+overlays = ["mine", "open"]
+allow_hooks = { open = true, mine = "$digest" }
+allow_mcp = { open = "$digest" }
+''';
+    final written = TomlDocument.parse(toml).toMap();
+    for (final (name, text) in [('canoa.cfg', toml), ('json', '#!json\n${jsonEncode(written)}')]) {
+      var config = CanoaConfig.parse(text);
+      // A save after another setting changed, and after the entry itself was edited.
+      for (final changed in [config.copyWith(startHidden: true), config.withOverlayKb('open', 'index')]) {
+        final again = CanoaConfig.parse(changed.encode());
+        expect(again.agentHooks, {'Claude': {'mine': true, 'open': digest}, 'Codex': {'open': true}}, reason: name);
+        expect((again.overlays['mine']! as DirOverlay).pin, digest, reason: name);
+        expect((again.overlays['open']! as DirOverlay).dir, 'open', reason: name);
+        expect(again.overlayOptions('mine'), {'level': 'high'}, reason: name);
+        expect((again.host!['profiles'] as Map)['full'], (written['host']! as Map)['profiles']['full'], reason: name);
+      }
+      config = config.withAgentHooks('Claude', config.agentHooks['Claude']!);
+      expect(CanoaConfig.parse(config.encode()).agentHooks['Claude'], {'mine': true, 'open': digest}, reason: name);
+    }
   });
   test('[appearance] open_in is this window unless it says new windows, and only those two are accepted', () {
     expect(const CanoaConfig().openIn, OpenIn.thisWindow);

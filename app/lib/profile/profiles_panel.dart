@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../config/canoa_config.dart';
+import '../l10n/app_text.dart';
 import '../store/prepare_lines.dart';
 import '../store/skills.dart';
 import '../store/store_icon.dart';
@@ -417,10 +418,13 @@ class ProfilesPanelState extends State<ProfilesPanel> {
     final home = widget.home;
     switch (source) {
       case DirOverlay(:final dir, :final pin):
-        return ListTile(dense: true, leading: _icon(name), title: Text(name), subtitle: _noted(name, Text([
+        final any = config.anyHooksOf(name);
+        return ListTile(dense: true, leading: _icon(name), title: Text(name), subtitle: _noted(name, Text(visible([
           ?_summary(name),
           'The directory $dir, read in place, ${pin == null ? 'not pinned' : 'pinned to $pin'}',
-        ].join('\n'))));
+          // A pin holds the folder to one version, so `true` adds nothing to it.
+          if (any.isNotEmpty && pin == null) context.t('hooks.any', {'file': Brand.configFile, 'where': any.join(', ')}),
+        ].join('\n')))));
       case GitOverlay():
         final installed = home?.overlays.installed(name);
         final state = home == null

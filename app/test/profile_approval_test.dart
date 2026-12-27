@@ -79,6 +79,22 @@ void main() {
     expect(said['params']['_meta'][approveMeta], isTrue);
   });
 
+  testWidgets('the dialog names the overlays whose hooks true already allows, and offers no switch for them', (tester) async {
+    final ask = (
+      profile: 'default',
+      harness: 'Claude',
+      servers: [(name: 'team', layer: 'overlay:team', digest: 'sha256:${'a' * 64}')],
+      hooks: <ApprovalHook>[],
+    );
+    await tester.pumpWidget(MaterialApp(home: ProfileApprovalDialog(ask: ask, agent: 'Claude')));
+    expect(find.byKey(const Key('approve-hooks-any')), findsNothing);
+    await tester.pumpWidget(MaterialApp(home: ProfileApprovalDialog(ask: ask, agent: 'Claude', anyHooks: const ['mine'])));
+    expect(tester.widget<Text>(find.byKey(const Key('approve-hooks-any'))).data,
+        allOf(startsWith('Already on for mine'), contains('whatever the folder holds')));
+    expect(find.byKey(const Key('approve-hooks-mine')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a question left open closes by itself with nothing allowed and nothing to keep', (tester) async {
     var closed = false;
     ApprovalChoice? chosen = const ApprovalChoice(['x']);
