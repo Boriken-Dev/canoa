@@ -1222,3 +1222,34 @@ fn a_question_s_options_are_answered_by_number_or_whole_name() {
         assert_eq!(completed(&place, &id).trim(), means, "{how} {said_to}");
     }
 }
+
+/// `--answer` never sends a number as another option's place, nor as words: it is refused with the options, and the question waits
+/// on.
+#[test]
+fn a_number_that_names_no_option_is_refused_with_the_options_there_are() {
+    let place = Place::new(&scripted());
+    for (options, refused, offered, answer) in [
+        (["1", "5", "10"], "3", "(1, 5, 10)", "5"),
+        (
+            ["Now", "Later", "Never"],
+            "4",
+            "(1 Now, 2 Later, 3 Never)",
+            "Later",
+        ),
+    ] {
+        let asked = serde_json::json!({"question": "Which?", "options": options});
+        let id = place.detached(&steps(&[tool("ask", &asked)]), &["--role", "r"]);
+        let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+        assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+        let output = place.run(&["task", &id, "--answer", refused]);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(offered),
+            "{}",
+            said(&output)
+        );
+        let output = place.run(&["task", &id, "--answer", answer]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert_eq!(completed(&place, &id).trim(), answer);
+    }
+}

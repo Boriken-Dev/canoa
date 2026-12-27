@@ -84,8 +84,8 @@ pub(super) struct TaskArgs {
     /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
     pub(super) send: Option<String>,
-    /// Answer the question or permission the run waits on with one of the options it offers: its number or its whole name.
-    /// Other words answer a question of the agent's as they are.
+    /// Answer the question or permission the run waits on with one of the options it offers: its number or its whole name,
+    /// or its name alone when the options are themselves numbers. Other words answer a question of the agent's as they are.
     #[arg(long, value_name = "OPTION", conflicts_with_all = ["wait", "stop", "send"])]
     pub(super) answer: Option<String>,
     /// Print the run as JSON.
@@ -384,21 +384,47 @@ fn from_agent(task: &Task) -> FromAgent {
     }
 }
 
-/// The lines that show a question: its words, then each option as `KEY  NAME`, escaped.
+/// Whether `text` is a number.
+fn is_number(text: &str) -> bool {
+    let text = text.trim();
+    text.ends_with(|last: char| last.is_ascii_digit()) && text.parse::<f64>().is_ok()
+}
+
+impl Question {
+    /// Whether an option is answered by its key: not where the options are themselves numbers, whose keys would be mistaken
+    /// for them.
+    fn keyed(&self) -> bool {
+        !self.options.iter().all(|option| is_number(&option.name))
+    }
+
+    /// `option` as a person reads it: its key when that answers it, and its name, escaped.
+    fn shown(&self, option: &Choice) -> String {
+        let name = said::shown(&option.name);
+        if self.keyed() {
+            format!("{} {name}", option.key)
+        } else {
+            name
+        }
+    }
+}
+
+/// The lines that show a question: its words, then each option as `KEY  NAME`, or as its name alone when no key answers it,
+/// escaped.
 fn question_lines(question: &Question) -> String {
     let mut lines = format!("asks: {}", said::shown(&question.text));
     for option in &question.options {
-        lines.push_str(&format!(
-            "\n  {}  {}",
-            option.key,
-            said::shown(&option.name)
-        ));
+        let name = said::shown(&option.name);
+        if question.keyed() {
+            lines.push_str(&format!("\n  {}  {name}", option.key));
+        } else {
+            lines.push_str(&format!("\n  {name}"));
+        }
     }
     lines
 }
 
-/// The option of `question` that `said` names: by its whole name, else by its key, its id, or its whole name in any case.
-/// Never by a beginning of one.
+/// The option of `question` that `said` names: by its whole name, else by its key where one answers it, its id, or its whole
+/// name in any case. Never by a beginning of one.
 fn option_named<'a>(question: &'a Question, said: &str) -> Option<&'a Choice> {
     let said = said.trim();
     let only = |names: &dyn Fn(&Choice) -> bool| {
@@ -411,23 +437,39 @@ fn option_named<'a>(question: &'a Question, said: &str) -> Option<&'a Choice> {
     let lower = said.to_lowercase();
     only(&|option| option.name.trim() == said)
         .or_else(|| {
-            let key = said.parse::<usize>().ok()?;
+            let key = said.parse::<usize>().ok().filter(|_| question.keyed())?;
             only(&|option| option.key == key)
         })
         .or_else(|| only(&|option| option.id == said))
         .or_else(|| only(&|option| option.name.trim().to_lowercase() == lower))
 }
 
-/// Why `said` answers nothing of a permission, `question`, with the keys that would.
+/// Whether `--answer` refuses `said`, which names no option of `question`: a permission takes nothing else, and a number was
+/// meant for an option there is not.
+fn refuses(question: &Question, said: &str) -> bool {
+    question.kind != "ask" || (!question.options.is_empty() && is_number(said))
+}
+
+/// Why `said` names no option of `question`, with those that there are.
 fn not_an_option(question: &Question, said: &str) -> String {
-    let keys: Vec<String> = question
+    let options: Vec<String> = question
         .options
         .iter()
-        .map(|option| format!("{} {}", option.key, said::shown(&option.name)))
+        .map(|option| question.shown(option))
         .collect();
+    let by = if question.keyed() {
+        "the number or the whole name"
+    } else {
+        "the whole name"
+    };
+    let words = if question.kind == "ask" {
+        "; --send gives it as your own words"
+    } else {
+        ""
+    };
     format!(
-        "{said:?} is not an option of the question: answer with the number or the whole name of one ({})",
-        keys.join(", ")
+        "{said:?} is not an option of the question: answer with {by} of one ({}){words}",
+        options.join(", ")
     )
 }
 
@@ -1182,7 +1224,14 @@ fn send(
                 said::shown(question),
                 option.as_ref().map_or_else(
                     || "in your words".to_owned(),
-                    |option| format!("with option {} {}", option.key, said::shown(&option.name))
+                    |option| {
+                        let name = said::shown(&option.name);
+                        if is_number(&option.name) {
+                            format!("with option {name}")
+                        } else {
+                            format!("with option {} {name}", option.key)
+                        }
+                    }
                 )
             ),
             Delivered::Queued { with_report: true } => "queued: the agent is given it in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
@@ -1244,8 +1293,10 @@ pub(super) fn deliver(
     let (sent, option) = match (answers, sent) {
         (Some(question), Sent::Option(said)) => match option_named(question, &said) {
             Some(option) => (Sent::Option(option.id.clone()), Some(option.clone())),
-            None if question.kind == "ask" => (Sent::Text(said), None),
-            None => return Err(ending(runs::EXIT_USAGE, not_an_option(question, &said))),
+            None if refuses(question, &said) => {
+                return Err(ending(runs::EXIT_USAGE, not_an_option(question, &said)));
+            }
+            None => (Sent::Text(said), None),
         },
         (Some(question), Sent::Text(said)) => match option_named(question, &said) {
             Some(option) => (Sent::Text(option.id.clone()), Some(option.clone())),
@@ -1578,6 +1629,48 @@ pub(super) fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn asks(kind: &str, options: &[&str]) -> Question {
+        Question {
+            kind: kind.to_owned(),
+            options: options
+                .iter()
+                .enumerate()
+                .map(|(at, name)| Choice {
+                    key: at + 1,
+                    id: (*name).to_owned(),
+                    name: (*name).to_owned(),
+                })
+                .collect(),
+            ..Question::default()
+        }
+    }
+
+    #[test]
+    fn options_that_are_numbers_are_answered_by_name_and_a_number_that_names_none_is_refused() {
+        let named = |question: &Question, said: &str| {
+            option_named(question, said).map(|option| option.name.clone())
+        };
+        let how_many = asks("ask", &["1", "5", "10"]);
+        assert_eq!(named(&how_many, "5").as_deref(), Some("5"));
+        for number in ["2", "3", "4"] {
+            assert_eq!(named(&how_many, number), None, "{number}");
+            assert!(refuses(&how_many, number), "{number}");
+        }
+        assert!(not_an_option(&how_many, "3").contains("the whole name of one (1, 5, 10)"));
+        assert_eq!(question_lines(&how_many), "asks: \n  1\n  5\n  10");
+
+        let when = asks("ask", &["Now", "Later", "Never"]);
+        assert_eq!(named(&when, "3").as_deref(), Some("Never"));
+        for number in ["0", "4", "-1", "2.5"] {
+            assert_eq!(named(&when, number), None, "{number}");
+            assert!(refuses(&when, number), "{number}");
+        }
+        assert!(not_an_option(&when, "4").contains("(1 Now, 2 Later, 3 Never)"));
+        // Words answer an `ask`, a number too where no options are offered, and never a permission.
+        assert!(!refuses(&when, "in 4 days") && !refuses(&asks("ask", &[]), "4"));
+        assert!(refuses(&asks("permission", &["Allow"]), "in 4 days"));
+    }
 
     #[test]
     fn a_wait_whose_runs_cannot_be_read_for_a_moment_goes_on() {
