@@ -39,13 +39,13 @@ fn none_json(none: &NoneLeft) -> Value {
 impl Control {
     /// The spending limits of this host, which hold a role's member out while one is at its stop.
     /// A task of a role ran out on `member`: the pool leaves it out for the next session or task. With the home's seats the
-    /// limit is kept for the member's login, where every process of the home reads it; else this process remembers it.
+    /// limit is kept for the member's login and model, where every process of the home reads it; else this process remembers it.
     pub(crate) fn note_role_limit(&self, member: &str, until: Option<i64>) {
         let now = crate::usage_splice::unix_now();
         let lapses = until.unwrap_or_else(|| now.saturating_add(crate::roles::hub::UNTIMED_HIT));
         if let Some(book) = &self.seats
-            && let Some(login) = self.member_login(member)
-            && book.note_limit(&login, lapses)
+            && let Some((login, model)) = self.member_login(member)
+            && book.note_limit(&login, model.as_deref(), lapses)
         {
             return;
         }
@@ -54,18 +54,17 @@ impl Control {
         }
     }
 
-    /// The login of the role member called `member`, as seats and readings name it.
-    fn member_login(&self, member: &str) -> Option<String> {
+    /// The login of the role member called `member`, as seats and readings name it, and the model canoa.cfg gives it.
+    fn member_login(&self, member: &str) -> Option<(String, Option<String>)> {
         let config = self.accounts().ok()?.config().ok()?;
         let seat = config
             .roles
             .values()
             .flat_map(|role| &role.members)
             .find(|each| each.id() == member)?;
-        Some(
-            crate::run::seats::login_of(&config, &seat.agent, seat.account.as_deref())
-                .unwrap_or_else(|| crate::run::seats::agent_login(&seat.agent)),
-        )
+        let login = crate::run::seats::login_of(&config, &seat.agent, seat.account.as_deref())
+            .unwrap_or_else(|| crate::run::seats::agent_login(&seat.agent));
+        Some((login, seat.model.clone()))
     }
 
     fn watching(&self) -> Option<std::sync::Arc<crate::roles::Hub>> {

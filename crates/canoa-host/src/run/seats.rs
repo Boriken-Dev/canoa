@@ -317,32 +317,32 @@ impl SeatBook {
         }
     }
 
-    /// Keeps that `login` ran into a limit that lapses at `until`, for every process of the home; `false`, logged, when the
-    /// database refused.
-    pub(crate) fn note_limit(&self, login: &str, until: i64) -> bool {
+    /// Keeps that a turn of `login` on `model` ran into a limit that lapses at `until`, for every process of the home; `false`,
+    /// logged, when the database refused.
+    pub(crate) fn note_limit(&self, login: &str, model: Option<&str>, until: i64) -> bool {
         self.readings
-            .note_limit(&self.runs, login, until)
+            .note_limit(&self.runs, (login, model), until)
             .inspect_err(|error| tracing::warn!("a login's limit was not kept: {error}"))
             .is_ok()
     }
 
     /// Until when a limit holds `login` out of a turn on `model` at `now`: none once it lapsed, or once a reading made after it
-    /// shows room.
+    /// shows room for that model. A limit of another model does not hold it.
     pub(crate) fn limited_until(&self, login: &str, model: Option<&str>, now: i64) -> Option<i64> {
-        let limit = self
+        let limits = self
             .readings
-            .limit(&self.runs, login)
+            .limits(&self.runs, login)
             .inspect_err(|error| tracing::warn!("a login's limit could not be looked up: {error}"))
-            .ok()
-            .flatten()
-            .filter(|limit| limit.until > now)?;
-        let room_since = self.reading(login).is_some_and(|last| {
-            last.read_at > limit.noted_at
-                && last
-                    .report
-                    .is_some_and(|report| super::readings::shows_room(&report, model, now))
-        });
-        (!room_since).then_some(limit.until)
+            .unwrap_or_default();
+        if limits.is_empty() {
+            return None;
+        }
+        let last = self.reading(login);
+        limits
+            .iter()
+            .filter(|limit| limit.holds(model, last.as_ref(), now))
+            .map(|limit| limit.until)
+            .max()
     }
 
     /// Gives back the seat of `run`, if this process holds one.

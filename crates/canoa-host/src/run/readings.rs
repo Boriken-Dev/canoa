@@ -1,7 +1,7 @@
 //! The usage readings of a home, kept beside the runs and the seats in `HOME/runs/runs.sqlite3`: what a login's `UsageReport` gave,
 //! one row a bucket, and one row a login saying when it was read (by the database's clock) and whether it could be. Every process
 //! that picks a member or lists the roles reads them, so a reading made by one serves the others while it is fresh. Beside them,
-//! in a schema of its own so an older build can still open the database, one row a login whose turn ran into a limit.
+//! in a schema of its own so an older build can still open the database, one row a login and model whose turn ran into a limit.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -14,7 +14,7 @@ use coqui_acp_api::guatiao::{FromValue, Schema, Timestamp, ToValue};
 use coqui_acp_api::{Bucket, Coverage, UsageReport};
 use coqui_acp_pool::{Standing, Usage};
 use coqui_db::Value;
-use coqui_db::records::{Filter, Order, RecordSchema, Table};
+use coqui_db::records::{Filter, Order, RecordSchema, RecordTx, Table};
 
 use super::records::{Error, Runs};
 use crate::pools::policy;
@@ -56,15 +56,33 @@ pub(crate) struct Read {
     pub(crate) made: bool,
 }
 
-/// The limit a login's turn ran into.
+/// The limit a login's turn on one model ran into.
 #[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(crate) struct Limit {
     pub(crate) login: String,
+    /// The model the turn was asked for, as canoa.cfg names it; empty when it named none.
+    pub(crate) model: String,
     /// The Unix second it lapses at.
     pub(crate) until: i64,
     /// When it was noted, by the database's clock: a reading made after it that shows room lifts it.
     pub(crate) noted_at: Timestamp,
+}
+
+impl Limit {
+    /// Whether it holds a turn on `model` at `now`, given the login's last reading. A limit whose turn named no model may be any
+    /// model's, so it holds each until a reading shows room for that one.
+    pub(crate) fn holds(&self, model: Option<&str>, last: Option<&Last>, now: i64) -> bool {
+        self.until > now
+            && (self.model.is_empty() || model == Some(self.model.as_str()))
+            && !last.is_some_and(|last| {
+                last.read_at > self.noted_at
+                    && last
+                        .report
+                        .as_ref()
+                        .is_some_and(|report| shows_room(report, model, now))
+            })
+    }
 }
 
 /// The tables and their schemas.
@@ -93,6 +111,8 @@ pub(crate) struct Last {
     pub(crate) now: Timestamp,
     /// Why the reading could not be made, or why the login reports none.
     pub(crate) why: Option<String>,
+    /// When a turn of the login last ran into a limit, by the same clock.
+    pub(crate) limited_at: Option<Timestamp>,
 }
 
 impl Last {
@@ -103,9 +123,9 @@ impl Last {
         )
     }
 
-    /// Whether it still serves a pick.
+    /// Whether it still serves a pick: a limit noted since it was read says that its figures are no longer so.
     pub(crate) fn fresh(&self) -> bool {
-        self.age() < FRESH
+        self.age() < FRESH && self.limited_at.is_none_or(|at| self.read_at > at)
     }
 }
 
@@ -117,7 +137,7 @@ impl Readings {
             .table(&reads)
             .table(&buckets)
             .build()?;
-        let limits = Table::new::<Limit>("login_limits").key(&["login"]);
+        let limits = Table::new::<Limit>("login_limits").key(&["login", "model"]);
         let limits_schema = RecordSchema::builder(LIMITS_SCHEMA, LIMITS_VERSION)
             .table(&limits)
             .build()?;
@@ -138,22 +158,29 @@ impl Readings {
         &self.limits_schema
     }
 
-    /// Keeps that `login` ran into a limit that lapses at `until`. Of two that are in force, the later `until` stands, since
-    /// both hold.
+    /// Keeps that a turn of `login` on `model` ran into a limit that lapses at `until`. Of two that are in force, the later
+    /// `until` stands, since both hold.
     ///
     /// # Errors
     ///
     /// The database refused.
-    pub(crate) fn note_limit(&self, runs: &Runs, login: &str, until: i64) -> Result<(), Error> {
+    pub(crate) fn note_limit(
+        &self,
+        runs: &Runs,
+        (login, model): (&str, Option<&str>),
+        until: i64,
+    ) -> Result<(), Error> {
+        let model = model.unwrap_or_default();
         Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
             let noted_at = tx.now()?;
             let until = tx
-                .get(&self.limits, &[Value::from(login)])?
+                .get(&self.limits, &[Value::from(login), Value::from(model)])?
                 .map_or(until, |had| until.max(had.row.until));
             tx.put(
                 &self.limits,
                 &Limit {
                     login: login.to_owned(),
+                    model: model.to_owned(),
                     until,
                     noted_at,
                 },
@@ -162,19 +189,28 @@ impl Readings {
         })?)
     }
 
-    /// The last limit `login` ran into, lapsed or not.
+    /// The last limit of each model `login` ran into one on, lapsed or not.
     ///
     /// # Errors
     ///
     /// The database refused.
-    pub(crate) fn limit(&self, runs: &Runs, login: &str) -> Result<Option<Limit>, Error> {
+    pub(crate) fn limits(&self, runs: &Runs, login: &str) -> Result<Vec<Limit>, Error> {
         Ok(runs
             .store()
-            .read(|tx| -> Result<Option<Limit>, coqui_db::Error> {
-                Ok(tx
-                    .get(&self.limits, &[Value::from(login)])?
-                    .map(|stored| stored.row))
-            })?)
+            .read(|tx| -> Result<Vec<Limit>, coqui_db::Error> { self.limits_in(tx, login) })?)
+    }
+
+    fn limits_in(&self, tx: &mut RecordTx<'_>, login: &str) -> Result<Vec<Limit>, coqui_db::Error> {
+        Ok(tx
+            .find(
+                &self.limits,
+                &Filter::eq("login", login),
+                &Order::by_key(),
+                usize::MAX,
+            )?
+            .into_iter()
+            .map(|stored| stored.row)
+            .collect())
     }
 
     /// The last reading of `login`, of any age.
@@ -191,6 +227,11 @@ impl Readings {
                     return Ok(None);
                 };
                 let read = read.row;
+                let limited_at = self
+                    .limits_in(tx, login)?
+                    .iter()
+                    .map(|limit| limit.noted_at)
+                    .max();
                 let report = if read.made {
                     let rows = tx.find(
                         &self.buckets,
@@ -221,6 +262,7 @@ impl Readings {
                     read_at: read.read_at,
                     now,
                     why: read.why,
+                    limited_at,
                 }))
             })?)
     }

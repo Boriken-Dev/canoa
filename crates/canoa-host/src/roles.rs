@@ -263,17 +263,23 @@ impl<'a> Gather<'a> {
 
     /// Reads `member` and keeps what was read.
     fn fetch(&self, member: &Member<RoleMember>, ask: &Ask<'_>) -> Standing {
-        let mut standing = self.read(member, ask);
+        // The home's readings are read and made here whoever asks, or a limit kept there would outlast the room that lifts it.
+        let book = crate::run::readings::current()
+            .or_else(|| self.hub.as_ref().and_then(|hub| hub.book()));
+        let read = || self.read(member, ask);
+        let mut standing = match &book {
+            Some(book) => crate::run::readings::through(book, read),
+            None => read(),
+        };
         // What ran out where the pool did not see it (a task, a session that moved away) holds whatever the member's agent is:
-        // what this process heard, and the limit any process of the home kept for the member's login.
+        // what this process heard, and the limit any process of the home kept for the member's login and model.
         let heard = self
             .hub
             .as_ref()
             .and_then(|hub| hub.limited_until(&member.id, ask.now));
         let model = member.payload.model.as_deref().or(ask.model);
-        let kept = crate::run::readings::current()
-            .or_else(|| self.hub.as_ref().and_then(|hub| hub.book()))
-            .and_then(|book| book.limited_until(&self.login(&member.payload), model, ask.now));
+        let kept =
+            book.and_then(|book| book.limited_until(&self.login(&member.payload), model, ask.now));
         if let Some(until) = heard.max(kept) {
             let until = standing.limited_until.map_or(until, |had| had.max(until));
             standing = standing.limited_until(until);

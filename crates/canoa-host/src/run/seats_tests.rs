@@ -68,9 +68,9 @@ fn a_login_s_limit_holds_for_every_holder_until_its_time_or_a_later_reading_with
     let host = book(&dir, "host");
     let runner = book(&dir, "runner");
     let now = 1_800_000_000;
-    assert!(host.note_limit(LOGIN, now + 600));
+    assert!(host.note_limit(LOGIN, None, now + 600));
     // An earlier end does not shorten a limit in force.
-    assert!(host.note_limit(LOGIN, now + 60));
+    assert!(host.note_limit(LOGIN, None, now + 60));
     assert_eq!(runner.limited_until(LOGIN, None, now), Some(now + 600));
     assert_eq!(runner.limited_until(LOGIN, None, now + 600), None, "lapsed");
 
@@ -91,6 +91,72 @@ fn a_login_s_limit_holds_for_every_holder_until_its_time_or_a_later_reading_with
     report.buckets[0].used = Some(40);
     runner.record_reading(LOGIN, Ok(&report));
     assert_eq!(host.limited_until(LOGIN, None, now), None, "room again");
+}
+
+/// A window of `used` out of 100 for `models`, or for every model when none is named.
+fn window(id: &str, models: &[&str], used: u64) -> coqui_acp_api::Bucket {
+    let mut bucket = coqui_acp_api::Bucket::new(id);
+    bucket.limit = Some(100);
+    bucket.used = Some(used);
+    if !models.is_empty() {
+        bucket.models = coqui_acp_api::Coverage::Only {
+            models: models.iter().map(|&model| model.to_owned()).collect(),
+        };
+    }
+    bucket
+}
+
+fn report(buckets: Vec<coqui_acp_api::Bucket>) -> coqui_acp_api::UsageReport {
+    let mut report = coqui_acp_api::UsageReport::new();
+    report.buckets = buckets;
+    report
+}
+
+#[test]
+fn a_limit_on_one_model_leaves_the_login_s_other_models_usable() {
+    let dir = super::super::tests::scratch("seats-limit-model");
+    let host = book(&dir, "host");
+    let now = 1_800_000_000;
+    assert!(host.note_limit(LOGIN, Some("opus"), now + 600));
+    assert_eq!(
+        host.limited_until(LOGIN, Some("opus"), now),
+        Some(now + 600)
+    );
+    assert_eq!(host.limited_until(LOGIN, Some("sonnet"), now), None);
+    // Each model's limit is its own.
+    assert!(host.note_limit(LOGIN, Some("sonnet"), now + 60));
+    assert_eq!(
+        host.limited_until(LOGIN, Some("sonnet"), now),
+        Some(now + 60)
+    );
+    // A turn that named no model may have run out of any: it holds each until a reading shows that one has room.
+    assert!(host.note_limit("bo", None, now + 600));
+    assert_eq!(host.limited_until("bo", Some("opus"), now), Some(now + 600));
+    std::thread::sleep(Duration::from_millis(20));
+    host.record_reading(
+        "bo",
+        Ok(&report(vec![
+            window("opus", &["opus"], 100),
+            window("sonnet", &["sonnet"], 10),
+        ])),
+    );
+    assert_eq!(host.limited_until("bo", Some("opus"), now), Some(now + 600));
+    assert_eq!(host.limited_until("bo", Some("sonnet"), now), None);
+}
+
+#[test]
+fn a_reading_older_than_a_limit_is_made_again() {
+    let dir = super::super::tests::scratch("seats-limit-stale");
+    let host = book(&dir, "host");
+    let fresh = || host.reading(LOGIN).expect("was read").fresh();
+    host.record_reading(LOGIN, Ok(&report(vec![window("week", &[], 40)])));
+    assert!(fresh());
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(host.note_limit(LOGIN, Some("opus"), 4_000_000_000));
+    assert!(!fresh(), "it says nothing of the limit noted since");
+    std::thread::sleep(Duration::from_millis(20));
+    host.record_reading(LOGIN, Ok(&report(vec![window("week", &[], 100)])));
+    assert!(fresh());
 }
 
 #[test]
