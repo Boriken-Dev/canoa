@@ -103,7 +103,7 @@ VendorInfo::new(agent, title); .problem() -> Option<String>                     
 // HookSupportRequest { event, reason? }, HookSupport { fires, text } (`fires`, `cannot`), AccessTarget { harness, at_launch },
 // GatewayRoute { kind, credential, address?, suffix, fixed: [Variable] } (`GatewayRoute::new(kind, credential)`),
 // EntrySettingsRequest { managed: [Variable] (the launch settings of the Store's copy, as text), protected? } (`EntrySettingsRequest::new()`),
-// OwnMcpRequest { folder? (the agent's own folder; absent on another computer), settings? (the entry's own for the harness provider, as an object) } (`with_settings(Value)`), WithoutOwnMcp { settings? (object settings merge with the entry's own), replace_tables (replace those tables in full), variables } (`by_settings(&impl ToValue)`, `by_variables`).
+// OwnMcpRequest { folder? (the agent's own folder; absent on another computer), settings? (the entry's own for the harness provider, as an object) } (`with_settings(Map)`), WithoutOwnMcp { settings? (object settings merge with the entry's own), replace_tables (replace those tables in full), variables } (`by_settings(&impl ToValue)`, `by_variables`).
 // `canoa::vendor::sessions` holds what a crate listing session files needs: `tidy`, `folders`, `files`, `found`, `window_lines`, `json_lines`, `listing`.
 ```
 

@@ -20,7 +20,7 @@ use canoa::vendor::{
 };
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
-use coqui_acp_api::guatiao::{FromValue, Map, TryAsRef};
+use coqui_acp_api::guatiao::{FromValue, Map};
 use coqui_acp_history::Body;
 use coqui_acp_history::conversation::is_uuid;
 use serde_json::Value;
@@ -89,6 +89,7 @@ fn keep_key(key: &str, mut in_features: bool) -> Option<bool> {
 }
 
 /// Removes server settings from a table and reports whether its original text needs replacing.
+// typed-boundary: free-form Codex accepts arbitrary JSON values for its dotted CLI overrides.
 fn take_servers(value: &mut Value, in_features: bool) -> bool {
     let Value::Object(table) = value else {
         return false;
@@ -107,12 +108,8 @@ fn take_servers(value: &mut Value, in_features: bool) -> bool {
 }
 
 /// The entry's own `config`, a dotted key of Codex's to its value as JSON text or as the text itself, without what brings MCP servers.
-fn own_config(
-    settings: Option<&guatiao::Value>,
-) -> Result<BTreeMap<String, String>, ProviderError> {
-    let held = settings
-        .and_then(<guatiao::Value as TryAsRef<Map>>::try_as_ref)
-        .and_then(|settings| settings.get("config"));
+fn own_config(settings: Option<&Map>) -> Result<BTreeMap<String, String>, ProviderError> {
+    let held = settings.and_then(|settings| settings.get("config"));
     let Some(held) = held else {
         return Ok(BTreeMap::new());
     };
@@ -374,8 +371,9 @@ mod tests {
         let own: BTreeMap<String, String> = own
             .map(|(key, text)| (key.to_owned(), text.to_owned()))
             .into();
-        let settings = BTreeMap::from([("config".to_owned(), own)]);
-        let request = asked(None).with_settings(settings.to_value().expect("a value"));
+        let mut settings = Map::new();
+        settings.set("config", own.to_value().expect("a config"));
+        let request = asked(None).with_settings(settings);
         let mut left = config_of(&request);
         let profiles: Value =
             serde_json::from_str(&left.remove("profiles").expect("profiles")).expect("JSON");

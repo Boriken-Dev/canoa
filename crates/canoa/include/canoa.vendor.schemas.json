@@ -939,6 +939,11 @@
         "description": "The folder the agent keeps its own files in, whose configuration names those servers; absent when the agent runs on another computer, whose files the host does not read, or when the host does not know it."
       },
       "settings": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": {},
         "description": "The settings the entry gives the agent's harness provider, as an object, which can name servers too; absent for an entry that only runs a program."
       }
     },

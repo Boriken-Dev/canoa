@@ -1107,7 +1107,7 @@ impl Harness {
         folder: Option<String>,
     ) -> Result<Option<canoa::vendor::WithoutOwnMcp>, coqui_acp_api::guatiao::library::ProviderError>
     {
-        let settings = Value::from(self.settings.as_map().clone());
+        let settings = self.settings.as_map().clone();
         let request = canoa::vendor::OwnMcpRequest::new(folder).with_settings(settings);
         crate::vendors::without_own_mcp(&self.id, request)
     }

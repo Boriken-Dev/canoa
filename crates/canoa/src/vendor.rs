@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 
 use coqui_acp_api::AccountGrant;
 use coqui_acp_api::guatiao::library::ProviderError;
-use coqui_acp_api::guatiao::{FromValue, Schema, Status, ToValue, Value};
+use coqui_acp_api::guatiao::{FromValue, Map, Schema, Status, ToValue, Value};
 
 pub mod sessions;
 
@@ -863,7 +863,7 @@ pub struct OwnMcpRequest {
     pub folder: Option<String>,
     /// The settings the entry gives the agent's harness provider, as an object, which can name servers too; absent for an entry that
     /// only runs a program.
-    pub settings: Option<Value>,
+    pub settings: Option<Map>,
 }
 
 impl OwnMcpRequest {
@@ -878,7 +878,7 @@ impl OwnMcpRequest {
 
     /// The same request for an entry that gives the agent's harness provider `settings`.
     #[must_use]
-    pub fn with_settings(mut self, settings: Value) -> Self {
+    pub fn with_settings(mut self, settings: Map) -> Self {
         self.settings = Some(settings);
         self
     }
