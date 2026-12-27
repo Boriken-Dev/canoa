@@ -473,6 +473,25 @@ fn not_an_option(question: &Question, said: &str) -> String {
     )
 }
 
+/// `read` of the runs, tried again for as long as a wait goes on trying: a database that is busy or briefly away says nothing of the
+/// run.
+///
+/// # Errors
+///
+/// It still fails after [`READ_RETRY`].
+fn read_again<T, E: core::fmt::Display>(
+    mut read: impl FnMut() -> Result<T, E>,
+) -> Result<T, Failed> {
+    let started = std::time::Instant::now();
+    loop {
+        match read() {
+            Ok(read) => return Ok(read),
+            Err(error) if started.elapsed() >= READ_RETRY => return Err(Failed::run(error)),
+            Err(_) => std::thread::sleep(POLL),
+        }
+    }
+}
+
 /// Prints the run's reply (to `out` when named), or the question it waits on, and ends with the status its state gives.
 pub(super) fn finish(
     front: &dyn Front,
@@ -481,7 +500,7 @@ pub(super) fn finish(
     rows: &Runs,
     (json, out): (bool, Option<&Path>),
 ) -> Result<(), Failed> {
-    let now = rows.now().map_err(Failed::run)?;
+    let now = read_again(|| rows.now())?;
     let shown = shown_of(home, row, now).to_owned();
     let task = task_of(row);
     // Beside the reply, which a caller may be reading alone.
@@ -533,7 +552,7 @@ pub(super) fn standing_of(
     rows: &Runs,
     row: &Run,
 ) -> Result<(String, Result<(), Failed>), Failed> {
-    let now = rows.now().map_err(Failed::run)?;
+    let now = read_again(|| rows.now())?;
     let shown = shown_of(home, row, now).to_owned();
     let failure = exit_failure(row, &shown, task_of(row).as_ref());
     Ok((shown, failure))
@@ -779,7 +798,7 @@ pub(super) fn show(
     rows: &Runs,
     (json, id_only): (bool, bool),
 ) -> Result<(), Failed> {
-    let now = rows.now().map_err(Failed::run)?;
+    let now = read_again(|| rows.now())?;
     let shown = shown_of(home, row, now);
     if json {
         return print(front, &row_json(row, shown)?);
@@ -1670,6 +1689,20 @@ mod tests {
         // Words answer an `ask`, a number too where no options are offered, and never a permission.
         assert!(!refuses(&when, "in 4 days") && !refuses(&asks("ask", &[]), "4"));
         assert!(refuses(&asks("permission", &["Allow"]), "in 4 days"));
+    }
+
+    #[test]
+    fn a_read_after_a_wait_that_fails_for_a_moment_is_made_again() {
+        let mut reads = 0;
+        let read = read_again(|| {
+            reads += 1;
+            if reads < 3 {
+                Err("the database is locked")
+            } else {
+                Ok(reads)
+            }
+        });
+        assert_eq!(read.map_err(|failed| failed.why), Ok(3));
     }
 
     #[test]
