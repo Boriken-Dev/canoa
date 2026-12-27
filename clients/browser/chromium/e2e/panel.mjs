@@ -150,7 +150,8 @@ try {
       return { ok: false, why: String(error.message) };
     }
   })()`);
-  const groupTitleOf = (tabId) => sw.run(`chrome.tabs.get(${tabId}).then((tab) => tab.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ? null : chrome.tabGroups.get(tab.groupId).then((group) => [group.title, group.color]))`);
+  // A group that goes between the two questions is none.
+  const groupTitleOf = (tabId) => sw.run(`chrome.tabs.get(${tabId}).then((tab) => tab.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ? null : chrome.tabGroups.get(tab.groupId).then((group) => [group.title, group.color], () => null))`);
   const badge = (tabId) => sw.run(`chrome.action.getBadgeText({ tabId: ${tabId} })`);
   const shared = async (sessionId) => (await send({ type: "canoa.tabs.list" })).sessions.find((item) => item.sessionId === sessionId)?.shared ?? [];
 
