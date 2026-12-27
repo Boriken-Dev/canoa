@@ -82,7 +82,8 @@ pub(super) struct TaskArgs {
     /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
     pub(super) send: Option<String>,
-    /// Answer the question or permission the run waits on with one of the options it offers.
+    /// Answer the question or permission the run waits on with one of the options it offers: its number, its name, or a
+    /// beginning of its name that only one option has.
     #[arg(long, value_name = "OPTION", conflicts_with_all = ["wait", "stop", "send"])]
     pub(super) answer: Option<String>,
     /// Print the run as JSON.
@@ -275,6 +276,8 @@ pub(super) struct Question {
 /// One option of a question.
 #[derive(Debug, Default, Serialize)]
 pub(super) struct Choice {
+    /// Its number in the order offered, from 1, which answers it.
+    pub(super) key: usize,
     pub(super) id: String,
     pub(super) name: String,
 }
@@ -291,12 +294,15 @@ pub(super) fn question_of(task: &Task) -> Option<Question> {
         list.and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .map(|option| match option {
+            .enumerate()
+            .map(|(at, option)| match option {
                 Value::String(text) => Choice {
+                    key: at + 1,
                     id: text.clone(),
                     name: text.clone(),
                 },
                 other => Choice {
+                    key: at + 1,
                     id: text_of(&other[id]),
                     name: text_of(&other[name]),
                 },
@@ -353,17 +359,55 @@ fn from_agent(task: &Task) -> FromAgent {
     }
 }
 
-/// The lines that show a question: its words, then each option as `ID  NAME`, escaped.
+/// The lines that show a question: its words, then each option as `KEY  NAME`, escaped.
 fn question_lines(question: &Question) -> String {
     let mut lines = format!("asks: {}", said::shown(&question.text));
     for option in &question.options {
         lines.push_str(&format!(
             "\n  {}  {}",
-            said::shown(&option.id),
+            option.key,
             said::shown(&option.name)
         ));
     }
     lines
+}
+
+/// The option of `question` that `said` names: by its whole name, else by its key, its id, its whole name in any case, or a
+/// beginning of its name, in any case, that no other option has.
+fn option_named<'a>(question: &'a Question, said: &str) -> Option<&'a Choice> {
+    let said = said.trim();
+    let only = |names: &dyn Fn(&Choice) -> bool| {
+        let mut found = question.options.iter().filter(|option| names(option));
+        match (found.next(), found.next()) {
+            (Some(option), None) => Some(option),
+            _ => None,
+        }
+    };
+    let lower = said.to_lowercase();
+    only(&|option| option.name.trim() == said)
+        .or_else(|| {
+            let key = said.parse::<usize>().ok()?;
+            only(&|option| option.key == key)
+        })
+        .or_else(|| only(&|option| option.id == said))
+        .or_else(|| only(&|option| option.name.trim().to_lowercase() == lower))
+        .or_else(|| {
+            only(&|option| !lower.is_empty() && option.name.to_lowercase().starts_with(&lower))
+        })
+}
+
+/// Why `said` answers nothing of `question`, with the keys that would.
+fn not_an_option(question: &Question, said: &str) -> String {
+    let keys: Vec<String> = question
+        .options
+        .iter()
+        .map(|option| format!("{} {}", option.key, said::shown(&option.name)))
+        .collect();
+    format!(
+        "{said:?} is not an option of the question, or begins the name of more than one: answer with the number or the name of \
+         one ({})",
+        keys.join(", ")
+    )
 }
 
 /// Prints the run's reply (to `out` when named), or the question it waits on, and ends with the status its state gives.
@@ -1140,6 +1184,20 @@ pub(super) fn deliver(
         (Sent::Option(_), Some(question)) => Some(question),
         (Sent::Text(_), Some(question)) if question.kind == "ask" => Some(question),
         (Sent::Text(_), _) => None,
+    };
+    // What names an option is sent as that option's id; other words answer a question as they are.
+    let sent = match (answers, sent) {
+        (Some(question), Sent::Option(said)) if !question.options.is_empty() => {
+            match option_named(question, &said) {
+                Some(option) => Sent::Option(option.id.clone()),
+                None => return Err(ending(runs::EXIT_USAGE, not_an_option(question, &said))),
+            }
+        }
+        (Some(question), Sent::Text(said)) => match option_named(question, &said) {
+            Some(option) => Sent::Text(option.id.clone()),
+            None => Sent::Text(said),
+        },
+        (_, sent) => sent,
     };
     let message = message_of(&task, answers, &sent);
     let reach = reach_of(home, &row)?;

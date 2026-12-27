@@ -124,9 +124,9 @@ fn a_run_waiting_on_a_permission_takes_the_first_of_two_answers_and_tells_the_ot
     assert_eq!(output.status.code(), Some(5), "{}", said(&output));
     let shown = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(shown.contains("asks: marker"), "{shown}");
-    assert!(shown.contains("yes") && shown.contains("no"), "{shown}");
+    assert!(shown.contains("  1  Allow\n  2  Reject"), "{shown}");
     // A run's holder is offered a single allow and the refusals, never an allow for always.
-    assert!(!shown.contains("yes-always"), "{shown}");
+    assert!(!shown.contains("Always allow"), "{shown}");
     // An option the question does not offer is refused, and the question goes on waiting.
     let output = place.run(&["task", &id, "--answer", "yes-always"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
@@ -1167,5 +1167,41 @@ fn words_sent_during_a_turn_come_back_with_the_next_report_or_attach() {
             let carried = format!("The one who started you says: {words}");
             assert!(reply.contains(&carried), "{reply}");
         }
+    }
+}
+
+/// A question's options are answered by their number, their name or a beginning only one has; a number that is an option's
+/// whole name means that option.
+#[test]
+fn a_question_s_options_are_answered_by_number_name_or_beginning() {
+    let place = Place::new(&scripted());
+    let options =
+        serde_json::json!({"question": "Which?", "options": ["(a) 126 plus", "(b) 127", "1"]});
+    let asked = steps(&[tool("ask", &options)]);
+    for (how, said_to, means) in [
+        ("--answer", "2", "(b) 127"),
+        ("--answer", "(a", "(a) 126 plus"),
+        ("--send", "(B) 1", "(b) 127"),
+        ("--send", "1", "1"),
+        ("--answer", "3", "1"),
+    ] {
+        let id = place.detached(&asked, &["--role", "r"]);
+        let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+        assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            shown.contains("\n  1  (a) 126 plus\n  2  (b) 127\n  3  1\n"),
+            "{shown}"
+        );
+        let output = place.run(&["task", &id, "--answer", "("]);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(
+            said(&output).contains("(1 (a) 126 plus, 2 (b) 127, 3 1)"),
+            "{}",
+            said(&output)
+        );
+        let output = place.run(&["task", &id, how, said_to]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert_eq!(completed(&place, &id).trim(), means, "{how} {said_to}");
     }
 }

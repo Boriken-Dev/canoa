@@ -116,7 +116,8 @@ struct SendTool {
     /// Words: the answer to the question its agent asks, else they reach the agent with its next report or attach, or as its
     /// next prompt when its turn ends; to a run that ended, a follow-up on the same session, whose run is answered.
     text: Option<String>,
-    /// One of the options of the question or permission the run waits on, by its id. Give text or an option, not both.
+    /// One of the options of the question or permission the run waits on: its key (its number), its name, or a beginning of
+    /// its name only one has. Give text or an option, not both.
     option: Option<String>,
 }
 
@@ -876,7 +877,8 @@ fn list() -> ToolList {
             "Send a run text or an option of the question or permission it waits on. Text answers its agent's question; else it \
              waits for the agent, which gets it in the answer of its next report or attach (with_report true), or as its next \
              prompt when its turn ends, which for a run of one long turn is at the end of its work. Text to a run that ended \
-             starts a follow-up on the same session, whose run is answered.",
+             starts a follow-up on the same session, whose run is answered. An option is named by its key (the number the question \
+             gives it), its name, or a beginning of its name only one has, and so may text that answers a question.",
         ),
         ToolInfo::taking::<Named>(
             "stop",
