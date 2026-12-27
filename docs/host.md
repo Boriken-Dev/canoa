@@ -216,8 +216,8 @@ profiles = ["review", "plain"]        # a client chooses among these; the first 
 [host.profiles.review]
 context = { text = "Review before you change anything." }
 overlays = ["team"]                   # a folder [overlays] names with dir, else installed in overlays/ beside {{ config_file }}
-allow_mcp = { team = "sha256:…" }     # an overlay's MCP server, at the digest of its definition
-allow_hooks = { team = "sha256:…" }   # an overlay's hooks, at the digest of its files
+allow_mcp = { team = "sha256:…" }     # an installed overlay's MCP server, at the digest of its definition
+allow_hooks = { team = "sha256:…" }   # an overlay's hooks, at the digest of its files; true for a folder's, at any
 
 [host.profiles.review.env.GITHUB_TOKEN]
 from_env = "GITHUB_TOKEN"             # read from the host's own environment when the agent starts
@@ -245,11 +245,18 @@ command = "/usr/local/bin/lint-mcp"
   Claude Code plugin `canoa-profile` or a directory Codex reads, MCP servers through `mcpServers`. A client's MCP server
   may not take one of the profile's names. A stdio server named by a bare command is found on the host's `PATH`, in
   absolute directories only, and sent to the agent as that absolute path.
-- **An overlay's MCP server stays off** until `allow_mcp` names it at the digest of its definition; a changed definition
-  is off again. The report, and the host's log, give the digest of each server that is off. A client cannot turn one on.
-  An overlay is read from the copy the app installed and checked against its record's digest; a changed copy is left out.
-- **An overlay's hooks stay off** until `allow_hooks` names the overlay's tree digest, or the person allows them for one
-  session when the host asks; a changed overlay is off again. A hook runs outside the agent's sandbox with the person's
+- **An installed overlay's MCP server stays off** until `allow_mcp` names it at the digest of its definition; a changed
+  definition is off again. The report, and the host's log, give the digest of each server that is off. A client cannot turn
+  one on. An installed overlay is read from the copy the app installed and checked against its record's digest; a changed
+  copy is left out.
+- **A folder overlay** (`[overlays]` with `dir`, see [the configuration](configuration.md#overlays)) is read where it is
+  for each session, and its MCP servers start without `allow_mcp`, which only holds one to a definition. Whatever can write
+  that folder, an agent included, decides which servers the next session starts, and which hooks and env scripts it runs
+  where `allow_hooks` says `true`.
+- **An overlay's hooks stay off** until `allow_hooks` names the overlay's tree digest, or says `true` for a folder
+  overlay, or the person allows them for one session when the host asks; unless allowed with `true`, a changed overlay is
+  off again. A `pre-tool` guard runs only when the agent asks permission for a call: with `approvals = "never"` the agent
+  does not ask, so it does not run. A hook runs outside the agent's sandbox with the person's
   access, from a copy of the files the digest covered, in the session's folder and with the session's environment (every
   overlay's, stacked), and can add context, block a prompt, deny, ask about or allow a tool call, or refuse a session.
   An allow answers the question the person would have been asked, with the allow-once option only, and never for a path on
@@ -257,7 +264,7 @@ command = "/usr/local/bin/lint-mcp"
   an allow. A command is not read for the paths it touches, so allowing a command call can mean writes to protected paths. An overlay whose hooks fail closed is not used while they are off. The report lists each hook as
   `applied`, `not supported` or `off`; `crates/canoa-host/AGENTS.md`, "Overlay hooks", has what fires on which event.
 - **An overlay's env scripts** (`env.<ext>` and `env_scripts`) are off by the same rule: they run only while
-  `allow_hooks` names the overlay's tree digest (the allowance of its hooks covers both), once when a connection starts,
+  `allow_hooks` names the overlay's tree digest or says `true` for a folder's (the allowance of its hooks covers both), once when a connection starts,
   never when the person is asked, and the overlay is otherwise applied. A script runs as its `interpreter` says (found on
   the host's `PATH`, never through a shell), from a copy of the files the digest covered, with the environment the overlays
   before it left, and is stopped at its `timeout` (60 seconds unless the overlay says; 0 for none). Its output, JSON

@@ -500,11 +500,12 @@ such a file is refused (`reserved`). `{{ program }} agent ID` takes the same as 
 The host applies a profile to each session of its own sources (the ones in Settings → Sources), its way for each harness;
 the app only reports. Once the session is open, the conversation says in one line what applied and what did not, and
 **Profile** in its header lists each part, its layer, what became of it and through what. Nothing is applied that is not
-listed there. An MCP server of an overlay or a project is off until `[agents.NAME.mcp]` allows it. Before a session starts the host
-asks the app which of those servers this session may start, and the app shows a dialog (**Keep these choices** writes
-`[agents.NAME.mcp]`, used when the host next starts). An overlay's hooks are off the same way: the dialog lists them beside the
-servers, with the events they run for and the digest of the overlay's files, and **Keep these choices** writes
-`[agents.NAME.hooks]`. The per-session overlay choice and project trust are not done in the host yet. An agent reached on another machine is
+listed there. An MCP server of a project, or of an overlay installed from a `source`, is off until `[agents.NAME.mcp]`
+allows it; one of [a folder of your own](#overlays) is on unless you turn it off. Before a session starts the host
+asks the app which of the servers that are off this session may start, and the app shows a dialog (**Keep these choices**
+writes `[agents.NAME.mcp]`, used when the host next starts). An overlay's hooks, a folder's too, are off until allowed: the
+dialog lists them beside the servers, with the events they run for and the digest of the overlay's files, and **Keep these
+choices** writes `[agents.NAME.hooks]`. The per-session overlay choice and project trust are not done in the host yet. An agent reached on another machine is
 given what that host's `[host.profiles]` offers; with none, its conversation says so.
 
 Claude Code and Codex are run by `{{ program }} agent claude` and `{{ program }} agent codex`, the host's own translators of their stdio
@@ -571,6 +572,10 @@ mine = true                  # a folder overlay's hooks, allowed at whatever its
 The app keeps a `true` you wrote when it saves the file, and refuses one only where the host does: for an overlay that is
 not named by folder. **Settings → Profiles** says under such a folder what `true` means, and the dialog names the overlays
 it already allows for that agent.
+
+**A guard runs only when the agent asks.** An overlay's `pre-tool` hook runs for the calls the agent asks permission
+for, not for those its own rules and mode allow. With `approvals = "never"` ([Access](#access)) the agent does not ask,
+so a `pre-tool` guard does not run.
 
 ### Overlays
 
@@ -681,8 +686,10 @@ name, as it takes an installed one. What the folder holds is yours, as your {{ c
 routing, skills, environment and MCP servers apply. `allow_mcp` is only needed to hold one of its servers to one
 definition, which is then off once it changes. Its hooks and env scripts are programs, and stay off until you allow
 them, as any overlay's do: `allow_hooks = { NAME = true }` in a profile (or `NAME = true` under `[agents.AGENT.hooks]`)
-allows a folder's at whatever it holds when a session starts, so whatever can write that folder, an agent included,
-decides what the next session runs; a digest instead of `true` allows only the files it names. `true` for an overlay
+allows a folder's at whatever it holds when a session starts; a digest instead of `true` allows only the files it names.
+Its MCP servers need no allowance and, with `true`, neither do its hooks and env scripts once the files change, so
+whatever can write that folder, an agent included, decides which servers and programs the next session runs. A `pre-tool`
+guard runs only when the agent asks permission, so not with `approvals = "never"`. `true` for an overlay
 that is not named by folder is refused. A `pin` written beside `dir` is kept: the folder applies only while its files have that
 digest. Only your own {{ config_file }}, and the files you name with `--config`, may name a folder; the installed copy,
 the system's file and an extension may not, and an overlay installed from a `source` keeps its digest rule. A paired key
