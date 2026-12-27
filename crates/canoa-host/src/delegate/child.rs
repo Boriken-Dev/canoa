@@ -17,7 +17,7 @@ use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
 use coqui_a2a::tasks::TaskStore;
 use coqui_acp_api::{
-    DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, Source, infer_limit,
+    DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, Source, infer_limit, limit_kind_of,
 };
 use coqui_acp_harness::acp::CHILD_META_KEY;
 use coqui_acp_history::{Body, Document};
@@ -324,6 +324,8 @@ pub(crate) struct Child {
     briefed: AtomicBool,
     /// What the agent was last sent.
     last_prompt: Mutex<String>,
+    /// Whether the agent's last attempt to reopen a session failed.
+    unresumed: AtomicBool,
     /// Set when the task failed with no agent ever sent it, so nothing was done.
     never_started: AtomicBool,
     session: Mutex<Option<String>>,
@@ -356,6 +358,7 @@ impl Child {
             replies: Mutex::new(Vec::new()),
             briefed: AtomicBool::new(false),
             last_prompt: Mutex::new(String::new()),
+            unresumed: AtomicBool::new(false),
             never_started: AtomicBool::new(false),
             session: Mutex::new(None),
             done: Mutex::new(false),
@@ -761,6 +764,8 @@ fn run(job: Job) {
     } = job;
     let mut text = text;
     let follows = goes_on.is_some();
+    // What an agent that cannot take the session it is given starts from instead.
+    let mut over = None;
     if let (Some(from), Some(run)) = (moved_from, role.as_mut()) {
         // The earlier session goes along; a member that cannot be given it is told what it was about.
         let start_over = |history: Option<&Document>, words: &str| {
@@ -779,6 +784,7 @@ fn run(job: Job) {
             (limit.is_some().then_some(true), limit.as_deref()),
         ) {
             Ok(done) => {
+                over = Some(start_over(Some(&done.cleaned.document), &text));
                 goes_on = Some(done.imported.session);
                 None
             }
@@ -803,6 +809,19 @@ fn run(job: Job) {
         &choice,
         role.as_ref().and_then(|run| run.phrases.as_deref()),
     );
+    if let (Some(over), Some(run)) = (over, role.as_mut())
+        && let Some(why) = unfit(&child, &outcome)
+    {
+        begin_again((&session, &child), run, why);
+        outcome = drive(
+            &engine,
+            &session,
+            &child,
+            (&folder, &over, None),
+            &choice,
+            run.phrases.as_deref(),
+        );
+    }
     let mut no_other = None;
     if let Some(mut run) = role {
         (outcome, no_other) = again(
@@ -1000,6 +1019,53 @@ fn task_of(history: Option<&Document>, brief: Option<&str>, title: &str) -> Stri
     )
 }
 
+/// Why the agent given a carried session could not take it: it cannot reopen it, or it does not fit the model's context
+/// window. `None` when it took it.
+fn unfit(child: &Child, outcome: &Outcome) -> Option<String> {
+    if child.unresumed.swap(false, Ordering::SeqCst)
+        && let Outcome::Failed(why) | Outcome::Rejected(why) = outcome
+    {
+        return Some(why.clone());
+    }
+    let too_long = match outcome {
+        Outcome::Reply {
+            limit: Some(hit), ..
+        } => hit.kind == Some(LimitKind::ContextWindow),
+        Outcome::Failed(why) => limit_kind_of(why) == Some(LimitKind::ContextWindow),
+        _ => false,
+    };
+    too_long.then(|| "the session does not fit the member's context window".to_owned())
+}
+
+/// Sets a task whose agent could not take the session it was given to start from the task.
+fn begin_again(
+    (session, child): (&Arc<Session>, &Arc<Child>),
+    run: &mut super::role::Run,
+    why: String,
+) {
+    tracing::warn!(
+        task = child.task,
+        "the carried session was not taken: {why}"
+    );
+    if let Some(link) = lock(&child.link).take() {
+        link.end();
+    }
+    *lock(&child.session) = None;
+    if let Some(moved) = &mut run.moved {
+        moved.lost = Some(why);
+    }
+    child.serve(run.served());
+    let _ = session.store.update_status(
+        &child.task,
+        TaskState::Working,
+        Some(note(&format!(
+            "{} could not take the session: starting from the task",
+            run.seat.id
+        ))),
+    );
+    tell_served(session, child);
+}
+
 /// The session `old` of the member `from` made a session of the member `to`, without the limit that ended it.
 fn carry_over(
     engine: &Engine,
@@ -1116,7 +1182,7 @@ fn again(
             }
             over
         };
-        let (goes_on, next, lost) = match carried {
+        let (goes_on, next, over, lost) = match carried {
             Ok(done) => {
                 // With nothing of the agent's in the turn, what it was asked in it is asked again.
                 let next = if done.cleaned.had_work {
@@ -1128,11 +1194,12 @@ fn again(
                         .and_then(|blocks| blocks.first()?.get("text")?.as_str())
                         .unwrap_or(text)
                 };
-                (Some(done.imported.session), next.to_owned(), None)
+                let over = start_over(Some(&done.cleaned.document));
+                (Some(done.imported.session), next.to_owned(), Some(over), None)
             }
             Err(unconverted) => {
                 let next = start_over(unconverted.history.as_deref());
-                (None, next, Some(unconverted.why))
+                (None, next, None, Some(unconverted.why))
             }
         };
         if let Some(why) = &lost {
@@ -1165,6 +1232,19 @@ fn again(
             choice,
             run.phrases.as_deref(),
         );
+        if let Some(over) = over
+            && let Some(why) = unfit(child, &outcome)
+        {
+            begin_again((session, child), run, why);
+            outcome = drive(
+                engine,
+                session,
+                child,
+                (folder, &over, None),
+                choice,
+                run.phrases.as_deref(),
+            );
+        }
     }
     (outcome, None)
 }
@@ -1755,7 +1835,10 @@ impl Work<'_> {
         goes_on: Option<&str>,
     ) -> Result<Outcome, Outcome> {
         let (opened, id) = if let Some(session) = goes_on {
-            (self.reopen(folder, session)?, session.to_owned())
+            let reopened = self.reopen(folder, session);
+            let unresumed = reopened.is_err();
+            self.child.unresumed.store(unresumed, Ordering::SeqCst);
+            (reopened?, session.to_owned())
         } else {
             let opened = self.call(
                 "session/new",

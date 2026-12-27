@@ -369,6 +369,10 @@ fn claude(args: &[String]) {
         .unwrap_or("00000000-0000-4000-8000-000000000000")
         .to_owned();
     let cwd = std::env::current_dir().unwrap_or_default();
+    // A session that cannot be resumed here: the program ends instead.
+    if flag(args, "resume").is_some() && cwd.join("no-resume").exists() {
+        std::process::exit(1);
+    }
     let kept = Kept::claude(&cwd, &session);
     let keep = |kind: &str, message: &Value| {
         kept.message(&cwd, &session, kind, message.clone(), false);

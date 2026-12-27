@@ -118,6 +118,16 @@ pub(super) fn both(first: &str, second: &str) -> Place {
 
 /// `canoa run --role r` of `brief` with `more` arguments, waited for, its stand-ins keeping their sessions.
 pub(super) fn kept_run(place: &Place, brief: &str, more: &[&str]) -> std::process::Output {
+    kept_run_with(place, brief, more, &[])
+}
+
+/// The same, with `env` beside it.
+pub(super) fn kept_run_with(
+    place: &Place,
+    brief: &str,
+    more: &[&str],
+    env: &[(&str, &str)],
+) -> std::process::Output {
     let file = place.scratch.0.join("brief.txt");
     std::fs::write(&file, brief).expect("written");
     let work = place.work();
@@ -134,6 +144,7 @@ pub(super) fn kept_run(place: &Place, brief: &str, more: &[&str]) -> std::proces
     place
         .command(&args)
         .env("STANDIN_TRANSCRIPTS", "1")
+        .envs(env.iter().copied())
         .output()
         .expect("ended")
 }

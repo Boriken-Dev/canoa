@@ -4,7 +4,7 @@ use std::process::Output;
 
 use super::run_both_ways::reaches;
 use super::silent::claude_place;
-use super::used_up::{both, finished, kept_run, sessions};
+use super::used_up::{both, finished, kept_run, kept_run_with, sessions};
 use super::{Place, example, quoted, said};
 
 /// A role of Claude Code and then Codex that keeps a run where it started, run until Claude Code's limit: the run's id.
@@ -69,6 +69,33 @@ fn a_message_after_a_limit_said_plainly_carries_none_of_its_words() {
     assert!(
         held.contains("Half of it is done.") && !held.contains("hit your limit"),
         "{held}"
+    );
+}
+
+#[test]
+fn a_member_that_cannot_resume_the_carried_session_starts_from_the_task() {
+    let place = both("codex", "claude");
+    std::fs::write(place.work().join("no-resume"), "").expect("written");
+    // Claude Code's stand-in has room here: only Codex's ends this turn on a limit.
+    let output = kept_run_with(
+        &place,
+        "limit, half way",
+        &[],
+        &[("STANDIN_LIMIT_IN", "nowhere")],
+    );
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let id = place.tasks().into_keys().next().expect("the run");
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("Another agent began it"),
+        "{}",
+        said(&output)
+    );
+    let shown = json_of(&place, &id);
+    assert!(
+        shown.contains("historyLost") && shown.contains("started over"),
+        "{shown}"
     );
 }
 
