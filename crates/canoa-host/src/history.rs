@@ -1031,7 +1031,8 @@ impl<C: ?Sized> Drop for Recording<'_, C> {
 impl<C: Channel + ?Sized> Channel for Recording<'_, C> {
     fn send(&self, message: &[u8]) -> Result<(), Failure> {
         self.inner.send(message)?;
-        self.watch(Direction::Received, message);
+        // The agent's line is kept as it came, but the mark of a turn of the host's is not the agent's to write.
+        self.watch(Direction::Received, &crate::scope::unmarked(message));
         Ok(())
     }
 

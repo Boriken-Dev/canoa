@@ -21,14 +21,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Hosted, Phase, Session, State};
+use crate::host_turns::{self, TURN_META};
 use crate::local::Link;
 use crate::serve::Local;
 use crate::services::SessionPort;
 
 /// What the ids of the prompts the host hands for services start with.
 const TURN_ID: &str = "canoa-turn-";
-/// The `_meta` key of the turn's text block, which says which service sent it and what it was about.
-pub(crate) const TURN_META: &str = "dev.boriken.canoa/turn";
 /// How long an agent may say nothing before the host stops waiting to learn what became of a turn.
 pub(super) const CONFIRM_WITHIN: Duration = Duration::from_secs(120);
 /// How long a session being opened for a service may take.
@@ -194,7 +193,7 @@ impl Session {
         within: Duration,
     ) -> TurnOutcome {
         let (done, heard) = mpsc::channel();
-        {
+        let session = {
             let mut guard = self.lock();
             let state = &mut *guard;
             if state.host_turn.is_some() {
@@ -253,7 +252,17 @@ impl Session {
             }
             state.host_turn = Some(HostTurn { done, agent_id });
             self.dispatch(state, outputs);
-        }
+            session
+        };
+        // Kept for a history the agent replays once the hub's own log is gone.
+        host_turns::keep(
+            self.services.db(),
+            &self.entry,
+            &session,
+            &turn.text,
+            &turn.service,
+            &turn.refs,
+        );
         match heard.recv_timeout(within) {
             Ok(outcome) => outcome,
             Err(RecvTimeoutError::Timeout) => {

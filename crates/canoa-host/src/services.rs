@@ -695,6 +695,11 @@ impl Services {
         self.exposures.add(session, sources);
     }
 
+    /// The host's state database, where the turns it made for these services are recorded.
+    pub(crate) fn db(&self) -> &HostDb {
+        &self.exposures.db
+    }
+
     /// The handle providers reach this host's services by (`canoa::session_service::host`).
     pub(crate) fn handle(&self) -> String {
         self.registration.context().host

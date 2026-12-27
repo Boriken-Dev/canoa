@@ -676,9 +676,11 @@ impl Session {
 
     /// What the client `id` sent, `joining` when it is the request that attaches it, which the hub alone answers.
     fn said_by(&self, id: &ClientId, bytes: &[u8], joining: bool) {
-        let Ok(message) = serde_json::from_slice::<Value>(bytes) else {
+        let Ok(mut message) = serde_json::from_slice::<Value>(bytes) else {
             return tracing::debug!(entry = self.entry, "a client sent what is not JSON");
         };
+        // What the hub shows the others and keeps is what the client said without the mark of a turn of the host's.
+        crate::scope::unmark(&mut message);
         let mut state = self.lock();
         let now = self.now_ms();
         let State {

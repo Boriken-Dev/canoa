@@ -82,7 +82,12 @@ impl Control {
             .store
             .load_with(entry, session, attachments)
             .map_err(|e| from_store(&e))?;
-        export(&doc, params)
+        // A history's lines do not say which prompts were the host's own, so the answer does, for what shows them.
+        export(&doc, params, |page| {
+            self.services.as_ref().map_or_else(Vec::new, |services| {
+                crate::host_turns::among(services.db(), entry, session, page)
+            })
+        })
     }
 
     /// `history/portable`: what each source that runs a harness can export and import.
@@ -110,7 +115,11 @@ impl Control {
     }
 }
 
-fn export(doc: &coqui_acp_history::Document, params: &Value) -> Result<Value, (i32, String)> {
+fn export(
+    doc: &coqui_acp_history::Document,
+    params: &Value,
+    turns: impl FnOnce(&str) -> Vec<crate::host_turns::Told>,
+) -> Result<Value, (i32, String)> {
     let max = match params.get("max_bytes") {
         None | Some(Value::Null) => DEFAULT_PAGE_BYTES,
         Some(value) => value
@@ -124,7 +133,13 @@ fn export(doc: &coqui_acp_history::Document, params: &Value) -> Result<Value, (i
         .map_err(|e| (REFUSED, format!("the history cannot be written: {e}")))?;
     match page(&text, after, max) {
         Ok(page) => {
+            let turns = turns(&page.text);
             let mut out = json!({"id": doc.header.id, "text": page.text});
+            if !turns.is_empty()
+                && let Ok(turns) = serde_json::to_value(turns)
+            {
+                out["turns"] = turns;
+            }
             if let Some(next) = page.next {
                 out["next"] = Value::String(next);
             }

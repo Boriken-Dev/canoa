@@ -40,6 +40,7 @@ mod history;
 pub mod home;
 mod host_db;
 pub mod host_log;
+mod host_turns;
 mod inproc;
 mod kb_providers;
 mod kind;

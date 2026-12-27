@@ -114,7 +114,8 @@ fn the_hosts_turn_with_an_answer_is_in_the_recorded_history() {
             Ok((history, _))
                 if history["text"]
                     .as_str()
-                    .is_some_and(|text| text.contains("keep it")) =>
+                    .is_some_and(|text| text.contains("keep it"))
+                    && history["turns"].is_array() =>
             {
                 break history;
             }
@@ -123,5 +124,13 @@ fn the_hosts_turn_with_an_answer_is_in_the_recorded_history() {
     };
     let text = history["text"].as_str().expect("text");
     assert!(text.contains("This is their word"), "{text}");
+    // Which prompts were the host's own is told beside the lines, so what shows them can say so.
+    let turns = history["turns"].as_array().expect("turns");
+    assert_eq!(turns.len(), 1, "{turns:?}");
+    assert_eq!(turns[0]["service"], "asks");
+    assert_eq!(turns[0]["refs"], json!(["a1"]));
+    let said = turns[0]["text"].as_str().expect("words");
+    assert!(said.contains("keep it"), "{said}");
+    assert!(!said.contains("write it"), "{said}");
     host.stop();
 }

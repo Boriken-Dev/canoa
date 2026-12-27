@@ -31,12 +31,14 @@ use coqui_db::records::{ColumnKind, RecordSchema, Step, Store, Table};
 use coqui_db::{Database, Location, Value};
 use core::time::Duration;
 
+use crate::host_turns::HostTurn;
+
 /// The file, in the host's home.
 pub(crate) const FILE: &str = "state.sqlite3";
 /// The schema's name, where its version is kept.
 const SCHEMA: &str = "canoa_host";
 /// The newest version of the schema.
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 /// How long a write waits for another process's before it says it could not.
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -214,6 +216,8 @@ pub(crate) struct Tables {
     pub(crate) own_keys: Table<OwnKey>,
     /// One row for each key paired through the native door (version 4).
     pub(crate) door_origins: Table<DoorOrigin>,
+    /// One row for each turn the host made of its own, by entry, session and the digest of its words (version 5).
+    pub(crate) host_turns: Table<HostTurn>,
 }
 
 impl Tables {
@@ -237,6 +241,7 @@ impl Tables {
                 .key_column("slot", ColumnKind::Int),
             own_keys: Table::new::<OwnKey>("own_keys").key(&["peer"]),
             door_origins: Table::new::<DoorOrigin>("door_origins").key(&["peer"]),
+            host_turns: Table::new::<HostTurn>("host_turns").key(&["entry", "session", "digest"]),
         }
     }
 
@@ -253,6 +258,7 @@ impl Tables {
             .table(&self.door_status)
             .table(&self.own_keys)
             .table(&self.door_origins)
+            .table(&self.host_turns)
             .step(2, Step::add_table("assistant_session"))
             .step(2, Step::add_table("limit_announcements"))
             .step(3, Step::add_table("admitted_pages"))
@@ -263,6 +269,7 @@ impl Tables {
             .step(3, Step::add_table("door_status"))
             .step(4, Step::add_table("own_keys"))
             .step(4, Step::add_table("door_origins"))
+            .step(5, Step::add_table("host_turns"))
             .build()
     }
 }

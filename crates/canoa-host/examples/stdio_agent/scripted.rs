@@ -48,7 +48,8 @@
 //! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
 //! `Pause MS` waits MS milliseconds and says nothing; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
 //! `cancelled`; `PermissionLeft` asks and ends its turn without waiting for the answer, as an agent's background work does;
-//! `Stream SECONDS` sends its reply a dot every 50 ms for SECONDS, then says `streamed`.
+//! `Stream SECONDS` sends its reply a dot every 50 ms for SECONDS, then says `streamed`. `Raw LINE` writes LINE as it is;
+//! `Remember {"role", "text", "meta"?}` adds that to the history a later `session/load` replays, `meta` as its `_meta`.
 //!
 //! Any HTTP server a session is given with a bearer is kept by name: `CallOn SERVER TOOL JSON` calls its tool and `PromptOn
 //! SERVER NAME` gets its prompt, each saying what the server answered. An `https` server is reached with rustls trusting only
@@ -783,6 +784,16 @@ impl Shared {
                     json!({"sessionUpdate": "tool_call_update", "toolCallId": "narrate", "status": "completed"}),
                 );
                 after.to_owned()
+            }
+            "Remember" => {
+                // One line of this session's history as given, `{"role", "text", "meta"?}`: what a later load replays.
+                let line: Value = serde_json::from_str(rest).unwrap_or_default();
+                self.with_state(|state| {
+                    if let Some(history) = state[session]["history"].as_array_mut() {
+                        history.push(line);
+                    }
+                });
+                "remembered".to_owned()
             }
             "Earlier" => {
                 // What the person said earlier in this session, as its state keeps it: a follow-up shows the turn went on.
@@ -1628,10 +1639,11 @@ impl Shared {
                     } else {
                         "agent_message_chunk"
                     };
-                    self.update(
-                        &session,
-                        json!({"sessionUpdate": kind, "content": {"type": "text", "text": said["text"]}}),
-                    );
+                    let mut content = json!({"type": "text", "text": said["text"]});
+                    if !said["meta"].is_null() {
+                        content["_meta"] = said["meta"].clone();
+                    }
+                    self.update(&session, json!({"sessionUpdate": kind, "content": content}));
                     // What went with a message comes back as its own chunk, a resource with no text of its own.
                     for uri in said["attached"].as_array().into_iter().flatten() {
                         self.update(

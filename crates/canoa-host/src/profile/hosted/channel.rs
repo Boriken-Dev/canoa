@@ -500,7 +500,8 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
             }
             crate::scope::Screened::Pass(None) => message,
         };
-        let stamped = self.scope.stamp(message);
+        let marked = self.scope.remark(message);
+        let stamped = self.scope.stamp(&marked);
         let annotated = self.sites.annotate(&stamped);
         let message = &*annotated;
         let mut hold = self.hold();

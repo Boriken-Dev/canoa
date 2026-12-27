@@ -22,6 +22,7 @@ use coqui_transport::{Channel, Failure};
 use serde_json::{Map, Value, json};
 
 use crate::config::plain_absolute;
+use crate::host_turns::{self, TURN_META};
 use crate::share;
 use crate::site::Sites;
 use crate::telemetry::Telemetry;
@@ -350,6 +351,15 @@ impl Scope {
             opt_in.insert("account".to_owned(), Value::String(account.clone()));
         }
         capabilities.insert("_meta".to_owned(), json!({ USAGE_CAPABILITY: opt_in }));
+    }
+
+    /// A screened message of the agent's with the mark of the host's turn put back on the words the host's record names, as a
+    /// replayed history needs: the agent keeps the words and never had the mark.
+    pub(crate) fn remark<'a>(&self, message: &'a [u8]) -> Cow<'a, [u8]> {
+        match (&self.services, &self.entry) {
+            (Some(services), Some(entry)) => host_turns::remark(services.db(), entry, message),
+            _ => Cow::Borrowed(message),
+        }
     }
 
     /// An agent's message to the client with the host's account on the usage report it carries, whatever account the agent
@@ -706,23 +716,47 @@ fn answered_id(message: &[u8]) -> Option<Value> {
     found
 }
 
-fn strip_report(value: &mut Value) -> bool {
+/// Removes `keys` from every `_meta` at every depth, and says whether any was there.
+fn strip_keys(value: &mut Value, keys: &[&str]) -> bool {
     match value {
         Value::Object(map) => {
             let mut changed = false;
             if let Some(Value::Object(meta)) = map.get_mut("_meta") {
-                changed |= meta.remove(REPORT_META).is_some();
+                for key in keys {
+                    changed |= meta.remove(*key).is_some();
+                }
             }
             for child in map.values_mut() {
-                changed |= strip_report(child);
+                changed |= strip_keys(child, keys);
             }
             changed
         }
         Value::Array(items) => items
             .iter_mut()
-            .fold(false, |changed, item| strip_report(item) | changed),
+            .fold(false, |changed, item| strip_keys(item, keys) | changed),
         _ => false,
     }
+}
+
+/// Removes the mark of a turn of the host's from a client's message: only the host says a turn is its own.
+pub(crate) fn unmark(message: &mut Value) {
+    strip_keys(message, &[TURN_META]);
+}
+
+/// An agent's line without the mark of a turn of the host's, for what keeps the line as it came.
+// typed-boundary: free-form any ACP line of an agent's, of which one key is removed
+pub(crate) fn unmarked(message: &[u8]) -> Cow<'_, [u8]> {
+    // A key spelled with an escape has a backslash.
+    if !contains(message, TURN_META.as_bytes()) && !message.contains(&b'\\') {
+        return Cow::Borrowed(message);
+    }
+    let Ok(mut value) = serde_json::from_slice::<Value>(message) else {
+        return Cow::Borrowed(message);
+    };
+    if !strip_keys(&mut value, &[TURN_META]) {
+        return Cow::Borrowed(message);
+    }
+    serde_json::to_vec(&value).map_or(Cow::Borrowed(message), Cow::Owned)
 }
 
 /// Screens an agent's `message` before it goes to the client.
@@ -732,7 +766,8 @@ fn strip_report(value: &mut Value) -> bool {
 /// `_canoa/` or is one of the secret extension's (`_coqui_acp/secret_`), is the parsed one after the repair, so an escape (`\/`,
 /// `\u005f`) spells nothing the bytes do not. The host asks its client those, so one an agent sends is never passed on, or the
 /// client could be made to show the host's questions, or a value in the host's name, for it. The agent's own report of a profile
-/// (`REPORT_META`) is removed wherever it sits, since the app acts on that report as the host's.
+/// (`REPORT_META`) and its own mark of a turn of the host's (`TURN_META`) are removed wherever they sit, since the app acts on both
+/// as the host's.
 pub(crate) fn screen(message: &[u8]) -> Screened {
     // What the host itself is sending is its own to say.
     if HOST_OWN.with(core::cell::Cell::get) {
@@ -763,8 +798,10 @@ pub(crate) fn screen(message: &[u8]) -> Screened {
     {
         return Screened::Drop(Dropped::HostOnly, None);
     }
-    let hinted = contains(message, REPORT_META.as_bytes()) || message.contains(&b'\\');
-    if hinted && strip_report(&mut value) {
+    let hinted = contains(message, REPORT_META.as_bytes())
+        || contains(message, TURN_META.as_bytes())
+        || message.contains(&b'\\');
+    if hinted && strip_keys(&mut value, &[REPORT_META, TURN_META]) {
         return Screened::Pass(serde_json::to_vec(&value).ok());
     }
     Screened::Pass(repaired)
@@ -854,6 +891,7 @@ impl<C: Channel + ?Sized> Channel for Scoped<'_, C> {
             }
             Screened::Pass(None) => message,
         };
+        let message = &*self.scope.remark(message);
         self.splice.relay(message, |sent| {
             self.inner
                 .send(&self.sites.annotate(&self.scope.stamp(sent)))
