@@ -260,7 +260,7 @@ command = "/usr/local/bin/lint-mcp"
   where `allow_hooks` says `true`.
 - **An overlay's hooks stay off** until `allow_hooks` names the overlay's tree digest, or says `true` for a folder
   overlay, or the person allows them for one session when the host asks; unless allowed with `true`, a changed overlay is
-  off again. A `pre-tool` guard runs only when the agent asks permission for a call: with `approvals = "never"` the agent
+  off again, and a run or a handed-out task does not start until it is allowed again. A `pre-tool` guard runs only when the agent asks permission for a call: with `approvals = "never"` the agent
   does not ask, so it does not run. A hook runs outside the agent's sandbox with the person's
   access, from a copy of the files the digest covered, in the session's folder and with the session's environment (every
   overlay's, stacked), and can add context, block a prompt, deny, ask about or allow a tool call, or refuse a session.

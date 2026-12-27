@@ -143,15 +143,32 @@ fn refused_overlays(notes: &[Item]) -> impl Iterator<Item = &Item> {
         .filter(|note| note.key == "overlay" && note.state == State::Refused)
 }
 
-/// Each overlay `host` allows the hooks of and that `notes` leave out, in words. An allowance naming an overlay the profile
-/// does not list and none of its overlays requires asks for nothing.
-fn guards_left_out(host: &HostProfile, notes: &[Item]) -> Vec<String> {
+/// Each overlay `host` allows the hooks of and that a session cannot have as allowed, in words: one whose files are no longer
+/// those of the digest named, and one that `notes` leave out. An allowance naming an overlay the profile does not list and
+/// none of its overlays requires asks for nothing.
+fn guards_missing(host: &HostProfile, overlays: &[ReadOverlay], notes: &[Item]) -> Vec<String> {
     host.allow_any_hooks
         .iter()
         .chain(host.allow_hooks.keys())
         .filter_map(|name| {
+            let normal = aos::normalize_name(name);
+            let changed = overlays
+                .iter()
+                .filter(|overlay| aos::normalize_name(&overlay.identity) == normal)
+                .any(|overlay| {
+                    host.hooks_allowed_at(name, &overlay.digest)
+                        .is_some_and(|named| {
+                            !named.is_empty() && !same_digest(named, &overlay.digest)
+                        })
+                });
+            if changed {
+                let layer = LayerId::new(LayerKind::Overlay, name.clone());
+                return Some(format!(
+                    "{layer}: its files changed since its hooks were allowed"
+                ));
+            }
             refused_overlays(notes)
-                .find(|note| requires::is_about(note, &aos::normalize_name(name)))
+                .find(|note| requires::is_about(note, &normal))
                 .map(Item::said)
         })
         .collect()
@@ -299,7 +316,7 @@ pub(crate) struct Starting<'a> {
     /// take effect.
     pub(crate) account: Vec<(String, String)>,
     /// Whether the session is a task's: nobody reads its report before it works, so it does not start without an overlay
-    /// whose hooks the profile allows.
+    /// whose hooks the profile allows, or with one whose files changed since they were allowed.
     pub(crate) task: bool,
 }
 
@@ -697,10 +714,10 @@ impl Connection {
         let chosen = read_chosen(&host, &mut notes);
         let layers = layers_of(&host, &overlays, &chosen, None, &mut notes);
         if starting_with.task {
-            let missing = guards_left_out(&host, &notes);
+            let missing = guards_missing(&host, &overlays, &notes);
             if !missing.is_empty() {
                 return Err(format!(
-                    "allow_hooks names an overlay the agent would start without, so it is not started: {}",
+                    "allow_hooks names an overlay this run cannot have as allowed, so it does not start: {}",
                     missing.join("; ")
                 ));
             }

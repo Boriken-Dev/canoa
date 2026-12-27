@@ -1097,7 +1097,12 @@ fn a_folder_overlays_hooks_run_when_allowed_with_true_or_at_their_digest() {
     assert_eq!(ran("pinned.jsonl", &pinned).as_deref(), Some("first"));
 
     hook("second");
-    assert_eq!(ran("changed.jsonl", &pinned), None);
+    // At other files than those the digest names, the run is refused and the hook does not run.
+    let _ = std::fs::remove_file(&mark);
+    std::fs::write(place.config(), folder_config(&place, &folder, &pinned)).expect("written");
+    let (output, _) = run_to_the_end(&place);
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(!mark.exists(), "{}", said(&output));
     assert_eq!(ran("changed-any.jsonl", any).as_deref(), Some("second"));
 }
 
@@ -1367,6 +1372,46 @@ fn a_run_is_refused_without_a_guard_it_allows_and_says_what_else_it_started_with
         said(&output)
     );
     assert_eq!(row["state"], "failed", "{row}");
+}
+
+/// Hooks allowed at a digest the files no longer have refuse the run, whether or not they fail closed. Hooks that were
+/// never allowed do not.
+#[test]
+fn a_run_is_refused_when_an_overlay_changed_since_its_hooks_were_allowed() {
+    let closed = GUARD.replace("timeout = 10", "timeout = 10, on_failure = \"refuse\"");
+    let why = "overlay:engineering: its files changed since its hooks were allowed";
+    for manifest in [GUARD, closed.as_str()] {
+        let place = Place::new("");
+        let folder = folder_overlay(&place, manifest);
+        guard(&folder, "ran");
+        let set = |allowed: &str| {
+            let config = folder_config(&place, &folder, allowed);
+            std::fs::write(place.config(), config).expect("written");
+        };
+        let (_, digest) =
+            coqui_aos::read_tree(&coqui_aos::StdFs, &folder, &coqui_aos::Settings::default())
+                .expect("read");
+        let pinned = format!("allow_hooks = {{ engineering = \"{}\" }}", digest.digest);
+
+        set(&pinned);
+        let (output, _) = run_to_the_end(&place);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+
+        written(&folder.join("rules").join("ENGINEERING.md"), "- RULE-TWO\n");
+        let (output, row) = run_to_the_end(&place);
+        assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(why),
+            "{}",
+            said(&output)
+        );
+        assert_eq!(row["state"], "failed", "{row}");
+
+        set("");
+        run_recorded(&place, "never.jsonl", "command, please", |lines| {
+            lines.iter().any(|line| serves(line, "canoa-task"))
+        });
+    }
 }
 
 #[test]
