@@ -1101,6 +1101,46 @@ fn a_folder_overlays_hooks_run_when_allowed_with_true_or_at_their_digest() {
     assert_eq!(ran("changed-any.jsonl", any).as_deref(), Some("second"));
 }
 
+/// A folder's server needs no allowance, but `allow_mcp` naming it holds it to one definition; a `pin` holds the folder
+/// to one digest of its files, and a folder that is not that is left out.
+#[test]
+fn a_folder_overlays_server_is_held_by_allow_mcp_and_its_files_by_a_pin() {
+    let place = Place::new("");
+    let folder = folder_overlay(&place, "");
+    let run = |name: &str, config: String| {
+        std::fs::write(place.config(), config).expect("written");
+        // The run's own task server marks the session's start: with the overlay left out there is no context to tell it by.
+        let started = |line: &Value| serves(line, "canoa-task");
+        let lines = run_recorded(&place, name, "Say hello", |lines| lines.iter().any(started));
+        lines
+            .into_iter()
+            .find(|line| started(line))
+            .expect("a session")
+    };
+
+    let other = format!("sha256:{}", "0".repeat(64));
+    let held = format!("allow_mcp = {{ notes = \"{other}\" }}");
+    let line = run("held.jsonl", folder_config(&place, &folder, &held));
+    assert!(!serves(&line, "notes"), "{line}");
+    assert_eq!(line["env"]["ENGINEERING_NOTE"], "one", "{line}");
+
+    let (_, digest) =
+        coqui_aos::read_tree(&coqui_aos::StdFs, &folder, &coqui_aos::Settings::default())
+            .expect("read");
+    let pinned = |pin: &str| {
+        folder_config(&place, &folder, "").replace(
+            "engineering = { dir = ",
+            &format!("engineering = {{ pin = \"{pin}\", dir = "),
+        )
+    };
+    let line = run("pinned.jsonl", pinned(&digest.digest.to_string()));
+    assert!(serves(&line, "notes"), "{line}");
+    assert_eq!(line["env"]["ENGINEERING_NOTE"], "one", "{line}");
+    let line = run("other.jsonl", pinned(&other));
+    assert!(!serves(&line, "notes"), "{line}");
+    assert_ne!(line["env"]["ENGINEERING_NOTE"], "one", "{line}");
+}
+
 /// The `pre-tool` hook of the overlays these tests make, as a guard is declared: the kinds of tool it runs for.
 const GUARD: &str = if cfg!(windows) {
     "\n[hooks]\npre-tool = { run = \"hooks/guard.ps1\", match = [\"execute\", \"other\"], timeout = 10 }\n"
