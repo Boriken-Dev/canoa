@@ -31,6 +31,7 @@ const emptyPage = (url) => /^\s*about:/i.test(url);
 const PLANTS = /^(Page\.addScriptToEvaluateOn(NewDocument|Load)|Debugger\.setBreakpointByUrl)$/;
 /** Commands that reach files of the computer the browser runs on. */
 const FILES = new Set(["DOM.setFileInputFiles", "Page.setDownloadBehavior"]);
+const reachesFiles = (method, params) => FILES.has(method) || (method === "Input.dispatchDragEvent" && params?.data?.files !== undefined && params.data.files?.length !== 0);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const seconds = (args) => (args.timeout_seconds === undefined ? LOAD_MS : args.timeout_seconds * 1000);
@@ -686,7 +687,7 @@ export function createCdpDriver({ tabs, allowed, files = async () => true, apple
       if (PLANTS.test(args.method) || (args.method === "Page.reload" && args.params?.scriptToEvaluateOnLoad !== undefined)) {
         throw new Error("That would run in every page the tab goes to, the browser's own too: go to the page, then use browser_evaluate");
       }
-      if (!local && FILES.has(args.method)) throw new Error("Only an agent on the computer this browser runs on can reach its files");
+      if (!local && reachesFiles(args.method, args.params)) throw new Error("Only an agent on the computer this browser runs on can reach its files");
       if (args.method === "Page.navigate" && emptyPage(String(args.params?.url))) throw new Error("browser_navigate goes to an empty page");
       if (args.method === "Page.navigate" && !allowed(String(args.params?.url), { local })) throw new Error("No agent can go there");
       const reply = await send(tab, args.method, args.params ?? {}, { through: args.method === "Page.handleJavaScriptDialog", ms: 110_000 });

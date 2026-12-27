@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTabs, Ended } from "./cdp-tabs.js";
 import { createDrive } from "./drive.js";
+import { createCdpDriver } from "./drive-cdp.js";
 import { createScriptDriver } from "./drive-script.js";
 import { createFullControl } from "./full-control.js";
 import { handleMcpRequest } from "./mcp.js";
@@ -394,4 +395,18 @@ test("a request whose page or frame went is no longer waited for, and the new pa
   assert.equal(tab.loading.size, 1);
   tell("Network.loadingFinished", { requestId: "d" });
   assert.equal(tab.loading.size, 0);
+});
+
+test("no command of the debugger reaches the computer's files for an agent on another, a drag of them included", async () => {
+  const sent = [];
+  const driver = createCdpDriver({ tabs: { send: async (_, method) => { sent.push(method); return {}; } }, allowed });
+  const ask = (method, params, local = false) => driver.devtools({}, { method, params }, { local });
+  const drag = (files) => ({ type: "drop", x: 1, y: 1, data: { items: [], dragOperationsMask: 1, ...(files === undefined ? {} : { files }) } });
+  await assert.rejects(ask("DOM.setFileInputFiles", { files: ["/home/ana/a.txt"] }), /can reach its files/);
+  await assert.rejects(ask("Input.dispatchDragEvent", drag(["/home/ana/a.txt"])), /can reach its files/);
+  assert.deepEqual(sent, []);
+  await ask("Input.dispatchDragEvent", drag());
+  await ask("Input.dispatchDragEvent", drag([]));
+  await ask("Input.dispatchDragEvent", drag(["/home/ana/a.txt"]), true);
+  assert.equal(sent.length, 3);
 });
