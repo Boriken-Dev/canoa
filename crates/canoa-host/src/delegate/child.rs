@@ -82,7 +82,7 @@ pub(crate) enum Outcome {
 
 /// What the task's agent said in its turn, in the parts its tool calls divide it into: the last is the reply.
 #[derive(Clone, Default)]
-pub(super) struct Said {
+struct Said {
     parts: Vec<Stretch>,
     /// Whether a tool call ended the last part, so that the next words begin another.
     closed: bool,
@@ -138,7 +138,7 @@ impl Said {
     }
 
     /// Whether the agent neither said anything nor acted in the turn.
-    pub(super) fn silent(&self) -> bool {
+    fn silent(&self) -> bool {
         !self.acted
             && self
                 .parts
@@ -152,7 +152,7 @@ impl Said {
     }
 
     /// What was said last.
-    pub(super) fn last(&self) -> &str {
+    fn last(&self) -> &str {
         self.parts.last().map_or("", |part| part.text.as_str())
     }
 
@@ -340,9 +340,9 @@ fn offered(option: String, options: &[String]) -> Result<String, String> {
 }
 
 /// Words that wait for the agent: the prompt that gives them to it, and what the reply to that prompt is headed by.
-pub(super) struct Queued {
-    pub(super) prompt: String,
-    pub(super) heading: Heading,
+struct Queued {
+    prompt: String,
+    heading: Heading,
 }
 
 /// The most characters of the words a reply answers that the task keeps, as of a brief it keeps only a title: they are the
@@ -496,12 +496,12 @@ impl Child {
         lock(&self.left_running).clone()
     }
 
-    pub(super) fn leave_running(&self, work: Vec<String>) {
+    fn leave_running(&self, work: Vec<String>) {
         *lock(&self.left_running) = work;
     }
 
     /// Says what the task waits for in its status, unless a question of its agent's waits there.
-    pub(super) fn wait_on(&self, store: &TaskStore, open: &[Open]) {
+    fn wait_on(&self, store: &TaskStore, open: &[Open]) {
         open.clone_into(&mut lock(&self.waiting));
         let question = lock(&self.question);
         if question.is_none() {
@@ -511,7 +511,7 @@ impl Child {
     }
 
     /// The prompt that waits longest, taken while the task may still be given more.
-    pub(super) fn waiting_prompt(&self) -> Option<Queued> {
+    fn waiting_prompt(&self) -> Option<Queued> {
         let next = lock(&self.inbox).prompts.pop_front();
         if let Some(words) = &next {
             lock(&self.given).push(words.prompt.clone());
@@ -2107,22 +2107,22 @@ struct PromptParams<'a> {
 }
 
 /// The host as the ACP client of a task's agent.
-pub(super) struct Work<'a> {
-    pub(super) engine: &'a Arc<Engine>,
-    pub(super) session: &'a Arc<Session>,
-    pub(super) child: &'a Arc<Child>,
-    pub(super) link: Arc<Link>,
+struct Work<'a> {
+    engine: &'a Arc<Engine>,
+    session: &'a Arc<Session>,
+    child: &'a Arc<Child>,
+    link: Arc<Link>,
     choice: &'a Choice,
     next: u64,
-    pub(super) said: Said,
+    said: Said,
     /// The words that name a limit for the task's role.
-    pub(super) phrases: Option<&'a [String]>,
+    phrases: Option<&'a [String]>,
     /// What the agent's program says of its background work, once its session is open.
-    pub(super) watch: Option<Arc<Watch>>,
+    watch: Option<Arc<Watch>>,
     /// Tool calls the agent said are in progress, by id, with their titles.
     running: Vec<(String, String)>,
     /// When the agent last sent an update.
-    pub(super) heard: Instant,
+    heard: Instant,
     cancelled_at: Option<Instant>,
     /// What the agent's `initialize` said of what it takes.
     takes: Option<Takes>,
@@ -2306,11 +2306,11 @@ impl Work<'_> {
             mark = waiting::Mark::of(self.watch.as_deref());
             turn = self.prompt(&id, &next.prompt, None)?;
         };
-        if self.watch.is_none()
-            || self
-                .watch
-                .as_ref()
-                .is_some_and(|w| w.seen().ended.is_empty())
+        // A program that says nothing of its turns says nothing of its background work either.
+        if self
+            .watch
+            .as_ref()
+            .is_none_or(|watch| watch.seen().ended.is_empty())
         {
             self.child.leave_running(
                 self.running
@@ -2347,7 +2347,7 @@ impl Work<'_> {
 
     /// Keeps what a turn that words follow replied, now, so that a later turn that fails takes nothing from it. One that
     /// did not end of itself (`stop`) is progress.
-    pub(super) fn keep_earlier(&mut self, stop: &str, heading: Heading) {
+    fn keep_earlier(&mut self, stop: &str, heading: Heading) {
         let (reply, cut, all) = self.said.take();
         let limit = self.engine.config.history_bytes;
         let mut turn = Turn {
@@ -2386,12 +2386,7 @@ impl Work<'_> {
     }
 
     /// One turn of the agent's session `session` on `text`, and `guide` as a block of its own: its answer.
-    pub(super) fn prompt(
-        &mut self,
-        session: &str,
-        text: &str,
-        guide: Option<&str>,
-    ) -> Result<Value, Outcome> {
+    fn prompt(&mut self, session: &str, text: &str, guide: Option<&str>) -> Result<Value, Outcome> {
         self.briefed = true;
         self.child.briefed.store(true, Ordering::SeqCst);
         text.clone_into(&mut lock(&self.child.last_prompt));
@@ -2515,7 +2510,7 @@ impl Work<'_> {
         }
     }
 
-    pub(super) fn lost(&self) -> Outcome {
+    fn lost(&self) -> Outcome {
         if self.child.cancelled() {
             Outcome::Cancelled
         } else {
@@ -2524,7 +2519,7 @@ impl Work<'_> {
     }
 
     /// What the agent sent on its own: an update to keep, or a request to answer.
-    pub(super) fn incoming(&mut self, message: &Value) {
+    fn incoming(&mut self, message: &Value) {
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
         let id = message.get("id").cloned();
         match (method, id) {

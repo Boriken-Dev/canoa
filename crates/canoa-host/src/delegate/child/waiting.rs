@@ -240,7 +240,9 @@ impl Work<'_> {
                 self.said = Said::default();
                 continue;
             }
-            if seen.running {
+            let quiet = seen.news.max(self.heard).elapsed();
+            // A turn that goes on says so as it works; one long silent with nothing open will not end by being waited for.
+            if seen.running && !(seen.open.is_empty() && quiet >= ask_after) {
                 continue;
             }
             // No turn runs, so what was sent to the task meanwhile is its agent's prompt now.
@@ -255,7 +257,6 @@ impl Work<'_> {
                 }
                 continue;
             }
-            let quiet = seen.news.max(self.heard).elapsed();
             if seen.open.is_empty() {
                 if quiet >= SETTLE {
                     break;
