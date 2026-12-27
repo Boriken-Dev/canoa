@@ -1,4 +1,4 @@
-# coqui-syshttp/. at 853ec39798e0daa76c6948b31eba168383ca0b54, with what it inherits written out.
+# coqui-syshttp/. at 74c866a54297d1b053ca5daaa0539c7983af9841, with what it inherits written out.
 [package]
 name = "coqui-syshttp"
 version = "0.1.0"
@@ -34,7 +34,7 @@ session-reqwest = ["session", "reqwest", "reqwest/cookies"]
 thiserror = "2"
 [dependencies.coqui-proxy]
 git = "https://github.com/Boriken-Dev/coqui-proxy"
-rev = "91191c86ac4bf093dcfa721131b572f3a75ec3e6"
+rev = "45ebebb28061c7c50657072eff48eef54ed9823a"
 [dependencies.coqui-sslcontext]
 git = "https://github.com/Boriken-Dev/coqui-sslcontext"
 rev = "43df03bda546546e216108db4b69ae004823a8f8"
