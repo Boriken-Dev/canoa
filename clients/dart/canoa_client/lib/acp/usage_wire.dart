@@ -32,8 +32,15 @@ typedef ApprovalHookEvent = ({
 /// allowed another version of them before ([changed]), whether any hook fails closed ([failClosed]), and each hook.
 typedef ApprovalHook = ({String overlay, String digest, bool changed, bool failClosed, List<ApprovalHookEvent> events});
 
-/// What the host asks, for [profile] of [harness]'s entry.
-typedef ProfileApproval = ({String profile, String harness, List<ApprovalServer> servers, List<ApprovalHook> hooks});
+/// What the host asks, for [profile] of [harness]'s entry. [requiredBy] names the overlays the profile does not list, each with
+/// the overlays that require it.
+typedef ProfileApproval = ({
+  String profile,
+  String harness,
+  List<ApprovalServer> servers,
+  List<ApprovalHook> hooks,
+  Map<String, List<String>> requiredBy,
+});
 
 /// What the person allowed: the names of the servers, and the overlays whose hooks, this session may start.
 typedef ApprovalAnswer = ({List<String> servers, List<String> hooks});
@@ -167,11 +174,20 @@ final class UsageWire {
         ));
       }
     }
+    final requiredBy = <String, List<String>>{};
+    if (params is Map && params['requiredBy'] is Map) {
+      for (final MapEntry(:key, :value) in (params['requiredBy'] as Map).entries.take(256)) {
+        if (key is! String || value is! List) continue;
+        final names = [for (final name in value.take(64)) if (name is String) name];
+        if (names.isNotEmpty) requiredBy[key] = names;
+      }
+    }
     final ask = (
       profile: params is Map && params['profile'] is String ? params['profile'] as String : '',
       harness: params is Map && params['harness'] is String ? params['harness'] as String : '',
       servers: servers,
       hooks: hooks,
+      requiredBy: requiredBy,
     );
     unawaited(() async {
       Map<String, Object?> body;

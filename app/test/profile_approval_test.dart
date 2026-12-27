@@ -32,6 +32,7 @@ String _ask(Object id) => jsonEncode({
       },
       {'overlay': 3},
     ],
+    'requiredBy': {'team': ['python', 7], 'other': 'python', 'none': <String>[]},
   },
 });
 
@@ -56,6 +57,7 @@ void main() {
     expect(hook.events.first.timeout, 30);
     expect(hook.events.last.fires, isFalse);
     expect(hook.events.last.note, 'only canoa.cfg');
+    expect(seen!.requiredBy, {'team': ['python']}, reason: 'what is malformed is left out');
     final answer = jsonDecode(sent.single) as Map<String, dynamic>;
     expect(answer['id'], 'canoa-approve-1');
     expect(answer['result'], {'allow': ['team'], 'allowHooks': ['team']});
@@ -85,6 +87,7 @@ void main() {
       harness: 'Claude',
       servers: [(name: 'team', layer: 'overlay:team', digest: 'sha256:${'a' * 64}')],
       hooks: <ApprovalHook>[],
+      requiredBy: <String, List<String>>{},
     );
     await tester.pumpWidget(MaterialApp(home: ProfileApprovalDialog(ask: ask, agent: 'Claude')));
     expect(find.byKey(const Key('approve-hooks-any')), findsNothing);
@@ -92,6 +95,29 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const Key('approve-hooks-any'))).data,
         allOf(startsWith('Already on for mine'), contains('whatever the folder holds')));
     expect(find.byKey(const Key('approve-hooks-mine')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the dialog says which overlay requires one the profile does not list, for its servers and its hooks', (tester) async {
+    final digest = 'sha256:${'a' * 64}';
+    final ask = (
+      profile: 'default',
+      harness: 'Claude',
+      servers: [
+        (name: 'team', layer: 'overlay:team', digest: digest),
+        (name: 'mine', layer: 'overlay:mine', digest: digest),
+      ],
+      hooks: <ApprovalHook>[
+        (overlay: 'team', digest: digest, changed: false, failClosed: false, events: <ApprovalHookEvent>[]),
+      ],
+      requiredBy: {'team': ['python', 'rust']},
+    );
+    await tester.pumpWidget(MaterialApp(home: ProfileApprovalDialog(ask: ask, agent: 'Claude')));
+    final why = find.textContaining('because python, rust requires it');
+    expect(why, findsNWidgets(2));
+    for (final key in ['approve-team', 'approve-hooks-team']) {
+      expect(find.descendant(of: find.byKey(Key(key)), matching: why), findsOneWidget, reason: key);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -103,6 +129,7 @@ void main() {
       harness: 'Claude',
       servers: [(name: 'team', layer: 'overlay:team', digest: 'sha256:${'a' * 64}')],
       hooks: <ApprovalHook>[],
+      requiredBy: <String, List<String>>{},
     );
     await tester.pumpWidget(MaterialApp(
       home: Builder(
@@ -133,6 +160,7 @@ void main() {
       harness: 'Claude',
       servers: [(name: 'team', layer: 'overlay:team', digest: 'sha256:${'a' * 64}')],
       hooks: <ApprovalHook>[],
+      requiredBy: <String, List<String>>{},
     );
     await tester.pumpWidget(MaterialApp(
       home: Builder(
@@ -179,6 +207,7 @@ void main() {
           ],
         ),
       ],
+      requiredBy: <String, List<String>>{},
     );
     await tester.pumpWidget(MaterialApp(
       home: Builder(

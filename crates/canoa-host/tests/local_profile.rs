@@ -115,11 +115,20 @@ fn install_overlay(scratch: &support::Scratch) {
         ),
     )
     .expect("written");
-    let (_, digest) =
-        coqui_aos::read_tree(&coqui_aos::StdFs, &root, &coqui_aos::Settings::default())
-            .expect("read");
+    record(scratch, "team");
+}
+
+/// Writes the record an install keeps of the overlay `name`, at the digest of the files it has.
+fn record(scratch: &support::Scratch, name: &str) {
+    let overlays = scratch.0.join("overlays");
+    let (_, digest) = coqui_aos::read_tree(
+        &coqui_aos::StdFs,
+        &overlays.join(name),
+        &coqui_aos::Settings::default(),
+    )
+    .expect("read");
     std::fs::write(
-        scratch.0.join("overlays").join("team.json"),
+        overlays.join(format!("{name}.json")),
         json!({"source": "fixture", "commit": "0", "digest": digest.digest.to_string(), "files": {}})
             .to_string(),
     )
@@ -130,11 +139,20 @@ fn install_overlay(scratch: &support::Scratch) {
 /// the host this client answers approvals, and `answer` what it answers (an error when `None`). Returns what the host asked and the
 /// session's answer.
 fn approving(opt_in: bool, answer: Option<Value>) -> (Option<Value>, Value) {
+    approving_of("team", opt_in, answer)
+}
+
+/// [`approving`] with `[overlays]` naming only `listed`: `team`, or `python`, which requires it.
+fn approving_of(listed: &str, opt_in: bool, answer: Option<Value>) -> (Option<Value>, Value) {
     let host = Hosted::start_with(
-        &format!("{}[overlays]\nteam = \"fixture\"\n", config("")),
+        &format!("{}[overlays]\n{listed} = \"fixture\"\n", config("")),
         &["--local-sources"],
     );
     install_overlay(&host.scratch);
+    let python = host.scratch.0.join("overlays").join("python");
+    std::fs::create_dir_all(&python).expect("a directory");
+    std::fs::write(python.join("overlay.cfg"), "requires = [\"team\"]\n").expect("written");
+    record(&host.scratch, "python");
     let link = host.local.open("Profiled").expect("a link");
     let meta = if opt_in {
         json!({canoa_host::profile::APPROVE_META: true})
@@ -182,6 +200,7 @@ fn the_host_asks_its_own_link_which_overlay_servers_this_session_may_start() {
         "unguessable: {id}"
     );
     assert_eq!(asked["params"]["servers"][0]["name"], "team", "{asked}");
+    assert_eq!(asked["params"]["requiredBy"], json!({}), "{asked}");
     assert!(
         asked["params"]["servers"][0]["digest"]
             .as_str()
@@ -193,6 +212,26 @@ fn the_host_asks_its_own_link_which_overlay_servers_this_session_may_start() {
         item(&opened["_meta"][PROFILE_META], "mcp.team")["state"],
         "applied"
     );
+}
+
+#[test]
+fn the_host_asks_about_an_overlay_that_is_only_required_and_says_which_one_requires_it() {
+    let (asked, opened) = approving_of("python", true, Some(json!({"allow": []})));
+    let asked = asked.expect("the host asked");
+    assert_eq!(asked["params"]["servers"][0]["layer"], "overlay:team");
+    assert_eq!(
+        asked["params"]["requiredBy"],
+        json!({"team": ["python"]}),
+        "{asked}"
+    );
+    let report = &opened["_meta"][PROFILE_META];
+    assert_eq!(item(report, "mcp.team")["state"], "off", "{report}");
+    assert_eq!(
+        item(report, "overlay")["how"],
+        "applied because python requires it",
+        "{report}"
+    );
+    assert_eq!(opened["mcpServers"], json!(["probe"]), "{opened}");
 }
 
 #[test]

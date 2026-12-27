@@ -1735,6 +1735,7 @@ const Map<String, Map<String, String>> baseStrings = {
     'permission.lasting_tool': 'Use the tool {tool} of {server}, with any input',
     'hooks.any': 'Its hooks run whatever its folder holds, because {file} says true in {where}. Anything that can write in '
         'the folder, an agent included, decides what runs next.',
+    'hooks.required_by': 'Not in this profile\'s own list: it is here because {names} requires it.',
     'hooks.any_already': 'Already on for {names}: {file} says true, so those hooks run whatever the folder holds. Anything '
         'that can write there, an agent included, decides what runs next.',
   },
@@ -3371,6 +3372,7 @@ const Map<String, Map<String, String>> baseStrings = {
     'permission.lasting_tool': 'Usar la herramienta {tool} de {server}, con cualquier entrada',
     'hooks.any': 'Sus hooks se ejecutan contenga lo que contenga su carpeta, porque {file} dice true en {where}. Quien pueda '
         'escribir en la carpeta, un agente incluido, decide lo que se ejecuta la próxima vez.',
+    'hooks.required_by': 'No está en la lista de este perfil: está aquí porque {names} lo requiere.',
     'hooks.any_already': 'Ya activados para {names}: {file} dice true, así que esos hooks se ejecutan contenga lo que contenga '
         'la carpeta. Quien pueda escribir allí, un agente incluido, decide lo que se ejecuta la próxima vez.',
     'permission.question': '¿Permitir que {agent} haga esto: {title}?',

@@ -310,6 +310,15 @@ struct NarrowedChoices {
 }
 
 impl Connection {
+    /// The overlays that came in because others require them, not because the profile lists them, each with those that do.
+    fn required_overlays(&self) -> BTreeMap<&str, &[String]> {
+        self.overlays
+            .iter()
+            .filter(|overlay| !overlay.listed)
+            .map(|overlay| (overlay.identity.as_str(), overlay.required_by.as_slice()))
+            .collect()
+    }
+
     /// What this connection's layers suggest about delegation for an agent that reports itself as `reported`, each part with
     /// its layer. An overlay's suggestion is the one it makes for that agent's harness.
     pub(crate) fn delegate_hints(&self) -> crate::delegate::Hints {

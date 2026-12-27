@@ -294,6 +294,7 @@ impl<'a, C: Channel + ?Sized> Hosted<'a, C> {
                 "harness": self.connection.entry,
                 "servers": servers,
                 "hooks": hooks,
+                "requiredBy": self.connection.required_overlays(),
             },
         });
         let Ok(ask) = serde_json::to_vec(&ask) else {

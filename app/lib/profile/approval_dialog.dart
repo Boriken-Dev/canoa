@@ -72,7 +72,7 @@ class _ProfileApprovalDialogState extends State<ProfileApprovalDialog> {
             SwitchListTile(
               key: Key('approve-${server.name}'),
               title: Text(visible(server.name)),
-              subtitle: Text(visible('${server.layer}\n${server.digest}')),
+              subtitle: Text(visible([server.layer, ?_required(server.layer), server.digest].join('\n'))),
               value: _on.contains(server.name),
               onChanged: (value) => setState(() => value ? _on.add(server.name) : _on.remove(server.name)),
             ),
@@ -94,7 +94,7 @@ class _ProfileApprovalDialogState extends State<ProfileApprovalDialog> {
               SwitchListTile(
                 key: Key('approve-hooks-${hook.overlay}'),
                 title: Text(visible('Hooks of ${hook.overlay}')),
-                subtitle: Text(visible(_describe(hook))),
+                subtitle: Text(visible([?_required('overlay:${hook.overlay}'), _describe(hook)].join('\n'))),
                 value: _hooksOn.contains(hook.overlay),
                 onChanged: (value) => setState(() => value ? _hooksOn.add(hook.overlay) : _hooksOn.remove(hook.overlay)),
               ),
@@ -118,6 +118,12 @@ class _ProfileApprovalDialogState extends State<ProfileApprovalDialog> {
       ),
     ],
   );
+
+  /// Why an overlay the profile does not list is here, or null for a layer it lists.
+  String? _required(String layer) {
+    final by = layer.startsWith('overlay:') ? widget.ask.requiredBy[layer.substring('overlay:'.length)] : null;
+    return by == null ? null : context.t('hooks.required_by', {'names': by.join(', ')});
+  }
 
   String _what() => switch ((widget.ask.servers.isNotEmpty, widget.ask.hooks.isNotEmpty)) {
     (true, true) => 'MCP servers and hooks',
