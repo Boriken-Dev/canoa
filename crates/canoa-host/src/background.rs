@@ -9,7 +9,6 @@
 )]
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::Instant;
@@ -17,7 +16,8 @@ use std::time::Instant;
 use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{
-    FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
+    FileInfo, HarnessNotice, LinkState, ProcessExit, ProcessSpawner, SecretBytes, SpawnSpec,
+    SpawnedProcess, SpawnerInfo, TerminalSize,
 };
 use serde::Deserialize;
 
@@ -222,7 +222,8 @@ struct Observed {
 }
 
 impl ProcessSpawner for Observed {
-    fn has_slot(&self, slot: &str) -> bool {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
         self.inner.has_slot(slot)
     }
 
@@ -241,26 +242,26 @@ impl ProcessSpawner for Observed {
 
     fn write_file(
         &self,
-        path: &Path,
-        contents: &SecretBytes,
+        path: &str,
+        bytes: Secret<SecretBytes>,
         private: bool,
     ) -> Result<(), ProviderError> {
-        self.inner.write_file(path, contents, private)
+        self.inner.write_file(path, bytes, private)
     }
 
-    fn read_file(&self, path: &Path) -> Result<Secret<Vec<u8>>, ProviderError> {
-        self.inner.read_file(path)
+    fn read_file(&self, path: &str, max_bytes: u64) -> Result<Secret<SecretBytes>, ProviderError> {
+        self.inner.read_file(path, max_bytes)
     }
 
-    fn file_info(&self, path: &Path) -> Result<Option<FileInfo>, ProviderError> {
+    fn file_info(&self, path: &str) -> Result<Option<FileInfo>, ProviderError> {
         self.inner.file_info(path)
     }
 
-    fn remove_file(&self, path: &Path) -> Result<(), ProviderError> {
+    fn remove_file(&self, path: &str) -> Result<(), ProviderError> {
         self.inner.remove_file(path)
     }
 
-    fn notice(&self, notice: &HarnessNotice) -> Result<(), ProviderError> {
+    fn notice(&self, notice: HarnessNotice) -> Result<(), ProviderError> {
         self.inner.notice(notice)
     }
 }
@@ -271,7 +272,8 @@ struct ObservedProcess {
 }
 
 impl SpawnedProcess for ObservedProcess {
-    fn has_slot(&self, slot: &str) -> bool {
+    /// What the one this passes its calls to answers: no slot here works without it.
+    fn has_slot(&self, slot: canoa::environment::spawner::SpawnedProcessSlot) -> bool {
         self.inner.has_slot(slot)
     }
 
@@ -283,26 +285,28 @@ impl SpawnedProcess for ObservedProcess {
         self.inner.close_input()
     }
 
-    fn read(&self, timeout_ms: i64) -> Result<Option<Vec<u8>>, ProviderError> {
-        let read = self.inner.read(timeout_ms)?;
+    fn read(&self, dst: &mut [u8], timeout_ms: u64) -> Result<i64, ProviderError> {
+        let count = self.inner.read(dst, timeout_ms)?;
         // Read before the translator has the bytes, so what a line says is known by the time it is passed on.
-        if let Some(bytes) = &read
+        if let Ok(count) = usize::try_from(count)
+            && count > 0
             && WATCHING.load(Ordering::SeqCst) > 0
+            && let Some(bytes) = dst.get(..count)
         {
             lock(&self.lines).take(bytes, hear);
         }
-        Ok(read)
+        Ok(count)
     }
 
-    fn read_error(&self, timeout_ms: i64) -> Result<Option<Vec<u8>>, ProviderError> {
-        self.inner.read_error(timeout_ms)
+    fn read_error(&self, dst: &mut [u8], timeout_ms: u64) -> Result<i64, ProviderError> {
+        self.inner.read_error(dst, timeout_ms)
     }
 
-    fn resize(&self, rows: u16, columns: u16) -> Result<(), ProviderError> {
-        self.inner.resize(rows, columns)
+    fn resize(&self, size: TerminalSize) -> Result<(), ProviderError> {
+        self.inner.resize(size)
     }
 
-    fn wait(&self, timeout_ms: i64) -> Result<Option<i64>, ProviderError> {
+    fn wait(&self, timeout_ms: u64) -> Result<ProcessExit, ProviderError> {
         self.inner.wait(timeout_ms)
     }
 
@@ -310,7 +314,7 @@ impl SpawnedProcess for ObservedProcess {
         self.inner.kill()
     }
 
-    fn link(&self) -> Result<Option<String>, ProviderError> {
+    fn link(&self) -> Result<LinkState, ProviderError> {
         self.inner.link()
     }
 }
