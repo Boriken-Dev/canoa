@@ -79,7 +79,8 @@ void main() {
       await settle(tester);
     }
     await tester.drag(find.byKey(const Key('asks-list')), const Offset(0, 2000));
-    await settle(tester);
+    // The ink of the last tap has faded, so no card is shaded for having been pressed.
+    await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     await expectLater(find.byType(AsksView), matchesGoldenFile('goldens/asks_states_desktop.png'));
