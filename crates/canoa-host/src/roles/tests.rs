@@ -287,6 +287,31 @@ fn a_member_that_ran_out_where_the_pool_did_not_see_is_left_out_until_its_limit_
 }
 
 #[test]
+fn a_limit_only_this_process_heard_lifts_once_a_later_reading_shows_room() {
+    crate::pools::gather::forget_reports();
+    let world = world(ROOM(), ROOM());
+    let role = &world.config.roles["planner"];
+    let pool = pool_of(&world.config, "planner", role);
+    let starter = Mover::new(&Idle, "", &[]);
+    let hub = super::Hub::new();
+    let now = crate::usage_splice::unix_now();
+    let pick = || {
+        let gather = Gather::new(&world.config, &world.store, &world.endpoints, role)
+            .watched_by(Some(Arc::clone(&hub)));
+        Switchboard::new(&pool, &*MEMORY, &gather, &starter)
+            .usage(&gather)
+            .resolve(&coqui_acp_pool::Ask::new(now))
+            .expect("a member has room")
+            .member
+    };
+    // Heard after what the reading says: it holds. Heard before it: the room it shows is news.
+    hub.note_limit("Claude/work///", Some(now + 7200), now + 3600);
+    assert_eq!(pick(), "Claude/work2///");
+    hub.note_limit("Claude/work///", Some(now + 7200), now - 60);
+    assert_eq!(pick(), "Claude/work///");
+}
+
+#[test]
 fn a_session_whose_turn_a_limit_ended_moves_to_the_next_member_cleaned_and_goes_on_by_itself() {
     crate::pools::gather::forget_reports();
     let world = world(OUT(), ROOM());
@@ -592,13 +617,13 @@ mod hub {
         let now = crate::usage_splice::unix_now();
         assert_eq!(hub.role_of("Claude", "s-1").as_deref(), Some("planner"));
         assert_eq!(hub.role_of("Claude", "elsewhere"), None);
-        assert_eq!(hub.limited_until("Claude/one///", now), None);
+        assert_eq!(hub.hit("Claude/one///", now), None);
         hub.run("Claude", &ended(true, "You have hit your usage limit."))
             .expect("a bound session");
         // No time was said: the member stays out for a while, not for good.
-        let until = hub.limited_until("Claude/one///", now).expect("held");
+        let until = hub.hit("Claude/one///", now).expect("held").until;
         assert!(until > now && until <= now + 15 * 60 + 5, "{until}");
-        assert_eq!(hub.limited_until("Claude/two///", now), None);
+        assert_eq!(hub.hit("Claude/two///", now), None);
     }
 
     fn ready() -> (Arc<Hub>, Arc<Told>, Arc<Store>, Dir) {
@@ -702,14 +727,113 @@ mod hub {
         spent.exhausted = true;
         hub.run("Claude", &spent);
         assert!(
-            hub.limited_until("Claude/one///", now).is_some(),
+            hub.hit("Claude/one///", now).is_some(),
             "the member that used its allowance up is out for the next choice"
         );
         // A turn that ends well on that member, with allowance left, lets it go.
         let (hub, _told, _history, _dir) = ready();
         hub.note_limit("Claude/one///", None, now);
         hub.run("Claude", &ended(false, "all done"));
-        assert_eq!(hub.limited_until("Claude/one///", now), None);
+        assert_eq!(hub.hit("Claude/one///", now), None);
+    }
+
+    /// The member of `planner` in `file` a new session is given now, as the hub's own picks read it.
+    fn serving(hub: &Arc<Hub>, file: &str, dir: &Dir) -> String {
+        let config = Config::from_str_in(file, std::path::Path::new("")).expect("parses");
+        let root = dir.0.join("accounts");
+        let store =
+            Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+        let role = &config.roles["planner"];
+        let endpoints = Endpoints::default();
+        let gather =
+            Gather::new(&config, &store, &endpoints, role).watched_by(Some(Arc::clone(hub)));
+        let starter = Mover::new(&Idle, "", &[]);
+        Switchboard::new(
+            &pool_of(&config, "planner", role),
+            &coqui_acp_pool::SharedMemory::new(),
+            &gather,
+            &starter,
+        )
+        .usage(&gather)
+        .resolve(&coqui_acp_pool::Ask::new(crate::usage_splice::unix_now()))
+        .expect("a member has room")
+        .member
+    }
+
+    /// A report of one window, 40 of 100 used.
+    fn with_room() -> coqui_acp_api::UsageReport {
+        let mut bucket = coqui_acp_api::Bucket::new("week");
+        bucket.used = Some(40);
+        bucket.limit = Some(100);
+        bucket.observed_at = crate::usage_splice::unix_now();
+        let mut report = coqui_acp_api::UsageReport::new();
+        report.supported = true;
+        report.buckets.push(bucket);
+        report
+    }
+
+    #[test]
+    fn a_session_s_limit_is_kept_for_the_home_and_a_later_reading_with_room_lifts_it_at_once() {
+        let (hub, _told, _history, dir) = ready();
+        let book = crate::run::seats::SeatBook::open(&dir.0.join("runs"), "host", None)
+            .expect("the runs' database opens");
+        hub.keeps(Arc::clone(&book));
+        let now = crate::usage_splice::unix_now();
+        let limited = |login: &str| book.limited_until(login, None, now).is_some();
+        let mut spent = ended(false, "all done");
+        spent.exhausted = true;
+        hub.run("Claude", &spent);
+        assert!(limited("one"), "every process of the home reads it");
+        assert_eq!(hub.hit("Claude/one///", now), None);
+        assert_eq!(serving(&hub, FILE, &dir), "Claude/two///");
+        // A reading made since that shows room lifts it at once, long before its time.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        book.record_reading("one", Ok(&with_room()));
+        assert_eq!(serving(&hub, FILE, &dir), "Claude/one///");
+    }
+
+    #[test]
+    fn a_session_s_turn_that_ends_well_lifts_the_limit_kept_for_its_login() {
+        let (hub, _told, _history, dir) = ready();
+        let book = crate::run::seats::SeatBook::open(&dir.0.join("runs"), "host", None)
+            .expect("the runs' database opens");
+        hub.keeps(Arc::clone(&book));
+        let now = crate::usage_splice::unix_now();
+        assert!(book.note_limit("one", None, now + 600));
+        assert!(book.note_limit("two", None, now + 600));
+        hub.run("Claude", &ended(false, "all done"));
+        assert_eq!(book.limited_until("one", None, now), None);
+        assert_eq!(book.limited_until("two", None, now), Some(now + 600));
+    }
+
+    const POOLED: &str = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"both\", \"one\", \"two\"]\n\
+        [host.accounts.one]\nkind = \"anthropic-api-key\"\nid = \"id-one\"\n\
+        [host.accounts.two]\nkind = \"anthropic-api-key\"\nid = \"id-two\"\n\
+        [host.pools.both]\nstandard = \"anthropic-api\"\naccounts = [\"one\", \"two\"]\n\
+        [host.roles.planner]\nmembers = [{ agent = \"Claude\", account = \"both\" }]\n";
+
+    #[test]
+    fn a_session_on_a_pool_leaves_out_the_account_that_served_it() {
+        let (hub, _told, _history, dir) = ready_with(POOLED);
+        let book = crate::run::seats::SeatBook::open(&dir.0.join("runs"), "host", None)
+            .expect("the runs' database opens");
+        hub.keeps(Arc::clone(&book));
+        hub.bind(
+            "Claude",
+            "s-1",
+            Binding {
+                role: "planner".to_owned(),
+                member: "Claude/both///".to_owned(),
+                cwd: "/work".to_owned(),
+                moved_from: None,
+            },
+        );
+        let mut turn = ended(true, "You have hit your usage limit.");
+        turn.account = Some("id-two".to_owned());
+        hub.run("Claude", &turn);
+        let now = crate::usage_splice::unix_now();
+        assert!(book.limited_until("two", None, now).is_some());
+        assert_eq!(book.limited_until("one", None, now), None);
     }
 
     #[test]
@@ -752,6 +876,8 @@ mod hub {
         ));
         let answer = hub.run("Claude", &turn).expect("a bound session");
         assert!(matches!(answer, AtTurn::NotContinuable(_)), "{answer:?}");
+        let now = crate::usage_splice::unix_now();
+        assert_eq!(hub.hit("Claude/one///", now), None, "others may use it");
         assert!(told.asked.lock().expect("told").is_empty());
         assert!(hub.binding("Claude", "s-1").is_some());
         let turns = history.served("Claude", "s-1").expect("read");

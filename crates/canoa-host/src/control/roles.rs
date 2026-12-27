@@ -44,7 +44,11 @@ impl Control {
         let now = crate::usage_splice::unix_now();
         let lapses = until.unwrap_or_else(|| now.saturating_add(crate::roles::hub::UNTIMED_HIT));
         if let Some(book) = &self.seats
-            && let Some((login, model)) = self.member_login(member, account)
+            && let Some(config) = self
+                .accounts()
+                .ok()
+                .and_then(|accounts| accounts.config().ok())
+            && let Some((login, model)) = roles::login_of_member(&config, member, account)
             && book.note_limit(&login, model.as_deref(), lapses)
         {
             return;
@@ -52,25 +56,6 @@ impl Control {
         if let Some(hub) = &self.roles {
             hub.note_limit(member, until, now);
         }
-    }
-
-    /// The login a task of the role member called `member` ran on, as seats and readings name it, and the model canoa.cfg gives
-    /// the member: `account`'s login, else that of the account the member names.
-    fn member_login(
-        &self,
-        member: &str,
-        account: Option<&str>,
-    ) -> Option<(String, Option<String>)> {
-        let config = self.accounts().ok()?.config().ok()?;
-        let seat = config
-            .roles
-            .values()
-            .flat_map(|role| &role.members)
-            .find(|each| each.id() == member)?;
-        let login =
-            crate::run::seats::login_of(&config, &seat.agent, account.or(seat.account.as_deref()))
-                .unwrap_or_else(|| crate::run::seats::agent_login(&seat.agent));
-        Some((login, seat.model.clone()))
     }
 
     fn watching(&self) -> Option<std::sync::Arc<crate::roles::Hub>> {

@@ -326,6 +326,21 @@ impl SeatBook {
             .is_ok()
     }
 
+    /// A turn of `login` on `model` ended well with allowance left: the limit kept for the two, if one is, is over.
+    pub(crate) fn lift_limit(&self, login: &str, model: Option<&str>) {
+        // Turns end far more often than limits are kept: most need no write.
+        let lifted = self.readings.limits(&self.runs, login).and_then(|limits| {
+            if limits.iter().any(|limit| limit.named() == model) {
+                self.readings.lift_limit(&self.runs, (login, model))
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(error) = lifted {
+            tracing::warn!("a login's limit was not lifted: {error}");
+        }
+    }
+
     /// Until when a limit holds `login` out of a turn on `model` at `now`: none once it lapsed, or once a reading made after it
     /// shows room for that model. A limit of another model does not hold it.
     pub(crate) fn limited_until(&self, login: &str, model: Option<&str>, now: i64) -> Option<i64> {

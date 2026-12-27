@@ -328,6 +328,7 @@ impl Tap {
             &self.entry,
             TurnEnded {
                 session: session.to_owned(),
+                account: Some(self.account.clone()),
                 failed: error.is_some(),
                 refused: stop.as_deref() == Some("refusal"),
                 exhausted,

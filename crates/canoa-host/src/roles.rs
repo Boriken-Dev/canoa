@@ -86,6 +86,40 @@ pub(crate) fn runs_on(config: &Config, member: &RoleMember, name: &str) -> bool 
     })
 }
 
+/// The login a turn of the role member called `member` ran on, as seats and readings name it, and the model canoa.cfg gives the
+/// member: `account`'s login, else that of the account the member names.
+pub(crate) fn login_of_member(
+    config: &Config,
+    member: &str,
+    account: Option<&str>,
+) -> Option<(String, Option<String>)> {
+    let seat = config
+        .roles
+        .values()
+        .flat_map(|role| &role.members)
+        .find(|each| each.id() == member)?;
+    let login =
+        crate::run::seats::login_of(config, &seat.agent, account.or(seat.account.as_deref()))
+            .unwrap_or_else(|| crate::run::seats::agent_login(&seat.agent));
+    Some((login, seat.model.clone()))
+}
+
+/// The name of the account whose usage is recorded under `id`; none when canoa.cfg has none, as for an entry recorded under its
+/// own name.
+fn account_recorded_as<'a>(config: &'a Config, id: &str) -> Option<&'a str> {
+    let own = id
+        .strip_prefix(LOCAL_ACCOUNT)
+        .is_some_and(|rest| rest.starts_with(':'));
+    if own {
+        return Some(LOCAL_ACCOUNT);
+    }
+    config
+        .accounts
+        .iter()
+        .find(|(_, account)| account.usage_id() == id)
+        .map(|(name, _)| name.as_str())
+}
+
 /// Whether canoa.cfg has an agent entry, an account or a pool of accounts called `name`; `local`, every agent's own login, is
 /// one.
 pub(crate) fn is_named(config: &Config, name: &str) -> bool {
@@ -265,14 +299,20 @@ impl<'a> Gather<'a> {
             .or_else(|| self.hub.as_ref().and_then(|hub| hub.book()));
         let mut standing =
             crate::run::readings::through_any(book.as_ref(), || self.read(member, ask));
-        // What this process heard ran out where the pool did not see it (a task, a session that moved away) holds whatever the
-        // member's agent is.
-        if let Some(until) = self
+        // What only this process heard, with no home to keep it in, holds whatever the member's agent is, until a reading made
+        // since shows room.
+        let model = member.payload.model.as_deref().or(ask.model);
+        if let Some(hit) = self
             .hub
             .as_ref()
-            .and_then(|hub| hub.limited_until(&member.id, ask.now))
+            .and_then(|hub| hub.hit(&member.id, ask.now))
+            && !matches!(&standing.usage, coqui_acp_pool::Usage::Known(report)
+                if report.observed_at > hit.noted_at
+                    && crate::run::readings::shows_room(report, model, ask.now))
         {
-            let until = standing.limited_until.map_or(until, |had| had.max(until));
+            let until = standing
+                .limited_until
+                .map_or(hit.until, |had| had.max(hit.until));
             standing = standing.limited_until(until);
         }
         self.kept

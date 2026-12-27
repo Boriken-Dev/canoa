@@ -1933,7 +1933,9 @@ mod ends {
             &splice,
             &json!({"id": 1, "result": {"stopReason": "end_turn"}}),
         );
-        assert!(heard.0.lock().expect("heard")[0].1.exhausted);
+        let heard = heard.0.lock().expect("heard");
+        assert!(heard[0].1.exhausted);
+        assert_eq!(heard[0].1.account.as_deref(), Some("account-id"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -197,6 +197,23 @@ impl Readings {
         })?)
     }
 
+    /// Forgets the limit `login` ran into on `model`: a turn of it ended well since.
+    ///
+    /// # Errors
+    ///
+    /// The database refused.
+    pub(crate) fn lift_limit(
+        &self,
+        runs: &Runs,
+        (login, model): (&str, Option<&str>),
+    ) -> Result<(), Error> {
+        Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
+            let key = [Value::from(login), Value::from(model.unwrap_or_default())];
+            tx.delete(&self.limits, &key)?;
+            Ok(())
+        })?)
+    }
+
     /// The last limit of each model `login` ran into one on, lapsed or not.
     ///
     /// # Errors

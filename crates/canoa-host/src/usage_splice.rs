@@ -50,6 +50,8 @@ use tap::Tap;
 pub(crate) struct TurnEnded {
     /// The agent's id of the session.
     pub(crate) session: String,
+    /// The account the connection runs on, by the id its usage is recorded under.
+    pub(crate) account: Option<String>,
     /// The answer was a JSON-RPC error.
     pub(crate) failed: bool,
     /// The answer was `stopReason: refusal`.
