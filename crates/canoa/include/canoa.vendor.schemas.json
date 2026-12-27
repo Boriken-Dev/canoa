@@ -937,6 +937,9 @@
           "null"
         ],
         "description": "The folder the agent keeps its own files in, whose configuration names those servers; absent when the agent runs on another computer, whose files the host does not read, or when the host does not know it."
+      },
+      "settings": {
+        "description": "The settings the entry gives the agent's harness provider, as an object, which can name servers too; absent for an entry that only runs a program."
       }
     },
     "additionalProperties": false
@@ -946,7 +949,12 @@
     "type": "object",
     "properties": {
       "settings": {
-        "description": "The settings of the agent's harness provider that leave them out, as an object. A setting that is itself an object is added to the entry's own; any other takes the place of it."
+        "description": "The settings of the agent's harness provider that leave them out, as an object. Object settings merge with the entry's own unless `replace_tables` is set."
+      },
+      "replace_tables": {
+        "type": "boolean",
+        "description": "Whether each object setting supplied here replaces the corresponding table in the entry.",
+        "default": false
       },
       "variables": {
         "type": "array",

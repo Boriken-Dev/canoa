@@ -854,20 +854,33 @@ impl Default for EntrySettingsRequest {
 }
 
 /// Where the host asks how an agent starts without the MCP servers its person gave it.
-#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Default, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct OwnMcpRequest {
     /// The folder the agent keeps its own files in, whose configuration names those servers; absent when the agent runs on another
     /// computer, whose files the host does not read, or when the host does not know it.
     pub folder: Option<String>,
+    /// The settings the entry gives the agent's harness provider, as an object, which can name servers too; absent for an entry that
+    /// only runs a program.
+    pub settings: Option<Value>,
 }
 
 impl OwnMcpRequest {
     /// A request for the agent whose own folder is `folder`.
     #[must_use]
     pub const fn new(folder: Option<String>) -> Self {
-        Self { folder }
+        Self {
+            folder,
+            settings: None,
+        }
+    }
+
+    /// The same request for an entry that gives the agent's harness provider `settings`.
+    #[must_use]
+    pub fn with_settings(mut self, settings: Value) -> Self {
+        self.settings = Some(settings);
+        self
     }
 }
 
@@ -876,9 +889,12 @@ impl OwnMcpRequest {
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct WithoutOwnMcp {
-    /// The settings of the agent's harness provider that leave them out, as an object. A setting that is itself an object is added
-    /// to the entry's own; any other takes the place of it.
+    /// The settings of the agent's harness provider that leave them out, as an object. Object settings merge with the entry's own
+    /// unless `replace_tables` is set.
     pub settings: Option<Value>,
+    /// Whether each object setting supplied here replaces the corresponding table in the entry.
+    #[map(default)]
+    pub replace_tables: bool,
     /// The variables that leave them out, in the environment the agent starts with.
     #[map(default)]
     pub variables: Vec<Variable>,
@@ -900,6 +916,7 @@ impl WithoutOwnMcp {
         })?;
         Ok(Self {
             settings: Some(settings),
+            replace_tables: false,
             variables: Vec::new(),
             some_start: false,
         })
@@ -910,6 +927,7 @@ impl WithoutOwnMcp {
     pub const fn by_variables(variables: Vec<Variable>) -> Self {
         Self {
             settings: None,
+            replace_tables: false,
             variables,
             some_start: false,
         }

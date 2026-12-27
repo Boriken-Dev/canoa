@@ -1097,6 +1097,21 @@ impl Harness {
         map
     }
 
+    /// How this entry's agent starts without the MCP servers its person gave it, in the files of `folder` or in the entry's own
+    /// settings; `None` for an agent with no way.
+    ///
+    /// # Errors
+    /// The vendor's own, when it has a way and cannot say it now.
+    pub(crate) fn without_own_mcp(
+        &self,
+        folder: Option<String>,
+    ) -> Result<Option<canoa::vendor::WithoutOwnMcp>, coqui_acp_api::guatiao::library::ProviderError>
+    {
+        let settings = Value::from(self.settings.as_map().clone());
+        let request = canoa::vendor::OwnMcpRequest::new(folder).with_settings(settings);
+        crate::vendors::without_own_mcp(&self.id, request)
+    }
+
     /// Changes what `started` runs on so that the agent starts without its person's own MCP servers, as its vendor's `without`
     /// says. One connection's alone: nothing is kept ahead for it.
     ///
@@ -1134,17 +1149,17 @@ impl Harness {
         }
         for setting in settings.iter() {
             let (name, value) = (setting.key(), setting.value());
-            let joined = match (map.get(name).and_then(as_map), as_map(value)) {
-                (Some(own), Some(added)) => {
-                    let mut own = own.clone();
-                    for each in added.iter() {
-                        own.set(each.key(), each.value().clone());
-                    }
-                    Value::from(own)
+            if !without.replace_tables
+                && let (Some(own), Some(added)) = (map.get(name).and_then(as_map), as_map(value))
+            {
+                let mut joined = own.clone();
+                for each in added.iter() {
+                    joined.set(each.key(), each.value().clone());
                 }
-                _ => value.clone(),
-            };
-            map.set(name, joined);
+                map.set(name, Value::from(joined));
+            } else {
+                map.set(name, value.clone());
+            }
         }
         let (built, _) = instance(&self._registry, &self.id, &Settings::new(map))
             .map_err(|error| error.to_string())?;
@@ -1166,7 +1181,7 @@ impl Harness {
             self.agent_folder(&started, &[])
         };
         // One that cannot say its way now starts no website's session at all.
-        crate::vendors::without_own_mcp(&self.id, folder)
+        self.without_own_mcp(folder)
             .is_ok_and(|way| way.is_none_or(|without| without.some_start))
     }
 

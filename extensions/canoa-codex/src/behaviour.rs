@@ -15,11 +15,12 @@ use canoa::vendor::sessions::{
     files, folders, found, json_lines, listing, name_of, tidy, window_lines,
 };
 use canoa::vendor::{
-    HistoryAnswer, HistoryRequest, LoginFile, SessionListing, SessionsRequest, ShellAdvice,
-    Variable, WithoutOwnMcp,
+    HistoryAnswer, HistoryRequest, LoginFile, OwnMcpRequest, SessionListing, SessionsRequest,
+    ShellAdvice, Variable, WithoutOwnMcp,
 };
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
+use coqui_acp_api::guatiao::{FromValue, Map, TryAsRef};
 use coqui_acp_history::Body;
 use coqui_acp_history::conversation::is_uuid;
 use serde_json::Value;
@@ -74,16 +75,75 @@ fn named_in(file: &Path) -> Result<Named, ProviderError> {
     }
 }
 
-/// Codex adds what it is started with to its `config.toml` and removes nothing for it, so each server the file of `folder` names is
-/// turned off by its name; those of Codex's own plugins and connectors go with the feature that brings them. With no folder to read,
-/// the file's servers have no names here and start.
-pub(crate) fn without_own_mcp(folder: Option<&str>) -> Result<WithoutOwnMcp, ProviderError> {
+/// Follow a dotted key. A server or the feature that starts it is omitted; for a table, remember whether its children are features.
+fn keep_key(key: &str, mut in_features: bool) -> Option<bool> {
+    for part in key.split('.') {
+        if part == "mcp_servers"
+            || (in_features && matches!(part, "apps" | "connectors" | "plugins"))
+        {
+            return None;
+        }
+        in_features = part == "features";
+    }
+    Some(in_features)
+}
+
+/// Removes server settings from a table and reports whether its original text needs replacing.
+fn take_servers(value: &mut Value, in_features: bool) -> bool {
+    let Value::Object(table) = value else {
+        return false;
+    };
+    let mut taken = false;
+    table.retain(|key, held| {
+        if let Some(features) = keep_key(key, in_features) {
+            taken |= take_servers(held, features);
+            true
+        } else {
+            taken = true;
+            false
+        }
+    });
+    taken
+}
+
+/// The entry's own `config`, a dotted key of Codex's to its value as JSON text or as the text itself, without what brings MCP servers.
+fn own_config(
+    settings: Option<&guatiao::Value>,
+) -> Result<BTreeMap<String, String>, ProviderError> {
+    let held = settings
+        .and_then(<guatiao::Value as TryAsRef<Map>>::try_as_ref)
+        .and_then(|settings| settings.get("config"));
+    let Some(held) = held else {
+        return Ok(BTreeMap::new());
+    };
+    let own = BTreeMap::<String, String>::from_value(held)
+        .map_err(|error| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &error.to_string()))?;
+    Ok(own
+        .into_iter()
+        .filter_map(|(key, text)| {
+            let features = keep_key(&key, false)?;
+            // typed-boundary: free-form a value of Codex's own configuration
+            let table = serde_json::from_str::<Value>(&text).ok();
+            let text = table
+                .and_then(|mut value| take_servers(&mut value, features).then(|| value.to_string()))
+                .unwrap_or(text);
+            Some((key, text))
+        })
+        .collect())
+}
+
+/// Codex adds what it is started with to its `config.toml` and removes nothing for it, so each server the file of the request's folder
+/// names is turned off by its name; those of Codex's own plugins and connectors go with the feature that brings them, and those of the
+/// entry's own `config` are left out of it. With no folder to read, the file's servers have no names here and start.
+pub(crate) fn without_own_mcp(request: &OwnMcpRequest) -> Result<WithoutOwnMcp, ProviderError> {
+    let folder = request.folder.as_deref();
     let named = match folder {
         Some(folder) => named_in(&PathBuf::from(folder).join("config.toml"))?,
         None => Named::default(),
     };
     // Each member of the provider's `config` is a dotted key of Codex's and its value as JSON text.
-    let mut config = BTreeMap::from(
+    let mut config = own_config(request.settings.as_ref())?;
+    config.extend(
         ["features.apps", "features.plugins"].map(|key| (key.to_owned(), "false".to_owned())),
     );
     if !named.mcp_servers.is_empty() {
@@ -97,7 +157,8 @@ pub(crate) fn without_own_mcp(folder: Option<&str>) -> Result<WithoutOwnMcp, Pro
         })?;
         config.insert("mcp_servers".to_owned(), off);
     }
-    let without = WithoutOwnMcp::by_settings(&BTreeMap::from([("config".to_owned(), config)]))?;
+    let mut without = WithoutOwnMcp::by_settings(&BTreeMap::from([("config".to_owned(), config)]))?;
+    without.replace_tables = true;
     Ok(match folder {
         Some(_) => without,
         None => without.but_some_start(),
@@ -233,11 +294,15 @@ pub(crate) fn session_history(request: &HistoryRequest) -> Result<HistoryAnswer,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coqui_acp_api::guatiao::FromValue;
+    use coqui_acp_api::guatiao::ToValue;
+
+    fn asked(folder: Option<&str>) -> OwnMcpRequest {
+        OwnMcpRequest::new(folder.map(str::to_owned))
+    }
 
     /// The `config` setting [`without_own_mcp`] answers with, each key with its JSON text.
-    fn config_of(folder: Option<&str>) -> BTreeMap<String, String> {
-        let settings = without_own_mcp(folder).expect("answers").settings;
+    fn config_of(request: &OwnMcpRequest) -> BTreeMap<String, String> {
+        let settings = without_own_mcp(request).expect("answers").settings;
         let mut settings: BTreeMap<String, BTreeMap<String, String>> =
             FromValue::from_value(&settings.expect("settings")).expect("a table of tables");
         settings.remove("config").expect("the provider's setting")
@@ -252,7 +317,7 @@ mod tests {
             "model = \"m\"\n[mcp_servers.canoa-edge]\ncommand = \"canoa\"\n[mcp_servers.\"with.dot\"]\nurl = \"http://127.0.0.1:9/mcp\"\n",
         )
         .expect("the file");
-        let config = config_of(folder.to_str());
+        let config = config_of(&asked(folder.to_str()));
         std::fs::remove_dir_all(&folder).expect("removed");
         let servers: Value = serde_json::from_str(&config["mcp_servers"]).expect("JSON");
         assert_eq!(
@@ -268,7 +333,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("canoa-codex-bad-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a folder");
         std::fs::write(folder.join("config.toml"), "[mcp_servers.canoa-edge\n").expect("the file");
-        let answer = without_own_mcp(folder.to_str());
+        let answer = without_own_mcp(&asked(folder.to_str()));
         std::fs::remove_dir_all(&folder).expect("removed");
         answer.expect_err("the servers are not known");
     }
@@ -276,14 +341,63 @@ mod tests {
     #[test]
     fn with_no_file_to_read_no_server_is_named() {
         for folder in [None, Some("/nowhere/at/all")] {
-            let config = config_of(folder);
+            let config = config_of(&asked(folder));
             assert_eq!(
                 config.keys().map(String::as_str).collect::<Vec<_>>(),
                 ["features.apps", "features.plugins"]
             );
         }
-        let some_start = |folder| without_own_mcp(folder).expect("answers").some_start;
+        let some_start = |folder| without_own_mcp(&asked(folder)).expect("answers").some_start;
         assert!(some_start(None), "the file's servers are not known");
         assert!(!some_start(Some("/nowhere/at/all")), "there are none");
+    }
+
+    #[test]
+    fn the_entrys_own_config_keeps_everything_but_what_brings_servers() {
+        let own = [
+            ("mcp_servers", r#"{"docs":{"command":"docs"}}"#),
+            ("mcp_servers.docs.command", "docs"),
+            ("profiles.work.mcp_servers.docs.command", "docs"),
+            (
+                "profiles",
+                r#"{"home":{"model":"m","mcp_servers":{"docs":{}},"features":{"plugins":true,"web":true}}}"#,
+            ),
+            ("profiles.work", r#"{"mcp_servers.docs":{},"model":"m"}"#),
+            ("profiles.work.features.apps", "true"),
+            ("features", r#"{"plugins":true,"web":true}"#),
+            ("features.connectors", "true"),
+            ("features.apps", "true"),
+            ("features.web", "true"),
+            ("model", "mcp_servers"),
+            ("notify", r#"["mcp_servers"]"#),
+        ];
+        let own: BTreeMap<String, String> = own
+            .map(|(key, text)| (key.to_owned(), text.to_owned()))
+            .into();
+        let settings = BTreeMap::from([("config".to_owned(), own)]);
+        let request = asked(None).with_settings(settings.to_value().expect("a value"));
+        let mut left = config_of(&request);
+        let profiles: Value =
+            serde_json::from_str(&left.remove("profiles").expect("profiles")).expect("JSON");
+        assert_eq!(
+            profiles,
+            serde_json::json!({"home":{"model":"m","features":{"web":true}}})
+        );
+        let left: Vec<(&str, &str)> = left
+            .iter()
+            .map(|(key, text)| (key.as_str(), text.as_str()))
+            .collect();
+        assert_eq!(
+            left,
+            [
+                ("features", r#"{"web":true}"#),
+                ("features.apps", "false"),
+                ("features.plugins", "false"),
+                ("features.web", "true"),
+                ("model", "mcp_servers"),
+                ("notify", r#"["mcp_servers"]"#),
+                ("profiles.work", r#"{"model":"m"}"#),
+            ]
+        );
     }
 }

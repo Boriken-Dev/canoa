@@ -136,7 +136,7 @@ impl AgentVendor for CodexVendor {
         &self,
         request: OwnMcpRequest,
     ) -> Result<Option<WithoutOwnMcp>, ProviderError> {
-        behaviour::without_own_mcp(request.folder.as_deref()).map(Some)
+        behaviour::without_own_mcp(&request).map(Some)
     }
 
     fn access_target(&self) -> Result<Option<AccessTarget>, ProviderError> {

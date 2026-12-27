@@ -210,7 +210,11 @@ impl Served {
             Agent::Program { .. } => hosted::harness_identity(None, &self.name)
                 .and_then(crate::vendors::by_aos)
                 .is_none_or(|known| {
-                    crate::vendors::without_own_mcp(known.agent, None).is_ok_and(|way| {
+                    crate::vendors::without_own_mcp(
+                        known.agent,
+                        canoa::vendor::OwnMcpRequest::default(),
+                    )
+                    .is_ok_and(|way| {
                         way.is_none_or(|without| without.some_start || without.settings.is_some())
                     })
                 }),

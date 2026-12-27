@@ -1040,7 +1040,10 @@ pub(super) fn give_agent_flow<C: Channel>(
         && matches!(agent, Agent::Program { .. })
         && let Some(known) = harness_id.and_then(crate::vendors::by_aos)
     {
-        let without = match crate::vendors::without_own_mcp(known.agent, None) {
+        let without = match crate::vendors::without_own_mcp(
+            known.agent,
+            canoa::vendor::OwnMcpRequest::default(),
+        ) {
             Ok(without) => without,
             Err(why) => {
                 return keeps_own_mcp(channel, first, (&served.name, peer), &why.to_string());
@@ -1392,7 +1395,8 @@ fn give_harness<C: Channel>(
                 harness.agent_folder(&started, &harness.account_environment(first, any_account))
             })
             .flatten();
-        let applied = crate::vendors::without_own_mcp(harness.id(), folder)
+        let applied = harness
+            .without_own_mcp(folder)
             .map_err(|error| error.to_string())
             .and_then(|without| match without {
                 Some(without) => harness.leave_out_own_mcp(&mut started, without, placed.as_ref()),

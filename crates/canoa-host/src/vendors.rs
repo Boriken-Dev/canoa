@@ -204,16 +204,14 @@ pub(crate) fn behave_aos<T>(aos: &str, f: impl FnOnce(&dyn AgentVendor) -> T) ->
     behave(known.agent, f)
 }
 
-/// How the agent `agent` starts without the MCP servers its person gave it; `None` for one with no way, which an agent whose library
-/// does not have the question is too.
+/// How the agent starts without the person's MCP servers. A vendor without this method gives no instructions.
 ///
 /// # Errors
 /// The vendor's own, when it has a way and cannot say it now.
 pub(crate) fn without_own_mcp(
     agent: &str,
-    folder: Option<String>,
+    request: canoa::vendor::OwnMcpRequest,
 ) -> Result<Option<canoa::vendor::WithoutOwnMcp>, ProviderError> {
-    let request = canoa::vendor::OwnMcpRequest::new(folder);
     match behave(agent, |vendor| vendor.without_own_mcp(request)) {
         None => Ok(None),
         Some(Err(error)) if error.status == Status::GUATIAO_ERR_UNSUPPORTED => Ok(None),
