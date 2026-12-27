@@ -24,8 +24,10 @@ fn item<'a>(report: &'a Value, key: &str) -> &'a Value {
 }
 
 fn config(extra: &str) -> String {
+    // Asks gives every session a server of its own unless it is turned off, and the servers listed here are the person's.
     format!(
-        "[agents.Profiled]\nprogram = {agent}\n\
+        "[host.services.asks]\ntools = false\n\
+         [agents.Profiled]\nprogram = {agent}\n\
          [profile]\ncontext = {{ text = \"Answer in Spanish.\" }}\nmodel = \"small\"\n\
          [profile.mcp.probe]\ntype = \"stdio\"\ncommand = {server}\n\
          [agents.Profiled.profile]\nmodel = \"large\"\neffort = \"high\"\n{extra}",
