@@ -116,8 +116,8 @@ struct SendTool {
     /// Words: the answer to the question its agent asks, else they reach the agent with its next report or attach, or as its
     /// next prompt when its turn ends; to a run that ended, a follow-up on the same session, whose run is answered.
     text: Option<String>,
-    /// One of the options of the question or permission the run waits on: its key (its number), its name, or a beginning of
-    /// its name only one has. Give text or an option, not both.
+    /// One of the options of the question or permission the run waits on: its key (its number) or its whole name; other
+    /// words answer a question of the agent's as they are. Give text or an option, not both.
     option: Option<String>,
 }
 

@@ -82,8 +82,8 @@ pub(super) struct TaskArgs {
     /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
     pub(super) send: Option<String>,
-    /// Answer the question or permission the run waits on with one of the options it offers: its number, its name, or a
-    /// beginning of its name that only one option has.
+    /// Answer the question or permission the run waits on with one of the options it offers: its number or its whole name.
+    /// Other words answer a question of the agent's as they are.
     #[arg(long, value_name = "OPTION", conflicts_with_all = ["wait", "stop", "send"])]
     pub(super) answer: Option<String>,
     /// Print the run as JSON.
@@ -274,7 +274,7 @@ pub(super) struct Question {
 }
 
 /// One option of a question.
-#[derive(Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub(super) struct Choice {
     /// Its number in the order offered, from 1, which answers it.
     pub(super) key: usize,
@@ -372,8 +372,8 @@ fn question_lines(question: &Question) -> String {
     lines
 }
 
-/// The option of `question` that `said` names: by its whole name, else by its key, its id, its whole name in any case, or a
-/// beginning of its name, in any case, that no other option has.
+/// The option of `question` that `said` names: by its whole name, else by its key, its id, or its whole name in any case.
+/// Never by a beginning of one.
 fn option_named<'a>(question: &'a Question, said: &str) -> Option<&'a Choice> {
     let said = said.trim();
     let only = |names: &dyn Fn(&Choice) -> bool| {
@@ -391,12 +391,9 @@ fn option_named<'a>(question: &'a Question, said: &str) -> Option<&'a Choice> {
         })
         .or_else(|| only(&|option| option.id == said))
         .or_else(|| only(&|option| option.name.trim().to_lowercase() == lower))
-        .or_else(|| {
-            only(&|option| !lower.is_empty() && option.name.to_lowercase().starts_with(&lower))
-        })
 }
 
-/// Why `said` answers nothing of `question`, with the keys that would.
+/// Why `said` answers nothing of a permission, `question`, with the keys that would.
 fn not_an_option(question: &Question, said: &str) -> String {
     let keys: Vec<String> = question
         .options
@@ -404,8 +401,7 @@ fn not_an_option(question: &Question, said: &str) -> String {
         .map(|option| format!("{} {}", option.key, said::shown(&option.name)))
         .collect();
     format!(
-        "{said:?} is not an option of the question, or begins the name of more than one: answer with the number or the name of \
-         one ({})",
+        "{said:?} is not an option of the question: answer with the number or the whole name of one ({})",
         keys.join(", ")
     )
 }
@@ -1037,8 +1033,11 @@ pub(super) enum Sent {
 
 /// What came of words or an option given to a run.
 pub(super) enum Delivered {
-    /// They answered the question with this id.
-    Answered(String),
+    /// They answered the question with this id, with the option named, or in their own words when none was.
+    Answered {
+        question: String,
+        option: Option<Choice>,
+    },
     /// They wait for the agent: `with_report` when the answer of its next `report` or `attach` call carries them; else, or when
     /// its turn ends first, they are its next prompt.
     Queued { with_report: bool },
@@ -1052,6 +1051,9 @@ pub(super) struct Taken<'a> {
     pub(super) id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) answered: Option<&'a str>,
+    /// The option the answer took.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) option: Option<&'a Choice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) queued: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1062,15 +1064,17 @@ impl Delivered {
     /// What reached run `id`, as `--json` writes it; `None` for a follow-up, which is shown as the run it started.
     pub(super) fn taken<'a>(&'a self, id: &'a str) -> Option<Taken<'a>> {
         match self {
-            Self::Answered(question) => Some(Taken {
+            Self::Answered { question, option } => Some(Taken {
                 id,
                 answered: Some(question),
+                option: option.as_ref(),
                 queued: None,
                 with_report: None,
             }),
             Self::Queued { with_report } => Some(Taken {
                 id,
                 answered: None,
+                option: None,
                 queued: Some(true),
                 with_report: Some(*with_report),
             }),
@@ -1130,7 +1134,14 @@ fn send(
             return print(front, &said::json_line(&line));
         }
         let what = match &delivered {
-            Delivered::Answered(question) => format!("answered {}", said::shown(question)),
+            Delivered::Answered { question, option } => format!(
+                "answered {} {}",
+                said::shown(question),
+                option.as_ref().map_or_else(
+                    || "in your words".to_owned(),
+                    |option| format!("with option {} {}", option.key, said::shown(&option.name))
+                )
+            ),
             Delivered::Queued { with_report: true } => "queued: the agent is given it in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
             _ => "queued: it is the agent's next prompt once its turn ends".to_owned(),
         };
@@ -1185,19 +1196,19 @@ pub(super) fn deliver(
         (Sent::Text(_), Some(question)) if question.kind == "ask" => Some(question),
         (Sent::Text(_), _) => None,
     };
-    // What names an option is sent as that option's id; other words answer a question as they are.
-    let sent = match (answers, sent) {
-        (Some(question), Sent::Option(said)) if !question.options.is_empty() => {
-            match option_named(question, &said) {
-                Some(option) => Sent::Option(option.id.clone()),
-                None => return Err(ending(runs::EXIT_USAGE, not_an_option(question, &said))),
-            }
-        }
-        (Some(question), Sent::Text(said)) => match option_named(question, &said) {
-            Some(option) => Sent::Text(option.id.clone()),
-            None => Sent::Text(said),
+    // What names an option is sent as that option's id; other words are the answer to a question of the agent's, as they are,
+    // and answer no permission.
+    let (sent, option) = match (answers, sent) {
+        (Some(question), Sent::Option(said)) => match option_named(question, &said) {
+            Some(option) => (Sent::Option(option.id.clone()), Some(option.clone())),
+            None if question.kind == "ask" => (Sent::Text(said), None),
+            None => return Err(ending(runs::EXIT_USAGE, not_an_option(question, &said))),
         },
-        (_, sent) => sent,
+        (Some(question), Sent::Text(said)) => match option_named(question, &said) {
+            Some(option) => (Sent::Text(option.id.clone()), Some(option.clone())),
+            None => (Sent::Text(said), None),
+        },
+        (_, sent) => (sent, None),
     };
     let message = message_of(&task, answers, &sent);
     let reach = reach_of(home, &row)?;
@@ -1209,7 +1220,10 @@ pub(super) fn deliver(
             return Ok(match answers {
                 Some(question) => {
                     seen_answered(home, rows, &row.id, &question.id);
-                    Delivered::Answered(question.id.clone())
+                    Delivered::Answered {
+                        question: question.id.clone(),
+                        option,
+                    }
                 }
                 None => Delivered::Queued {
                     with_report: with_report(&response),
