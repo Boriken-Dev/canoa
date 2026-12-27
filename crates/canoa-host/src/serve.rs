@@ -535,14 +535,22 @@ pub(crate) fn profile_problems(config: &Config) -> Vec<ProfileProblem> {
             why,
         });
     };
+    // Reading a profile's overlays is the slow part and entries share profiles, so each is read once. Of what
+    // `[agents.NAME]` changes in the default profile, only its hook allowances change which overlays are left out.
+    let mut named = BTreeMap::new();
+    let mut defaults = BTreeMap::new();
     for entry in &config.entries {
         let names = entry_profiles(entry);
         for name in names {
             let Some(profile) = config.profiles.get(name) else {
                 continue;
             };
-            for why in hosted::left_out(profile) {
-                problem(&entry.name, name, true, why);
+            for why in named
+                .entry(name)
+                .or_insert_with(|| hosted::left_out(profile))
+                .iter()
+            {
+                problem(&entry.name, name, true, why.clone());
             }
         }
         let takes_profile = matches!(
@@ -553,8 +561,13 @@ pub(crate) fn profile_problems(config: &Config) -> Vec<ProfileProblem> {
             && takes_profile
             && let Some(local) = config.local_profiles.for_agent(&entry.name)
         {
-            for why in hosted::left_out(&local) {
-                problem(&entry.name, hosted::LOCAL_PROFILE, false, why);
+            let allowances = (local.allow_hooks.clone(), local.allow_any_hooks.clone());
+            for why in defaults
+                .entry(allowances)
+                .or_insert_with(|| hosted::left_out(&local))
+                .iter()
+            {
+                problem(&entry.name, hosted::LOCAL_PROFILE, false, why.clone());
             }
         }
     }
