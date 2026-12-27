@@ -928,6 +928,9 @@ const PROVING_PER_SOURCE: usize = 8;
 /// How long a caller has to finish the whole proof, however it paces its bytes.
 const PROOF_TIME: Duration = Duration::from_secs(5);
 
+/// What the side that answers a Noise XX proof receives: its first message and its third.
+const PROOF_MESSAGES: usize = 2;
+
 /// The connections that are proving that they hold the link's key, in all and by the address each comes from.
 #[derive(Debug, Default)]
 struct Proving {
@@ -1135,14 +1138,14 @@ fn link_proved(
     let refuse = tcp.try_clone().map_err(|error| error.to_string())?;
     let channel =
         StreamChannel::start(tcp, LengthPrefix::u32_le()).map_err(|error| error.to_string())?;
-    // Until it has proved itself a caller may send only a proof's messages; the proof raises the bound to the session's.
+    // Until it has proved itself a caller may send only a proof's messages. The bound that follows is staged by position: the
+    // channel reads ahead, and a caller sends its first request right behind its last proof message, before the proof here ends.
     channel.set_max_message(auth::MAX_PROOF_MESSAGE);
-    let proved = auth::prove(
-        &linked.proof,
-        &channel,
-        PROOF_TIME,
-        record_length(&link_limits(linked.max_message)),
-    );
+    let bound = record_length(&link_limits(linked.max_message));
+    channel
+        .set_max_receive_after(PROOF_MESSAGES, bound)
+        .map_err(|error| error.to_string())?;
+    let proved = auth::prove(&linked.proof, &channel, PROOF_TIME, bound);
     match proved {
         Ok(established) => {
             drop(place);
@@ -2313,6 +2316,107 @@ listen = \"127.0.0.1:0\"
             assert_eq!(super::gid_of(&name), Some(gid));
         }
         assert_eq!(super::gid_of("no such group, with spaces"), None);
+    }
+}
+
+#[cfg(test)]
+mod first_request {
+    use alloc::sync::Arc;
+    use core::time::Duration;
+    use std::io::{Read, Write};
+
+    /// A caller's channel that holds what it sends until it next reads or is flushed, so that a proof's last message and what
+    /// follows it leave in one write and the host has both at once.
+    struct Held {
+        tcp: std::net::TcpStream,
+        held: std::sync::Mutex<Vec<u8>>,
+    }
+
+    impl Held {
+        fn flush(&self) -> std::io::Result<()> {
+            let held = core::mem::take(&mut *self.held.lock().expect("not poisoned"));
+            (&self.tcp).write_all(&held)
+        }
+
+        fn next(&self) -> std::io::Result<Vec<u8>> {
+            let mut length = [0_u8; 4];
+            (&self.tcp).read_exact(&mut length)?;
+            let mut message = vec![0_u8; u32::from_le_bytes(length) as usize];
+            (&self.tcp).read_exact(&mut message)?;
+            Ok(message)
+        }
+    }
+
+    impl coqui_transport::Channel for Held {
+        fn send(&self, message: &[u8]) -> Result<(), coqui_transport::Failure> {
+            let length = u32::try_from(message.len()).expect("short");
+            let mut held = self.held.lock().expect("not poisoned");
+            held.extend_from_slice(&length.to_le_bytes());
+            held.extend_from_slice(message);
+            Ok(())
+        }
+
+        fn receive(
+            &self,
+            _: Option<Duration>,
+        ) -> Result<Option<Vec<u8>>, coqui_transport::Failure> {
+            self.flush()
+                .and_then(|()| self.next())
+                .map(Some)
+                .map_err(|_| coqui_transport::Failure::PathLost)
+        }
+
+        fn close(&self) {}
+
+        fn set_max_message(&self, _: usize) {}
+    }
+
+    #[test]
+    fn a_first_request_sent_right_behind_the_proof_is_read_however_long_it_is() {
+        use cabuya::auth::{self, Proof, Sealed};
+        use coqui_transport::Channel as _;
+        let key = super::LinkKey::random().expect("a key");
+        let (host, portal) = super::identities(&key).expect("identities");
+        let linked = super::Linked {
+            services: cabuya::link::Services::default(),
+            proof: Proof::handed(host, portal.peer_id()).expect("a proof"),
+            portal: portal.peer_id().to_string(),
+            max_message: 1 << 20,
+        };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bound");
+        let caller = std::net::TcpStream::connect(listener.local_addr().expect("an address"))
+            .expect("connected");
+        caller
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("set");
+        // Longer than a proof's message may be, which is what the host holds a caller to until it has proved itself.
+        let long = auth::MAX_PROOF_MESSAGE * 3;
+        let caller = std::thread::spawn(move || {
+            let held = Held {
+                tcp: caller,
+                held: std::sync::Mutex::default(),
+            };
+            let proof = super::handed_proof(&key, super::LinkEnd::Portal).expect("a proof");
+            let bound = super::record_length(&super::link_limits(1 << 20));
+            let established =
+                auth::prove_out(&proof, &held, Duration::from_secs(10), bound).expect("proved");
+            Sealed::new(&held, established.session)
+                .send(&vec![7_u8; long])
+                .expect("sealed");
+            held.flush().expect("written");
+            held
+        });
+        let (tcp, from) = listener.accept().expect("accepted");
+        let proving = Arc::new(super::Proving::default());
+        let place = proving.enter(from.ip()).expect("a place");
+        let (channel, _, session) = super::link_proved(tcp, &linked, place).expect("proved");
+        let heard = Sealed::new(&channel, session)
+            .receive(Some(Duration::from_secs(10)))
+            .expect("read")
+            .expect("not ended");
+        assert_eq!(heard.len(), long);
+        drop(caller.join().expect("the caller ends"));
+        channel.close();
     }
 }
 
