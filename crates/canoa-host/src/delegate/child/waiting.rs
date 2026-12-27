@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use coqui_acp_api::LimitHit;
 use serde_json::Value;
 
-use super::{Outcome, POLL, Said, Work, limit_meta, lock, named_limit};
+use super::{Outcome, POLL, Said, Turn, Work, limit_meta, lock, named_limit};
 use crate::background::{Open, Seen, Watch};
 use crate::local::LinkError;
 use crate::run::runner::Heading;
@@ -158,6 +158,20 @@ impl Work<'_> {
     pub(super) fn wait_for_work(
         &mut self,
         session: &str,
+        ended: (String, Option<Box<LimitHit>>),
+        heading: Heading,
+        after: After,
+    ) -> Result<Over, Outcome> {
+        let over = self.wait(session, ended, heading, after);
+        if over.is_err() {
+            lock(&self.child.waiting).clear();
+        }
+        over
+    }
+
+    fn wait(
+        &mut self,
+        session: &str,
         (stop, limit): (String, Option<Box<LimitHit>>),
         heading: Heading,
         after: After,
@@ -188,6 +202,7 @@ impl Work<'_> {
         // The work the agent was already asked about.
         let mut asked: Vec<String> = Vec::new();
         self.heard = Instant::now();
+        self.show(&held);
         loop {
             if self.child.cancelled() {
                 return Err(Outcome::Cancelled);
@@ -282,6 +297,29 @@ impl Work<'_> {
             self.keep_earlier(&last.over.stop, last.over.heading);
         }
         lock(&self.child.last_heading).clone_from(&held.over.heading);
+        self.show(held);
+    }
+
+    /// Puts the turn held among the task's replies, so it is read while the task waits; it is kept for good once another
+    /// follows it or the task ends.
+    fn show(&mut self, held: &Held) {
+        let (reply, cut, all) = held.said.clone().take();
+        if reply.is_empty() || held.over.stop != "end_turn" {
+            return;
+        }
+        let limit = self.engine.config.history_bytes;
+        let turn = Turn {
+            reply,
+            all,
+            heading: held.over.heading.clone(),
+            cut,
+            lost: false,
+            stopped: None,
+        };
+        self.child.keep_turn(turn, limit);
+        // A task that will not take it now says so when it ends.
+        let _ = self.child.write_replies(&self.session.store, limit);
+        lock(&self.child.turns).pop();
     }
 
     /// The turn that answers `text`, sent while no other runs; and `heading` again when the program answered with a turn it

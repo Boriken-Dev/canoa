@@ -81,7 +81,7 @@ pub(crate) enum Outcome {
 }
 
 /// What the task's agent said in its turn, in the parts its tool calls divide it into: the last is the reply.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Said {
     parts: Vec<Stretch>,
     /// Whether a tool call ended the last part, so that the next words begin another.
@@ -99,7 +99,7 @@ pub(super) struct Said {
 const NO_ANSWER: &str = "No response requested.";
 
 /// What was said between two tool calls, and each chunk of it: its place in the turn, its message and its length.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Stretch {
     text: String,
     chunks: Vec<(u32, Option<String>, usize)>,
