@@ -199,6 +199,12 @@ fn carried(place: &Place, to: &str, row: &Value) {
             .is_some_and(|member| member.starts_with(to)),
         "the run says who has it: {row}"
     );
+    assert!(
+        row["login"]
+            .as_str()
+            .is_some_and(|login| login.starts_with(&format!("local:{to}"))),
+        "and under which login: {row}"
+    );
 }
 
 #[test]
