@@ -9,7 +9,7 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use canoa::vendor::sessions::{
     files, folders, found, json_lines, listing, name_of, tidy, window_lines,
@@ -59,13 +59,29 @@ struct Switch {
     enabled: bool,
 }
 
+/// The servers `file` names: none where there is no file. A file that cannot be read or is not Codex's is an error, since the servers
+/// in it are then not known.
+fn named_in(file: &Path) -> Result<Named, ProviderError> {
+    let unknown = |why: &str| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, why);
+    match std::fs::read_to_string(file) {
+        Ok(text) => toml::from_str(&text).map_err(|_| {
+            unknown("Codex's config.toml is not one its MCP servers can be read from")
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Named::default()),
+        Err(error) => Err(unknown(&format!(
+            "Codex's config.toml cannot be read: {error}"
+        ))),
+    }
+}
+
 /// Codex adds what it is started with to its `config.toml` and removes nothing for it, so each server the file of `folder` names is
-/// turned off by its name; those of Codex's own plugins and connectors go with the feature that brings them.
+/// turned off by its name; those of Codex's own plugins and connectors go with the feature that brings them. With no folder to read,
+/// the file's servers have no names here and start.
 pub(crate) fn without_own_mcp(folder: Option<&str>) -> Result<WithoutOwnMcp, ProviderError> {
-    let named: Named = folder
-        .and_then(|folder| std::fs::read_to_string(PathBuf::from(folder).join("config.toml")).ok())
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_default();
+    let named = match folder {
+        Some(folder) => named_in(&PathBuf::from(folder).join("config.toml"))?,
+        None => Named::default(),
+    };
     // Each member of the provider's `config` is a dotted key of Codex's and its value as JSON text.
     let mut config = BTreeMap::from(
         ["features.apps", "features.plugins"].map(|key| (key.to_owned(), "false".to_owned())),
@@ -241,6 +257,16 @@ mod tests {
         );
         assert_eq!(config["features.plugins"], "false");
         assert_eq!(config["features.apps"], "false");
+    }
+
+    #[test]
+    fn a_file_whose_servers_cannot_be_read_is_an_error() {
+        let folder = std::env::temp_dir().join(format!("canoa-codex-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(folder.join("config.toml"), "[mcp_servers.canoa-edge\n").expect("the file");
+        let answer = without_own_mcp(folder.to_str());
+        std::fs::remove_dir_all(&folder).expect("removed");
+        answer.expect_err("the servers are not known");
     }
 
     #[test]

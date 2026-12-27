@@ -6,7 +6,7 @@ MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No C
 
 `environment_hooks()` gives the host `coqui-acp-codex`'s `CodexHooks` (`coqui_acp_env::hook::HookVendor`): Codex's `PreToolUse` hook, with which a session whose tools are served from an environment has `exec_command` run there and `apply_patch` refused with the way to the environment's tool. The provider takes the hook from the session request when its `allow_client_plugins` setting is on, and writes the one trust line for it into `config.toml` of the `CODEX_HOME` in effect.
 
-`CodexVendor` also answers `AgentVendor`'s per-agent methods: `account_variables`, `login_file`, `shell_advice` and `sessions`/`session_history` (the program's own session folder, read for the host's `history/importable` and `history/import`), and `without_own_mcp`: the provider's `config` with each server that `config.toml` of the folder it is given names turned off by name (`mcp_servers`), and `features.apps` and `features.plugins` off.
+`CodexVendor` also answers `AgentVendor`'s per-agent methods: `account_variables`, `login_file`, `shell_advice` and `sessions`/`session_history` (the program's own session folder, read for the host's `history/importable` and `history/import`), and `without_own_mcp`: the provider's `config` with each server that `config.toml` of the folder it is given names turned off by name (`mcp_servers`), and `features.apps` and `features.plugins` off; a file that cannot be read or parsed is an error.
 
 ## Exports
 

@@ -311,14 +311,17 @@ fn an_agent_starts_without_its_persons_mcp_servers_by_the_requirement_or_by_its_
     for id in ["codex", "pi"] {
         let entry = built(id, &Settings::default());
         let mut started = start(&entry);
-        entry.leave_out_own_mcp(&mut started, without(id).expect("a way"), None);
+        entry
+            .leave_out_own_mcp(&mut started, without(id).expect("a way"), None)
+            .expect("applied");
         assert!(!Arc::ptr_eq(&started.harness, &entry.plain), "{id}");
         assert!(Arc::ptr_eq(&start(&entry).harness, &entry.plain), "{id}");
     }
     // Variables go with the program, whose provider stays the entry's.
     let grok = built("grok", &Settings::default());
     let mut started = start(&grok);
-    grok.leave_out_own_mcp(&mut started, without("grok").expect("a way"), None);
+    grok.leave_out_own_mcp(&mut started, without("grok").expect("a way"), None)
+        .expect("applied");
     assert!(Arc::ptr_eq(&started.harness, &grok.plain));
     assert_eq!(
         started
@@ -328,12 +331,17 @@ fn an_agent_starts_without_its_persons_mcp_servers_by_the_requirement_or_by_its_
             .get("GROK_CLAUDE_MCPS_ENABLED"),
         Some("false")
     );
-    // Settings the provider does not know refuse nothing.
+    // Settings that cannot be applied are an error, and the caller starts nothing.
     let mut started = start(&grok);
     let unknown = std::collections::BTreeMap::from([("no_such_setting".to_owned(), true)]);
     let unknown = WithoutOwnMcp::by_settings(&unknown).expect("a value");
-    grok.leave_out_own_mcp(&mut started, unknown, None);
-    assert!(Arc::ptr_eq(&started.harness, &grok.plain));
+    let why = grok
+        .leave_out_own_mcp(&mut started, unknown, None)
+        .expect_err("the provider does not know the setting");
+    assert!(why.contains("no_such_setting"), "{why}");
+    let text = WithoutOwnMcp::by_settings(&"text".to_owned()).expect("a value");
+    grok.leave_out_own_mcp(&mut started, text, None)
+        .expect_err("not an object of settings");
 }
 
 #[test]

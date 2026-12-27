@@ -1027,16 +1027,17 @@ pub(super) fn give_agent_flow<C: Channel>(
         identity.push((name.clone(), value.clone()));
     }
     // A program's own variables are all the host can give it; a harness is given its provider's settings too, as it starts.
-    if website && let (Agent::Program { .. }, Some(aos)) = (agent, harness_id) {
-        let without = crate::vendors::behave_aos(aos, |vendor| {
-            vendor.without_own_mcp(canoa::vendor::OwnMcpRequest::default())
-        });
-        for variable in without
-            .and_then(Result::ok)
-            .flatten()
-            .map(|without| without.variables)
-            .unwrap_or_default()
-        {
+    if website
+        && matches!(agent, Agent::Program { .. })
+        && let Some(known) = harness_id.and_then(crate::vendors::by_aos)
+    {
+        let without = match crate::vendors::without_own_mcp(known.agent, None) {
+            Ok(without) => without,
+            Err(why) => {
+                return keeps_own_mcp(channel, first, (&served.name, peer), &why.to_string());
+            }
+        };
+        for variable in without.map(|without| without.variables).unwrap_or_default() {
             identity.retain(|(each, _)| !each.eq_ignore_ascii_case(&variable.name));
             identity.push((variable.name, variable.value));
         }
@@ -1253,6 +1254,19 @@ fn turn_away<C: Channel>(channel: &C, first: &[u8], (entry, peer): (&str, &PeerI
     tracing::info!(entry, %peer, "turned away: {why}");
 }
 
+/// Turns a website's connection away because its agent would start with the MCP servers its person gave it. `why` goes to the log
+/// alone: it can quote the person's own settings, and the page reads the answer.
+fn keeps_own_mcp<C: Channel>(channel: &C, first: &[u8], (entry, peer): (&str, &PeerId), why: &str) {
+    tracing::warn!(entry, %peer, "the agent's own MCP servers could not be left out for a website: {why}");
+    turn_away(
+        channel,
+        first,
+        (entry, peer),
+        "a website's session starts without the MCP servers the person gave the agent, and they could not be left out"
+            .to_owned(),
+    );
+}
+
 /// What a harness connection is given besides the entry: who asked, its first message, whether it may choose any account, the
 /// pool it runs on and the model it starts on, and the requirements it is held to.
 type GivenTo<'a> = (
@@ -1366,11 +1380,15 @@ fn give_harness<C: Channel>(
                 harness.agent_folder(&started, &harness.account_environment(first, any_account))
             })
             .flatten();
-        let without = crate::vendors::behave(harness.id(), |vendor| {
-            vendor.without_own_mcp(canoa::vendor::OwnMcpRequest::new(folder))
-        });
-        if let Some(without) = without.and_then(Result::ok).flatten() {
-            harness.leave_out_own_mcp(&mut started, without, placed.as_ref());
+        let applied = crate::vendors::without_own_mcp(harness.id(), folder)
+            .map_err(|error| error.to_string())
+            .and_then(|without| match without {
+                Some(without) => harness.leave_out_own_mcp(&mut started, without, placed.as_ref()),
+                None => Ok(()),
+            });
+        if let Err(why) = applied {
+            shared.forget(key);
+            return keeps_own_mcp(channel, first, (&served.name, peer), &why);
         }
     }
     if let Some(spawner) = env_spawner {

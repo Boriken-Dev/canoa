@@ -12,7 +12,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use canoa::store::ProgramStore;
 use canoa::vendor::{AgentVendor, VendorInfo};
-use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::Status;
+use coqui_acp_api::guatiao::library::{ProviderError, Registry};
 
 /// One agent's description, kept.
 #[derive(Debug, Clone)]
@@ -201,6 +202,23 @@ pub(crate) fn resolve(name: &str) -> Option<Vendor> {
 pub(crate) fn behave_aos<T>(aos: &str, f: impl FnOnce(&dyn AgentVendor) -> T) -> Option<T> {
     let known = by_aos(aos)?;
     behave(known.agent, f)
+}
+
+/// How the agent `agent` starts without the MCP servers its person gave it; `None` for one with no way, which an agent whose library
+/// does not have the question is too.
+///
+/// # Errors
+/// The vendor's own, when it has a way and cannot say it now.
+pub(crate) fn without_own_mcp(
+    agent: &str,
+    folder: Option<String>,
+) -> Result<Option<canoa::vendor::WithoutOwnMcp>, ProviderError> {
+    let request = canoa::vendor::OwnMcpRequest::new(folder);
+    match behave(agent, |vendor| vendor.without_own_mcp(request)) {
+        None => Ok(None),
+        Some(Err(error)) if error.status == Status::GUATIAO_ERR_UNSUPPORTED => Ok(None),
+        Some(answer) => answer,
+    }
 }
 
 /// How the bundled agent `agent` is given a gateway the host runs for a session, when it can be.

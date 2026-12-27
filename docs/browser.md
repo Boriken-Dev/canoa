@@ -78,7 +78,7 @@ The client starts `{{ program }} browser-mcp --browser edge`, which reaches the 
 
 A client is told each time its tools change; one that does not listen needs its session started again once the browser is connected.
 
-**A session a website started does not get this entry**, or any other MCP server you gave the agent for yourself: the agent starts without them, as far as it can. That holds for an agent on another paired machine too: the extension tells that machine's {{ name }} which site asks. An older {{ name }} that does not know this starts the agent as for you.
+**A session a website started does not get this entry**, or any other MCP server you gave the agent for yourself: the agent starts without them, as far as it can. That holds for an agent on another paired machine too: the extension tells that machine's {{ name }} which site asks. An older {{ name }} that does not know this starts the agent as for you. Where the agent has a way to leave them out and it fails (a Codex `config.toml` that cannot be read, for one), the website's session is refused and the log says why.
 
 | Agent | A website's session |
 | --- | --- |

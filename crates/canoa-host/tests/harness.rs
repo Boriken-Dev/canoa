@@ -1301,6 +1301,55 @@ fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent(
     }
 }
 
+#[test]
+fn a_website_is_turned_away_when_the_agents_own_servers_cannot_be_left_out() {
+    let scratch = Scratch::new();
+    let codex = standin(&scratch, "codex");
+    let home = scratch.0.join("codex-home");
+    std::fs::create_dir_all(&home).expect("a home");
+    std::fs::write(home.join("auth.json"), "{\"fixture\":true}").expect("a login");
+    // The servers of a file that cannot be read cannot be turned off by name.
+    std::fs::write(
+        home.join("config.toml"),
+        "[mcp_servers.canoa-edge]\ncommand = \"private-word\"\n[broken\n",
+    )
+    .expect("the person's file");
+    let (record, mut env) = env_of(&scratch);
+    env.push(("CODEX_HOME", home.into_os_string()));
+    let config = format!(
+        "[host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n",
+        quoted(&codex.to_string_lossy())
+    );
+    let host = Host::start_in(scratch, &config, 1, &env);
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    let opened = |meta: Value| {
+        with_link(host.url("Codex"), &client, host.peer, |rpc| {
+            rpc.request(
+                "initialize",
+                json!({"protocolVersion": 1, "clientCapabilities": {}, "_meta": meta}),
+            )?;
+            rpc.request("session/new", json!({"cwd": dir, "mcpServers": []}))
+        })
+        .expect("served")
+    };
+    let refused = opened(json!({SITE: {"site": "example.com"}})).expect_err("refused");
+    assert_eq!(refused["code"], -32602, "{refused}");
+    let why = refused["message"].as_str().expect("a reason");
+    assert!(why.contains("could not be left out"), "{why}");
+    assert!(
+        !why.contains("private-word") && !why.contains("config.toml"),
+        "a page is told nothing of the person's file: {why}"
+    );
+    assert!(
+        !record.exists() || records(&record).is_empty(),
+        "nothing started"
+    );
+    // The person's own session is not the host's to refuse for it.
+    opened(json!({})).expect("the person's own session opens");
+}
+
 const TTL: &str = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 const SUBAGENT_TTL: &str = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL";
 const CACHE_OFF: &str = "DISABLE_PROMPT_CACHING";

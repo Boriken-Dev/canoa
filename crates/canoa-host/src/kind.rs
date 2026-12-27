@@ -1098,13 +1098,16 @@ impl Harness {
     }
 
     /// Changes what `started` runs on so that the agent starts without its person's own MCP servers, as its vendor's `without`
-    /// says. One connection's alone: nothing is kept ahead for it. Settings the provider refuses are left out, and said in the log.
+    /// says. One connection's alone: nothing is kept ahead for it.
+    ///
+    /// # Errors
+    /// Why the settings cannot be applied, when the provider refuses them; `started` must not run then, as it would have the servers.
     pub(crate) fn leave_out_own_mcp(
         &self,
         started: &mut Connection,
         without: canoa::vendor::WithoutOwnMcp,
         placed: Option<&Placed<'_>>,
-    ) {
+    ) -> Result<(), String> {
         if !without.variables.is_empty() {
             let mut environment = started.request.environment.expose().clone();
             for variable in without.variables {
@@ -1113,9 +1116,10 @@ impl Harness {
             started.request.environment = Secret::new(environment);
         }
         let as_map = <Value as TryAsRef<Map>>::try_as_ref;
-        let Some(settings) = without.settings.as_ref().and_then(as_map) else {
-            return;
+        let Some(settings) = without.settings.as_ref() else {
+            return Ok(());
         };
+        let settings = as_map(settings).ok_or("its vendor's settings are not an object")?;
         let is = |held: &Arc<dyn AcpHarness>| Arc::ptr_eq(held, &started.harness);
         let profiled = self.profiled.as_ref().is_some_and(is)
             || self
@@ -1142,13 +1146,10 @@ impl Harness {
             };
             map.set(name, joined);
         }
-        match instance(&self._registry, &self.id, &Settings::new(map)) {
-            Ok((built, _)) => started.harness = built,
-            Err(error) => tracing::warn!(
-                "entry {}: a website's session keeps the agent's own MCP servers: {error}",
-                self.entry
-            ),
-        }
+        let (built, _) = instance(&self._registry, &self.id, &Settings::new(map))
+            .map_err(|error| error.to_string())?;
+        started.harness = built;
+        Ok(())
     }
 
     /// The folder this harness's agent keeps its own files in for a connection started with `started`, whose account sets
