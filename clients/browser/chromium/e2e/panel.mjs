@@ -152,6 +152,7 @@ try {
   })()`);
   // A group that goes between the two questions is none.
   const groupTitleOf = (tabId) => sw.run(`chrome.tabs.get(${tabId}).then((tab) => tab.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE ? null : chrome.tabGroups.get(tab.groupId).then((group) => [group.title, group.color], () => null))`);
+  const marked = () => sw.run(`chrome.storage.session.get("canoa_acting_tabs").then((held) => (held.canoa_acting_tabs ?? []).map((entry) => entry.tabId))`);
   const badge = (tabId) => sw.run(`chrome.action.getBadgeText({ tabId: ${tabId} })`);
   const shared = async (sessionId) => (await send({ type: "canoa.tabs.list" })).sessions.find((item) => item.sessionId === sessionId)?.shared ?? [];
 
@@ -224,6 +225,8 @@ try {
     await a.session.run("location.href = '/a2'; true");
     await waitFor("the share to end", async () => !(await shared("s2")).includes(a.tabId));
     assert.equal((await act(a.tabId)).ok, false);
+    // `act` marks a tab from the panel's own copy of tab-marks.js, whose queue is not the background's: let that one finish its write.
+    await waitFor("the background to forget the tab", async () => !(await marked()).includes(a.tabId));
     assert.equal((await act(b.tabId)).ok, true);
     assert.deepEqual(await send({ type: "canoa.tabs.detach", sessionId: "s2" }), {});
     assert.equal((await act(b.tabId)).ok, false);
