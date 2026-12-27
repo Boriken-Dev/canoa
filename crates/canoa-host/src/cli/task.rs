@@ -1493,11 +1493,11 @@ fn follow_up_when(
     }
 }
 
-/// Words to a run that ended or was lost: a follow-up, a new run that goes on with the same session of the agent, in the same
-/// context and on the same login, under the canoa.cfg the run was started with, through a runner of its own. Its id is printed.
-/// A run is followed up once: of two sent at once, one starts and the other is told its id; one that ended before its agent
-/// opened the session counts for nothing. It is as deep in runs as the run, or as this process's place makes it, whichever is
-/// deeper, and `max_depth` refuses it as it refuses `run`.
+/// Words to a run that ended or was lost: a follow-up, a new run that goes on with the session of the agent, in the same
+/// context, on the same login while that has room, under the canoa.cfg the run was started with, through a runner of its own.
+/// Its id is printed. A run is followed up once: of two sent at once, one starts and the other is told its id; one that ended
+/// before its agent opened the session counts for nothing. It is as deep in runs as the run, or as this process's place makes
+/// it, whichever is deeper, and `max_depth` refuses it as it refuses `run`.
 fn follow_up(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
