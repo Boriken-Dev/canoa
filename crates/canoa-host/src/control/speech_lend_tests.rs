@@ -1591,7 +1591,7 @@ fn a_limit_on_one_account_of_a_pool_leaves_the_member_on_the_pool_s_other_accoun
     control.note_role_limit("Claude/both///", Some("moved"), until);
     assert!(matches!(
         picked(),
-        Err(crate::delegate::role::NoPick::NoRoom(_))
+        Err(crate::delegate::role::NoPick::UsedUp(_))
     ));
     drop(control);
     drop(book);

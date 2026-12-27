@@ -89,7 +89,7 @@ fn a_pool_goes_on_with_its_other_account_until_each_ran_out() {
             .expect("runs")
     };
     let first = run(&one);
-    assert_eq!(first.status.code(), Some(1), "{}", said(&first));
+    assert_eq!(first.status.code(), Some(10), "{}", said(&first));
     // An account with usage left gets as far as the stand-in's question, which nobody answers.
     let other = run(&one);
     assert_eq!(other.status.code(), Some(5), "{}", said(&other));
@@ -97,7 +97,7 @@ fn a_pool_goes_on_with_its_other_account_until_each_ran_out() {
     let stopped = place.run(&["task", row["id"].as_str().expect("its id"), "--stop"]);
     assert_eq!(stopped.status.code(), Some(0), "{}", said(&stopped));
     let second = run(&two);
-    assert_eq!(second.status.code(), Some(1), "{}", said(&second));
+    assert_eq!(second.status.code(), Some(10), "{}", said(&second));
     let none = run(&two);
     assert_eq!(none.status.code(), Some(4), "{}", said(&none));
 }
