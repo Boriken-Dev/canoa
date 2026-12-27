@@ -27,6 +27,8 @@ use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 
 /// The key of a message's metadata that names the question it answers (the id of the status message that asked it).
 pub(crate) const ANSWERS: &str = "answers";
+/// The metadata key of the task answered to a queued message: the agent has the tools whose answers carry it.
+pub(crate) const WITH_REPORT: &str = "withReport";
 
 /// The key of a run's request metadata that makes it a follow-up of an earlier run ([`GoesOn`]).
 pub(crate) const FOLLOW: &str = "follow";

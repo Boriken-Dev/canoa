@@ -30,12 +30,13 @@ const TITLE_CHARS: usize = 80;
 
 /// A message to a run's task, from the run's holder (the link it came over proved the home's key): with `metadata.answers`
 /// naming the question it answers (a data part `{"outcome": {"outcome": "selected", "optionId"}}` or `{"optionId"}` names an
-/// option, text answers in words), else its text is the agent's next prompt, queued behind the turn that runs.
+/// option, text answers in words), else its text is queued: the answer of the agent's next `report` or `attach` call carries it,
+/// or else it is the next prompt. The task answered says `withReport` when the agent has those tools.
 fn run_message(
     most: usize,
     session: &Session,
     request: &SendMessageRequest,
-    task: Task,
+    mut task: Task,
 ) -> Result<Task, A2aError> {
     let refused = |why: String| A2aError::new(ErrorKind::InvalidRequest, why);
     let child = lock(&session.children)
@@ -81,7 +82,11 @@ fn run_message(
             return Err(refused("the message is empty".to_owned()));
         }
         (None, None) => {
-            child.queue(text).map_err(refused)?;
+            if child.queue(text).map_err(refused)? {
+                task.metadata
+                    .get_or_insert_with(serde_json::Map::new)
+                    .insert(super::run::WITH_REPORT.to_owned(), Value::Bool(true));
+            }
         }
     }
     Ok(task)

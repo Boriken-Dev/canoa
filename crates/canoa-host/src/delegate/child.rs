@@ -216,6 +216,8 @@ pub(crate) struct Child {
     asked: core::sync::atomic::AtomicU64,
     /// A run's prompts sent while a turn ran, each the agent's next prompt once the turn ends.
     inbox: Mutex<Inbox>,
+    /// Set when the agent was given no task tools, so nothing but its next prompt can bring it what is queued.
+    untooled: AtomicBool,
     session: Mutex<Option<String>>,
     done: Mutex<bool>,
     ended: Condvar,
@@ -238,6 +240,7 @@ impl Child {
             freed: Condvar::new(),
             asked: core::sync::atomic::AtomicU64::new(0),
             inbox: Mutex::new(Inbox::default()),
+            untooled: AtomicBool::new(false),
             session: Mutex::new(None),
             done: Mutex::new(false),
             ended: Condvar::new(),
@@ -442,12 +445,13 @@ impl Child {
         Ok(())
     }
 
-    /// Queues `text` as the agent's next prompt, behind the turn that runs; its place in the queue, from 1.
+    /// Queues `text` for the agent: the answer of its next `report` or `attach` call carries it, or else it is the next prompt,
+    /// behind the turn that runs. Whether the agent has those tools.
     ///
     /// # Errors
     ///
     /// The task's work has ended (a follow-up is a new run), or the queue is full.
-    pub(crate) fn queue(&self, text: String) -> Result<usize, String> {
+    pub(crate) fn queue(&self, text: String) -> Result<bool, String> {
         let mut inbox = lock(&self.inbox);
         if inbox.closed {
             return Err("the task has ended: a message to it now starts a follow-up".to_owned());
@@ -458,7 +462,12 @@ impl Child {
             ));
         }
         inbox.prompts.push_back(text);
-        Ok(inbox.prompts.len())
+        Ok(!self.untooled.load(Ordering::SeqCst))
+    }
+
+    /// Takes every message that waits, for a tool's answer: none of them is a prompt afterwards.
+    pub(super) fn take_queued(&self) -> Vec<String> {
+        lock(&self.inbox).prompts.drain(..).collect()
     }
 
     /// The prompt that waits longest, or `None`, after which nothing more is queued: the task's work ends.
@@ -1059,6 +1068,9 @@ fn attempt(
             Given::Shell
         }
     };
+    child
+        .untooled
+        .store(given == Given::Nothing, Ordering::SeqCst);
     let guide = task_tools::guide(given);
     let outcome = match work.exchange(folder, (text, guide.as_deref()), goes_on) {
         Ok(outcome) | Err(outcome) => outcome,

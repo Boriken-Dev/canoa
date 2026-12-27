@@ -157,6 +157,8 @@ pub(crate) enum Given {
 
 /// What starts the block of a run's first prompt that says how its agent reaches the task tools.
 pub(crate) const GUIDE_START: &str = "Task tools of this run";
+/// What starts each message of the holder's that a tool's answer carries to the agent.
+const TOLD: &str = "The one who started you says: ";
 
 /// The block of a run's first prompt that says how its agent reports, asks and attaches; `None` when it cannot.
 pub(crate) fn guide(given: Given) -> Option<String> {
@@ -166,13 +168,16 @@ pub(crate) fn guide(given: Given) -> Option<String> {
         Given::Server => Some(format!(
             "{GUIDE_START}: the MCP server {SERVER_NAME} gives you report {{text, percent?}} to say what you are doing, \
              ask {{question, options?}} to ask whoever holds this run something you cannot settle (its answer is the tool's \
-             result), and attach {{path | text, name?}} to hand over a file inside this folder, or text, as an artifact."
+             result), and attach {{path | text, name?}} to hand over a file inside this folder, or text, as an artifact. The answer \
+             of report and of attach may bring words from whoever holds this run: call report after each part of your work, and do \
+             what the words ask."
         )),
         Given::Shell => Some(format!(
             "{GUIDE_START}: from your shell, `{program} task report TEXT [--percent N]` says what you are doing, \
              `{program} task ask QUESTION [--option ANSWER]...` asks whoever holds this run something you cannot settle and \
              prints the answer, and `{program} task attach PATH [--name NAME]` or `{program} task attach --text TEXT [--name \
-             NAME]` hands over a file inside this folder, or text, as an artifact."
+             NAME]` hands over a file inside this folder, or text, as an artifact. What `task report` and `task attach` print may \
+             bring words from whoever holds this run: report after each part of your work, and do what the words ask."
         )),
     }
 }
@@ -327,8 +332,8 @@ fn list() -> ToolList {
     let tools = [
         ToolInfo::taking::<Report>(
             "report",
-            "Tell whoever holds this run what you are doing now, and how far along you are. Use it at each step that takes a \
-             while; it does not wait for anyone.",
+            "Tell whoever holds this run what you are doing now, and how far along you are. Call it after each part of your work: \
+             its answer may bring words from whoever holds the run, to act on. It does not wait for anyone.",
         ),
         ToolInfo::taking::<Ask>(
             "ask",
@@ -339,7 +344,7 @@ fn list() -> ToolList {
         ToolInfo::taking::<Attach>(
             "attach",
             "Hand over a file of your work, inside this task's folder, or a piece of text, as an artifact of the task that \
-             whoever holds the run reads beside your reply.",
+             whoever holds the run reads beside your reply. Its answer may bring words from whoever holds the run, to act on.",
         ),
     ];
     ToolList::new(tools.into_iter().filter_map(Result::ok).collect())
@@ -410,7 +415,17 @@ fn report(grant: &Grant, args: &Report) -> Result<String, String> {
     }
     // While a question waits, the task goes on waiting on it, the report beside it.
     grant.child.report(&grant.session.store, message)?;
-    Ok("reported".to_owned())
+    Ok(with_queued(grant, "reported".to_owned()))
+}
+
+/// `answer`, followed by every message that waited for the agent's turn to end.
+fn with_queued(grant: &Grant, mut answer: String) -> String {
+    for words in grant.child.take_queued() {
+        answer.push_str("\n\n");
+        answer.push_str(TOLD);
+        answer.push_str(&words);
+    }
+    answer
 }
 
 fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
@@ -530,7 +545,7 @@ fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
         .store
         .add_artifact(&grant.child.task, artifact, false, true)
         .map_err(|error| format!("the task holds no more: {}", error.message))?;
-    Ok(format!("attached as {id}"))
+    Ok(with_queued(grant, format!("attached as {id}")))
 }
 
 /// The bytes of the file `path` names inside `folder`, at most `most`, its name and its path under `folder`. The path is followed through its links to

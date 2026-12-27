@@ -1134,3 +1134,38 @@ fn a_run_started_from_a_run_at_max_depth_ends_with_2_naming_it() {
     depths.sort_unstable();
     assert_eq!(depths, [1, 2]);
 }
+
+/// Words sent while a run's turn goes on come back in the answer of its agent's next `report` or `attach`, and are then no
+/// prompt of their own.
+#[test]
+fn words_sent_during_a_turn_come_back_with_the_next_report_or_attach() {
+    let place = Place::new(&scripted());
+    for call in [
+        tool("report", &serde_json::json!({"text": "halfway"})),
+        tool(
+            "attach",
+            &serde_json::json!({"text": "a note", "name": "note"}),
+        ),
+    ] {
+        // A permission holds the turn open while the words are sent.
+        let brief = steps(&["Permission".to_owned(), call]);
+        let id = place.detached(&brief, &["--role", "r"]);
+        let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+        assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+        let output = place.run(&["task", &id, "--send", "Say also the tests"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let sent = String::from_utf8_lossy(&output.stdout);
+        assert!(sent.contains("next report or attach"), "{sent}");
+        let output = place.run(&["task", &id, "--send", "Say and the docs", "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let sent: Value = serde_json::from_slice(&output.stdout).expect("what was taken");
+        assert_eq!(sent["with_report"], true, "{sent}");
+        let output = place.run(&["task", &id, "--answer", "yes"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let reply = completed(&place, &id);
+        for words in ["Say also the tests", "Say and the docs"] {
+            let carried = format!("The one who started you says: {words}");
+            assert!(reply.contains(&carried), "{reply}");
+        }
+    }
+}

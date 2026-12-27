@@ -14,7 +14,9 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
-use coqui_a2a::model::{Artifact, CancelTaskRequest, StreamResponse, SubscribeToTaskRequest, Task};
+use coqui_a2a::model::{
+    Artifact, CancelTaskRequest, SendMessageResponse, StreamResponse, SubscribeToTaskRequest, Task,
+};
 use coqui_peer_webcrypto::PeerId;
 use serde::Serialize;
 use serde_json::Value;
@@ -74,7 +76,9 @@ pub(super) struct TaskArgs {
     /// Cancel the run's task.
     #[arg(long, conflicts_with = "wait")]
     pub(super) stop: bool,
-    /// Send TEXT to the run: the answer to the question its agent asks, else the agent's next prompt, queued behind its turn.
+    /// Send TEXT to the run: the answer to the question its agent asks. Else it waits for the agent: the answer of its next
+    /// report or attach call brings it, and if its turn ends first it is its next prompt, which for a run of one long turn is at
+    /// the end of its work. The command says which of the two can happen.
     /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed.
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
     pub(super) send: Option<String>,
@@ -991,8 +995,9 @@ pub(super) enum Sent {
 pub(super) enum Delivered {
     /// They answered the question with this id.
     Answered(String),
-    /// They are the agent's next prompt, once its turn ends.
-    Queued,
+    /// They wait for the agent: `with_report` when the answer of its next `report` or `attach` call carries them; else, or when
+    /// its turn ends first, they are its next prompt.
+    Queued { with_report: bool },
     /// The run had ended: they started a follow-up.
     FollowedUp(Box<super::run::Begun>),
 }
@@ -1005,6 +1010,8 @@ pub(super) struct Taken<'a> {
     pub(super) answered: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) queued: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) with_report: Option<bool>,
 }
 
 impl Delivered {
@@ -1015,11 +1022,13 @@ impl Delivered {
                 id,
                 answered: Some(question),
                 queued: None,
+                with_report: None,
             }),
-            Self::Queued => Some(Taken {
+            Self::Queued { with_report } => Some(Taken {
                 id,
                 answered: None,
                 queued: Some(true),
+                with_report: Some(*with_report),
             }),
             Self::FollowedUp(_) => None,
         }
@@ -1078,6 +1087,7 @@ fn send(
         }
         let what = match &delivered {
             Delivered::Answered(question) => format!("answered {}", said::shown(question)),
+            Delivered::Queued { with_report: true } => "queued: the agent is given it in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
             _ => "queued: it is the agent's next prompt once its turn ends".to_owned(),
         };
         return print(front, &format!("run {id}: {what}"));
@@ -1094,8 +1104,8 @@ fn send(
 }
 
 /// Gives `sent` to the run `row`, through its runner's pipe while the run's work goes on. Words answer the question the agent
-/// asked through `ask`, else they are its next prompt, queued behind its turn; an option answers the question or permission it
-/// waits on. Each answer names the question it answers, so the first of two wins and the other is told. Words to a run that
+/// asked through `ask`, else they wait for its next `report` or `attach` call, or its next prompt; an option answers the
+/// question or permission it waits on. Each answer names the question it answers, so the first of two wins and the other is told. Words to a run that
 /// ended are a follow-up.
 pub(super) fn deliver(
     front: &dyn Front,
@@ -1137,13 +1147,15 @@ pub(super) fn deliver(
         client.send_message(&coqui_a2a::model::SendMessageRequest::new(message))
     });
     let refused = match answered {
-        Ok(Ok(_)) => {
+        Ok(Ok(response)) => {
             return Ok(match answers {
                 Some(question) => {
                     seen_answered(home, rows, &row.id, &question.id);
                     Delivered::Answered(question.id.clone())
                 }
-                None => Delivered::Queued,
+                None => Delivered::Queued {
+                    with_report: with_report(&response),
+                },
             });
         }
         Ok(Err(coqui_a2a::ClientError::Remote(error))) => error.message,
@@ -1185,6 +1197,14 @@ pub(super) fn deliver(
         runs::EXIT_USAGE,
         format!("run {} refused it: {}", row.id, said::shown(&refused)),
     ))
+}
+
+/// Whether the task a runner answered a queued message with says the agent's tools carry it.
+fn with_report(response: &SendMessageResponse) -> bool {
+    matches!(response, SendMessageResponse::Task(task) if task
+        .metadata
+        .as_ref()
+        .is_some_and(|metadata| metadata.contains_key(crate::delegate::run::WITH_REPORT)))
 }
 
 /// Waits, up to [`ANSWER_SEEN`], until run `id`'s row no longer shows the question `asked`, so a `wait` or `task` started after
