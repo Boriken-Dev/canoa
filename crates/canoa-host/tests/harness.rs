@@ -1220,7 +1220,18 @@ fn started_with(meta: &Value, early: bool) -> (Vec<String>, Vec<String>) {
     env.push(("CODEX_HOME", codex_home.into_os_string()));
     env.push(("XDG_DOCUMENTS_DIR", documents.clone().into_os_string()));
     let config = format!(
-        "[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\n[host.agents.Codex]\nharness = \"codex\"\nexecutable = {}\n[host.agents.Codex.settings.config]\nhide_agent_reasoning = \"true\"\n",
+        r#"[host.agents.Claude]
+harness = "claude"
+executable = {}
+[host.agents.Codex]
+harness = "codex"
+executable = {}
+[host.agents.Codex.settings.config]
+hide_agent_reasoning = "true"
+"mcp_servers.flat.command" = "flat-server"
+settings = '{{"mcp_servers":{{"nested":{{"command":"nested-server"}}}},"keep":true}}'
+"profiles.work.mcp_servers.profile.command" = "profile-server"
+"#,
         quoted(&claude.to_string_lossy()),
         quoted(&codex.to_string_lossy())
     );
@@ -1369,7 +1380,16 @@ fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent(
     let (claude, codex) = started_with(&json!({SITE: {"site": "example.com"}}), false);
     assert!(strict(&claude), "{claude:?}");
     assert!(off(&codex), "{codex:?}");
-    // What the entry itself says of Codex's configuration stays.
+    // What the entry itself says of Codex's configuration stays, but for the servers it names.
+    for command in ["flat-server", "nested-server", "profile-server"] {
+        assert!(!codex.iter().any(|arg| arg.contains(command)), "{codex:?}");
+    }
+    assert!(
+        codex
+            .iter()
+            .any(|arg| arg == r#"--config=settings={"keep"=true}"#),
+        "{codex:?}"
+    );
     assert!(
         codex
             .iter()
@@ -1389,6 +1409,9 @@ fn a_website_s_session_starts_without_the_mcp_servers_the_person_gave_the_agent(
                 .any(|arg| arg.contains("mcp_servers=") || arg.contains("features.")),
             "{codex:?}"
         );
+        for command in ["flat-server", "nested-server", "profile-server"] {
+            assert!(codex.iter().any(|arg| arg.contains(command)), "{codex:?}");
+        }
     }
 }
 
