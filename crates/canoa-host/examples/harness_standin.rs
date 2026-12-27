@@ -17,6 +17,15 @@
 //! `CLAUDE_CONFIG_DIR`, Codex's rollout under `CODEX_HOME`, then with a UUID for a thread), so the session can be read back and
 //! made another's; a turn that says `Half of it is done.` also leaves a tool call and its result there.
 //!
+//! For Claude Code, a session whose first prompt starts with `background` leaves work open, listed as the program lists
+//! its background tasks, answers without asking a permission, and begins turns of its own as the program does. `background
+//! build` leaves a command that ends once the file `release` is in its directory, then says `The build passed.` in a turn of its
+//! own; `background quiet` ends it with no turn; `background limit` ends that turn at a usage limit (see `STANDIN_LIMIT_IN`);
+//! `background race` ends it as the next prompt arrives, so the program's turn answers ahead of the prompt's. `background
+//! server` leaves a command that never ends, and says `Done: the check passed.` when asked whether it still waits; `background
+//! server kept` says `WAITING` to that, and ends its server once `release` is there. Any later prompt is answered `Heard:
+//! <prompt>`.
+//!
 //! With `STANDIN_LIMIT_IN` set, only a Claude Code whose `CLAUDE_CONFIG_DIR` holds that text ends a `limit` prompt in the limit.
 //! With `STANDIN_DEFAULT_MODEL` set, Claude Code also lists the model `default`, which a session that chose none runs as.
 //! `STANDIN_MORE_MODELS` (`name=resolved,...`) lists more models in Claude Code (each resolving to the id after `=`) and in Codex (by
@@ -362,6 +371,140 @@ fn stays_silent() -> bool {
     true
 }
 
+/// A Claude Code session that left work in the background.
+struct Background {
+    session: String,
+    cwd: PathBuf,
+    /// The first prompt, which says what was left.
+    left: String,
+    /// The work ends as the next prompt arrives.
+    racing: bool,
+}
+
+/// What a turn of the program's own says once the build ends.
+const BUILT: &str = "The build passed.";
+
+impl Background {
+    fn begin(session: &str, cwd: &Path, text: &str) -> Self {
+        let this = Self {
+            session: session.to_owned(),
+            cwd: cwd.to_owned(),
+            left: text.to_owned(),
+            racing: text.starts_with("background race"),
+        };
+        let (id, description) = if text.starts_with("background server") {
+            ("bserver", "a dev server")
+        } else {
+            ("bbuild", "a slow build")
+        };
+        listed(session, &[(id, description)]);
+        turn_of(session, "Started it.", None, false);
+        if text.starts_with("background build") {
+            this.on_release(BUILT);
+        } else if text.starts_with("background limit") {
+            this.on_release(if limited_here() {
+                "Claude AI usage limit reached|4102444800"
+            } else {
+                BUILT
+            });
+        } else if text.starts_with("background quiet") {
+            let (session, release) = (this.session.clone(), this.cwd.join("release"));
+            std::thread::spawn(move || {
+                released(&release);
+                listed(&session, &[]);
+            });
+        }
+        this
+    }
+
+    /// Ends the work once the file `release` is there, and says `said` in a turn of the program's own.
+    fn on_release(&self, said: &'static str) {
+        let (session, release) = (self.session.clone(), self.cwd.join("release"));
+        std::thread::spawn(move || {
+            released(&release);
+            own_turn(&session, said);
+        });
+    }
+
+    fn prompted(&mut self, text: &str) {
+        if text.contains("waits for the background work you left open") {
+            if self.left.starts_with("background server kept") {
+                turn_of(&self.session, "WAITING for the server.", None, false);
+                self.on_release("The server stopped.");
+            } else {
+                turn_of(&self.session, "Done: the check passed.", None, false);
+            }
+            return;
+        }
+        if core::mem::take(&mut self.racing) {
+            own_turn(&self.session, BUILT);
+        }
+        turn_of(&self.session, &format!("Heard: {text}"), None, false);
+    }
+}
+
+/// Waits, a minute at most, for the file `release`.
+fn released(release: &Path) {
+    for _ in 0..1200 {
+        if release.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// The list of background tasks, as Claude Code says it whenever it changes.
+fn listed(session: &str, tasks: &[(&str, &str)]) {
+    let tasks: Vec<Value> = tasks
+        .iter()
+        .map(|(id, description)| {
+            json!({"task_id": id, "task_type": "local_bash", "description": description})
+        })
+        .collect();
+    send(
+        &json!({"type": "system", "subtype": "background_tasks_changed", "tasks": tasks,
+            "session_id": session}),
+    );
+}
+
+/// The turn the program begins when its work ends.
+fn own_turn(session: &str, said: &str) {
+    listed(session, &[]);
+    send(
+        &json!({"type": "system", "subtype": "init", "cwd": ".", "session_id": session,
+            "claude_code_version": version(), "tools": [], "mcp_servers": [], "model": "standin-small",
+            "permissionMode": "default"}),
+    );
+    let failed = said.starts_with("Claude AI usage limit");
+    turn_of(
+        session,
+        said,
+        Some(json!({"kind": "task-notification"})),
+        failed,
+    );
+}
+
+/// A turn that says `said` and ends; `origin` says who began it, when not the person.
+fn turn_of(session: &str, said: &str, origin: Option<Value>, failed: bool) {
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let number = SAID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    send(
+        &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
+            "message": {"id": format!("msg_background_{}_{number}", std::process::id()), "type": "message",
+                "role": "assistant", "model": "standin-small", "content": [{"type": "text", "text": said}],
+                "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+    );
+    let mut result = json!({"type": "result", "subtype": "success", "is_error": failed, "result": said,
+        "stop_reason": "end_turn", "session_id": session, "total_cost_usd": 0.0,
+        "usage": {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0},
+        "modelUsage": {}, "permission_denials": []});
+    if let Some(origin) = origin {
+        result["origin"] = origin;
+    }
+    send(&result);
+}
+
 fn claude(args: &[String]) {
     record_start("claude", args);
     let session = flag(args, "session-id")
@@ -379,6 +522,7 @@ fn claude(args: &[String]) {
     };
     let mut turn = 0_u32;
     let mut waiting: Option<(String, String)> = None;
+    let mut background: Option<Background> = None;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
@@ -442,6 +586,14 @@ fn claude(args: &[String]) {
                 );
                 if text == "die" {
                     std::process::exit(3);
+                }
+                if let Some(background) = &mut background {
+                    background.prompted(&text);
+                    continue;
+                }
+                if text.starts_with("background") {
+                    background = Some(Background::begin(&session, &cwd, &text));
+                    continue;
                 }
                 keep(
                     "user",

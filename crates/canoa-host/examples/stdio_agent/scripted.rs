@@ -44,7 +44,8 @@
 //! the prompt's text too. `--no-mcp` says it takes no MCP server at all (`mcpCapabilities` with `http` and `stdio` false), so a
 //! run gives it the task tools through its shell. `Steps A ;; B ;; ...` runs each of the prompts above in turn and says what each
 //! said, a line each; `Run ["PROGRAM", "ARG", ...]` runs a program with this agent's environment and says its exit code and
-//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `CallLeft MILLIS SERVER TOOL ARGUMENTS` hangs up on a call not answered in that time and says `left`; `CallCancelled` sends `notifications/cancelled` for it then and keeps the connection, saying what the call was answered with; a prompt that starts `You asked` is said back after `heard: `; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER.
+//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `CallLeft MILLIS SERVER TOOL ARGUMENTS` hangs up on a call not answered in that time and says `left`; `CallCancelled` sends `notifications/cancelled` for it then and keeps the connection, saying what the call was answered with; a prompt that starts `You asked` is said back after `heard: `; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER;
+//! `Leave TITLE` reports a tool call in progress and ends its turn with it still running.
 //! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
 //! `Pause MS` waits MS milliseconds and says nothing, and `Until PATH` waits, a minute at most, for that file to be there; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
 //! `cancelled`; `PermissionLeft` asks and ends its turn without waiting for the answer, as an agent's background work does;
@@ -828,6 +829,14 @@ impl Shared {
                     json!({"sessionUpdate": "tool_call_update", "toolCallId": "narrate", "status": "completed"}),
                 );
                 after.to_owned()
+            }
+            "Leave" => {
+                // A tool call still running when the turn ends, as an agent that says nothing of background work leaves it.
+                self.update(
+                    session,
+                    json!({"sessionUpdate": "tool_call", "toolCallId": "left", "title": rest, "kind": "execute", "status": "in_progress"}),
+                );
+                format!("Left {rest} running.")
             }
             "Remember" => {
                 // One line of this session's history as given, `{"role", "text", "meta"?}`: what a later load replays.

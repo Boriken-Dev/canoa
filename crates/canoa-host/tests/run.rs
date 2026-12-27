@@ -6,6 +6,8 @@
     reason = "tests name what they use from std"
 )]
 
+#[path = "run/background.rs"]
+mod background;
 #[path = "run/carried.rs"]
 mod carried;
 #[path = "run/limits.rs"]

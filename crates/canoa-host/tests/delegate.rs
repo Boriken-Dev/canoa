@@ -2669,3 +2669,43 @@ fn a_role_is_refused_by_name_beside_a_source_or_what_it_chooses_and_when_it_is_n
     drop(link);
     host.stop();
 }
+
+#[test]
+fn a_task_does_not_complete_while_its_agent_waits_for_background_work() {
+    let dir = Scratch::new();
+    let work = directory(&dir.0, "work");
+    let program = dir
+        .0
+        .join(format!("claude{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(example("harness_standin", false), &program).expect("copied");
+    let login = directory(&dir.0, "claude-home");
+    std::fs::write(login.join(".credentials.json"), "{\"fixture\":true}").expect("a login");
+    let config = format!(
+        "{}[host.agents.claude]\nharness = \"claude\"\nexecutable = {}\nlogin_dir = {}\nlisten = \"127.0.0.1:0\"\n",
+        agent("parent", "default,manual,bypass", ""),
+        quoted(&program.to_string_lossy()),
+        quoted(&login.to_string_lossy())
+    );
+    let host = Hosted::start(&config);
+    let link = host.local.open("parent").expect("a link");
+    let mut convo = Convo::new(&link);
+    let session = convo.open(true, &work);
+    let task = convo.delegate(&session, "claude", "background build");
+    until("the task waits for its build", || {
+        let status = convo.status(&session, &task, 500);
+        assert_eq!(status["state"], "working", "{status}");
+        status["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("a slow build"))
+    });
+    std::fs::write(work.join("release"), "").expect("released");
+    let status = convo.status(&session, &task, 20_000);
+    assert_eq!(status["state"], "completed", "{status}");
+    let result = status["result"].as_str().expect("a result");
+    assert!(
+        result.contains("Started it.") && result.contains("The build passed."),
+        "{result}"
+    );
+    drop(link);
+    host.stop();
+}
