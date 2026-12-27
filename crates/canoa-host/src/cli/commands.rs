@@ -883,9 +883,15 @@ pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> 
         };
         print(front, &line)?;
     }
-    if problems.iter().any(|problem| problem.named) {
+    let named: Vec<String> = problems
+        .iter()
+        .filter(|problem| problem.named)
+        .map(|problem| format!("{}, {}: {}", problem.entry, problem.profile, problem.why))
+        .collect();
+    if !named.is_empty() {
         return Err(Failed::usage(format!(
-            "an entry names a profile it cannot offer as {CONFIG_FILE} writes it"
+            "a profile would not apply as written: {}",
+            named.join("; ")
         )));
     }
     Ok(())

@@ -1335,6 +1335,14 @@ fn check_says_why_a_named_profile_cannot_be_offered_and_exits_non_zero() {
         "{}",
         said(&output)
     );
+    // The last line says the same, without claiming that the profile is not offered at all.
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(
+            "a profile would not apply as written: ana, p: overlay:team: left out: it is not installed"
+        ),
+        "{}",
+        said(&output)
+    );
 
     let output = place.run(&["check", "--format", "json"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
