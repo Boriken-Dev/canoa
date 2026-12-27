@@ -403,3 +403,102 @@ fn a_key_another_provider_made_is_a_key_in_the_environment_whatever_its_kind_say
         ("claude", Some(&lists_k))
     ));
 }
+
+/// A program `cargo build -p canoa-host --examples` made.
+fn built_example(name: &str) -> std::path::PathBuf {
+    let tests = std::env::current_exe().expect("the test knows where it is");
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    tests
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("examples").join(&file))
+        .find(|file| file.is_file())
+        .expect("built by `cargo build -p canoa-host --examples`")
+}
+
+/// Claude Code is run inside the host, with a profile and without one: each way, a turn holds the host under its entry's name
+/// for as long as it runs, the wait for the person's answer included.
+#[test]
+fn a_turn_of_a_harness_counts_while_it_waits_for_its_answer() {
+    use cabuya::auth::{Identity, Method};
+    use serde_json::{Value, json};
+
+    crate::isolated();
+    let dir = std::env::temp_dir().join(format!("canoa-turns-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("work")).expect("a folder");
+    let claude = dir.join(format!("claude{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(built_example("harness_standin"), &claude).expect("the stand-in is copied");
+    let claude = claude.display();
+    let config = Config::from_str_in(
+        &format!(
+            "[host.agents.counted-plain]\nharness = \"claude\"\nexecutable = '{claude}'\n\
+             [host.agents.counted-profiled]\nharness = \"claude\"\nexecutable = '{claude}'\nprofiles = [\"main\"]\n\
+             [host.profiles.main]\ncontext = {{ text = \"Context.\" }}\n"
+        ),
+        &dir,
+    )
+    .expect("a configuration");
+    let identity = Identity::generate(Method::Noise).expect("a key");
+    let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+    let options = crate::ServeOptions::new("canoa").with_state_dir(&dir);
+    let serving = crate::Serving::bind(&config, identity, store, &options).expect("bound");
+    let (local, stopper) = (serving.local(), serving.stopper());
+    let running = std::thread::spawn(move || serving.run());
+
+    let cwd = dir.join("work").to_string_lossy().into_owned();
+    let mut uncounted = Vec::new();
+    for entry in ["counted-plain", "counted-profiled"] {
+        let link = local.open(entry).expect("a link");
+        let ask = |id: u64, method: &str, params: Value| {
+            let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+            link.send(message.to_string().as_bytes()).expect("sent");
+        };
+        let next = |wanted: &dyn Fn(&Value) -> bool| -> Value {
+            loop {
+                let message = link
+                    .receive(Some(core::time::Duration::from_secs(60)))
+                    .expect("in time")
+                    .expect("the link stays");
+                let message: Value = serde_json::from_slice(&message).expect("JSON");
+                if wanted(&message) {
+                    return message;
+                }
+            }
+        };
+        let answer =
+            |id: u64| next(&|message| message.get("method").is_none() && message["id"] == id);
+        ask(
+            1,
+            "initialize",
+            json!({"protocolVersion": 1, "clientCapabilities": {}}),
+        );
+        answer(1);
+        ask(2, "session/new", json!({"cwd": cwd, "mcpServers": []}));
+        let opened = answer(2);
+        let session = &opened["result"]["sessionId"];
+        assert!(session.is_string(), "{opened}");
+        ask(
+            3,
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": "write it"}]}),
+        );
+        next(&|message| message["method"] == "session/request_permission");
+        let activity = crate::activity::ledger().activity();
+        let counted = activity.reasons.iter().any(|reason| {
+            reason.kind == "turn"
+                && reason
+                    .detail
+                    .as_deref()
+                    .is_some_and(|names| names.split(", ").any(|name| name == entry))
+        });
+        if !counted {
+            uncounted.push(format!("{entry}: {activity:?}"));
+        }
+        link.close();
+    }
+    stopper.stop();
+    let _ = running.join();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(uncounted.is_empty(), "not counted: {uncounted:#?}");
+}
