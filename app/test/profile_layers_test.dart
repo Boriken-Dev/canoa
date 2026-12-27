@@ -168,6 +168,29 @@ remove = true
       expect(result.layers.map((layer) => '${layer.id}'), ['built-in', 'user']);
       expect(result.notes.single.text, contains('not the source canoa.cfg names'));
     });
+    test('what an overlay requires comes in when it is installed, and is said when it is not or is in a cycle', () async {
+      final disk = DiskOverlays('${temp.path}/config/overlays');
+      final home = IoProfileHome('${temp.path}/config', overlays: disk);
+      GitOverlay from(String name) => GitOverlay(repo: 'https://example.invalid/$name.git', reference: 'main');
+      void put(String name, String manifest) => disk.install(name, from(name), {'overlay.cfg': manifest});
+      put('python', 'requires = ["Engineering", "absent"]\n');
+      put('engineering', 'requires = ["base"]\npriority = 900\n');
+      put('base', '');
+      put('unused', '');
+      put('a', 'requires = ["b"]\n');
+      put('b', 'requires = ["a"]\n');
+      final result = await profileLayers(overlays: {'python': from('python'), 'a': from('a')}, user: const Profile(),
+          agents: const {}, agent: 'x', home: home);
+      expect(result.layers.map((layer) => '${layer.id}'),
+          ['built-in', 'overlay:base', 'overlay:python', 'overlay:engineering', 'user']);
+      List<String> said(String name) =>
+          [for (final note in result.notes) if ('${note.layer}' == 'overlay:$name' && !note.text.startsWith('At commit')) note.text];
+      expect(said('engineering'), ['Here because python requires it']);
+      expect(said('base'), ['Here because engineering requires it']);
+      expect(said('python'), ['Requires absent, which is not installed: it applies without it']);
+      expect(said('a').single, contains('(a -> b -> a): left out'));
+      expect(said('b').last, contains('(a -> b -> a): left out'));
+    });
     test('an installed copy is digested each time it is used: a change leaves it out, a pin ends unpinned', () async {
       final disk = DiskOverlays('${temp.path}/config/overlays');
       final home = IoProfileHome('${temp.path}/config', overlays: disk);
