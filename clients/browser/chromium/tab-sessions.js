@@ -69,14 +69,14 @@ export const unshare = (grants, { sessionId, tabId }) => grants.filter((grant) =
 export const endSession = (grants, sessionId) => (validId(sessionId) ? grants.filter((grant) => grant.session !== sessionId) : grants);
 export const sharedTabs = (grants, sessionId) => [...new Set(grants.filter((grant) => isShare(grant) && grant.session === sessionId).map((grant) => grant.tabId))];
 
-/** Tabs that were grouped for an agent and no longer have any grant: they leave the group, and nothing else does. */
+/** Tabs that were grouped for an agent by a grant and no longer have any: they leave the group, and nothing else does. */
 export function tabsToRelease(acting, grants) {
-  return acting.filter((entry) => !grants.some((grant) => grant.tabId === entry.tabId));
+  return acting.filter((entry) => entry.driven !== true && !grants.some((grant) => grant.tabId === entry.tabId));
 }
 
 /** Notes a tab as acted on by a peer, once, with the group it was put in. The name is only what the group is called. */
-export function noteActing(acting, { tabId, peer, label, groupId, windowId }) {
-  return acting.some((entry) => entry.tabId === tabId) ? acting : [...acting, { tabId, peer, label: groupTitle(label), groupId, windowId }];
+export function noteActing(acting, { tabId, peer, label, groupId, windowId, driven = false }) {
+  return acting.some((entry) => entry.tabId === tabId) ? acting : [...acting, { tabId, peer, label: groupTitle(label), groupId, windowId, ...(driven ? { driven } : {}) }];
 }
 
 /** The group already made for this peer in that window, so its tabs gather in one. Two agents with one name are two peers. */

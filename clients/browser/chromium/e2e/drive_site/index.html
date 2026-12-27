@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<title>Orders</title>
+<style>
+  body{font:16px sans-serif;margin:20px} .tall{height:2400px} #menu ul{display:none} #menu:hover ul{display:block}
+  #cover{position:absolute;left:0;top:0;width:100%;height:100%;background:#0003} .box{position:relative;width:200px;height:40px}
+  #drop{width:160px;height:60px;border:1px solid} #drag{width:80px;height:30px;background:#9cf} #slider{width:200px;height:20px;background:#ddd;position:relative}
+  #knob{width:20px;height:20px;background:#36c;position:absolute;left:0} .hidden-box{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<h1>Orders</h1>
+<p id="said">nothing yet</p>
+<nav><a href="second.html">Second page</a> <a href="second.html?opened" target="_blank">Second page in a tab</a></nav>
+<form id="form" action="second.html">
+  <label>Name <input id="name" name="name" value="old name"></label>
+  <label>Mail <input id="mail" type="email" name="mail"></label>
+  <label>Day <input id="day" type="date" name="day"></label>
+  <label>Notes <textarea id="notes" name="notes"></textarea></label>
+  <label>Size <select id="size" name="size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></label>
+  <label>Extras <select id="extras" multiple><option>Bag</option><option>Card</option><option>Ribbon</option></select></label>
+  <label><input id="terms" type="checkbox" name="terms"> I agree</label>
+  <label for="drawn">Drawn box<input id="drawn" class="hidden-box" type="checkbox"></label>
+  <label><input type="radio" name="speed" value="slow" checked> Slow</label>
+  <label><input type="radio" name="speed" value="fast"> Fast</label>
+  <label>Papers <input id="papers" type="file" multiple></label>
+  <button id="send" type="submit">Send the order</button>
+</form>
+<div id="rich" contenteditable="true" aria-label="Letter">Dear</div>
+<button id="alert">Alert</button> <button id="confirm">Confirm</button> <button id="prompt">Prompt</button>
+<button id="ask-file">Attach a file</button> <button id="twice">Twice</button> <button id="late" disabled>Later</button>
+<div id="pointed" style="cursor:pointer;width:120px">A plain box</div>
+<div id="menu" tabindex="0" style="width:160px">Menu<ul><li id="item">In the menu</li></ul></div>
+<div class="box"><button id="covered">Covered</button><div id="cover"></div></div>
+<div id="drag" draggable="true">Drag me</div><div id="drop">Drop here</div>
+<div id="slider"><div id="knob"></div></div>
+<shadow-part></shadow-part>
+<iframe id="near" title="Near frame" src="frame.html?near" width="300" height="120"></iframe>
+<iframe id="far" title="Far frame" width="300" height="120"></iframe>
+<div class="tall"></div>
+<button id="bottom">At the bottom</button>
+<script src="page.js"></script>
+</html>

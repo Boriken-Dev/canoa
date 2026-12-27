@@ -27,8 +27,11 @@ async function stillOurs(acting) {
   return acting.filter((entry) => !left.includes(entry));
 }
 
-/** A tool ran on this tab for this peer: the tab joins the peer's group, unless the person has it in a group of their own. */
-export function markActing({ tabId, peer, label }) {
+/**
+ * A tool ran on this tab for this peer: the tab joins the peer's group, unless the person has it in a group of their own. `driven` for a
+ * tab that is an agent's until it is given back, and not by a grant.
+ */
+export function markActing({ tabId, peer, label, driven = false }) {
   return serial(async () => {
     const acting = await stillOurs(await read(ACTING));
     await write(ACTING, acting);
@@ -43,7 +46,22 @@ export function markActing({ tabId, peer, label }) {
     else options.createProperties = { windowId: tab.windowId };
     const groupId = await chrome.tabs.group(options);
     await chrome.tabGroups.update(groupId, { title: groupTitle(label), color: GROUP_COLOR });
-    await write(ACTING, noteActing(acting, { tabId, peer, label, groupId, windowId: tab.windowId }));
+    await write(ACTING, noteActing(acting, { tabId, peer, label, groupId, windowId: tab.windowId, driven }));
+  });
+}
+
+/** Only a tab still in the group we made leaves it: one the person put in a group of their own stays there. */
+async function leaveGroup(entry) {
+  const tab = await chrome.tabs.get(entry.tabId).catch(() => null);
+  if (tab?.groupId === entry.groupId) await chrome.tabs.ungroup(entry.tabId).catch(() => {});
+}
+
+/** The tab is no agent's any more. */
+export function unmarkActing(tabId) {
+  return serial(async () => {
+    const acting = await read(ACTING);
+    for (const entry of acting.filter((held) => held.tabId === tabId)) await leaveGroup(entry);
+    await write(ACTING, acting.filter((held) => held.tabId !== tabId));
   });
 }
 
@@ -51,11 +69,7 @@ async function refresh() {
   const grants = await readGrants();
   const acting = await stillOurs(await read(ACTING));
   const gone = tabsToRelease(acting, grants);
-  for (const entry of gone) {
-    // Only a tab still in the group we made leaves it: one the person put in a group of their own stays there.
-    const tab = await chrome.tabs.get(entry.tabId).catch(() => null);
-    if (tab?.groupId === entry.groupId) await chrome.tabs.ungroup(entry.tabId).catch(() => {});
-  }
+  for (const entry of gone) await leaveGroup(entry);
   await write(ACTING, acting.filter((entry) => !gone.includes(entry)));
 
   const shared = new Set(grants.filter((grant) => typeof grant.session === "string").map((grant) => grant.tabId));

@@ -25,9 +25,10 @@ const failure = (id, code, message) => JSON.stringify({ jsonrpc: "2.0", id: id ?
 
 /**
  * @param mux the link to the agent's bridge
- * @param handle (request) => the answer to one MCP message, or null for a notification
+ * @param handle (request, stream) => the answer to one MCP message, or null for a notification
+ * @param ended (stream) => told when what served a program is over
  */
-export function createTools({ mux, handle }) {
+export function createTools({ mux, handle, ended = () => {} }) {
   const streams = new Set();
   // A session's own stream, so ending the session ends what reached it. A new one's id comes in the agent's answer.
   const bySession = new Map();
@@ -38,7 +39,7 @@ export function createTools({ mux, handle }) {
     let running = 0;
     const answer = async (request) => {
       try {
-        const reply = await handle(request);
+        const reply = await handle(request, stream);
         if (reply !== null) await stream.send(JSON.stringify(reply));
       } catch {
         await stream.send(failure(request?.id, -32603, "that failed"));
@@ -72,6 +73,7 @@ export function createTools({ mux, handle }) {
     } finally {
       streams.delete(stream);
       stream.close();
+      ended(stream);
       onEnd?.();
     }
     };

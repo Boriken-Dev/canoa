@@ -7,7 +7,9 @@ import { createStanding, fromPermissionsPage } from "./acp-standing.js";
 import { createTools, OFFER } from "./acp-tools.js";
 import { createOfficeToolsBridge, secureOrigin, senderEndpoint } from "./office-tools-bridge.js";
 import { createToolProvider } from "./tool-provider.js";
+import { providerName } from "./browser-name.js";
 import { dispatchBrowserTool } from "./browser-tools.js";
+import { installDrive } from "./drive-install.js";
 import { markActing } from "./tab-marks.js";
 import { onGrantsChanged, readGrants, updateGrants } from "./browser-grants.js";
 import { handleMcpRequest } from "./mcp.js";
@@ -31,6 +33,7 @@ const STANDING = "canoa_standing";
 const STANDING_STATUS = "canoa_standing_status";
 const STANDING_ALARM = "canoa-standing";
 const LOCAL_TOOLS_STATUS = "canoa_local_tools_status";
+const LOCAL_TOOLS_NAME = "canoa_local_tools_name";
 // While this browser is paired with Canoa on this computer: finds it again when it was stopped or started later.
 const LOCAL_TOOLS_ALARM = "canoa-local-tools";
 // Notices a link that has gone silent, which a socket alone may not for a long time.
@@ -79,7 +82,7 @@ async function refreshLocal() {
   const state = await localHost.hello();
   const noted = { state: await noteLocal(state), pinned: await pinnedHost() };
   // A host that runs and holds this browser's key is offered the browser's tools, for every session it serves.
-  if (state.state === "running" && viewOf(state, noted.pinned).paired) offerLocalTools();
+  if (state.state === "running" && viewOf(state, noted.pinned).paired) offerLocalTools().catch(() => {});
   return noted;
 }
 
@@ -248,7 +251,9 @@ function installLocalHost() {
             notice = `This browser forgot Canoa, but Canoa on this computer still lists its key (${String(error?.message ?? error)}). Remove it there with canoa revoke.`;
           }
         }
+        const before = await pinnedHost();
         await write("local", LOCAL_PIN, null);
+        if (before !== null) await drive.unpaired(before.peer);
         // Nothing of this browser stays offered to a Canoa it no longer trusts.
         localTools.stop();
         await syncLocalAlarm().catch(() => {});
@@ -328,10 +333,23 @@ const requestAccess = createAccess({
   debuggerBuild: debuggerBuild(),
 });
 const toolHosts = new Set();
-onGrantsChanged(() => {
+function toolsChanged() {
   for (const tools of toolHosts) tools.changed();
   localTools.changed();
-});
+}
+onGrantsChanged(toolsChanged);
+
+/** Every machine with a key this browser proved, the Canoa on this computer first. */
+async function pairedMachines() {
+  const pinned = await pinnedHost();
+  const { host } = await lastLocal();
+  const here = pinned === null ? [] : [{ peer: pinned.peer, name: host?.hostname ?? "this computer", here: true }];
+  const added = (await store.stored()).filter(({ peer }) => typeof peer === "string" && peer !== pinned?.peer);
+  return [...here, ...added.map(({ peer, label }) => ({ peer, name: label, here: false }))]
+    .filter(({ peer }, index, all) => all.findIndex((other) => other.peer === peer) === index);
+}
+
+const drive = installDrive({ machines: pairedMachines, onChanged: toolsChanged });
 
 /** A page's own code runs in some tools, and a call to it that never ends would hold its place for ever. */
 const within = (run, ms) => (details) => {
@@ -345,12 +363,14 @@ const within = (run, ms) => (details) => {
 /**
  * What answers one agent's MCP messages with the browser's tools: `peer` is the principal the grants are for (a key, or one session of
  * Canoa on this computer), and every call is decided from the grants as they are then. `via` says who asks, for the window, `where`
- * where it runs, and `still` whether what asked is still allowed to.
+ * where it runs, and `still` whether what asked is still allowed to. `machine` is the key of the machine it runs on, whose agents the
+ * person may let drive the whole browser: `principal` then says which program's tabs are which.
  */
-function browserHandler({ peer, label, via, where, logs, still }) {
+function browserHandler({ peer, principal = peer, machine, label, via, where, logs, still }) {
   const capabilities = askableCapabilities(debuggerBuild());
   return async (request) => handleMcpRequest({
     request,
+    drive: await drive.toolsFor({ principal, machine, label, local: machine === (await pinnedHost())?.peer }),
     peerId: peer,
     trustedPeers: new Set([peer]),
     grants: await readGrants(),
@@ -373,9 +393,21 @@ function browserHandler({ peer, label, via, where, logs, still }) {
  * is behind it, and `still` whether that is still turned on.
  */
 function offerTools({ mux, peer, label, via, still }) {
+  const programs = new WeakMap();
   const tools = createTools({
     mux,
-    handle: browserHandler({ peer, label, via, logs: via !== undefined, still }),
+    handle: (request, stream) => {
+      // Each stream is a program of its own, with tabs of its own.
+      let program = programs.get(stream);
+      if (program === undefined) {
+        program = `link:${crypto.randomUUID()}`;
+        programs.set(stream, program);
+      }
+      return browserHandler({ peer, principal: program, machine: peer, label, via, logs: via !== undefined, still })(request);
+    },
+    ended: (stream) => {
+      if (programs.has(stream)) drive.forget(programs.get(stream)).catch(() => {});
+    },
   });
   toolHosts.add(tools);
   return {
@@ -470,23 +502,41 @@ async function forgetPeer(peer) {
  * session only and ends with it. A web page never reaches this: it is the host that adds the server to a session, and it adds none to
  * a session a page started.
  */
+let localToolsName = providerName(navigator.userAgentData);
 const localTools = createToolProvider({
+  provider: () => localToolsName,
   dial: async () => {
     const pinned = await pinnedHost();
     if (pinned === null) throw new Error("this browser is not paired with Canoa on this computer");
     return dialAgent({ native: { entry: "@tools" }, peer: pinned.peer, method: pinned.method, label: "Canoa" }, {});
   },
-  serve: ({ principal, label, where, request, still }) => browserHandler({ peer: principal, label, via: "local", where, logs: false, still })(request),
+  serve: async ({ principal, label, where, request, still }) => browserHandler({
+    peer: principal, machine: (await pinnedHost())?.peer, label, via: "local", where, logs: false, still,
+  })(request),
   // A session ended, or the link did: what the person gave it goes, and a window still asking for it closes.
-  forget: (principal) => forgetPeer(principal).catch(() => {}),
+  forget: (principal) => {
+    forgetPeer(principal).catch(() => {});
+    drive.forget(principal).catch(() => {});
+  },
   onStatus: (state) => {
     write("session", LOCAL_TOOLS_STATUS, { state }).catch(() => {});
   },
 });
 
 /** Connects the provider if this browser is paired and it is not connected; a failure is for the next look, an alarm away. */
-function offerLocalTools() {
-  localTools.ensure().catch(() => {});
+async function offerLocalTools() {
+  localToolsName = await read("local", LOCAL_TOOLS_NAME, localToolsName);
+  try {
+    await localTools.ensure();
+  } catch (error) {
+    // Another profile of the same browser is paired too and has the name: this one's own, from now on, says whose it is.
+    if (!/already offers/.test(String(error?.message)) || /-[0-9a-f]{6}$/.test(localToolsName)) return;
+    const id = (await ownPeerId((await pinnedHost())?.method).catch(() => null))?.slice(7, 13);
+    if (id === undefined) return;
+    localToolsName = `${localToolsName}-${id}`;
+    await write("local", LOCAL_TOOLS_NAME, localToolsName);
+    await localTools.ensure().catch(() => {});
+  }
 }
 
 /** The alarm that looks again exists only while this browser is paired with Canoa on this computer. */
@@ -666,7 +716,11 @@ export function installProvider() {
     } else if (message.acp === "remove") {
       read("local", STANDING, null)
         .then((on) => (on === message.key ? setStanding(null) : undefined))
-        .then(() => gateway.removeByPerson(message.key))
+        .then(async () => {
+          const gone = (await store.stored()).find((agent) => agent.key === message.key)?.peer;
+          await gateway.removeByPerson(message.key);
+          if (gone !== undefined && !(await pairedMachines()).some(({ peer }) => peer === gone)) await drive.unpaired(gone);
+        })
         .then(() => reply(true));
       return true;
     } else if (message.acp === "revoke") {

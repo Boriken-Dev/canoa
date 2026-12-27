@@ -4,7 +4,7 @@
 // own principal, so what the person allows reaches that session and ends with it. Another provider (an Office add-in) registers the
 // same way under another name. No chrome.* here, so it can be tested alone.
 
-/** What this provider calls itself to the host; the host names the MCP server for it, `canoa-browser`. */
+/** What a browser that says nothing of itself is called; see `providerName` in browser-name.js. The host names the MCP server for it. */
 export const PROVIDER = "browser";
 
 const STREAM = /^[0-9a-f]{32}$/;
@@ -19,21 +19,25 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error:
 
 /** What the person is told of where an agent runs, from what the host said of the session: the host's claim, shown as such. */
 export function whereOf(session) {
+  if (session?.via === "program") return "a program on this computer";
   if (session?.via === "paired") return "a program paired with Canoa on this computer";
   return "the Canoa app on this computer";
 }
 
 /**
- * @param [provider]  provider name registered at `@tools` (default `"browser"`, or `"outlook"`, `"word"`, `"excel"`)
+ * @param [provider]  the name registered at `@tools`, or a function giving it at each connection (`"edge"`, `"outlook"`, `"word"`)
  * @param dial () => the proven link to `@tools`: { send(text), onMessage(fn), onClose(fn), close() }
  * @param serve ({ principal, stream, session, label, where, request, still }) => the answer to one MCP message, or null for none
  * @param forget (principal, stream) => ends what the person gave that session: its grants, and a window still asking
  * @param onStatus (state) => told what to show: "connected", "off" or "unavailable"
  */
 export function createToolProvider({ provider = PROVIDER, dial, serve, forget = () => {}, onStatus = () => {} }) {
-  if (typeof provider !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(provider)) {
-    throw new TypeError("provider must be a plain tool name");
-  }
+  const nameNow = () => {
+    const name = typeof provider === "function" ? provider() : provider;
+    if (typeof name !== "string" || !/^[a-z][a-z0-9_-]{0,31}$/.test(name)) throw new TypeError("provider must be a plain tool name");
+    return name;
+  };
+  if (typeof provider !== "function") nameNow();
   let live = null;
   let connecting = null;
 
@@ -159,7 +163,7 @@ export function createToolProvider({ provider = PROVIDER, dial, serve, forget = 
       end(entry, "unavailable");
     });
     try {
-      await link.send(JSON.stringify({ type: "register", provider }));
+      await link.send(JSON.stringify({ type: "register", provider: nameNow() }));
       await answer;
     } catch (error) {
       end(entry, "unavailable");

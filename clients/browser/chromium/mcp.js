@@ -9,6 +9,7 @@
 import {TOOLS} from './tools.js';
 import {CAPABILITIES} from './browser-tools.js';
 import {DIRECTION, isAllowed} from './permissions.js';
+import {DRIVE_TOOLS} from './drive-tools.js';
 
 const versions = new Set(['2025-06-18', '2025-11-25']);
 const LATEST = '2025-11-25';
@@ -51,8 +52,12 @@ export function toolsForPeer({peerId, trustedPeers, grants, now = Date.now()}) {
   }
   return TOOLS.filter(tool => usable.has(CAPABILITIES[tool.name]));
 }
+/**
+ * `drive` is given while the person lets agents of this peer's machine drive the browser: {tools, instructions, call(name, args)}. Its
+ * tools are then all there is, and no grant is asked about.
+ */
 export async function handleMcpRequest({
-  request, peerId, trustedPeers, grants, dispatch, now = Date.now(), access,
+  request, peerId, trustedPeers, grants, dispatch, now = Date.now(), access, drive,
 }) {
   if (!(trustedPeers instanceof Set) || !trustedPeers.has(peerId)) {
     throw Error('Peer authentication required before MCP');
@@ -77,19 +82,26 @@ export async function handleMcpRequest({
       protocolVersion:versions.has(params.protocolVersion) ? params.protocolVersion : LATEST,
       capabilities:{tools:{listChanged:access !== undefined}, ...(access?.logs ? {logging:{}} : {})},
       serverInfo:{name:'dev.boriken.canoa.browser', version:'0.0.1'},
+      ...(drive === undefined ? {} : {instructions:drive.instructions}),
     });
   }
   if (method === 'ping') return result(id, {});
   // The one message sent is the one saying this server is ending, whatever level is asked for.
   if (method === 'logging/setLevel' && access?.logs) return result(id, {});
   if (method === 'tools/list') return result(id, {
-    tools: [
+    tools: drive !== undefined ? drive.tools : [
       ...(access === undefined ? [] : [requestAccessTool(access.capabilities)]),
       ...toolsForPeer({peerId,trustedPeers,grants,now}),
     ],
   });
   if (method !== 'tools/call') return fail(id, -32601, 'MCP method not found');
   const name = params.name, args = params.arguments ?? {};
+  if (drive !== undefined && name !== REQUEST_ACCESS) return result(id, await drive.call(name, args));
+  if (drive === undefined && !TOOLS.some(tool => tool.name === name) && DRIVE_TOOLS.some(tool => tool.name === name)) {
+    return result(id, {
+      isError:true, content:[{type:'text',text:'The person does not let agents of your machine drive this browser now. Only they can turn it on, on the extension\'s page; one tab can be asked for with browser_request_access.'}],
+    });
+  }
   if (name === REQUEST_ACCESS && access !== undefined) {
     if (!args || typeof args !== 'object' || Array.isArray(args)) {
       return fail(id, -32602, 'Invalid tool call');

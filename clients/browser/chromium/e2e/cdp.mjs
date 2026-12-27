@@ -35,7 +35,7 @@ export class Session {
     };
   }
   async call(method, params = {}) {
-    last = `${method} ${String(params.expression ?? "").slice(0, 120)}`;
+    last = `${method} ${String(params.expression ?? "").slice(0, 400)}`;
     await this.opened;
     const id = this.next++;
     return new Promise((resolve, reject) => {
