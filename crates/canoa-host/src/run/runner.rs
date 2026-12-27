@@ -22,11 +22,12 @@ use coqui_a2a::model::{
 };
 use coqui_a2a::{Agent as _, Caller, Watch};
 use coqui_peer_webcrypto::TrustStore;
+use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
 use super::records::{self, Run, Runs, state};
 use crate::config::{Config, EntryKind, RoleConfig, RoleMember};
-use crate::delegate::run::{RAN_OUT, RanOut, RunRule, RunSeat};
+use crate::delegate::run::{RAN_OUT, RanOut, RunRule, RunSeat, UNANSWERED, Unanswered};
 use crate::serve::{ServeOptions, Serving, Stopper};
 
 /// How often the runner looks at its task.
@@ -314,6 +315,15 @@ pub(crate) fn status_text(task: &Task) -> Option<String> {
 
 /// The key of a task's metadata that lists the overlays its session started without.
 const LEFT_OUT: &str = "left_out";
+
+/// The questions the task lists as ones its agent went on without an answer to, whatever its state.
+pub(crate) fn listed_unanswered(task: &Task) -> Vec<Unanswered> {
+    task.metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get(UNANSWERED))
+        .and_then(|listed| Vec::<Unanswered>::deserialize(listed).ok())
+        .unwrap_or_default()
+}
 
 /// The overlays the task's session started without, each with why.
 pub(crate) fn left_out(task: &Task) -> Vec<String> {
@@ -705,6 +715,14 @@ pub(crate) fn drive(
                 task.metadata
                     .get_or_insert_with(Default::default)
                     .insert(crate::delegate::run::OUT_FILE.to_owned(), out.into());
+            }
+            let unanswered = bound.seat.unanswered(&task_id);
+            if !unanswered.is_empty()
+                && let Ok(listed) = serde_json::to_value(unanswered)
+            {
+                task.metadata
+                    .get_or_insert_with(Map::new)
+                    .insert(UNANSWERED.to_owned(), listed);
             }
             let text = serde_json::to_string(&task).unwrap_or_default();
             if text != seen {

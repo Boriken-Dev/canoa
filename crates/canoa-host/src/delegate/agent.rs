@@ -31,7 +31,8 @@ const TITLE_CHARS: usize = 80;
 /// A message to a run's task, from the run's holder (the link it came over proved the home's key): with `metadata.answers`
 /// naming the question it answers (a data part `{"outcome": {"outcome": "selected", "optionId"}}` or `{"optionId"}` names an
 /// option, text answers in words), else its text is queued: the answer of the agent's next `report` or `attach` call carries it,
-/// or else it is the next prompt. The task answered says `withReport` when the agent has those tools.
+/// or else it is the next prompt. The task answered says `withReport` when the agent has those tools, and `late` when the
+/// question answered was one its agent had gone on without, so the answer is queued as such words are.
 fn run_message(
     most: usize,
     session: &Session,
@@ -65,13 +66,16 @@ fn run_message(
             text.len()
         )));
     }
-    match (answers, option) {
-        (Some(question), Some(option)) => child
-            .answer_to(question, child::Answer::Option(option))
-            .map_err(refused)?,
-        (Some(question), None) if !text.trim().is_empty() => child
-            .answer_to(question, child::Answer::Text(text))
-            .map_err(refused)?,
+    let mut mark = |key: &str| {
+        task.metadata
+            .get_or_insert_with(serde_json::Map::new)
+            .insert(key.to_owned(), Value::Bool(true));
+    };
+    let answer = match (answers, option) {
+        (Some(question), Some(option)) => Some((question, child::Answer::Option(option))),
+        (Some(question), None) if !text.trim().is_empty() => {
+            Some((question, child::Answer::Text(text.clone())))
+        }
         (Some(_), None) => return Err(refused("an answer says something".to_owned())),
         (None, Some(_)) => {
             return Err(refused(
@@ -83,10 +87,18 @@ fn run_message(
         }
         (None, None) => {
             if child.queue(text).map_err(refused)? {
-                task.metadata
-                    .get_or_insert_with(serde_json::Map::new)
-                    .insert(super::run::WITH_REPORT.to_owned(), Value::Bool(true));
+                mark(super::run::WITH_REPORT);
             }
+            None
+        }
+    };
+    if let Some((question, answer)) = answer
+        && let child::Reached::Prompt { with_report } =
+            child.answer_to(question, answer).map_err(refused)?
+    {
+        mark(super::run::LATE);
+        if with_report {
+            mark(super::run::WITH_REPORT);
         }
     }
     Ok(task)

@@ -10,25 +10,27 @@
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use canoa::connection_layer::McpTaken;
 use coqui_a2a::model::{Artifact, Message, Part, Role};
 use coqui_acp_api::guatiao::{FromValue, Schema};
 use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
+use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
-use super::child::{Asked, AskedKind, Child};
-use super::{Engine, Session, Waiting};
+use super::child::{Asked, AskedKind, Child, Unanswered};
+use super::{Engine, Session, Waiting, lock};
 use crate::config::RunLimits;
-use crate::loopback::{self, Answer, Caller, Listener, MAX_HEAD, Service, Tokens};
+use crate::loopback::{self, Answer, Caller, Listener, MAX_HEAD, Reply, Request, Service, Tokens};
 
 /// The server's name, in a session's `mcpServers` and the tools' answers.
 pub(crate) const SERVER_NAME: &str = canoa::brand::TASK_SERVER;
 /// What a question that waited `ask_minutes` unanswered is answered with.
-pub(crate) const NO_ANSWER: &str = "no answer: use your best judgement or stop";
+pub(crate) const NO_ANSWER: &str = "no answer yet: the question stays open, and an answer may still come and reach you as a \
+                                    prompt. Use your best judgement, or stop and say what you need.";
 /// The most options a question offers, and the longest one, in characters.
 const MAX_OPTIONS: usize = 8;
 const MAX_OPTION_CHARS: usize = 200;
@@ -170,8 +172,9 @@ pub(crate) fn guide(given: Given) -> Option<String> {
              ask {{question, options?}} to ask whoever holds this run something you cannot settle (its answer is the tool's \
              result), and attach {{path | text, name?}} to hand over a file inside this folder, or text, as an artifact. The answer \
              of report and of attach may bring words from whoever holds this run: call report after each part of your work, and do \
-             what the words ask. Only what you write after your last tool call is the run's reply, so put the whole report in your \
-             last message."
+             what the words ask. If a call of ask ends with no answer, or times out, do not ask it again: the question \
+             stays open, and an answer reaches you as a later prompt. Only what you write after your last tool call is the run's \
+             reply, so put the whole report in your last message."
         )),
         Given::Shell => Some(format!(
             "{GUIDE_START}: from your shell, `{program} task report TEXT [--percent N]` says what you are doing, \
@@ -179,7 +182,9 @@ pub(crate) fn guide(given: Given) -> Option<String> {
              prints the answer, and `{program} task attach PATH [--name NAME]` or `{program} task attach --text TEXT [--name \
              NAME]` hands over a file inside this folder, or text, as an artifact. What `task report` and `task attach` print may \
              bring words from whoever holds this run: report after each part of your work, and do what the words ask. Only what \
-             you write after your last tool call is the run's reply, so put the whole report in your last message."
+             you write after your last tool call is the run's reply, so put the whole report in your last message. `task ask` \
+             waits for the answer, so give that command no time limit; if it ends with none, do not ask it again: the question \
+             stays open, and an answer reaches you as a later prompt."
         )),
     }
 }
@@ -208,6 +213,30 @@ pub(crate) struct Grant {
     attached: AtomicU32,
     reports: AtomicU64,
     calls: AtomicUsize,
+    /// The tool calls being answered, each by its request's id with the flag that says its client is done with it.
+    under_way: Mutex<Vec<(Value, Arc<AtomicBool>)>>,
+}
+
+/// One call of a task's client: whether the client is done with it, and the answer its result carries.
+#[derive(Default)]
+pub(crate) struct Call {
+    ended: Arc<AtomicBool>,
+    given: Mutex<Option<(Unanswered, String)>>,
+}
+
+/// What the server reads of a message beside what the tools read: which request it is, or which one it cancels.
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Envelope {
+    method: Option<String>,
+    id: Option<Value>,
+    params: Option<Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct Cancels {
+    #[serde(rename = "requestId")]
+    request: Value,
 }
 
 impl Caller for Grant {
@@ -226,6 +255,8 @@ impl Service for TaskTools {
     type Caller = Grant;
     const NAME: &'static str = SERVER_NAME;
     const MAX_PER_CALLER: usize = 4;
+    // A question nobody is waiting on any more says so.
+    const WATCHES_CLIENT: bool = true;
 
     fn caller(&self, token: &str) -> Option<Arc<Grant>> {
         self.tokens.find(&loopback::digest(token))
@@ -239,11 +270,54 @@ impl Service for TaskTools {
             .saturating_add(MAX_HEAD)
     }
 
-    fn answer(self: &Arc<Self>, grant: &Arc<Grant>, message: &Value) -> Answer {
-        let answer = loopback::rpc(SERVER_NAME, message, list, |call| {
-            Ok(call_tool(grant, call))
+    fn respond(self: &Arc<Self>, grant: &Arc<Grant>, request: &Request<'_>) -> Reply {
+        // typed-boundary: free-form the JSON-RPC message, which the shared envelope reads whole
+        let Ok(message) = serde_json::from_slice::<Value>(request.body) else {
+            return Reply::Answer(Answer::Json(loopback::error(
+                &Value::Null,
+                -32700,
+                "the body is not JSON",
+            )));
+        };
+        let call = Call::default();
+        // A client is done with a call when it hangs up, or says so: the bridge keeps its connection.
+        let ended = Arc::clone(&call.ended);
+        request
+            .closed
+            .on_close(move || ended.store(true, Ordering::SeqCst));
+        let envelope = Envelope::deserialize(&message).unwrap_or_default();
+        match (envelope.method.as_deref(), envelope.id) {
+            (Some("notifications/cancelled"), None) => {
+                if let Some(Ok(cancels)) = envelope.params.map(serde_json::from_value::<Cancels>) {
+                    grant.cancel(&cancels.request);
+                }
+            }
+            (Some("tools/call"), Some(id)) => {
+                lock(&grant.under_way).push((id, Arc::clone(&call.ended)));
+            }
+            _ => {}
+        }
+        let answer = loopback::rpc(SERVER_NAME, &message, list, |tool| {
+            Ok(call_tool(grant, tool, &call))
         });
-        answer.map_or(Answer::Accepted, Answer::Json)
+        lock(&grant.under_way).retain(|(_, ended)| !Arc::ptr_eq(ended, &call.ended));
+        let Some(answer) = answer else {
+            return Reply::Answer(Answer::Accepted);
+        };
+        let Some((asked, words)) = lock(&call.given).take() else {
+            return Reply::Answer(Answer::Json(answer));
+        };
+        // The holder's answer is the agent's once: as this result, or, when nobody reads that, as a prompt.
+        let child = Arc::clone(&grant.child);
+        let ended = Arc::clone(&call.ended);
+        Reply::Noted {
+            answer,
+            written: Box::new(move |sent| {
+                if !sent || ended.load(Ordering::SeqCst) {
+                    child.undelivered(&asked, &words);
+                }
+            }),
+        }
     }
 }
 
@@ -318,6 +392,7 @@ impl Engine {
                 attached: AtomicU32::new(0),
                 reports: AtomicU64::new(0),
                 calls: AtomicUsize::new(0),
+                under_way: Mutex::default(),
             }),
         );
         Some(Pass {
@@ -341,7 +416,7 @@ fn list() -> ToolList {
             "ask",
             "Ask whoever holds this run a question you cannot settle yourself, and wait for the answer, which is this tool's \
              result. Ask only what matters: a run takes a few questions, and one no one answers in time is answered for you, \
-             telling you to use your judgement.",
+             telling you to use your judgement; an answer that comes later reaches you as a prompt.",
         ),
         ToolInfo::taking::<Attach>(
             "attach",
@@ -353,12 +428,14 @@ fn list() -> ToolList {
 }
 
 /// Runs the tool `call` names for `grant`'s task, answering as `tools/call` does.
-pub(crate) fn call_tool(grant: &Grant, call: &ToolCall) -> ToolResult {
+pub(crate) fn call_tool(grant: &Grant, call: &ToolCall, held: &Call) -> ToolResult {
     let answer = match call.name.as_str() {
         "report" => call
             .arguments::<Report>()
             .and_then(|args| report(grant, &args)),
-        "ask" => call.arguments::<Ask>().and_then(|args| ask(grant, args)),
+        "ask" => call
+            .arguments::<Ask>()
+            .and_then(|args| ask(grant, args, held)),
         "attach" => call
             .arguments::<Attach>()
             .and_then(|args| attach(grant, args)),
@@ -371,6 +448,15 @@ pub(crate) fn call_tool(grant: &Grant, call: &ToolCall) -> ToolResult {
 }
 
 impl Grant {
+    /// The client is done with the call it sent as `request`.
+    fn cancel(&self, request: &Value) {
+        for (id, ended) in lock(&self.under_way).iter() {
+            if id == request {
+                ended.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
     fn text_bytes(&self) -> usize {
         self.engine.upgrade().map_or(
             crate::config::DelegateConfig::DEFAULT_TASK_BYTES,
@@ -430,7 +516,7 @@ fn with_queued(grant: &Grant, mut answer: String) -> String {
     answer
 }
 
-fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
+fn ask(grant: &Grant, args: Ask, call: &Call) -> Result<String, String> {
     grant.live()?;
     let most = grant.text_bytes();
     if args.question.trim().is_empty() || args.question.len() > most {
@@ -473,6 +559,7 @@ fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
     let asked = Asked {
         id: id.clone(),
         kind: AskedKind::Ask {
+            question: args.question.clone(),
             options: options.clone(),
         },
         waiting: Arc::clone(&waiting),
@@ -487,10 +574,19 @@ fn ask(grant: &Grant, args: Ask) -> Result<String, String> {
         );
     }
     let wait = Duration::from_secs(u64::from(grant.limits.ask_minutes).saturating_mul(60));
-    let waited = waiting.wait(&|| grant.ended(), wait);
+    let over = || grant.ended() || call.ended.load(Ordering::SeqCst);
+    let waited = waiting.wait(&over, wait);
     // An answer that was taken reaches the agent, even one that came as the wait gave up.
     match grant.child.settle(&id, &waiting, waited, store) {
-        Some(Value::String(text)) => Ok(text),
+        Some(Value::String(text)) => {
+            let asked = Unanswered {
+                id,
+                question: args.question,
+                options,
+            };
+            *lock(&call.given) = Some((asked, text.clone()));
+            Ok(text)
+        }
         _ if grant.ended() => Err("the task has ended".to_owned()),
         Some(_) | None => Ok(NO_ANSWER.to_owned()),
     }

@@ -375,9 +375,137 @@ fn a_question_no_one_answers_in_ask_minutes_answers_itself() {
     reaches(&place, &id, "completed");
     let reply = completed(&place, &id);
     assert!(
-        reply.contains("no answer: use your best judgement or stop"),
+        reply.contains("no answer yet: the question stays open")
+            && reply.contains("may still come and reach you as a prompt"),
         "{reply}"
     );
+}
+
+/// The row of run `id` as `task ID --json` shows it, once it lists a question its agent went on without.
+fn went_on(place: &Place, id: &str) -> Value {
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let output = place.run(&["task", id, "--json"]);
+        let row: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+        if row["from_agent"]["unanswered"][0]["id"] == "question-1" {
+            return row;
+        }
+        assert!(Instant::now() < until, "run {id} lists no question: {row}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The step that asks `question` and gives the call up `how` (`CallLeft` or `CallCancelled`) after a moment.
+fn given_up(how: &str, question: &str) -> String {
+    format!(
+        "{how} 1500 {} ask {}",
+        canoa::brand::TASK_SERVER,
+        serde_json::json!({"question": question})
+    )
+}
+
+#[test]
+fn a_question_whose_call_ended_stays_listed_and_a_late_answer_is_the_agents_next_prompt_once() {
+    for how in ["CallLeft", "CallCancelled"] {
+        let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+        let brief = steps(&[given_up(how, "Which colour?"), "Pause 15000".to_owned()]);
+        let id = place.detached(&brief, &["--role", "r"]);
+        let row = went_on(&place, &id);
+        assert_eq!(row["state"], "working", "{how}: {row}");
+        assert_eq!(
+            row["from_agent"]["unanswered"][0]["text"], "Which colour?",
+            "{how}: {row}"
+        );
+        assert!(row["from_agent"].get("question").is_none(), "{how}: {row}");
+        let shown = place.run(&["task", &id]);
+        assert!(
+            String::from_utf8_lossy(&shown.stdout)
+                .contains("unanswered question-1 (the agent went on without it): Which colour?"),
+            "{how}: {}",
+            said(&shown)
+        );
+        let output = place.run(&["task", &id, "--send", "the blue one"]);
+        assert_eq!(output.status.code(), Some(0), "{how}: {}", said(&output));
+        let told = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(
+            told.contains("went on without question-1") && !told.contains("answered"),
+            "{how}: {told}"
+        );
+        let shown = place.run(&["task", &id]);
+        assert!(
+            !said(&shown).contains("unanswered question-1"),
+            "{how}: {}",
+            said(&shown)
+        );
+        let reply = completed(&place, &id);
+        assert!(
+            reply.contains("heard: You asked question-1") && reply.contains("> Which colour?"),
+            "{how}: {reply}"
+        );
+        assert_eq!(reply.matches("the blue one").count(), 1, "{how}: {reply}");
+    }
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "test-clock"),
+    ignore = "needs the test-clock feature (--all-features)"
+)]
+fn a_question_whose_wait_passed_takes_a_late_option_once_and_says_so() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], "ask_minutes = 2\n"));
+    let ask = tool(
+        "ask",
+        &serde_json::json!({"question": "Go on?", "options": ["yes", "no"]}),
+    );
+    let id = place.detached(&steps(&[ask, "Pause 20000".to_owned()]), &["--role", "r"]);
+    reaches(&place, &id, "input_required");
+    place.ahead(121);
+    went_on(&place, &id);
+    let output = place.run(&["task", &id, "--answer", "2", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let taken: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(taken["late"], "question-1", "{taken}");
+    assert_eq!(taken["queued"], true, "{taken}");
+    assert_eq!(taken["option"]["name"], "no", "{taken}");
+    assert!(taken.get("answered").is_none(), "{taken}");
+    let again = place.run(&["task", &id, "--answer", "yes"]);
+    assert_eq!(again.status.code(), Some(2), "{}", said(&again));
+    let reply = completed(&place, &id);
+    assert!(reply.contains("> Go on?"), "{reply}");
+    assert!(reply.trim_end().ends_with("\nno"), "{reply}");
+}
+
+#[test]
+fn an_answer_to_a_question_the_run_ended_without_starts_a_follow_up_that_quotes_it() {
+    let place = remembering(&["--mcp-http"], "");
+    let id = place.detached(&given_up("CallLeft", "Which colour?"), &["--role", "r"]);
+    reaches(&place, &id, "completed");
+    let next = followed(&place, &id, "the blue one");
+    let reply = completed(&place, &next);
+    assert!(
+        reply.contains("> Which colour?") && reply.contains("the blue one"),
+        "{reply}"
+    );
+}
+
+#[test]
+fn an_answer_given_after_a_long_wait_is_the_calls_result_once() {
+    let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+    let ask = tool("ask", &serde_json::json!({"question": "Still there?"}));
+    let id = place.detached(&ask, &["--role", "r"]);
+    reaches(&place, &id, "input_required");
+    // Past the time a call is answered whole, so the answer ends an event stream.
+    std::thread::sleep(Duration::from_secs(12));
+    assert_eq!(place.tasks()[&id]["state"], "input_required");
+    let output = place.run(&["task", &id, "--send", "still here"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("answered question-1"),
+        "{}",
+        said(&output)
+    );
+    let reply = completed(&place, &id);
+    assert_eq!(reply.trim_end(), "still here", "{reply}");
 }
 
 #[test]

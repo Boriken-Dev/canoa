@@ -363,14 +363,41 @@ pub(super) fn question_of(task: &Task) -> Option<Question> {
     })
 }
 
+/// The questions the task's agent asked and went on without an answer to, oldest first; none once the task ended.
+pub(super) fn unanswered_of(task: &Task) -> Vec<Question> {
+    if task.status.state.is_terminal() {
+        return Vec::new();
+    }
+    runner::listed_unanswered(task)
+        .into_iter()
+        .map(|asked| Question {
+            id: asked.id,
+            kind: "ask".to_owned(),
+            text: asked.question,
+            options: asked
+                .options
+                .into_iter()
+                .enumerate()
+                .map(|(at, option)| Choice {
+                    key: at + 1,
+                    id: option.clone(),
+                    name: option,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 /// What the run's agent said, as `--json` gives it apart from the host's own words and beside `reply`: its last status message,
-/// the question it waits on, the names of its artifacts, and all it said in the turn that replied when that is more.
+/// the question it waits on, the ones it went on without, the names of its artifacts, and all it said in the turn that replied when that is more.
 #[derive(Debug, Default, Serialize)]
 struct FromAgent {
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     question: Option<Question>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unanswered: Vec<Question>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     artifacts: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -383,6 +410,7 @@ fn from_agent(task: &Task) -> FromAgent {
         status: runner::status_text(task).filter(|_| question.is_none()),
         said: runner::said_text(task),
         question,
+        unanswered: unanswered_of(task),
         artifacts: task
             .artifacts
             .iter()
@@ -419,7 +447,20 @@ impl Question {
 /// The lines that show a question: its words, then each option as `KEY  NAME`, or as its name alone when no key answers it,
 /// escaped.
 fn question_lines(question: &Question) -> String {
-    let mut lines = format!("asks: {}", said::shown(&question.text));
+    lines_of("asks", question)
+}
+
+/// [`question_lines`] for a question the agent no longer waits on, which `--send` and `--answer` still reach.
+fn unanswered_lines(question: &Question) -> String {
+    let head = format!(
+        "unanswered {} (the agent went on without it)",
+        said::shown(&question.id)
+    );
+    lines_of(&head, question)
+}
+
+fn lines_of(head: &str, question: &Question) -> String {
+    let mut lines = format!("{head}: {}", said::shown(&question.text));
     for option in &question.options {
         let name = said::shown(&option.name);
         if question.keyed() {
@@ -799,6 +840,11 @@ fn told(
         if let Some(question) = question_of(&task) {
             print(front, &question_lines(&question))?;
         }
+        if !state::is_final(&shown) {
+            for question in unanswered_of(&task) {
+                print(front, &unanswered_lines(&question))?;
+            }
+        }
         if state::is_final(&shown) {
             for line in left_by(row, &task) {
                 print(front, &line)?;
@@ -1160,6 +1206,12 @@ pub(super) enum Delivered {
         question: String,
         option: Option<Choice>,
     },
+    /// They answered a question the agent had gone on without: they are a prompt that quotes it, given as `with_report` says.
+    Late {
+        question: String,
+        option: Option<Choice>,
+        with_report: bool,
+    },
     /// They wait for the agent: `with_report` when the answer of its next `report` or `attach` call carries them; else, or when
     /// its turn ends first, they are its next prompt.
     Queued { with_report: bool },
@@ -1180,6 +1232,9 @@ pub(super) struct Taken<'a> {
     pub(super) queued: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) with_report: Option<bool>,
+    /// The question the words answer after its agent went on: they are queued, not its call's result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) late: Option<&'a str>,
 }
 
 impl Delivered {
@@ -1192,6 +1247,19 @@ impl Delivered {
                 option: option.as_ref(),
                 queued: None,
                 with_report: None,
+                late: None,
+            }),
+            Self::Late {
+                question,
+                option,
+                with_report,
+            } => Some(Taken {
+                id,
+                answered: None,
+                option: option.as_ref(),
+                queued: Some(true),
+                with_report: Some(*with_report),
+                late: Some(question),
             }),
             Self::Queued { with_report } => Some(Taken {
                 id,
@@ -1199,6 +1267,7 @@ impl Delivered {
                 option: None,
                 queued: Some(true),
                 with_report: Some(*with_report),
+                late: None,
             }),
             Self::FollowedUp(_) => None,
         }
@@ -1271,6 +1340,19 @@ fn send(
                     }
                 )
             ),
+            Delivered::Late {
+                question,
+                with_report,
+                ..
+            } => format!(
+                "the agent went on without {}: your words are queued with the question, and {}",
+                said::shown(question),
+                if *with_report {
+                    "the agent is given them in the answer of its next report or attach, or as its next prompt if its turn ends first"
+                } else {
+                    "are its next prompt once its turn ends"
+                }
+            ),
             Delivered::Queued { with_report: true } => "queued: the agent is given it in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
             _ => "queued: it is the agent's next prompt once its turn ends".to_owned(),
         };
@@ -1301,8 +1383,16 @@ pub(super) fn deliver(
     let shown = shown_of(home, &row, now).to_owned();
     if state::is_final(&shown) {
         return match sent {
-            Sent::Text(text) => follow_up_when(front, (home, rows), &row, (&text, wait))
-                .map(|begun| Delivered::FollowedUp(Box::new(begun))),
+            // A question the run ended without an answer to goes with the words, so the agent knows what they may answer.
+            Sent::Text(text) => {
+                let text =
+                    match task_of(&row).and_then(|task| runner::listed_unanswered(&task).pop()) {
+                        Some(asked) if !text.trim().is_empty() => asked.prompt(&text),
+                        _ => text,
+                    };
+                follow_up_when(front, (home, rows), &row, (&text, wait))
+                    .map(|begun| Delivered::FollowedUp(Box::new(begun)))
+            }
             Sent::Option(_) => Err(ending(
                 runs::EXIT_USAGE,
                 format!("run {} has ended ({shown}): it asks nothing", row.id),
@@ -1310,9 +1400,13 @@ pub(super) fn deliver(
         };
     }
     let (row, task) = started_task(home, rows, row)?;
-    let question = question_of(&task);
-    let answers = match (&sent, &question) {
-        (Sent::Option(_), None) => {
+    let waiting = question_of(&task);
+    // The one asked last is the one an answer that came late is for.
+    let left = unanswered_of(&task).pop();
+    let answers = match (&sent, &waiting) {
+        (Sent::Option(_), Some(question)) => Some(question),
+        (Sent::Text(_), Some(question)) if question.kind == "ask" => Some(question),
+        (Sent::Option(_), None) if left.is_none() => {
             return Err(ending(
                 runs::EXIT_USAGE,
                 format!(
@@ -1321,10 +1415,10 @@ pub(super) fn deliver(
                 ),
             ));
         }
-        (Sent::Option(_), Some(question)) => Some(question),
-        (Sent::Text(_), Some(question)) if question.kind == "ask" => Some(question),
-        (Sent::Text(_), _) => None,
+        _ => left.as_ref(),
     };
+    let went_on =
+        answers.is_some_and(|answers| left.as_ref().is_some_and(|left| left.id == answers.id));
     // What names an option is sent as that option's id; other words are the answer to a question of the agent's, as they are,
     // and answer no permission.
     let (sent, option) = match (answers, sent) {
@@ -1351,13 +1445,22 @@ pub(super) fn deliver(
             return Ok(match answers {
                 Some(question) => {
                     seen_answered(home, rows, &row.id, &question.id);
-                    Delivered::Answered {
-                        question: question.id.clone(),
-                        option,
+                    // The runner says which it was: the call may have ended since the row was read.
+                    if marked(&response, crate::delegate::run::LATE) {
+                        Delivered::Late {
+                            question: question.id.clone(),
+                            option,
+                            with_report: marked(&response, crate::delegate::run::WITH_REPORT),
+                        }
+                    } else {
+                        Delivered::Answered {
+                            question: question.id.clone(),
+                            option,
+                        }
                     }
                 }
                 None => Delivered::Queued {
-                    with_report: with_report(&response),
+                    with_report: marked(&response, crate::delegate::run::WITH_REPORT),
                 },
             });
         }
@@ -1368,7 +1471,20 @@ pub(super) fn deliver(
     };
     // Words that came as the run's work ended start a follow-up once its row says it ended.
     let ended = refused.starts_with("the task has ended") || refused == "its runner has ended";
-    if let (Sent::Text(text), None, true) = (&sent, answers, ended) {
+    let text = match (&sent, answers) {
+        (Sent::Text(text), None) => Some(text.clone()),
+        // A late answer is not lost to the run's end: it goes on with the question it answers.
+        (Sent::Text(text), Some(question)) if went_on => Some(
+            crate::delegate::run::Unanswered {
+                id: question.id.clone(),
+                question: question.text.clone(),
+                options: Vec::new(),
+            }
+            .prompt(text),
+        ),
+        _ => None,
+    };
+    if let (Some(text), true) = (&text, ended) {
         let limits = Limits {
             timeout: Some(STOP_WAIT),
             idle: None,
@@ -1402,15 +1518,15 @@ pub(super) fn deliver(
     ))
 }
 
-/// Whether the task a runner answered a queued message with says the agent's tools carry it.
-fn with_report(response: &SendMessageResponse) -> bool {
+/// Whether the task a runner answered a message with has `key` in its metadata.
+fn marked(response: &SendMessageResponse, key: &str) -> bool {
     matches!(response, SendMessageResponse::Task(task) if task
         .metadata
         .as_ref()
-        .is_some_and(|metadata| metadata.contains_key(crate::delegate::run::WITH_REPORT)))
+        .is_some_and(|metadata| metadata.contains_key(key)))
 }
 
-/// Waits, up to [`ANSWER_SEEN`], until run `id`'s row no longer shows the question `asked`, so a `wait` or `task` started after
+/// Waits, up to [`ANSWER_SEEN`], until run `id`'s row no longer shows the question `asked`, waited on or unanswered, so a `wait` or `task` started after
 /// the answer reads what came of it, never the question it answered.
 fn seen_answered(home: &Home, rows: &Runs, id: &str, asked: &str) {
     let until = std::time::Instant::now() + ANSWER_SEEN;
@@ -1418,10 +1534,15 @@ fn seen_answered(home: &Home, rows: &Runs, id: &str, asked: &str) {
         let (Ok(Some(row)), Ok(now)) = (rows.get(id), rows.now()) else {
             return;
         };
-        let still = shown_of(home, &row, now) == state::INPUT_REQUIRED
-            && task_of(&row)
-                .and_then(|task| question_of(&task))
-                .is_some_and(|question| question.id == asked);
+        let shown = shown_of(home, &row, now);
+        let still = !state::is_final(shown)
+            && task_of(&row).is_some_and(|task| {
+                let waited = question_of(&task).filter(|_| shown == state::INPUT_REQUIRED);
+                waited
+                    .into_iter()
+                    .chain(unanswered_of(&task))
+                    .any(|question| question.id == asked)
+            });
         if !still {
             return;
         }

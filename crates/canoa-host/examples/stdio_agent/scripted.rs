@@ -44,7 +44,7 @@
 //! the prompt's text too. `--no-mcp` says it takes no MCP server at all (`mcpCapabilities` with `http` and `stdio` false), so a
 //! run gives it the task tools through its shell. `Steps A ;; B ;; ...` runs each of the prompts above in turn and says what each
 //! said, a line each; `Run ["PROGRAM", "ARG", ...]` runs a program with this agent's environment and says its exit code and
-//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER.
+//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `CallLeft MILLIS SERVER TOOL ARGUMENTS` hangs up on a call not answered in that time and says `left`; `CallCancelled` sends `notifications/cancelled` for it then and keeps the connection, saying what the call was answered with; a prompt that starts `You asked` is said back after `heard: `; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER.
 //! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
 //! `Pause MS` waits MS milliseconds and says nothing; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
 //! `cancelled`; `PermissionLeft` asks and ends its turn without waiting for the answer, as an agent's background work does;
@@ -61,7 +61,7 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
@@ -740,6 +740,50 @@ impl Shared {
         }
     }
 
+    /// A tool call its client gives up on once `after` passed: hung up when `leaves`, else cancelled by a notification beside
+    /// it, the call's own connection kept, as a bridge does.
+    fn give_up(
+        &self,
+        session: &str,
+        server: &str,
+        params: &Value,
+        after: Duration,
+        leaves: bool,
+    ) -> String {
+        let Some((url, token)) = lock(&self.servers)
+            .get(session)
+            .and_then(|named| named.get(server))
+            .cloned()
+        else {
+            return format!("this session has no server {server}");
+        };
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params});
+        if leaves {
+            let authority = url.trim_start_matches("http://").trim_end_matches("/mcp");
+            let body = body.to_string();
+            let left = std::net::TcpStream::connect(authority).and_then(|mut stream| {
+                write!(
+                    stream,
+                    "POST /mcp HTTP/1.1\r\nHost: {authority}\r\nAuthorization: Bearer {token}\r\n\
+                     Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )?;
+                stream.set_read_timeout(Some(after))?;
+                read_all(&mut stream)
+            });
+            return left.unwrap_or_else(|_| "left".to_owned());
+        }
+        let notice = json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}});
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(after);
+                let _ = post(&url, &token, &notice.to_string(), None);
+            });
+            post(&url, &token, &body.to_string(), None)
+                .map_or_else(|error| error.to_string(), |(_, text)| text)
+        })
+    }
+
     /// The prompts of a session that delegates, or that a task is; `None` for any other.
     fn delegated(&self, session: &str, text: &str, blocks: usize) -> Option<&'static str> {
         let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
@@ -926,6 +970,17 @@ impl Shared {
                     Err(said) => said,
                 }
             }
+            "CallLeft" | "CallCancelled" => {
+                let mut words = rest.splitn(4, ' ');
+                let millis = words.next().and_then(|word| word.parse().ok()).unwrap_or(0);
+                let server = words.next().unwrap_or("");
+                let tool = words.next().unwrap_or("");
+                let arguments = serde_json::from_str(words.next().unwrap_or("{}"));
+                let params = json!({"name": tool, "arguments": arguments.unwrap_or(Value::Null)});
+                let after = Duration::from_millis(millis);
+                self.give_up(session, server, &params, after, word == "CallLeft")
+            }
+            "You" if rest.starts_with("asked ") => format!("heard: {text}"),
             "InstructionsOn" => match self.server_request(
                 session,
                 rest.trim(),

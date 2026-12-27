@@ -40,6 +40,11 @@ pub(crate) use super::child::{PROGRESS, RanOut};
 pub(crate) const ANSWERS: &str = "answers";
 /// The metadata key of the task answered to a queued message: the agent has the tools whose answers carry it.
 pub(crate) const WITH_REPORT: &str = "withReport";
+/// The metadata key of the task answering a message that says the answer came after its agent went on: it is a prompt.
+pub(crate) const LATE: &str = "late";
+/// The metadata key of a task that lists the questions its agent went on without an answer to.
+pub(crate) const UNANSWERED: &str = "unanswered";
+pub(crate) use super::child::Unanswered;
 
 /// The key of a run's request metadata that makes it a follow-up of an earlier run ([`GoesOn`]).
 pub(crate) const FOLLOW: &str = "follow";
@@ -281,6 +286,14 @@ impl RunSeat {
         self.session
             .child_of(id)
             .map(|child| child.left_out())
+            .unwrap_or_default()
+    }
+
+    /// The questions the agent of task `id` went on without an answer to.
+    pub(crate) fn unanswered(&self, id: &str) -> Vec<Unanswered> {
+        self.session
+            .child_of(id)
+            .map(|child| child.unanswered())
             .unwrap_or_default()
     }
 
