@@ -320,6 +320,10 @@ pub(crate) struct Child {
     given: Mutex<Vec<String>>,
     /// What each turn that another followed replied, in order.
     replies: Mutex<Vec<String>>,
+    /// Whether any agent was ever sent the task's text.
+    briefed: AtomicBool,
+    /// Set when the task failed with no agent ever sent it, so nothing was done.
+    never_started: AtomicBool,
     session: Mutex<Option<String>>,
     done: Mutex<bool>,
     ended: Condvar,
@@ -348,6 +352,8 @@ impl Child {
             untooled: AtomicBool::new(false),
             given: Mutex::new(Vec::new()),
             replies: Mutex::new(Vec::new()),
+            briefed: AtomicBool::new(false),
+            never_started: AtomicBool::new(false),
             session: Mutex::new(None),
             done: Mutex::new(false),
             ended: Condvar::new(),
@@ -360,6 +366,11 @@ impl Child {
     /// by the run's clock; `None` before the first.
     pub(crate) fn activity(&self) -> Option<(String, i64)> {
         lock(&self.activity).clone()
+    }
+
+    /// Whether the task failed before any agent was sent it.
+    pub(super) fn never_started(&self) -> bool {
+        self.never_started.load(Ordering::SeqCst)
     }
 
     /// The id of the agent's session the task runs in, once the agent opened it.
@@ -810,6 +821,13 @@ fn run(job: Job) {
     let link = lock(&child.link).clone();
     if let Some(link) = link {
         link.end();
+    }
+    // Said of this host's own agents: another machine's is sent the task where nothing here sees it.
+    let remote = engine
+        .source(&child.source())
+        .is_some_and(|source| source.remote.is_some());
+    if matches!(outcome, Outcome::Failed(_)) && !remote && !child.briefed.load(Ordering::SeqCst) {
+        child.never_started.store(true, Ordering::SeqCst);
     }
     settle(&session, &child, outcome, no_other);
     if child.served().is_some() {
@@ -1827,6 +1845,7 @@ impl Work<'_> {
     /// One turn of the agent's session `session` on `text`, and `guide` as a block of its own: its answer.
     fn prompt(&mut self, session: &str, text: &str, guide: Option<&str>) -> Result<Value, Outcome> {
         self.briefed = true;
+        self.child.briefed.store(true, Ordering::SeqCst);
         let block = |text| TextBlock { kind: "text", text };
         let params = PromptParams {
             session_id: session,

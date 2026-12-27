@@ -32,6 +32,8 @@ pub(crate) const RAN_OUT: &str = "ranOut";
 pub(crate) const LEFT_OUT: &str = "leftOut";
 /// The key of a run's task's metadata that names the file its reply is written to, which its follow-ups write too.
 pub(crate) const OUT_FILE: &str = "out";
+/// The key of a task's metadata that is there when it failed with no agent ever sent it.
+pub(crate) const NOT_STARTED: &str = "notStarted";
 pub(crate) use super::child::{PROGRESS, RanOut};
 
 /// The key of a message's metadata that names the question it answers (the id of the status message that asked it).
@@ -246,6 +248,9 @@ impl RunSeat {
         // The member that has the task now, which going on with another one changes, and why it ran out.
         if let Some(child) = self.session.child_of(id) {
             let metadata = task.metadata.get_or_insert_with(Default::default);
+            if child.never_started() {
+                metadata.insert(NOT_STARTED.to_owned(), true.into());
+            }
             if let Some(served) = child.served() {
                 metadata.insert("source".to_owned(), Value::String(child.source()));
                 metadata.insert("served".to_owned(), served);

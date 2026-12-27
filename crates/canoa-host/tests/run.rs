@@ -2800,12 +2800,16 @@ fn a_run_whose_program_does_not_answer_is_tried_once_more() {
 fn a_run_whose_program_never_answers_fails_after_the_second_start() {
     let place = Place::new("");
     let (output, lines) = silent_run(&place, 9);
-    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    // Nothing was done: a script reads that in one word and a status of its own.
+    assert_eq!(output.status.code(), Some(11), "{}", said(&output));
     assert!(
         said(&output).contains("did not answer a control request within 10s"),
         "{}",
         said(&output)
     );
+    let tasks = place.tasks();
+    let (_, row) = tasks.first_key_value().expect("the run");
+    assert_eq!(row["why"], "not started", "{row}");
     let count = |key: &str| lines.iter().filter(|line| !line[key].is_null()).count();
     assert_eq!((count("silent"), count("prompt")), (2, 0), "{lines:?}");
 }

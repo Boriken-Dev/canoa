@@ -327,6 +327,13 @@ pub(crate) fn left_out(task: &Task) -> Vec<String> {
         .collect()
 }
 
+/// Whether no agent was ever sent the task.
+fn not_started(task: &Task) -> bool {
+    task.metadata
+        .as_ref()
+        .is_some_and(|metadata| metadata.contains_key(crate::delegate::run::NOT_STARTED))
+}
+
 /// Why a task failed for lack of usage, from its metadata.
 fn ran_out(task: &Task) -> Option<RanOut> {
     let kept = task.metadata.as_ref()?.get(RAN_OUT)?;
@@ -739,6 +746,9 @@ pub(crate) fn drive(
                     if let Some(ran_out) = ran_out(&task) {
                         row.last_kind = Some(super::USED_UP.to_owned());
                         row.why = Some(used_up_line(row.login.as_deref(), &ran_out));
+                    } else if not_started(&task) {
+                        row.last_kind = Some(super::NOT_STARTED.to_owned());
+                        row.why = Some(super::NOT_STARTED_WHY.to_owned());
                     }
                 }
                 row.task = Some(text);

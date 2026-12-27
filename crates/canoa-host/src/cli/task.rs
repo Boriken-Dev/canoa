@@ -569,10 +569,14 @@ pub(super) fn standing_of(
 
 /// Why a run ended the way it did, in words; what its agent said in it is escaped.
 fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
-    let said = row
-        .why
-        .clone()
-        .or_else(|| task.and_then(runner::status_text))
+    // A script reads the row's one word; a person is also told what failed.
+    let reason = task.and_then(runner::status_text);
+    let why = match (row.why.as_deref(), &reason) {
+        (Some(runs::NOT_STARTED_WHY), Some(reason)) => Some(format!("not started: {reason}")),
+        _ => row.why.clone(),
+    };
+    let said = why
+        .or(reason)
         .map(|why| format!(": {}", said::shown(&why)))
         .unwrap_or_default();
     match shown {

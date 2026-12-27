@@ -50,6 +50,11 @@ pub(crate) const EXIT_IDLE: i32 = 8;
 pub(crate) const EXIT_STOPPING: i32 = 9;
 /// The run's member ran out of usage and no other could go on with it.
 pub(crate) const EXIT_USED_UP: i32 = 10;
+/// The agent never took its task, so nothing was done.
+pub(crate) const EXIT_NOT_STARTED: i32 = 11;
+/// The row's `last_kind` and `why` of a run whose agent never took its task.
+pub(crate) const NOT_STARTED: &str = "not_started";
+pub(crate) const NOT_STARTED_WHY: &str = "not started";
 /// The `last_kind` of a run that failed for lack of usage.
 pub(crate) const USED_UP: &str = "used_up";
 
@@ -65,7 +70,8 @@ pub(crate) const EXIT_CODES: &str = "Exit status:
   7  --timeout passed (the run goes on)
   8  --idle passed with no update from the agent (the run goes on)
   9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)
-  10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)";
+  10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)
+  11  not started: the agent never took its task, so nothing was done and it may be begun again";
 
 /// What [`EXIT_CODES`] says `status` means, from its table.
 pub(crate) fn exit_meaning(status: i32) -> Option<&'static str> {
@@ -139,6 +145,7 @@ pub(crate) mod refusal {
 /// | `completed` | | 0 |
 /// | `failed` | | 1 |
 /// | `failed` | `used_up` | 10 |
+/// | `failed` | `not_started` | 11 |
 /// | `rejected` | `refused`, or none said | 2 |
 /// | `lost` | | 3 |
 /// | `rejected` | `no_room` | 4 |
@@ -150,6 +157,7 @@ pub(crate) fn exit_of(state: &str, last_kind: Option<&str>) -> Option<i32> {
     match (state, last_kind) {
         (state::COMPLETED, _) => Some(EXIT_COMPLETED),
         (state::FAILED, Some(USED_UP)) => Some(EXIT_USED_UP),
+        (state::FAILED, Some(NOT_STARTED)) => Some(EXIT_NOT_STARTED),
         (state::FAILED, _) => Some(EXIT_FAILED),
         (state::LOST, _) => Some(EXIT_LOST),
         (state::INPUT_REQUIRED, _) => Some(EXIT_INPUT),

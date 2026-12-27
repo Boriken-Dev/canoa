@@ -1348,6 +1348,7 @@ Exit status:
   8  --idle passed with no update from the agent (the run goes on)
   9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)
   10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)
+  11  not started: the agent never took its task, so nothing was done and it may be begun again
 ```
 
 A turn that ends on a usage limit is never completed. When no member goes on with it (`retry_task = false`, or none has room), the run fails with status 10: `why`, in `--json` and on standard error, names the login, what ran out and when it refills. What the agent had written before is kept as the artifact `progress`, which `task ID` shows; it is not the reply, and the limit's own words are in no reply, artifact or output. A turn that ends in any other refusal fails the run with status 1.
@@ -1358,7 +1359,7 @@ A run is completed only by a turn that acted on the message: one in which the ag
 
 On Windows a run leaves the job object of the command that started it, so a terminal or tool that ends its whole job does not end the run. A job that lets no process leave refuses `--detach` in words (status 2), since the run would end with it; without `--detach` the run starts inside it and ends no sooner than the command waiting for it. Elsewhere the runner starts a session of its own, so it has no controlling terminal and goes on when the terminal that started it closes. A runner ends by itself when its task is over, and the agent's process with it.
 
-An agent that fails before it is sent anything of the brief (its program did not answer in time, its session could not be opened) is ended and started once more, on the same member and login, and the run fails if that start fails too. What {{ name }} refuses itself (a mode, model or effort the agent does not list) and a usage limit are not tried again.
+An agent that fails before it is sent anything of the brief (its program did not answer in time, its session could not be opened) is ended and started once more, on the same member and login, and the run fails if that start fails too: status 11, `why` `not started` in `--json`, with what failed on standard error. Nothing was done, so the run may be begun again. What {{ name }} refuses itself (a mode, model or effort the agent does not list) and a usage limit are not tried again.
 
 A run writes nothing in the home but `runs/`: one row per run in `runs/runs.sqlite3`, and its runner's output in `runs/ID/runner.log`. On Unix `runs/` and each run's folder are yours alone (0700, their files 0600), also when they were there with a wider mode, and a home a run makes is made so. The brief goes to the runner over its standard input, and no file keeps more of it than the run's title: `--title`, else the first 80 characters of its first line. Its runner is reached over a pipe only with the home's key, so `task --stop` works from anyone who can read the home, and from no one else.
 
