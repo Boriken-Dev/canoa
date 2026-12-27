@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use canoa::owned_files;
 use coqui_db::records::{Filter, Order, RecordSchema, Store as Records, Table};
 use coqui_db::{Database, Location, Value};
 
@@ -123,9 +124,16 @@ impl Asks {
     }
 
     fn at(location: Location, dir: Option<&Path>) -> Result<Self, String> {
+        // Before the database is opened, so that what SQLite makes beside it is the person's alone too.
         if let Some(dir) = dir {
-            std::fs::create_dir_all(dir)
-                .map_err(|why| format!("the folder {} cannot be made: {why}", dir.display()))?;
+            owned_files::owned_dir(dir)
+                .and_then(|()| owned_files::owned_database(&dir.join(FILE)))
+                .map_err(|why| {
+                    format!(
+                        "the asks in {} cannot be made the person's alone: {why}",
+                        dir.display()
+                    )
+                })?;
         }
         let table = Self::table();
         let schema = RecordSchema::builder(SCHEMA, VERSION)
@@ -457,4 +465,51 @@ fn not_found(id: &str) -> Fail {
         Code::NotFound,
         format!("there is no ask {id}: ids are as ask_add and ask_list gave them"),
     ))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn the_asks_are_the_persons_alone_also_where_an_earlier_build_left_them_open() {
+        let dir = std::env::temp_dir().join(format!("canoa-asks-mode-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&dir));
+        let names = [
+            FILE.to_owned(),
+            format!("{FILE}-wal"),
+            format!("{FILE}-shm"),
+        ];
+        let mode =
+            |path: &Path| std::fs::metadata(path).expect("there").permissions().mode() & 0o777;
+        let private = || {
+            assert_eq!(mode(&dir), 0o700, "the folder");
+            for name in &names {
+                assert_eq!(mode(&dir.join(name)), 0o600, "{name}");
+            }
+        };
+
+        // Made new, the folder included.
+        let asks = Asks::open(&dir).expect("made");
+        private();
+        drop(asks);
+
+        // What a build that left the process's umask in charge had written.
+        let widen = |path: &Path, to| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(to)).expect("a mode");
+        };
+        widen(&dir, 0o755);
+        for name in &names {
+            let path = dir.join(name);
+            if !path.exists() {
+                std::fs::write(&path, b"").expect("a file");
+            }
+            widen(&path, 0o644);
+        }
+        let asks = Asks::open(&dir).expect("opened");
+        private();
+        drop(asks);
+        std::fs::remove_dir_all(&dir).expect("removed");
+    }
 }

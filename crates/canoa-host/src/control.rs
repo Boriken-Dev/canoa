@@ -8,6 +8,8 @@
 
 #[cfg(test)]
 use std::collections::BTreeSet;
+// The test modules under this one take `fs` from here with their `use super::*`.
+#[cfg(test)]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1371,55 +1373,8 @@ fn serve_requests<'scope, 'env, C: Channel>(
     }
 }
 
-/// Takes every right but this user's from `path` on Unix, whether or not this host made it.
-fn restrict(path: &Path, mode: u32) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        if path.exists() {
-            fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
-        }
-    }
-    let _ = (path, mode);
-    Ok(())
-}
-
-/// Creates `dir` readable by this user alone where the system has such a thing, and when it is there already, takes every right
-/// but this user's from it, whoever made it.
-pub(crate) fn owned_dir(dir: &Path) -> std::io::Result<()> {
-    private_dir(dir)?;
-    restrict(dir, 0o700)
-}
-
-/// Creates `path` as an empty file only this user can read and write when nothing is there, and takes every right but this
-/// user's from the file that is.
-pub(crate) fn owned_file(path: &Path) -> std::io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    drop(options.open(path)?);
-    restrict(path, 0o600)
-}
-
-/// Creates `dir` readable by this user alone where the system has such a thing.
-pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt as _;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(dir)
-    }
-}
+use canoa::owned_files::restrict;
+pub(crate) use canoa::owned_files::{owned_dir, owned_file, private_dir};
 
 pub(crate) mod accounts;
 mod accounts_rows;

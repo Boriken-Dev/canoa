@@ -44,6 +44,8 @@ query_bytes = 4096                    # a list's words
 
 The tools are on for every session, unlike memory's (`tools = true` there to give them to a session that is not the assistant's); the host's `services` grant applies as for the other services. With no home to keep files in the service offers nothing.
 
+On Unix the folder `asks/` is `0700` and `asks.sqlite3` with its `-wal` and `-shm` files is `0600` (`canoa::owned_files`); what an earlier build left wider is narrowed when the asks are next opened.
+
 ## What an ask holds
 
 One row of the table `asks` in `asks.sqlite3` under `ServiceHost::state_dir("asks")` (the host's home, folder `asks/`), written through coqui-db: a column to each field, the lists (choices, references, thread) as nested columns.

@@ -64,6 +64,12 @@ pub mod loopback;
 #[cfg(feature = "notifier")]
 #[cfg_attr(docsrs, doc(cfg(feature = "notifier")))]
 pub mod notifier;
+#[allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "files are std's"
+)]
+pub mod owned_files;
 #[cfg(feature = "panel-tab")]
 #[cfg_attr(docsrs, doc(cfg(feature = "panel-tab")))]
 pub mod panel_tab;
