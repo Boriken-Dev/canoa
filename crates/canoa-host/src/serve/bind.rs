@@ -1842,17 +1842,20 @@ impl Serving {
             }
         };
         crate::native::note_door(&self.shared.state_db, None);
-        let entries: Vec<serde_json::Value> = self
+        let served = self.local().served;
+        let entries: Vec<super::door::HelloEntry<'_>> = self
             .listening
             .iter()
             .filter(|listening| listening.kind != "control")
-            .map(|listening| {
-                serde_json::json!({
-                    "name": listening.name,
-                    "label": listening.title.clone().unwrap_or_else(|| listening.name.clone()),
-                    "kind": listening.kind,
-                    "local": listening.local,
-                })
+            .map(|listening| super::door::HelloEntry {
+                name: &listening.name,
+                label: listening.title.as_deref().unwrap_or(&listening.name),
+                kind: listening.kind,
+                local: listening.local,
+                keeps_own_mcp: served
+                    .iter()
+                    .find(|served| served.name == listening.name)
+                    .is_none_or(|served| served.keeps_own_mcp()),
             })
             .collect();
         let mut hello = serde_json::json!({

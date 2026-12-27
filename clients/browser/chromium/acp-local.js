@@ -86,7 +86,7 @@ export function readHello(reply) {
     const name = clean(item?.name, MAX_NAME);
     if (name === "" || name.startsWith("@") || !KINDS.includes(item?.kind)) continue;
     if (entries.some((held) => held.name === name)) continue;
-    entries.push({ name, label: clean(item.label, MAX_LABEL) || name, kind: item.kind, local: item.local === true });
+    entries.push({ name, label: clean(item.label, MAX_LABEL) || name, kind: item.kind, local: item.local === true, keepsOwnMcp: item.keeps_own_mcp === true });
     if (entries.length === MAX_ENTRIES) break;
   }
   const thisComputer = computerNames(reply);
@@ -258,6 +258,7 @@ export function localAgents(state, pinned) {
     proven: true,
     offers: [],
     local: true,
+    keepsOwnMcp: entry.keepsOwnMcp === true,
   }));
 }
 

@@ -1152,6 +1152,24 @@ impl Harness {
         Ok(())
     }
 
+    /// Whether a website's session starts with MCP servers the person gave this agent, some or all, because it has no way to leave
+    /// them out. `elsewhere` is an agent on another computer, whose files are not read.
+    pub(crate) fn keeps_own_mcp(&self, elsewhere: bool) -> bool {
+        if self.holding_own_mcp(&[]).is_some() {
+            return false;
+        }
+        let folder = if elsewhere {
+            None
+        } else {
+            let started =
+                self.connection_as(None, (&[], false), None, self.warm_lifetime(), None, None);
+            self.agent_folder(&started, &[])
+        };
+        // One that cannot say its way now starts no website's session at all.
+        crate::vendors::without_own_mcp(&self.id, folder)
+            .is_ok_and(|way| way.is_none_or(|without| without.some_start))
+    }
+
     /// The folder this harness's agent keeps its own files in for a connection started with `started`, whose account sets
     /// `account`; `None` when the host does not know it.
     pub(crate) fn agent_folder(

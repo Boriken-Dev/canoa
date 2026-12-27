@@ -97,7 +97,11 @@ pub(crate) fn without_own_mcp(folder: Option<&str>) -> Result<WithoutOwnMcp, Pro
         })?;
         config.insert("mcp_servers".to_owned(), off);
     }
-    WithoutOwnMcp::by_settings(&BTreeMap::from([("config".to_owned(), config)]))
+    let without = WithoutOwnMcp::by_settings(&BTreeMap::from([("config".to_owned(), config)]))?;
+    Ok(match folder {
+        Some(_) => without,
+        None => without.but_some_start(),
+    })
 }
 
 /// Where Codex looks for its sessions: `CODEX_HOME` or `.codex` in the home.
@@ -278,5 +282,8 @@ mod tests {
                 ["features.apps", "features.plugins"]
             );
         }
+        let some_start = |folder| without_own_mcp(folder).expect("answers").some_start;
+        assert!(some_start(None), "the file's servers are not known");
+        assert!(!some_start(Some("/nowhere/at/all")), "there are none");
     }
 }

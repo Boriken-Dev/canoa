@@ -970,6 +970,11 @@
         },
         "description": "The variables that leave them out, in the environment the agent starts with.",
         "default": []
+      },
+      "some_start": {
+        "type": "boolean",
+        "description": "Whether some of them start all the same, because the agent has no way to leave those out. A person who lets a website use the agent is told so.",
+        "default": false
       }
     },
     "additionalProperties": false

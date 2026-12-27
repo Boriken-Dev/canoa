@@ -882,6 +882,10 @@ pub struct WithoutOwnMcp {
     /// The variables that leave them out, in the environment the agent starts with.
     #[map(default)]
     pub variables: Vec<Variable>,
+    /// Whether some of them start all the same, because the agent has no way to leave those out. A person who lets a website use the
+    /// agent is told so.
+    #[map(default)]
+    pub some_start: bool,
 }
 
 impl WithoutOwnMcp {
@@ -897,6 +901,7 @@ impl WithoutOwnMcp {
         Ok(Self {
             settings: Some(settings),
             variables: Vec::new(),
+            some_start: false,
         })
     }
 
@@ -906,7 +911,15 @@ impl WithoutOwnMcp {
         Self {
             settings: None,
             variables,
+            some_start: false,
         }
+    }
+
+    /// The same way, for an agent some of whose servers start all the same.
+    #[must_use]
+    pub fn but_some_start(mut self) -> Self {
+        self.some_start = true;
+        self
     }
 }
 

@@ -178,6 +178,20 @@ fn meet(
 /// The key the Office add-in's provider is held under: one add-in per application, the newest replacing the older.
 const OFFICE_KEY: &str = "office";
 
+/// One entry in the door's `hello`, as the browser extension reads it.
+#[derive(serde::Serialize)]
+pub(super) struct HelloEntry<'a> {
+    pub(super) name: &'a str,
+    /// Its name for people.
+    pub(super) label: &'a str,
+    pub(super) kind: &'static str,
+    /// Whether it has no address of its own.
+    pub(super) local: bool,
+    /// Whether a website's session starts with MCP servers the person gave the agent for themselves (`Served::keeps_own_mcp`),
+    /// which the extension says where the person lets a website use it.
+    pub(super) keeps_own_mcp: bool,
+}
+
 /// The door's answer to a request it opens.
 #[derive(serde::Serialize)]
 struct Opened {

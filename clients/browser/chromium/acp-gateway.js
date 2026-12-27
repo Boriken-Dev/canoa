@@ -254,7 +254,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
           mcpOrigins: origins(options.mcpOrigins),
           peers: list(options.peers),
           permissions: options.permissions === true,
-          agents: known.map(({ key, label, source, peer, proven, local }) => ({ key, label, source, peer, proven, local: local === true })),
+          agents: known.map(({ key, label, source, peer, proven, local, keepsOwnMcp }) => ({ key, label, source, peer, proven, local: local === true, keepsOwnMcp: keepsOwnMcp === true })),
         });
       } finally {
         asking.delete(origin);

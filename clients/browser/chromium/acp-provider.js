@@ -101,7 +101,7 @@ async function localForWindow(state) {
   const view = viewOf(state, pinned);
   return {
     view: { state: view.state, why: view.why, paired: view.paired, changed: view.changed, forbidden: view.forbidden },
-    agents: localAgents(state, pinned).map(({ key, label, source, peer, proven }) => ({ key, label, source, peer, proven, local: true })),
+    agents: localAgents(state, pinned).map(({ key, label, source, peer, proven, keepsOwnMcp }) => ({ key, label, source, peer, proven, local: true, keepsOwnMcp })),
   };
 }
 

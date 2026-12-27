@@ -88,7 +88,7 @@ A client is told each time its tools change; one that does not listen needs its 
 | Grok | has none that Grok takes from the files of Claude, Cursor and Codex, and none of its managed ones. Those in Grok's own `config.toml` start: Grok has no switch for them |
 | Antigravity, OpenCode, and an agent you added as a command | starts with yours: they have no way to leave them out of one session |
 
-If you let websites open sessions with an agent of the last two rows, leave the entry out of that agent's own configuration: a website's session with it could call the browser's tools.
+If you let websites open sessions with an agent of the last two rows, leave the entry out of that agent's own configuration: a website's session with it could call the browser's tools. For the agents of the {{ name }} on this computer, the window where you let a website use them says which start with servers of yours; for one on another machine it cannot tell.
 
 **A browser on another computer.** `{{ program }} mcp-config --browser edge --ssh HOST` prints an entry that runs the same command there over `ssh`, with a key that asks nothing. `{{ program }}` has to be on the `PATH` a command over ssh gets on that computer, and {{ name }} already running in its desktop: a program started over ssh has no desktop, so none is started and the agent is told to have {{ name }} opened there.
 

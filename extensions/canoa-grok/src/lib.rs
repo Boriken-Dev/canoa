@@ -74,7 +74,9 @@ impl AgentVendor for GrokVendor {
         drop(request);
         let off = ["CLAUDE", "CODEX", "CURSOR", "MANAGED"]
             .map(|from| Variable::new(format!("GROK_{from}_MCPS_ENABLED"), "false"));
-        Ok(Some(WithoutOwnMcp::by_variables(off.to_vec())))
+        Ok(Some(
+            WithoutOwnMcp::by_variables(off.to_vec()).but_some_start(),
+        ))
     }
 
     fn access_target(&self) -> Result<Option<AccessTarget>, ProviderError> {

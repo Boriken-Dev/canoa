@@ -255,6 +255,10 @@ fn hello_lists_the_entries_and_says_the_host_runs() {
     assert_eq!(reply["method"], support::method().name());
     assert_eq!(reply["entries"][0]["name"], "fixture", "{reply}");
     assert_eq!(reply["entries"][0]["kind"], "agent");
+    assert_eq!(
+        reply["entries"][0]["keeps_own_mcp"], true,
+        "a command's servers are its own to load"
+    );
     assert_eq!(reply["control"], true);
     assert!(
         reply.get("home").is_none(),

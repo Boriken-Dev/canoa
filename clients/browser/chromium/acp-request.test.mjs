@@ -42,8 +42,24 @@ async function shown(details, agents) {
   });
   await import(`./acp-request.js?load=${(loads += 1)}`);
   await new Promise((resolve) => setTimeout(resolve, 5));
-  return { text: main.text };
+  const rows = main.all().filter((node) => node.className === "pick" && node.children[0]?.dataset.key).map((node) => node.text);
+  return { rows, text: main.text };
 }
+
+const agent = (label, more) => ({ key: `local:${label}`, label, source: "local", peer: "sha256:c", proven: true, local: true, ...more });
+const KEEPS = /starts with MCP servers you gave it for yourself: it cannot leave them out/;
+
+test("an agent the host says keeps the person's own MCP servers says so where a website is given it", async () => {
+  const { rows } = await shown({}, [agent("Keeps", { keepsOwnMcp: true }), agent("Leaves", { keepsOwnMcp: false })]);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], KEEPS);
+  assert.doesNotMatch(rows[1], KEEPS);
+});
+
+test("Canoa's own chat, whose sessions have them all, is told nothing of it", async () => {
+  const { rows } = await shown({ own: true }, [agent("Keeps", { keepsOwnMcp: true })]);
+  assert.doesNotMatch(rows[0], KEEPS);
+});
 
 test("the folder is asked for an agent that is not Canoa's, and a Canoa is said to make its own", async () => {
   const { text } = await shown({}, []);

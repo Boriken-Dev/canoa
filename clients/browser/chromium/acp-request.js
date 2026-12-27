@@ -222,11 +222,13 @@ function grantView(details) {
   const here = element("div");
   const choices = element("div", {}, picks, here);
   const row = (agent, checked, isNew) => {
+    const about = describeAgent(agent);
+    if (agent.keepsOwnMcp && !details.own) about.push(element("br"), element("span", { className: "warn", textContent: "For a website too, it starts with MCP servers you gave it for yourself: it cannot leave them out." }));
     const box = element("input", { type: "checkbox", checked });
     box.dataset.key = agent.key ?? "";
     box.dataset.fresh = isNew ? String(added.length - 1) : "";
     if (agent.local) box.dataset.local = "yes";
-    (agent.local ? here : picks).append(element("label", { className: "pick" }, box, element("span", {}, ...describeAgent(agent))));
+    (agent.local ? here : picks).append(element("label", { className: "pick" }, box, element("span", {}, ...about)));
   };
   // What a page names as agents it knows never ticks one of Canoa's: every one shares the key of the computer's Canoa.
   for (const agent of details.agents) row(agent, details.peers.includes(agent.peer) && !agent.local, false);

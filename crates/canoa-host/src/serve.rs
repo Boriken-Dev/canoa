@@ -193,6 +193,31 @@ struct Served {
     environment: Option<String>,
 }
 
+impl Served {
+    /// Whether a website's session with this entry starts with MCP servers the person gave its agent, some or all: the agent, or the
+    /// host for a program it knows only by its command, has no way to leave them out.
+    fn keeps_own_mcp(&self) -> bool {
+        let Run::Agent { agent, .. } = &self.run else {
+            return true;
+        };
+        match agent {
+            Agent::Harness(harness) => harness.keeps_own_mcp(
+                self.environment
+                    .as_deref()
+                    .is_some_and(|name| name != crate::environments::HERE),
+            ),
+            // A program is given variables alone, so what its vendor leaves out by settings stays.
+            Agent::Program { .. } => hosted::harness_identity(None, &self.name)
+                .and_then(crate::vendors::by_aos)
+                .is_none_or(|known| {
+                    crate::vendors::without_own_mcp(known.agent, None).is_ok_and(|way| {
+                        way.is_none_or(|without| without.some_start || without.settings.is_some())
+                    })
+                }),
+        }
+    }
+}
+
 /// What every connection shares.
 struct Shared {
     /// The processes extensions have the host keep, ended with it.

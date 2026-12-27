@@ -297,6 +297,22 @@ fn an_agent_starts_without_its_persons_mcp_servers_by_the_requirement_or_by_its_
             "{id} has no way, and starts all the same"
         );
     }
+    // What a person who lets a website use the agent is told: Grok's own file, and Codex's on another computer, keep theirs.
+    for (id, here, elsewhere) in [
+        ("claude", false, false),
+        ("codex", false, true),
+        ("pi", false, false),
+        ("grok", true, true),
+        ("antigravity", true, true),
+        ("opencode", true, true),
+    ] {
+        let entry = built(id, &Settings::default());
+        assert_eq!(
+            (entry.keeps_own_mcp(false), entry.keeps_own_mcp(true)),
+            (here, elsewhere),
+            "{id}"
+        );
+    }
     let start = |harness: &Harness| {
         harness.connection_as(
             None,

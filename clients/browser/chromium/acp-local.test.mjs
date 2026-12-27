@@ -48,8 +48,14 @@ test("a running host's entries are what a panel lists, as a claim cut down to si
     ],
   }));
   assert.equal(claim.entries.length, 64);
-  assert.deepEqual(claim.entries[0], { name: "ok", label: "Aevil", kind: "agent", local: false });
+  assert.deepEqual(claim.entries[0], { name: "ok", label: "Aevil", kind: "agent", local: false, keepsOwnMcp: false });
   assert.ok(claim.entries.every((entry) => entry.label.length <= 80 && !entry.name.startsWith("@") && entry.kind !== "tool"));
+});
+
+test("an agent's row carries the host's word that it keeps the person's own MCP servers, and only that word", () => {
+  const entry = (name, more) => ({ name, label: name, kind: "agent", local: true, ...more });
+  const state = { state: "running", host: readHello(runningReply({ entries: [entry("keeps", { keeps_own_mcp: true }), entry("leaves", { keeps_own_mcp: false }), entry("earlier"), entry("odd", { keeps_own_mcp: "yes" })] })) };
+  assert.deepEqual(localAgents(state, { peer: PEER, method: "noise" }).map((agent) => [agent.label, agent.keepsOwnMcp]), [["keeps", true], ["leaves", false], ["earlier", false], ["odd", false]]);
 });
 
 test("the names a host gives this computer are kept as names and addresses, bounded", () => {
