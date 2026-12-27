@@ -25,7 +25,7 @@ pub use limit::MAX_MESSAGE_META;
 
 use crate::child::Running;
 use crate::client_tools;
-use crate::config::{Config, Entry, EntryKind, HostProfile, Layers};
+use crate::config::{Config, Entry, EntryKind, Layers};
 use crate::control;
 use crate::delegate::Delegation;
 use crate::environments;
@@ -144,9 +144,6 @@ enum Run {
 struct Refresh {
     layers: Layers,
     entry: String,
-    /// The entry's own profile names and the configuration's `[host.profiles]`, which the layers do not change while running.
-    names: Vec<String>,
-    profiles: IndexMap<String, HostProfile>,
     launcher: OsString,
     before: Vec<OsString>,
     /// The profile items the host offers, opened once when it started.
@@ -168,13 +165,8 @@ impl Refresh {
                         each.items = self.items.clone();
                         each
                     });
-                *current = hosted::offer(
-                    &self.names,
-                    &self.profiles,
-                    local.as_ref(),
-                    self.launcher.clone(),
-                    self.before.clone(),
-                );
+                *current =
+                    hosted::local_offer(local.as_ref(), self.launcher.clone(), self.before.clone());
             }
             Err(error) => {
                 tracing::warn!(
@@ -479,11 +471,7 @@ fn refresh_of(
     Some(Refresh {
         layers,
         entry: entry.name.clone(),
-        names: names.to_vec(),
-        profiles: config.profiles.clone(),
-        current: Mutex::new(hosted::offer(
-            names,
-            &config.profiles,
+        current: Mutex::new(hosted::local_offer(
             local.as_ref(),
             launcher.clone(),
             before.clone(),

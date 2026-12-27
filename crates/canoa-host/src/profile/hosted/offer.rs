@@ -283,6 +283,22 @@ pub(crate) fn choose_overlays(first: &[u8]) -> Result<Option<Vec<String>>, Refus
     })
 }
 
+/// The offer of an entry that names no profile: canoa.cfg's top level, when it holds anything for the entry.
+pub(crate) fn local_offer(
+    local: Option<&HostProfile>,
+    launcher: OsString,
+    before: Vec<OsString>,
+) -> Option<Arc<Offer>> {
+    local.map(|local| {
+        Arc::new(Offer {
+            profiles: vec![(LOCAL_PROFILE.to_owned(), local.clone())],
+            by_default: true,
+            launcher,
+            before,
+        })
+    })
+}
+
 /// An entry's offer, from its profile names and the configuration's `[host.profiles]`.
 pub(crate) fn offer(
     names: &[String],
@@ -291,13 +307,8 @@ pub(crate) fn offer(
     launcher: OsString,
     before: Vec<OsString>,
 ) -> Option<Arc<Offer>> {
-    if let Some(local) = local {
-        return Some(Arc::new(Offer {
-            profiles: vec![(LOCAL_PROFILE.to_owned(), local.clone())],
-            by_default: true,
-            launcher,
-            before,
-        }));
+    if local.is_some() {
+        return local_offer(local, launcher, before);
     }
     if names.is_empty() {
         return None;

@@ -46,7 +46,7 @@ pub use channel::{APPROVE_META, APPROVE_METHOD};
 pub(crate) use hooks::forward as forward_hook;
 pub(crate) use offer::{
     Choices, Offer, choose, choose_client, choose_link, choose_loadout, choose_overlays,
-    choose_preset, offer,
+    choose_preset, local_offer, offer,
 };
 #[cfg_attr(
     not(test),
