@@ -1,0 +1,319 @@
+//! The work a Claude Code session has left running, read from the program's own stream: the background tasks it lists, and
+//! the turns it begins by itself when one ends. Claude's translator says neither over ACP, so a task's driver reads them here.
+//!
+//! Every line of every harness program passes through [`observe`]; it is read only while some task watches a session.
+#![allow(
+    clippy::std_instead_of_core,
+    clippy::std_instead_of_alloc,
+    reason = "locks, maps and the clock are std's"
+)]
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
+use std::time::Instant;
+
+use coqui_acp_api::guatiao::Secret;
+use coqui_acp_api::guatiao::library::{Object, ProviderError};
+use coqui_acp_api::{
+    FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
+};
+use serde::Deserialize;
+
+/// A line longer than this is not kept: the lines this reads are short.
+const MAX_LINE: usize = 1 << 20;
+/// The most pieces of work a session is kept as having open.
+const MAX_OPEN: usize = 64;
+
+/// The sessions watched, by the id the program names them by.
+static WATCHED: LazyLock<Mutex<HashMap<String, Weak<Watch>>>> = LazyLock::new(Mutex::default);
+/// How many are watched, so that with none no line is read.
+static WATCHING: AtomicUsize = AtomicUsize::new(0);
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One piece of work a session has open.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub(crate) struct Open {
+    #[serde(rename(deserialize = "task_id"))]
+    pub(crate) id: String,
+    /// The program's word for its kind: `local_bash`, `local_agent`.
+    #[serde(rename(deserialize = "task_type"), default)]
+    pub(crate) kind: String,
+    #[serde(default)]
+    pub(crate) description: String,
+}
+
+/// The end of one turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Ended {
+    /// The program began the turn by itself, as it does when background work ends.
+    pub(crate) own: bool,
+    /// The turn ended in an error.
+    pub(crate) failed: bool,
+}
+
+/// What a session's program has said of its turns and its background work.
+#[derive(Clone, Debug)]
+pub(crate) struct Seen {
+    /// The work open now, as the program last listed it.
+    pub(crate) open: Vec<Open>,
+    /// Every turn that has ended since the session was watched, oldest first.
+    pub(crate) ended: Vec<Ended>,
+    /// A turn is under way.
+    pub(crate) running: bool,
+    /// The work that has ended, by description, oldest first.
+    pub(crate) finished: Vec<Open>,
+    /// When the program last said anything of its work or its turns.
+    pub(crate) news: Instant,
+}
+
+/// A watched session.
+#[derive(Debug)]
+pub(crate) struct Watch {
+    session: String,
+    seen: Mutex<Seen>,
+}
+
+impl Watch {
+    pub(crate) fn seen(&self) -> Seen {
+        lock(&self.seen).clone()
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let mut watched = lock(&WATCHED);
+        if watched
+            .get(&self.session)
+            .is_some_and(|held| held.strong_count() == 0)
+        {
+            watched.remove(&self.session);
+        }
+        WATCHING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Watches the session `session` from now on, until what this returns is dropped.
+pub(crate) fn watch(session: &str) -> Arc<Watch> {
+    let watch = Arc::new(Watch {
+        session: session.to_owned(),
+        seen: Mutex::new(Seen {
+            open: Vec::new(),
+            ended: Vec::new(),
+            running: false,
+            finished: Vec::new(),
+            news: Instant::now(),
+        }),
+    });
+    WATCHING.fetch_add(1, Ordering::SeqCst);
+    lock(&WATCHED).insert(session.to_owned(), Arc::downgrade(&watch));
+    watch
+}
+
+/// The words of a stream line that are read; all else is skipped.
+#[derive(Deserialize)]
+struct Line {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    subtype: Option<String>,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    tasks: Option<Vec<Open>>,
+    #[serde(default)]
+    origin: Option<Origin>,
+    #[serde(default)]
+    is_error: bool,
+    #[serde(default)]
+    parent_tool_use_id: Option<String>,
+}
+
+/// Who began the turn a result ends.
+#[derive(Deserialize)]
+struct Origin {
+    #[serde(default)]
+    kind: String,
+}
+
+/// Takes one line the program wrote.
+fn hear(line: &[u8]) {
+    let Ok(line) = serde_json::from_slice::<Line>(line) else {
+        return;
+    };
+    let subtype = line.subtype.as_deref();
+    let listed = line.kind == "system" && subtype == Some("background_tasks_changed");
+    let began = (line.kind == "system" && subtype == Some("init"))
+        || (line.kind == "assistant" && line.parent_tool_use_id.is_none());
+    let result = line.kind == "result";
+    if !(listed || began || result) {
+        return;
+    }
+    let Some(watch) = line
+        .session_id
+        .as_deref()
+        .and_then(|session| lock(&WATCHED).get(session).and_then(Weak::upgrade))
+    else {
+        return;
+    };
+    let mut seen = lock(&watch.seen);
+    if listed {
+        let mut open = line.tasks.unwrap_or_default();
+        open.truncate(MAX_OPEN);
+        let ended: Vec<Open> = seen
+            .open
+            .iter()
+            .filter(|was| open.iter().all(|now| now.id != was.id))
+            .cloned()
+            .collect();
+        seen.finished.extend(ended);
+        seen.open = open;
+    } else if began {
+        seen.running = true;
+    } else {
+        seen.running = false;
+        seen.ended.push(Ended {
+            own: line.origin.is_some_and(|origin| origin.kind != "human"),
+            failed: line.is_error,
+        });
+    }
+    seen.news = Instant::now();
+}
+
+/// Gathers a stream's lines.
+#[derive(Default)]
+struct Lines {
+    line: Vec<u8>,
+    skipped: bool,
+}
+
+impl Lines {
+    fn take(&mut self, bytes: &[u8], mut each: impl FnMut(&[u8])) {
+        for &byte in bytes {
+            if byte == b'\n' {
+                if !self.skipped && !self.line.is_empty() {
+                    each(&self.line);
+                }
+                self.line.clear();
+                self.skipped = false;
+            } else if !self.skipped {
+                if self.line.len() < MAX_LINE {
+                    self.line.push(byte);
+                } else {
+                    self.line.clear();
+                    self.skipped = true;
+                }
+            }
+        }
+    }
+}
+
+/// `spawner`, with what each program it starts writes read for the sessions watched.
+pub(crate) fn observe(spawner: Object<dyn ProcessSpawner>) -> Object<dyn ProcessSpawner> {
+    Observed { inner: spawner }.into_object()
+}
+
+struct Observed {
+    inner: Object<dyn ProcessSpawner>,
+}
+
+impl ProcessSpawner for Observed {
+    fn has_slot(&self, slot: &str) -> bool {
+        self.inner.has_slot(slot)
+    }
+
+    fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
+        self.inner.describe()
+    }
+
+    fn spawn(&self, spec: SpawnSpec) -> Result<Object<dyn SpawnedProcess>, ProviderError> {
+        let inner = self.inner.spawn(spec)?;
+        Ok(ObservedProcess {
+            inner,
+            lines: Mutex::default(),
+        }
+        .into_object())
+    }
+
+    fn write_file(
+        &self,
+        path: &Path,
+        contents: &SecretBytes,
+        private: bool,
+    ) -> Result<(), ProviderError> {
+        self.inner.write_file(path, contents, private)
+    }
+
+    fn read_file(&self, path: &Path) -> Result<Secret<Vec<u8>>, ProviderError> {
+        self.inner.read_file(path)
+    }
+
+    fn file_info(&self, path: &Path) -> Result<Option<FileInfo>, ProviderError> {
+        self.inner.file_info(path)
+    }
+
+    fn remove_file(&self, path: &Path) -> Result<(), ProviderError> {
+        self.inner.remove_file(path)
+    }
+
+    fn notice(&self, notice: &HarnessNotice) -> Result<(), ProviderError> {
+        self.inner.notice(notice)
+    }
+}
+
+struct ObservedProcess {
+    inner: Object<dyn SpawnedProcess>,
+    lines: Mutex<Lines>,
+}
+
+impl SpawnedProcess for ObservedProcess {
+    fn has_slot(&self, slot: &str) -> bool {
+        self.inner.has_slot(slot)
+    }
+
+    fn write(&self, bytes: &[u8]) -> Result<(), ProviderError> {
+        self.inner.write(bytes)
+    }
+
+    fn close_input(&self) -> Result<(), ProviderError> {
+        self.inner.close_input()
+    }
+
+    fn read(&self, timeout_ms: i64) -> Result<Option<Vec<u8>>, ProviderError> {
+        let read = self.inner.read(timeout_ms)?;
+        // Read before the translator has the bytes, so what a line says is known by the time it is passed on.
+        if let Some(bytes) = &read
+            && WATCHING.load(Ordering::SeqCst) > 0
+        {
+            lock(&self.lines).take(bytes, hear);
+        }
+        Ok(read)
+    }
+
+    fn read_error(&self, timeout_ms: i64) -> Result<Option<Vec<u8>>, ProviderError> {
+        self.inner.read_error(timeout_ms)
+    }
+
+    fn resize(&self, rows: u16, columns: u16) -> Result<(), ProviderError> {
+        self.inner.resize(rows, columns)
+    }
+
+    fn wait(&self, timeout_ms: i64) -> Result<Option<i64>, ProviderError> {
+        self.inner.wait(timeout_ms)
+    }
+
+    fn kill(&self) -> Result<(), ProviderError> {
+        self.inner.kill()
+    }
+
+    fn link(&self) -> Result<Option<String>, ProviderError> {
+        self.inner.link()
+    }
+}
+
+#[cfg(test)]
+mod tests;

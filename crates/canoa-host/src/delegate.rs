@@ -714,6 +714,13 @@ impl Session {
             .unwrap_or_default()
     }
 
+    /// What was still running when the task's agent was left; none for a task that is not this session's.
+    fn left_running_of(&self, task: &str) -> Vec<String> {
+        self.child_of(task)
+            .map(|child| child.left_running())
+            .unwrap_or_default()
+    }
+
     /// The task `task` of this session, running or among the last that ended.
     pub(crate) fn child_of(&self, task: &str) -> Option<Arc<child::Child>> {
         lock(&self.children).get(task).cloned().or_else(|| {
@@ -1600,6 +1607,11 @@ impl Delegation {
         for (setting, value, default) in [
             ("wait_seconds", config.wait_seconds, defaults.wait_seconds),
             ("dial_seconds", config.dial_seconds, defaults.dial_seconds),
+            (
+                "background_ask_seconds",
+                config.background_ask_seconds,
+                defaults.background_ask_seconds,
+            ),
         ] {
             if value != default {
                 tracing::info!(

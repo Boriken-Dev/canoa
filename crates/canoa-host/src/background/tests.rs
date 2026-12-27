@@ -1,0 +1,77 @@
+//! Lines as Claude Code 2.1.358 writes them for background work, cut to the words that are read.
+
+use super::{Lines, hear, watch};
+
+fn say(session: &str, line: &str) {
+    hear(line.replace("SESSION", session).as_bytes());
+}
+
+#[test]
+fn background_work_is_open_until_the_list_drops_it_and_its_turn_is_the_programs_own() {
+    let watched = watch("background-tests-1");
+    let session = "background-tests-1";
+    say(
+        session,
+        r#"{"type":"system","subtype":"init","session_id":"SESSION"}"#,
+    );
+    assert!(watched.seen().running);
+    say(
+        session,
+        r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","run_id":"r","task_type":"local_bash","description":"a slow build","start_time":1}],"session_id":"SESSION"}"#,
+    );
+    say(
+        session,
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"Waiting.","session_id":"SESSION"}"#,
+    );
+    let seen = watched.seen();
+    assert!(!seen.running);
+    assert_eq!(seen.open.len(), 1);
+    assert_eq!(seen.open[0].id, "b1");
+    assert_eq!(seen.open[0].kind, "local_bash");
+    assert_eq!(seen.open[0].description, "a slow build");
+    assert_eq!(seen.ended.len(), 1);
+    assert!(!seen.ended[0].own);
+
+    say(
+        session,
+        r#"{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":"SESSION"}"#,
+    );
+    say(
+        session,
+        r#"{"type":"system","subtype":"init","session_id":"SESSION"}"#,
+    );
+    say(
+        session,
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"Built.","origin":{"kind":"task-notification","producer":"session-task"},"session_id":"SESSION"}"#,
+    );
+    let seen = watched.seen();
+    assert!(seen.open.is_empty());
+    assert_eq!(seen.finished.len(), 1);
+    assert!(seen.ended[1].own);
+}
+
+#[test]
+fn a_subagents_words_and_another_sessions_lines_change_nothing() {
+    let watched = watch("background-tests-2");
+    say(
+        "background-tests-2",
+        r#"{"type":"assistant","parent_tool_use_id":"toolu_1","session_id":"SESSION"}"#,
+    );
+    say(
+        "background-tests-other",
+        r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"x"}],"session_id":"SESSION"}"#,
+    );
+    let seen = watched.seen();
+    assert!(!seen.running);
+    assert!(seen.open.is_empty());
+}
+
+#[test]
+fn a_line_arrives_in_pieces() {
+    let mut lines = Lines::default();
+    let mut got = Vec::new();
+    for piece in [&b"one\ntw"[..], b"o\n", b"three"] {
+        lines.take(piece, |line| got.push(line.to_vec()));
+    }
+    assert_eq!(got, [b"one".to_vec(), b"two".to_vec()]);
+}

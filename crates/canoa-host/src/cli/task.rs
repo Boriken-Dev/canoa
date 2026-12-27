@@ -389,7 +389,8 @@ pub(super) fn unanswered_of(task: &Task) -> Vec<Question> {
 }
 
 /// What the run's agent said, as `--json` gives it apart from the host's own words and beside `reply`: its last status message,
-/// the question it waits on, the ones it went on without, the names of its artifacts, and all it said in the turn that replied when that is more.
+/// the question it waits on, the ones it went on without, the names of its artifacts, all it said in the turn that replied when
+/// that is more, the background work it waits for and what was still running when it was left.
 #[derive(Debug, Default, Serialize)]
 struct FromAgent {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -402,6 +403,10 @@ struct FromAgent {
     artifacts: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     said: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    waits_on: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    left_running: Vec<String>,
 }
 
 fn from_agent(task: &Task) -> FromAgent {
@@ -409,6 +414,8 @@ fn from_agent(task: &Task) -> FromAgent {
     FromAgent {
         status: runner::status_text(task).filter(|_| question.is_none()),
         said: runner::said_text(task),
+        waits_on: runner::waits_on(task),
+        left_running: runner::left_running(task),
         question,
         unanswered: unanswered_of(task),
         artifacts: task
@@ -522,13 +529,21 @@ fn not_an_option(question: &Question, said: &str) -> String {
     )
 }
 
-/// Says each overlay the run's agent started without, beside the reply, which a caller may be reading alone.
+/// Says each overlay the run's agent started without, and each job still running when its agent was left, beside the reply,
+/// which a caller may be reading alone.
 fn say_left_out(front: &dyn Front, task: Option<&Task>) {
     for line in task.into_iter().flat_map(runner::left_out) {
         front.say(&format!(
             "{}: {}",
             canoa::brand::PROGRAM,
             said::shown(&line)
+        ));
+    }
+    for job in task.into_iter().flat_map(runner::left_running) {
+        front.say(&format!(
+            "{}: still running when the run ended, and stopped with it: {}",
+            canoa::brand::PROGRAM,
+            said::shown(&job)
         ));
     }
 }
@@ -898,6 +913,10 @@ fn line_of(row: &Run, shown: &str) -> String {
     // A run that waits on its question holds its seat on the login meanwhile, which a reader counting a role's room needs to see.
     let waits = if shown == state::INPUT_REQUIRED {
         "  (keeps its seat while it waits)"
+    } else if shown == state::WORKING
+        && task_of(row).is_some_and(|task| !runner::waits_on(&task).is_empty())
+    {
+        "  (waits for its background work)"
     } else {
         ""
     };

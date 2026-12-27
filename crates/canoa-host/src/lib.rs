@@ -11,6 +11,7 @@ pub mod approve;
 mod assist;
 mod assistant;
 mod awake;
+mod background;
 mod browser_mcp;
 mod bundled;
 mod cfg_edit;

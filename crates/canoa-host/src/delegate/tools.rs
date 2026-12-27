@@ -387,6 +387,10 @@ fn described(engine: &Engine, session: &Session, task: &Task) -> Value {
         }
         out["served"] = served;
     }
+    let left_running = session.left_running_of(&task.id);
+    if !left_running.is_empty() {
+        out["left_running"] = Value::from(left_running);
+    }
     let left_out = session.left_out_of(&task.id);
     if !left_out.is_empty() {
         out["left_out"] = Value::from(left_out);

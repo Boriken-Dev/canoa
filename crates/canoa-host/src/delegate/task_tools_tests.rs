@@ -138,10 +138,13 @@ fn what_an_agent_says_of_mcp_decides_how_a_run_gives_it_the_task_tools() {
 
 #[test]
 fn the_guide_names_the_way_a_run_agent_has_and_never_a_bearer() {
-    assert_eq!(guide(Given::Nothing), None);
-    let server = guide(Given::Server).expect("a guide");
+    assert_eq!(guide(Given::Nothing, true), None);
+    let server = guide(Given::Server, false).expect("a guide");
     assert!(server.starts_with(super::GUIDE_START) && server.contains(super::SERVER_NAME));
-    let shell = guide(Given::Shell).expect("a guide");
+    let shell = guide(Given::Shell, false).expect("a guide");
+    let waited = guide(Given::Server, true).expect("a guide");
+    let goes_on = "The run goes on until the background work you started has ended";
+    assert!(waited.contains(goes_on) && !server.contains(goes_on));
     for given in [&server, &shell] {
         assert!(
             given.contains("Only what you write after your last tool call is the run's reply"),

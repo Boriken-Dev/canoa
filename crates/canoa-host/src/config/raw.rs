@@ -32,6 +32,7 @@ pub(super) struct RawDelegate {
     pub(super) context_bytes: Option<usize>,
     pub(super) wait_seconds: Option<u64>,
     pub(super) dial_seconds: Option<u64>,
+    pub(super) background_ask_seconds: Option<u64>,
 }
 
 impl RawDelegate {
@@ -77,6 +78,9 @@ impl RawDelegate {
             context_bytes: self.context_bytes.unwrap_or(defaults.context_bytes),
             wait_seconds: self.wait_seconds.unwrap_or(defaults.wait_seconds),
             dial_seconds: self.dial_seconds.unwrap_or(defaults.dial_seconds),
+            background_ask_seconds: self
+                .background_ask_seconds
+                .unwrap_or(defaults.background_ask_seconds),
         })
     }
 }

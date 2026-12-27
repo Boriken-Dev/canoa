@@ -297,6 +297,22 @@ impl RunSeat {
             .unwrap_or_default()
     }
 
+    /// The background work task `id` waits for, each piece in words; empty when it waits for none.
+    pub(crate) fn waiting(&self, id: &str) -> Vec<String> {
+        self.session
+            .child_of(id)
+            .map(|child| child.waiting())
+            .unwrap_or_default()
+    }
+
+    /// What was still running when the agent of task `id` was left.
+    pub(crate) fn left_running(&self, id: &str) -> Vec<String> {
+        self.session
+            .child_of(id)
+            .map(|child| child.left_running())
+            .unwrap_or_default()
+    }
+
     /// Ends every task of the run now, with no grace.
     pub(crate) fn stop_now(&self) {
         self.session.stop_children();

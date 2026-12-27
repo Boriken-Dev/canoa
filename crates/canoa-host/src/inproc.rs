@@ -210,6 +210,7 @@ pub(crate) fn serve_kind<C: Channel + ?Sized>(
     max_line: usize,
     control: &InProcess,
 ) -> End {
+    let spawner = crate::background::observe(spawner);
     let trace = Trace::begin();
     let spawner = match &trace {
         Some(trace) => trace.spawner(spawner),

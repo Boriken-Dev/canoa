@@ -299,6 +299,12 @@ pub(crate) struct Heading {
     /// The task had started again on another member, after the replies before this one.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub(crate) again: bool,
+    /// The turn is one the agent's program began by itself once background work ended: that work's names, when it gave any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) after: Option<String>,
+    /// The turn answered the host's question of whether the agent still waits for its background work.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub(crate) asked: bool,
 }
 
 impl Heading {
@@ -307,6 +313,13 @@ impl Heading {
         match (&self.answers, &self.question) {
             (Some(words), Some(id)) => Some(format!("--- reply to your answer to {id}: {words}")),
             (Some(words), None) => Some(format!("--- reply to: {words}")),
+            (None, _) if self.asked => {
+                Some("--- reply to the host asking about its background work".to_owned())
+            }
+            (None, _) if self.after.is_some() => Some(match self.after.as_deref() {
+                Some("") | None => "--- reply of a turn the agent began by itself".to_owned(),
+                Some(work) => format!("--- reply after background work ended: {work}"),
+            }),
             (None, _) => self
                 .again
                 .then(|| "--- reply of the task started again on another member".to_owned()),
@@ -411,6 +424,10 @@ pub(crate) fn status_text(task: &Task) -> Option<String> {
 
 /// The key of a task's metadata that lists the overlays its session started without.
 const LEFT_OUT: &str = "left_out";
+/// The key of a task's metadata that lists the background work it waits for.
+const WAITS_ON: &str = "waits_on";
+/// The key of a task's metadata that lists what was still running when its agent was left.
+const LEFT_RUNNING: &str = "left_running";
 
 /// The questions the task lists as ones its agent went on without an answer to, whatever its state.
 pub(crate) fn listed_unanswered(task: &Task) -> Vec<Unanswered> {
@@ -423,9 +440,24 @@ pub(crate) fn listed_unanswered(task: &Task) -> Vec<Unanswered> {
 
 /// The overlays the task's session started without, each with why.
 pub(crate) fn left_out(task: &Task) -> Vec<String> {
+    listed(task, LEFT_OUT)
+}
+
+/// The background work the task waits for, while it does.
+pub(crate) fn waits_on(task: &Task) -> Vec<String> {
+    listed(task, WAITS_ON)
+}
+
+/// What was still running when the task's agent was left.
+pub(crate) fn left_running(task: &Task) -> Vec<String> {
+    listed(task, LEFT_RUNNING)
+}
+
+/// The lines of the list under `key` in the task's metadata.
+fn listed(task: &Task, key: &str) -> Vec<String> {
     task.metadata
         .as_ref()
-        .and_then(|metadata| metadata.get(LEFT_OUT))
+        .and_then(|metadata| metadata.get(key))
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -811,6 +843,16 @@ pub(crate) fn drive(
                 task.metadata
                     .get_or_insert_with(Default::default)
                     .insert(crate::delegate::run::OUT_FILE.to_owned(), out.into());
+            }
+            for (key, listed) in [
+                (WAITS_ON, bound.seat.waiting(&task_id)),
+                (LEFT_RUNNING, bound.seat.left_running(&task_id)),
+            ] {
+                if !listed.is_empty() {
+                    task.metadata
+                        .get_or_insert_with(Map::new)
+                        .insert(key.to_owned(), Value::from(listed));
+                }
             }
             let unanswered = bound.seat.unanswered(&task_id);
             if !unanswered.is_empty()

@@ -31,11 +31,17 @@ use super::{
     ChildContext, Conn, Engine, Host, META, Reservation, Session, TaskEnv, TaskServer, Waiting,
     lock,
 };
+use crate::background::{self, Open, Watch};
 use crate::config::RoleMember;
 use crate::local::{Link, LinkError};
 use crate::profile::{APPROVALS_AT_START, PROFILE_META};
 use crate::roles::switch::{self, CONTINUE};
 use crate::run::runner::{self, Heading};
+
+mod waiting;
+
+/// The kind of an entry whose program says what background work it has open.
+const CLAUDE_KIND: &str = "harness:claude";
 
 /// How long a task's agent has to end its turn after it was told to cancel, before its process is ended.
 pub(crate) const GRACE: Duration = Duration::from_secs(3);
@@ -76,7 +82,7 @@ pub(crate) enum Outcome {
 
 /// What the task's agent said in its turn, in the parts its tool calls divide it into: the last is the reply.
 #[derive(Default)]
-struct Said {
+pub(super) struct Said {
     parts: Vec<Stretch>,
     /// Whether a tool call ended the last part, so that the next words begin another.
     closed: bool,
@@ -132,7 +138,7 @@ impl Said {
     }
 
     /// Whether the agent neither said anything nor acted in the turn.
-    fn silent(&self) -> bool {
+    pub(super) fn silent(&self) -> bool {
         !self.acted
             && self
                 .parts
@@ -146,7 +152,7 @@ impl Said {
     }
 
     /// What was said last.
-    fn last(&self) -> &str {
+    pub(super) fn last(&self) -> &str {
         self.parts.last().map_or("", |part| part.text.as_str())
     }
 
@@ -334,9 +340,9 @@ fn offered(option: String, options: &[String]) -> Result<String, String> {
 }
 
 /// Words that wait for the agent: the prompt that gives them to it, and what the reply to that prompt is headed by.
-struct Queued {
-    prompt: String,
-    heading: Heading,
+pub(super) struct Queued {
+    pub(super) prompt: String,
+    pub(super) heading: Heading,
 }
 
 /// The most characters of the words a reply answers that the task keeps, as of a brief it keeps only a title: they are the
@@ -355,7 +361,7 @@ fn heading(words: &str, question: Option<String>) -> Heading {
     Heading {
         answers: Some(kept),
         question,
-        again: false,
+        ..Heading::default()
     }
 }
 
@@ -432,6 +438,10 @@ pub(crate) struct Child {
     history: Mutex<History>,
     /// The kind of the last update the task's agent sent, and when, by the run's clock.
     activity: Mutex<Option<(String, i64)>>,
+    /// The background work the task waits for, while its agent's turn is over.
+    waiting: Mutex<Vec<Open>>,
+    /// The work still open when the task's agent was left, by description.
+    left_running: Mutex<Vec<String>>,
 }
 
 impl Child {
@@ -466,7 +476,47 @@ impl Child {
             ended: Condvar::new(),
             history: Mutex::new(History::default()),
             activity: Mutex::new(None),
+            waiting: Mutex::new(Vec::new()),
+            left_running: Mutex::new(Vec::new()),
         })
+    }
+
+    /// The background work the task waits for, each piece in words; empty while a turn runs or when it waits for none.
+    pub(crate) fn waiting(&self) -> Vec<String> {
+        lock(&self.waiting).iter().map(waiting::named).collect()
+    }
+
+    /// The work the task waits for, as the agent's program lists it.
+    fn waits_for(&self) -> Vec<Open> {
+        lock(&self.waiting).clone()
+    }
+
+    /// What was still running when the task's agent was left.
+    pub(crate) fn left_running(&self) -> Vec<String> {
+        lock(&self.left_running).clone()
+    }
+
+    pub(super) fn leave_running(&self, work: Vec<String>) {
+        *lock(&self.left_running) = work;
+    }
+
+    /// Says what the task waits for in its status, unless a question of its agent's waits there.
+    pub(super) fn wait_on(&self, store: &TaskStore, open: &[Open]) {
+        open.clone_into(&mut lock(&self.waiting));
+        let question = lock(&self.question);
+        if question.is_none() {
+            let message = (!open.is_empty()).then(|| note(&waiting::waits_line(open)));
+            let _ = store.update_status(&self.task, TaskState::Working, message);
+        }
+    }
+
+    /// The prompt that waits longest, taken while the task may still be given more.
+    pub(super) fn waiting_prompt(&self) -> Option<Queued> {
+        let next = lock(&self.inbox).prompts.pop_front();
+        if let Some(words) = &next {
+            lock(&self.given).push(words.prompt.clone());
+        }
+        next
     }
 
     /// The kind of the last update the task's agent sent (`agent_message_chunk`, `tool_call`, ...) and when, in Unix milliseconds
@@ -1904,6 +1954,9 @@ fn attempt(
             next: 0,
             said: Said::default(),
             phrases,
+            watch: None,
+            running: Vec::new(),
+            heard: Instant::now(),
             cancelled_at: None,
             takes: None,
             briefed: false,
@@ -1941,7 +1994,11 @@ fn attempt(
     child
         .untooled
         .store(given == Given::Nothing, Ordering::SeqCst);
-    let guide = task_tools::guide(given);
+    let waits = engine
+        .host()
+        .and_then(|host| host.kind(&child.source()))
+        .is_some_and(|kind| kind == CLAUDE_KIND);
+    let guide = task_tools::guide(given, waits);
     let outcome = match work.exchange(folder, (text, guide.as_deref()), goes_on) {
         Ok(outcome) => outcome,
         Err(outcome) => work.ended_by_error(outcome),
@@ -2050,16 +2107,22 @@ struct PromptParams<'a> {
 }
 
 /// The host as the ACP client of a task's agent.
-struct Work<'a> {
-    engine: &'a Arc<Engine>,
-    session: &'a Arc<Session>,
-    child: &'a Arc<Child>,
-    link: Arc<Link>,
+pub(super) struct Work<'a> {
+    pub(super) engine: &'a Arc<Engine>,
+    pub(super) session: &'a Arc<Session>,
+    pub(super) child: &'a Arc<Child>,
+    pub(super) link: Arc<Link>,
     choice: &'a Choice,
     next: u64,
-    said: Said,
+    pub(super) said: Said,
     /// The words that name a limit for the task's role.
-    phrases: Option<&'a [String]>,
+    pub(super) phrases: Option<&'a [String]>,
+    /// What the agent's program says of its background work, once its session is open.
+    pub(super) watch: Option<Arc<Watch>>,
+    /// Tool calls the agent said are in progress, by id, with their titles.
+    running: Vec<(String, String)>,
+    /// When the agent last sent an update.
+    pub(super) heard: Instant,
     cancelled_at: Option<Instant>,
     /// What the agent's `initialize` said of what it takes.
     takes: Option<Takes>,
@@ -2196,8 +2259,10 @@ impl Work<'_> {
             }
         };
         lock(&self.child.last_heading).clone_from(&heading);
+        self.watch = Some(background::watch(&id));
+        let mut mark = waiting::Mark::of(self.watch.as_deref());
         let mut turn = self.prompt(&id, text, guide)?;
-        let stop = loop {
+        let (stop, limit) = loop {
             let stop = turn
                 .get("stopReason")
                 .and_then(Value::as_str)
@@ -2214,18 +2279,46 @@ impl Work<'_> {
                 && (limit_meta(&turn).is_some()
                     || named_limit(self.said.last(), self.phrases).is_some())
             {
-                break stop;
+                break (stop, limit_meta(&turn));
+            }
+            // The turn's program has background work open, or turns of its own to take: the task goes on until they end.
+            if let Some(after) = mark.after(self.watch.as_deref()) {
+                let over = self.wait_for_work(&id, (stop, limit_meta(&turn)), heading, after)?;
+                heading = over.heading;
+                // What was sent to the task as the wait ended follows as any other words do.
+                let Some(next) = self.child.next_prompt() else {
+                    break (over.stop, over.limit);
+                };
+                self.keep_earlier(&over.stop, heading);
+                heading = next.heading;
+                lock(&self.child.last_heading).clone_from(&heading);
+                mark = waiting::Mark::of(self.watch.as_deref());
+                turn = self.prompt(&id, &next.prompt, None)?;
+                continue;
             }
             // What a run's holder sent while the turn ran is the agent's next prompt.
             let Some(next) = self.child.next_prompt() else {
-                break stop;
+                break (stop, limit_meta(&turn));
             };
             self.keep_earlier(&stop, heading);
             heading = next.heading;
             lock(&self.child.last_heading).clone_from(&heading);
+            mark = waiting::Mark::of(self.watch.as_deref());
             turn = self.prompt(&id, &next.prompt, None)?;
         };
-        let limit = limit_meta(&turn);
+        if self.watch.is_none()
+            || self
+                .watch
+                .as_ref()
+                .is_some_and(|w| w.seen().ended.is_empty())
+        {
+            self.child.leave_running(
+                self.running
+                    .iter()
+                    .map(|(_, title)| title.clone())
+                    .collect(),
+            );
+        }
         if stop == "refusal"
             && let Some(hit) = ending_limit(limit.clone(), self.said.last(), self.phrases)
         {
@@ -2254,7 +2347,7 @@ impl Work<'_> {
 
     /// Keeps what a turn that words follow replied, now, so that a later turn that fails takes nothing from it. One that
     /// did not end of itself (`stop`) is progress.
-    fn keep_earlier(&mut self, stop: &str, heading: Heading) {
+    pub(super) fn keep_earlier(&mut self, stop: &str, heading: Heading) {
         let (reply, cut, all) = self.said.take();
         let limit = self.engine.config.history_bytes;
         let mut turn = Turn {
@@ -2293,7 +2386,12 @@ impl Work<'_> {
     }
 
     /// One turn of the agent's session `session` on `text`, and `guide` as a block of its own: its answer.
-    fn prompt(&mut self, session: &str, text: &str, guide: Option<&str>) -> Result<Value, Outcome> {
+    pub(super) fn prompt(
+        &mut self,
+        session: &str,
+        text: &str,
+        guide: Option<&str>,
+    ) -> Result<Value, Outcome> {
         self.briefed = true;
         self.child.briefed.store(true, Ordering::SeqCst);
         text.clone_into(&mut lock(&self.child.last_prompt));
@@ -2417,7 +2515,7 @@ impl Work<'_> {
         }
     }
 
-    fn lost(&self) -> Outcome {
+    pub(super) fn lost(&self) -> Outcome {
         if self.child.cancelled() {
             Outcome::Cancelled
         } else {
@@ -2426,7 +2524,7 @@ impl Work<'_> {
     }
 
     /// What the agent sent on its own: an update to keep, or a request to answer.
-    fn incoming(&mut self, message: &Value) {
+    pub(super) fn incoming(&mut self, message: &Value) {
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
         let id = message.get("id").cloned();
         match (method, id) {
@@ -2456,6 +2554,7 @@ impl Work<'_> {
             })
             .unwrap_or("update");
         *lock(&self.child.activity) = Some((kind.to_owned(), crate::run::clock::now_ms()));
+        self.heard = Instant::now();
         if let (Some(conn), Some(session)) = (self.session.conn(), self.session.session_id()) {
             conn.notify(
                 json!({"sessionId": session, "taskId": self.child.task, "update": update}),
@@ -2475,6 +2574,9 @@ impl Work<'_> {
         if kind == "tool_call" {
             self.said.tool();
         }
+        if kind == "tool_call" || kind == "tool_call_update" {
+            self.running_call(update);
+        }
         if kind == "agent_thought_chunk" {
             self.said.thought();
         }
@@ -2486,6 +2588,22 @@ impl Work<'_> {
         {
             let message = update.get("messageId").and_then(Value::as_str);
             self.said.hear(text, message, limit);
+        }
+    }
+
+    /// Keeps the tool calls the agent said are in progress, for an agent whose program lists no background work.
+    fn running_call(&mut self, update: &Value) {
+        let Some(id) = update.get("toolCallId").and_then(Value::as_str) else {
+            return;
+        };
+        let title = update.get("title").and_then(Value::as_str);
+        match update.get("status").and_then(Value::as_str) {
+            Some("in_progress") if self.running.iter().all(|(known, _)| known != id) => {
+                self.running
+                    .push((id.to_owned(), title.unwrap_or(id).to_owned()));
+            }
+            Some("completed" | "failed") => self.running.retain(|(known, _)| known != id),
+            _ => {}
         }
     }
 

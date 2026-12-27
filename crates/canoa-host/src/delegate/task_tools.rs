@@ -163,8 +163,14 @@ pub(crate) const GUIDE_START: &str = "Task tools of this run";
 const TOLD: &str = "The one who started you says: ";
 
 /// The block of a run's first prompt that says how its agent reports, asks and attaches; `None` when it cannot.
-pub(crate) fn guide(given: Given) -> Option<String> {
+pub(crate) fn guide(given: Given, waits: bool) -> Option<String> {
     let program = canoa::brand::PROGRAM;
+    // Only an agent whose program lists its background work is waited for, so only such an agent is told so.
+    let background = if waits {
+        " The run goes on until the background work you started has ended: what a command or agent you left running brings back is your next turn."
+    } else {
+        ""
+    };
     match given {
         Given::Nothing => None,
         Given::Server => Some(format!(
@@ -174,7 +180,7 @@ pub(crate) fn guide(given: Given) -> Option<String> {
              of report and of attach may bring words from whoever holds this run: call report after each part of your work, and do \
              what the words ask. If a call of ask ends with no answer, or times out, do not ask it again: the question \
              stays open, and an answer reaches you as a later prompt. Only what you write after your last tool call is the run's \
-             reply, so put the whole report in your last message."
+             reply, so put the whole report in your last message.{background}"
         )),
         Given::Shell => Some(format!(
             "{GUIDE_START}: from your shell, `{program} task report TEXT [--percent N]` says what you are doing, \
@@ -184,7 +190,7 @@ pub(crate) fn guide(given: Given) -> Option<String> {
              bring words from whoever holds this run: report after each part of your work, and do what the words ask. Only what \
              you write after your last tool call is the run's reply, so put the whole report in your last message. `task ask` \
              waits for the answer, so give that command no time limit; if it ends with none, do not ask it again: the question \
-             stays open, and an answer reaches you as a later prompt."
+             stays open, and an answer reaches you as a later prompt.{background}"
         )),
     }
 }

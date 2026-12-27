@@ -1519,6 +1519,9 @@ pub struct DelegateConfig {
     pub wait_seconds: u64,
     /// `dial_seconds`: how long the host has to reach another machine's agent and prove its key, for a task handed there.
     pub dial_seconds: u64,
+    /// `background_ask_seconds`: how long the background work a task waits for says nothing before the host asks the task's
+    /// agent whether it still waits.
+    pub background_ask_seconds: u64,
 }
 
 impl DelegateConfig {
@@ -1540,6 +1543,8 @@ impl DelegateConfig {
     pub const DEFAULT_WAIT_SECONDS: u64 = 300;
     /// The default of `dial_seconds`.
     pub const DEFAULT_DIAL_SECONDS: u64 = 20;
+    /// The default of `background_ask_seconds`: half an hour, more than a long build or test run takes.
+    pub const DEFAULT_BACKGROUND_ASK_SECONDS: u64 = 1800;
 }
 
 impl Default for DelegateConfig {
@@ -1558,6 +1563,7 @@ impl Default for DelegateConfig {
             context_bytes: Self::DEFAULT_CONTEXT_BYTES,
             wait_seconds: Self::DEFAULT_WAIT_SECONDS,
             dial_seconds: Self::DEFAULT_DIAL_SECONDS,
+            background_ask_seconds: Self::DEFAULT_BACKGROUND_ASK_SECONDS,
         }
     }
 }
