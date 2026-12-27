@@ -12,7 +12,7 @@
 //! `sessionBudgetExceeded`, a limit no other account helps with, and one that starts with `limit` in `usageLimitExceeded`.
 //! A `limit` prompt holding `half way` says `Half of it is done.` first.
 //! For Claude Code, a prompt that starts with `hold` waits for a file `release` in its directory (`hold the limit` then ends in
-//! the limit), `cut short` ends at `max_tokens`, and `subagent` has a subagent speak before the turn's own last words.
+//! the limit), `cut short` (or `hold, cut short`) ends at `max_tokens`, and `subagent` has a subagent speak before the turn's own last words.
 //! With `STANDIN_TRANSCRIPTS` set, each keeps its session's file as the program does (Claude Code's transcript under
 //! `CLAUDE_CONFIG_DIR`, Codex's rollout under `CODEX_HOME`, then with a UUID for a thread), so the session can be read back and
 //! made another's; a turn that says `Half of it is done.` also leaves a tool call and its result there.
@@ -480,7 +480,7 @@ fn claude(args: &[String]) {
                         std::thread::sleep(std::time::Duration::from_millis(50));
                     }
                 }
-                if text.starts_with("cut short") {
+                if text.starts_with("cut short") || text.starts_with("hold, cut short") {
                     send(
                         &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
                         "message": {"id": format!("msg_standin_{turn}"), "type": "message", "role": "assistant",

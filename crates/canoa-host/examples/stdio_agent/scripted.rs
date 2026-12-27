@@ -46,7 +46,7 @@
 //! said, a line each; `Run ["PROGRAM", "ARG", ...]` runs a program with this agent's environment and says its exit code and
 //! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `CallLeft MILLIS SERVER TOOL ARGUMENTS` hangs up on a call not answered in that time and says `left`; `CallCancelled` sends `notifications/cancelled` for it then and keeps the connection, saying what the call was answered with; a prompt that starts `You asked` is said back after `heard: `; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER.
 //! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
-//! `Pause MS` waits MS milliseconds and says nothing; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
+//! `Pause MS` waits MS milliseconds and says nothing, and `Until PATH` waits, a minute at most, for that file to be there; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
 //! `cancelled`; `PermissionLeft` asks and ends its turn without waiting for the answer, as an agent's background work does;
 //! `Stream SECONDS` sends its reply a dot every 50 ms for SECONDS, then says `streamed`. `Raw LINE` writes LINE as it is;
 //! `Remember {"role", "text", "meta"?}` adds that to the history a later `session/load` replays, `meta` as its `_meta`.
@@ -1173,6 +1173,16 @@ impl Shared {
                         scope.spawn(move || self.delegated(session, step.trim(), blocks));
                     }
                 });
+                return Some("end_turn");
+            }
+            "Until" => {
+                // A turn a test ends when it chooses, by making the file.
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+                while !std::path::Path::new(rest.trim()).exists()
+                    && std::time::Instant::now() < until
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
                 return Some("end_turn");
             }
             "Pause" => {

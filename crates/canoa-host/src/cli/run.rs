@@ -910,19 +910,23 @@ fn ran_out_of(task: &coqui_a2a::model::Task) -> Option<crate::delegate::run::Ran
     serde_json::from_value::<crate::delegate::run::RanOut>(ran_out.clone()).ok()
 }
 
-/// The last words of a run: its reply, else what it wrote before it stopped, cut short.
+/// The last words of a run: its last turn's reply, else what it wrote last before it stopped, cut short.
 fn last_written(task: &coqui_a2a::model::Task) -> Option<String> {
-    let kept = |name: &str| {
-        let artifact = task
-            .artifacts
-            .as_ref()?
+    let progress = || {
+        let artifact =
+            task.artifacts.as_ref()?.iter().find(|artifact| {
+                artifact.name.as_deref() == Some(crate::delegate::run::PROGRESS)
+            })?;
+        let last = artifact
+            .parts
             .iter()
-            .find(|artifact| artifact.name.as_deref() == Some(name))?;
-        artifact.parts.iter().find_map(|part| part.text.clone())
+            .rev()
+            .find_map(|part| part.text.as_deref())?;
+        Some(last.trim_start().to_owned())
     };
-    let text = runner::result_text(task)
+    let text = runner::last_reply(task)
         .filter(|text| !text.is_empty())
-        .or_else(|| kept(crate::delegate::run::PROGRESS))?;
+        .or_else(progress)?;
     Some(text.chars().take(SAID_CHARS).collect())
 }
 

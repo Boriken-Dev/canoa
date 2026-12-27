@@ -396,6 +396,7 @@ fn done() -> Outcome {
     Outcome::Reply {
         text: String::new(),
         all: None,
+        heading: Box::default(),
         stop: "end_turn".to_owned(),
         cut: false,
         limit: None,

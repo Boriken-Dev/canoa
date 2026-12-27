@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{
-    Message, Part, Role, SendMessageConfiguration, SendMessageRequest, SendMessageResponse,
+    Message, Role, SendMessageConfiguration, SendMessageRequest, SendMessageResponse,
     StreamResponse, Task, TaskState,
 };
 use coqui_a2a::server::Reply;
@@ -420,13 +420,7 @@ fn describe(task: &Task, result_bytes: usize) -> Value {
         .iter()
         .flatten()
         .find(|artifact| artifact.artifact_id == "result")
-        .map(|artifact| {
-            artifact
-                .parts
-                .iter()
-                .filter_map(|part: &Part| part.text.as_deref())
-                .collect::<String>()
-        });
+        .map(crate::run::runner::joined);
     if let Some(result) = result {
         if result.len() > result_bytes {
             let mut end = result_bytes;
@@ -445,7 +439,7 @@ fn describe(task: &Task, result_bytes: usize) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use coqui_a2a::model::{Artifact, TaskStatus};
+    use coqui_a2a::model::{Artifact, Part, TaskStatus};
 
     use super::*;
 

@@ -442,7 +442,15 @@ fn a_question_whose_call_ended_stays_listed_and_a_late_answer_is_the_agents_next
             reply.contains("heard: You asked question-1") && reply.contains("> Which colour?"),
             "{how}: {reply}"
         );
-        assert_eq!(reply.matches("the blue one").count(), 1, "{how}: {reply}");
+        assert!(
+            reply.contains("--- reply to your answer to question-1: the blue one\n"),
+            "{how}: {reply}"
+        );
+        assert_eq!(
+            reply.matches("says to it now:\nthe blue one").count(),
+            1,
+            "{how}: {reply}"
+        );
     }
 }
 
@@ -1384,4 +1392,116 @@ fn a_number_that_names_no_option_is_refused_with_the_options_there_are() {
         assert_eq!(output.status.code(), Some(0), "{}", said(&output));
         assert_eq!(completed(&place, &id).trim(), answer);
     }
+}
+
+/// Both replies of a run that was sent words while it worked, as `run`, `--out` and `task ID` give them.
+const BOTH: &str = "the report\n\n--- reply to: Say a second answer\na second answer";
+
+/// A first turn that writes its report and ends once the file `gate` is there.
+fn reports_then_waits(gate: &std::path::Path) -> String {
+    steps(&[
+        "Narrate looking | the report".to_owned(),
+        format!("Until {}", gate.display()),
+    ])
+}
+
+/// `canoa run` with `more` arguments, its agent sent `words` while its first turn works; its id and what the command said.
+fn run_sent(place: &Place, more: &[&str], words: &str) -> (String, std::process::Output) {
+    let file = place
+        .scratch
+        .0
+        .join(format!("brief-{}.txt", super::nanos()));
+    let gate = place.scratch.0.join(format!("gate-{}", super::nanos()));
+    std::fs::write(&file, reports_then_waits(&gate)).expect("written");
+    let work = place.work();
+    let mut args = vec!["run", "--role", "r", "--cwd", work.to_str().expect("text")];
+    args.extend(["--brief", file.to_str().expect("text")]);
+    args.extend_from_slice(more);
+    let running = started(place, &args);
+    let id = place.begun()["id"].as_str().expect("an id").to_owned();
+    let output = place.run(&["task", &id, "--send", words]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("queued"),
+        "{}",
+        said(&output)
+    );
+    std::fs::write(&gate, "").expect("written");
+    let output = running.wait_with_output().expect("ends");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    (id, output)
+}
+
+#[test]
+fn words_sent_while_a_run_works_are_answered_after_its_report_not_over_it() {
+    let place = Place::new(&scripted());
+    let words = "Say a second answer";
+    let stdout =
+        |output: &std::process::Output| String::from_utf8_lossy(&output.stdout).into_owned();
+    // `run` alone, then `run --out`.
+    let (id, output) = run_sent(&place, &[], words);
+    assert_eq!(stdout(&output), format!("{BOTH}\n"), "{}", said(&output));
+    let file = place.scratch.0.join("reply.txt");
+    let (_, output) = run_sent(&place, &["--out", file.to_str().expect("text")], words);
+    assert_eq!(stdout(&output), "", "{}", said(&output));
+    assert_eq!(std::fs::read_to_string(&file).expect("written"), BOTH);
+    for args in [
+        &["task", id.as_str()][..],
+        &["task", &id, "--wait", "--timeout", "60"],
+    ] {
+        let output = place.run(args);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert!(stdout(&output).contains(BOTH), "{}", said(&output));
+    }
+    let output = place.run(&["task", &id, "--artifact", "result"]);
+    assert_eq!(stdout(&output), format!("{BOTH}\n"), "{}", said(&output));
+    let output = place.run(&["task", &id, "--json"]);
+    let row: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(row["reply"], BOTH, "{row}");
+    assert_eq!(
+        row["replies"],
+        serde_json::json!([
+            {"reply": "the report\n", "last": false},
+            {"reply": "a second answer", "answers": words, "last": true},
+        ]),
+        "{row}"
+    );
+    assert_eq!(
+        row["from_agent"]["said"], "looking\n\nthe report\n\na second answer",
+        "{row}"
+    );
+    let artifacts = row["task"]["artifacts"].as_array().expect("listed");
+    assert_eq!(artifacts.len(), 1, "{row}");
+    assert_eq!(
+        artifacts[0]["parts"].as_array().map(Vec::len),
+        Some(2),
+        "{row}"
+    );
+    // A later turn that never ends takes nothing from the report.
+    let gate = place.scratch.0.join("gate");
+    let id = place.detached(&reports_then_waits(&gate), &["--role", "r"]);
+    reaches(&place, &id, "working");
+    let output = place.run(&["task", &id, "--send", "McpCall"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    std::fs::write(&gate, "").expect("written");
+    let row = reaches(&place, &id, "input_required");
+    assert_eq!(row["reply"], "the report\n", "{row}");
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    reaches(&place, &id, "canceled");
+    let output = place.run(&["task", &id]);
+    assert!(stdout(&output).contains("the report"), "{}", said(&output));
+    // A run of one turn is as it was.
+    let id = place.detached("Say only this", &["--role", "r"]);
+    assert_eq!(completed(&place, &id), "only this\n");
+    let output = place.run(&["task", &id, "--json"]);
+    let row: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(row["reply"], "only this", "{row}");
+    assert!(row.get("replies").is_none(), "{row}");
+    assert!(
+        row["task"]["artifacts"][0]["parts"][0]
+            .get("metadata")
+            .is_none(),
+        "{row}"
+    );
 }

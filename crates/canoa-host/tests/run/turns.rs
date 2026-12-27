@@ -76,8 +76,63 @@ fn each_turns_reply_is_kept_in_order() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let reply = String::from_utf8_lossy(&output.stdout);
     let first = reply.find("Done: hold on");
+    let heading = reply.find("--- reply to: and then this");
     let second = reply.find("Done: and then this");
-    assert!(first.is_some() && first < second, "{reply}");
+    assert!(
+        first.is_some() && first < heading && heading < second,
+        "{reply}"
+    );
+    let row = row_of(&place, &id);
+    let replies = row["replies"].as_array().expect("replies");
+    assert_eq!(replies.len(), 2, "{row}");
+    assert_eq!(replies[1]["answers"], "and then this", "{row}");
+    assert_eq!(replies[1]["last"], true, "{row}");
+}
+
+/// The run `id` as `task ID --json` has it.
+fn row_of(place: &super::Place, id: &str) -> serde_json::Value {
+    let shown = place.run(&["task", id, "--json"]);
+    serde_json::from_slice(&shown.stdout).expect("json")
+}
+
+#[test]
+fn a_turn_cut_short_that_words_follow_is_progress_and_no_reply() {
+    let place = both("claude", "codex");
+    let id = sent_while_held(&place, "hold, cut short", "and then this");
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let row = row_of(&place, &id);
+    let reply = row["reply"].as_str().expect("a reply");
+    assert!(
+        reply.starts_with("--- reply to: and then this\nDone: and then this")
+            && !reply.contains("Part of it."),
+        "{row}"
+    );
+    let shown = place.run(&["task", &id, "--artifact", "progress"]);
+    let progress = String::from_utf8_lossy(&shown.stdout);
+    assert_eq!(progress.trim(), "Part of it.", "{}", said(&shown));
+    assert!(
+        row.to_string()
+            .contains("turn 1 stopped before its reply was done (max_tokens)"),
+        "{row}"
+    );
+}
+
+#[test]
+fn a_turns_reply_stays_when_the_turn_after_it_stops_short() {
+    let place = both("claude", "codex");
+    let id = sent_while_held(&place, "hold on", "cut short");
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    let row = row_of(&place, &id);
+    let reply = row["reply"].as_str().expect("a reply");
+    assert!(
+        reply.contains("Done: hold on") && !reply.contains("Part of it."),
+        "{row}"
+    );
+    let shown = place.run(&["task", &id, "--artifact", "progress"]);
+    let progress = String::from_utf8_lossy(&shown.stdout);
+    assert_eq!(progress.trim(), "Part of it.", "{}", said(&shown));
 }
 
 #[test]

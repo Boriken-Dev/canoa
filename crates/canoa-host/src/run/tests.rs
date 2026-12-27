@@ -172,6 +172,44 @@ fn a_runner_opens_one_task_in_process_and_writes_nothing_of_the_home_but_runs() 
 }
 
 #[test]
+fn chunks_of_a_reply_are_joined_as_they_are_and_a_part_that_answers_words_begins_another() {
+    use coqui_a2a::model::{Artifact, Part};
+
+    let part = |text: &str, answers: Option<&str>| {
+        let mut part = Part::text(text);
+        part.metadata = answers.map(|words| {
+            core::iter::once(("answers".to_owned(), serde_json::Value::from(words))).collect()
+        });
+        part
+    };
+    let artifact = |parts| Artifact {
+        artifact_id: "result".to_owned(),
+        parts,
+        ..Artifact::default()
+    };
+    let chunked = artifact(vec![part("hel", None), part("lo\n", None)]);
+    assert_eq!(runner::joined(&chunked), "hello\n");
+    let two = artifact(vec![
+        part("hel", None),
+        part("lo\n", None),
+        part("done\n", Some("more")),
+    ]);
+    assert_eq!(runner::joined(&two), "hello\n\n--- reply to: more\ndone");
+    // A turn after one that said nothing still says what it answers.
+    let later = artifact(vec![part("done", Some("more"))]);
+    assert_eq!(runner::joined(&later), "--- reply to: more\ndone");
+    // What a follow-up is told was said last is the last turn's reply alone.
+    let task = coqui_a2a::model::Task {
+        artifacts: Some(vec![Artifact {
+            name: Some("result".to_owned()),
+            ..two
+        }]),
+        ..coqui_a2a::model::Task::default()
+    };
+    assert_eq!(runner::last_reply(&task).as_deref(), Some("done\n"));
+}
+
+#[test]
 fn a_runners_pipe_answers_the_homes_key_and_refuses_any_other() {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;

@@ -35,6 +35,7 @@ use crate::config::RoleMember;
 use crate::local::{Link, LinkError};
 use crate::profile::{APPROVALS_AT_START, PROFILE_META};
 use crate::roles::switch::{self, CONTINUE};
+use crate::run::runner::{self, Heading};
 
 /// How long a task's agent has to end its turn after it was told to cancel, before its process is ended.
 pub(crate) const GRACE: Duration = Duration::from_secs(3);
@@ -52,6 +53,8 @@ pub(crate) enum Outcome {
         all: Option<String>,
         stop: String,
         cut: bool,
+        /// What the turn answered, when it was not the task's first. Boxed to keep this enum small: it is an error type too.
+        heading: Box<Heading>,
         /// What the agent said of the limit that ended its turn, in the answer's `_meta`, when it said.
         limit: Option<Box<LimitHit>>,
     },
@@ -330,10 +333,49 @@ fn offered(option: String, options: &[String]) -> Result<String, String> {
     }
 }
 
+/// Words that wait for the agent: the prompt that gives them to it, and what the reply to that prompt is headed by.
+struct Queued {
+    prompt: String,
+    heading: Heading,
+}
+
+/// The most characters of the words a reply answers that the task keeps, as of a brief it keeps only a title: they are the
+/// caller's own, and only tell the replies apart.
+const ANSWERS_CHARS: usize = 80;
+
+/// The heading of the reply to `words`, which answered `question` when it is named.
+fn heading(words: &str, question: Option<String>) -> Heading {
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let kept = if line.chars().count() <= ANSWERS_CHARS {
+        line
+    } else {
+        let cut: String = line.chars().take(ANSWERS_CHARS - 1).collect();
+        format!("{cut}\u{2026}")
+    };
+    Heading {
+        answers: Some(kept),
+        question,
+        again: false,
+    }
+}
+
+/// The reply of one turn of the task, as it is kept.
+struct Turn {
+    reply: String,
+    /// All the turn said, when that is more than the reply.
+    all: Option<String>,
+    heading: Heading,
+    cut: bool,
+    /// Nothing of the reply was kept.
+    lost: bool,
+    /// The reason the turn stopped, when it did not end of itself: what it wrote is no reply.
+    stopped: Option<String>,
+}
+
 /// A run's prompts sent while a turn ran.
 #[derive(Default)]
 struct Inbox {
-    prompts: VecDeque<String>,
+    prompts: VecDeque<Queued>,
     /// The task's work ended: nothing more is taken.
     closed: bool,
 }
@@ -365,16 +407,21 @@ pub(crate) struct Child {
     unanswered: Mutex<Vec<Unanswered>>,
     /// A run's prompts sent while a turn ran, each the agent's next prompt once the turn ends.
     inbox: Mutex<Inbox>,
+    /// The replies of the task's turns, in order, over every attempt. All but the last are the replies to the turns that words
+    /// followed.
+    turns: Mutex<Vec<Turn>>,
     /// Set when the agent was given no task tools, so nothing but its next prompt can bring it what is queued.
     untooled: AtomicBool,
     /// What was given to an agent after its task, by a prompt or a tool's answer: whoever starts the task over is told too.
     given: Mutex<Vec<String>>,
-    /// What each turn that another followed replied, in order.
-    replies: Mutex<Vec<String>>,
     /// Whether any agent was ever sent the task's text.
     briefed: AtomicBool,
     /// What the agent was last sent.
     last_prompt: Mutex<String>,
+    /// What the reply to that is headed by.
+    last_heading: Mutex<Heading>,
+    /// Set for a start that asks the last words again, whose reply is headed as theirs was.
+    repeating: AtomicBool,
     /// Whether the agent's last attempt to reopen a session failed.
     unresumed: AtomicBool,
     /// Set when the task failed with no agent ever sent it, so nothing was done.
@@ -405,11 +452,13 @@ impl Child {
             asked: core::sync::atomic::AtomicU64::new(0),
             unanswered: Mutex::new(Vec::new()),
             inbox: Mutex::new(Inbox::default()),
+            turns: Mutex::new(Vec::new()),
             untooled: AtomicBool::new(false),
             given: Mutex::new(Vec::new()),
-            replies: Mutex::new(Vec::new()),
             briefed: AtomicBool::new(false),
             last_prompt: Mutex::new(String::new()),
+            last_heading: Mutex::new(Heading::default()),
+            repeating: AtomicBool::new(false),
             unresumed: AtomicBool::new(false),
             never_started: AtomicBool::new(false),
             session: Mutex::new(None),
@@ -595,7 +644,10 @@ impl Child {
             );
             return;
         }
-        inbox.prompts.push_back(asked.prompt(answer));
+        inbox.prompts.push_back(Queued {
+            prompt: asked.prompt(answer),
+            heading: heading(answer, Some(asked.id.clone())),
+        });
     }
 
     /// Says what the agent reports, `message`, as the task's status: a working one, or, while a question waits, the question's
@@ -678,7 +730,10 @@ impl Child {
             Answer::Option(option) => offered(option, &unanswered[at].options)?,
         };
         // A refusal (the queue full, the work ended) leaves the question listed.
-        let with_report = self.queue(unanswered[at].prompt(&words))?;
+        let with_report = self.push(Queued {
+            prompt: unanswered[at].prompt(&words),
+            heading: heading(&words, Some(unanswered[at].id.clone())),
+        })?;
         unanswered.remove(at);
         Ok(Reached::Prompt { with_report })
     }
@@ -690,6 +745,13 @@ impl Child {
     ///
     /// The task's work has ended (a follow-up is a new run), or the queue is full.
     pub(crate) fn queue(&self, text: String) -> Result<bool, String> {
+        self.push(Queued {
+            heading: heading(&text, None),
+            prompt: text,
+        })
+    }
+
+    fn push(&self, queued: Queued) -> Result<bool, String> {
         let mut inbox = lock(&self.inbox);
         if inbox.closed {
             return Err("the task has ended: a message to it now starts a follow-up".to_owned());
@@ -699,26 +761,132 @@ impl Child {
                 "{MAX_QUEUED} messages already wait for the agent's turn to end"
             ));
         }
-        inbox.prompts.push_back(text);
+        inbox.prompts.push_back(queued);
         Ok(!self.untooled.load(Ordering::SeqCst))
     }
 
     /// Takes every message that waits, for a tool's answer: none of them is a prompt afterwards.
     pub(super) fn take_queued(&self) -> Vec<String> {
-        let taken: Vec<String> = lock(&self.inbox).prompts.drain(..).collect();
+        let taken: Vec<String> = lock(&self.inbox)
+            .prompts
+            .drain(..)
+            .map(|queued| queued.prompt)
+            .collect();
         lock(&self.given).extend(taken.iter().cloned());
         taken
     }
 
     /// The prompt that waits longest, or `None`, after which nothing more is queued: the task's work ends.
-    fn next_prompt(&self) -> Option<String> {
+    fn next_prompt(&self) -> Option<Queued> {
         let mut inbox = lock(&self.inbox);
         let next = inbox.prompts.pop_front();
         match &next {
-            Some(words) => lock(&self.given).push(words.clone()),
+            Some(words) => lock(&self.given).push(words.prompt.clone()),
             None => inbox.closed = true,
         }
         next
+    }
+
+    /// Keeps the reply of a turn that ended. The replies together hold at most `limit` bytes, and an earlier one is never cut
+    /// to make room for a later one.
+    fn keep_turn(&self, mut turn: Turn, limit: usize) {
+        let mut turns = lock(&self.turns);
+        let held: usize = turns.iter().map(|turn| turn.reply.len()).sum();
+        let room = limit.saturating_sub(held);
+        if turn.reply.len() > room {
+            turn.reply.truncate(turn.reply.floor_char_boundary(room));
+            turn.lost = turn.reply.is_empty();
+            turn.cut = !turn.lost;
+        }
+        turns.push(turn);
+    }
+
+    /// Whether a turn's reply is kept.
+    fn replied(&self) -> bool {
+        lock(&self.turns).iter().any(|turn| !turn.reply.is_empty())
+    }
+
+    /// Writes the replies so far as the task's `result` artifact, a part for each turn that said something. Why, when the task
+    /// would not take it.
+    fn write_replies(&self, store: &TaskStore, limit: usize) -> Option<String> {
+        let turns = lock(&self.turns);
+        let parts: Vec<Part> = turns
+            .iter()
+            .filter(|turn| !turn.reply.is_empty())
+            .map(|turn| {
+                let mut part = Part::text(turn.reply.clone());
+                if turn.heading != Heading::default() {
+                    part.metadata = match serde_json::to_value(&turn.heading) {
+                        Ok(Value::Object(metadata)) => Some(metadata),
+                        _ => None,
+                    };
+                }
+                part
+            })
+            .collect();
+        if parts.is_empty() {
+            return None;
+        }
+        let said = turns.iter().any(|turn| turn.all.is_some()).then(|| {
+            let each: Vec<&str> = turns
+                .iter()
+                .map(|turn| turn.all.as_deref().unwrap_or(&turn.reply).trim_end())
+                .filter(|said| !said.is_empty())
+                .collect();
+            let mut said = each.join("\n\n");
+            // One turn's words were bounded as they were heard; several keep the newest.
+            if turns.len() > 1 && said.len() > limit {
+                said.drain(..said.ceil_char_boundary(said.len() - limit));
+            }
+            said
+        });
+        let artifact = Artifact {
+            artifact_id: "result".to_owned(),
+            name: Some("result".to_owned()),
+            parts,
+            metadata: said.map(|said| {
+                core::iter::once((runner::SAID.to_owned(), Value::String(said))).collect()
+            }),
+            ..Artifact::default()
+        };
+        // The replies matter more than what else was said, so a task short of room drops that first.
+        let bare = Artifact {
+            metadata: None,
+            ..artifact.clone()
+        };
+        store
+            .add_artifact(&self.task, artifact, false, true)
+            .or_else(|_| store.add_artifact(&self.task, bare, false, true))
+            .err()
+            .map(|error| error.message)
+    }
+
+    /// What of the turns' replies is not there, or not all of it, in words.
+    fn turn_notes(&self) -> Vec<String> {
+        let turns = lock(&self.turns);
+        let one = turns.len() == 1;
+        turns
+            .iter()
+            .enumerate()
+            .filter_map(|(at, turn)| {
+                let at = at + 1;
+                if let Some(stop) = &turn.stopped {
+                    Some(format!(
+                        "turn {at} stopped before its reply was done ({stop}): what it wrote is the artifact {PROGRESS}"
+                    ))
+                } else if turn.lost {
+                    Some(format!(
+                        "the reply of turn {at} was not kept: the replies reached history_bytes"
+                    ))
+                } else if !turn.cut {
+                    None
+                } else if one {
+                    Some("the reply was cut at history_bytes".to_owned())
+                } else {
+                    Some(format!("the reply of turn {at} was cut at history_bytes"))
+                }
+            })
+            .collect()
     }
 
     /// What ends the task's work when it is stopped at once.
@@ -959,7 +1127,13 @@ fn run(job: Job) {
     if matches!(outcome, Outcome::Failed(_)) && !remote && !child.briefed.load(Ordering::SeqCst) {
         child.never_started.store(true, Ordering::SeqCst);
     }
-    settle(&session, &child, outcome, no_other);
+    settle(
+        &session,
+        &child,
+        outcome,
+        no_other,
+        engine.config.history_bytes,
+    );
     if child.served().is_some() {
         tell_served(&session, &child);
     }
@@ -1475,28 +1649,37 @@ fn note(text: &str) -> Message {
     Message::text(Role::Agent, format!("note-{}", text.len()), text)
 }
 
-/// Keeps what the agent wrote in a turn that did not end as a reply: progress, never the task's reply.
+/// Keeps what the agent wrote in a turn that did not end as a reply: progress, never the task's reply. Each such turn's is a
+/// part of its own.
 fn keep_progress(store: &TaskStore, task: &str, text: String) {
-    if !text.trim().is_empty() {
-        let artifact = Artifact {
-            artifact_id: PROGRESS.to_owned(),
-            name: Some(PROGRESS.to_owned()),
-            parts: vec![Part::text(text)],
-            ..Artifact::default()
-        };
-        let _ = store.add_artifact(task, artifact, false, true);
+    if text.trim().is_empty() {
+        return;
     }
+    let follows = store
+        .snapshot(task)
+        .and_then(|task| task.artifacts)
+        .is_some_and(|kept| kept.iter().any(|one| one.artifact_id == PROGRESS));
+    // The parts read as one text where they are joined.
+    let text = if follows { format!("\n\n{text}") } else { text };
+    let artifact = Artifact {
+        artifact_id: PROGRESS.to_owned(),
+        name: Some(PROGRESS.to_owned()),
+        parts: vec![Part::text(text)],
+        ..Artifact::default()
+    };
+    let _ = store.add_artifact(task, artifact, true, true);
 }
 
-fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<String>) {
+/// Ends the task with `outcome`; `limit` bounds the replies kept.
+fn settle(
+    session: &Session,
+    child: &Child,
+    outcome: Outcome,
+    no_other: Option<String>,
+    limit: usize,
+) {
     let store = &session.store;
     let task = &child.task;
-    let earlier = core::mem::take(&mut *lock(&child.replies));
-    // A reply a turn gave stays the task's, however its work ended after it.
-    let completes = matches!(&outcome, Outcome::Reply { stop, .. } if stop == "end_turn");
-    if !completes && !matches!(outcome, Outcome::Cancelled) {
-        keep_reply(store, task, earlier.clone(), None);
-    }
     let ended = match outcome {
         Outcome::Cancelled => return,
         Outcome::Limited { progress, hit } => {
@@ -1537,20 +1720,30 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
             )),
         ),
         Outcome::Reply {
-            text, mut all, cut, ..
+            text,
+            mut all,
+            cut,
+            heading,
+            ..
         } => {
             let text_was_empty = text.is_empty();
             if text_was_empty && let Some(before) = all.take() {
                 keep_progress(store, task, before);
             }
-            let mut replies = earlier;
-            if !text_was_empty {
-                replies.push(text);
-            }
-            keep_reply(store, task, replies, all);
-            let mut said = Vec::new();
-            if cut {
-                said.push("the reply was cut at history_bytes".to_owned());
+            child.keep_turn(
+                Turn {
+                    reply: text,
+                    all,
+                    heading: *heading,
+                    cut,
+                    lost: false,
+                    stopped: None,
+                },
+                limit,
+            );
+            let mut said = child.turn_notes();
+            if let Some(why) = child.write_replies(store, limit) {
+                said.push(format!("the reply was not kept: {why}"));
             }
             if text_was_empty {
                 said.push("the agent gave no final message".to_owned());
@@ -1558,42 +1751,15 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
             let message = (!said.is_empty()).then(|| note(&said.join("; ")));
             store.update_status(task, TaskState::Completed, message)
         }
-        Outcome::Failed(why) => store.update_status(task, TaskState::Failed, Some(note(&why))),
+        Outcome::Failed(why) => {
+            let mut said = vec![why];
+            said.extend(child.turn_notes());
+            store.update_status(task, TaskState::Failed, Some(note(&said.join("; "))))
+        }
         Outcome::Rejected(why) => store.update_status(task, TaskState::Rejected, Some(note(&why))),
     };
     // A task cancelled meanwhile is already over, and says so.
     drop(ended);
-}
-
-/// The task's reply, the artifact `result`: each turn's a part of its own, in order. `all` is all that the last turn said,
-/// when that is more than its reply.
-fn keep_reply(store: &TaskStore, task: &str, replies: Vec<String>, all: Option<String>) {
-    let last = replies.len().saturating_sub(1);
-    let parts: Vec<Part> = replies
-        .into_iter()
-        .enumerate()
-        .map(|(at, reply)| {
-            // The parts read as one text where they are joined.
-            Part::text(if at < last {
-                format!("{}\n\n", reply.trim_end())
-            } else {
-                reply
-            })
-        })
-        .collect();
-    if parts.is_empty() {
-        return;
-    }
-    let artifact = Artifact {
-        artifact_id: "result".to_owned(),
-        name: Some("result".to_owned()),
-        parts,
-        metadata: all.map(|all| {
-            core::iter::once((crate::run::runner::SAID.to_owned(), Value::String(all))).collect()
-        }),
-        ..Artifact::default()
-    };
-    let _ = store.add_artifact(task, artifact, false, true);
 }
 
 fn drive(
@@ -1648,6 +1814,7 @@ fn drive(
     if child.cancelled() {
         return Outcome::Cancelled;
     }
+    child.repeating.store(untaken, Ordering::SeqCst);
     // A silent turn's own words are asked again: they may be ones sent while the task ran.
     let silent = lock(&child.last_prompt).clone();
     let task = if untaken {
@@ -2019,6 +2186,16 @@ impl Work<'_> {
                 self.choose(&opened, &id, (category, what), wanted)?;
             }
         }
+        // An attempt after one that replied says that its own reply is another's, unless it asks the same words again.
+        let mut heading = if self.child.repeating.swap(false, Ordering::SeqCst) {
+            lock(&self.child.last_heading).clone()
+        } else {
+            Heading {
+                again: self.child.replied(),
+                ..Heading::default()
+            }
+        };
+        lock(&self.child.last_heading).clone_from(&heading);
         let mut turn = self.prompt(&id, text, guide)?;
         let stop = loop {
             let stop = turn
@@ -2039,16 +2216,14 @@ impl Work<'_> {
             {
                 break stop;
             }
-            // What a run's holder sent while the turn ran is the agent's next prompt; the last turn's reply is the task's.
+            // What a run's holder sent while the turn ran is the agent's next prompt.
             let Some(next) = self.child.next_prompt() else {
                 break stop;
             };
-            // This turn's reply stays the task's: the next one's does not take its place.
-            let (reply, _, _) = self.said.take();
-            if !reply.is_empty() {
-                lock(&self.child.replies).push(reply);
-            }
-            turn = self.prompt(&id, &next, None)?;
+            self.keep_earlier(&stop, heading);
+            heading = next.heading;
+            lock(&self.child.last_heading).clone_from(&heading);
+            turn = self.prompt(&id, &next.prompt, None)?;
         };
         let limit = limit_meta(&turn);
         if stop == "refusal"
@@ -2072,8 +2247,34 @@ impl Work<'_> {
             all,
             stop,
             cut,
+            heading: Box::new(heading),
             limit,
         })
+    }
+
+    /// Keeps what a turn that words follow replied, now, so that a later turn that fails takes nothing from it. One that
+    /// did not end of itself (`stop`) is progress.
+    fn keep_earlier(&mut self, stop: &str, heading: Heading) {
+        let (reply, cut, all) = self.said.take();
+        let limit = self.engine.config.history_bytes;
+        let mut turn = Turn {
+            reply,
+            all,
+            heading,
+            cut,
+            lost: false,
+            stopped: None,
+        };
+        if stop != "end_turn" {
+            let wrote = turn.all.take().unwrap_or_else(|| turn.reply.clone());
+            keep_progress(&self.session.store, &self.child.task, wrote);
+            turn.reply = String::new();
+            turn.cut = false;
+            turn.stopped = Some(stop.to_owned());
+        }
+        self.child.keep_turn(turn, limit);
+        // A task that will not take it now says so when it ends.
+        let _ = self.child.write_replies(&self.session.store, limit);
     }
 
     /// A request that ended in an error whose words name a limit: the work ended on the limit, not on a fault.
@@ -2458,6 +2659,47 @@ mod tests {
         // The model is chosen once its session is open, and a workspace is for another machine: neither is in `initialize`.
         assert_eq!(meta.len(), 3, "{chosen}");
         assert_eq!(chosen["method"], json!(null));
+    }
+
+    #[test]
+    fn the_replies_of_all_turns_fit_history_bytes_and_an_earlier_one_is_not_cut_for_a_later_one() {
+        use super::{Child, Heading, Turn, lock};
+        let child = Child::new("task-1".to_owned(), "a task".to_owned(), "ana".to_owned());
+        for reply in ["report", "ans\u{e9}wer", "\u{e9}nd"] {
+            let turn = Turn {
+                reply: reply.to_owned(),
+                all: None,
+                heading: Heading::default(),
+                cut: false,
+                lost: false,
+                stopped: None,
+            };
+            child.keep_turn(turn, 10);
+        }
+        let kept: Vec<String> = lock(&child.turns)
+            .iter()
+            .map(|turn| turn.reply.clone())
+            .collect();
+        // The letter that would be split is left out.
+        assert_eq!(kept, ["report", "ans", ""]);
+        assert_eq!(
+            child.turn_notes(),
+            [
+                "the reply of turn 2 was cut at history_bytes",
+                "the reply of turn 3 was not kept: the replies reached history_bytes",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reply_is_headed_by_one_line_of_the_words_it_answers_cut_as_a_title_is() {
+        let short = super::heading("go\non", Some("question-1".to_owned()));
+        assert_eq!(short.answers.as_deref(), Some("go on"));
+        assert_eq!(short.question.as_deref(), Some("question-1"));
+        let long = super::heading(&"a".repeat(200), None);
+        let kept = long.answers.expect("kept");
+        assert_eq!(kept.chars().count(), 80, "{kept}");
+        assert!(kept.ends_with('\u{2026}'), "{kept}");
     }
 
     #[test]

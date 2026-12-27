@@ -17,12 +17,12 @@ use std::time::{Duration, Instant};
 use cabuya::auth::Identity;
 use coqui_a2a::error::{A2aError, ErrorKind};
 use coqui_a2a::model::{
-    CancelTaskRequest, Message, Role, SendMessageConfiguration, SendMessageRequest,
+    Artifact, CancelTaskRequest, Message, Role, SendMessageConfiguration, SendMessageRequest,
     SendMessageResponse, Task, TaskState,
 };
 use coqui_a2a::{Agent as _, Caller, Watch};
 use coqui_peer_webcrypto::TrustStore;
-use serde::Deserialize as _;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::records::{self, Run, Runs, state};
@@ -272,31 +272,127 @@ pub(crate) fn state_of(task: &TaskState) -> &'static str {
     }
 }
 
-/// The reply of a task: the text of its `result` artifact.
-pub(crate) fn result_text(task: &Task) -> Option<String> {
+/// The `result` artifact of a task.
+fn result_artifact(task: &Task) -> Option<&Artifact> {
     task.artifacts
-        .as_ref()?
         .iter()
+        .flatten()
         .find(|artifact| artifact.name.as_deref() == Some("result"))
-        .map(|artifact| {
-            artifact
-                .parts
-                .iter()
-                .filter_map(|part| part.text.as_deref())
-                .collect::<String>()
+}
+
+/// The reply of the last turn that gave one, with no heading.
+pub(crate) fn last_reply(task: &Task) -> Option<String> {
+    result_artifact(task)
+        .and_then(|artifact| replies_of(artifact).pop())
+        .map(|reply| reply.reply)
+}
+
+/// What a reply after the first answers, as the metadata of its part of the `result` artifact says. A first reply has none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Heading {
+    /// The words the turn was given, on one line and cut short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) answers: Option<String>,
+    /// The question those words answered once the agent had gone on without them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) question: Option<String>,
+    /// The task had started again on another member, after the replies before this one.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub(crate) again: bool,
+}
+
+impl Heading {
+    /// The line above the reply where all of them are shown together.
+    fn line(&self) -> Option<String> {
+        match (&self.answers, &self.question) {
+            (Some(words), Some(id)) => Some(format!("--- reply to your answer to {id}: {words}")),
+            (Some(words), None) => Some(format!("--- reply to: {words}")),
+            (None, _) => self
+                .again
+                .then(|| "--- reply of the task started again on another member".to_owned()),
+        }
+    }
+}
+
+/// One turn's reply, as `--json` lists them when there are several.
+#[derive(Debug, Serialize)]
+pub(crate) struct Reply {
+    pub(crate) reply: String,
+    #[serde(flatten)]
+    pub(crate) heading: Heading,
+    /// Set on the final reply of a task that has ended.
+    pub(crate) last: bool,
+}
+
+/// The replies the parts of an artifact hold, in order: a part that says what it answers begins one, and any other goes on with
+/// the one before it, as the chunks of a streamed artifact do.
+pub(crate) fn replies_of(artifact: &Artifact) -> Vec<Reply> {
+    let mut replies: Vec<Reply> = Vec::new();
+    for part in &artifact.parts {
+        let Some(text) = part.text.as_deref() else {
+            continue;
+        };
+        let heading = part
+            .metadata
+            .clone()
+            .and_then(|metadata| Heading::deserialize(Value::Object(metadata)).ok())
+            .unwrap_or_default();
+        match replies.last_mut() {
+            Some(reply) if heading == Heading::default() => reply.reply.push_str(text),
+            _ => replies.push(Reply {
+                reply: text.to_owned(),
+                heading,
+                last: false,
+            }),
+        }
+    }
+    replies
+}
+
+/// All the text of an artifact: one reply as it is, and several in order, each after the first under what it answers.
+pub(crate) fn joined(artifact: &Artifact) -> String {
+    let replies = replies_of(artifact);
+    if let [only] = replies.as_slice()
+        && only.heading.line().is_none()
+    {
+        return only.reply.clone();
+    }
+    let each: Vec<String> = replies
+        .iter()
+        .map(|reply| match reply.heading.line() {
+            Some(line) => format!("{line}\n{}", reply.reply.trim_end()),
+            None => reply.reply.trim_end().to_owned(),
         })
+        .collect();
+    each.join("\n\n")
+}
+
+/// The reply of a task: the text of its `result` artifact, every turn's in order.
+pub(crate) fn result_text(task: &Task) -> Option<String> {
+    result_artifact(task).map(joined)
+}
+
+/// The replies of a task one by one, when it has more than a single first one.
+pub(crate) fn replies(task: &Task) -> Vec<Reply> {
+    let mut replies = result_artifact(task).map(replies_of).unwrap_or_default();
+    if matches!(replies.as_slice(), [only] if only.heading == Heading::default()) {
+        return Vec::new();
+    }
+    if task.status.state.is_terminal()
+        && let Some(last) = replies.last_mut()
+    {
+        last.last = true;
+    }
+    replies
 }
 
 /// The metadata key of a `result` artifact holding all the agent said in its turn, a blank line at each tool call, when that
 /// is more than the reply.
 pub(crate) const SAID: &str = "said";
 
-/// All the task's agent said in the turn that replied, when that is more than [`result_text`].
+/// All the task's agent said in the turns that replied, when that is more than [`result_text`].
 pub(crate) fn said_text(task: &Task) -> Option<String> {
-    task.artifacts
-        .as_ref()?
-        .iter()
-        .find(|artifact| artifact.name.as_deref() == Some("result"))?
+    result_artifact(task)?
         .metadata
         .as_ref()?
         .get(SAID)?

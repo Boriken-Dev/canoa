@@ -660,6 +660,9 @@ struct Printed<'a> {
     state: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reply: Option<String>,
+    /// The replies one by one, when `reply` holds several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    replies: Vec<runner::Reply>,
     #[serde(skip_serializing_if = "Option::is_none")]
     from_agent: Option<FromAgent>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -688,6 +691,7 @@ pub(super) fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
         id: &row.id,
         state: shown,
         reply: task.as_ref().and_then(runner::result_text),
+        replies: task.as_ref().map(runner::replies).unwrap_or_default(),
         from_agent: task.as_ref().map(from_agent),
         left_out: task.as_ref().map(runner::left_out).unwrap_or_default(),
         row: fields,
@@ -700,12 +704,11 @@ pub(super) fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
 
 /// The text of an artifact; `None` for one that holds none.
 fn text_of(artifact: &Artifact) -> Option<String> {
-    let texts: Vec<&str> = artifact
+    artifact
         .parts
         .iter()
-        .filter_map(|part| part.text.as_deref())
-        .collect();
-    (!texts.is_empty()).then(|| texts.concat().replace("\r\n", "\n"))
+        .any(|part| part.text.is_some())
+        .then(|| runner::joined(artifact).replace("\r\n", "\n"))
 }
 
 /// The file an attachment was read from, under the run's folder; none for text, or for a path that would leave the folder.
@@ -751,8 +754,13 @@ fn left_by(row: &Run, task: &Task) -> Vec<String> {
         .map(|reply| said::shown(reply))
         .collect();
     if runner::said_text(task).is_some() {
+        let which = if runner::replies(task).is_empty() {
+            "this reply"
+        } else {
+            "these replies"
+        };
         lines.push(format!(
-            "[more was said before this reply: {} task {} --json has all of it, under from_agent.said]",
+            "[more was said before {which}: {} task {} --json has all of it, under from_agent.said]",
             canoa::brand::PROGRAM,
             row.id
         ));

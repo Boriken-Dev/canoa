@@ -167,8 +167,10 @@ fn the_second_try_after_a_silent_turn_asks_what_that_turn_was_asked() {
     std::fs::write(place.work().join("release"), "").expect("written");
     let output = finished(&place, &next);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = String::from_utf8_lossy(&output.stdout);
     assert!(
-        String::from_utf8_lossy(&output.stdout).contains("Done: mute once, then this"),
+        reply.contains("--- reply to: mute once, then this\nDone: mute once, then this")
+            && !reply.contains("another member"),
         "{}",
         said(&output)
     );
