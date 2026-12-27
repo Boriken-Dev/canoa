@@ -31,6 +31,13 @@ use crate::delegate::{self, ChildContext};
 /// never reaches an agent, since the cleaner drops every line that holds it.
 pub(crate) const NOTICE_META: &str = "dev.boriken.canoa/notice";
 
+/// The words the programs themselves say a limit with: narrow enough to take out of an agent's work.
+const PROGRAMS_LIMIT_WORDS: [&str; 3] = [
+    "usage limit reached",
+    "hit your limit",
+    "hit your usage limit",
+];
+
 /// How long the turn that continues a moved session may run before the host gives up waiting for it.
 const CONTINUE_FOR: Duration = Duration::from_secs(3600);
 
@@ -193,13 +200,7 @@ pub(crate) fn convert(
             })
             .unwrap_or(false)
     });
-    let mut cleaning = Cleaning::new(phrases)
-        .notice_key(NOTICE_META)
-        .ended_by_limit(ended);
-    if let Some(report) = report {
-        cleaning = cleaning.report(report);
-    }
-    let cleaned = coqui_acp_pool::clean(&history, &cleaning);
+    let cleaned = cleaned_of(&history, phrases, ended, report);
     match hands.import(to, &cleaned.document, cwd) {
         Ok(imported) => Ok(Converted { imported, cleaned }),
         Err(why) => Err(Unconverted {
@@ -207,6 +208,30 @@ pub(crate) fn convert(
             history: Some(Box::new(history)),
         }),
     }
+}
+
+/// `history` without the limit's words: by the harness's report or the role's phrases, then by the programs' own wording,
+/// which a report's positions may miss in an exported history.
+fn cleaned_of(
+    history: &Document,
+    phrases: &[&str],
+    ended: bool,
+    report: Option<&LimitHit>,
+) -> coqui_acp_pool::Cleaned {
+    let mut cleaning = Cleaning::new(phrases)
+        .notice_key(NOTICE_META)
+        .ended_by_limit(ended);
+    if let Some(report) = report {
+        cleaning = cleaning.report(report);
+    }
+    let first = coqui_acp_pool::clean(history, &cleaning);
+    if !ended {
+        return first;
+    }
+    let again = Cleaning::new(&PROGRAMS_LIMIT_WORDS).notice_key(NOTICE_META);
+    let mut cleaned = coqui_acp_pool::clean(&first.document, &again);
+    cleaned.limit_text_left = first.limit_text_left && cleaned.removed.limit_text == 0;
+    cleaned
 }
 
 /// The host's [`Starter`] for one session that moves: the session's folder, the words that name a limit, and, once the import is made,

@@ -718,6 +718,8 @@ pub(crate) struct Job {
     pub(crate) moved_from: Option<super::role::Seat>,
     /// What the run it follows last wrote.
     pub(crate) said: Option<String>,
+    /// The limit that ended the run it follows, when one did.
+    pub(crate) limit: Option<Box<LimitHit>>,
 }
 
 /// Starts the task's thread.
@@ -752,6 +754,7 @@ fn run(job: Job) {
         mut goes_on,
         moved_from,
         said,
+        limit,
     } = job;
     let mut text = text;
     if let (Some(from), Some(run)) = (moved_from, role.as_mut()) {
@@ -762,7 +765,7 @@ fn run(job: Job) {
             goes_on.take().as_deref(),
             &folder,
             run.phrases.as_deref(),
-            (None, None),
+            (limit.is_some().then_some(true), limit.as_deref()),
         ) {
             Ok(done) => {
                 goes_on = Some(done.imported.session);
@@ -872,6 +875,9 @@ pub(crate) struct RanOut {
     /// Why no other member of the role could go on with it.
     #[serde(rename = "noOther", skip_serializing_if = "Option::is_none")]
     pub(crate) no_other: Option<String>,
+    /// The limit as the agent reported it, without its words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) report: Option<Box<LimitHit>>,
 }
 
 impl RanOut {
@@ -926,6 +932,13 @@ fn without_limit_lines(text: &str, own: Option<&[String]>) -> String {
         .filter(|line| named_limit(line, own).is_none())
         .collect();
     kept.join("\n")
+}
+
+/// `hit` without the words the limit was said in.
+fn wordless(hit: &LimitHit) -> LimitHit {
+    let mut hit = hit.clone();
+    hit.text = None;
+    hit
 }
 
 /// What ran out, in words of this host's own.
@@ -1269,6 +1282,7 @@ fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<S
                 what: what_ran_out(&hit),
                 refills_at: crate::usage_splice::lapses_at(&hit),
                 no_other,
+                report: Some(Box::new(wordless(&hit))),
             };
             let why = format!("{} ran out of usage: {}", child.source(), ran_out.words());
             child.ran_out(ran_out);

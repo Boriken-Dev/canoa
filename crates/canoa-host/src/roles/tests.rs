@@ -91,6 +91,29 @@ impl Hands for Fake {
     }
 }
 
+#[test]
+fn a_limit_a_program_words_its_own_way_is_not_carried() {
+    let recorded = Rc::new(Recorded::default());
+    let hands = Fake {
+        history: history("You've hit your limit."),
+        recorded: Rc::clone(&recorded),
+    };
+    let member = RoleMember::default();
+    super::switch::convert(
+        &hands,
+        (&member, &member),
+        ("s", "."),
+        &["usage limit"],
+        (Some(true), None),
+    )
+    .map_err(|unconverted| unconverted.why)
+    .expect("converted");
+    let carried = recorded.imported.borrow();
+    let carried = carried.as_ref().expect("imported").to_string();
+    let carried = carried.expect("written");
+    assert!(!carried.contains("hit your limit"), "{carried}");
+}
+
 /// The history of a session whose last turn a limit ended, with a notice of the host's in it.
 fn history(limit: &str) -> Document {
     history_ended(

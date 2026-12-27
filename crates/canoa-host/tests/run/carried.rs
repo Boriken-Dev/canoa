@@ -57,3 +57,15 @@ fn a_move_carries_what_the_program_itself_kept() {
         said(&waited)
     );
 }
+
+#[test]
+fn a_message_after_a_limit_said_plainly_carries_none_of_its_words() {
+    let (place, id) = out_of_claude("limit, half way, plainly");
+    let waited = send_on(&place, &id, "carry on");
+    assert_eq!(waited.status.code(), Some(0), "{}", said(&waited));
+    let held = sessions(&place, "codex");
+    assert!(
+        held.contains("Half of it is done.") && !held.contains("hit your limit"),
+        "{held}"
+    );
+}

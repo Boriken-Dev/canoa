@@ -522,7 +522,11 @@ fn claude(args: &[String]) {
                 if (text.starts_with("limit") || text.starts_with("hold the limit"))
                     && limited_here()
                 {
-                    let said = format!("Claude AI usage limit reached|{LIMIT_RESET}");
+                    let said = if text.contains("plainly") {
+                        "You've hit your limit".to_owned()
+                    } else {
+                        format!("Claude AI usage limit reached|{LIMIT_RESET}")
+                    };
                     if text.contains("half way") {
                         let half = json!({"id": format!("msg_standin_{turn}_half"), "type": "message", "role": "assistant",
                             "model": "standin-small", "content": [{"type": "text", "text": "Half of it is done."}],

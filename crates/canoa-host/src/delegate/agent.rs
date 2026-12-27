@@ -463,6 +463,7 @@ impl DelegationAgent {
             choice,
             moved_from,
             said: goes_on.as_ref().and_then(|goes_on| goes_on.said.clone()),
+            limit: goes_on.as_ref().and_then(|goes_on| goes_on.limit.clone()),
             goes_on: goes_on.map(|goes_on| goes_on.session),
         };
         if let Err(error) = child::start(job) {

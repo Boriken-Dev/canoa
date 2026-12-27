@@ -63,6 +63,9 @@ pub(crate) struct GoesOn {
     /// What the earlier run last wrote, for a member that cannot be given its session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) said: Option<String>,
+    /// The limit that ended it, as its agent reported it, so that a member given its session is not given the limit's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) limit: Option<Box<coqui_acp_api::LimitHit>>,
 }
 
 impl GoesOn {
