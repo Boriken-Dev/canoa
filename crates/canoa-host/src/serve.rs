@@ -513,11 +513,12 @@ pub(crate) fn applied_profile(config: &Config, entry: &Entry) -> String {
 }
 
 /// A profile a session would not get as canoa.cfg writes it: what the start-up log and `canoa check` say.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub(crate) struct ProfileProblem {
     pub(crate) entry: String,
     pub(crate) profile: String,
     /// Whether the entry, or a role's member of it, names the profile; false for the default one.
+    #[serde(skip)]
     pub(crate) named: bool,
     pub(crate) why: String,
 }

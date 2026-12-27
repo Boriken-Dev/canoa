@@ -1239,6 +1239,23 @@ fn check_says_why_a_named_profile_cannot_be_offered_and_exits_non_zero() {
         "{}",
         said(&output)
     );
+
+    let output = place.run(&["check", "--format", "json"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    let line = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["problem"]["profile"] == "p")
+        .unwrap_or_else(|| panic!("a problem line: {}", said(&output)));
+    let problem = &line["problem"];
+    assert_eq!(problem["entry"], "ana", "{line}");
+    assert!(
+        problem["why"]
+            .as_str()
+            .is_some_and(|why| why.starts_with("overlay:team: left out: it is not installed")),
+        "{line}"
+    );
+    assert!(problem.get("named").is_none(), "{line}");
 }
 
 #[test]

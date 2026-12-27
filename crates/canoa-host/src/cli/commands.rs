@@ -805,6 +805,12 @@ pub(super) fn container_entry(
     )))
 }
 
+/// A `check --format json` line for a profile an entry cannot offer.
+#[derive(serde::Serialize)]
+struct ProblemLine<'a> {
+    problem: &'a crate::serve::ProfileProblem,
+}
+
 pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> {
     let layers = layers_of(args, front, true)?;
     let config = Config::load_layers(&layers).map_err(Failed::usage)?;
@@ -869,12 +875,7 @@ pub(super) fn check(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> 
     let problems = crate::serve::profile_problems(&config);
     for problem in &problems {
         let line = match args.format {
-            Format::Json => serde_json::json!({"problem": {
-                "entry": problem.entry,
-                "profile": problem.profile,
-                "why": problem.why,
-            }})
-            .to_string(),
+            Format::Json => serde_json::to_string(&ProblemLine { problem }).unwrap_or_default(),
             Format::Text => format!(
                 "problem: {} profile {}: {}",
                 problem.entry, problem.profile, problem.why
