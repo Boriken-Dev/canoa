@@ -247,18 +247,16 @@ fn environment(
         .collect()
 }
 
-/// Installs `identities` of a case in a folder of their own as the app does (files, and the record naming their digest), and
-/// reads them back through the host. Returns the profile, the layers' merge and what was noted.
+/// Installs the `overlays` of a case in a folder of their own as the app does (files, and the record naming their digest), and
+/// reads them back through the host, whose profile lists only `identities`. Returns the profile, the layers' merge and what
+/// was noted.
 fn install(
     temp: &Temp,
     overlays: &Value,
     files: &Value,
     identities: &[String],
 ) -> Result<(HostProfile, Effective, Vec<super::super::Item>), String> {
-    for identity in identities {
-        let Some(manifest) = overlays.get(identity) else {
-            continue;
-        };
+    for (identity, manifest) in overlays.as_object().into_iter().flatten() {
         let listed = with_named_files(manifest, files_of(&files[identity]));
         for (path, text) in with_manifest(manifest, listed) {
             temp.write(&format!("overlays/{identity}/{path}"), text.as_bytes());
@@ -868,15 +866,44 @@ fn compose_case(case: &Value) -> Outcome {
         .map(|item| format!("{} {}: {}", item.layer, item.key, item.how))
         .collect();
     if expect.get("error").is_some() {
-        return Outcome::Failed(format!(
-            "expected {expect}, the host activates {active:?} and says {said:?}"
-        ));
+        // The host leaves out what is in the cycle, and says the chain of each.
+        let chain = strings(&expect["chain"]);
+        let reported = expect["error"] == "cycle"
+            && !chain.is_empty()
+            && chain.iter().all(|name| {
+                !active.contains(&name.as_str())
+                    && said.iter().any(|said| {
+                        said.starts_with(&format!("overlay:{name} overlay: "))
+                            && said.contains(&format!("({})", chain.join(" -> ")))
+                    })
+            });
+        return if reported {
+            Outcome::Passed
+        } else {
+            Outcome::Failed(format!(
+                "expected {expect}, the host activates {active:?} and says {said:?}"
+            ))
+        };
     }
     if json!(active) != expect["active"] {
         return Outcome::Failed(format!(
             "expected active {}, got {active:?} {said:?}",
             expect["active"]
         ));
+    }
+    for missing in expect["missing"].as_array().into_iter().flatten() {
+        let (by, name) = (
+            missing[0].as_str().unwrap_or_default(),
+            missing[1].as_str().unwrap_or_default(),
+        );
+        if !said.iter().any(|said| {
+            said.starts_with(&format!("overlay:{name} overlay: "))
+                && (by.is_empty() || said.contains(&format!("required by {by}")))
+        }) {
+            return Outcome::Failed(format!(
+                "expected {name} missing for {by:?}, the host says {said:?}"
+            ));
+        }
     }
     let Some(facts) = facts else {
         return Outcome::Passed;
