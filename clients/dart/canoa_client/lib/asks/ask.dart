@@ -298,6 +298,13 @@ const askTurnMeta = 'dev.boriken.canoa/turn';
   return refs.isEmpty ? null : (text, refs);
 }
 
+/// The text and the asks of one of the prompts `history/export` names in `turns` as the host's own, or null for any other.
+(String, List<String>)? askTurnNamed(Object? turn) {
+  if (turn is! Map || turn['service'] != 'asks' || turn['text'] is! String) return null;
+  final refs = _texts(turn['refs']);
+  return refs.isEmpty ? null : (turn['text'] as String, refs);
+}
+
 /// What [turn]'s text says of each of the asks [refs]: the line naming it and what follows until the next, in the order sent. Null
 /// for an ask the text names on no line of its own.
 Map<String, String?> askTurnBlocks(String turn, List<String> refs) {

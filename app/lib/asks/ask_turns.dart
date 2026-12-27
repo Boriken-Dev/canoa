@@ -20,6 +20,11 @@ final class AskTurns {
     if (askTurnOf(update) case (final text, final refs)) _refs[text.trim()] = refs;
   }
 
+  /// Keeps a turn the host names beside a history it recorded, whose lines carry no mark.
+  void recorded(Object? turn) {
+    if (askTurnNamed(turn) case (final text, final refs)) _refs[text.trim()] = refs;
+  }
+
   List<String>? refsOf(String text) => _refs.isEmpty ? null : _refs[text.trim()];
 }
 

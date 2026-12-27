@@ -150,14 +150,22 @@ List<({MessageRole role, String text})> historyMessages(String history, {int lim
   return out;
 }
 
-/// What the host holds of a session, as one text: its pages joined, at most [pages] of them.
-Future<String> sessionHistory(ControlClient control, {required String entry, required String session, int pages = 16}) async {
+/// What the host holds of a session, as one text: its pages joined, at most [pages] of them. [onHostTurn] is told each prompt
+/// among them that the host names as a turn of its own, which the text's lines do not say.
+Future<String> sessionHistory(
+  ControlClient control, {
+  required String entry,
+  required String session,
+  int pages = 16,
+  void Function(Object? turn)? onHostTurn,
+}) async {
   final text = StringBuffer();
   String? after;
   for (var page = 0; page < pages; page++) {
     final answer = await control.call('history/export', {'entry': entry, 'session': session, 'after': ?after});
     if (answer is! Map || answer['text'] is! String) throw StateError('the host sent no history');
     text.write(answer['text']);
+    if (answer['turns'] case final List<Object?> turns when onHostTurn != null) turns.forEach(onHostTurn);
     after = answer['next'] as String?;
     if (after == null) break;
   }

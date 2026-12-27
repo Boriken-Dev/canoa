@@ -2307,12 +2307,15 @@ class _CanoaAppState extends State<CanoaApp> {
   Future<List<AcpSessionInfo>> _importedFor(ChatSession session) async => importedSessions(await _control!.ready(), session.agent);
 
   /// What the host recorded of a session, for one whose agent replays nothing when it is opened again.
-  Future<List<({MessageRole role, String text})>> _recordedText(String entry, String session) async =>
-      historyMessages(await sessionHistory(await _control!.ready(), entry: entry, session: session));
+  Future<List<({MessageRole role, String text})>> _recordedText(String entry, String session) async => historyMessages(
+    await sessionHistory(await _control!.ready(), entry: entry, session: session, onHostTurn: store.askTurns.recorded),
+  );
 
   /// Shows what an imported session says, read back from the host's copy.
   Future<void> _showImported(ChatSession from, AcpSessionInfo info) async {
-    final said = historyMessages(await sessionHistory(await _control!.ready(), entry: from.agent, session: info.id));
+    final said = historyMessages(
+      await sessionHistory(await _control!.ready(), entry: from.agent, session: info.id, onHostTurn: store.askTurns.recorded),
+    );
     store.showImported(title: info.title ?? 'Imported session', agent: from.agent, said: said);
   }
 

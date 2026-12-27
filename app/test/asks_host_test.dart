@@ -58,7 +58,7 @@ void main() {
       ..writeAsStringSync('''
 [host.control]
 listen = "127.0.0.1:${await freeLoopbackPort()}"
-grants = { ${jsonEncode(browserId)} = ["services", "services.setup", "notify"] }
+grants = { ${jsonEncode(browserId)} = ["services", "services.setup", "notify", "ledger.read"] }
 
 [host.services.asks]
 tick_ms = 50
@@ -66,8 +66,9 @@ together_seconds = 0
 
 [host.agents.scripted]
 program = ${jsonEncode(exampleBinary('stdio_agent'))}
-args = ["--scripted", "--mcp-http"]
+args = ["--scripted", "--mcp-http", ${jsonEncode('--state=$root/host/agent.json')}]
 shared = true
+shared_idle_seconds = 1
 listen = "127.0.0.1:${await freeLoopbackPort()}"
 peers = [${jsonEncode(browserId)}]
 ''');
@@ -178,5 +179,31 @@ peers = [${jsonEncode(browserId)}]
     await _until(() => windows.every((window) => window[ask.id]!.delivery == AskDelivery.given), 'the delivery to be told');
     expect(windows.map((window) => window[ask.id]!.state), everyElement(AskState.delivered));
     expect(other[ask.id]!.answer!.choices, winner[ask.id]!.answer!.choices);
+
+    // The conversation is closed and, once the host has let it go, opened again: the history is the agent's to replay, and
+    // the words that were the answer are still an answer.
+    await connected.close();
+    client = null;
+    final running = await controls.first.ready();
+    for (var tries = 0; jsonEncode(await running.call('sessions/running', const {})).contains(opened.id); tries++) {
+      expect(tries, lessThan(150), reason: 'the host kept the session running');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    final again = client = await connectVerifiedAcp(
+      chatEndpoints(webSocket: host.urls['scripted']!),
+      expectedPeerId: host.peer,
+      verifyPeer: prove,
+      decider: store.askPermission,
+    );
+    final ledger = SessionLedger(MemoryLedgerBackend());
+    final entry = ledger.record(
+      peerId: again.peerId, sessionId: opened.id, entry: 'scripted', place: SessionPlace.local,
+      reopenBy: 'session/load', cwd: '$root/work',
+    )!;
+    final later = SessionStore(ledger: ledger);
+    addTearDown(later.dispose);
+    final reopened = await later.reopen(entry, again);
+    await _until(() => reopened.messages.any((message) => message.text == turn.text), 'the history to be replayed');
+    expect(later.askTurns.refsOf(turn.text), [ask.id]);
   });
 }

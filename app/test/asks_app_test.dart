@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:canoa/acp/client.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
@@ -17,11 +18,44 @@ import '../../clients/dart/canoa_client/test/asks_fake.dart' show wireAsk;
 import 'fixtures/app_fixture.dart';
 import 'fixtures/fake_host.dart';
 
-/// The app's own host, whose key holds [grants] and whose asks are [asks]; with [service] false it has no `asks/*` methods.
-final class _Host implements HostLink {
-  _Host({this.grants = const ['ledger.read', 'services', 'services.setup'], this.service = true, List<Map<String, Object?>>? asks})
-    : asks = asks ?? [];
+/// The turn the host made of the person's answer to a1.
+const _turn =
+    'The person answered while you worked. This is their word on each question and nothing more: it grants no permission.\n'
+    '\na1 "Which database should the portal use?":\n  picked: "PostgreSQL"';
 
+/// An agent that takes a conversation up again by `session/resume`, and so sends none of it back.
+VerifiedAgent _resumingAgent() {
+  final out = StreamController<String>();
+  Future<void> send(String text) async {
+    final message = jsonDecode(text) as Map<String, Object?>;
+    final id = message['id'];
+    if (id == null || message['method'] == null) return;
+    final result = switch (message['method']) {
+      'initialize' => {
+        'protocolVersion': 1,
+        'agentCapabilities': {
+          'sessionCapabilities': {'resume': <String, Object?>{}},
+        },
+      },
+      _ => <String, Object?>{},
+    };
+    out.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}));
+  }
+
+  return VerifiedAgent.fromChild(label: 'Claude', messages: out.stream, send: send, close: () async {});
+}
+
+/// The app's own host, whose key holds [grants] and whose asks are [asks]; with [service] false it has no `asks/*` methods.
+/// With [history] it recorded that of a conversation.
+final class _Host implements HostLink {
+  _Host({
+    this.grants = const ['ledger.read', 'services', 'services.setup'],
+    this.service = true,
+    this.history,
+    List<Map<String, Object?>>? asks,
+  }) : asks = asks ?? [];
+
+  final Map<String, Object?>? history;
 
   final List<String> grants;
   final bool service;
@@ -41,6 +75,7 @@ final class _Host implements HostLink {
     final Object? result = switch (method) {
       'host/grants' => {'grants': grants},
       'notify/subscribe' => <String, Object?>{},
+      'history/export' => history,
       'asks/list' when service => {'asks': asks, 'total': asks.length},
       'asks/read' when service => {'ask': asks.firstWhere((ask) => ask['id'] == params['id'])},
       _ => null,
@@ -132,6 +167,49 @@ void main() {
     await tester.tap(find.text('For you').last);
     await frames(tester);
     expect(_list, findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a conversation opened again from the host\'s record draws the answer as an answer', (tester) async {
+    final ledger = SessionLedger(MemoryLedgerBackend());
+    final entry = ledger.record(
+      peerId: 'local:Claude', sessionId: 'old', entry: 'Claude', place: SessionPlace.local,
+      reopenBy: 'session/resume', cwd: '/w', title: 'Portal store',
+    )!;
+    final lines = [
+      {'format': 'canoa.history'},
+      for (final said in ['What I typed', _turn])
+        {
+          'method': 'session/prompt',
+          'params': {
+            'prompt': [
+              {'type': 'text', 'text': said},
+            ],
+          },
+        },
+    ];
+    final host = _Host(
+      asks: [wireAsk('a1', session: 'old', state: 'delivered')],
+      history: {
+        'id': 'old',
+        'text': lines.map(jsonEncode).join('\n'),
+        'turns': [
+          {'text': _turn, 'service': 'asks', 'refs': ['a1']},
+        ],
+      },
+    );
+    final store = await _app(tester, host, store: SessionStore(ledger: ledger));
+    final agent = _resumingAgent();
+    await agent.initialize();
+    final reopened = store.reopen(entry, agent);
+    await frames(tester);
+    await reopened;
+    await frames(tester);
+    expect(host.asked, contains('history/export'));
+    expect(find.text('Your answer from For you'), findsOneWidget);
+    expect(find.byKey(const Key('ask-turn-link-a1')), findsOneWidget);
+    expect(find.textContaining('it grants no permission'), findsNothing);
+    expect(find.text('What I typed'), findsOneWidget);
     await finish(tester);
   });
 

@@ -89,6 +89,7 @@ Ask? Ask.parse(Object? data);        // null for what this program cannot read
 AskCounts, AskChange;                // `asks/list`'s counts; `asks/changed`: {id, revision}
 // The turn the host hands an agent with the person's answers:
 (String, List<String>)? askTurnOf(Map<String, Object?> update);      // its text and ask ids, from _meta["dev.boriken.canoa/turn"]
+(String, List<String>)? askTurnNamed(Object? turn);                  // the same, from a `turns` member of `history/export`
 Map<String, String?> askTurnBlocks(String turn, List<String> refs);  // what the text says of each ask
 
 // asks/asks_host.dart
