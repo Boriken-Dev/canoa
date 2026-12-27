@@ -299,7 +299,6 @@ impl Sites {
             return verdict;
         };
         // What cannot be read here opens nothing: the scope has made it one object, whose parameters are one too.
-        // typed-boundary: free-form the client's own request, passed on as it is
         let Ok(asked) = serde_json::from_slice::<Opens>(bytes) else {
             return verdict;
         };
