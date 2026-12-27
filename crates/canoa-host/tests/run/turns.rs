@@ -100,3 +100,27 @@ fn words_sent_to_a_turn_that_hits_a_limit_reach_the_member_that_takes_the_run() 
         0
     );
 }
+
+#[test]
+fn the_reply_is_written_to_out_by_the_run_itself() {
+    let place = both("claude", "codex");
+    let out = place.scratch.0.join("reply.txt");
+    // Detached, and nothing waits on it with the file named: the run is what writes it.
+    let id = place.detached(
+        "subagent",
+        &["--role", "r", "--out", out.to_str().expect("text")],
+    );
+    let ended = finished(&place, &id);
+    assert_eq!(ended.status.code(), Some(0), "{}", said(&ended));
+    assert_eq!(
+        std::fs::read_to_string(&out).expect("written").trim(),
+        "Mine alone."
+    );
+    let sent = place.run(&["task", &id, "--send", "once more"]);
+    assert_eq!(sent.status.code(), Some(0), "{}", said(&sent));
+    let next = String::from_utf8_lossy(&sent.stdout).trim().to_owned();
+    let ended = finished(&place, &next);
+    assert_eq!(ended.status.code(), Some(0), "{}", said(&ended));
+    let written = std::fs::read_to_string(&out).expect("written");
+    assert!(written.contains("Done: once more"), "{written}");
+}

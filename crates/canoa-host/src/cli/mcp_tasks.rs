@@ -775,7 +775,7 @@ impl Server {
             (&home, &rows),
             &row,
             &brief,
-            (row.config.as_deref(), true, start.left_out),
+            (row.config.as_deref(), true, start.left_out, None),
         )?;
         begun_result(&home, &rows, begun)
     }

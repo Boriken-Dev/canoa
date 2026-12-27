@@ -1567,17 +1567,24 @@ fn follow_up(
             ));
         }
     }
-    // What the run was told to leave out, its follow-up leaves out too.
-    let left_out: Vec<String> = task_of(row)
-        .and_then(|task| task.metadata?.remove(crate::delegate::run::LEFT_OUT))
-        .and_then(|names| serde_json::from_value(names).ok())
+    // What the run was told to leave out and where to write its reply hold for its follow-up too.
+    let kept = task_of(row)
+        .and_then(|task| task.metadata)
         .unwrap_or_default();
+    let left_out: Vec<String> = kept
+        .get(crate::delegate::run::LEFT_OUT)
+        .and_then(|names| serde_json::from_value(names.clone()).ok())
+        .unwrap_or_default();
+    let out = kept
+        .get(crate::delegate::run::OUT_FILE)
+        .and_then(Value::as_str)
+        .map(PathBuf::from);
     super::run::begin(
         front,
         (home, rows),
         &follow_up,
         text,
-        (follow_up.config.as_deref(), true, &left_out),
+        (follow_up.config.as_deref(), true, &left_out, out.as_deref()),
     )
 }
 

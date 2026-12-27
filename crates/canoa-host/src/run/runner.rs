@@ -622,7 +622,7 @@ pub(crate) fn drive(
     bound: &Bound,
     keeper: &Keeper,
     (config, mut row): (&Config, Run),
-    request: SendMessageRequest,
+    (request, out): (SendMessageRequest, Option<&std::path::Path>),
     stopped: &AtomicBool,
 ) -> (Run, Ended) {
     let watch = Watch::new();
@@ -693,6 +693,11 @@ pub(crate) fn drive(
                     .get_or_insert_with(Map::new)
                     .insert(LEFT_OUT.to_owned(), Value::from(left_out));
             }
+            if let Some(out) = out.and_then(std::path::Path::to_str) {
+                task.metadata
+                    .get_or_insert_with(Default::default)
+                    .insert(crate::delegate::run::OUT_FILE.to_owned(), out.into());
+            }
             let text = serde_json::to_string(&task).unwrap_or_default();
             if text != seen {
                 seen = text.clone();
@@ -724,6 +729,12 @@ pub(crate) fn drive(
                         .and_then(|agent| super::seats::login_of(config, agent, None));
                 }
                 if task.status.state.is_terminal() {
+                    // The reply's file is the run's, written before the row says it ended, whoever still waits for it.
+                    if let (Some(out), Some(reply)) = (out, result_text(&task))
+                        && let Err(error) = std::fs::write(out, reply)
+                    {
+                        tracing::warn!("the reply was not written to {}: {error}", out.display());
+                    }
                     row.ended = Some(now_ms());
                     if let Some(ran_out) = ran_out(&task) {
                         row.last_kind = Some(super::USED_UP.to_owned());

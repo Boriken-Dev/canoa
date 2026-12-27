@@ -70,7 +70,8 @@ pub(super) struct RunArgs {
     /// more than once.
     #[arg(long = "not", value_name = "NAME", conflicts_with = "agent")]
     pub(super) left_out: Vec<String>,
-    /// Write the agent's reply to this file rather than standard output.
+    /// Write the agent's reply to this file rather than standard output. The run writes it when it ends, also with --detach,
+    /// and so do its follow-ups.
     #[arg(long)]
     pub(super) out: Option<PathBuf>,
     /// Print the run as JSON.
@@ -164,7 +165,11 @@ pub(super) struct Start<'a> {
 /// `canoa run`.
 pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     if let Some(id) = &args.runner {
-        return hold(id, (args.config.as_deref(), &args.left_out), front);
+        return hold(
+            id,
+            (args.config.as_deref(), &args.left_out, args.out.as_deref()),
+            front,
+        );
     }
     let start = Start {
         role: args.role.as_deref(),
@@ -442,7 +447,7 @@ pub(super) fn launch(
         (home, rows),
         row,
         brief,
-        (config, shown.detach, left_out),
+        (config, shown.detach, left_out, shown.out),
     )?;
     after(front, (home, rows), begun, shown)
 }
@@ -490,11 +495,21 @@ pub(super) fn begin(
     (home, rows): (&Home, &Runs),
     row: &Run,
     brief: &str,
-    (config, detached, left_out): (Option<&str>, bool, &[String]),
+    (config, detached, left_out, out): (Option<&str>, bool, &[String], Option<&Path>),
 ) -> Result<Begun, Failed> {
+    // The runner is told the whole path: it does not work where this command does.
+    let out = out
+        .map(std::path::absolute)
+        .transpose()
+        .map_err(Failed::run)?;
     let id = row.id.clone();
     let dir = runs::run_dir(home.dir(), &id);
-    let mut child = start_runner(&id, (&dir, detached), (config, left_out), front)?;
+    let mut child = start_runner(
+        &id,
+        (&dir, detached),
+        (config, left_out, out.as_deref()),
+        front,
+    )?;
     // The brief goes to the runner over its standard input, never through a file another process could change meanwhile; a
     // runner that refused before reading it ends, which the loop below reports.
     if let Some(mut input) = child.stdin.take() {
@@ -583,7 +598,7 @@ pub(super) fn brief_of(text: String) -> Result<String, Failed> {
 fn start_runner(
     id: &str,
     (dir, detached): (&Path, bool),
-    (config, left_out): (Option<&str>, &[String]),
+    (config, left_out, out): (Option<&str>, &[String], Option<&Path>),
     front: &dyn Front,
 ) -> Result<std::process::Child, Failed> {
     let program = front
@@ -602,6 +617,11 @@ fn start_runner(
         .args(["run", "--runner", id])
         // Told to the runner and kept nowhere: a follow-up runs on the member that ran.
         .args(left_out.iter().map(|name| format!("--not={name}")))
+        .args(out.map(|out| {
+            let mut argument = std::ffi::OsString::from("--out=");
+            argument.push(out);
+            argument
+        }))
         // A run started from a run's agent's shell hands its task's bearer to nothing it starts.
         .env_remove(canoa::brand::TASK_URL)
         .env_remove(canoa::brand::TASK_TOKEN)
@@ -658,7 +678,7 @@ pub(super) fn home_key(home: &Home) -> Result<cabuya::auth::Identity, String> {
 /// `canoa run --runner ID`: takes the run, then holds it to its end. A run another runner holds, or that ended, is refused.
 fn hold(
     id: &str,
-    (config, left_out): (Option<&str>, &[String]),
+    (config, left_out, out): (Option<&str>, &[String], Option<&Path>),
     front: &dyn Front,
 ) -> Result<(), Failed> {
     if !runs::is_id(id) {
@@ -702,7 +722,7 @@ fn hold(
     match serve_run(
         id,
         &home,
-        (config, left_out),
+        (config, left_out, out),
         front,
         (&keeper, &mut row),
         seats,
@@ -735,7 +755,7 @@ fn hold(
 fn serve_run(
     id: &str,
     home: &Home,
-    (config, left_out): (Option<&str>, &[String]),
+    (config, left_out, out): (Option<&str>, &[String], Option<&Path>),
     front: &dyn Front,
     (keeper, row): (&runner::Keeper, &mut Run),
     seats: Option<std::sync::Arc<runs::seats::SeatBook>>,
@@ -839,7 +859,13 @@ fn serve_run(
     let ended = if keeper.lost() {
         (row.clone(), runner::Ended::Lost)
     } else {
-        runner::drive(&bound, keeper, (&served, row.clone()), request, &canceled)
+        runner::drive(
+            &bound,
+            keeper,
+            (&served, row.clone()),
+            (request, out),
+            &canceled,
+        )
     };
     stopping.store(true, core::sync::atomic::Ordering::SeqCst);
     let _ = serving.join();

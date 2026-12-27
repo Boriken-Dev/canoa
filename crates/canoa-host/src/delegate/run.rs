@@ -30,6 +30,8 @@ use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 pub(crate) const RAN_OUT: &str = "ranOut";
 /// The key of a run's task's metadata that names the members it left out, which its follow-ups leave out too.
 pub(crate) const LEFT_OUT: &str = "leftOut";
+/// The key of a run's task's metadata that names the file its reply is written to, which its follow-ups write too.
+pub(crate) const OUT_FILE: &str = "out";
 pub(crate) use super::child::{PROGRESS, RanOut};
 
 /// The key of a message's metadata that names the question it answers (the id of the status message that asked it).

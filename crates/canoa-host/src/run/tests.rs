@@ -127,7 +127,7 @@ fn run_once(home: &Path, cfg: &Path, folder: &Path) -> Run {
     let keeper = runner::Keeper::start(runs, &runs_dir, (&id, "runner-test"), None);
     let stopped = AtomicBool::new(false);
     let request = runner::request((&id, row.title.as_deref()), &ask, "Say hello", None);
-    let (ended, how) = runner::drive(&bound, &keeper, (&served, *row), request, &stopped);
+    let (ended, how) = runner::drive(&bound, &keeper, (&served, *row), (request, None), &stopped);
     assert_eq!(how, runner::Ended::Final);
     bound.stop();
     assert!(keeper.finish(&ended), "the last row is written");
