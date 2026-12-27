@@ -2794,7 +2794,7 @@ dependencies = [
 [[package]]
 name = "coqui-proxy"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-proxy?rev=91191c86ac4bf093dcfa721131b572f3a75ec3e6#91191c86ac4bf093dcfa721131b572f3a75ec3e6"
+source = "git+https://github.com/Boriken-Dev/coqui-proxy?rev=45ebebb28061c7c50657072eff48eef54ed9823a#45ebebb28061c7c50657072eff48eef54ed9823a"
 dependencies = [
  "base64 0.22.1",
  "boa_engine",
@@ -2839,7 +2839,7 @@ dependencies = [
 [[package]]
 name = "coqui-syshttp"
 version = "0.1.0"
-source = "git+https://github.com/Boriken-Dev/coqui-syshttp?rev=853ec39798e0daa76c6948b31eba168383ca0b54#853ec39798e0daa76c6948b31eba168383ca0b54"
+source = "git+https://github.com/Boriken-Dev/coqui-syshttp?rev=74c866a54297d1b053ca5daaa0539c7983af9841#74c866a54297d1b053ca5daaa0539c7983af9841"
 dependencies = [
  "coqui-proxy",
  "coqui-sslcontext",
