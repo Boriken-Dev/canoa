@@ -359,7 +359,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
       const scope = new Scope({ ...grant, folder, own: origin === ownOrigin, permissions: origin !== ownOrigin && (placedByHost || runsHere(agent, names, peers)) ? false : grant.permissions, sessions }, origin);
       const conn = entry.nextConn++;
       const link = {
-        conn, entry, channel, scope, grant, sessions, site, placedByHost, keepsFolders, folders, label: agent.label, categories: new Map(), names: new Map(), approval: undefined, initId: undefined, denied: false,
+        conn, entry, channel, scope, grant, sessions, site, placedByHost, keepsFolders, folders, label: agent.label, categories: new Map(), names: new Map(), approval: undefined, initId: undefined, opened: origin === ownOrigin, denied: false,
         known: sessions.size, knownFolders: folders.size, waiting: 0, waits: new Set(), asking: Promise.resolve(), outgoing: Promise.resolve(),
       };
       if (channel.proven && channel.mux !== undefined) link.tools = offerTools({ mux: channel.mux, peer: agent.peer, label: agent.label });
@@ -619,6 +619,14 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
       if (message.op === "close") {
         finish(link, "page", false);
       } else if (typeof message.msg === "string") {
+        // The host decides from the first message whether a site asks, so nothing goes before a page's marked `initialize`.
+        if (!link.opened) {
+          const early = beforeInitialize(message.msg);
+          if (early !== undefined) {
+            if (early.reply !== undefined) entry.port.postMessage({ conn: link.conn, msg: early.reply });
+            return;
+          }
+        }
         if (link.initId === undefined && message.msg.includes("initialize")) {
           try {
             const sent = JSON.parse(message.msg);
@@ -639,7 +647,10 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
             if (wait.session === cancelled) wait.stop.abort();
           }
         }
-        if (step.forward !== undefined) forward(link, link.site === undefined ? step.forward : inSite(link, step.forward));
+        if (step.forward !== undefined) {
+          link.opened = true;
+          forward(link, link.site === undefined ? step.forward : inSite(link, step.forward));
+        }
         if (step.reply !== undefined) entry.port.postMessage({ conn: link.conn, msg: step.reply });
       }
       return;
@@ -661,6 +672,22 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
       (result) => entry.port.postMessage({ id: message.id, result }),
       (error) => entry.port.postMessage({ id: message.id, error: error.refusal ?? { name: "NetworkError", message: "that failed" } }),
     );
+  }
+
+  /**
+   * What a page's message before its `initialize` comes to: `{reply}` for a request, `{}` for any other message, which is dropped.
+   * Undefined for `initialize` itself and for what is not one JSON object, which the scope judges.
+   */
+  function beforeInitialize(text) {
+    let message;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    if (message === null || typeof message !== "object" || Array.isArray(message) || message.method === "initialize") return undefined;
+    if (typeof message.method !== "string" || (typeof message.id !== "number" && typeof message.id !== "string")) return {};
+    return { reply: JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32600, message: "initialize first" } }) };
   }
 
   /** In order, though adding a server to a session takes a moment. */

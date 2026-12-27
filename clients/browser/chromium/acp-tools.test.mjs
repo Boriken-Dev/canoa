@@ -416,8 +416,10 @@ function gatewayWith({ origin, offers }) {
       const [{ id }] = await answered(1);
       listeners[0]({ id: 2, op: "connect", args: { id } });
       const { conn } = await answered(2);
+      listeners[0]({ conn, msg: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1 } }) });
       listeners[0]({ conn, msg: sessionNew() });
-      while (sent.length === 0) await settle();
+      while (sent.length < 2) await settle();
+      sent.shift();
     },
   };
 }

@@ -227,8 +227,9 @@ test("an Office pane tab carries its allowed Office tools in site meta without o
   };
   const [agent] = (await ask(1, "agents", [])).result;
   const conn = (await ask(2, "connect", { id: agent.id })).result.conn;
+  listeners.forEach((listen) => listen({ conn, msg: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1 } }) }));
   listeners.forEach((listen) => listen({ conn, msg: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "session/new", params: { cwd: "/", mcpServers: [] } }) }));
-  for (let tries = 0; tries < 40 && sent.length === 0; tries += 1) await settle();
+  for (let tries = 0; tries < 40 && sent.length < 2; tries += 1) await settle();
   const marked = sent.find((message) => message.method === "session/new");
   assert.deepEqual(marked.params._meta, { "dev.boriken.canoa/site": { site: "site.example", tools: ["word"], pane: "0123456789abcdef" } });
   assert.equal(marked.params._meta["dev.boriken.canoa/site"].own, undefined);

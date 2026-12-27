@@ -92,6 +92,9 @@ function harness({ dial, askPermission = async () => null } = {}) {
 async function connected(h) {
   const [agent] = await h.call("agents");
   const { conn } = await h.call("connect", { id: agent.id });
+  h.toAgent(conn, { jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1 } });
+  await settle();
+  if (h.channels.length > 0) h.channels[0].sent.length = 0;
   return conn;
 }
 

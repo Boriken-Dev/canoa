@@ -22,6 +22,22 @@ function pastTheHost(message) {
   return { ...message, params };
 }
 
+// A page opens with `initialize`, before which a site's messages go to no agent. The checks' pages do not, so the driver says it for
+// them, under an id its agent leaves out of what it received.
+const OPENING = "driver-opening";
+
+/** What a page's port carries, with the driver's own `initialize` ahead of a connection's first message unless that is one. */
+function openingFirst(post) {
+  const opened = new Set();
+  return (message) => {
+    if (typeof message?.msg === "string" && !opened.has(message.conn)) {
+      opened.add(message.conn);
+      if (!message.msg.includes('"initialize"')) post({ conn: message.conn, msg: JSON.stringify({ jsonrpc: "2.0", id: OPENING, method: "initialize", params: { protocolVersion: 1 } }) });
+    }
+    post(message);
+  };
+}
+
 class FakeWindow extends EventTarget {
   document = {};
   postMessage(data, _origin, transfer = []) {
@@ -50,6 +66,7 @@ export class Agent {
   }
   deliver(text) {
     const message = pastTheHost(JSON.parse(text));
+    if (message.id === OPENING) return;
     this.received_.push(message);
     if (message.id === undefined || message.method === undefined) return;
     const result = message.method === "session/new" ? { sessionId: `s${(this.next += 1)}` } : {};
@@ -177,7 +194,7 @@ export function makeDriver() {
           };
           gateway.attach(inner, { origin, tabId });
           worker = {
-            postMessage: (message) => toGateway.message.forEach((listen) => listen(structuredClone(message))),
+            postMessage: openingFirst((message) => toGateway.message.forEach((listen) => listen(structuredClone(message)))),
             onMessage: { addListener: (listen) => listeners.message.push(listen) },
             onDisconnect: { addListener: (listen) => listeners.disconnect.push(listen) },
             disconnect: () => toGateway.disconnect.forEach((listen) => listen()),

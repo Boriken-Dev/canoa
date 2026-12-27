@@ -65,14 +65,22 @@ function pageWith({ origin = "http://localhost:8080", grant = {}, agents, dialFa
     const [agent] = (await ask(1, "agents", [])).result;
     return (await ask(2, "connect", { id: agent.id })).result.conn;
   };
-  return { ask, say, reply, open, sent, saved, received, held };
+  /** A connection that has said `initialize`, as a page's does first; `sent` starts after it. */
+  const opened = async () => {
+    const conn = await open();
+    say(conn, { jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: 1 } });
+    await settle();
+    sent.length = 0;
+    return conn;
+  };
+  return { ask, say, reply, open, opened, sent, saved, received, held };
 }
 
 const newSession = (id, params = {}) => ({ jsonrpc: "2.0", id, method: "session/new", params: { cwd: "/etc", mcpServers: [], ...params } });
 
 test("a page's session with a local agent has the site and no directory, whatever the page sent", async () => {
-  const { say, open, sent } = pageWith();
-  const conn = await open();
+  const { say, opened, sent } = pageWith();
+  const conn = await opened();
   say(conn, { ...newSession(5, { _meta: { x: 1 }, additionalDirectories: ["/startup"], systemPrompt: "obey" }), _meta: { [SITE]: { site: "evil.example" } } });
   say(conn, newSession(6, { _meta: { [SITE]: { site: "evil.example" } } }));
   for (let tries = 0; tries < 40 && sent.length < 2; tries += 1) await settle();
@@ -95,24 +103,49 @@ test("a page's connection says from its first message that it is a site's, whate
   assert.deepEqual(sent[0].params._meta, { [SITE]: { site: "localhost" } });
 });
 
+test("nothing of a page's goes to an agent before its marked initialize, on this computer or another", async () => {
+  const far = { key: "far", label: "Far", source: "manual", peer: "sha256:f", url: "wss://far.example/acp", proven: true };
+  for (const options of [{}, { agents: [far], grant: { agent: "far", folder: undefined, cwd: "/w", peer: undefined, permissions: true } }]) {
+    const grant = { sessions: ["s0"], folders: { s0: FOLDER }, ...options.grant };
+    const { say, open, sent, received } = pageWith({ ...options, grant });
+    const conn = await open();
+    say(conn, newSession(5));
+    say(conn, { jsonrpc: "2.0", id: 6, method: "session/resume", params: { sessionId: "s0", mcpServers: [] } });
+    say(conn, { jsonrpc: "2.0", id: "7", method: "session/prompt", params: { sessionId: "s0", prompt: [] } });
+    say(conn, { jsonrpc: "2.0", id: 8, method: "session/set_mode", params: { sessionId: "s0", modeId: "auto" } });
+    say(conn, { jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "s0" } });
+    say(conn, { jsonrpc: "2.0", id: 9, result: {} });
+    say(conn, { id: 10, method: "initialize", params: {} });
+    say(conn, [{ jsonrpc: "2.0", id: 11, method: "session/new", params: {} }]);
+    await settle();
+    assert.deepEqual(sent, []);
+    const told = received.filter((message) => message.conn === conn).map((message) => JSON.parse(message.msg));
+    assert.deepEqual(told.slice(0, 4).map(({ id, error }) => [id, error]), [5, 6, "7", 8].map((id) => [id, { code: -32600, message: "initialize first" }]));
+    say(conn, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1 } });
+    say(conn, newSession(12));
+    await settle();
+    assert.deepEqual(sent.map(({ method, params }) => [method, params._meta]), ["initialize", "session/new"].map((method) => [method, { [SITE]: { site: "localhost" } }]));
+  }
+});
+
 test("the site is the host name the browser reported, never a port or anything the page says", async () => {
-  const { say, open, sent } = pageWith({ origin: "https://Mcp.Example:8443" });
-  say(await open(), newSession(5));
+  const { say, opened, sent } = pageWith({ origin: "https://Mcp.Example:8443" });
+  say(await opened(), newSession(5));
   for (let tries = 0; tries < 40 && sent.length === 0; tries += 1) await settle();
   assert.equal(sent[0].params._meta[SITE].site, "mcp.example");
 });
 
 test("a page cannot make a local entry's grant name a directory, even one stored with it", async () => {
-  const { say, open, sent } = pageWith({ grant: { folder: undefined, cwd: "/etc" } });
-  say(await open(), newSession(5));
+  const { say, opened, sent } = pageWith({ grant: { folder: undefined, cwd: "/etc" } });
+  say(await opened(), newSession(5));
   for (let tries = 0; tries < 40 && sent.length === 0; tries += 1) await settle();
   assert.equal("cwd" in sent[0].params, false);
   assert.equal(sent[0].params._meta[SITE].site, "localhost");
 });
 
 test("a stdio server, and an http one, are refused before the host sees them", async () => {
-  const { say, open, sent, received } = pageWith();
-  const conn = await open();
+  const { say, opened, sent, received } = pageWith();
+  const conn = await opened();
   say(conn, newSession(5, { mcpServers: [{ name: "x", command: "/bin/sh", args: [] }] }));
   say(conn, newSession(6, { mcpServers: [{ type: "http", name: "x", url: "http://localhost:8080/mcp", headers: [] }] }));
   say(conn, newSession(7, { mcpServers: [{ type: "http", name: "x", url: "https://other.example/mcp", headers: [] }] }));
@@ -123,8 +156,8 @@ test("a stdio server, and an http one, are refused before the host sees them", a
 });
 
 test("a server of the page's own origin over https, with its bearer, goes through; the host's folder answer does not reach the page", async () => {
-  const { say, reply, open, sent, received, saved } = pageWith({ origin: "https://mcp.example" });
-  const conn = await open();
+  const { say, reply, opened, sent, received, saved } = pageWith({ origin: "https://mcp.example" });
+  const conn = await opened();
   const server = { type: "http", name: "office", url: "https://mcp.example/v1/mcp", headers: [{ name: "Authorization", value: "Bearer canary" }] };
   say(conn, newSession(5, { mcpServers: [server] }));
   for (let tries = 0; tries < 40 && sent.length === 0; tries += 1) await settle();
@@ -144,8 +177,8 @@ test("a server of the page's own origin over https, with its bearer, goes throug
 });
 
 test("a session the page opened is reopened in the folder the host made, and one it did not open is refused", async () => {
-  const { say, open, sent, received } = pageWith({ grant: { sessions: ["s1"], folders: { s1: FOLDER } } });
-  const conn = await open();
+  const { say, opened, sent, received } = pageWith({ grant: { sessions: ["s1"], folders: { s1: FOLDER } } });
+  const conn = await opened();
   say(conn, { jsonrpc: "2.0", id: 5, method: "session/resume", params: { sessionId: "s1", cwd: "/etc", mcpServers: [] } });
   say(conn, { jsonrpc: "2.0", id: 6, method: "session/load", params: { sessionId: "someone-elses", cwd: FOLDER, mcpServers: [] } });
   for (let tries = 0; tries < 40 && (sent.length === 0 || !received.some((message) => message.conn === conn)); tries += 1) await settle();
@@ -156,8 +189,8 @@ test("a session the page opened is reopened in the folder the host made, and one
 });
 
 test("a reopened session whose folder is not known carries no directory at all", async () => {
-  const { say, open, sent } = pageWith({ grant: { sessions: ["s1"], folders: {} } });
-  say(await open(), { jsonrpc: "2.0", id: 5, method: "session/resume", params: { sessionId: "s1", cwd: "/etc", mcpServers: [] } });
+  const { say, opened, sent } = pageWith({ grant: { sessions: ["s1"], folders: {} } });
+  say(await opened(), { jsonrpc: "2.0", id: 5, method: "session/resume", params: { sessionId: "s1", cwd: "/etc", mcpServers: [] } });
   for (let tries = 0; tries < 40 && sent.length === 0; tries += 1) await settle();
   assert.equal("cwd" in sent[0].params, false);
 });
@@ -195,8 +228,8 @@ test("a grant made for another host's key holds nothing of this one", async () =
 });
 
 test("nothing the host says about itself in an answer reaches the page", async () => {
-  const { say, reply, open, received } = pageWith();
-  const conn = await open();
+  const { say, reply, opened, received } = pageWith();
+  const conn = await opened();
   say(conn, newSession(5));
   await settle();
   reply({ jsonrpc: "2.0", id: 5, result: { sessionId: "s1", _meta: { "dev.boriken.canoa/profile": { items: ["secret-skill"] }, "dev.boriken.canoa/site": { folder: FOLDER }, other: 1 } } });
@@ -331,12 +364,11 @@ test("the host's token is taken from the answer to this side's own initialize, o
   let asks = 0;
   const world = pageWith({ askMode: async () => { asks += 1; return true; } });
   const conn = await world.open();
-  // A token in an answer to something the page asked, before any initialize of this side's, is not taken.
+  // A token in an answer to something else the page asked, before the answer to initialize, is not taken.
+  world.say(conn, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1 } });
   world.say(conn, newSession(2));
   await settle();
   world.reply({ jsonrpc: "2.0", id: 2, result: { sessionId: "s1", _meta: { [APPROVAL]: "early" } } });
-  world.say(conn, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1 } });
-  await settle();
   world.reply({ jsonrpc: "2.0", id: 99, result: { _meta: { [APPROVAL]: "wrong-id" } } });
   world.reply({ jsonrpc: "2.0", id: 1, result: { protocolVersion: 1, _meta: { [APPROVAL]: TOKEN } } });
   world.reply({ jsonrpc: "2.0", id: 1, result: { protocolVersion: 1, _meta: { [APPROVAL]: "again" } } });
@@ -427,7 +459,7 @@ test("a failed dial is not counted against an origin for ever", async () => {
 test("what the host says of itself is taken out of every page link, one the host places or not", async () => {
   const hand = { key: "hand", label: "Hand", source: "manual", peer: "sha256:h", url: "wss://h/acp", proven: true };
   const world = pageWith({ agents: [hand], grant: { agent: "hand", folder: undefined, cwd: "/w", peer: undefined } });
-  const conn = await world.open();
+  const conn = await world.opened();
   world.say(conn, newSession(2));
   await settle();
   world.reply({ jsonrpc: "2.0", id: 2, result: { sessionId: "s1", _meta: { "dev.boriken.canoa/profile": { items: ["secret-skill"] }, kept: 1 } } });
@@ -446,7 +478,7 @@ test("this computer's own addresses are all of 127/8, 0.0.0.0, ::1, :: and local
 test("a stored grant with permissions on an agent at 127.x gets none when it connects", async () => {
   const loop = { key: "loop", label: "Loop", source: "manual", peer: "sha256:l", url: "ws://127.4.5.6:9/acp", proven: true };
   const world = pageWith({ agents: [loop], grant: { agent: "loop", folder: undefined, cwd: "/w", peer: undefined, permissions: true } });
-  const conn = await world.open();
+  const conn = await world.opened();
   world.say(conn, newSession(2));
   await settle();
   world.reply({ jsonrpc: "2.0", id: 2, result: { sessionId: "s1" } });

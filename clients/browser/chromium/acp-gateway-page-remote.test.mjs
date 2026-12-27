@@ -84,13 +84,15 @@ function world({ knows, origin = PAGE, cwd = "/typed", grant = {} } = {}) {
       tell({ id, op, args, activated: true });
       return until((message) => message.id === id);
     };
-    const connect = async () => {
+    const connect = async ({ opens = true } = {}) => {
       const [agent] = (await ask(2, "agents", [])).result;
       const { conn } = (await ask(3, "connect", { id: agent.id })).result;
-      return async (id, method, params) => {
+      const rpc = async (id, method, params) => {
         tell({ conn, msg: JSON.stringify({ jsonrpc: "2.0", id, method, params }) });
         return JSON.parse((await until((message) => message.conn === conn && JSON.parse(message.msg).id === id)).msg);
       };
+      if (opens) await rpc(10, "initialize", { protocolVersion: 1, _meta: opening._meta });
+      return rpc;
     };
     return { ask, connect };
   };
@@ -104,7 +106,6 @@ test("another machine's Canoa starts a site's agent without its person's own ser
   const page = far.attach();
   assert.equal((await page.ask(1, "request", {})).result.length, 1);
   const rpc = await page.connect();
-  await rpc(10, "initialize", { protocolVersion: 1, _meta: opening._meta });
   assert.deepEqual(far.made.servers, [], "the first message says a site asks");
   const opened = await rpc(11, "session/new", opening);
   const [started, made] = far.made.got;
@@ -113,6 +114,18 @@ test("another machine's Canoa starts a site's agent without its person's own ser
   assert.deepEqual(made.params, { cwd: "/typed", mcpServers: [], _meta: { [SITE]: { site: "site.example" } } });
   assert.equal(far.made.sessions[0].folder, "/docs/Canoa/scratch/site.example/s1");
   assert.deepEqual(opened.result, { sessionId: "s1" }, "the page is told no folder");
+});
+
+test("a page that asks for a session first is refused, and starts no agent with its person's own servers", async () => {
+  const far = world();
+  const page = far.attach();
+  await page.ask(1, "request", {});
+  const rpc = await page.connect({ opens: false });
+  assert.equal((await rpc(11, "session/new", opening)).error.code, -32600);
+  assert.deepEqual(far.made.got, []);
+  await rpc(12, "initialize", { protocolVersion: 1 });
+  assert.equal((await rpc(13, "session/new", opening)).result.sessionId, "s1");
+  assert.deepEqual(far.made.servers, []);
 });
 
 test("a session there is reopened in the folder that machine made, also after the site is allowed again", async () => {
@@ -131,7 +144,7 @@ test("with no folder typed, a Canoa still opens the session", async () => {
   const page = far.attach();
   await page.ask(1, "request", {});
   assert.equal((await (await page.connect())(11, "session/new", opening)).result.sessionId, "s1");
-  assert.equal("cwd" in far.made.got[0].params, false);
+  assert.equal("cwd" in far.made.got[1].params, false);
 });
 
 test("a machine that does not know the mark works in the folder the person typed, as before", async () => {
@@ -146,15 +159,13 @@ test("a machine that does not know the mark works in the folder the person typed
 
 test("a grant made before the mark is marked too, when it connects", async () => {
   const far = world({ grant: { permissions: true } });
-  const rpc = await far.attach().connect();
-  await rpc(10, "initialize", { protocolVersion: 1 });
+  await far.attach().connect();
   assert.deepEqual(far.made.servers, []);
 });
 
 test("Canoa's own chat with that machine is the person's, not a site's", async () => {
   const far = world({ origin: OWN, grant: { permissions: true } });
   const rpc = await far.attach().connect();
-  await rpc(10, "initialize", { protocolVersion: 1 });
   await rpc(11, "session/new", { cwd: "/x", mcpServers: [] });
   assert.deepEqual(far.made.servers, ["canoa-edge"]);
   assert.equal(far.made.sessions[0].folder, "/typed");
@@ -164,5 +175,5 @@ test("an Office pane's token stays on this computer", async () => {
   const far = world({ grant: { permissions: false } });
   far.gateway.setPageTools(PAGE, 1, ["word"], "0123456789abcdef");
   await (await far.attach().connect())(11, "session/new", opening);
-  assert.deepEqual(far.made.got[0].params._meta, { [SITE]: { site: "site.example" } });
+  assert.deepEqual(far.made.got.map((each) => each.params._meta), [{ [SITE]: { site: "site.example" } }, { [SITE]: { site: "site.example" } }]);
 });
