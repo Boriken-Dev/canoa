@@ -2506,10 +2506,12 @@ fn a_task_asked_for_by_role_runs_on_the_first_member_and_a_limit_starts_it_again
     let result = status["result"].as_str().expect("a result");
     assert!(result.starts_with("hello"), "{result}");
     assert!(
-        result.contains("spent////")
-            && result.contains("usage ran out")
-            && result.contains("rate limit reached"),
+        result.contains("spent////") && result.contains("usage ran out"),
         "the next member is told where the first stopped: {result}"
+    );
+    assert!(
+        !result.contains("rate limit reached"),
+        "the limit's words are no part of a prompt: {result}"
     );
     assert!(
         result.contains("Another agent began it, the folder may hold half the work, read `git status` and `git log` first."),
@@ -2593,14 +2595,15 @@ fn task_status_says_which_overlays_the_agent_started_without() {
 fn a_role_without_retry_fails_the_task_with_the_limit_and_one_with_no_member_left_says_so() {
     let dir = Scratch::new();
     let work = directory(&dir.0, "work");
-    let host = Hosted::start(&roled());
-    let link = host.local.open("parent").expect("a link");
-    let mut convo = Convo::new(&link);
-    let session = convo.open(true, &work);
     for (role, says) in [
-        ("once", "rate limit reached"),
+        ("once", "ran out of usage"),
         ("nothing", "no other member of the role nothing"),
     ] {
+        // A host for each: the member that ran out is refused at the door by the tasks that follow it.
+        let host = Hosted::start(&roled());
+        let link = host.local.open("parent").expect("a link");
+        let mut convo = Convo::new(&link);
+        let session = convo.open(true, &work);
         let handed = called(
             &mut convo,
             &session,
@@ -2617,9 +2620,9 @@ fn a_role_without_retry_fails_the_task_with_the_limit_and_one_with_no_member_lef
         );
         assert_eq!(status["served"]["attempt"], 1);
         assert_eq!(status["served"]["agent"], "spent");
+        drop(link);
+        host.stop();
     }
-    drop(link);
-    host.stop();
 }
 
 #[test]

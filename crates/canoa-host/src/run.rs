@@ -48,6 +48,10 @@ pub(crate) const EXIT_TIMEOUT: i32 = 7;
 pub(crate) const EXIT_IDLE: i32 = 8;
 /// `task --stop` asked the run to stop, and it had not ended when the command stopped waiting.
 pub(crate) const EXIT_STOPPING: i32 = 9;
+/// The run's member ran out of usage and no other could go on with it.
+pub(crate) const EXIT_USED_UP: i32 = 10;
+/// The `last_kind` of a run that failed for lack of usage.
+pub(crate) const USED_UP: &str = "used_up";
 
 /// How `canoa run` and `canoa task` end: the one table, which `--help` prints and the docs repeat line for line.
 pub(crate) const EXIT_CODES: &str = "Exit status:
@@ -60,7 +64,8 @@ pub(crate) const EXIT_CODES: &str = "Exit status:
   6  canceled or rejected
   7  --timeout passed (the run goes on)
   8  --idle passed with no update from the agent (the run goes on)
-  9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)";
+  9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)
+  10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)";
 
 /// What [`EXIT_CODES`] says `status` means, from its table.
 pub(crate) fn exit_meaning(status: i32) -> Option<&'static str> {
@@ -133,6 +138,7 @@ pub(crate) mod refusal {
 /// | --- | --- | --- |
 /// | `completed` | | 0 |
 /// | `failed` | | 1 |
+/// | `failed` | `used_up` | 10 |
 /// | `rejected` | `refused`, or none said | 2 |
 /// | `lost` | | 3 |
 /// | `rejected` | `no_room` | 4 |
@@ -143,6 +149,7 @@ pub(crate) fn exit_of(state: &str, last_kind: Option<&str>) -> Option<i32> {
     use records::state;
     match (state, last_kind) {
         (state::COMPLETED, _) => Some(EXIT_COMPLETED),
+        (state::FAILED, Some(USED_UP)) => Some(EXIT_USED_UP),
         (state::FAILED, _) => Some(EXIT_FAILED),
         (state::LOST, _) => Some(EXIT_LOST),
         (state::INPUT_REQUIRED, _) => Some(EXIT_INPUT),

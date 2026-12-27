@@ -13,6 +13,8 @@ mod mcp_tasks;
 #[path = "run/run_both_ways.rs"]
 mod run_both_ways;
 mod support;
+#[path = "run/used_up.rs"]
+mod used_up;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader, Write as _};

@@ -1347,7 +1347,10 @@ Exit status:
   7  --timeout passed (the run goes on)
   8  --idle passed with no update from the agent (the run goes on)
   9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)
+  10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)
 ```
+
+A turn that ends on a usage limit is never completed. When no member goes on with it (`retry_task = false`, or none has room), the run fails with status 10: `why`, in `--json` and on standard error, names the login, what ran out and when it refills. What the agent had written before is kept as the artifact `progress`, which `task ID` shows; it is not the reply, and the limit's own words are in no reply, artifact or output. A turn that ends in any other refusal fails the run with status 1.
 
 On Windows a run leaves the job object of the command that started it, so a terminal or tool that ends its whole job does not end the run. A job that lets no process leave refuses `--detach` in words (status 2), since the run would end with it; without `--detach` the run starts inside it and ends no sooner than the command waiting for it. Elsewhere the runner starts a session of its own, so it has no controlling terminal and goes on when the terminal that started it closes. A runner ends by itself when its task is over, and the agent's process with it.
 

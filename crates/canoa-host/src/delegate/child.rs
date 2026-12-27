@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
 use coqui_a2a::tasks::TaskStore;
-use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, infer_limit};
+use coqui_acp_api::{
+    DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, Source, infer_limit,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -49,6 +51,12 @@ pub(crate) enum Outcome {
         /// What the agent said of the limit that ended its turn, in the answer's `_meta`, when it said.
         limit: Option<Box<LimitHit>>,
     },
+    /// A limit that another member helps with ended the work: what the agent had written before it, without the limit's own
+    /// words.
+    Limited {
+        progress: String,
+        hit: Box<LimitHit>,
+    },
     /// The task was cancelled; the store has said so.
     Cancelled,
     /// The work failed.
@@ -60,34 +68,46 @@ pub(crate) enum Outcome {
 /// What the task's agent said in its turn, in the parts its tool calls divide it into: the last is the reply.
 #[derive(Default)]
 struct Said {
-    parts: Vec<String>,
+    parts: Vec<Stretch>,
     /// Whether a tool call ended the last part, so that the next words begin another.
     closed: bool,
     bytes: usize,
     /// Whether the last part was cut.
     cut: bool,
+    /// The message and thought chunks heard in the turn, which is how a limit names its own.
+    chunks: u32,
+}
+
+/// What was said between two tool calls, and each chunk of it: its place in the turn, its message and its length.
+#[derive(Default)]
+struct Stretch {
+    text: String,
+    chunks: Vec<(u32, Option<String>, usize)>,
 }
 
 impl Said {
     /// Takes `text` of the agent's message. No part is over `limit` bytes, and the oldest parts go when all of them are.
-    fn hear(&mut self, text: &str, limit: usize) {
+    fn hear(&mut self, text: &str, message: Option<&str>, limit: usize) {
+        let at = self.chunks;
+        self.chunks += 1;
         if self.closed || self.parts.is_empty() {
-            self.parts.push(String::new());
+            self.parts.push(Stretch::default());
             self.closed = false;
             self.cut = false;
         }
         let Some(part) = self.parts.last_mut() else {
             return;
         };
-        let mut end = limit.saturating_sub(part.len()).min(text.len());
+        let mut end = limit.saturating_sub(part.text.len()).min(text.len());
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        part.push_str(&text[..end]);
+        part.text.push_str(&text[..end]);
+        part.chunks.push((at, message.map(str::to_owned), end));
         self.cut |= end < text.len();
         self.bytes += end;
         while self.bytes > limit && self.parts.len() > 1 {
-            self.bytes -= self.parts.remove(0).len();
+            self.bytes -= self.parts.remove(0).text.len();
         }
     }
 
@@ -96,16 +116,64 @@ impl Said {
         self.closed = true;
     }
 
+    /// A chunk of thought, which counts among the chunks a limit names.
+    fn thought(&mut self) {
+        self.chunks += 1;
+    }
+
+    /// What was said last.
+    fn last(&self) -> &str {
+        self.parts.last().map_or("", |part| part.text.as_str())
+    }
+
+    /// Takes out the words that are the limit's own: the chunks `hit` names and its text, and, where it names no chunk of a
+    /// limit that was read from the words, each line of the last part that names it.
+    fn without(&mut self, hit: &LimitHit, phrases: Option<&[String]>) {
+        let mut named = false;
+        for part in &mut self.parts {
+            let mut from = 0;
+            let mut kept = String::new();
+            for (at, message, length) in &part.chunks {
+                let text = part.text.get(from..from + length).unwrap_or_default();
+                from += length;
+                if hit.text_indexes.contains(at)
+                    || message.as_ref().is_some_and(|id| hit.text_ids.contains(id))
+                {
+                    named = true;
+                } else {
+                    kept.push_str(text);
+                }
+            }
+            part.text = kept;
+            part.chunks.clear();
+            if let Some(words) = hit.text.as_deref().map(str::trim)
+                && !words.is_empty()
+            {
+                part.text = part.text.replace(words, "");
+            }
+        }
+        if !named
+            && hit.source == Source::Inferred
+            && let Some(part) = self.parts.last_mut()
+        {
+            part.text = without_limit_lines(&part.text, phrases);
+        }
+    }
+
     /// The reply, whether it was cut, and all that was said when that is more than the reply. Nothing is left.
     fn take(&mut self) -> (String, bool, Option<String>) {
         let taken = core::mem::take(self);
         let mut parts = taken.parts;
-        parts.retain(|part| !part.trim().is_empty());
+        parts.retain(|part| !part.text.trim().is_empty());
         let all = (parts.len() > 1).then(|| {
-            let each: Vec<&str> = parts.iter().map(|part| part.trim_end()).collect();
+            let each: Vec<&str> = parts.iter().map(|part| part.text.trim_end()).collect();
             each.join("\n\n")
         });
-        (parts.pop().unwrap_or_default(), taken.cut, all)
+        (
+            parts.pop().map(|part| part.text).unwrap_or_default(),
+            taken.cut,
+            all,
+        )
     }
 }
 
@@ -209,6 +277,7 @@ pub(crate) struct Child {
     left_out: Mutex<Vec<String>>,
     /// The account its connection was given, which of a pool is one of its accounts, for the attempt it is on.
     account: Mutex<Option<String>>,
+    ran_out: Mutex<Option<RanOut>>,
     cancelling: AtomicBool,
     link: Mutex<Option<Arc<Link>>>,
     /// Ends the task's work when it runs on another machine, where there is no process of ours to end.
@@ -240,6 +309,7 @@ impl Child {
             served: Mutex::new(None),
             left_out: Mutex::new(Vec::new()),
             account: Mutex::new(None),
+            ran_out: Mutex::new(None),
             cancelling: AtomicBool::new(false),
             link: Mutex::new(None),
             closer: Mutex::new(None),
@@ -275,6 +345,15 @@ impl Child {
     /// What a role chose for the task and the attempt it is on; `None` for a task that named its source.
     pub(crate) fn served(&self) -> Option<Value> {
         lock(&self.served).clone()
+    }
+
+    /// Why the task failed for lack of usage, when it did.
+    pub(crate) fn why_ran_out(&self) -> Option<RanOut> {
+        lock(&self.ran_out).clone()
+    }
+
+    fn ran_out(&self, ran_out: RanOut) {
+        *lock(&self.ran_out) = Some(ran_out);
     }
 
     /// Records what a role chose for the task, for the attempt it is on.
@@ -633,15 +712,28 @@ fn run(job: Job) {
         &child,
         (&folder, &text, goes_on.as_deref()),
         &choice,
+        role.as_ref().and_then(|run| run.phrases.as_deref()),
     );
+    let mut no_other = None;
     if let Some(mut run) = role {
-        outcome = again(
+        (outcome, no_other) = again(
             (&engine, &session, &child),
             &mut run,
             (&folder, &text),
             &mut choice,
             outcome,
         );
+        // The next task of any role must not be given a member that ran out, moved on from or not.
+        if let Outcome::Limited { hit, .. } = &outcome
+            && let Some(host) = engine.host()
+        {
+            let account = lock(&child.account).clone();
+            host.note_limit(
+                &run.seat.id,
+                account.as_deref(),
+                crate::usage_splice::lapses_at(hit),
+            );
+        }
     }
     // Nothing more is taken for the agent, however its work ended.
     lock(&child.inbox).closed = true;
@@ -649,7 +741,7 @@ fn run(job: Job) {
     if let Some(link) = lock(&child.link).as_ref() {
         link.close();
     }
-    settle(&session, &child, outcome);
+    settle(&session, &child, outcome, no_other);
     if child.served().is_some() {
         tell_served(&session, &child);
     }
@@ -679,30 +771,42 @@ fn run(job: Job) {
     child.finish();
 }
 
+/// The artifact that keeps what an agent wrote in a turn that did not end as a reply.
+pub(crate) const PROGRESS: &str = "progress";
+
+/// What a task that failed for lack of usage says of it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct RanOut {
+    pub(crate) what: String,
+    /// When the allowance refills, in Unix seconds, when that is known.
+    #[serde(rename = "refillsAt", skip_serializing_if = "Option::is_none")]
+    pub(crate) refills_at: Option<i64>,
+    /// Why no other member of the role could go on with it.
+    #[serde(rename = "noOther", skip_serializing_if = "Option::is_none")]
+    pub(crate) no_other: Option<String>,
+}
+
+impl RanOut {
+    /// What ran out, when it refills and why nobody else went on, on one line.
+    pub(crate) fn words(&self) -> String {
+        let refills = self.refills_at.map_or_else(
+            || "when it refills is not known".to_owned(),
+            |at| format!("it refills at {}", crate::utc::rfc3339_unix(at)),
+        );
+        let no_other = self
+            .no_other
+            .as_deref()
+            .map_or_else(String::new, |why| format!("; {why}"));
+        format!("{}; {refills}{no_other}", self.what)
+    }
+}
+
 /// The longest part of an agent's last words a task that starts again is told, in characters.
 const LAST_WORDS: usize = 1500;
 
-/// The words that ended `outcome` when they name a limit that another member helps with, and when it lifts: the limit the agent
-/// reported itself, or else the words of its error, or of the reply of a turn it refused, read by the phrases. A limit that follows
-/// the work (the conversation does not fit a context window) is not one.
-fn limit_of(outcome: &Outcome, own: Option<&[String]>) -> Option<(String, Option<i64>)> {
-    if let Outcome::Reply {
-        text,
-        stop,
-        limit: Some(hit),
-        ..
-    } = outcome
-        && stop == "refusal"
-    {
-        return hit
-            .can_continue()
-            .then(|| (text.clone(), crate::usage_splice::lapses_at(hit)));
-    }
-    let said = match outcome {
-        Outcome::Failed(why) => why,
-        Outcome::Reply { text, stop, .. } if stop == "refusal" => text,
-        _ => return None,
-    };
+/// The limit `said` names that another member helps with, read by the role's phrases or the usual ones. A limit that follows the
+/// work (the conversation does not fit a context window) is not one.
+fn named_limit(said: &str, own: Option<&[String]>) -> Option<Box<LimitHit>> {
     let own: Vec<&str> = own
         .map(|phrases| phrases.iter().map(String::as_str).collect())
         .unwrap_or_default();
@@ -715,7 +819,36 @@ fn limit_of(outcome: &Outcome, own: Option<&[String]>) -> Option<(String, Option
     // The words carry no clock: a wait they name runs from now.
     hit.observed_at = crate::usage_splice::unix_now();
     (hit.continuable != Some(false) && hit.kind != Some(LimitKind::ContextWindow))
-        .then(|| (said.clone(), crate::usage_splice::lapses_at(&hit)))
+        .then(|| Box::new(hit))
+}
+
+/// The limit that ended a turn in a refusal: the one the agent reported, else the one its words name.
+fn ending_limit(
+    reported: Option<Box<LimitHit>>,
+    said: &str,
+    own: Option<&[String]>,
+) -> Option<Box<LimitHit>> {
+    reported.or_else(|| named_limit(said, own))
+}
+
+/// `text` without the lines that name a limit.
+fn without_limit_lines(text: &str, own: Option<&[String]>) -> String {
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| named_limit(line, own).is_none())
+        .collect();
+    kept.join("\n")
+}
+
+/// What ran out, in words of this host's own.
+fn what_ran_out(hit: &LimitHit) -> String {
+    match (&hit.bucket, &hit.kind) {
+        (_, Some(LimitKind::ContextWindow)) => "its context window".to_owned(),
+        (Some(bucket), _) if hit.source != Source::Inferred => format!("its {bucket} allowance"),
+        (_, Some(LimitKind::RateLimit)) => "its rate limit".to_owned(),
+        (_, Some(LimitKind::Credit)) => "its credit".to_owned(),
+        _ => "its usage allowance".to_owned(),
+    }
 }
 
 /// What the next member is told: the task as it was given, and that a previous agent stopped, what it last said, and that its work may
@@ -742,15 +875,20 @@ fn again(
     (folder, text): (&Path, &str),
     choice: &mut Choice,
     mut outcome: Outcome,
-) -> Outcome {
+) -> (Outcome, Option<String>) {
     while run.retry && !child.cancelled() {
-        let Some((said, until)) = limit_of(&outcome, run.phrases.as_deref()) else {
+        let Outcome::Limited { progress, hit } = &outcome else {
             break;
         };
+        let said = progress.clone();
         // The next task of any role must not be given the member that just ran out.
         if let Some(host) = engine.host() {
             let account = lock(&child.account).clone();
-            host.note_limit(&run.seat.id, account.as_deref(), until);
+            host.note_limit(
+                &run.seat.id,
+                account.as_deref(),
+                crate::usage_splice::lapses_at(hit),
+            );
         }
         // The agent that stopped is gone before the next starts.
         if let Some(link) = lock(&child.link).take() {
@@ -762,11 +900,11 @@ fn again(
         let pick = match super::role::next(engine, session, run) {
             Ok(pick) => pick,
             Err(why) => {
-                outcome = Outcome::Failed(format!(
-                    "{} ran out of usage and no other member of the role {} can take the task: {why}",
-                    run.seat.id, run.role
-                ));
-                break;
+                let why = format!(
+                    "no other member of the role {} can take the task: {why}",
+                    run.role
+                );
+                return (outcome, Some(why));
             }
         };
         let from = core::mem::replace(&mut run.seat, pick.seat).id;
@@ -795,9 +933,10 @@ fn again(
             child,
             (folder, &started_over(text, &from, &said), None),
             choice,
+            run.phrases.as_deref(),
         );
     }
-    outcome
+    (outcome, None)
 }
 
 /// Tells the client which member has the task now, in the task's metadata as `task_status` has it.
@@ -902,11 +1041,54 @@ fn note(text: &str) -> Message {
     Message::text(Role::Agent, format!("note-{}", text.len()), text)
 }
 
-fn settle(session: &Session, child: &Child, outcome: Outcome) {
+/// Keeps what the agent wrote in a turn that did not end as a reply: progress, never the task's reply.
+fn keep_progress(store: &TaskStore, task: &str, text: String) {
+    if !text.trim().is_empty() {
+        let artifact = Artifact {
+            artifact_id: PROGRESS.to_owned(),
+            name: Some(PROGRESS.to_owned()),
+            parts: vec![Part::text(text)],
+            ..Artifact::default()
+        };
+        let _ = store.add_artifact(task, artifact, false, true);
+    }
+}
+
+fn settle(session: &Session, child: &Child, outcome: Outcome, no_other: Option<String>) {
     let store = &session.store;
     let task = &child.task;
     let ended = match outcome {
         Outcome::Cancelled => return,
+        Outcome::Limited { progress, hit } => {
+            keep_progress(store, task, progress);
+            let ran_out = RanOut {
+                what: what_ran_out(&hit),
+                refills_at: crate::usage_splice::lapses_at(&hit),
+                no_other,
+            };
+            let why = format!("{} ran out of usage: {}", child.source(), ran_out.words());
+            child.ran_out(ran_out);
+            store.update_status(task, TaskState::Failed, Some(note(&why)))
+        }
+        Outcome::Reply {
+            text,
+            all,
+            stop,
+            limit,
+            ..
+        } if stop == "refusal" => {
+            keep_progress(store, task, all.unwrap_or(text));
+            let why = limit.map_or_else(
+                || "the agent's turn ended in a refusal".to_owned(),
+                |hit| {
+                    format!(
+                        "the agent's turn ended on a limit that follows the work: {}",
+                        what_ran_out(&hit)
+                    )
+                },
+            );
+            store.update_status(task, TaskState::Failed, Some(note(&why)))
+        }
         Outcome::Reply {
             text,
             all,
@@ -950,6 +1132,7 @@ fn drive(
     child: &Arc<Child>,
     (folder, text, goes_on): (&Path, &str, Option<&str>),
     choice: &Choice,
+    phrases: Option<&[String]>,
 ) -> Outcome {
     // A cancel that came before the thread did has already ended the task.
     if session
@@ -973,10 +1156,15 @@ fn drive(
     }
     let parts = (engine, session, child);
     let task = (folder, text, goes_on);
-    let (outcome, unstarted) = attempt(parts, (conn.as_ref(), host.as_ref()), task, choice);
+    let (outcome, unstarted) = attempt(
+        parts,
+        (conn.as_ref(), host.as_ref()),
+        task,
+        (choice, phrases),
+    );
     // A run's own agent that failed before it was sent anything is started once more, on the same member and login: a program
     // slow to answer on a loaded computer is ended with its link and another asked. A limit is another member's to take.
-    if !unstarted || session.run().is_none() || limit_of(&outcome, None).is_some() {
+    if !unstarted || session.run().is_none() || matches!(outcome, Outcome::Limited { .. }) {
         return outcome;
     }
     if let Some(link) = lock(&child.link).take() {
@@ -1001,7 +1189,13 @@ fn drive(
             ))),
         );
     }
-    attempt(parts, (conn.as_ref(), host.as_ref()), task, choice).0
+    attempt(
+        parts,
+        (conn.as_ref(), host.as_ref()),
+        task,
+        (choice, phrases),
+    )
+    .0
 }
 
 /// One start of a task's agent and what it then did; the flag says that the start failed, with nothing of the task sent to it.
@@ -1009,7 +1203,7 @@ fn attempt(
     (engine, session, child): (&Arc<Engine>, &Arc<Session>, &Arc<Child>),
     (conn, host): (&Conn, &dyn Host),
     (folder, text, goes_on): (&Path, &str, Option<&str>),
-    choice: &Choice,
+    (choice, phrases): (&Choice, Option<&[String]>),
 ) -> (Outcome, bool) {
     // A run's task has a bearer of the task tools for as long as it is driven, and its agent is told how deep in runs it is.
     let pass = engine.task_pass(session, child, folder);
@@ -1047,6 +1241,7 @@ fn attempt(
             choice,
             next: 0,
             said: Said::default(),
+            phrases,
             cancelled_at: None,
             takes: None,
             briefed: false,
@@ -1086,11 +1281,20 @@ fn attempt(
         .store(given == Given::Nothing, Ordering::SeqCst);
     let guide = task_tools::guide(given);
     let outcome = match work.exchange(folder, (text, guide.as_deref()), goes_on) {
-        Ok(outcome) | Err(outcome) => outcome,
+        Ok(outcome) => outcome,
+        Err(outcome) => work.ended_by_error(outcome),
     };
     let unstarted = work.failed && !work.briefed;
     drop(pass);
     (outcome, unstarted)
+}
+
+/// What the answer of a turn says of the limit that ended it.
+fn limit_meta(turn: &Value) -> Option<Box<LimitHit>> {
+    turn.get("_meta")
+        .and_then(|meta| meta.get(LIMIT_META_KEY))
+        .and_then(|hit| serde_json::from_value(hit.clone()).ok())
+        .map(Box::new)
 }
 
 /// What a task's agent is sent in `initialize`: the account, profile and loadout the task chose, under the keys its entry's host
@@ -1192,6 +1396,8 @@ struct Work<'a> {
     choice: &'a Choice,
     next: u64,
     said: Said,
+    /// The words that name a limit for the task's role.
+    phrases: Option<&'a [String]>,
     cancelled_at: Option<Instant>,
     /// What the agent's `initialize` said of what it takes.
     takes: Option<Takes>,
@@ -1328,6 +1534,13 @@ impl Work<'_> {
             if stop == "cancelled" {
                 return Ok(Outcome::Failed("the agent cancelled its turn".to_owned()));
             }
+            // An agent out of usage is sent nothing more: what waits is for whoever goes on with the task.
+            if stop == "refusal"
+                && (limit_meta(&turn).is_some()
+                    || named_limit(self.said.last(), self.phrases).is_some())
+            {
+                break stop;
+            }
             // What a run's holder sent while the turn ran is the agent's next prompt; the last turn's reply is the task's.
             let Some(next) = self.child.next_prompt() else {
                 break stop;
@@ -1335,18 +1548,42 @@ impl Work<'_> {
             self.said = Said::default();
             turn = self.prompt(&id, &next, None)?;
         };
+        let limit = limit_meta(&turn);
+        if stop == "refusal"
+            && let Some(hit) = ending_limit(limit.clone(), self.said.last(), self.phrases)
+        {
+            self.said.without(&hit, self.phrases);
+            if hit.can_continue() {
+                let (text, _, all) = self.said.take();
+                return Ok(Outcome::Limited {
+                    progress: all.unwrap_or(text),
+                    hit,
+                });
+            }
+        }
         let (text, cut, all) = self.said.take();
         Ok(Outcome::Reply {
             text,
             all,
             stop,
             cut,
-            limit: turn
-                .get("_meta")
-                .and_then(|meta| meta.get(LIMIT_META_KEY))
-                .and_then(|hit| serde_json::from_value(hit.clone()).ok())
-                .map(Box::new),
+            limit,
         })
+    }
+
+    /// A request that ended in an error whose words name a limit: the work ended on the limit, not on a fault.
+    fn ended_by_error(&mut self, outcome: Outcome) -> Outcome {
+        let Outcome::Failed(why) = &outcome else {
+            return outcome;
+        };
+        let Some(hit) = named_limit(why, self.phrases) else {
+            return outcome;
+        };
+        let (text, _, all) = self.said.take();
+        Outcome::Limited {
+            progress: without_limit_lines(&all.unwrap_or(text), self.phrases),
+            hit,
+        }
     }
 
     /// One turn of the agent's session `session` on `text`, and `guide` as a block of its own: its answer.
@@ -1520,13 +1757,17 @@ impl Work<'_> {
         if kind == "tool_call" {
             self.said.tool();
         }
-        if update.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message_chunk")
+        if kind == "agent_thought_chunk" {
+            self.said.thought();
+        }
+        if kind == "agent_message_chunk"
             && let Some(text) = update
                 .pointer("/content/text")
                 .and_then(Value::as_str)
                 .filter(|_| update.pointer("/content/type") == Some(&json!("text")))
         {
-            self.said.hear(text, limit);
+            let message = update.get("messageId").and_then(Value::as_str);
+            self.said.hear(text, message, limit);
         }
     }
 
@@ -1643,61 +1884,40 @@ impl Work<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, Outcome, chosen, initialize_params, limit_of};
+    use super::{Choice, chosen, ending_limit, initialize_params};
     use coqui_acp_api::{LimitHit, LimitKind};
     use serde_json::json;
 
-    fn refused(text: &str, limit: Option<LimitHit>) -> Outcome {
-        Outcome::Reply {
-            text: text.to_owned(),
-            all: None,
-            stop: "refusal".to_owned(),
-            cut: false,
-            limit: limit.map(Box::new),
-        }
+    /// Whether a turn that said `text` and reported `limit` ended on a limit another member helps with.
+    fn moves(text: &str, limit: Option<LimitHit>) -> bool {
+        ending_limit(limit.map(Box::new), text, None).is_some_and(|hit| hit.can_continue())
     }
 
     #[test]
     fn a_limit_the_agent_reported_decides_without_its_words_and_says_when_it_lifts() {
         // Words no phrase matches: only what the agent reported says it was a limit.
-        let mut hit = LimitHit::new(10).kind(LimitKind::UsageQuota);
-        hit.resets_at = Some(500);
-        let said = limit_of(&refused("Not today.", Some(hit)), None);
-        assert_eq!(said, Some(("Not today.".to_owned(), Some(500))));
+        let hit = LimitHit::new(10).kind(LimitKind::UsageQuota);
+        assert!(moves("Not today.", Some(hit)));
         // The same words with no report are not read as one.
-        assert_eq!(limit_of(&refused("Not today.", None), None), None);
+        assert!(!moves("Not today.", None));
         // A limit that follows the work, or one the harness says does not follow the member, is not one another member helps with.
         let window = LimitHit::new(10).kind(LimitKind::ContextWindow);
-        assert_eq!(limit_of(&refused("Too long.", Some(window)), None), None);
-        let stays = LimitHit::new(10).continuable(false);
-        assert_eq!(limit_of(&refused("A budget.", Some(stays)), None), None);
+        assert!(!moves("Too long.", Some(window)));
+        assert!(!moves(
+            "A budget.",
+            Some(LimitHit::new(10).continuable(false))
+        ));
         // Words that name a limit are still read when the agent reported none.
-        let phrased = limit_of(&refused("You have hit your usage limit.", None), None);
-        assert_eq!(
-            phrased.map(|(said, _)| said).as_deref(),
-            Some("You have hit your usage limit.")
-        );
+        assert!(moves("You have hit your usage limit.", None));
         // A wait the words name runs from now, not from the clock's zero.
         let now = crate::usage_splice::unix_now();
-        let (_, until) = limit_of(
-            &refused("rate limit reached, try again in 5 hours", None),
-            None,
-        )
-        .expect("a limit");
-        let until = until.expect("a time");
+        let until = ending_limit(None, "rate limit reached, try again in 5 hours", None)
+            .and_then(|hit| crate::usage_splice::lapses_at(&hit))
+            .expect("a time");
         assert!(
             (now + 5 * 3600 - 5..=now + 5 * 3600 + 5).contains(&until),
             "{until}"
         );
-        // A turn that ended well is no limit, whatever it carries.
-        let fine = Outcome::Reply {
-            text: "done".to_owned(),
-            all: None,
-            stop: "end_turn".to_owned(),
-            cut: false,
-            limit: Some(Box::new(LimitHit::new(10))),
-        };
-        assert_eq!(limit_of(&fine, None), None);
     }
 
     #[test]

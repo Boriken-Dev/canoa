@@ -9,7 +9,8 @@
 //!
 //! A prompt that starts with `limit` ends the turn the way Claude Code does at a plan's usage limit (the words `Claude AI usage limit
 //! reached|<epoch>` said, then a failed result), asking nothing first; for Codex, a prompt that starts with `budget` ends it in
-//! `sessionBudgetExceeded`, a limit no other account helps with.
+//! `sessionBudgetExceeded`, a limit no other account helps with, and one that starts with `limit` in `usageLimitExceeded`.
+//! A `limit` prompt holding `half way` says `Half of it is done.` first.
 //!
 //! With `STANDIN_LIMIT_IN` set, only a Claude Code whose `CLAUDE_CONFIG_DIR` holds that text ends a `limit` prompt in the limit.
 //! With `STANDIN_DEFAULT_MODEL` set, Claude Code also lists the model `default`, which a session that chose none runs as.
@@ -320,6 +321,14 @@ fn claude(args: &[String]) {
                 }
                 if text.starts_with("limit") && limited_here() {
                     let said = format!("Claude AI usage limit reached|{LIMIT_RESET}");
+                    if text.contains("half way") {
+                        send(
+                            &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
+                            "message": {"id": format!("msg_standin_{turn}_half"), "type": "message", "role": "assistant",
+                                "model": "standin-small", "content": [{"type": "text", "text": "Half of it is done."}],
+                                "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+                        );
+                    }
                     send(
                         &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
                         "message": {"id": format!("msg_standin_{turn}_limit"), "type": "message", "role": "assistant",
@@ -479,6 +488,30 @@ fn codex(args: &[String]) {
                             &json!({"method": "turn/started", "params": {"threadId": thread,
                             "turn": {"id": turn_id, "items": [], "status": "inProgress", "error": null}}}),
                         );
+                        if text.starts_with("limit") {
+                            // What was done before the limit, then the plan's allowance used up.
+                            if text.contains("half way") {
+                                let item = format!("msg-{turn}-half");
+                                send(
+                                    &json!({"method": "item/agentMessage/delta", "params": {"threadId": thread,
+                                    "turnId": turn_id, "itemId": item, "delta": "Half of it is done."}}),
+                                );
+                                send(
+                                    &json!({"method": "item/completed", "params": {"threadId": thread, "turnId": turn_id,
+                                    "item": {"type": "agentMessage", "id": item, "text": "Half of it is done."}}}),
+                                );
+                            }
+                            send(
+                                &json!({"method": "error", "params": {"threadId": thread, "turnId": turn_id,
+                                "willRetry": false, "error": {"message": "You've hit your usage limit. Try again at 4:47 AM.",
+                                "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null}}}),
+                            );
+                            send(
+                                &json!({"method": "turn/completed", "params": {"threadId": thread,
+                                "turn": {"id": turn_id, "items": [], "status": "failed", "error": null}}}),
+                            );
+                            continue;
+                        }
                         if text.starts_with("budget") {
                             send(
                                 &json!({"method": "error", "params": {"threadId": thread, "turnId": turn_id,

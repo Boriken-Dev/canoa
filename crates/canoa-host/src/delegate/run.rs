@@ -20,10 +20,15 @@ use coqui_a2a::model::{
 };
 use coqui_a2a::{Agent, Caller, Events};
 use coqui_acp_harness::Approvals;
+use serde_json::Value;
 
 use super::agent::DelegationAgent;
 use super::privilege;
 use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
+
+/// The key of a task's metadata that says why it failed for lack of usage.
+pub(crate) const RAN_OUT: &str = "ranOut";
+pub(crate) use super::child::RanOut;
 
 /// The key of a message's metadata that names the question it answers (the id of the status message that asked it).
 pub(crate) const ANSWERS: &str = "answers";
@@ -221,7 +226,22 @@ impl RunSeat {
 
     /// The task `id` as it stands, with its artifacts, whoever asks: the runner's own view.
     pub(crate) fn snapshot(&self, id: &str) -> Option<Task> {
-        self.session.store.snapshot(id)
+        let mut task = self.session.store.snapshot(id)?;
+        // The member that has the task now, which going on with another one changes, and why it ran out.
+        if let Some(child) = self.session.child_of(id) {
+            let metadata = task.metadata.get_or_insert_with(Default::default);
+            if let Some(served) = child.served() {
+                metadata.insert("source".to_owned(), Value::String(child.source()));
+                metadata.insert("served".to_owned(), served);
+            }
+            if let Some(ran_out) = child
+                .why_ran_out()
+                .and_then(|ran_out| serde_json::to_value(ran_out).ok())
+            {
+                metadata.insert(RAN_OUT.to_owned(), ran_out);
+            }
+        }
+        Some(task)
     }
 
     /// The kind of the last update the agent of task `id` sent and when (Unix milliseconds, the run's clock), while the task runs or

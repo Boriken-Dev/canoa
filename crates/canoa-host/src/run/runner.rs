@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 
 use super::records::{self, Run, Runs, state};
 use crate::config::{Config, EntryKind, RoleConfig, RoleMember};
-use crate::delegate::run::{RunRule, RunSeat};
+use crate::delegate::run::{RAN_OUT, RanOut, RunRule, RunSeat};
 use crate::serve::{ServeOptions, Serving, Stopper};
 
 /// How often the runner looks at its task.
@@ -325,6 +325,21 @@ pub(crate) fn left_out(task: &Task) -> Vec<String> {
         .flatten()
         .filter_map(|line| line.as_str().map(str::to_owned))
         .collect()
+}
+
+/// Why a task failed for lack of usage, from its metadata.
+fn ran_out(task: &Task) -> Option<RanOut> {
+    let kept = task.metadata.as_ref()?.get(RAN_OUT)?;
+    serde_json::from_value(kept.clone()).ok()
+}
+
+/// The line that says a run ran out of usage: the login, what ran out, when it refills.
+fn used_up_line(login: Option<&str>, ran_out: &RanOut) -> String {
+    let login = login.map_or_else(
+        || "the run's login".to_owned(),
+        |login| format!("login {}", super::seats::shown_login(login)),
+    );
+    format!("{login} ran out of usage: {}", ran_out.words())
 }
 
 /// Who a role task was given to, from the task's `served` metadata.
@@ -701,6 +716,10 @@ pub(crate) fn drive(
                 }
                 if task.status.state.is_terminal() {
                     row.ended = Some(now_ms());
+                    if let Some(ran_out) = ran_out(&task) {
+                        row.last_kind = Some(super::USED_UP.to_owned());
+                        row.why = Some(used_up_line(row.login.as_deref(), &ran_out));
+                    }
                 }
                 row.task = Some(text);
                 if task.status.state.is_terminal() {
