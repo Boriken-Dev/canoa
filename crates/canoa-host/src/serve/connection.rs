@@ -778,17 +778,21 @@ pub(super) fn give_agent_flow<C: Channel>(
     }
     let settled;
     let (first, pool, model) = match agent {
-        Agent::Harness(harness) => match harness.settle(first, any_account) {
-            Ok(done) => {
-                settled = done;
-                (
-                    settled.first.as_slice(),
-                    settled.pool.as_deref(),
-                    settled.model.as_deref(),
-                )
+        Agent::Harness(harness) => {
+            match crate::run::readings::through_any(shared.seats.as_ref(), || {
+                harness.settle(first, any_account)
+            }) {
+                Ok(done) => {
+                    settled = done;
+                    (
+                        settled.first.as_slice(),
+                        settled.pool.as_deref(),
+                        settled.model.as_deref(),
+                    )
+                }
+                Err(why) => return turn_away(channel, first, (&served.name, peer), why),
             }
-            Err(why) => return turn_away(channel, first, (&served.name, peer), why),
-        },
+        }
         Agent::Program { .. } => (first, None, None),
     };
     let child_scope;

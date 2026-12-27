@@ -553,9 +553,9 @@ impl delegate::Host for DelegationHost {
             .delegation_pick(role, &|member| self.barred(who, member), tried, left_out)
     }
 
-    fn note_limit(&self, member: &str, until: Option<i64>) {
+    fn note_limit(&self, member: &str, account: Option<&str>, until: Option<i64>) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.control.note_role_limit(member, until);
+            shared.control.note_role_limit(member, account, until);
         }
     }
 

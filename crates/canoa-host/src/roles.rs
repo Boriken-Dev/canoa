@@ -146,10 +146,7 @@ pub(crate) fn read_at_once(wanted: &[(&Gather<'_>, &Member<RoleMember>)], ask: &
                             })
                             .collect::<Vec<_>>()
                     };
-                    match &book {
-                        Some(book) => crate::run::readings::through(book, read),
-                        None => read(),
-                    }
+                    crate::run::readings::through_any(book.as_ref(), read)
                 })
             })
             .collect();
@@ -266,21 +263,15 @@ impl<'a> Gather<'a> {
         // The home's readings are read and made here whoever asks, or a limit kept there would outlast the room that lifts it.
         let book = crate::run::readings::current()
             .or_else(|| self.hub.as_ref().and_then(|hub| hub.book()));
-        let read = || self.read(member, ask);
-        let mut standing = match &book {
-            Some(book) => crate::run::readings::through(book, read),
-            None => read(),
-        };
-        // What ran out where the pool did not see it (a task, a session that moved away) holds whatever the member's agent is:
-        // what this process heard, and the limit any process of the home kept for the member's login and model.
-        let heard = self
+        let mut standing =
+            crate::run::readings::through_any(book.as_ref(), || self.read(member, ask));
+        // What this process heard ran out where the pool did not see it (a task, a session that moved away) holds whatever the
+        // member's agent is.
+        if let Some(until) = self
             .hub
             .as_ref()
-            .and_then(|hub| hub.limited_until(&member.id, ask.now));
-        let model = member.payload.model.as_deref().or(ask.model);
-        let kept =
-            book.and_then(|book| book.limited_until(&self.login(&member.payload), model, ask.now));
-        if let Some(until) = heard.max(kept) {
+            .and_then(|hub| hub.limited_until(&member.id, ask.now))
+        {
             let until = standing.limited_until.map_or(until, |had| had.max(until));
             standing = standing.limited_until(until);
         }
@@ -290,8 +281,28 @@ impl<'a> Gather<'a> {
         standing
     }
 
+    /// `standing` with the limit any process of the home kept for the login of `account` and `model`, which holds that login alone:
+    /// of a pool, its other accounts go on serving.
+    fn kept_out(
+        &self,
+        standing: Standing,
+        (seat, account): (&RoleMember, Option<&str>),
+        model: Option<&str>,
+        now: i64,
+    ) -> Standing {
+        let login = crate::run::seats::login_of(self.config, &seat.agent, account)
+            .unwrap_or_else(|| crate::run::seats::agent_login(&seat.agent));
+        match crate::run::readings::current()
+            .and_then(|book| book.limited_until(&login, model, now))
+        {
+            Some(until) => standing.limited_until(until),
+            None => standing,
+        }
+    }
+
     fn read(&self, member: &Member<RoleMember>, ask: &Ask<'_>) -> Standing {
         let seat = &member.payload;
+        let model = seat.model.as_deref().or(ask.model);
         let Some(entry) = self.config.entry(&seat.agent) else {
             return Standing::new().unavailable(format!("no agent called {}", seat.agent));
         };
@@ -299,23 +310,32 @@ impl<'a> Gather<'a> {
             Ok(built) => built,
             // An agent that is no harness has no account, model list or history to move: it serves a new session, with its usage
             // as the host infers it.
-            Err(_) => return Standing::new().carries(false),
+            Err(_) => {
+                return self.kept_out(
+                    Standing::new().carries(false),
+                    (seat, seat.account.as_deref()),
+                    model,
+                    ask.now,
+                );
+            }
         };
         let built = match offering(self.config, entry, built, self.store, true) {
             Ok(built) => built,
             Err(why) => return Standing::new().unavailable(why),
         };
-        let model = seat.model.as_deref().or(ask.model);
-        let names: Vec<String> = match &seat.account {
-            Some(name) => built.pool_named(name, true).map_or_else(
-                || vec![name.clone()],
-                |pool| pool.usable(true).map(|each| each.name.clone()).collect(),
-            ),
-            None => built
-                .offered()
-                .first()
-                .map(|(name, ..)| vec![name.clone()])
-                .unwrap_or_else(|| vec![LOCAL_ACCOUNT.to_owned()]),
+        let pool = match &seat.account {
+            Some(name) => built.pool_named(name, true),
+            None => built.default_pool(true),
+        };
+        let names: Vec<String> = match (pool, &seat.account) {
+            (Some(pool), _) => pool.usable(true).map(|each| each.name.clone()).collect(),
+            (None, Some(name)) => vec![name.clone()],
+            (None, None) => vec![
+                built
+                    .offered()
+                    .first()
+                    .map_or_else(|| LOCAL_ACCOUNT.to_owned(), |(name, ..)| name.clone()),
+            ],
         };
         let current = (ask.current == Some(member.id.as_str())).then(|| names.first().cloned());
         let standings = gather::candidates(
@@ -335,7 +355,7 @@ impl<'a> Gather<'a> {
             .into_iter()
             .zip(&names)
             .map(|(standing, name)| {
-                let mut standing = standing;
+                let mut standing = self.kept_out(standing, (seat, Some(name)), model, now);
                 if let Some((why, until)) = self.stopped(name, harness, seat, model) {
                     let hold = Hold::new(why);
                     standing = standing.hold(match until {

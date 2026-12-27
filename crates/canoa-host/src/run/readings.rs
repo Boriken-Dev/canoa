@@ -357,6 +357,17 @@ pub(crate) fn through<T>(
     work()
 }
 
+/// [`through`] `book` when the host keeps one, else `work` alone.
+pub(crate) fn through_any<T>(
+    book: Option<&std::sync::Arc<super::seats::SeatBook>>,
+    work: impl FnOnce() -> T,
+) -> T {
+    match book {
+        Some(book) => through(book, work),
+        None => work(),
+    }
+}
+
 /// The seats [`through`] named for this thread, when it runs.
 pub(crate) fn current() -> Option<std::sync::Arc<super::seats::SeatBook>> {
     THROUGH.with(|through| through.borrow().clone())

@@ -329,6 +329,23 @@ impl SeatBook {
     /// Until when a limit holds `login` out of a turn on `model` at `now`: none once it lapsed, or once a reading made after it
     /// shows room for that model. A limit of another model does not hold it.
     pub(crate) fn limited_until(&self, login: &str, model: Option<&str>, now: i64) -> Option<i64> {
+        self.latest_limit(login, now, |_| model.map(str::to_owned))
+    }
+
+    /// Until when a limit holds `login` out of a turn on one of its models at least, whichever.
+    pub(crate) fn limited_for_some_model(&self, login: &str, now: i64) -> Option<i64> {
+        self.latest_limit(login, now, |limit| {
+            (!limit.model.is_empty()).then(|| limit.model.clone())
+        })
+    }
+
+    /// The end of the last limit of `login` that holds a turn on the model `asked` gives for it.
+    fn latest_limit(
+        &self,
+        login: &str,
+        now: i64,
+        asked: impl Fn(&super::readings::Limit) -> Option<String>,
+    ) -> Option<i64> {
         let limits = self
             .readings
             .limits(&self.runs, login)
@@ -340,7 +357,7 @@ impl SeatBook {
         let last = self.reading(login);
         limits
             .iter()
-            .filter(|limit| limit.holds(model, last.as_ref(), now))
+            .filter(|limit| limit.holds(asked(limit).as_deref(), last.as_ref(), now))
             .map(|limit| limit.until)
             .max()
     }

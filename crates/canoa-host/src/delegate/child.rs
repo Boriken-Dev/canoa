@@ -207,6 +207,8 @@ pub(crate) struct Child {
     served: Mutex<Option<Value>>,
     /// The overlays the agent's session started without, each with why, for the attempt it is on.
     left_out: Mutex<Vec<String>>,
+    /// The account its connection was given, which of a pool is one of its accounts, for the attempt it is on.
+    account: Mutex<Option<String>>,
     cancelling: AtomicBool,
     link: Mutex<Option<Arc<Link>>>,
     /// Ends the task's work when it runs on another machine, where there is no process of ours to end.
@@ -237,6 +239,7 @@ impl Child {
             source: Mutex::new(source),
             served: Mutex::new(None),
             left_out: Mutex::new(Vec::new()),
+            account: Mutex::new(None),
             cancelling: AtomicBool::new(false),
             link: Mutex::new(None),
             closer: Mutex::new(None),
@@ -746,7 +749,8 @@ fn again(
         };
         // The next task of any role must not be given the member that just ran out.
         if let Some(host) = engine.host() {
-            host.note_limit(&run.seat.id, until);
+            let account = lock(&child.account).clone();
+            host.note_limit(&run.seat.id, account.as_deref(), until);
         }
         // The agent that stopped is gone before the next starts.
         if let Some(link) = lock(&child.link).take() {
@@ -1113,7 +1117,7 @@ fn initialize_params(choice: &Choice) -> Value {
     initialize
 }
 
-/// What an `initialize` answer says of the session's profile, as far as a task reads it.
+/// What an `initialize` answer says of the session's profile and account, as far as a task reads it.
 #[derive(serde::Deserialize)]
 struct Initialized {
     #[serde(rename = "_meta")]
@@ -1124,7 +1128,15 @@ struct Initialized {
 struct InitializedMeta {
     /// [`crate::profile::hosted::PROFILE_META`].
     #[serde(rename = "dev.boriken.canoa/profile")]
-    profile: ProfileReport,
+    profile: Option<ProfileReport>,
+    /// [`crate::ACCOUNT_META`].
+    #[serde(rename = "dev.boriken.canoa/account")]
+    account: Option<AccountReport>,
+}
+
+#[derive(serde::Deserialize)]
+struct AccountReport {
+    name: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -1140,19 +1152,19 @@ struct ReportedItem {
     how: String,
 }
 
-/// The overlays the report in an `initialize` answer says the session starts without.
-fn left_out_of(initialized: &Value) -> Vec<String> {
-    let Ok(initialized) = Initialized::deserialize(initialized) else {
-        return Vec::new();
+/// The overlays an `initialize` answer says the session starts without, and the account it says the connection runs on.
+fn started_with(initialized: &Value) -> (Vec<String>, Option<String>) {
+    let Ok(Initialized { meta }) = Initialized::deserialize(initialized) else {
+        return (Vec::new(), None);
     };
-    initialized
-        .meta
+    let left_out = meta
         .profile
-        .items
         .into_iter()
+        .flat_map(|profile| profile.items)
         .filter(|item| item.key == "overlay" && item.state == "refused")
         .map(|item| format!("{}: {}", item.layer, item.how))
-        .collect()
+        .collect();
+    (left_out, meta.account.map(|account| account.name))
 }
 
 /// A text block of a prompt.
@@ -1205,7 +1217,9 @@ impl Work<'_> {
         // The account, profile and loadout are the entry's to accept: its host refuses one it does not offer, and the task then
         // ends saying so.
         let result = self.call("initialize", initialize_params(self.choice))?;
-        *lock(&self.child.left_out) = left_out_of(&result);
+        let (left_out, account) = started_with(&result);
+        *lock(&self.child.left_out) = left_out;
+        *lock(&self.child.account) = account;
         let takes = Takes::of(&result);
         self.takes = Some(takes);
         Ok(takes)

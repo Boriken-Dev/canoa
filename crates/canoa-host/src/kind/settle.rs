@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::{ACCOUNT_META, Harness, MODEL_META};
+use coqui_acp_pool::Standing;
 use coqui_acp_pool::accounts::EntryPool;
 
 /// The model a client's `initialize` names under [`MODEL_META`]; `None` when it names none.
@@ -79,9 +80,7 @@ impl Harness {
         let pool = match named_account(first) {
             Some(Some(name)) => self.pool_named(&name, any),
             Some(None) => None,
-            None => offer
-                .and_then(|offer| offer.default_pool.as_deref())
-                .and_then(|name| self.pool_named(name, any)),
+            None => self.default_pool(any),
         };
         if let Some(pool) = pool {
             let account = self.account_of(pool, model.as_deref(), any)?;
@@ -119,8 +118,17 @@ impl Harness {
         }
     }
 
+    /// The pool a connection that names no account runs on, when the entry offers one first.
+    pub(crate) fn default_pool(&self, any: bool) -> Option<&EntryPool> {
+        self.accounts
+            .as_ref()?
+            .default_pool
+            .as_deref()
+            .and_then(|name| self.pool_named(name, any))
+    }
+
     /// The account of `pool` a start takes: the next in turn of those that are free, list `model` when the start names one, and
-    /// have usage left for it.
+    /// have usage left for it. One a limit of the home holds is taken only when every other is out too.
     fn account_of(
         &self,
         pool: &EntryPool,
@@ -143,11 +151,37 @@ impl Harness {
             (&[], &crate::options::limits::Endpoints::default()),
             any,
         );
-        let mut ask = coqui_acp_pool::Ask::new(crate::usage_splice::unix_now());
+        let now = crate::usage_splice::unix_now();
+        let mut ask = coqui_acp_pool::Ask::new(now);
         if let Some(model) = model {
             ask = ask.model(model);
         }
-        crate::pools::policy::decide(&pool.name, &names, &standings, &ask)
-            .map(|chosen| chosen.member)
+        let decide = |standings: &[Standing]| {
+            crate::pools::policy::decide(&pool.name, &names, standings, &ask)
+                .map(|chosen| chosen.member)
+        };
+        if let Some(book) = crate::run::readings::current() {
+            let limited = |name: &str| {
+                let (_, account, _) = self.account_named(name, any)?;
+                let login = crate::run::seats::account_login(name, account);
+                match model {
+                    Some(_) => book.limited_until(&login, model, now),
+                    // The model is settled later, by the session: an account out of any is taken last.
+                    None => book.limited_for_some_model(&login, now),
+                }
+            };
+            let held: Vec<Standing> = standings
+                .iter()
+                .zip(&names)
+                .map(|(standing, name)| match limited(name) {
+                    Some(until) => standing.clone().limited_until(until),
+                    None => standing.clone(),
+                })
+                .collect();
+            if let Ok(account) = decide(&held) {
+                return Ok(account);
+            }
+        }
+        decide(&standings)
     }
 }

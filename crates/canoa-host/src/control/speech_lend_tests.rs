@@ -1547,6 +1547,58 @@ retry_task = true
 }
 
 #[test]
+fn a_limit_on_one_account_of_a_pool_leaves_the_member_on_the_pool_s_other_accounts() {
+    let roles = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"both\", \"moved\", \"plain\"]\n\
+        [host.pools.both]\nstandard = \"anthropic-api\"\naccounts = [\"moved\", \"plain\"]\n\
+        [host.roles.r]\nmembers = [\n\
+          { agent = \"Claude\", account = \"both\" },\n\
+          { agent = \"Claude\", account = \"plain\" },\n\
+          { agent = \"Claude\", account = \"moved\" },\n\
+        ]\n";
+    let home = home_with_roles("roles-pool-limit", roles);
+    let book = crate::run::seats::SeatBook::open(&crate::run::dir(&home.root), "host", None)
+        .expect("the runs' database opens");
+    let control = say_control(&home)
+        .with_roles(crate::roles::Hub::new())
+        .with_seats(Some(std::sync::Arc::clone(&book)));
+    let none = |_: &crate::config::RoleMember| None::<String>;
+    let picked = || {
+        control
+            .delegation_pick("r", &none, &[], &[])
+            .map(|pick| pick.seat.id)
+    };
+    let until = Some(crate::usage_splice::unix_now() + 3600);
+    // The pool's second account served, so it is the one left out: the pool goes on with its first, and so does a member on it.
+    control.note_role_limit("Claude/both///", Some("plain"), until);
+    assert_eq!(picked().as_deref(), Ok("Claude/both///"));
+    let now = crate::usage_splice::unix_now();
+    assert_eq!(book.limited_until("moved", None, now), None);
+    assert_eq!(book.limited_until("plain", None, now), until);
+    let offers = control.delegation_roles(&none);
+    let out = |id: &str| {
+        offers[0]
+            .members
+            .iter()
+            .any(|(seat, why)| seat.id == id && why.is_some())
+    };
+    assert!(
+        out("Claude/plain///") && !out("Claude/moved///"),
+        "{offers:?}"
+    );
+    // What the host's own listing read is kept for every process of the home.
+    assert!(book.reading("moved").is_some());
+    // With both accounts out, no member is left.
+    control.note_role_limit("Claude/both///", Some("moved"), until);
+    assert!(matches!(
+        picked(),
+        Err(crate::delegate::role::NoPick::NoRoom(_))
+    ));
+    drop(control);
+    drop(book);
+    let _ = fs::remove_dir_all(&home.root);
+}
+
+#[test]
 fn an_account_offer_has_the_members_the_app_reads_and_no_more() {
     let home = home("members", &ACCOUNTS, Some("sk-test"), "");
     let files = files(&home);

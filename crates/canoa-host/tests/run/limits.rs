@@ -1,6 +1,106 @@
 //! A limit one run's turn ended on, as the next run finds it.
 
-use super::{Place, example, quoted, said};
+use std::io::Write as _;
+use std::process::{Output, Stdio};
+
+use serde_json::Value;
+use sha2::Digest as _;
+
+use super::{FULL_ACCESS, Place, claude_program, example, quoted, said};
+
+/// Signs `name` in to Claude Code's stand-in; the part of its folder's name that is the account's alone.
+fn sign_in(place: &Place, name: &str) -> String {
+    let mut child = place
+        .command(&[
+            "accounts",
+            "add",
+            name,
+            "--provider",
+            "claude_accounts",
+            "--method",
+            "subscription",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("canoa runs");
+    child
+        .stdin
+        .take()
+        .expect("its input")
+        .write_all(b"123456#stand-in\n")
+        .expect("written");
+    let added = child.wait_with_output().expect("ended");
+    assert_eq!(added.status.code(), Some(0), "{}", said(&added));
+    let listed = place.run(&["accounts", "list", "--format", "json"]);
+    let id = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|account| account["name"] == name)
+        .and_then(|account| account["id"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| panic!("no account {name}: {}", said(&listed)));
+    // The host names an account's folder by a digest of its id.
+    sha2::Sha256::digest(id.as_bytes())
+        .iter()
+        .take(12)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// A run on a pool goes to the account that has usage left, and is refused once each has run out: the limit is the account's that
+/// served, and each run is a process of its own.
+#[test]
+fn a_pool_goes_on_with_its_other_account_until_each_ran_out() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let entry = format!(
+        "[secrets]\naccounts = \"file\"\n\n{FULL_ACCESS}[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\n\
+             profiles = [\"full-access\"]\naccount_settings = {{ usage_endpoint = \"http://127.0.0.1:9\" }}\n",
+        quoted(&program.to_string_lossy())
+    );
+    std::fs::write(place.config(), entry).expect("written");
+    let (one, two) = (sign_in(&place, "one"), sign_in(&place, "two"));
+    let config = std::fs::read_to_string(place.config()).expect("canoa.cfg");
+    let config = config.replace(
+        "profiles = [\"full-access\"]\n",
+        "profiles = [\"full-access\"]\naccounts = [\"both\"]\n",
+    ) + "\n[host.pools.both]\nstandard = \"claude-code\"\naccounts = [\"one\", \"two\"]\n\n\
+          [host.roles.r]\nmembers = [{ agent = \"Claude\", account = \"both\" }]\n";
+    std::fs::write(place.config(), config).expect("written");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "limit now").expect("written");
+    let work = place.work();
+    // A run while the account whose folder holds `spent` is used up.
+    let run = |spent: &str| -> Output {
+        place
+            .command(&[
+                "run",
+                "--role",
+                "r",
+                "--cwd",
+                work.to_str().expect("text"),
+                "--brief",
+                brief.to_str().expect("text"),
+                "--json",
+            ])
+            .env("STANDIN_LIMIT_IN", spent)
+            .output()
+            .expect("runs")
+    };
+    let first = run(&one);
+    assert_eq!(first.status.code(), Some(1), "{}", said(&first));
+    // An account with usage left gets as far as the stand-in's question, which nobody answers.
+    let other = run(&one);
+    assert_eq!(other.status.code(), Some(5), "{}", said(&other));
+    let row: Value = serde_json::from_slice(&other.stdout).expect("the row");
+    let stopped = place.run(&["task", row["id"].as_str().expect("its id"), "--stop"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", said(&stopped));
+    let second = run(&two);
+    assert_eq!(second.status.code(), Some(1), "{}", said(&second));
+    let none = run(&two);
+    assert_eq!(none.status.code(), Some(4), "{}", said(&none));
+}
 
 /// A role of two members, the first of which ends every turn on a usage limit.
 fn spent_then_fresh() -> String {

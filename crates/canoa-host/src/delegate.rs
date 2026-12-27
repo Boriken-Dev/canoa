@@ -213,9 +213,9 @@ pub(crate) trait Host: Send + Sync {
         Err(role::NoPick::Refused("this host has no roles".to_owned()))
     }
 
-    /// `member` of a role ran out of usage in a task, until `until` when the limit said when: no task or session of a role is given it
-    /// meanwhile.
-    fn note_limit(&self, _member: &str, _until: Option<i64>) {}
+    /// `member` of a role ran out of usage in a task that ran on `account` (of a pool, the one that served; `None` when the agent
+    /// named none), until `until` when the limit said when: no task or session of a role is given it meanwhile.
+    fn note_limit(&self, _member: &str, _account: Option<&str>, _until: Option<i64>) {}
 
     /// What another agent wrote came back to the session `session` as the output of the task `task`: the host marks the session as
     /// exposed to it, so what it writes to memory afterwards carries the mark. A host that keeps no such mark does nothing.
