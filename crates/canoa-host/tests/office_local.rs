@@ -228,3 +228,109 @@ fn a_door_with_no_web_app_says_none() {
     let hello = door_hello(&host.scratch.0.join("home"));
     assert!(hello.get("web_app").is_none(), "{hello}");
 }
+
+/// What `command` ends with, run by the agent of `rpc`'s session as its own tool would run it.
+fn run_by_the_agent<C: coqui_transport::Channel>(
+    rpc: &support::Rpc<'_, C>,
+    session: &str,
+    command: &[&str],
+) -> String {
+    rpc.prompt(session, &format!("Run {}", json!(command)))
+        .expect("the agent ran it")
+}
+
+/// The request is judged by where it comes from and its headers, which any program of the person's account can send, one that an
+/// agent started included: `docs/host.md` says so. `canoa accept`, from the same agent, does as much for a key.
+#[test]
+fn the_request_for_a_key_is_taken_from_any_program_of_the_persons_account() {
+    let config = format!(
+        "[host.agents.agent]\nprogram = {}\nargs = [\"--scripted\"]\n[host.control]\nlisten = \"127.0.0.1:0\"\n[host.web]\nlisten = \"127.0.0.1:0\"\noffice = true\noffice_local = true\n",
+        support::quoted(&support::example("stdio_agent", false).to_string_lossy())
+    );
+    let host = support::Host::start_with(&config, 2, &["--web", &site().to_string_lossy()], &[]);
+    let line: Value = serde_json::from_str(&host.next_line()).expect("JSON");
+    let authority = line["web"]
+        .as_str()
+        .and_then(|url| url.strip_prefix("http://"))
+        .expect("the web address");
+    let person = support::key();
+    host.pair(&person);
+    let (program, peer) = (support::host_binary(), host.peer.to_string());
+    let method = support::method().name();
+    let dir = support::cwd(&host.scratch);
+
+    support::with_link(host.url("agent"), &person, host.peer, |rpc| {
+        rpc.initialize().expect("the agent answers");
+        let opened = rpc
+            .request("session/new", json!({"cwd": dir, "mcpServers": []}))
+            .expect("a session");
+        let session = opened["sessionId"].as_str().expect("a session id");
+        // A key the agent makes, which connects once and is turned away.
+        let connected = |file: &str| {
+            let file = host.scratch.0.join(file).to_string_lossy().into_owned();
+            let id = run_by_the_agent(
+                rpc,
+                session,
+                &[program, "id", "--method", method, "--identity", &file],
+            );
+            let id = id.strip_prefix("exit 0: ").expect("an id").to_owned();
+            run_by_the_agent(
+                rpc,
+                session,
+                &[
+                    program,
+                    "dial",
+                    host.url("@control"),
+                    "--identity",
+                    &file,
+                    "--peer",
+                    &peer,
+                    "--",
+                    program,
+                    "--version",
+                ],
+            );
+            id
+        };
+        let state = |id: &str| {
+            let listed = host.command(&["peers"]);
+            let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+            listed
+                .lines()
+                .find(|line| line.contains(id))
+                .unwrap_or_else(|| panic!("{id} is known: {listed}"))
+                .to_owned()
+        };
+
+        let asked = connected("asked.key");
+        assert!(state(&asked).contains("waiting"), "{}", state(&asked));
+        let said = run_by_the_agent(
+            rpc,
+            session,
+            &[
+                "curl",
+                "-s",
+                "-X",
+                "POST",
+                "-H",
+                &format!("Origin: http://{authority}"),
+                &format!("http://{authority}/office/admit?peer={asked}"),
+            ],
+        );
+        assert!(said.contains("\"admitted\":true"), "{said}");
+        assert!(state(&asked).contains("accepted"), "{}", state(&asked));
+        assert_eq!(
+            admitted_keys(&host.home()),
+            [asked],
+            "held with the page's grants"
+        );
+
+        let named = connected("named.key");
+        assert!(state(&named).contains("waiting"), "{}", state(&named));
+        let listed = run_by_the_agent(rpc, session, &[program, "peers"]);
+        assert!(listed.contains(&named), "the agent's home is the test's");
+        let said = run_by_the_agent(rpc, session, &[program, "accept", &named, "--own"]);
+        assert!(said.contains("one of your own devices"), "{said}");
+    })
+    .expect("a link");
+}

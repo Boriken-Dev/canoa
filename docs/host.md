@@ -872,6 +872,11 @@ also holds the `services` grant when a session service has something to give (fo
 read and draft the mail you set up there without a step of its own; `office_secret` is what keeps another account on a shared
 computer from being admitted. Do not set it behind a proxy.
 
+The host goes by where the request comes from and what its headers say, not by which program sends it, and you are not asked. So
+`office_local` accepts a key for any program of your account that asks as the page does, one an agent runs included, with or
+without `office_secret`: a program of your account can read the secret. `{{ program }} accept` works the same way: any program of
+your account can run it. What an agent may run is for its permissions to say.
+
 Three more things belong to the same setting. **The pane's tools:** while the pane is open in Outlook, Word or Excel, every session
 of this {{ name }} can use that application's tools (`canoa-outlook`, `canoa-word`, `canoa-excel`: the open item, the document, the
 workbook), and a change is asked in the pane first. **A secret**, for a computer other accounts use: `office_secret = true` makes the
