@@ -63,6 +63,37 @@ fn a_login_with_room_for_one_takes_one_run_across_two_holders() {
 }
 
 #[test]
+fn a_login_s_limit_holds_for_every_holder_until_its_time_or_a_later_reading_with_room() {
+    let dir = super::super::tests::scratch("seats-limit");
+    let host = book(&dir, "host");
+    let runner = book(&dir, "runner");
+    let now = 1_800_000_000;
+    assert!(host.note_limit(LOGIN, now + 600));
+    // An earlier end does not shorten a limit in force.
+    assert!(host.note_limit(LOGIN, now + 60));
+    assert_eq!(runner.limited_until(LOGIN, None, now), Some(now + 600));
+    assert_eq!(runner.limited_until(LOGIN, None, now + 600), None, "lapsed");
+
+    // The reading is made after the limit was noted, by the database's clock.
+    std::thread::sleep(Duration::from_millis(1100));
+    let mut bucket = coqui_acp_api::Bucket::new("window");
+    bucket.limit = Some(100);
+    bucket.used = Some(100);
+    let mut report = coqui_acp_api::UsageReport::new();
+    report.observed_at = now;
+    report.buckets = vec![bucket];
+    runner.record_reading(LOGIN, Ok(&report));
+    assert_eq!(
+        host.limited_until(LOGIN, None, now),
+        Some(now + 600),
+        "full"
+    );
+    report.buckets[0].used = Some(40);
+    runner.record_reading(LOGIN, Ok(&report));
+    assert_eq!(host.limited_until(LOGIN, None, now), None, "room again");
+}
+
+#[test]
 fn a_person_s_own_session_is_kept_over_the_cap() {
     let dir = super::super::tests::scratch("seats-keep");
     let host = book(&dir, "host");

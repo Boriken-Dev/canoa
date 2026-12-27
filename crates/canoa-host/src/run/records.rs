@@ -213,7 +213,9 @@ impl Runs {
         // The seats and the usage readings live beside the runs, each its own schema, so one write can take a seat and change a
         // run's row.
         store.attach(coqui_acp_seats::Seats::new().schema())?;
-        store.attach(super::readings::Readings::new()?.schema())?;
+        let readings = super::readings::Readings::new()?;
+        store.attach(readings.schema())?;
+        store.attach(readings.limits_schema())?;
         Ok(Self { store, table })
     }
 

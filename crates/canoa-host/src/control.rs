@@ -661,6 +661,9 @@ impl Control {
     /// Counts a role's runs in `seats`, as every process of the home does.
     #[must_use]
     pub(crate) fn with_seats(mut self, seats: Option<Arc<crate::run::seats::SeatBook>>) -> Self {
+        if let (Some(hub), Some(book)) = (&self.roles, &seats) {
+            hub.keeps(Arc::clone(book));
+        }
         self.seats = seats;
         self
     }

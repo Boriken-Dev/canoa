@@ -28,7 +28,7 @@ use crate::usage_splice::{Ends, TurnEnded};
 const ASK_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long a member that ran out stays out when the limit said no time, in seconds.
-const UNTIMED_HIT: i64 = 15 * 60;
+pub(crate) const UNTIMED_HIT: i64 = 15 * 60;
 
 /// How often a move that waits looks at whether the session is still the role's.
 const LOOK: Duration = Duration::from_secs(1);
@@ -88,6 +88,8 @@ pub(crate) struct Hub {
     watchers: Mutex<Vec<Sender<Value>>>,
     /// The members that ran out, by member id, and the Unix second each is out until.
     hits: Mutex<BTreeMap<String, i64>>,
+    /// The home's seats, which also keep the limits every process of the home ran into.
+    book: OnceLock<Arc<crate::run::seats::SeatBook>>,
 }
 
 impl core::fmt::Debug for Hub {
@@ -113,7 +115,18 @@ impl Hub {
             answered: Condvar::new(),
             watchers: Mutex::new(Vec::new()),
             hits: Mutex::new(BTreeMap::new()),
+            book: OnceLock::new(),
         })
+    }
+
+    /// Gives the hub the home's seats, so that its picks read the limits kept there; once.
+    pub(crate) fn keeps(&self, book: Arc<crate::run::seats::SeatBook>) {
+        let _ = self.book.set(book);
+    }
+
+    /// The home's seats, when [`Self::keeps`] gave them.
+    pub(crate) fn book(&self) -> Option<Arc<crate::run::seats::SeatBook>> {
+        self.book.get().map(Arc::clone)
     }
 
     /// Remembers that `member` ran out, until `until` when the limit said when (else for a quarter of an hour), so the next session or

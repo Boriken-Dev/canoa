@@ -1,6 +1,7 @@
 //! The usage readings of a home, kept beside the runs and the seats in `HOME/runs/runs.sqlite3`: what a login's `UsageReport` gave,
 //! one row a bucket, and one row a login saying when it was read (by the database's clock) and whether it could be. Every process
-//! that picks a member or lists the roles reads them, so a reading made by one serves the others while it is fresh.
+//! that picks a member or lists the roles reads them, so a reading made by one serves the others while it is fresh. Beside them,
+//! in a schema of its own so an older build can still open the database, one row a login whose turn ran into a limit.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -10,11 +11,13 @@
 use std::time::Duration;
 
 use coqui_acp_api::guatiao::{FromValue, Schema, Timestamp, ToValue};
-use coqui_acp_api::{Bucket, UsageReport};
+use coqui_acp_api::{Bucket, Coverage, UsageReport};
+use coqui_acp_pool::{Standing, Usage};
 use coqui_db::Value;
 use coqui_db::records::{Filter, Order, RecordSchema, Table};
 
 use super::records::{Error, Runs};
+use crate::pools::policy;
 
 /// How long a reading serves a pick before it is read again.
 pub(crate) const FRESH: Duration = Duration::from_secs(120);
@@ -22,6 +25,9 @@ pub(crate) const FRESH: Duration = Duration::from_secs(120);
 /// The schema's name and version.
 const SCHEMA: &str = "canoa_readings";
 const VERSION: i64 = 1;
+/// The limits' own schema.
+const LIMITS_SCHEMA: &str = "canoa_limits";
+const LIMITS_VERSION: i64 = 1;
 
 /// One bucket of a login's last reading.
 #[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq)]
@@ -50,11 +56,24 @@ pub(crate) struct Read {
     pub(crate) made: bool,
 }
 
-/// The two tables and their schema.
+/// The limit a login's turn ran into.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct Limit {
+    pub(crate) login: String,
+    /// The Unix second it lapses at.
+    pub(crate) until: i64,
+    /// When it was noted, by the database's clock: a reading made after it that shows room lifts it.
+    pub(crate) noted_at: Timestamp,
+}
+
+/// The tables and their schemas.
 pub(crate) struct Readings {
     buckets: Table<Reading>,
     reads: Table<Read>,
     schema: RecordSchema,
+    limits: Table<Limit>,
+    limits_schema: RecordSchema,
 }
 
 impl core::fmt::Debug for Readings {
@@ -98,15 +117,64 @@ impl Readings {
             .table(&reads)
             .table(&buckets)
             .build()?;
+        let limits = Table::new::<Limit>("login_limits").key(&["login"]);
+        let limits_schema = RecordSchema::builder(LIMITS_SCHEMA, LIMITS_VERSION)
+            .table(&limits)
+            .build()?;
         Ok(Self {
             buckets,
             reads,
             schema,
+            limits,
+            limits_schema,
         })
     }
 
     pub(crate) const fn schema(&self) -> &RecordSchema {
         &self.schema
+    }
+
+    pub(crate) const fn limits_schema(&self) -> &RecordSchema {
+        &self.limits_schema
+    }
+
+    /// Keeps that `login` ran into a limit that lapses at `until`. Of two that are in force, the later `until` stands, since
+    /// both hold.
+    ///
+    /// # Errors
+    ///
+    /// The database refused.
+    pub(crate) fn note_limit(&self, runs: &Runs, login: &str, until: i64) -> Result<(), Error> {
+        Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
+            let noted_at = tx.now()?;
+            let until = tx
+                .get(&self.limits, &[Value::from(login)])?
+                .map_or(until, |had| until.max(had.row.until));
+            tx.put(
+                &self.limits,
+                &Limit {
+                    login: login.to_owned(),
+                    until,
+                    noted_at,
+                },
+            )?;
+            Ok(())
+        })?)
+    }
+
+    /// The last limit `login` ran into, lapsed or not.
+    ///
+    /// # Errors
+    ///
+    /// The database refused.
+    pub(crate) fn limit(&self, runs: &Runs, login: &str) -> Result<Option<Limit>, Error> {
+        Ok(runs
+            .store()
+            .read(|tx| -> Result<Option<Limit>, coqui_db::Error> {
+                Ok(tx
+                    .get(&self.limits, &[Value::from(login)])?
+                    .map(|stored| stored.row))
+            })?)
     }
 
     /// The last reading of `login`, of any age.
@@ -201,6 +269,25 @@ impl Readings {
             Ok(())
         })?)
     }
+}
+
+/// Whether `report` says a turn on `model` can run now: it gives a figure for it, and no bucket of its is used up.
+pub(crate) fn shows_room(report: &UsageReport, model: Option<&str>, now: i64) -> bool {
+    let counted = |bucket: &Bucket| match &bucket.models {
+        Coverage::Only { models } => model.is_some_and(|asked| models.iter().any(|m| m == asked)),
+        _ => true,
+    };
+    report.supported
+        && report
+            .buckets
+            .iter()
+            .any(|bucket| counted(bucket) && UsageReport::fraction_permille(bucket).is_some())
+        && policy::blocker(
+            &Standing::new().usage(Usage::Known(report.clone())),
+            model,
+            now,
+        )
+        .is_none()
 }
 
 std::thread_local! {
