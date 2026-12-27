@@ -31,8 +31,8 @@ use crate::run::{self as runs, clock, link, runner, said};
 
 /// How long `task --stop` waits for the run to end after its cancel.
 const STOP_WAIT: Duration = Duration::from_secs(30);
-/// How long a wait goes on trying to read the runs when they cannot be read.
-const READ_RETRY: Duration = Duration::from_secs(60);
+/// How long a wait goes on trying to read the runs when they cannot be read. A test does not wait a minute.
+const READ_RETRY: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 60 });
 /// The longest an answered run's row may go on showing the question it answered.
 const ANSWER_SEEN: Duration = Duration::from_secs(30);
 /// The longest the row of a run whose task ended may take to say so: its agent's processes are ended first.
@@ -250,7 +250,10 @@ pub(super) fn wait_for(
                 ));
             }
             if since.elapsed() >= READ_RETRY {
-                return Err(Failed::run(error));
+                return Err(ending(
+                    runs::EXIT_UNREADABLE,
+                    format!("the runs could not be read: {error}"),
+                ));
             }
             std::thread::sleep(POLL);
             continue;
@@ -1791,6 +1794,23 @@ mod tests {
             }
         });
         assert_eq!(read.map_err(|failed| failed.why), Ok(3));
+    }
+
+    #[test]
+    fn a_wait_whose_runs_stay_unreadable_ends_with_a_status_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let home = Home::at(&dir);
+        let rows = Runs::open(&runs::dir(&dir)).expect("opens");
+        rows.store()
+            .write(|tx| tx.sql(|tx| tx.batch("ALTER TABLE runs RENAME TO runs_away")))
+            .expect("renamed");
+        let ids = ["a".to_owned()];
+        let waited = wait_for(&home, &rows, &ids, Limits::default(), Until::End);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            waited.err().map(|failed| failed.status),
+            u8::try_from(runs::EXIT_UNREADABLE).ok()
+        );
     }
 
     #[test]

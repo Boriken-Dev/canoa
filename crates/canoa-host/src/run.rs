@@ -55,6 +55,8 @@ pub(crate) const EXIT_NOT_STARTED: i32 = 11;
 /// The row's `last_kind` and `why` of a run whose agent never took its task.
 pub(crate) const NOT_STARTED: &str = "not_started";
 pub(crate) const NOT_STARTED_WHY: &str = "not started";
+/// A wait could not read the runs for too long to say how they stand.
+pub(crate) const EXIT_UNREADABLE: i32 = 12;
 /// The `last_kind` of a run that failed for lack of usage.
 pub(crate) const USED_UP: &str = "used_up";
 
@@ -71,7 +73,8 @@ pub(crate) const EXIT_CODES: &str = "Exit status:
   8  --idle passed with no update from the agent (the run goes on)
   9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)
   10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)
-  11  not started: the agent never took its task, so nothing was done and it may be begun again";
+  11  not started: the agent never took its task, so nothing was done and it may be begun again
+  12  a wait could not read the runs for a minute (the runs go on)";
 
 /// What [`EXIT_CODES`] says `status` means, from its table.
 pub(crate) fn exit_meaning(status: i32) -> Option<&'static str> {

@@ -134,3 +134,18 @@ fn a_login_that_ran_out_in_one_run_is_not_picked_by_the_next() {
         said(&next)
     );
 }
+
+/// A role that keeps a run where it started still has the limit kept for the runs after it.
+#[test]
+fn a_limit_of_a_run_that_is_not_moved_is_kept_too() {
+    let place = Place::new(&format!("{}retry_task = false\n", spent_then_fresh()));
+    let first = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(first.status.code(), Some(10), "{}", said(&first));
+    let next = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(
+        String::from_utf8_lossy(&next.stdout).trim(),
+        "hello",
+        "{}",
+        said(&next)
+    );
+}

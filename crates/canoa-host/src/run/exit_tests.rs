@@ -150,6 +150,7 @@ fn the_exit_table_is_one_and_the_docs_say_it_line_for_line() {
         super::EXIT_STOPPING,
         super::EXIT_USED_UP,
         super::EXIT_NOT_STARTED,
+        super::EXIT_UNREADABLE,
     ];
     let lines: Vec<&str> = super::EXIT_CODES.lines().skip(1).collect();
     assert_eq!(lines.len(), codes.len(), "{}", super::EXIT_CODES);
