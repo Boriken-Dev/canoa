@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use support::{Host, Scratch, WAIT, cwd, example, quoted, with_link};
 
 const FRAME: usize = 64 * 1024 + 1024;
+/// Longer than a stop waits for its links, and far shorter than a host that waits on one that is not read.
+const STOPPED_WITHIN: Duration = Duration::from_secs(20);
 
 /// An empty canoa.cfg in `scratch`, which `CANOA_CONFIG` names for a command given none.
 fn empty_config(scratch: &Path) -> PathBuf {
@@ -601,6 +603,26 @@ fn a_running_host_that_stops_ends_the_links_and_says_why() {
     pipes.said("has ended");
     // It started no host of its own.
     assert!(!pipes.said("has ended").contains("started one"));
+}
+
+#[test]
+fn a_restart_asked_for_is_not_held_up_by_a_link_that_is_not_read() {
+    let mut host = Host::start_with(&entry(""), 1, &["--supervised"], &[]);
+    let dir = cwd(&host.scratch);
+    let pipes = Pipes::start(&host.scratch.0, &host.home(), &[]);
+    pipes.said("linked to the host that is running");
+    linked(&pipes, |mux| {
+        let stream = mux.open("shared").expect("a link");
+        let unread = Acp(&stream);
+        let session = unread.open(&dir);
+        // An echo over the window of a stream: the host has more to hand over than this program takes.
+        unread.prompt(3, &session, &"x".repeat(1_500_000));
+        std::thread::sleep(Duration::from_secs(5));
+        let control = mux.open("@control").expect("a link");
+        Acp(&control).request(1, "host/restart", json!({}));
+        let status = host.ended_within(STOPPED_WITHIN).expect("the host stops");
+        assert_eq!(status.code(), Some(75), "{status}");
+    });
 }
 
 /// A host with one shared scripted agent, started with `env` too; the file is the empty canoa.cfg that what it starts reads.

@@ -13,13 +13,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cabuya::auth::{self, Identity, Method, Proof, Sealed, Trust};
 use cabuya::mux::{CloseReason, Limits, LinkStream as _, Mux, Side, Stream, StreamLife};
 use coqui_transport::{Channel, Failure};
 
-use super::{Local, LocalError, Shared, caller};
+use super::{LINK_CLOSE_LIMIT, Local, LocalError, Shared, caller};
 use crate::home::Home;
 use crate::local::{Link, LinkError};
 use crate::pipe::{self, PipeChannel, PipeName};
@@ -85,7 +85,8 @@ impl LinkDoor {
         crate::native::same_user(&identity).is_ok_and(|same| same)
     }
 
-    /// Takes connections until the host stops, and returns once each has ended.
+    /// Takes connections until the host stops. It returns once each has ended, or [`LINK_CLOSE_LIMIT`] after the stop: the
+    /// connection of a program that reads nothing is closed and its thread left.
     pub(super) fn run(self, shared: &Arc<Shared>) {
         let mut connections = Vec::new();
         while !shared.stopped.load(Ordering::SeqCst) {
@@ -115,10 +116,11 @@ impl LinkDoor {
             );
             // The system's word for which program this is.
             let process = stream.peer().ok().and_then(|peer| peer.process);
+            let channel = Arc::new(PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE));
+            let held = Arc::downgrade(&channel);
             let spawned = thread::Builder::new()
                 .name("canoa-link".to_owned())
                 .spawn(move || {
-                    let channel = PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE);
                     let proof = match Proof::builder(identity)
                         .initiators(Trust::pinned([client]))
                         .build()
@@ -127,7 +129,7 @@ impl LinkDoor {
                         Err(error) => return tracing::warn!("the link's proof: {error}"),
                     };
                     let length = proof.method().record_length(MAX_FRAME);
-                    let established = match auth::prove(&proof, &channel, PROOF_LIMIT, length) {
+                    let established = match auth::prove(&proof, &*channel, PROOF_LIMIT, length) {
                         Ok(established) if established.peer == client => established,
                         Ok(_) => return tracing::info!("a key was refused on the link pipe"),
                         Err(error) => {
@@ -135,7 +137,7 @@ impl LinkDoor {
                         }
                     };
                     drop(entered);
-                    let sealed = Sealed::new(&channel, established.session);
+                    let sealed = Sealed::new(&*channel, established.session);
                     if let Some(why) = caller::refusal(&home, process) {
                         tracing::warn!("a link was refused to process {process:?}: {why}");
                         // The caller reads it and ends the connection, which would otherwise cut it off.
@@ -149,13 +151,22 @@ impl LinkDoor {
                     channel.close();
                 });
             match spawned {
-                Ok(handle) => connections.push(handle),
+                Ok(handle) => connections.push((held, handle)),
                 Err(error) => tracing::warn!("a connection to the link pipe was dropped: {error}"),
             }
-            connections.retain(|handle| !handle.is_finished());
+            connections.retain(|(_, handle)| !handle.is_finished());
         }
-        for connection in connections {
-            let _ = connection.join();
+        let until = Instant::now() + LINK_CLOSE_LIMIT;
+        while connections.iter().any(|(_, handle)| !handle.is_finished()) && Instant::now() < until
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+        for (channel, handle) in connections {
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else if let Some(channel) = channel.upgrade() {
+                channel.close();
+            }
         }
     }
 }
@@ -226,7 +237,7 @@ fn carry<C: Channel + Sync>(stream: &Stream<'_, C>, link: &Link, stopped: &Atomi
             match link.receive(Some(POLL)) {
                 Ok(Some(message)) if message.is_empty() => {}
                 Ok(Some(message)) => {
-                    if !hand_over(stream, &message) {
+                    if !hand_over(stream, &message, stopped) {
                         break;
                     }
                 }
@@ -245,12 +256,14 @@ fn carry<C: Channel + Sync>(stream: &Stream<'_, C>, link: &Link, stopped: &Atomi
     });
 }
 
-/// Sends one message, waiting for as long as the client is slow to read this link; `false` once the link cannot take it.
-fn hand_over<C: Channel>(stream: &Stream<'_, C>, message: &[u8]) -> bool {
+/// Sends one message, waiting for as long as the client is slow to read this link and the host runs; `false` once the link cannot
+/// take it, and for one that has not taken it when the host stops.
+fn hand_over<C: Channel>(stream: &Stream<'_, C>, message: &[u8], stopped: &AtomicBool) -> bool {
     loop {
         match stream.send_within(message, POLL) {
             Ok(()) => return true,
-            Err(Failure::NoProgress) if stream.life() != StreamLife::Gone => {}
+            Err(Failure::NoProgress)
+                if stream.life() != StreamLife::Gone && !stopped.load(Ordering::SeqCst) => {}
             Err(_) => return false,
         }
     }

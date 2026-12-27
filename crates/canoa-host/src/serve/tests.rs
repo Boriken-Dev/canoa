@@ -502,3 +502,89 @@ fn a_turn_of_a_harness_counts_while_it_waits_for_its_answer() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(uncounted.is_empty(), "not counted: {uncounted:#?}");
 }
+
+/// An application's own host is stopped by its stopper and waited for, with no process that ends around it: a linked program
+/// that reads nothing of an answer larger than a stream's window holds up neither.
+#[test]
+fn a_stop_returns_while_a_linked_program_reads_nothing_of_an_answer() {
+    use cabuya::auth::{Identity, Method};
+    use cabuya::mux::{Limits, Mux, Side};
+    use coqui_transport::Channel as _;
+    use serde_json::{Value, json};
+
+    crate::isolated();
+    let dir = std::env::temp_dir().join(format!("canoa-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("work")).expect("a folder");
+    let agent = built_example("stdio_agent");
+    let config = Config::from_str_in(
+        &format!("[host.agents.echo]\nprogram = '{}'\n", agent.display()),
+        &dir,
+    )
+    .expect("a configuration");
+    let identity = Identity::generate(Method::Noise).expect("a key");
+    let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+    let options = crate::ServeOptions::new("canoa").with_state_dir(&dir);
+    let serving = crate::Serving::bind(&config, identity, store, &options).expect("bound");
+    // The link below is asked for by this process, which is the host: a host takes none from itself unless it is the person's.
+    let mut own = crate::activity::ledger().hold_own(crate::activity::kind::PROGRAM);
+    own.for_person(std::process::id());
+    let stopper = serving.stopper();
+    let (ran, returned) = std::sync::mpsc::channel();
+    let running = std::thread::spawn(move || {
+        serving.run();
+        let _ = ran.send(());
+    });
+
+    let cwd = dir.join("work").to_string_lossy().into_owned();
+    let dialed = super::linked::dial(&crate::home::Home::at(&dir), |sealed| {
+        Mux::run(sealed, Side::Dialed, Limits::default(), None, |mux| {
+            let stream = mux.open("echo").expect("a link");
+            let ask = |id: u64, method: &str, params: Value| {
+                let message =
+                    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+                stream.send(message.to_string().as_bytes()).expect("sent");
+            };
+            let answer = |id: u64| loop {
+                let message = stream
+                    .receive(Some(core::time::Duration::from_secs(60)))
+                    .expect("in time")
+                    .expect("the link stays");
+                let message: Value = serde_json::from_slice(&message).expect("JSON");
+                if message.get("method").is_none() && message["id"] == id {
+                    return message;
+                }
+            };
+            ask(
+                1,
+                "initialize",
+                json!({"protocolVersion": 1, "clientCapabilities": {}}),
+            );
+            answer(1);
+            ask(2, "session/new", json!({"cwd": cwd, "mcpServers": []}));
+            let opened = answer(2);
+            let text = "x".repeat(1_500_000);
+            ask(
+                3,
+                "session/prompt",
+                json!({"sessionId": opened["result"]["sessionId"], "prompt": [{"type": "text", "text": text}]}),
+            );
+            // The answer fills what the stream holds, and the host waits for the rest to be taken.
+            std::thread::sleep(core::time::Duration::from_secs(5));
+            stopper.stop();
+            returned
+                .recv_timeout(core::time::Duration::from_secs(20))
+                .is_ok()
+        })
+    });
+    let stopped = match dialed {
+        Ok(stopped) => stopped,
+        Err(super::linked::DialError::Refused(why)) => panic!("refused: {why}"),
+        Err(super::linked::DialError::Failed(why)) => panic!("not linked: {why}"),
+        Err(super::linked::DialError::NotListening) => panic!("nothing listens"),
+    };
+    // With the link gone a host still waiting on it ends too.
+    let _ = running.join();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(stopped, "`run` did not return while the link was not read");
+}
