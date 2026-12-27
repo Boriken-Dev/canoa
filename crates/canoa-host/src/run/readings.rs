@@ -313,8 +313,21 @@ impl Readings {
     }
 }
 
-/// Whether `report` says a turn on `model` can run now: it gives a figure for it, and no bucket of its is used up.
+/// Whether `report` says a turn on `model` can run now: it gives a figure for it, and no bucket of its is used up. When no bucket
+/// names `model` (a full id beside a window called `opus`, or no model at all), any of them may be its, so each counts.
 pub(crate) fn shows_room(report: &UsageReport, model: Option<&str>, now: i64) -> bool {
+    let named = report.buckets.iter().any(|bucket| {
+        matches!(&bucket.models, Coverage::Only { models }
+            if model.is_some_and(|asked| models.iter().any(|each| each == asked)))
+    });
+    let mut report = report.clone();
+    if !named {
+        for bucket in &mut report.buckets {
+            if matches!(bucket.models, Coverage::Only { .. }) {
+                bucket.models = Coverage::Unknown;
+            }
+        }
+    }
     let counted = |bucket: &Bucket| match &bucket.models {
         Coverage::Only { models } => model.is_some_and(|asked| models.iter().any(|m| m == asked)),
         _ => true,
@@ -324,12 +337,7 @@ pub(crate) fn shows_room(report: &UsageReport, model: Option<&str>, now: i64) ->
             .buckets
             .iter()
             .any(|bucket| counted(bucket) && UsageReport::fraction_permille(bucket).is_some())
-        && policy::blocker(
-            &Standing::new().usage(Usage::Known(report.clone())),
-            model,
-            now,
-        )
-        .is_none()
+        && policy::blocker(&Standing::new().usage(Usage::Known(report)), model, now).is_none()
 }
 
 std::thread_local! {

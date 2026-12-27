@@ -145,6 +145,25 @@ fn a_limit_on_one_model_leaves_the_login_s_other_models_usable() {
 }
 
 #[test]
+fn a_used_up_window_of_one_model_counts_for_a_member_whose_model_no_window_names() {
+    let shows_room = super::super::readings::shows_room;
+    let now = 1_800_000_000;
+    let full = report(vec![
+        window("week", &[], 40),
+        window("opus", &["opus"], 100),
+        window("sonnet", &["sonnet"], 10),
+    ]);
+    assert!(!shows_room(&full, Some("claude-opus-5-6"), now));
+    assert!(!shows_room(&full, None, now));
+    // A window that names the model says which are its.
+    assert!(!shows_room(&full, Some("opus"), now));
+    assert!(shows_room(&full, Some("sonnet"), now));
+    let left = report(vec![window("week", &[], 40), window("opus", &["opus"], 90)]);
+    assert!(shows_room(&left, Some("claude-opus-5-6"), now));
+    assert!(shows_room(&left, None, now));
+}
+
+#[test]
 fn a_reading_older_than_a_limit_is_made_again() {
     let dir = super::super::tests::scratch("seats-limit-stale");
     let host = book(&dir, "host");
