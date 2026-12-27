@@ -333,6 +333,32 @@ fn a_capability_the_environment_lacks_is_not_advertised_and_a_call_for_it_is_ref
 }
 
 #[test]
+fn an_agent_whose_vendor_takes_no_server_is_offered_no_environment_as_tools_and_is_told_of_none() {
+    let dir = Scratch::new();
+    let work = work(&dir);
+    let flags = "args = [\"--scripted\", \"--mcp-http\"]";
+    let host =
+        Hosted::start_with_setup(|dir| format!("{}{}", config(dir), entry("Pi", flags)), &[]);
+    let tools = json!({"tools": ["alpha", "beta"]});
+
+    let link = host.local.open("Pi").expect("a link");
+    let session = session_with(&link, &tools, &work);
+    let told = say(&link, 3, &session, "Briefing");
+    assert!(!told.contains("env_alpha"), "{told}");
+    assert!(!told.contains("- alpha (Stand-in A"), "{told}");
+
+    // The control: the same program under a name no vendor answers for is given both.
+    let link = host.local.open("plain").expect("a link");
+    let session = session_with(&link, &tools, &work);
+    let told = say(&link, 3, &session, "Briefing");
+    assert!(
+        told.contains("env_alpha") && told.contains("env_beta"),
+        "{told}"
+    );
+    host.stop();
+}
+
+#[test]
 fn environments_offered_as_tools_are_one_server_each_with_a_tool_for_each_capability() {
     let dir = Scratch::new();
     let work = work(&dir);

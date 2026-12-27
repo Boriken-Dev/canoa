@@ -151,7 +151,7 @@ impl Hub {
     ///
     /// An agent that does its own file and shell work has its tools taken over when they are served from an environment that is
     /// not this computer, and is given that environment's tools; one whose crate says no way to take them over is refused, since
-    /// its tools would act on this computer.
+    /// its tools would act on this computer. `takes_no_mcp` leaves out the environments offered as tools.
     ///
     /// # Errors
     ///
@@ -161,6 +161,7 @@ impl Hub {
         run: Option<Arc<Env>>,
         placement: &Placement,
         harness: Option<&str>,
+        takes_no_mcp: bool,
     ) -> Result<Option<Arc<Envs>>, String> {
         if run.is_none() && placement.is_plain() {
             return Ok(None);
@@ -180,8 +181,16 @@ impl Hub {
         if let Some(name) = &placement.serve {
             builder = builder.serve(self.environments.get(name)?);
         }
+        // Such a tool is an MCP server: an agent that takes none is offered none, and is told of none.
         for name in &placement.tools {
-            builder = builder.tool(self.environments.get(name)?);
+            let env = self.environments.get(name)?;
+            if takes_no_mcp {
+                tracing::info!(
+                    "environment {name} is not offered as tools: the agent takes no MCP server"
+                );
+            } else {
+                builder = builder.tool(env);
+            }
         }
         if let Some(harness) = harness.filter(|harness| crate::bundled::does_own_tool_work(harness))
         {
@@ -275,7 +284,7 @@ pub(crate) struct Attached {
 pub(crate) fn attach(
     hub: &Arc<Hub>,
     default_run: Option<&str>,
-    harness: Option<&str>,
+    (harness, takes_no_mcp): (Option<&str>, bool),
     first: &[u8],
 ) -> Result<Attached, String> {
     let placement = Placement::in_message(first, META)?;
@@ -283,6 +292,6 @@ pub(crate) fn attach(
         Some(name) if name != HERE => Some(hub.environments().get(name)?),
         _ => None,
     };
-    let envs = hub.for_connection(run.clone(), &placement, harness)?;
+    let envs = hub.for_connection(run.clone(), &placement, harness, takes_no_mcp)?;
     Ok(Attached { run, envs })
 }

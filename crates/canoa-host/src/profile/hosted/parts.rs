@@ -45,15 +45,20 @@ impl Takes {
         at == &Value::Bool(true) || at.is_object()
     }
 
-    /// Stdio is in v1's baseline and v2 says it; v2 has no SSE.
+    /// Stdio is in v1's baseline, unless the agent says `stdio: false`, and v2 says it; v2 has no SSE.
     pub(super) fn mcp(&self, transport: &str) -> bool {
         match (self.version, transport) {
             (2, "stdio") => self.says(&["session", "mcp", "stdio"]),
             (2, "http") => self.says(&["session", "mcp", "http"]),
             (2, _) => false,
-            (_, "stdio") => true,
+            (_, "stdio") => self.capabilities["mcpCapabilities"]["stdio"] != Value::Bool(false),
             (_, other) => self.says(&["mcpCapabilities", other]),
         }
+    }
+
+    /// Whether the agent takes any server the host gives a session: over HTTP, or one it starts.
+    pub(super) fn any_mcp(&self) -> bool {
+        self.mcp("http") || self.mcp("stdio")
     }
 
     /// Whether the agent takes a system prompt with a new session: by the standard's capability, or by `own`, the path its
@@ -720,7 +725,8 @@ pub(super) fn parts_with(
     let mut bytes = 0;
     let mut indexed = BTreeSet::new();
     for context in effective.contexts.iter().chain(effective.context.as_ref()) {
-        if connection.served_as_index(context) {
+        // With no knowledge tools to search them with, the files are put in the context.
+        if takes.any_mcp() && connection.served_as_index(context) {
             if indexed.insert(context.layer.name.clone()) {
                 let note = format!(
                     "The files of the overlay {name} are not included here: search them with kb_search (overlay: {name}) and read a passage's lines with kb_read.",
@@ -952,6 +958,15 @@ pub(super) fn parts_with(
     let mut written_files = BTreeMap::new();
     let mut usable = Vec::new();
     for (name, skill) in &effective.skills {
+        if !takes.any_mcp() && connection.tool_skills.contains(name) {
+            items.push(Item::new(
+                format!("skills.{name}"),
+                &skill.layer,
+                State::Off,
+                "not delivered: the agent takes no MCP server, so it has none of the tools this skill is about",
+            ));
+            continue;
+        }
         if let Some(server_name) = skill_to_server.get(name.as_str())
             && !shell_preferred_servers.contains(server_name)
             && delivered_servers.contains(server_name)

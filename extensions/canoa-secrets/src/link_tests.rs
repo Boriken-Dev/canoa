@@ -119,6 +119,25 @@ fn a_session_is_given_the_tools_only_when_the_app_offered_them_and_the_agent_tak
 }
 
 #[test]
+fn an_agent_that_takes_no_server_is_given_no_secret_tools() {
+    let link = link();
+    offer(&link, "link-hmac-sha256");
+    let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}});
+    link.client_said(initialize.to_string().into_bytes());
+    answer(
+        &link,
+        1,
+        &json!({"agentCapabilities": {"mcpCapabilities": {"http": false, "stdio": false}}}),
+    );
+    let given = servers(&new_session(&link, 2, &std::env::temp_dir()));
+    assert_eq!(given.len(), 1, "{given:?}");
+    assert_eq!(
+        given[0]["url"], "http://elsewhere",
+        "the client's own stays"
+    );
+}
+
+#[test]
 fn an_offer_of_a_binding_the_host_does_not_make_is_no_offer() {
     let link = link();
     offer(&link, "ecdsa-p256-sha256");

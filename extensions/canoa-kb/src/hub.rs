@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use canoa::connection_layer::McpTaken;
 use canoa::connection_layer::knowledge::{
     Knowledge, KnowledgeCaller, KnowledgeHost, KnowledgeSource as Source,
 };
@@ -454,22 +455,10 @@ impl Link {
         let ok = value.get("result").filter(|_| value.get("error").is_none());
         match (pending, ok) {
             (Some(Pending::Initialize), Some(result)) => {
-                let takes = |capability: Option<&Value>| {
-                    capability.is_some_and(|said| said == &json!(true) || said.is_object())
-                };
-                let version = result
-                    .get("protocolVersion")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1);
+                let taken = McpTaken::of(result);
                 let mut state = lock(&self.state);
-                state.http = takes(
-                    result
-                        .pointer("/agentCapabilities/mcpCapabilities/http")
-                        .or_else(|| result.pointer("/capabilities/session/mcp/http")),
-                );
-                // Version 1 has stdio in its baseline; version 2 says it.
-                let stdio = version < 2 || takes(result.pointer("/capabilities/session/mcp/stdio"));
-                state.stdio = if stdio { version } else { 0 };
+                state.http = taken.http;
+                state.stdio = taken.stdio_version();
             }
             // A session the agent did not open has no use for its bearer.
             (Some(Pending::Open { digest }), None) => {

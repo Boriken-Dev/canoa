@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use canoa::connection_layer::{Modes, is_bypass, modes_of};
+use canoa::connection_layer::{McpTaken, Modes, is_bypass, modes_of};
 use coqui_acp::secret::{
     CAPABILITY, Capability, Form, IdentityId, Limits, REQUEST_METHOD, RequestParams, RequestReply,
     SHOW_DELIVER_METHOD, SHOW_OPEN_METHOD, ShowDeliver, ShowDone, ShowOpen, ShowOpened,
@@ -415,22 +415,9 @@ impl Link {
         let ok = value.get("result").filter(|_| value.get("error").is_none());
         match (pending, ok) {
             (Some(Pending::Initialize), Some(result)) => {
-                let http = result
-                    .pointer("/agentCapabilities/mcpCapabilities/http")
-                    .or_else(|| result.pointer("/capabilities/session/mcp/http"))
-                    .is_some_and(|http| http == &json!(true) || http.is_object());
-                self.http.store(http, Ordering::SeqCst);
-                let version = result
-                    .get("protocolVersion")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1);
-                // Version 1 has stdio in its baseline; version 2 says it.
-                let stdio = version < 2
-                    || result
-                        .pointer("/capabilities/session/mcp/stdio")
-                        .is_some_and(|said| said == &json!(true) || said.is_object());
-                self.stdio
-                    .store(if stdio { version } else { 0 }, Ordering::SeqCst);
+                let taken = McpTaken::of(result);
+                self.http.store(taken.http, Ordering::SeqCst);
+                self.stdio.store(taken.stdio_version(), Ordering::SeqCst);
             }
             (
                 Some(Pending::Open {

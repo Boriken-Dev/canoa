@@ -208,6 +208,12 @@ pub(crate) fn gateway_route(agent: &str) -> Option<canoa::vendor::GatewayRoute> 
     behave(agent, |vendor| vendor.gateway_route())?.ok()?
 }
 
+/// Whether the vendor of the agent whose registry id is `aos` says it starts none of the MCP servers a session gives it.
+pub(crate) fn takes_no_mcp(aos: Option<&str>) -> bool {
+    aos.and_then(|aos| behave_aos(aos, |vendor| vendor.mcp_not_taken()))
+        .is_some_and(|said| matches!(said, Ok(Some(_))))
+}
+
 /// Runs `f` on the `agent_vendor` provider of the bundled agent that reports itself as `name` in `initialize`.
 pub(crate) fn behave_name<T>(name: &str, f: impl FnOnce(&dyn AgentVendor) -> T) -> Option<T> {
     let known = by_name(name)?;

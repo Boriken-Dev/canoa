@@ -1460,6 +1460,10 @@ pub trait Vault { /* keeps, recall, remember, end_session, list, providers, conf
 pub trait Person { fn ask(&self, title: &str, schema: &str, wait: Duration) -> Result<Answer, String>; fn wait(&self) -> Duration; }
 pub fn register(host: Arc<dyn LayerHost>) -> Registration;   pub fn host(context: &Context) -> Option<Arc<dyn LayerHost>>;
 pub fn is_bypass(mode: &str) -> bool;                          // the mode ids that ask for nothing
+#[non_exhaustive] pub struct McpTaken { pub version: u64, pub http: bool, pub stdio: bool }   // Copy, Default
+impl McpTaken { pub fn of(result: &Value) -> Self; pub const fn any(self) -> bool; pub const fn stdio_version(self) -> u64 }
+// What an `initialize` answer says: version 1 takes stdio unless `mcpCapabilities.stdio` is false, version 2 says
+// `capabilities.session.mcp.stdio`. A layer adds no server over a transport the answer does not take.
 pub fn modes_of(result: &Value) -> Modes;                      // the modes a `session/new` answer lists
 ```
 

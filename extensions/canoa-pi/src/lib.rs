@@ -96,13 +96,13 @@ impl AgentVendor for PiVendor {
 
     fn context_not_taken(&self) -> Result<Option<String>, ProviderError> {
         Ok(Some(
-            "pi-acp takes no system prompt; Pi reads SYSTEM.md and APPEND_SYSTEM.md only from its own directory".to_owned(),
+            "this Pi adapter takes no system prompt; Pi reads SYSTEM.md and APPEND_SYSTEM.md only from its own directory".to_owned(),
         ))
     }
 
     fn skills_not_taken(&self) -> Result<Option<String>, ProviderError> {
         Ok(Some(
-            "pi-acp passes Pi no --skill; Pi reads skills only from its own and the project's directories".to_owned(),
+            "this Pi adapter passes Pi no --skill; Pi reads skills only from its own and the project's directories".to_owned(),
         ))
     }
 
@@ -141,7 +141,7 @@ impl AgentVendor for PiVendor {
 
     fn mcp_not_taken(&self) -> Result<Option<String>, ProviderError> {
         Ok(Some(
-            "pi-acp accepts mcpServers and starts none of them".to_owned(),
+            "Pi reads its MCP servers from its own configuration, not from a client".to_owned(),
         ))
     }
 

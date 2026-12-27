@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
+use canoa::connection_layer::McpTaken;
 use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
@@ -932,21 +933,10 @@ impl Link {
         let ok = value.get("result").filter(|_| value.get("error").is_none());
         match (pending, ok) {
             (Some(Pending::Initialize), Some(result)) => {
-                let takes = |capability: Option<&Value>| {
-                    capability.is_some_and(|said| said == &json!(true) || said.is_object())
-                };
-                let version = result
-                    .get("protocolVersion")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1);
+                let taken = McpTaken::of(result);
                 let mut state = lock(&self.state);
-                state.http = takes(
-                    result
-                        .pointer("/agentCapabilities/mcpCapabilities/http")
-                        .or_else(|| result.pointer("/capabilities/session/mcp/http")),
-                );
-                let stdio = version < 2 || takes(result.pointer("/capabilities/session/mcp/stdio"));
-                state.stdio = if stdio { version } else { 0 };
+                state.http = taken.http;
+                state.stdio = taken.stdio_version();
             }
             (Some(Pending::Open { accesses, known }), Some(result)) => {
                 let session = known.or_else(|| {

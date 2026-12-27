@@ -610,6 +610,101 @@ pub struct Answer {
     pub secrets: BTreeMap<String, Zeroizing<String>>,
 }
 
+/// What an agent's `initialize` answer says of the MCP servers it takes with a session. Everything that gives a session a server
+/// reads it here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct McpTaken {
+    /// The ACP version the agent speaks: 1 when it says none.
+    pub version: u64,
+    /// It takes a server over HTTP: `mcpCapabilities.http` (`capabilities.session.mcp.http` in version 2).
+    pub http: bool,
+    /// It takes a server it starts: version 1 has stdio in its baseline, unless the agent says `mcpCapabilities.stdio: false`;
+    /// version 2 says `capabilities.session.mcp.stdio`.
+    pub stdio: bool,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Initialized {
+    #[serde(rename = "protocolVersion")]
+    version: Option<serde_json::Value>,
+    #[serde(rename = "agentCapabilities")]
+    agent: Option<AgentCapabilities>,
+    capabilities: Option<Capabilities>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct AgentCapabilities {
+    #[serde(rename = "mcpCapabilities")]
+    mcp: Option<Transports>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Capabilities {
+    session: Option<SessionCapabilities>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct SessionCapabilities {
+    mcp: Option<Transports>,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Transports {
+    http: Option<serde_json::Value>,
+    stdio: Option<serde_json::Value>,
+}
+
+impl McpTaken {
+    /// What the answer `result` to `initialize` says.
+    #[must_use]
+    // typed-boundary: free-form an `initialize` answer is the agent's own ACP shape, of which these members are read
+    pub fn of(result: &serde_json::Value) -> Self {
+        use serde::Deserialize as _;
+        let said = Initialized::deserialize(result).unwrap_or_default();
+        let yes = |capability: Option<&serde_json::Value>| {
+            capability.is_some_and(|said| said.as_bool() == Some(true) || said.is_object())
+        };
+        let version = said
+            .version
+            .as_ref()
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(1);
+        let v1 = said.agent.and_then(|agent| agent.mcp).unwrap_or_default();
+        let v2 = said
+            .capabilities
+            .and_then(|capabilities| capabilities.session)
+            .and_then(|session| session.mcp)
+            .unwrap_or_default();
+        Self {
+            version,
+            http: yes(v1.http.as_ref()) || yes(v2.http.as_ref()),
+            stdio: if version < 2 {
+                v1.stdio.as_ref().and_then(serde_json::Value::as_bool) != Some(false)
+            } else {
+                yes(v2.stdio.as_ref())
+            },
+        }
+    }
+
+    /// Whether it takes a server at all.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.http || self.stdio
+    }
+
+    /// The version a stdio server's entry is written in, or 0 when it takes none.
+    #[must_use]
+    pub const fn stdio_version(self) -> u64 {
+        if self.stdio { self.version } else { 0 }
+    }
+}
+
 /// The person behind a control call, whom a form can be put to: sealed to the key that made the call, so a typed value never
 /// crosses the link in the clear.
 pub trait Person: Send + Sync {

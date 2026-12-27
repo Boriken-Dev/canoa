@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use canoa::connection_layer::McpTaken;
 use coqui_a2a::model::{Artifact, Message, Part, Role};
 use coqui_acp_api::guatiao::{FromValue, Schema};
 use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
@@ -85,8 +86,6 @@ pub(crate) struct Takes {
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 struct Initialized {
-    #[serde(rename = "protocolVersion")]
-    version: Option<Value>,
     #[serde(rename = "agentCapabilities")]
     agent: Option<AgentCapabilities>,
     capabilities: Option<Capabilities>,
@@ -95,8 +94,6 @@ struct Initialized {
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 struct AgentCapabilities {
-    #[serde(rename = "mcpCapabilities")]
-    mcp: Option<McpTaken>,
     #[serde(rename = "loadSession")]
     load: Option<Value>,
     #[serde(rename = "sessionCapabilities")]
@@ -112,16 +109,8 @@ struct Capabilities {
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 struct SessionCapabilities {
-    mcp: Option<McpTaken>,
     load: Option<Value>,
     resume: Option<Value>,
-}
-
-#[derive(serde::Deserialize, Default)]
-#[serde(default)]
-struct McpTaken {
-    http: Option<Value>,
-    stdio: Option<Value>,
 }
 
 impl Takes {
@@ -131,27 +120,21 @@ impl Takes {
         let yes = |capability: Option<&Value>| {
             capability.is_some_and(|said| said == &Value::Bool(true) || said.is_object())
         };
-        let version = said.version.as_ref().and_then(Value::as_u64).unwrap_or(1);
+        let mcp = McpTaken::of(result);
         let agent = said.agent.unwrap_or_default();
         let v1_session = agent.session.unwrap_or_default();
-        let v1 = agent.mcp.unwrap_or_default();
         let v2_session = said
             .capabilities
             .and_then(|capabilities| capabilities.session)
             .unwrap_or_default();
         let load = yes(agent.load.as_ref()) || yes(v2_session.load.as_ref());
         let resume = yes(v1_session.resume.as_ref()) || yes(v2_session.resume.as_ref());
-        let v2 = v2_session.mcp.unwrap_or_default();
         Self {
             load,
             resume,
-            version,
-            http: yes(v1.http.as_ref()) || yes(v2.http.as_ref()),
-            stdio: if version < 2 {
-                v1.stdio != Some(Value::Bool(false))
-            } else {
-                yes(v2.stdio.as_ref())
-            },
+            version: mcp.version,
+            http: mcp.http,
+            stdio: mcp.stdio,
         }
     }
 

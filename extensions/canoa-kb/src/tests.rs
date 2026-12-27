@@ -277,6 +277,21 @@ fn a_session_request_gets_the_server_over_http_or_over_the_stdio_bridge() {
 }
 
 #[test]
+fn an_agent_that_takes_no_server_is_not_given_one() {
+    let scratch = Scratch::new();
+    let link = hub_in(&scratch.0, &KbConfig::default())
+        .for_connection(&facts(vec![team("sha256:aa")]), true)
+        .unwrap();
+    opened(
+        &link,
+        &json!({"protocolVersion": 1,
+            "agentCapabilities": {"mcpCapabilities": {"http": false, "stdio": false}}}),
+    );
+    let given = servers(&link.client_said(session_new(2)));
+    assert!(given.is_empty(), "{given:?}");
+}
+
+#[test]
 fn an_agent_lists_searches_and_reads_the_knowledge_of_its_overlays() {
     let scratch = Scratch::new();
     let hub = hub_in(&scratch.0, &KbConfig::default());

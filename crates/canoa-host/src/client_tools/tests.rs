@@ -239,6 +239,25 @@ fn an_agent_that_takes_only_stdio_is_given_the_bridge_with_the_address_and_beare
     thread.join().expect("ends");
 }
 
+#[test]
+fn an_agent_that_takes_no_server_is_given_none_of_the_providers() {
+    let hub = hub();
+    let (provider, thread) = connect(&hub, "k", providing());
+    register(&provider, "browser");
+    let link = hub.for_connection(false, who()).expect("a link");
+    let _ = link.client_said(initialize());
+    link.agent_said(&answered(
+        1,
+        &json!({"protocolVersion": 1,
+            "agentCapabilities": {"mcpCapabilities": {"http": false, "stdio": false}}}),
+    ));
+    let given = servers(&link.client_said(session_new(2)));
+    assert!(given.is_empty(), "{given:?}");
+    link.close();
+    drop(provider);
+    thread.join().expect("ends");
+}
+
 fn page_request(id: u64, own: Option<bool>) -> Vec<u8> {
     let mut site = json!({"site": "example.com"});
     if let Some(own) = own {

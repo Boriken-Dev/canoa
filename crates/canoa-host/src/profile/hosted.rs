@@ -3,7 +3,7 @@
 //! report of what applied sent to the client. The client names a profile only among those its entry offers, and never
 //! anything inside one.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -222,6 +222,8 @@ pub(crate) struct Connection {
     /// Whether this connection's sessions are given the knowledge tools, so an overlay that is served through them is not
     /// put in the context.
     kb_tools: bool,
+    /// The skills of [`Connection::with_tool_skill`].
+    tool_skills: BTreeSet<String>,
     /// The loadout this connection started with, the role the knowledge tools tell a template the agent is in.
     role: Option<String>,
     /// The variables the profile shares, with the values the host has, for the same templates.
@@ -831,6 +833,7 @@ impl Connection {
             in_process: false,
             shared: None,
             kb_tools: false,
+            tool_skills: BTreeSet::new(),
             role,
             session_env: session.variables(),
             launcher: offer.launcher.clone(),
@@ -855,10 +858,13 @@ impl Connection {
         })
     }
 
-    /// Delivers one more skill with this connection's sessions, as the person's own. A skill of the same name the person chose
-    /// stays theirs.
-    pub(crate) fn with_skill(mut self, name: &str, files: BTreeMap<String, Vec<u8>>) -> Self {
-        self.chosen.entry(name.to_owned()).or_insert(files);
+    /// Delivers one more skill with this connection's sessions, the one that says how to use the tools of one of the host's
+    /// MCP servers: an agent that takes no server is not given it. A skill of the same name the person chose stays theirs.
+    pub(crate) fn with_tool_skill(mut self, name: &str, files: BTreeMap<String, Vec<u8>>) -> Self {
+        if !self.chosen.contains_key(name) {
+            self.chosen.insert(name.to_owned(), files);
+            self.tool_skills.insert(name.to_owned());
+        }
         self
     }
 

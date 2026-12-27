@@ -2097,7 +2097,7 @@ fn a_skill_the_host_adds_reaches_claude_as_a_plugin_skill_and_codex_as_a_skill_d
     let skill = || crate::store::mcp::skill_files();
     let connection = Connection::prepare(&offer, 0, "a", &lookup)
         .expect("prepared")
-        .with_skill(crate::store::mcp::SKILL_NAME, skill());
+        .with_tool_skill(crate::store::mcp::SKILL_NAME, skill());
     let parts = parts_for(&connection, Some("claude-code"), &claude(), &lookup);
     let plugin =
         parts.meta.as_ref().expect("a plugin")["claudeCode"]["options"]["plugins"][0]["path"]
@@ -2154,7 +2154,7 @@ fn a_connection_without_the_added_skill_has_none_and_a_skill_of_the_same_name_th
     .into();
     let mut chosen = Connection::prepare(&offer, 0, "a", &lookup).expect("prepared");
     chosen.chosen.insert("canoa-store".to_owned(), mine);
-    let chosen = chosen.with_skill(
+    let chosen = chosen.with_tool_skill(
         crate::store::mcp::SKILL_NAME,
         crate::store::mcp::skill_files(),
     );
@@ -4354,4 +4354,69 @@ fn a_session_request_sent_before_initializes_answer_waits_for_it_and_one_with_no
     hosted
         .forward(request(2, "session/new"), Vec::new())
         .expect("the held request is read once the profile is known");
+}
+
+/// An agent that takes no MCP server, over either version of ACP.
+fn no_server(version: u64) -> Takes {
+    let capabilities = if version == 2 {
+        json!({"session": {"additionalDirectories": {}, "systemPrompt": {}}})
+    } else {
+        json!({"sessionCapabilities": {"systemPrompt": {}}, "mcpCapabilities": {"http": false, "stdio": false}})
+    };
+    Takes {
+        version,
+        capabilities,
+    }
+}
+
+#[test]
+fn an_agent_that_takes_no_server_is_given_none_of_a_profiles_and_no_skill_about_the_hosts_tools() {
+    let temp = temp_with_skill();
+    let server = "[host.profiles.a.mcp.probe]\ntype = \"stdio\"\ncommand = \"probe\"\n";
+    let offer = offer_of(&temp, &config_with(server));
+    let connection = Connection::prepare(&offer, 0, "a", &lookup)
+        .expect("prepared")
+        .with_tool_skill(
+            crate::store::mcp::SKILL_NAME,
+            crate::store::mcp::skill_files(),
+        );
+    for version in [1, 2] {
+        let parts = parts_for(&connection, None, &no_server(version), &lookup);
+        assert!(parts.servers.is_empty(), "{:?}", parts.servers);
+        assert_eq!(
+            item(&parts.report, "mcp.probe")["state"],
+            "not supported",
+            "{}",
+            parts.report
+        );
+        assert_eq!(
+            item(&parts.report, "skills.canoa-store")["state"],
+            "off",
+            "{}",
+            parts.report
+        );
+    }
+    // One that takes servers it starts is given both.
+    let parts = parts_for(&connection, Some("claude-code"), &claude(), &lookup);
+    assert_eq!(parts.servers.len(), 1, "{:?}", parts.servers);
+    assert_eq!(
+        item(&parts.report, "skills.canoa-store")["state"],
+        "applied",
+        "{}",
+        parts.report
+    );
+}
+
+#[test]
+fn an_agent_that_takes_no_server_has_the_files_of_an_overlay_served_as_an_index_in_its_context() {
+    let files = [
+        ("overlay.cfg", OPTIONS_MANIFEST),
+        ("rules/style.md", "Prefer short functions.\n"),
+    ];
+    let (_temp, connection, _parts) = docs_parts(&files, "kb = \"index\"");
+    let connection = connection.with_kb_tools();
+    let parts = parts_for(&connection, None, &no_server(1), &lookup);
+    let prompt = prompt_of(&parts);
+    assert!(prompt.contains("Prefer short functions."), "{prompt}");
+    assert!(!prompt.contains("kb_search"), "{prompt}");
 }

@@ -46,6 +46,7 @@ The host lists the crate in `bundled.rs` and nowhere else names the agent: its n
 
 ## Gotchas
 
+- Pi takes no MCP server from a client: the adapter refuses a session request that carries one, and `PiVendor::mcp_not_taken` says so, so the host gives a Pi session none of its own (nor a skill about their tools, nor an environment as tools).
 - The recipe only describes: where the publisher serves the program, how a download is checked and how its version is read. It never runs a publisher's installer and changes nothing outside the version's folder; the host's engine downloads, checks, places and reads the version back.
 - A recipe fetches only through the `InstallTools` it is handed, so a download is bounded and checked by the host, and starts no process of its own (a test in `canoa-host` scans this crate for `std::process::Command`).
 - The preset's name is what a client lists; a name `canoa.cfg` already uses is left to the config. Its program is `PiRecipe`'s first name, which a test keeps true.
