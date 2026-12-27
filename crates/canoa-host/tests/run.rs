@@ -1345,7 +1345,9 @@ fn a_run_is_refused_without_a_guard_it_allows_and_says_what_else_it_started_with
     assert_ne!(output.status.code(), Some(0), "{}", said(&output));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("allow_hooks") && stderr.contains(why),
+        stderr.contains(&format!(
+            "allow_hooks names an overlay the agent would start without, so it is not started: {why}"
+        )),
         "{}",
         said(&output)
     );

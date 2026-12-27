@@ -700,7 +700,7 @@ impl Connection {
             let missing = guards_left_out(&host, &notes);
             if !missing.is_empty() {
                 return Err(format!(
-                    "allow_hooks names an overlay this run would start without, so it does not start: {}",
+                    "allow_hooks names an overlay the agent would start without, so it is not started: {}",
                     missing.join("; ")
                 ));
             }
