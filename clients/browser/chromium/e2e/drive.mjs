@@ -345,6 +345,33 @@ try {
     }
     await worker.run(`chrome.tabs.remove(${newTab})`);
   });
+  /** A tab on the site that has the extension's own page one step back, as a person leaves it. */
+  const fromOurPage = async () => {
+    const tabId = await worker.run("chrome.tabs.create({ url: chrome.runtime.getURL('permissions.html'), active: false }).then((tab) => tab.id)");
+    const at = () => worker.run(`chrome.tabs.get(${tabId}).then((tab) => tab.url + " " + tab.status)`);
+    await waitFor("the page", async () => /permissions.* complete/.test(await at()));
+    await worker.run(`chrome.tabs.update(${tabId}, { url: ${JSON.stringify(home)} })`);
+    await waitFor("the site", async () => (await at()) === `${home} complete`);
+    return tabId;
+  };
+  await check("planted: nothing left in a tab runs in the extension's page it goes back to", async () => {
+    const planted = "location.protocol === 'chrome-extension:' && chrome.storage.local.set({ planted: location.href })";
+    const at = { urlRegex: "^chrome-extension:.*js$", condition: planted };
+    const tries = [
+      ["Page.addScriptToEvaluateOnNewDocument", { source: planted }], ["Page.addScriptToEvaluateOnLoad", { scriptSource: planted }],
+      ["Page.reload", { scriptToEvaluateOnLoad: planted }], ["Debugger.setBreakpointByUrl", { ...at, lineNumber: 0 }], ["Debugger.setBreakpointByUrl", { ...at, lineNumber: 6 }],
+    ];
+    const tabId = await fromOurPage();
+    await call("browser_devtools", { method: "Debugger.enable", tabId });
+    const answers = [];
+    for (const [method, params] of tries) answers.push(await call("browser_devtools", { method, params, tabId }).catch((error) => error.message));
+    await call("browser_evaluate", { expression: "setTimeout(() => history.back(), 50)", tabId });
+    await waitFor("the page before", async () => /permissions/.test(await worker.run(`chrome.tabs.get(${tabId}).then((tab) => tab.url)`)));
+    await sleep(500);
+    assert.deepEqual(await worker.run("chrome.storage.local.get('planted')"), {});
+    for (const answer of answers) assert.match(answer, /every page the tab goes to/);
+    await worker.run(`chrome.tabs.remove(${tabId})`);
+  });
   await check("plain: a page read, filled, clicked and waited for by its own scripts", async () => {
     await fresh("?frames");
     const tree = await call("browser_snapshot");

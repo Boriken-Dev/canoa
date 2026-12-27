@@ -27,6 +27,8 @@ const NOT_THROUGH = /^(Target|Browser|Tethering|SystemInfo|Extensions|Storage)\.
  * page a tab is on has to ask.
  */
 const emptyPage = (url) => /^\s*about:/i.test(url);
+/** Commands whose code stays behind and runs in the pages a tab goes to next, before anything here hears where that is. */
+const PLANTS = /^(Page\.addScriptToEvaluateOn(NewDocument|Load)|Debugger\.setBreakpointByUrl)$/;
 /** Commands that reach files of the computer the browser runs on. */
 const FILES = new Set(["DOM.setFileInputFiles", "Page.setDownloadBehavior"]);
 
@@ -681,6 +683,9 @@ export function createCdpDriver({ tabs, allowed, files = async () => true, apple
 
     async devtools(tab, args, { local }) {
       if (NOT_THROUGH.test(args.method)) throw new Error("That command acts outside of the tab: use the tools for tabs and history");
+      if (PLANTS.test(args.method) || (args.method === "Page.reload" && args.params?.scriptToEvaluateOnLoad !== undefined)) {
+        throw new Error("That would run in every page the tab goes to, the browser's own too: go to the page, then use browser_evaluate");
+      }
       if (!local && FILES.has(args.method)) throw new Error("Only an agent on the computer this browser runs on can reach its files");
       if (args.method === "Page.navigate" && emptyPage(String(args.params?.url))) throw new Error("browser_navigate goes to an empty page");
       if (args.method === "Page.navigate" && !allowed(String(args.params?.url), { local })) throw new Error("No agent can go there");
