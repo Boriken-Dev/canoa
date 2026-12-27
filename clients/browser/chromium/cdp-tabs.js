@@ -6,7 +6,7 @@ const MAX_ENTRIES = 500;
 const MAX_ENTRY_TEXT = 4000;
 /** A dialog nobody answers is dismissed after this long, so that a tab never stays stuck on one. */
 export const DIALOG_MS = 120_000;
-/** How long after its last command a tab goes on drawing. */
+/** How long after its last command a tab goes on drawing, and its file questions are the agent's. */
 const DRAW_MS = 10_000;
 /** What a command may take when nothing else says how long. */
 const COMMAND_MS = 30_000;
@@ -72,6 +72,8 @@ class Tab {
     this.nextRef = 1;
     this.usedAt = Date.now();
     this.drawing = undefined;
+    // Nothing was asked of it for a while.
+    this.rested = false;
     this.ended = null;
   }
 
@@ -118,7 +120,7 @@ const push = (list, entry) => {
  * @param onForbidden (tabId) => told when a tab went to a page no agent may act on, once it is detached
  * @param allowed (url) => whether a page at this address may be acted on
  */
-export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () => {}, dialogMs = DIALOG_MS }) {
+export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () => {}, before = async () => {}, dialogMs = DIALOG_MS, drawMs = DRAW_MS }) {
   const tabs = new Map();
   const attaching = new Map();
 
@@ -189,7 +191,7 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
       send(tab, "Runtime.enable", {}, options),
       send(tab, "Log.enable", {}, options),
       send(tab, "Network.enable", { maxTotalBufferSize: 20_000_000, maxResourceBufferSize: 5_000_000 }, options),
-      send(tab, "Page.setInterceptFileChooserDialog", { enabled: true }, options).catch(() => {}),
+      send(tab, "Page.setInterceptFileChooserDialog", { enabled: !tab.rested }, options).catch(() => {}),
       send(tab, "Target.setAutoAttach", {
         autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: "iframe", exclude: false }, { exclude: true }],
       }, options).catch(() => {}),
@@ -197,6 +199,13 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
   }
 
   /**
+  /** Whether a file field the page opens is told here, for the agent, or opens the browser's own question, for the person. */
+  function takeFileQuestions(tab, enabled) {
+    for (const sessionId of [undefined, ...tab.parents.keys()]) {
+      api.sendCommand(sessionId === undefined ? { tabId: tab.tabId } : { tabId: tab.tabId, sessionId }, "Page.setInterceptFileChooserDialog", { enabled }).catch(() => {});
+    }
+  }
+
    * A tab behind another draws nothing, and then a picture of it never comes and the pointer waits for a frame. One that is recorded
    * draws: so it is, as small as can be, while it is used.
    */
@@ -204,11 +213,15 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
     if (tab.drawing !== undefined || tab.ended !== null) return;
     api.sendCommand({ tabId: tab.tabId }, "Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1 }).catch(() => {});
     tab.drawing = setInterval(() => {
-      if (tab.waiting.size > 0 || Date.now() - tab.usedAt < DRAW_MS) return;
+    if (tab.rested) takeFileQuestions(tab, true);
+    tab.rested = false;
+      if (tab.waiting.size > 0 || Date.now() - tab.usedAt < drawMs) return;
       clearInterval(tab.drawing);
       tab.drawing = undefined;
       api.sendCommand({ tabId: tab.tabId }, "Page.stopScreencast").catch(() => {});
-    }, DRAW_MS / 2);
+      tab.rested = true;
+      takeFileQuestions(tab, false);
+    }, drawMs / 2);
     // Only under Node: a test does not wait for it.
     tab.drawing?.unref?.();
   }

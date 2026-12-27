@@ -410,3 +410,20 @@ test("no command of the debugger reaches the computer's files for an agent on an
   await ask("Input.dispatchDragEvent", drag(["/home/ana/a.txt"]), true);
   assert.equal(sent.length, 3);
 });
+
+test("while nothing is asked of a tab, the person's own click on a file field opens the browser's question", async () => {
+  const api = debuggerApi();
+  const tabs = createTabs({ api, allowed, drawMs: 40 });
+  const tab = await tabs.attach(5);
+  api.onEvent.tell({ tabId: 5 }, "Target.attachedToTarget", { sessionId: "FAR", targetInfo: { type: "iframe", targetId: "F" } });
+  await tick();
+  const held = () => api.sent.filter(([method]) => method === "Page.setInterceptFileChooserDialog").map(([, { enabled }]) => enabled);
+  assert.deepEqual(held(), [true, true]);
+  await tick(100);
+  assert.deepEqual(held(), [true, true, false, false]);
+  await tabs.attach(5);
+  await tabs.send(tab, "Runtime.evaluate");
+  assert.deepEqual(held(), [true, true, false, false, true, true]);
+  assert.equal(api.sent.at(-1)[0], "Runtime.evaluate", "it is the agent's again before what the agent does");
+  await tabs.detach(5);
+});
