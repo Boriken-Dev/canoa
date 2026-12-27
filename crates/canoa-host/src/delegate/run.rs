@@ -57,9 +57,6 @@ pub(crate) struct GoesOn {
     /// The role's member that ran it, by its id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) member: Option<String>,
-    /// Until when (Unix seconds) that member is known to be out of usage.
-    #[serde(rename = "usedUpUntil", skip_serializing_if = "Option::is_none")]
-    pub(crate) used_up_until: Option<i64>,
     /// What the earlier run last wrote, for a member that cannot be given its session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) said: Option<String>,

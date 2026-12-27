@@ -266,13 +266,6 @@ impl DelegationAgent {
             let pinned = goes_on
                 .as_ref()
                 .and_then(|goes_on| goes_on.member.as_deref());
-            if let (Some(member), Some(until), Some(host)) = (
-                pinned,
-                goes_on.as_ref().and_then(|goes_on| goes_on.used_up_until),
-                engine.host(),
-            ) {
-                host.note_limit(member, Some(until));
-            }
             let others = pinned.map_or_else(Vec::new, |member| {
                 role::others(&engine, &session, &role, member)
             });

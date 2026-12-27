@@ -895,7 +895,6 @@ fn goes_on(home: &Home, earlier: &str) -> Result<serde_json::Value, String> {
         session,
         context: row.context_id.clone(),
         member: member_of(&row).filter(|_| row.role.is_some()),
-        used_up_until: task.as_ref().and_then(|task| used_up_until(&row, task)),
         said: task.as_ref().and_then(last_written),
         limit: task
             .as_ref()
@@ -909,16 +908,6 @@ fn goes_on(home: &Home, earlier: &str) -> Result<serde_json::Value, String> {
 fn ran_out_of(task: &coqui_a2a::model::Task) -> Option<crate::delegate::run::RanOut> {
     let ran_out = task.metadata.as_ref()?.get(crate::delegate::run::RAN_OUT)?;
     serde_json::from_value::<crate::delegate::run::RanOut>(ran_out.clone()).ok()
-}
-
-/// Until when the login of a run that ran out is out, while that is still to come.
-fn used_up_until(row: &Run, task: &coqui_a2a::model::Task) -> Option<i64> {
-    let ran_out = ran_out_of(task)?;
-    let until = ran_out.refills_at.or_else(|| {
-        row.ended
-            .map(|ended| (ended / 1000).saturating_add(crate::roles::hub::UNTIMED_HIT))
-    })?;
-    (until > crate::usage_splice::unix_now()).then_some(until)
 }
 
 /// The last words of a run: its reply, else what it wrote before it stopped, cut short.
