@@ -265,7 +265,9 @@ fn the_request_for_a_key_is_taken_from_any_program_of_the_persons_account() {
             .request("session/new", json!({"cwd": dir, "mcpServers": []}))
             .expect("a session");
         let session = opened["sessionId"].as_str().expect("a session id");
-        // A key the agent makes, which connects once and is turned away.
+        let peers = || String::from_utf8_lossy(&host.command(&["peers"]).stdout).into_owned();
+        // A key the agent makes, which connects, is turned away and waits. The host records one new waiting key a second from
+        // one address, so a key that comes right after another connects again until it is listed.
         let connected = |file: &str| {
             let file = host.scratch.0.join(file).to_string_lossy().into_owned();
             let id = run_by_the_agent(
@@ -274,27 +276,33 @@ fn the_request_for_a_key_is_taken_from_any_program_of_the_persons_account() {
                 &[program, "id", "--method", method, "--identity", &file],
             );
             let id = id.strip_prefix("exit 0: ").expect("an id").to_owned();
-            run_by_the_agent(
-                rpc,
-                session,
-                &[
-                    program,
-                    "dial",
-                    host.url("@control"),
-                    "--identity",
-                    &file,
-                    "--peer",
-                    &peer,
-                    "--",
-                    program,
-                    "--version",
-                ],
-            );
-            id
+            let until = Instant::now() + support::WAIT;
+            loop {
+                run_by_the_agent(
+                    rpc,
+                    session,
+                    &[
+                        program,
+                        "dial",
+                        host.url("@control"),
+                        "--identity",
+                        &file,
+                        "--peer",
+                        &peer,
+                        "--",
+                        program,
+                        "--version",
+                    ],
+                );
+                let listed = peers();
+                if listed.contains(&id) {
+                    break id;
+                }
+                assert!(Instant::now() < until, "{id} never waits: {listed}");
+            }
         };
         let state = |id: &str| {
-            let listed = host.command(&["peers"]);
-            let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+            let listed = peers();
             listed
                 .lines()
                 .find(|line| line.contains(id))
