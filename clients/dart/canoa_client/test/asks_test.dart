@@ -94,6 +94,19 @@ void main() {
     expect(model.dueCount('another'), 0);
   });
 
+  test('a host without the asks service is told apart from one that could not be read', () async {
+    final host = FakeAsks()..service = false;
+    final without = await window(host);
+    expect(without.offered, isFalse);
+    final with_ = await window(FakeAsks());
+    expect(with_.offered, isTrue);
+    // The host is started anew with the service, and a read finds it.
+    host.service = true;
+    await without.refresh();
+    expect(without.offered, isTrue);
+    expect(without.error, isNull);
+  });
+
   test('a push of a revision already held reads nothing', () async {
     final host = FakeAsks()..add(wireAsk('a1'));
     final model = await window(host);

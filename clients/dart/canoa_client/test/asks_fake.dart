@@ -41,6 +41,9 @@ Map<String, Object?> wireAsk(
 final class FakeAsks {
   final asks = <String, Map<String, Object?>>{};
 
+  /// Whether the host has the asks service: without it there is no `asks/*` method.
+  bool service = true;
+
   /// Every call any link made, as `(method, params)`.
   final calls = <(String, Map<String, Object?>)>[];
   final links = <FakeAsksLink>[];
@@ -101,6 +104,7 @@ final class FakeAsks {
       link.subscribed = true;
       return const <String, Object?>{};
     }
+    if (!service) throw (-32601, 'this host has no such method');
     if (method == 'asks/list') {
       return {'asks': asks.values.toList(), 'total': asks.length, 'counts': {'open': asks.values.where((a) => a['state'] == 'open').length}};
     }

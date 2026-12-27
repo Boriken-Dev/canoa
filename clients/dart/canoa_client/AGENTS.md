@@ -98,7 +98,8 @@ ControlAsksHost(HostControl control, {String Function()? language});  // a chang
 // asks/asks_model.dart
 AsksModel(AsksHost host, {DateTime Function()? now});   // a ChatNotifier; dispose closes the host
   Future<void> start();  Future<void> refresh();        // start subscribes, reads all, then follows pushes and reconnects
-  bool loaded, loading;  String? error;  List<Ask> get asks;  Ask? operator [](String id);
+  bool loaded, loading, offered;  String? error;       // offered is false once the host has no asks/* method
+  List<Ask> get asks;  Ask? operator [](String id);
   List<Ask> shown(AskGroup group, {String? workspace, String? session});
   int dueCount([String? session]);  bool has(String session);  List<String> get workspaces;
   AskDraft draft(String id);  write(id, text);  pick(id, choice, {on});  change(id);  keep(id);

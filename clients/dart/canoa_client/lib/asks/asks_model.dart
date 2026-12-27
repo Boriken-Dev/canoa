@@ -9,7 +9,7 @@ import 'dart:async';
 
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ChatNotifier;
 
-import '../control/control_client.dart' show hostWords;
+import '../control/control_client.dart' show ControlFailed, hostWords;
 import 'ask.dart';
 import 'asks_host.dart';
 
@@ -75,6 +75,10 @@ final class AsksModel extends ChatNotifier {
   /// Why the asks could not be read, until they are.
   String? get error => _error;
 
+  /// Whether there are asks to offer: false once the host has answered that it has no such method, being without the service.
+  bool get offered => !_absent;
+  bool _absent = false;
+
   DateTime get now => _now();
 
   /// Every ask, newest change first.
@@ -132,8 +136,11 @@ final class AsksModel extends ChatNotifier {
       }
       _loaded = true;
       _error = null;
+      _absent = false;
       _arm();
     } on Object catch (error) {
+      // JSON-RPC's "method not found".
+      if (error is ControlFailed && error.code == -32601) _absent = true;
       _error = hostWords(error);
     }
   }

@@ -1766,11 +1766,13 @@ class _CanoaAppState extends State<CanoaApp> {
 
   HostControl? get _control => _services.control;
 
-  /// What the host's agents left for the person, where this key may read and answer it; none in the chat-only app.
+  /// What the host's agents left for the person, where the host has the service and this key may read and answer it; none in the
+  /// chat-only app.
   AsksFeature? get _asks {
     final control = _control;
     if (_mode.chatOnly || control == null || !(_grants?.may(HostGrants.servicesSetup) ?? false)) return null;
-    return _asksHeld ??= _buildAsks(control);
+    final feature = _asksHeld ??= _buildAsks(control);
+    return feature.model.offered ? feature : null;
   }
 
   AsksFeature? _asksHeld;
@@ -1790,8 +1792,14 @@ class _CanoaAppState extends State<CanoaApp> {
       ),
       show: () => _showSection(AsksFeature.section),
     );
-    var marks = '';
+    var marks = '', offered = true;
     feature.model.addListener(() {
+      // The section, the panel's tab and the palette's entry come and go with the host's service.
+      if (offered != feature.model.offered) {
+        offered = feature.model.offered;
+        _asksMoved.value++;
+        if (mounted) setState(() {});
+      }
       final now = '${{for (final ask in feature.model.asks) ask.session}.join(',')}|${feature.model.dueCount()}';
       if (now == marks) return;
       marks = now;
