@@ -1,5 +1,6 @@
-//! What a delegated task may be given, decided before any process starts: the source, the folder and the mode. Each is at most
-//! what the delegating session has, and no argument of a task widens one.
+//! What a delegated task may be given, decided before any process starts: the source, the folder and the mode. Source and
+//! folder are at most the delegating session's. The mode is that session's own (same kind of agent) or one that asks, except
+//! that an agent started with its profile's approvals, a profile a task may name, keeps the mode it opened in.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
