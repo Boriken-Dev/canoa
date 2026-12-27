@@ -555,9 +555,12 @@ impl<'scope, 'env: 'scope, C: Channel> Link<'scope, 'env, C> {
         };
         let mut spec = coqui_acp_api::SpawnSpec::new(program.clone())
             .terminal(coqui_acp_api::TerminalSize::new(size.rows, size.cols));
-        // The person's shell is no agent's, wherever the environment got its variables from.
-        spec.remove_environment
-            .push(crate::agent_mark::NAME.to_owned());
+        // The person's shell is no agent's, wherever the environment got its variables from. Another computer is told nothing of
+        // the mark.
+        if info.local {
+            spec.remove_environment
+                .push(crate::agent_mark::NAME.to_owned());
+        }
         if let Some(cwd) = text(params, "cwd")? {
             spec = spec.cwd(cwd);
         }

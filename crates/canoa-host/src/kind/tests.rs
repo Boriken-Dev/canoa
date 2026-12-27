@@ -162,6 +162,34 @@ fn every_start_of_a_harness_says_it_is_an_agents() {
 }
 
 #[test]
+fn a_harness_on_another_computer_is_told_nothing_of_the_agents_mark() {
+    let built = harness("claude", &Settings::default(), &Settings::default()).expect("builds");
+    let cache = coqui_acp_api::CacheLifetime::Default;
+    for profile in [
+        None,
+        Some((
+            coqui_acp_api::Environment::new(),
+            std::path::Path::new("skills"),
+        )),
+    ] {
+        let far = super::Placed {
+            name: "far",
+            program: crate::environments::lookup::Program::Here,
+            local: false,
+        };
+        let started = built.connection_as(profile, (&[], false), None, cache, Some(far), None);
+        assert_eq!(
+            started
+                .request
+                .environment
+                .expose()
+                .get(crate::agent_mark::NAME),
+            None
+        );
+    }
+}
+
+#[test]
 fn a_connection_in_an_environment_has_an_instance_of_its_own_that_keeps_its_warm_processes_apart() {
     let warmed = harness(
         "claude",
@@ -250,6 +278,7 @@ fn an_environment_that_is_another_computer_has_an_instance_for_the_program_found
                 Some(super::Placed {
                     name: "far",
                     program,
+                    local: false,
                 }),
                 None,
             )

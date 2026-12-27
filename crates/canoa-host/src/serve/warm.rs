@@ -268,10 +268,16 @@ fn warm_entry(
         Some(name) => match hub.environments().get(name).and_then(|env| env.spawner()) {
             Ok(spawner) => {
                 let env = hub.environments().get(name);
+                let local = env.as_ref().is_ok_and(|env| env.info().local);
                 let program = env.map_or(environments::lookup::Program::Here, |env| {
                     environments::lookup::of_harness(&env, harness.id())
                 });
-                Some((Placed { name, program }, spawner))
+                let placed = Placed {
+                    name,
+                    program,
+                    local,
+                };
+                Some((placed, spawner))
             }
             Err(why) => {
                 tracing::debug!(entry, "no process is started ahead: {why}");

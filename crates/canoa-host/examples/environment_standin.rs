@@ -1,8 +1,9 @@
 //! Two stand-in environments as a Guatiao library: the environments the host's tests give an agent. `standin_a` offers everything
 //! (programs and a terminal started through this computer, files in a folder, and a capability of its own, `snapshot`); `standin_b`
 //! only runs programs. Each is built from `{"root": folder, "log": file}`: paths are resolved under the folder, and every request is
-//! appended to the log file, so a test can tell what reached it. They are `agentic-host-bohio`'s `local` environment behind a
-//! folder and a log. This file is a `cdylib` and nothing else, as a crate calling `providers!` has to be.
+//! appended to the log file, so a test can tell what reached it. The names of the variables each start and terminal sets and
+//! removes, never a value, go to a second file beside it with the extension `variables`. They are `agentic-host-bohio`'s `local`
+//! environment behind a folder and a log. This file is a `cdylib` and nothing else, as a crate calling `providers!` has to be.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -18,7 +19,7 @@ use agentic_host::environment::{
 use agentic_host::exec::Process;
 use agentic_host::guatiao::library::{Object, ProviderError};
 use agentic_host::guatiao::{self, FromValue, Provider, Schema, Secret};
-use agentic_host::model::{ExecStart, TerminalOpen};
+use agentic_host::model::{EnvVar, ExecStart, TerminalOpen};
 use agentic_host::spawner::{
     FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
 };
@@ -70,6 +71,17 @@ impl Core {
 
     fn note(&self, what: &str) {
         note(&self.log, &format!("{} {what}", self.name));
+    }
+
+    /// Records the variables a request changes, apart from the log tests compare line by line.
+    fn note_changes(&self, what: &str, changes: &[EnvVar]) {
+        let (set, removed): (Vec<_>, Vec<_>) = changes.iter().partition(|v| v.value.is_some());
+        note_variables(
+            &self.log,
+            &format!("{} {what}", self.name),
+            set.iter().map(|v| v.name.as_str()),
+            removed.iter().map(|v| v.name.as_str()),
+        );
     }
 
     /// `path` under the folder; a path that leaves it is refused.
@@ -143,6 +155,23 @@ fn note(log: &Path, what: &str) {
     }
 }
 
+/// One line of `what` with the names of the variables it sets and removes.
+fn note_variables<'a>(
+    log: &Path,
+    what: &str,
+    set: impl Iterator<Item = &'a str>,
+    removed: impl Iterator<Item = &'a str>,
+) {
+    note(
+        &log.with_extension("variables"),
+        &format!(
+            "{what} sets=[{}] removes=[{}]",
+            set.collect::<Vec<_>>().join(","),
+            removed.collect::<Vec<_>>().join(",")
+        ),
+    );
+}
+
 /// This computer's spawner that notes every program started through it.
 struct Noting {
     name: &'static str,
@@ -163,9 +192,13 @@ impl ProcessSpawner for Noting {
         } else {
             ""
         };
-        note(
+        let what = format!("{} spawn {}{terminal}", self.name, spec.program);
+        note(&self.log, &what);
+        note_variables(
             &self.log,
-            &format!("{} spawn {}{terminal}", self.name, spec.program),
+            &what,
+            spec.environment.expose().names().map(String::as_str),
+            spec.remove_environment.iter().map(String::as_str),
         );
         // A program of the computer this stands for is the file of that path under the folder, which this one can run.
         if let Some(root) = &self.root
@@ -232,10 +265,9 @@ impl Environment for StandInA {
     }
 
     fn start(&self, request: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
-        self.0.note(&format!(
-            "start {}",
-            request.argv.first().map_or("", String::as_str)
-        ));
+        let what = format!("start {}", request.argv.first().map_or("", String::as_str));
+        self.0.note(&what);
+        self.0.note_changes(&what, &request.env);
         self.0.inner.start(request)
     }
 
@@ -246,6 +278,7 @@ impl Environment for StandInA {
 
     fn open_terminal(&self, request: TerminalOpen) -> Result<Object<dyn Terminal>, ProviderError> {
         self.0.note("open_terminal");
+        self.0.note_changes("open_terminal", &request.env);
         self.0.inner.open_terminal(request)
     }
 
@@ -283,10 +316,9 @@ impl Environment for StandInB {
     }
 
     fn start(&self, request: ExecStart) -> Result<Object<dyn Process>, ProviderError> {
-        self.0.note(&format!(
-            "start {}",
-            request.argv.first().map_or("", String::as_str)
-        ));
+        let what = format!("start {}", request.argv.first().map_or("", String::as_str));
+        self.0.note(&what);
+        self.0.note_changes(&what, &request.env);
         self.0.inner.start(request)
     }
 

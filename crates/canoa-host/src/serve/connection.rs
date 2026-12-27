@@ -1308,6 +1308,7 @@ fn give_harness<C: Channel>(
         run.map(|env| kind::Placed {
             name: env.name(),
             program: environments::lookup::of_harness(env, harness.id()),
+            local: env.info().local,
         }),
         model,
     );

@@ -100,7 +100,8 @@ pub(crate) fn from_groups(
         .collect()
 }
 
-/// [`variables`] from what this process holds, and the mark of an agent's: these starts are for an agent or for the host.
+/// [`variables`] from what this process holds, and on this computer the mark of an agent's: these starts are for an agent or
+/// for the host. Another computer is told nothing of the mark, since which variables may change there is its owner's to say.
 pub(crate) fn current_variables(place: Place<'_>, start: Start) -> Vec<(String, Option<String>)> {
     let mut set = variables(
         &crate::contributions::current(),
@@ -108,11 +109,13 @@ pub(crate) fn current_variables(place: Place<'_>, start: Start) -> Vec<(String, 
         place,
         start,
     );
-    set.retain(|(name, _)| !name.eq_ignore_ascii_case(crate::agent_mark::NAME));
-    set.push((
-        crate::agent_mark::NAME.to_owned(),
-        Some(crate::agent_mark::VALUE.to_owned()),
-    ));
+    if place.local {
+        set.retain(|(name, _)| !name.eq_ignore_ascii_case(crate::agent_mark::NAME));
+        set.push((
+            crate::agent_mark::NAME.to_owned(),
+            Some(crate::agent_mark::VALUE.to_owned()),
+        ));
+    }
     set
 }
 
@@ -187,12 +190,16 @@ mod tests {
     }
 
     #[test]
-    fn a_start_in_an_environment_says_it_is_an_agents() {
-        let set = current_variables(place("box", false), Start::Program);
+    fn a_start_on_this_computer_says_it_is_an_agents_and_one_on_another_says_nothing_of_it() {
+        let here = current_variables(place("box", true), Start::Program);
         assert_eq!(
-            value(&set, crate::agent_mark::NAME),
+            value(&here, crate::agent_mark::NAME),
             Some(&Some(crate::agent_mark::VALUE.to_owned()))
         );
+        for start in [Start::Program, Start::Reach] {
+            let there = current_variables(place("box", false), start);
+            assert_eq!(value(&there, crate::agent_mark::NAME), None, "{there:?}");
+        }
     }
 
     #[test]

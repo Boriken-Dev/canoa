@@ -289,6 +289,8 @@ type PlacedKey = (String, bool, Option<String>);
 pub(crate) struct Placed<'a> {
     pub(crate) name: &'a str,
     pub(crate) program: Program,
+    /// Whether it is this computer.
+    pub(crate) local: bool,
 }
 
 impl<'a> Placed<'a> {
@@ -298,6 +300,7 @@ impl<'a> Placed<'a> {
         Self {
             name,
             program: Program::Here,
+            local: true,
         }
     }
 }
@@ -1137,12 +1140,15 @@ impl Harness {
         }
         let mut source = self.accounts.as_ref().map_or(0, |offer| offer.sources.0);
         // Every process of the harness is an agent's, so each environment it is started with says so, over what a layer or the
-        // shell says.
+        // shell says. Another computer is told nothing of it.
+        let here = environment.as_ref().is_none_or(|placed| placed.local);
         let mark = |environment: &mut Environment| {
-            environment.insert(
-                crate::agent_mark::NAME.to_owned(),
-                crate::agent_mark::VALUE.to_owned(),
-            );
+            if here {
+                environment.insert(
+                    crate::agent_mark::NAME.to_owned(),
+                    crate::agent_mark::VALUE.to_owned(),
+                );
+            }
         };
         let harness = match profile {
             Some((mut environment, skills)) => {
@@ -1169,7 +1175,9 @@ impl Harness {
                     }
                 }
                 mark(&mut environment);
-                request = request.environment(environment);
+                if !environment.is_empty() {
+                    request = request.environment(environment);
+                }
                 match &self.profiled {
                     Some(profiled) if plugins => {
                         source = self.accounts.as_ref().map_or(0, |offer| offer.sources.1);

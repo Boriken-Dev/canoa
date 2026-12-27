@@ -556,6 +556,21 @@ fn claude_has_a_login() {
     });
 }
 
+/// Makes a stand-in this computer's Claude Code, for what the host reads here of an entry that names no program (its login, its
+/// models): every test of this process shares it. An environment's own lookup does not use it.
+fn claude_here_is_a_stand_in() {
+    static HERE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HERE.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("ct{}-claude-program", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let here = dir.join(format!("claude{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(example("harness_standin", false), &here).expect("the stand-in is copied");
+        // SAFETY: set once, before the host of any test that reads it starts.
+        unsafe { std::env::set_var("COQUI_ACP_CLAUDE_EXECUTABLE", &here) };
+        here
+    });
+}
+
 /// Waits until `name`'s log has a line that `wanted` accepts.
 fn log_holds(dir: &Path, name: &str, wanted: impl Fn(&str) -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(20);
@@ -609,10 +624,7 @@ fn an_agents_program_is_looked_up_in_the_install_folders_of_the_environments_own
     let installed = dir.0.join("claude");
     std::fs::copy(example("harness_standin", false), &installed).expect("the stand-in is copied");
     claude_has_a_login();
-    // What this computer reads of the agent (its login, its models) goes to a stand-in too; the variable is this computer's own
-    // and the environment's lookup does not use it.
-    // SAFETY: set before the host starts, and no other test of this file starts an unpinned Claude entry.
-    unsafe { std::env::set_var("COQUI_ACP_CLAUDE_EXECUTABLE", &installed) };
+    claude_here_is_a_stand_in();
     let host = Hosted::start_with_setup(
         |path| {
             let text = standin_with(
@@ -662,6 +674,116 @@ fn an_agents_program_is_looked_up_in_the_install_folders_of_the_environments_own
             .all(|line| !line.contains(".exe") && !line.contains('\\')),
         "no path or suffix of this computer's reached the environment: {:?}",
         log(&path, "alpha")
+    );
+    host.stop();
+}
+
+/// What each start and terminal of `name` set and removed, by variable name, a line each.
+fn variables(dir: &Path, name: &str) -> Vec<String> {
+    std::fs::read_to_string(dir.join(format!("{name}.variables")))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn nothing_about_the_agents_mark_is_sent_to_an_environment_on_another_computer() {
+    const MARK: &str = "CANOA_AGENT_STARTED";
+    let dir = Scratch::new();
+    let work = work(&dir);
+    let installed = dir.0.join("claude");
+    std::fs::copy(example("harness_standin", false), &installed).expect("the stand-in is copied");
+    claude_has_a_login();
+    claude_here_is_a_stand_in();
+    // `alpha` says it is another computer, a Linux one; `beta` is this computer, the control.
+    let host = Hosted::start_with_setup(
+        |path| {
+            let alpha = standin_with(
+                "alpha",
+                "standin_a",
+                path,
+                "os = \"linux\"\nhome = \"/home/ana\"",
+            );
+            let bin = path.join("alpha/home/ana/.local/bin");
+            std::fs::create_dir_all(&bin).expect("a folder");
+            std::fs::copy(&installed, bin.join("claude")).expect("the program is there");
+            if cfg!(windows) {
+                std::fs::copy(&installed, bin.join("claude.exe")).expect("and here");
+            }
+            let flags = "args = [\"--scripted\", \"--mcp-http\"]";
+            format!(
+                "{alpha}{}{}{}[host.agents.Claude]\nharness = \"claude\"\nlisten = \"127.0.0.1:0\"\nenvironment = \"alpha\"\n",
+                standin("beta", "standin_b", path),
+                entry("plain", flags),
+                entry("placed", &format!("{flags}\nenvironment = \"alpha\"")),
+            )
+        },
+        &[],
+    );
+    let path = host.scratch.0.clone();
+
+    // An entry's program, and a harness's program.
+    let there = host.local.open("placed").expect("a link");
+    let session = session_with(&there, &Value::Null, &work);
+    assert!(say(&there, 3, &session, "Pid").starts_with("pid: "));
+    let claude = host.local.open("Claude").expect("a link");
+    let _ = session_with(&claude, &Value::Null, &work);
+    assert!(log_holds(&path, "alpha", |line| line
+        == "standin_a spawn /home/ana/.local/bin/claude"));
+
+    // A command an agent's tool starts.
+    let tools = host.local.open("plain").expect("a link");
+    let session = session_with(&tools, &json!({"tools": ["alpha"]}), &work);
+    let exec = if cfg!(windows) {
+        r#"CallOn env_alpha exec {"program":"cmd.exe","args":["/c","echo","by-tool"]}"#
+    } else {
+        r#"CallOn env_alpha exec {"program":"echo","args":["by-tool"]}"#
+    };
+    let ran = say(&tools, 3, &session, exec);
+    assert!(ran.contains("by-tool"), "{ran}");
+
+    // The person's terminal.
+    let control = host.local.open("@control").expect("a link");
+    let (opened, _) = ask(
+        &control,
+        1,
+        "terminal/open",
+        json!({"environment": "alpha"}),
+    )
+    .expect("a terminal opens in alpha");
+    ask(&control, 2, "terminal/close", json!({"id": opened["id"]})).expect("closed");
+
+    let sent = variables(&path, "alpha");
+    let agent = stdio_agent();
+    for wanted in [
+        agent.as_str(),
+        "/home/ana/.local/bin/claude",
+        if cfg!(windows) {
+            "standin_a spawn cmd.exe sets="
+        } else {
+            "standin_a spawn echo sets="
+        },
+        "(terminal)",
+    ] {
+        assert!(
+            sent.iter().any(|line| line.contains(wanted)),
+            "nothing recorded for {wanted}: {sent:?}"
+        );
+    }
+    let marked: Vec<&String> = sent.iter().filter(|line| line.contains(MARK)).collect();
+    assert!(
+        marked.is_empty(),
+        "a computer that is not this one was told of the mark: {marked:#?}"
+    );
+
+    // The control: the environment that is this computer is told.
+    let here = host.local.open("plain").expect("a link");
+    let _ = session_with(&here, &json!({"run": "beta"}), &work);
+    let told = variables(&path, "beta");
+    assert!(
+        told.iter().any(|line| line.contains(MARK)),
+        "the environment that is this computer was not told: {told:?}"
     );
     host.stop();
 }
