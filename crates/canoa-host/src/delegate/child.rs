@@ -322,6 +322,8 @@ pub(crate) struct Child {
     replies: Mutex<Vec<String>>,
     /// Whether any agent was ever sent the task's text.
     briefed: AtomicBool,
+    /// What the agent was last sent.
+    last_prompt: Mutex<String>,
     /// Set when the task failed with no agent ever sent it, so nothing was done.
     never_started: AtomicBool,
     session: Mutex<Option<String>>,
@@ -353,6 +355,7 @@ impl Child {
             given: Mutex::new(Vec::new()),
             replies: Mutex::new(Vec::new()),
             briefed: AtomicBool::new(false),
+            last_prompt: Mutex::new(String::new()),
             never_started: AtomicBool::new(false),
             session: Mutex::new(None),
             done: Mutex::new(false),
@@ -1425,6 +1428,13 @@ fn drive(
     if child.cancelled() {
         return Outcome::Cancelled;
     }
+    // A silent turn's own words are asked again: they may be ones sent while the task ran.
+    let silent = lock(&child.last_prompt).clone();
+    let task = if untaken {
+        (folder, silent.as_str(), goes_on)
+    } else {
+        task
+    };
     if untaken {
         tracing::warn!(
             source = child.source(),
@@ -1862,6 +1872,7 @@ impl Work<'_> {
     fn prompt(&mut self, session: &str, text: &str, guide: Option<&str>) -> Result<Value, Outcome> {
         self.briefed = true;
         self.child.briefed.store(true, Ordering::SeqCst);
+        text.clone_into(&mut lock(&self.child.last_prompt));
         let block = |text| TextBlock { kind: "text", text };
         let params = PromptParams {
             session_id: session,

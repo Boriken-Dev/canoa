@@ -454,6 +454,18 @@ fn claude(args: &[String]) {
                     );
                     continue;
                 }
+                // One turn with nothing said or done, for the first prompt that asks for it.
+                if text.starts_with("mute once") && !cwd.join("muted").exists() {
+                    let _ = std::fs::write(cwd.join("muted"), "");
+                    send(
+                        &json!({"type": "result", "subtype": "success", "is_error": false, "result": "",
+                        "stop_reason": "end_turn", "session_id": session, "total_cost_usd": 0.0,
+                        "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0,
+                            "cache_read_input_tokens": 0},
+                        "modelUsage": {}, "permission_denials": []}),
+                    );
+                    continue;
+                }
                 // Holds the turn until the test lets it go.
                 if text.starts_with("hold") {
                     let release = cwd.join("release");

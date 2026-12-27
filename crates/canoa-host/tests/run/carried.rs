@@ -2,6 +2,8 @@
 
 use std::process::Output;
 
+use super::run_both_ways::reaches;
+use super::silent::claude_place;
 use super::used_up::{both, finished, kept_run, sessions};
 use super::{Place, said};
 
@@ -67,5 +69,27 @@ fn a_message_after_a_limit_said_plainly_carries_none_of_its_words() {
     assert!(
         held.contains("Half of it is done.") && !held.contains("hit your limit"),
         "{held}"
+    );
+}
+
+#[test]
+fn the_second_try_after_a_silent_turn_asks_what_that_turn_was_asked() {
+    let place = claude_place();
+    let id = place.detached("Say hello", &["--role", "r"]);
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let sent = place.run(&["task", &id, "--send", "hold on"]);
+    assert_eq!(sent.status.code(), Some(0), "{}", said(&sent));
+    let next = String::from_utf8_lossy(&sent.stdout).trim().to_owned();
+    reaches(&place, &next, "working");
+    let sent = place.run(&["task", &next, "--send", "mute once, then this"]);
+    assert_eq!(sent.status.code(), Some(0), "{}", said(&sent));
+    std::fs::write(place.work().join("release"), "").expect("written");
+    let output = finished(&place, &next);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("Done: mute once, then this"),
+        "{}",
+        said(&output)
     );
 }

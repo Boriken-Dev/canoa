@@ -7,7 +7,7 @@ use super::run_both_ways::reaches;
 use super::{FULL_ACCESS, Place, claude_entry, claude_login, claude_program, recorded, said};
 
 /// A role `r` of one Claude Code member on the stand-in.
-fn claude_place() -> Place {
+pub(super) fn claude_place() -> Place {
     let place = Place::new("");
     let program = claude_program(&place);
     let login = claude_login(
