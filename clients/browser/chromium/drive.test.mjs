@@ -5,6 +5,7 @@ import { createTabs, Ended } from "./cdp-tabs.js";
 import { createDrive } from "./drive.js";
 import { createCdpDriver } from "./drive-cdp.js";
 import { createScriptDriver } from "./drive-script.js";
+import { debugCommand, debugDetach, yieldTo } from "./devtools.js";
 import { createFullControl } from "./full-control.js";
 import { handleMcpRequest } from "./mcp.js";
 
@@ -426,4 +427,28 @@ test("while nothing is asked of a tab, the person's own click on a file field op
   assert.deepEqual(held(), [true, true, false, false, true, true]);
   assert.equal(api.sent.at(-1)[0], "Runtime.evaluate", "it is the agent's again before what the agent does");
   await tabs.detach(5);
+});
+
+test("what else has the debugger on a tab gives it up before an agent's is attached", async () => {
+  const api = debuggerApi();
+  const order = [];
+  const { attach } = api;
+  api.attach = async (target) => { order.push("attached"); return attach?.(target); };
+  const tabs = createTabs({ api, allowed, before: async (tabId) => { order.push(`given up ${tabId}`); assert.equal(tabs.has(tabId), true); } });
+  await tabs.attach(5);
+  assert.deepEqual(order, ["given up 5", "attached"]);
+});
+
+test("a session's grant to debug one tab waits for the agent that drives it, and neither detaches the other", async () => {
+  const calls = [];
+  const api = { onDetach: event(), onEvent: event(), attach: async () => { calls.push("attach"); }, detach: async () => { calls.push("detach"); }, sendCommand: async () => ({}) };
+  let driven = false;
+  yieldTo((tabId) => tabId === 7 && driven);
+  await debugCommand({ tabId: 7, method: "Log.enable" }, api);
+  await debugDetach({ tabId: 7 }, api);
+  driven = true;
+  await assert.rejects(debugCommand({ tabId: 7, method: "Log.enable" }, api), /agent is driving this tab/);
+  await debugDetach({ tabId: 7 }, api);
+  assert.deepEqual(calls, ["attach", "detach"]);
+  yieldTo(() => false);
 });

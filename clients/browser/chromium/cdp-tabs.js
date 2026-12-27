@@ -119,6 +119,7 @@ const push = (list, entry) => {
  * @param onEnded (tabId, reason) => told when the browser itself ended an attachment: `canceled_by_user` is the person's own no
  * @param onForbidden (tabId) => told when a tab went to a page no agent may act on, once it is detached
  * @param allowed (url) => whether a page at this address may be acted on
+ * @param before (tabId) => run before a tab is attached: what else of this extension has the debugger on it gives it up
  */
 export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () => {}, before = async () => {}, dialogMs = DIALOG_MS, drawMs = DRAW_MS }) {
   const tabs = new Map();
@@ -135,12 +136,12 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
   }
 
   function detach(tabId, why = "The tab was given back.") {
-    const tab = tabs.get(tabId);
-    if (tab === undefined) return Promise.resolve();
-    const { dialog } = tab;
     // One that is still being attached is let go by `attach`, whichever step it is at.
     const taken = attaching.get(tabId);
     if (taken !== undefined) end(taken.tab, why);
+    const tab = tabs.get(tabId);
+    if (tab === undefined) return Promise.resolve();
+    const { dialog } = tab;
     end(tab, why);
     const answered = dialog === null ? Promise.resolve() : api.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
     return answered.then(() => api.detach({ tabId })).catch(() => {});
@@ -198,7 +199,6 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
     ]);
   }
 
-  /**
   /** Whether a file field the page opens is told here, for the agent, or opens the browser's own question, for the person. */
   function takeFileQuestions(tab, enabled) {
     for (const sessionId of [undefined, ...tab.parents.keys()]) {
@@ -206,15 +206,16 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
     }
   }
 
+  /**
    * A tab behind another draws nothing, and then a picture of it never comes and the pointer waits for a frame. One that is recorded
    * draws: so it is, as small as can be, while it is used.
    */
   function draw(tab) {
     if (tab.drawing !== undefined || tab.ended !== null) return;
     api.sendCommand({ tabId: tab.tabId }, "Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1 }).catch(() => {});
-    tab.drawing = setInterval(() => {
     if (tab.rested) takeFileQuestions(tab, true);
     tab.rested = false;
+    tab.drawing = setInterval(() => {
       if (tab.waiting.size > 0 || Date.now() - tab.usedAt < drawMs) return;
       clearInterval(tab.drawing);
       tab.drawing = undefined;
@@ -353,6 +354,7 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
   });
 
   async function begin(tab) {
+    await before(tab.tabId);
     try {
       await api.attach({ tabId: tab.tabId }, PROTOCOL);
     } catch (error) {

@@ -2,6 +2,7 @@
 // extension's own page asks. The rules are in full-control.js and drive.js.
 import { mayBeAt } from "./addresses.js";
 import { createTabs } from "./cdp-tabs.js";
+import { debugDetach, yieldTo } from "./devtools.js";
 import { createDrive } from "./drive.js";
 import { createCdpDriver } from "./drive-cdp.js";
 import { createDriveLog } from "./drive-log.js";
@@ -43,11 +44,13 @@ export function installDrive({ machines, onChanged }) {
     cdp = createTabs({
       api: chrome.debugger,
       allowed: (url) => mayBeAt(url),
+      before: (tabId) => debugDetach({ tabId }).catch(() => {}),
       // "Cancel" on the browser's own bar about debugging is the person saying no to all of it.
       onEnded: (_, reason) => {
         if (reason === "canceled_by_user") stop();
       },
     });
+    yieldTo(cdp.has);
     cdp.sweep().catch(() => {});
     driver = {
       ...createCdpDriver({

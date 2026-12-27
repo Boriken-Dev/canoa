@@ -18,6 +18,13 @@ const eventLog = new Map();
 const EVENT_LIMIT = 120;
 const instrumented = new WeakSet();
 
+let driven = () => false;
+
+/** `isDriven(tabId)`: whether an agent that drives the browser has the tab. A tab has one debugger of this extension's, which is then its. */
+export function yieldTo(isDriven) {
+  driven = isDriven;
+}
+
 function api() {
   if (!globalThis.chrome?.debugger) {
     throw Error('CDP requires the dedicated debugger-permission build');
@@ -74,6 +81,7 @@ async function ensureAttached(tabId, debuggerApi) {
 export async function debugCommand({tabId, method, params = {}}, debuggerApi = api()) {
   checkTab(tabId);
   checkCommand(method, params);
+  if (driven(tabId)) throw Error('An agent is driving this tab: debug it once that one has given it back');
   await ensureAttached(tabId, debuggerApi);
   // Return data is bounded before crossing a remote MCP transport.
   const result = await debuggerApi.sendCommand({tabId}, method, params);
