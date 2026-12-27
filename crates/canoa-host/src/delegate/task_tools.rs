@@ -170,14 +170,16 @@ pub(crate) fn guide(given: Given) -> Option<String> {
              ask {{question, options?}} to ask whoever holds this run something you cannot settle (its answer is the tool's \
              result), and attach {{path | text, name?}} to hand over a file inside this folder, or text, as an artifact. The answer \
              of report and of attach may bring words from whoever holds this run: call report after each part of your work, and do \
-             what the words ask."
+             what the words ask. Only what you write after your last tool call is the run's reply, so put the whole report in your \
+             last message."
         )),
         Given::Shell => Some(format!(
             "{GUIDE_START}: from your shell, `{program} task report TEXT [--percent N]` says what you are doing, \
              `{program} task ask QUESTION [--option ANSWER]...` asks whoever holds this run something you cannot settle and \
              prints the answer, and `{program} task attach PATH [--name NAME]` or `{program} task attach --text TEXT [--name \
              NAME]` hands over a file inside this folder, or text, as an artifact. What `task report` and `task attach` print may \
-             bring words from whoever holds this run: report after each part of your work, and do what the words ask."
+             bring words from whoever holds this run: report after each part of your work, and do what the words ask. Only what \
+             you write after your last tool call is the run's reply, so put the whole report in your last message."
         )),
     }
 }

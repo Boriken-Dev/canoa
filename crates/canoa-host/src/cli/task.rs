@@ -596,6 +596,13 @@ fn left_by(row: &Run, task: &Task) -> Vec<String> {
         .iter()
         .map(|reply| said::shown(reply))
         .collect();
+    if runner::said_text(task).is_some() {
+        lines.push(format!(
+            "[more was said before this reply: {} task {} --json has all of it, under from_agent.said]",
+            canoa::brand::PROGRAM,
+            row.id
+        ));
+    }
     let attached = task
         .artifacts
         .iter()

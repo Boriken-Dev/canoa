@@ -142,6 +142,12 @@ fn the_guide_names_the_way_a_run_agent_has_and_never_a_bearer() {
     let server = guide(Given::Server).expect("a guide");
     assert!(server.starts_with(super::GUIDE_START) && server.contains(super::SERVER_NAME));
     let shell = guide(Given::Shell).expect("a guide");
+    for given in [&server, &shell] {
+        assert!(
+            given.contains("Only what you write after your last tool call is the run's reply"),
+            "{given}"
+        );
+    }
     assert!(
         shell.contains(&format!("{} task ask", canoa::brand::PROGRAM)),
         "{shell}"

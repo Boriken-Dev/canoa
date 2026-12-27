@@ -1818,7 +1818,11 @@ fn a_runs_reply_is_what_its_agent_said_after_its_last_tool_call() {
     let shown = String::from_utf8_lossy(&output.stdout);
     // The first line is the run's row, whose title is the brief.
     let (_, after) = shown.split_once('\n').expect("the row");
-    assert_eq!(after, "The file is there.\n", "{shown}");
+    let more = format!(
+        "[more was said before this reply: {} task {id} --json has all of it, under from_agent.said]",
+        canoa::brand::PROGRAM
+    );
+    assert_eq!(after, format!("The file is there.\n{more}\n"), "{shown}");
     let kept = row(&id);
     assert_eq!(kept["reply"], "The file is there.", "{kept}");
     assert_eq!(
