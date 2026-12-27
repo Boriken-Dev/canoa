@@ -61,7 +61,8 @@ class Tab {
     this.chooser = null;
     this.console = [];
     this.requests = [];
-    this.loading = new Set();
+    /** The requests that are open: { frameId, loaderId, url } by session and request. */
+    this.loading = new Map();
     this.quietSince = Date.now();
     this.happened = [];
     this.waiting = new Set();
@@ -95,7 +96,14 @@ class Tab {
     for (const [frameId, held] of this.sessions) if (held === sessionId) this.sessions.delete(frameId);
     this.parents.delete(sessionId);
     for (const [key, context] of this.contexts) if (context.sessionId === sessionId) this.contexts.delete(key);
-    for (const key of this.loading) if (key.startsWith(`${sessionId}/`)) this.loading.delete(key);
+    this.forgetLoading((_, key) => key.startsWith(`${sessionId}/`));
+  }
+
+  /** Requests whose end the browser will not report, because their page or frame went, are not waited for. */
+  forgetLoading(gone) {
+    if (this.loading.size === 0) return;
+    for (const [key, request] of this.loading) if (gone(request, key)) this.loading.delete(key);
+    if (this.loading.size === 0) this.quietSince = Date.now();
   }
 }
 
@@ -227,7 +235,7 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
         at: Date.now(), requestHeaders: params.request.headers, hasBody: params.request.hasPostData === true, done: false,
       });
       // A stream of events never ends, so it says nothing of whether the page is at rest.
-      if (!["EventSource", "WebSocket", "Ping"].includes(params.type)) tab.loading.add(key);
+      if (!["EventSource", "WebSocket", "Ping"].includes(params.type)) tab.loading.set(key, { frameId: params.frameId, loaderId: params.loaderId, url: params.request.url });
       return;
     }
     const entry = find();
@@ -260,7 +268,6 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
       listen(tab, params.sessionId).catch(() => {});
     } else if (method === "Target.detachedFromTarget") {
       tab.forgetSession(params.sessionId);
-      if (tab.loading.size === 0) tab.quietSince = Date.now();
     } else if (method === "Runtime.executionContextCreated") {
       const { auxData, uniqueId, id } = params.context;
       if (auxData?.isDefault === true) tab.contexts.set(`${sessionId ?? ""}/${id}`, { sessionId, id, uniqueId, frameId: auxData.frameId });
@@ -281,7 +288,13 @@ export function createTabs({ api, allowed, onEnded = () => {}, onForbidden = () 
     } else if (method === "Page.frameNavigated" && sessionId === undefined && params.frame.parentId === undefined) {
       tab.chooser = null;
       tab.topFrame = params.frame.id;
+      // Of the page before, its frames too: what the new one asks for carries the new loader.
+      tab.forgetLoading(({ loaderId }) => loaderId !== params.frame.loaderId);
       if (!allowed(params.frame.url)) forbid(tab);
+    } else if (method === "Page.frameNavigated") {
+      tab.forgetLoading(({ frameId, loaderId }) => frameId === params.frame.id && loaderId !== params.frame.loaderId);
+    } else if (method === "Page.frameDetached") {
+      tab.forgetLoading(({ frameId }) => frameId === params.frameId);
     } else if (method === "Page.frameStartedLoading" || method === "Page.frameStoppedLoading") {
       if (sessionId === undefined && params.frameId === tab.topFrame) {
         tab.busy = method === "Page.frameStartedLoading";

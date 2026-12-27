@@ -29,6 +29,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const seconds = (args) => (args.timeout_seconds === undefined ? LOAD_MS : args.timeout_seconds * 1000);
 const say = (text) => ({ text });
 
+/** The requests a page waits for, for the words of a wait that ended. */
+function open({ loading }) {
+  if (loading.size === 0) return "";
+  const urls = [...loading.values()].slice(0, 3).map(({ url }) => String(url).slice(0, 200));
+  return ` (${loading.size} ${loading.size === 1 ? "request is" : "requests are"} open: ${urls.join(", ")}${loading.size > 3 ? ", …" : ""})`;
+}
+
 /**
  * @param tabs what `createTabs` gives
  * @param allowed (url) => whether a page at this address may be acted on
@@ -645,7 +652,7 @@ export function createCdpDriver({ tabs, allowed, files = async () => true, apple
           const { frameTree } = await send(tab, "Page.getFrameTree");
           if (!`${frameTree.frame.url}${frameTree.frame.urlFragment ?? ""}`.includes(args.url)) missing.push(`an address with "${args.url}"`);
         }
-        if (args.network_idle && (tab.loading.size > 0 || tab.busy || Date.now() - tab.quietSince < 500)) missing.push(`the network to rest (${tab.loading.size} requests are open)`);
+        if (args.network_idle && (tab.loading.size > 0 || tab.busy || Date.now() - tab.quietSince < 500)) missing.push(`the network to rest${open(tab)}`);
         if (missing.length === 0) return say(`Waited ${((Date.now() - began) / 1000).toFixed(1)} seconds.`);
         if (Date.now() > until) throw new Error(`Still waiting for ${missing.join(" and ")} after ${((Date.now() - began) / 1000).toFixed(0)} seconds`);
         await sleep(200);

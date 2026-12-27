@@ -277,3 +277,23 @@ test("a command the browser refuses says why in words", async () => {
   const tabs = createTabs({ api, allowed });
   await assert.rejects(tabs.send(await tabs.attach(5), "DOM.focus"), { message: "Element is not focusable" });
 });
+
+test("a request whose page or frame went is no longer waited for, and the new page's is", async () => {
+  const api = debuggerApi();
+  const tabs = createTabs({ api, allowed });
+  const tab = await tabs.attach(5);
+  const tell = (method, params) => api.onEvent.tell({ tabId: 5 }, method, params);
+  const ask = (requestId, frameId, loaderId) => tell("Network.requestWillBeSent", { requestId, frameId, loaderId, type: "Fetch", request: { method: "GET", url: `${SITE}${requestId}` } });
+  ask("a", "TOP", "one");
+  ask("b", "CHILD", "child-one");
+  ask("c", "GONE", "gone");
+  tell("Page.frameNavigated", { frame: { id: "CHILD", parentId: "TOP", loaderId: "child-two", url: SITE } });
+  tell("Page.frameDetached", { frameId: "GONE", reason: "remove" });
+  assert.equal(tab.loading.size, 1);
+  // The new page's own first request comes before the browser says the page changed.
+  ask("d", "TOP", "two");
+  tell("Page.frameNavigated", { frame: { id: "TOP", loaderId: "two", url: SITE } });
+  assert.equal(tab.loading.size, 1);
+  tell("Network.loadingFinished", { requestId: "d" });
+  assert.equal(tab.loading.size, 0);
+});
