@@ -106,6 +106,8 @@ pub(super) struct OverlayHooks {
     changed: Option<String>,
     /// Whether any is a guard: `on_failure = "refuse"`.
     guarded: bool,
+    /// Whether the overlay is a folder of the person's own, whose hooks `true` allows.
+    folder: bool,
     /// What the plan reports with the hooks on (`hook-unsupported`, `hook-partial`), by report id and subject.
     on_reports: Vec<(String, String)>,
 }
@@ -234,6 +236,7 @@ impl Hooks {
                 allowed: found.on,
                 changed,
                 guarded,
+                folder: host.overlay_folders.contains_key(&layer.identity),
                 on_reports,
                 hooks: found.hooks,
             });
@@ -430,6 +433,10 @@ impl Hooks {
                     format!(
                         "hook-not-allowed: {CONFIG_FILE} allows another version of the overlay's files; its hooks are off until allowed again"
                     )
+                } else if overlay.folder {
+                    format!(
+                        "hook-not-allowed: its hooks are off until {CONFIG_FILE}'s allow_hooks says true for the overlay or names its digest, or the person allows them"
+                    )
                 } else {
                     format!(
                         "hook-not-allowed: its hooks are off until {CONFIG_FILE} names the overlay's digest or the person allows them"
@@ -442,8 +449,9 @@ impl Hooks {
                     how,
                 ));
                 tracing::info!(
-                    "the hooks of {layer} are off: agents.NAME.hooks.{} = \"{}\" allows them",
+                    "the hooks of {layer} are off: agents.NAME.hooks.{} = {}\"{}\" allows them",
                     overlay.identity,
+                    if overlay.folder { "true or " } else { "" },
                     overlay.digest
                 );
                 continue;

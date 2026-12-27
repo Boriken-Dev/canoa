@@ -107,15 +107,21 @@ pub(super) fn connect_overlays(
             .collect();
         format!("allow_hooks = {{ {} }}\n", each.join(", "))
     };
-    let config = Config::from_str_in(
-        &format!(
-            "[host.agents.a]\nprogram = \"agent\"\nprofiles = [\"main\"]\n\
-             [host.profiles.main]\noverlays = [{}]\n{allow}",
-            list.join(", ")
-        ),
-        &temp.0,
-    )
-    .expect("parses");
+    let text = format!(
+        "[host.agents.a]\nprogram = \"agent\"\nprofiles = [\"main\"]\n\
+         [host.profiles.main]\noverlays = [{}]\n{allow}",
+        list.join(", ")
+    );
+    connect_text(temp, &text, lookup)
+}
+
+/// A connection of the entry `a` of the configuration `text`, to its first profile.
+pub(super) fn connect_text(
+    temp: &Temp,
+    text: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<Connection, String> {
+    let config = Config::from_str_in(text, &temp.0).expect("parses");
     let crate::config::EntryKind::Agent { profiles, .. } = &config.entries[0].kind else {
         panic!("an agent");
     };

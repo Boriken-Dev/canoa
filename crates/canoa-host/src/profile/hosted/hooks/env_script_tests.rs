@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::super::{Connection, Item, State, Takes, parts_for};
 use super::tests::script::{self, Arm};
-use super::tests::{Temp, connect_overlays, env_of, probed, prompt, real};
+use super::tests::{Temp, connect_overlays, connect_text, env_of, probed, prompt, real};
 use super::*;
 
 /// The default env script's name on this platform: PowerShell on Windows and a shell elsewhere, the interpreters every
@@ -166,13 +166,45 @@ fn an_allowed_env_script_s_variables_reach_the_agent_and_one_that_is_not_allowed
         );
         assert_eq!(env_of(&connection, "FROM_SCRIPT"), None);
         assert_eq!(temp.runs(), 0, "nothing ran");
+        // `true` is refused for an installed overlay, so it is not offered.
         assert!(
             connection
                 .notes
                 .iter()
-                .any(|item| item.how.starts_with("env-script-not-allowed")),
+                .any(|item| item.how.starts_with("env-script-not-allowed")
+                    && !item.how.contains("true")),
             "{:?}",
             connection.notes
+        );
+    }
+}
+
+#[test]
+fn what_is_off_in_a_folder_overlay_says_that_true_allows_it() {
+    let temp = Temp::new();
+    let folder = temp.0.join("mine").join("team");
+    std::fs::create_dir_all(folder.join("hooks")).expect("a directory");
+    let manifest = "name = \"team\"\n\n[hooks]\nprompt = { run = \"hooks/say.sh\" }\n";
+    for (path, text) in [
+        ("overlay.cfg", manifest),
+        ("hooks/say.sh", ""),
+        (env_file(), ""),
+    ] {
+        std::fs::write(folder.join(path), text).expect("written");
+    }
+    let text = format!(
+        "[overlays]\nteam = {{ dir = '{}' }}\n\n[host.agents.a]\nprogram = \"agent\"\nprofiles = [\"main\"]\n\
+         [host.profiles.main]\noverlays = [\"team\"]\n",
+        folder.display()
+    );
+    let connection = connect_text(&temp, &text, &real).expect("prepared");
+    let hooks = connection.hooks.items(&Default::default(), None);
+    let said: Vec<&Item> = connection.notes.iter().chain(&hooks).collect();
+    for code in ["env-script-not-allowed", "hook-not-allowed"] {
+        assert!(
+            said.iter()
+                .any(|item| item.how.starts_with(code) && item.how.contains("true")),
+            "{code}: {said:?}"
         );
     }
 }

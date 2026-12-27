@@ -574,6 +574,7 @@ impl Connection {
     }
 
     fn record_env_and_overlay_reports(
+        host: &HostProfile,
         effective: &Effective,
         env: &[(String, Secret)],
         account_names: &[String],
@@ -625,11 +626,18 @@ impl Connection {
         for report in &effective.overlays {
             for (id, subject) in &report.reports {
                 if id == "env-script-not-allowed" {
+                    let until = if host.overlay_folders.contains_key(&report.layer.name) {
+                        format!(
+                            "{CONFIG_FILE}'s allow_hooks says true for the overlay or names its digest"
+                        )
+                    } else {
+                        format!("{CONFIG_FILE} names the overlay's digest")
+                    };
                     notes.push(Item::new(
                         format!("env_scripts.{subject}"),
                         &report.layer,
                         State::Off,
-                        format!("env-script-not-allowed: its env scripts are off until {CONFIG_FILE} names the overlay's digest, which allows its hooks and env scripts; the rest of the overlay still applies"),
+                        format!("env-script-not-allowed: its env scripts are off until {until}, which allows its hooks and env scripts; the rest of the overlay still applies"),
                     ));
                 }
             }
@@ -871,6 +879,7 @@ impl Connection {
             }
         }
         let env_items = Self::record_env_and_overlay_reports(
+            &host,
             &effective,
             &env,
             &account_names,
