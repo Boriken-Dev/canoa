@@ -157,7 +157,7 @@ function fillElement(expectedOrigin, selector, value) {
   return { filled: true };
 }
 
-async function listWebMcp(expectedOrigin) {
+export async function listWebMcp(expectedOrigin) {
   if (location.origin !== expectedOrigin) throw Error("Origin changed");
   if (!document.modelContext?.getTools) return { available: false, tools: [] };
   const tools = await document.modelContext.getTools();
@@ -171,7 +171,7 @@ async function listWebMcp(expectedOrigin) {
   };
 }
 
-async function callWebMcp(expectedOrigin, name, input) {
+export async function callWebMcp(expectedOrigin, name, input) {
   if (location.origin !== expectedOrigin) throw Error("Origin changed");
   if (typeof name !== "string" || name.length > 150 ||
       !input || typeof input !== "object" || Array.isArray(input)) throw Error("Invalid tool call");
@@ -184,7 +184,7 @@ async function callWebMcp(expectedOrigin, name, input) {
   return await document.modelContext.executeTool(selected, input);
 }
 
-function discoverMcp(expectedOrigin) {
+export function discoverMcp(expectedOrigin) {
   if (location.origin !== expectedOrigin) throw Error("Origin changed");
   // Canoa-specific convention. This does not verify or contact any endpoint.
   return Array.from(document.querySelectorAll('link[rel~="mcp"][href]'))

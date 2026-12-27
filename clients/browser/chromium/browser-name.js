@@ -18,6 +18,12 @@ export function defaultBrowserName(data) {
   return data?.platform ? `${browser} on ${data.platform}` : browser;
 }
 
+/** What this browser is called where a program names it (`canoa browser-mcp --browser edge`): "edge", "chrome", or "browser". */
+export function providerName(data) {
+  const slug = defaultBrowserName({ brands: data?.brands }).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20);
+  return slug === "" || slug === "this-browser" || !/^[a-z]/.test(slug) ? "browser" : slug;
+}
+
 export async function readBrowserName(storage) {
   const stored = await storage.get(KEY);
   return cleanName(stored?.[KEY]);
