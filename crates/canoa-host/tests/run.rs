@@ -983,7 +983,6 @@ fn a_run_whose_choice_of_member_outlasts_a_claim_is_not_lost() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
-/// A role whose only member has no room left ends the run with status 4, naming the member.
 /// Antigravity's program takes its access as arguments and lists no mode that asks nothing; `held` sets the variable
 /// OpenCode's access goes in, so it cannot be set as the program starts.
 #[test]
@@ -1014,6 +1013,7 @@ fn a_run_of_an_agent_started_with_full_access_keeps_the_mode_it_opened_in() {
     assert!(said(&output).contains("lists no mode"), "{}", said(&output));
 }
 
+/// A role whose only member has no room left ends the run with status 4, naming the member.
 #[test]
 fn a_role_with_no_room_left_ends_with_its_own_status() {
     let place = Place::new("");
@@ -1465,7 +1465,7 @@ fn a_member_that_runs_out_hands_the_task_over_with_the_note() {
         "[host.agents.spent]\nprogram = {agent}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\", \"--limit=usage limit reached, try again in 5 hours\"]\n\
          listen = \"127.0.0.1:0\"\n\n\
          [host.agents.fresh]\nprogram = {agent}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n\n\
-         [host.roles.r]\nretry_task = true\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n"
+         [host.roles.r]\nmembers = [{{ agent = \"spent\" }}, {{ agent = \"fresh\" }}]\n"
     ));
     let output = place.start("Say hello").wait_with_output().expect("ended");
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
