@@ -34,6 +34,8 @@ const PROOF_LIMIT: Duration = Duration::from_secs(15);
 const WELCOME: &[u8] = b"welcome";
 /// How often a wait looks whether the host is stopping or the stream has ended.
 const POLL: Duration = Duration::from_millis(100);
+/// How long after a stop a link is still sent what was on its way to it, within [`LINK_CLOSE_LIMIT`].
+const STOP_DRAIN: Duration = Duration::from_secs(1);
 
 fn name(home: &Path) -> Result<PipeName, pipe::Error> {
     crate::native::name_in(home, "links", "-links")
@@ -233,11 +235,13 @@ fn carry<C: Channel + Sync>(stream: &Stream<'_, C>, link: &Link, stopped: &Atomi
             // The client is done with it, or it is over: the host's connection ends with it.
             link.close();
         });
+        // Set at the first send that finds the host stopping, for all that is still to be sent.
+        let mut until = None;
         loop {
             match link.receive(Some(POLL)) {
                 Ok(Some(message)) if message.is_empty() => {}
                 Ok(Some(message)) => {
-                    if !hand_over(stream, &message, stopped) {
+                    if !hand_over(stream, &message, stopped, &mut until) {
                         break;
                     }
                 }
@@ -256,14 +260,23 @@ fn carry<C: Channel + Sync>(stream: &Stream<'_, C>, link: &Link, stopped: &Atomi
     });
 }
 
-/// Sends one message, waiting for as long as the client is slow to read this link and the host runs; `false` once the link cannot
-/// take it, and for one that has not taken it when the host stops.
-fn hand_over<C: Channel>(stream: &Stream<'_, C>, message: &[u8], stopped: &AtomicBool) -> bool {
+/// Sends one message, waiting for as long as the client is slow to read this link and the host runs, and for [`STOP_DRAIN`]
+/// past the stop (`until`); `false` once the link cannot take it, and for one that has not taken it by then.
+fn hand_over<C: Channel>(
+    stream: &Stream<'_, C>,
+    message: &[u8],
+    stopped: &AtomicBool,
+    until: &mut Option<Instant>,
+) -> bool {
     loop {
+        if stopped.load(Ordering::SeqCst) {
+            until.get_or_insert_with(|| Instant::now() + STOP_DRAIN);
+        }
         match stream.send_within(message, POLL) {
             Ok(()) => return true,
             Err(Failure::NoProgress)
-                if stream.life() != StreamLife::Gone && !stopped.load(Ordering::SeqCst) => {}
+                if stream.life() != StreamLife::Gone
+                    && until.is_none_or(|end| Instant::now() < end) => {}
             Err(_) => return false,
         }
     }

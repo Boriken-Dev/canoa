@@ -507,13 +507,32 @@ fn a_turn_of_a_harness_counts_while_it_waits_for_its_answer() {
 /// that reads nothing of an answer larger than a stream's window holds up neither.
 #[test]
 fn a_stop_returns_while_a_linked_program_reads_nothing_of_an_answer() {
+    let (returned, _) = stopped_with_a_link_behind("canoa-unread", false);
+    assert!(returned, "`run` did not return while the link was not read");
+}
+
+/// A linked program that is behind when the host stops, and reads, gets what was on its way to it.
+#[test]
+fn a_linked_program_that_reads_after_a_stop_gets_what_was_on_its_way() {
+    let (returned, answered) = stopped_with_a_link_behind("canoa-behind", true);
+    assert!(
+        answered,
+        "the answer behind the large one was dropped at the stop"
+    );
+    assert!(returned, "`run` did not return");
+}
+
+/// A host with the echo agent, and a link that asked for an answer larger than a stream's window and has read none of it when
+/// the host's stopper is called; it is read from then on when `reads` says so. Says whether `run` returned, and whether the
+/// answer to the turn, sent after the large one, reached the link.
+fn stopped_with_a_link_behind(name: &str, reads: bool) -> (bool, bool) {
     use cabuya::auth::{Identity, Method};
     use cabuya::mux::{Limits, Mux, Side};
     use coqui_transport::Channel as _;
     use serde_json::{Value, json};
 
     crate::isolated();
-    let dir = std::env::temp_dir().join(format!("canoa-unread-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("work")).expect("a folder");
     let agent = built_example("stdio_agent");
@@ -577,16 +596,32 @@ fn a_stop_returns_while_a_linked_program_reads_nothing_of_an_answer() {
                 "session/prompt",
                 json!({"sessionId": opened["result"]["sessionId"], "prompt": [{"type": "text", "text": text}]}),
             );
-            // The answer fills what the stream holds, and the host waits for the rest to be taken.
+            // The echo fills what the stream holds, and the host waits to send the turn's answer after it.
             std::thread::sleep(core::time::Duration::from_secs(5));
-            stopper.stop();
-            returned
+            let stopping = std::thread::spawn(move || stopper.stop());
+            let mut answered = false;
+            if reads {
+                // Long enough for the host to have looked at the stop.
+                std::thread::sleep(core::time::Duration::from_millis(300));
+                while let Ok(Some(message)) =
+                    stream.receive(Some(core::time::Duration::from_secs(10)))
+                {
+                    let message: Value = serde_json::from_slice(&message).expect("JSON");
+                    if message.get("method").is_none() && message["id"] == 3 {
+                        answered = true;
+                        break;
+                    }
+                }
+            }
+            let returned = returned
                 .recv_timeout(core::time::Duration::from_secs(20))
-                .is_ok()
+                .is_ok();
+            let _ = stopping.join();
+            (returned, answered)
         })
     });
-    let stopped = match dialed {
-        Ok(stopped) => stopped,
+    let outcome = match dialed {
+        Ok(outcome) => outcome,
         Err(super::linked::DialError::Refused(why)) => panic!("refused: {why}"),
         Err(super::linked::DialError::Failed(why)) => panic!("not linked: {why}"),
         Err(super::linked::DialError::NotListening) => panic!("nothing listens"),
@@ -594,5 +629,5 @@ fn a_stop_returns_while_a_linked_program_reads_nothing_of_an_answer() {
     // With the link gone a host still waiting on it ends too.
     let _ = running.join();
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(stopped, "`run` did not return while the link was not read");
+    outcome
 }

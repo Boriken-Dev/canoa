@@ -942,7 +942,7 @@ Each direction is a run of frames: a little-endian `u32` length, then that many 
 - Open a stream for each link. The stream's protocol is the link's name: `@control`, `@tools` or an entry's name.
 - Each message of a stream is one JSON-RPC message, as on any other connection to that entry. A message may hold line breaks and be as long as `max_message_bytes`; the multiplexer splits it.
 - A stream you read slowly holds up no other stream.
-- Close the stream to end the link. A link the host ends says why: `refused` for a name it does not have, `revoked` with `the host is stopping`, `done` when the connection ended of itself.
+- Close the stream to end the link. A link the host ends says why: `refused` for a name it does not have, `revoked` with `the host is stopping`, `done` when the connection ended of itself. A host that stops first goes on sending, for about a second, what was on its way to a link you are reading.
 - Close standard input to end the command. The host goes on, and so does a turn that is running.
 
 With the Dart package, over a `Process`:
