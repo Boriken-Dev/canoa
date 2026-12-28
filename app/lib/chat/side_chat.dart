@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 import '../session_store.dart';
+import 'answer_lines.dart';
+import 'request_ending_card.dart';
 import 'session_views.dart';
 
 /// The words that open a side chat from the message box: `/btw` and the question after it.
@@ -122,7 +124,7 @@ class _SideChatDialogState extends State<SideChatDialog> {
                       )
                     : SelectionContainer.disabled(
                         child: ChatTranscript(
-                          entries: [for (final message in side.messages) ModelEntry(message)],
+                          entries: withAnswers(context, side, [for (final message in side.messages) ModelEntry(message)], now: widget.store.clock()),
                           terminals: side.terminals,
                           plan: side.plan,
                           working: side.status == SessionStatus.working || widget.store.isStarting(side),
@@ -132,7 +134,10 @@ class _SideChatDialogState extends State<SideChatDialog> {
                         ),
                       ),
               ),
-              if (side != null && side.pendingPermissions.isNotEmpty) SessionPermissionCard(store: widget.store, session: side),
+              if (side != null && side.pendingPermissions.isNotEmpty)
+                SessionPermissionCard(store: widget.store, session: side)
+              else if (side != null && side.ending != null)
+                RequestEndingCard(store: widget.store, session: side),
               if (_problem != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

@@ -5,6 +5,8 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' as model;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/answer_lines.dart';
+import '../chat/request_ending_card.dart';
 import '../chat/attach_drop.dart';
 import '../chat/composer.dart';
 import '../chat/kept_terminals.dart';
@@ -166,7 +168,7 @@ class _PopoutChatState extends State<PopoutChat> {
             kit: widget.kit,
             child: SelectionContainer.disabled(
               child: chat.ChatTranscript(
-                entries: [for (final message in session.messages) chat.ModelEntry(message)],
+                entries: withAnswers(context, view.canoa, [for (final message in session.messages) chat.ModelEntry(message)], now: view.store.clock()),
                 terminals: _terminals.of(session.terminals),
                 plan: session.plan,
                 working: working,
@@ -196,6 +198,7 @@ class _PopoutChatState extends State<PopoutChat> {
             cancel: () => view.choosePermission(waiting, null),
             keyHints: false,
           ),
+        if (waiting == null && view.canoa.ending != null) RequestEndingCard(store: view.store, session: view.canoa),
         if (asking != null)
           chat.QuestionCard(
             key: ValueKey('question-${asking.id}'),

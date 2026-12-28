@@ -2464,6 +2464,14 @@ class _CanoaAppState extends State<CanoaApp> {
     return SourceCheck(missing: listening.missing);
   }
 
+  /// Attaches again the one conversation whose connection ended, for the person who asks for it.
+  Future<void> _reconnect(ChatSession session) async {
+    final peer = session.peerId, remote = session.remoteSessionId;
+    final entry = peer == null || remote == null ? null : store.ledger?.find(peer, remote);
+    if (entry == null) throw StateError('${Brand.name} holds no note of how this conversation was opened');
+    await _reopen(entry, attach: true, selecting: false, replayAll: session.keptByHost);
+  }
+
   StreamSubscription<void>? _reconnects;
 
   /// Attaches again the conversations the host kept across its restart: each session of this app whose connection ended with the
@@ -4041,6 +4049,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (_control != null) store.recordedText = _recordedText;
     store.limits = LimitsOf(() => (_grants?.may(HostGrants.usage) ?? false) ? _services.limitsHeld : null);
     store.onOpenLimits = () => _showSection('usage');
+    store.reconnect = _reconnect;
     // A view an agent draws, or one the Store opens, appears where it asks: the side panel, a tab of the bottom panel or a window.
     _a2uiOpened = store.a2uiOpened.listen((event) {
       if (_mode.chatOnly) return;
@@ -4217,6 +4226,7 @@ class _CanoaAppState extends State<CanoaApp> {
     store.removeListener(_noteLast);
     if (identical(store.starter, _startDraft)) store.starter = null;
     if (identical(store.recordedText, _recordedText)) store.recordedText = null;
+    if (identical(store.reconnect, _reconnect)) store.reconnect = null;
     if (identical(store.choicesLoader, _askChoices)) store.choicesLoader = null;
     if (identical(store.accountChoicesLoader, _askChoicesAs)) store.accountChoicesLoader = null;
     _accountsHeld?.removeListener(store.accountsChanged);

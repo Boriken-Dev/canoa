@@ -3,6 +3,11 @@ part of '../session_store.dart';
 extension SessionUpdates on SessionStore {
   /// A turn of [session] ended, stopped or failed. Failing in a session not shown is told to the person.
   void _turnEnded(ChatSession session, TurnOutcome outcome) {
+    // A turn that ended on a live connection took what it was still asking with it, and had what it was answered.
+    if (session.chat.connection != null) {
+      session.answerInFlight.clear();
+      if (outcome != TurnOutcome.cancelled) _withdrawnByAgent(session, null);
+    }
     if (outcome == TurnOutcome.failed && session.id != _selectedId) {
       session.failed = true;
     }
@@ -29,6 +34,7 @@ extension SessionUpdates on SessionStore {
 
   /// A prompt of [session] is about to go: the disk as it is now is what the turn is measured from, and the ledger notes it.
   void _prompting(ChatSession session) {
+    session.ending = null;
     _clearLimitStop(session);
     _gitBeforeTurn(session);
     if (session.peerId != null && session.remoteSessionId != null) {
@@ -132,9 +138,13 @@ extension SessionUpdates on SessionStore {
         _keepCursor(session);
         _notify();
       case HubClosed():
-        _closedElsewhere(session, client, event);
+        _closedElsewhere(session, event);
       case HubApproved():
         _approved(session, event);
+      case HubAnswered():
+        _answered(session, event.toolCallId, event.record);
+      case HubWithdrawn():
+        _withdrawnByAgent(session, event.toolCallId);
       case HubEnded():
         session.others = const [];
         session.chat.note('The host ended this session, so nobody can go on with it.');
@@ -143,42 +153,58 @@ extension SessionUpdates on SessionStore {
     }
   }
 
-  /// Another client answered a request this conversation was still asking: it closes here, and says who answered.
-  void _closedElsewhere(ChatSession session, VerifiedAgent client, HubClosed closed) {
+  /// Another client answered a request this conversation was still asking: it closes here, and the record under its step says
+  /// so. What the host answered itself is told by who it was.
+  void _closedElsewhere(ChatSession session, HubClosed closed) {
     final call = closed.toolCallId;
     if (call == null) return;
     for (final question in [...session.pendingPermissions]) {
       if (question.toolCallId != call) continue;
-      final by = closed.by;
-      final who = by == null
-          ? 'The host'
-          : (client.hub.clientOf(closed.sessionId, by)?.named ?? 'Another client');
-      final chosen = closed.outcome?['optionId'];
-      final how = chosen is String
-          ? (question.options.where((option) => option.optionId == chosen).firstOrNull?.name ?? chosen)
-          : null;
       session.chat.settle(question, const AcpCancel());
-      session.chat.note(
-        '$who answered "${shortLine(question.title) ?? 'a request'}"'
-        '${how == null || how.isEmpty ? '' : ': $how'}.',
-      );
+      session.answeredLive.add(call);
+      final by = closed.by, chosen = closed.outcome?['optionId'];
+      if (by != null && by != 'host') {
+        session.answers.putIfAbsent(
+          call,
+          () => AnswerRecord(
+            how: 'person',
+            via: 'device',
+            optionId: chosen is String ? chosen : null,
+            cancelled: chosen is! String,
+            kind: question.options.where((option) => option.optionId == chosen).firstOrNull?.kind,
+            at: clock(),
+          ),
+        );
+      }
+      _notify(about: session);
     }
   }
 
-  /// An approver the person added settled a request this conversation was still asking: the card closes, and the conversation
-  /// says who settled it and how. A request is never settled by a timeout in favour of the agent: "refused" is a refusal.
+  /// An approver the person added settled a request this conversation was still asking: the card closes, and the record under
+  /// its step says who settled it and how. A request is never settled by a timeout in favour of the agent: "refused" is a
+  /// refusal.
   void _approved(ChatSession session, HubApproved approved) {
     final call = approved.toolCallId;
     if (call == null) return;
     for (final question in [...session.pendingPermissions]) {
       if (question.toolCallId != call) continue;
-      final what = shortLine(question.title) ?? 'a request';
       session.chat.settle(question, const AcpCancel());
-      session.chat.note(switch (approved.outcome) {
-        'allowed' => 'Approved from ${approved.by}: "$what".',
-        'rejected' => 'Refused from ${approved.by}: "$what".',
-        _ => 'Refused, no answer in time: "$what".',
-      });
+      session.answeredLive.add(call);
+      final refused = approved.outcome == 'refused';
+      session.answers.putIfAbsent(
+        call,
+        () => AnswerRecord(
+          how: refused ? 'timeout' : 'approver',
+          via: 'host',
+          name: approved.by,
+          kind: approved.outcome == 'allowed' ? 'allow_once' : 'reject_once',
+          at: clock(),
+        ),
+      );
+      if (refused) {
+        session.ending = RequestEnding(EndingKind.timedOut, agent: session.agent, tool: question.kind, call: call);
+      }
+      _notify(about: session);
     }
   }
 
@@ -214,6 +240,7 @@ extension SessionUpdates on SessionStore {
         }
         return;
       }
+      if (update.kind == 'tool_call_update') _toolMoved(session, update.raw);
       if (update.kind != 'usage_update') return;
       session.contextKinds = contextKindsOf(update.raw);
       _notify();

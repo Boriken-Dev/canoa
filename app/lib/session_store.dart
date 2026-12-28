@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:canoa_client/acp/chat_connection.dart';
+import 'acp/answer_device.dart';
 import 'acp/client.dart';
 import 'acp/connect.dart' show plainOnLoopback;
 import 'acp/delegate.dart';
@@ -84,6 +85,7 @@ export 'package:coqui_acp_chat/coqui_acp_chat.dart'
 part 'session_store/session_models.dart';
 part 'session_store/session_drafts.dart';
 part 'session_store/session_approvals.dart';
+part 'session_store/session_endings.dart';
 part 'session_store/session_updates.dart';
 part 'session_store/session_switching.dart';
 part 'session_store/session_roles.dart';
@@ -105,7 +107,13 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
     this.drafts,
     this.embedLimit = maxAttachedText,
     Future<List<int>> Function(String path, {int? maxBytes})? readFile,
-  }) : readFile = readFile ?? readLocalFile;
+  }) : readFile = readFile ?? readLocalFile {
+    // What is said of the answers given here, to the hosts whose sessions this store holds.
+    answerDevice ??= currentAnswerDevice();
+  }
+
+  /// Attaches a session whose connection ended to its agent again; set by the app. Null where nothing can.
+  Future<void> Function(ChatSession session)? reconnect;
 
   /// Told the kind and shape of each update this store applies, for a test or the `CANOA_EVENT_LOG` setting.
   final UpdateRecorder? recorder;

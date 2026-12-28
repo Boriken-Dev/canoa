@@ -298,6 +298,22 @@ class ChatSession {
   /// conversation's own or another task's.
   final Map<String, Set<String>> taskAllowances = {};
 
+  /// Who answered each request of the conversation, by the tool call it was about, as the host says it, or as this app saw it
+  /// until the host does.
+  final Map<String, AnswerRecord> answers = {};
+
+  /// The calls this window's person, rule or Bypass answered, and those another answered while this window was asking.
+  final Set<String> answeredHere = {};
+  final Set<String> answeredLive = {};
+
+  /// The kinds of the calls whose answer was sent and that nothing has confirmed yet, by call; and what the person did with a
+  /// refusal, until it is sent.
+  final Map<String, String?> answerInFlight = {};
+  final Map<String, String> answerThen = {};
+
+  /// How the last request that ended without an answer here ended, until the person goes on.
+  RequestEnding? ending;
+
   /// The host's requests for secrets, and shows of them, waiting for the person, oldest first.
   final List<SecretPrompt> pendingSecrets = [];
 

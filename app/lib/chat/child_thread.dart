@@ -7,6 +7,7 @@ import '../session_store.dart';
 import '../sources/source_icons.dart';
 import '../theme/look.dart';
 import '../voice/reply_reader.dart';
+import 'answer_lines.dart';
 import 'delegation_row.dart';
 import 'delegation_view.dart';
 import 'reply_voice.dart' show followReplies;
@@ -163,7 +164,7 @@ class ChildThreadBody extends StatelessWidget {
         child: SelectionContainer.disabled(
           child: ChatTranscript(
             key: ValueKey('thread-${task.id}'),
-            entries: thread.entries,
+            entries: withAnswers(context, session, thread.entries, now: store.clock()),
             terminals: thread.terminals,
             plan: thread.plan,
             working: !task.phase.ended,

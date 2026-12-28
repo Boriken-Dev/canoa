@@ -28,6 +28,8 @@ import '../surfaces/subagents_surface.dart' show SubagentsSurface;
 import '../surfaces/terminal_surface.dart';
 import '../theme/look.dart';
 import '../usage/limits_group.dart' show LimitStopCard;
+import 'answer_lines.dart';
+import 'request_ending_card.dart';
 import '../usage/spend_model.dart' show SpendRow;
 import '../workspace/open_in.dart' show workspaceOpener;
 import '../workspace/open_in_ui.dart';
@@ -563,7 +565,9 @@ class _ConversationViewState extends State<ConversationView> {
                     child: chat.ChatTranscript(
                       key: _transcript,
                       controller: _scroll,
-                      entries: delegationEntries(session, onOpen: (id) => widget.store.openChild(session, id), now: widget.store.clock),
+                      entries: withAnswers(context, session,
+                          delegationEntries(session, onOpen: (id) => widget.store.openChild(session, id), now: widget.store.clock),
+                          now: widget.store.clock()),
                       terminals: _terminals.of(session.terminals),
                       plan: session.plan,
                       working: session.status == SessionStatus.working || widget.store.isStarting(session),
@@ -576,7 +580,10 @@ class _ConversationViewState extends State<ConversationView> {
                   ),
                 ),
               ),
-            if (session.pendingPermissions.isNotEmpty) SessionPermissionCard(store: widget.store, session: session),
+            if (session.pendingPermissions.isNotEmpty)
+              SessionPermissionCard(store: widget.store, session: session)
+            else if (session.ending != null)
+              RequestEndingCard(store: widget.store, session: session),
           ]),
         ),
         ListenableBuilder(

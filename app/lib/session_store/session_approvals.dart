@@ -11,7 +11,11 @@ extension SessionApprovals on SessionStore {
     if (target == null) {
       return Future.value(const AcpDeny('not a session here'));
     }
-    return target.chat.askPermission(request);
+    _requestAsked(target, request);
+    return target.chat.askPermission(request).then((decision) {
+      _claim(target, from, request, decision);
+      return decision;
+    });
   }
 
   /// Puts an agent's question to the person, in the conversation the client [from] serves under its session id. A question about
@@ -130,6 +134,7 @@ extension SessionApprovals on SessionStore {
             .where((option) => option.kind == 'reject_once')
             .firstOrNull ??
         question.options.where((option) => option.rejects).firstOrNull;
+    if (question.toolCallId case final call?) session.answerThen[call] = 'message';
     session.chat.settle(
       question,
       refusal == null
@@ -156,7 +161,12 @@ extension SessionApprovals on SessionStore {
     final question = session.pendingPermissions.first;
     // A plain Deny stops the turn, as it does in Claude.
     final stops = option.rejects && refusalStops(session, question);
-    if (!session.chat.choosePermission(option, by: by)) return false;
+    final call = question.toolCallId;
+    if (stops && call != null) session.answerThen[call] = 'stop';
+    if (!session.chat.choosePermission(option, by: by)) {
+      session.answerThen.remove(call);
+      return false;
+    }
     if (stops) unawaited(cancelSession(session).catchError((Object _) {}));
     return true;
   }
@@ -165,6 +175,10 @@ extension SessionApprovals on SessionStore {
   void _permissionSettled(ChatSession session, PermissionQuestion question) {
     final outcome = question.outcome;
     final answer = outcome?.answer;
+    // Its connection ended under it. An answer already on its way says more, and is said instead.
+    if (outcome?.how == Settlement.withdrawn && session.ending?.kind != EndingKind.lostSent) {
+      session.ending = RequestEnding(EndingKind.lostBefore, agent: session.agent, tool: question.kind, call: question.toolCallId);
+    }
     if (outcome == null ||
         outcome.how != Settlement.answered ||
         outcome.by == model.bypassClient ||
@@ -265,6 +279,7 @@ extension SessionApprovals on SessionStore {
   /// Takes away what [session] held for the connection that ended or was replaced: its tasks' agents ended with it, and so did the
   /// secret prompts put to the person.
   void _strand(ChatSession session) {
+    _lostAnswers(session);
     session.tasks.cancelLive(DateTime.now());
     session.taskAllowances.clear();
     _cancelSecrets(session);
