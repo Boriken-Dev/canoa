@@ -3315,6 +3315,17 @@ export interface AgentVendor {
    */
   personRules?(request: g.Ref): unknown;
   /**
+   * The limit that stopped a turn, for an agent that ends such a turn as a normal one and says so only in a reply of its own:
+   * `said` is the whole of the turn's last message, and `None` says it is an ordinary reply. The host stamps the hit's
+   * `observed_at`. The default: none.
+   */
+  limitNotice?(said: g.Ref): unknown;
+  /**
+   * The model and the effort the model id `id` names, for an agent that lists a model once for each effort where its session
+   * has one model and an effort option. The default: the id is a model's alone.
+   */
+  modelEffort?(id: g.Ref): unknown;
+  /**
    * How the agent is given a gateway the host runs for a session (the address and bearer of a local model's server), when it can be:
    * the account kind of its own that takes them. The default: it cannot.
    */
@@ -3431,6 +3442,21 @@ export interface AgentVendorRemote extends k.RemoteBase<typeof AgentVendor> {
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
   personRules(request: unknown): g.Value;
+  /**
+   * The limit that stopped a turn, for an agent that ends such a turn as a normal one and says so only in a reply of its own:
+   * `said` is the whole of the turn's last message, and `None` says it is an ordinary reply. The host stamps the hit's
+   * `observed_at`. The default: none.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  limitNotice(said: unknown): g.Value;
+  /**
+   * The model and the effort the model id `id` names, for an agent that lists a model once for each effort where its session
+   * has one model and an effort option. The default: the id is a model's alone.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  modelEffort(id: unknown): g.Value;
   /**
    * How the agent is given a gateway the host runs for a session (the address and bearer of a local model's server), when it can be:
    * the account kind of its own that takes them. The default: it cannot.

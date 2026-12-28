@@ -4168,7 +4168,7 @@ const described = kindsOf({
     },
     {
       "name": "agent_vendor",
-      "floor_hash": 4146326327,
+      "floor_hash": 3120765852,
       "object": false,
       "slots": [
         {
@@ -4313,6 +4313,36 @@ const described = kindsOf({
           "args": [
             {
               "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "limit_notice",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "said",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "model_effort",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
               "type": "value",
               "pass": "borrowed"
             }

@@ -212,6 +212,25 @@
       "title"
     ]
   },
+  "ModelEffort": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "model": {
+        "type": "string",
+        "description": "The model's id without the effort, as the session lists it."
+      },
+      "effort": {
+        "type": "string",
+        "description": "The effort the name says."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "model",
+      "effort"
+    ]
+  },
   "Variable": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

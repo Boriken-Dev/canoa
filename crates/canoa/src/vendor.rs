@@ -10,9 +10,9 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use coqui_acp_api::AccountGrant;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{FromValue, Map, Schema, Status, ToValue, Value};
+use coqui_acp_api::{AccountGrant, LimitHit};
 
 pub mod sessions;
 
@@ -62,6 +62,29 @@ impl ModeTitle {
         Self {
             id: id.into(),
             title: title.into(),
+        }
+    }
+}
+
+/// The two things a model's name says, for an agent whose listing writes the effort into the id and whose session takes it apart,
+/// from [`AgentVendor::model_effort`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct ModelEffort {
+    /// The model's id without the effort, as the session lists it.
+    pub model: String,
+    /// The effort the name says.
+    pub effort: String,
+}
+
+impl ModelEffort {
+    /// The model `model` at `effort`.
+    #[must_use]
+    pub fn new(model: impl Into<String>, effort: impl Into<String>) -> Self {
+        Self {
+            model: model.into(),
+            effort: effort.into(),
         }
     }
 }
@@ -1033,6 +1056,21 @@ pub trait AgentVendor: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The limit that stopped a turn, for an agent that ends such a turn as a normal one and says so only in a reply of its own:
+    /// `said` is the whole of the turn's last message, and `None` says it is an ordinary reply. The host stamps the hit's
+    /// `observed_at`. The default: none.
+    fn limit_notice(&self, said: String) -> Result<Option<LimitHit>, ProviderError> {
+        drop(said);
+        Ok(None)
+    }
+
+    /// The model and the effort the model id `id` names, for an agent that lists a model once for each effort where its session
+    /// has one model and an effort option. The default: the id is a model's alone.
+    fn model_effort(&self, id: String) -> Result<Option<ModelEffort>, ProviderError> {
+        drop(id);
+        Ok(None)
+    }
+
     /// How the agent is given a gateway the host runs for a session (the address and bearer of a local model's server), when it can be:
     /// the account kind of its own that takes them. The default: it cannot.
     fn gateway_route(&self) -> Result<Option<GatewayRoute>, ProviderError> {
@@ -1150,6 +1188,16 @@ mod tests {
         );
         assert_eq!(plain.mcp_not_taken().expect("answers"), None);
         assert_eq!(plain.mcp_note().expect("answers"), None);
+        assert_eq!(
+            plain.model_effort("a-high".to_owned()).expect("answers"),
+            None
+        );
+        assert_eq!(
+            plain
+                .limit_notice("quota reached".to_owned())
+                .expect("answers"),
+            None
+        );
         assert_eq!(
             plain
                 .sessions(SessionsRequest::new(10, 10))

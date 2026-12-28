@@ -2265,7 +2265,7 @@ class UsageReader(KindProtocol, Protocol, kind="usage_reader", floor_hash=166937
         ...
 
 
-class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=4146326327):
+class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=3120765852):
     """Describes an agent, and answers what Canoa does for it beyond its description. `describe` is the same answer on every call, with
     nothing run and no connection opened; every other method has a default that says the agent has nothing to add.
     """
@@ -2348,6 +2348,21 @@ class AgentVendor(KindProtocol, Protocol, kind="agent_vendor", floor_hash=414632
         settings as the agent reads them (every layer: the person's, the project's, the machine's). The host applies them to the
         calls the agent makes to the tools it serves from an environment, which the agent's own rules cannot see into. The default:
         none.
+        """
+        ...
+
+    @fallible
+    def limit_notice(self, said: Ref) -> ValueAnswer:
+        """The limit that stopped a turn, for an agent that ends such a turn as a normal one and says so only in a reply of its own:
+        `said` is the whole of the turn's last message, and `None` says it is an ordinary reply. The host stamps the hit's
+        `observed_at`. The default: none.
+        """
+        ...
+
+    @fallible
+    def model_effort(self, id: Ref) -> ValueAnswer:
+        """The model and the effort the model id `id` names, for an agent that lists a model once for each effort where its session
+        has one model and an effort option. The default: the id is a model's alone.
         """
         ...
 

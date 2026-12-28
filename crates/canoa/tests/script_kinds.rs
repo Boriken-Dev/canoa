@@ -111,9 +111,9 @@ use canoa::usage_reader::{
 use canoa::vendor::{
     AccessTarget, AgentVendorVtable, DeliveredFile, EntrySettingsRequest, GatewayRoute,
     HistoryAnswer, HistoryRequest, HookCommand, HookSupport, HookSupportRequest, HooksDelivery,
-    HooksRequest, LoginFile, ModeTitle, OwnMcpRequest, PluginDelivery, SessionFile, SessionListing,
-    SessionsRequest, ShellAdvice, ShellRequest, SkillsDelivery, SkillsRequest, StandardTitle,
-    Variable as VendorVariable, VendorInfo, WithoutOwnMcp,
+    HooksRequest, LoginFile, ModeTitle, ModelEffort, OwnMcpRequest, PluginDelivery, SessionFile,
+    SessionListing, SessionsRequest, ShellAdvice, ShellRequest, SkillsDelivery, SkillsRequest,
+    StandardTitle, Variable as VendorVariable, VendorInfo, WithoutOwnMcp,
 };
 use coqui_acp_api::guatiao::Schema;
 use coqui_acp_api::{
@@ -188,6 +188,7 @@ fn the_committed_vendor_schemas_are_what_this_build_describes() {
             ("VendorInfo", schema_of::<VendorInfo>()),
             ("StandardTitle", schema_of::<StandardTitle>()),
             ("ModeTitle", schema_of::<ModeTitle>()),
+            ("ModelEffort", schema_of::<ModelEffort>()),
             ("Variable", schema_of::<VendorVariable>()),
             ("LoginFile", schema_of::<LoginFile>()),
             ("ShellRequest", schema_of::<ShellRequest>()),

@@ -72,6 +72,7 @@ pub const MAX_DOCUMENT_TEXT: usize = 65536;                                    /
 VendorInfo::new(agent, title); .problem() -> Option<String>                      // why the description cannot be used
 #[non_exhaustive] pub struct StandardTitle { pub id: String, pub title: String }  // StandardTitle::new(id, title)
 #[non_exhaustive] pub struct ModeTitle { pub id: String, pub title: String }      // ModeTitle::new(id, title)
+#[non_exhaustive] pub struct ModelEffort { pub model: String, pub effort: String }  // ModelEffort::new(model, effort)
 #[guatiao::kind(name = "agent_vendor")] pub trait AgentVendor: Send + Sync {
     fn describe(&self) -> Result<VendorInfo, ProviderError>;   // required: the same answer every call, nothing run
     // each of these has a default that says the agent has nothing to add
@@ -86,6 +87,8 @@ VendorInfo::new(agent, title); .problem() -> Option<String>                     
     fn hooks_delivery(&self, request: HooksRequest) -> Result<Option<HooksDelivery>, ProviderError>;      // the files of a plugin whose hooks run the host's forwarder for the moments ACP does not show; default: its own hooks cannot be given
     fn hook_support(&self, request: HookSupportRequest) -> Result<Option<HookSupport>, ProviderError>;    // what its own hooks do for `cd`, `pre-compact` and a `session-start` after a `compact` or `clear`; default: nothing said
     fn person_rules(&self, request: RulesRequest) -> Result<Vec<PersonRule>, ProviderError>;   // the deny and ask rules its person gave it, read from its own settings (every layer), in the host's terms; default none
+    fn limit_notice(&self, said: String) -> Result<Option<LimitHit>, ProviderError>;             // the limit `said`, the whole last message of a turn ended as a normal one, is the program's own notice of; the host stamps `observed_at`; default none
+    fn model_effort(&self, id: String) -> Result<Option<ModelEffort>, ProviderError>;            // the model and effort a listed id writes as one, where its session takes them apart; default none
     fn gateway_route(&self) -> Result<Option<GatewayRoute>, ProviderError>;                      // how it is given a gateway the host runs for a session (its own account kind, credential, address setting, suffix, fixed settings); default none
     fn gateway_files(&self, address: String) -> Result<Vec<DeliveredFile>, ProviderError>;       // the files it reads from its own folder to use a gateway at `address`; default none
     fn entry_settings(&self, request: EntrySettingsRequest) -> Result<Option<Value>, ProviderError>;   // the settings object of its harness provider the host's source for it is started with (a managed copy's launch, the person's protected places); default none

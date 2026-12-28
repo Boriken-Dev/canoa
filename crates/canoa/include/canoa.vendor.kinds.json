@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "agent_vendor",
-      "floor_hash": 4146326327,
+      "floor_hash": 3120765852,
       "object": false,
       "doc": "Describes an agent, and answers what Canoa does for it beyond its description. `describe` is the same answer on every call, with\nnothing run and no connection opened; every other method has a default that says the agent has nothing to add.",
       "slots": [
@@ -167,6 +167,38 @@
             "type": "value"
           },
           "doc": "The rules the person gave the agent that refuse or ask about a file, a folder or a command, read from the agent's own\nsettings as the agent reads them (every layer: the person's, the project's, the machine's). The host applies them to the\ncalls the agent makes to the tools it serves from an environment, which the agent's own rules cannot see into. The default:\nnone."
+        },
+        {
+          "name": "limit_notice",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "said",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The limit that stopped a turn, for an agent that ends such a turn as a normal one and says so only in a reply of its own:\n`said` is the whole of the turn's last message, and `None` says it is an ordinary reply. The host stamps the hit's\n`observed_at`. The default: none."
+        },
+        {
+          "name": "model_effort",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "id",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "The model and the effort the model id `id` names, for an agent that lists a model once for each effort where its session\nhas one model and an effort option. The default: the id is a model's alone."
         },
         {
           "name": "gateway_route",
