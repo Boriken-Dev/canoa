@@ -582,6 +582,8 @@ class SessionComposer extends StatelessWidget {
   /// [narrow] is a phone's width, where the placeholder is one line and so takes its short forms.
   Widget _composer(BuildContext context, ClipboardReader clipboard, {required bool narrow}) {
     final draft = session.status == SessionStatus.draft;
+    // The chat alone leaves the mode to the preset, save in the browser's extension, where the person reads and changes it.
+    final modeShown = simple && kit.extension is TabsComposerExtension;
     final source = session.source;
     final missingSource = source != null && kit.sourceMissing(session, source);
     final options = store.optionsOf(session);
@@ -676,7 +678,7 @@ class SessionComposer extends StatelessWidget {
           ),
         if (voice case final reader? when reader.available) VoiceModeMenuItem(reader: reader, onChanged: voiceChanged),
       ],
-      onShiftTab: assistant || simple || session.status == SessionStatus.preview ? null : () => unawaited(store.cycleMode(session)),
+      onShiftTab: assistant || (simple && !modeShown) || session.status == SessionStatus.preview ? null : () => unawaited(store.cycleMode(session)),
       recall: _lastSent,
       primary: dictation == null ? null : DictationButton(dictation: dictation, controller: controller, shortcut: dictationKeys),
       holdPrimary: dictation != null && dictation.state != DictationState.idle,
@@ -692,6 +694,8 @@ class SessionComposer extends StatelessWidget {
               // A draft's source and model are chosen from the picker; once the agent runs they are only read.
               if (draft || missingSource) SourceChooser(store: store, session: session, kit: kit, simple: true) else AssistantSourcePill(session: session),
               ModelEffortChooser(store: store, session: session, options: options, kit: kit, seen: seen, modelOnly: !draft, showEffort: false),
+              // The extension's narrow panel says the mode too, which decides what asks the person.
+              if (modeShown) ModeChooser(store: store, session: session, options: options, seen: seen),
               if (working) const _Busy(),
             ]
           : [

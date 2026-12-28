@@ -18,6 +18,7 @@ import '../selectable.dart';
 import '../session_store.dart';
 import '../theme/look.dart';
 import 'remember_dialog.dart';
+import 'session_place.dart';
 
 /// What Canoa calls itself in the sentences of the package's cards.
 const String appName = Brand.name;
@@ -160,7 +161,7 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
     final giveCancel = widget.cancel ?? () => drawn() && store.cancelPermission(session, by: widget.by);
     final hints = widget.keyHints ? answerKeys : const <String, String>{};
     if (isPlan) {
-      return _PlanApprovalCard(
+      final card = _PlanApprovalCard(
         agent: agent,
         title: question.title,
         reason: question.reason,
@@ -179,6 +180,10 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
             ),
         ],
       );
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _PlaceLine(session: session),
+        card,
+      ]);
     }
     // What is asked is what the person answers for, so a change of some lines is read without scrolling. The card takes what it needs, and
     // no more than a share of the column it is in (which has the keyboard already taken out), so the
@@ -197,7 +202,11 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
           return SingleChildScrollView(
           key: const Key('permission-scroll'),
           controller: _scroll,
-          child: _card(context, t, question, subject, folder, task, agent, hints, space.maxHeight + _spared(context, space.maxWidth), giveAnswer, giveCancel),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            _PlaceLine(session: session),
+            _card(context, t, question, subject, folder, task, agent, hints,
+                space.maxHeight - _PlaceLine.height(context) + _spared(context, space.maxWidth), giveAnswer, giveCancel),
+          ]),
           );
         },
       ),
@@ -292,6 +301,37 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
                 false,
           ),
       ],
+    );
+  }
+}
+
+/// The head of the card: the folder the request is about and the computer it is on.
+class _PlaceLine extends StatelessWidget {
+  const _PlaceLine({required this.session});
+
+  final ChatSession session;
+
+  /// What it takes of the card's room.
+  static double height(BuildContext context) => 6 + MediaQuery.textScalerOf(context).scale(12) * 1.4;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final look = context.chatLook;
+    final folder = sessionFolder(session);
+    final text = [?folder, sessionHost(AppText.of(context), session)].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      child: Tooltip(
+        message: session.cwd ?? text,
+        child: Row(key: const Key('permission-place'), children: [
+          Icon(folder == null ? Icons.computer : Icons.folder_outlined, size: 14, color: look.muted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium?.copyWith(color: look.muted)),
+          ),
+        ]),
+      ),
     );
   }
 }
