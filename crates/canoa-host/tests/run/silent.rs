@@ -1,6 +1,8 @@
 //! A turn that ends without the agent having said or done anything since the message is no completed run. A resumed program
 //! can end such a turn before it takes the message, on a notice of its own.
 
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
 use super::run_both_ways::reaches;
@@ -66,6 +68,28 @@ fn a_follow_up_is_not_completed_by_a_turn_that_never_took_its_message() {
         let (next, record) = follow_up(&place, &id, "and now this", "once");
         // The program is started once more and takes the message, whose turn asks before it writes.
         reaches(&place, &next, "input_required");
+        // The run goes on after the turn that ended early, so it takes words as any run at work does.
+        let mut send = place
+            .command(&["task", &next, "--send", "one more thing"])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("started");
+        let until = Instant::now() + Duration::from_secs(30);
+        while send.try_wait().expect("looked at").is_none() {
+            if Instant::now() > until {
+                let _ = send.kill();
+                panic!("the words were not taken while the run was at work");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let output = send.wait_with_output().expect("ends");
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("queued"),
+            "{}",
+            said(&output)
+        );
         let lines = recorded(&record, |lines| {
             lines.iter().any(|line| {
                 line["prompt"]

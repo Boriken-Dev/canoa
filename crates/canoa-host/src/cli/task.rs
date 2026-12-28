@@ -1564,7 +1564,32 @@ pub(super) fn deliver(
     if let (Some(text), true) = (&text, ended) {
         // A refusal as one attempt's work ends is not the run's end: while the row does not end, the runner is asked again, so
         // the words are never refused for hours by a run that shows as working.
-        let row = ended_row(home, rows, &row.id, ENDING_QUIET, &|line| front.say(line))?;
+        let mut taken = None;
+        let ended = ended_row(
+            home,
+            rows,
+            &row.id,
+            ENDING_QUIET,
+            &|line| front.say(line),
+            &mut || {
+                let again = dialled(home, &row, &message_of(&task, answers, &sent))?;
+                if let Ok(Ok(response)) = again {
+                    taken = Some(marked(&response, crate::delegate::run::WITH_REPORT));
+                }
+                Ok(taken.is_some())
+            },
+        )?;
+        let Some(row) = ended else {
+            let with_report = taken.unwrap_or_default();
+            return Ok(match answers {
+                Some(question) => Delivered::Late {
+                    question: question.id.clone(),
+                    option,
+                    with_report,
+                },
+                None => Delivered::Queued { with_report },
+            });
+        };
         return follow_up_when(front, (home, rows), &row, (text, wait))
             .map(|begun| Delivered::FollowedUp(Box::new(begun)));
     }
@@ -1634,28 +1659,39 @@ fn seen_answered(home: &Home, rows: &Runs, id: &str, asked: &str) {
 /// How long the row of a run whose work ended may stay unwritten before the wait for it is said.
 const ENDING_QUIET: Duration = Duration::from_secs(5);
 
-/// The ended row of run `id`, whose runner says its work has ended. The runner writes it only once it has stopped serving, so
-/// the wait has no limit: words given up on here would be lost.
+/// The ended row of run `id`, whose runner says its work has ended, or `None` once `taken` says the runner took the words
+/// after all. The runner writes the row only once it has stopped serving, so the wait has no limit: words given up on here
+/// would be lost. A run that goes on with another attempt refuses them for a moment only, so it is asked again after each
+/// `quiet`.
 fn ended_row(
     home: &Home,
     rows: &Runs,
     id: &str,
     quiet: Duration,
     say: &dyn Fn(&str),
-) -> Result<Run, Failed> {
+    taken: &mut dyn FnMut() -> Result<bool, Failed>,
+) -> Result<Option<Run>, Failed> {
     let ids = [id.to_owned()];
-    let limits = Limits {
-        timeout: Some(quiet),
-        ..Limits::default()
-    };
-    match wait_for(home, rows, &ids, limits, Until::End) {
-        Err(failed) if i32::from(failed.status) == runs::EXIT_TIMEOUT => {
-            say(&format!(
-                "run {id}'s work has ended and its runner is still ending: waiting for its row before the follow-up starts"
-            ));
-            wait_for(home, rows, &ids, Limits::default(), Until::End)
+    let mut said = false;
+    loop {
+        let limits = Limits {
+            timeout: Some(quiet),
+            ..Limits::default()
+        };
+        match wait_for(home, rows, &ids, limits, Until::End) {
+            Err(failed) if i32::from(failed.status) == runs::EXIT_TIMEOUT => {
+                if taken()? {
+                    return Ok(None);
+                }
+                if !said {
+                    said = true;
+                    say(&format!(
+                        "run {id}'s work has ended and its runner is still ending: waiting for its row before the follow-up starts"
+                    ));
+                }
+            }
+            read => return read.map(Some),
         }
-        read => read,
     }
 }
 
@@ -2055,13 +2091,20 @@ mod tests {
                     .write(|tx| tx.sql(|tx| tx.batch(&text)))
                     .expect("written");
             });
-            ended_row(&home, &rows, "a", Duration::from_millis(100), &|line| {
-                said.lock().expect("not poisoned").push(line.to_owned());
-            })
+            ended_row(
+                &home,
+                &rows,
+                "a",
+                Duration::from_millis(100),
+                &|line| {
+                    said.lock().expect("not poisoned").push(line.to_owned());
+                },
+                &mut || Ok(false),
+            )
         });
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
-            ended.ok().map(|row| row.state).as_deref(),
+            ended.ok().flatten().map(|row| row.state).as_deref(),
             Some(state::COMPLETED)
         );
         let said = said.into_inner().expect("not poisoned");
@@ -2069,6 +2112,37 @@ mod tests {
             matches!(said.as_slice(), [line] if line.contains("waiting for its row")),
             "{said:?}"
         );
+    }
+
+    #[test]
+    fn a_run_that_takes_the_words_after_all_is_not_waited_for() {
+        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let home = Home::at(&dir);
+        let rows = Runs::open(&runs::dir(&dir)).expect("opens");
+        let row = Run {
+            id: "a".to_owned(),
+            folder: ".".to_owned(),
+            state: state::WORKING.to_owned(),
+            pid: Some(i64::from(std::process::id())),
+            pid_started: runs::own_start(),
+            ..Run::default()
+        };
+        rows.put_new(&row).expect("written");
+        let mut asked = 0;
+        let ended = ended_row(
+            &home,
+            &rows,
+            "a",
+            Duration::from_millis(100),
+            &|_| {},
+            &mut || {
+                asked += 1;
+                Ok(asked == 3)
+            },
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(ended, Ok(None)));
+        assert_eq!(asked, 3);
     }
 
     #[test]

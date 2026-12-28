@@ -862,6 +862,11 @@ impl Child {
         told
     }
 
+    /// Takes words again for a task that goes on with another attempt after a turn closed the queue.
+    fn take_words_again(&self) {
+        lock(&self.inbox).closed = false;
+    }
+
     /// Whether the agent has the task tools, so a report's answer can bring it what waits.
     pub(crate) fn tooled(&self) -> bool {
         !self.untooled.load(Ordering::SeqCst)
@@ -1428,6 +1433,7 @@ fn begin_again(
         task = child.task,
         "the carried session was not taken: {why}"
     );
+    child.take_words_again();
     if let Some(link) = lock(&child.link).take() {
         link.end();
     }
@@ -1898,6 +1904,7 @@ fn drive(
     if !unstarted && !untaken {
         return outcome;
     }
+    child.take_words_again();
     if let Some(link) = lock(&child.link).take() {
         link.end();
     }
