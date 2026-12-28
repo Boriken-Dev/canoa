@@ -62,7 +62,8 @@ pub const DEFAULT_ANSWER: Duration = Duration::from_secs(30 * 60);
 /// A request has an agent of its own so that cancelling it shuts its connection down and no one else's:
 /// [`ureq::Agent::shutdown`] ends every connection of the agent it is called on, and it reaches only the sockets ureq opened. The
 /// service is on this computer, so the connection goes straight to it unless the host's network says otherwise; one that goes
-/// through a proxy is the network's agent, whose connections only it can close.
+/// through a proxy, or over `https` (`ureq` is built with no TLS of its own), is the network's agent, whose connections only it
+/// can close.
 fn new_agent(base: &str, answer: Duration) -> Result<(ureq::Agent, bool), EngineError> {
     let settings = ureq::Agent::config_builder()
         .max_redirects(0)
@@ -70,7 +71,10 @@ fn new_agent(base: &str, answer: Duration) -> Result<(ureq::Agent, bool), Engine
         .timeout_global(Some(answer))
         .build();
     let network = Network::current();
-    if network.goes_direct(base) {
+    let secure = base
+        .get(..6)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https:"));
+    if !secure && network.goes_direct(base) {
         return Ok((ureq::Agent::new_with_config(settings), true));
     }
     network
@@ -556,6 +560,14 @@ mod tests {
             engine.chat(&serde_json::json!({"messages": []}), &cancel),
             Err(EngineError::Cancelled)
         );
+    }
+
+    #[test]
+    fn an_endpoint_over_https_takes_the_networks_agent_since_ureq_has_no_tls_of_its_own() {
+        let own = |address| new_agent(address, DEFAULT_ANSWER).expect("an agent").1;
+        assert!(own("http://127.0.0.1:9"), "plain and on this computer");
+        assert!(!own("https://127.0.0.1:9"));
+        assert!(!own("HTTPS://127.0.0.1:9"));
     }
 
     #[test]
