@@ -1,0 +1,675 @@
+// Runs the browser's tests against media made here and served on 127.0.0.1:
+//
+//   dart tool/browser_tests.dart -- flutter test --platform chrome test/browser_engine_web_test.dart
+//
+// A browser test cannot start a server, so this starts it and gives the command after `--` its addresses as --dart-define.
+// ffmpeg is CANEY_PLAYER_FFMPEG, else the one on the path; with none the tests skip and say so.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+/// What a request carried, for the tests to ask about.
+final _log = <Map<String, Object?>>[];
+
+/// When the live list was first asked for: it begins then.
+DateTime? _liveFrom;
+
+/// When the live manifest began: half a minute before it was first asked for.
+DateTime? _manifestFrom;
+
+const _liveSegments = 60;
+const _segmentSeconds = 2;
+const _seconds = 12;
+
+Future<void> main(List<String> arguments) async {
+  final split = arguments.indexOf('--');
+  if (split < 0 || split == arguments.length - 1) {
+    stderr.writeln(
+      'usage: dart tool/browser_tests.dart -- <flutter test command>',
+    );
+    exit(2);
+  }
+  final command = arguments.sublist(split + 1);
+  final ffmpeg = await _ffmpeg();
+  if (ffmpeg == null) {
+    stderr.writeln(
+      'SKIPPING THE BROWSER TESTS OF MEDIA: no ffmpeg (set CANEY_PLAYER_FFMPEG)',
+    );
+    exit(await _run(command));
+  }
+  final media = await Directory.systemTemp.createTemp('caney_player_media');
+  try {
+    await _make(ffmpeg, media);
+    final elsewhere = await _serve(media, 'elsewhere', null);
+    final ours = await _serve(
+      media,
+      'ours',
+      'http://127.0.0.1:${elsewhere.port}',
+    );
+    // A port nothing listens on.
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final nobody = closed.port;
+    await closed.close();
+    final code = await _run([
+      ...command,
+      '--dart-define=CANEY_PLAYER_MEDIA=http://127.0.0.1:${ours.port}',
+      '--dart-define=CANEY_PLAYER_ELSEWHERE=http://127.0.0.1:${elsewhere.port}',
+      '--dart-define=CANEY_PLAYER_NOBODY=http://127.0.0.1:$nobody',
+    ], await _soundingChrome(media));
+    await ours.close(force: true);
+    await elsewhere.close(force: true);
+    exitCode = code;
+  } finally {
+    await media.delete(recursive: true);
+  }
+  exit(exitCode);
+}
+
+Future<int> _run(
+  List<String> command, [
+  Map<String, String>? environment,
+]) async {
+  final process = await Process.start(
+    command.first,
+    command.sublist(1),
+    environment: environment,
+    mode: ProcessStartMode.inheritStdio,
+  );
+  return process.exitCode;
+}
+
+/// Chrome gives a page no sound before a press and a test cannot press, and `flutter test` takes no browser flags: this is a Chrome
+/// that may play sound and puts none through the speakers, for CHROME_EXECUTABLE. Flutter closes it over its debugging protocol, so it ends with the Chrome it started.
+Future<Map<String, String>> _soundingChrome(Directory folder) async {
+  final chrome =
+      Platform.environment['CHROME_EXECUTABLE'] ?? _installedChrome();
+  const flags = ['--autoplay-policy=no-user-gesture-required', '--mute-audio'];
+  if (Platform.isWindows) {
+    final source = File('${folder.path}/chrome.dart')
+      ..writeAsStringSync('''
+import 'dart:io';
+
+Future<void> main(List<String> arguments) async {
+  final chrome = await Process.start(Platform.environment['CANEY_PLAYER_CHROME']!, [${flags.map((flag) => "'$flag'").join(', ')}, ...arguments]);
+  chrome.stdout.listen(stdout.add);
+  chrome.stderr.listen(stderr.add);
+  exit(await chrome.exitCode);
+}
+''');
+    final built = '${folder.path}/chrome.exe';
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'compile',
+      'exe',
+      source.path,
+      '-o',
+      built,
+    ]);
+    if (result.exitCode != 0) {
+      throw StateError('no wrapper of Chrome: ${result.stderr}');
+    }
+    return {'CHROME_EXECUTABLE': built, 'CANEY_PLAYER_CHROME': chrome};
+  }
+  final script = File('${folder.path}/chrome.sh')
+    ..writeAsStringSync(
+      '#!/bin/sh\nexec "\$CANEY_PLAYER_CHROME" ${flags.join(' ')} "\$@"\n',
+    );
+  await Process.run('chmod', ['+x', script.path]);
+  return {'CHROME_EXECUTABLE': script.path, 'CANEY_PLAYER_CHROME': chrome};
+}
+
+String _installedChrome() {
+  if (Platform.isMacOS) {
+    return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  }
+  if (!Platform.isWindows) return 'google-chrome';
+  for (final root in ['PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA']) {
+    final path =
+        '${Platform.environment[root]}\\Google\\Chrome\\Application\\chrome.exe';
+    if (File(path).existsSync()) return path;
+  }
+  throw StateError('no Chrome: set CHROME_EXECUTABLE');
+}
+
+Future<String?> _ffmpeg() async {
+  final named = Platform.environment['CANEY_PLAYER_FFMPEG'] ?? 'ffmpeg';
+  try {
+    final result = await Process.run(named, ['-version']);
+    return result.exitCode == 0 ? named : null;
+  } on ProcessException {
+    return null;
+  }
+}
+
+Future<void> _make(String ffmpeg, Directory media) async {
+  Future<void> run(List<String> arguments, [String folder = '.']) async {
+    final result = await Process.run(ffmpeg, [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      ...arguments,
+    ], workingDirectory: '${media.path}/$folder');
+    if (result.exitCode != 0) {
+      throw StateError('ffmpeg failed: ${result.stderr}');
+    }
+  }
+
+  for (final folder in [
+    'hls/low', 'hls/high', 'hls/en', 'hls/es', 'hls/subs', 'live', 'dash', //
+    'long', 'dlive', 'enc',
+  ]) {
+    await Directory('${media.path}/$folder').create(recursive: true);
+  }
+  List<String> picture(String size, [int seconds = _seconds]) => [
+    '-f', 'lavfi', '-i', 'testsrc2=size=$size:rate=30:duration=$seconds', //
+  ];
+  List<String> tone(int hertz, [int seconds = _seconds]) => [
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=$hertz:sample_rate=48000:duration=$seconds', //
+  ];
+  const h264 = [
+    '-c:v',
+    'libx264',
+    '-profile:v',
+    'baseline',
+    '-level',
+    '3.0',
+    '-pix_fmt',
+    'yuv420p', //
+    '-g',
+    '30',
+    '-keyint_min',
+    '30',
+    '-sc_threshold',
+    '0',
+    '-preset',
+    'veryfast',
+  ];
+  const aac = ['-c:a', 'aac', '-b:a', '64k', '-ac', '2'];
+  List<String> hls(String name) => [
+    '-f',
+    'hls',
+    '-hls_time',
+    '$_segmentSeconds',
+    '-hls_playlist_type',
+    'vod', //
+    '-hls_segment_filename', '$name%03d.ts', 'list.m3u8',
+  ];
+
+  await run([
+    ...picture('640x360'), ...tone(440), ...h264, ...aac, //
+    '-movflags', '+faststart', 'film.mp4',
+  ]);
+  await run([
+    ...picture('320x180'),
+    ...h264,
+    '-b:v',
+    '150k',
+    ...hls('s'),
+  ], 'hls/low');
+  await run([
+    ...picture('640x360'),
+    ...h264,
+    '-b:v',
+    '600k',
+    ...hls('s'),
+  ], 'hls/high');
+  await run([...tone(440), ...aac, ...hls('s')], 'hls/en');
+  await run([...tone(880), ...aac, ...hls('s')], 'hls/es');
+  // One picture and sound together, long enough to be a live item for a test.
+  const long = _liveSegments * _segmentSeconds;
+  await run([
+    ...picture('160x90', long),
+    ...tone(440, long),
+    ...h264,
+    '-b:v',
+    '100k',
+    ...aac, //
+    ...hls('s'),
+  ], 'live');
+  await run([
+    ...picture('320x180'), ...picture('640x360'), ...tone(440), ...tone(880), //
+    '-map', '0:v', '-map', '1:v', '-map', '2:a', '-map', '3:a',
+    ...h264, '-b:v:0', '150k', '-b:v:1', '600k', ...aac,
+    '-f',
+    'dash',
+    '-seg_duration',
+    '$_segmentSeconds',
+    '-use_template',
+    '1',
+    '-use_timeline',
+    '0',
+    '-adaptation_sets', 'id=0,streams=0,1 id=1,streams=2 id=2,streams=3',
+    'manifest.mpd',
+  ], 'dash');
+
+  // Two sizes of a longer item, as a manifest and as lists of the same pieces.
+  await run([
+    ...picture('160x90', 60), ...picture('320x180', 60), ...tone(440, 60), //
+    '-map', '0:v', '-map', '1:v', '-map', '2:a',
+    ...h264, '-b:v:0', '100k', '-b:v:1', '500k', ...aac,
+    '-f',
+    'dash',
+    '-seg_duration',
+    '$_segmentSeconds',
+    '-use_template',
+    '1',
+    '-use_timeline',
+    '0',
+    '-adaptation_sets',
+    'id=0,streams=v id=1,streams=a',
+    '-hls_playlist',
+    '1',
+    'manifest.mpd',
+  ], 'long');
+  // What a live manifest is made of.
+  await run([
+    ...picture('160x90', 90),
+    ...tone(440, 90),
+    ...h264,
+    '-b:v',
+    '100k',
+    ...aac, //
+    '-f',
+    'dash',
+    '-seg_duration',
+    '$_segmentSeconds',
+    '-use_template',
+    '1',
+    '-use_timeline',
+    '0',
+    '-adaptation_sets', 'id=0,streams=v id=1,streams=a', 'manifest.mpd',
+  ], 'dlive');
+  // A list whose pieces need a key, named where the test's server puts it.
+  await File('${media.path}/enc/enc.key')
+      .writeAsBytes(List.generate(16, (i) => i * 7 + 1));
+  await File('${media.path}/enc/info').writeAsString('KEYPLACE\nenc.key\n');
+  await run([
+    ...picture('160x90', 8), ...h264, '-b:v', '100k', //
+    '-f',
+    'hls',
+    '-hls_time',
+    '$_segmentSeconds',
+    '-hls_playlist_type',
+    'vod',
+    '-hls_key_info_file',
+    'info',
+    '-hls_segment_filename', 's%03d.ts', 'list.m3u8',
+  ], 'enc');
+  // One response that says neither its length nor the item's, for a stream that never ends.
+  await run([
+    ...picture('160x90', 20),
+    ...tone(440, 20),
+    '-c:v',
+    'libvpx',
+    '-deadline',
+    'realtime',
+    '-b:v',
+    '100k', //
+    '-c:a', 'libvorbis', '-f', 'webm', '-live', '1', 'stream.webm',
+  ]);
+
+  // Cues for the whole length, so that any place has a line.
+  String vtt(String line, {bool mapped = false}) =>
+      'WEBVTT\n'
+      '${mapped ? 'X-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000\n' : ''}'
+      '\n00:00:00.000 --> 00:00:30.000\n<i>$line</i>\n';
+  for (final (language, line) in [
+    ('es', 'Hola mundo'),
+    ('en', 'Hello world'),
+  ]) {
+    await File('${media.path}/hls/subs/$language.vtt')
+        .writeAsString(vtt(line, mapped: true));
+    await File('${media.path}/hls/subs/$language.m3u8').writeAsString(
+      '#EXTM3U\n#EXT-X-TARGETDURATION:$_seconds\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:0\n'
+      '#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:$_seconds.0,\n$language.vtt\n#EXT-X-ENDLIST\n',
+    );
+  }
+  await File(
+    '${media.path}/beside.srt',
+  ).writeAsString('1\r\n00:00:00,000 --> 00:00:30,000\r\n<i>Al lado</i>\r\n');
+  await File('${media.path}/dash/es.vtt').writeAsString(vtt('Hola mundo'));
+  await File('${media.path}/dash/en.ttml').writeAsString(
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<tt xmlns="http://www.w3.org/ns/ttml" xml:lang="en"><body><div>'
+    '<p begin="00:00:00.000" end="00:00:30.000">Hello <span>wide</span><br/>world</p>'
+    '</div></body></tt>\n',
+  );
+  await File('${media.path}/hls/master.m3u8').writeAsString(_master(''));
+  final manifest = File('${media.path}/dash/manifest.mpd');
+  var mpd = await manifest.readAsString();
+  // This ffmpeg writes no languages and no text set.
+  var sound = 0;
+  mpd = mpd.replaceAllMapped(
+    RegExp(r'<AdaptationSet ([^>]*contentType="audio"[^>]*)>'),
+    (match) {
+      return '<AdaptationSet lang="${['en', 'es'][sound++]}" ${match[1]}>';
+    },
+  );
+  mpd = mpd.replaceFirst(
+    '</Period>',
+    '<AdaptationSet id="9" contentType="text" mimeType="text/vtt" lang="es">'
+        '<Representation id="subs" bandwidth="256"><BaseURL>es.vtt</BaseURL></Representation>'
+        '</AdaptationSet>'
+        '<AdaptationSet id="10" contentType="text" mimeType="application/ttml+xml" lang="en">'
+        '<Representation id="ttml" bandwidth="256"><BaseURL>en.ttml</BaseURL></Representation>'
+        '</AdaptationSet></Period>',
+  );
+  await manifest.writeAsString(mpd);
+}
+
+/// The main list, its media lists under [base].
+String _master(String base) =>
+    '#EXTM3U\n'
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="${base}en/list.m3u8"\n'
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Espanol",LANGUAGE="es",AUTOSELECT=YES,URI="${base}es/list.m3u8"\n'
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="${base}subs/en.m3u8"\n'
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Espanol",LANGUAGE="es",AUTOSELECT=YES,URI="${base}subs/es.m3u8"\n'
+    '#EXT-X-STREAM-INF:BANDWIDTH=250000,RESOLUTION=320x180,CODECS="avc1.42c01e,mp4a.40.2",AUDIO="aud",SUBTITLES="subs"\n'
+    '${base}low/list.m3u8\n'
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.42c01e,mp4a.40.2",AUDIO="aud",SUBTITLES="subs"\n'
+    '${base}high/list.m3u8\n';
+
+String _live() {
+  final from = _liveFrom ??= DateTime.now();
+  final passed = DateTime.now().difference(from).inSeconds ~/ _segmentSeconds;
+  final last = (5 + passed).clamp(0, _liveSegments - 1);
+  final first = (last - 5).clamp(0, last);
+  return [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXT-X-TARGETDURATION:$_segmentSeconds',
+    '#EXT-X-MEDIA-SEQUENCE:$first',
+    for (var i = first; i <= last; i++) ...[
+      '#EXTINF:$_segmentSeconds.0,',
+      's${'$i'.padLeft(3, '0')}.ts',
+    ],
+    '',
+  ].join('\n');
+}
+
+const _types = {
+  'm3u8': 'application/vnd.apple.mpegurl',
+  'ts': 'video/mp2t',
+  'mp4': 'video/mp4',
+  'm4s': 'video/iso.segment',
+  'mpd': 'application/dash+xml',
+  'vtt': 'text/vtt',
+  'ttml': 'application/ttml+xml',
+  'srt': 'application/x-subrip',
+};
+
+Future<HttpServer> _serve(
+  Directory media,
+  String name,
+  String? elsewhere,
+) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) async {
+    try {
+      await _answer(request, media, name, elsewhere);
+    } on Object {
+      // The browser lets requests go as ways are closed.
+    }
+  });
+  return server;
+}
+
+Future<void> _answer(
+  HttpRequest request,
+  Directory media,
+  String name,
+  String? elsewhere,
+) async {
+  final response = request.response;
+  response.headers
+    ..set('Access-Control-Allow-Origin', '*')
+    ..set('Access-Control-Allow-Headers', 'Authorization, X-Ticket, Range')
+    ..set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+    ..set('Cache-Control', 'no-store');
+  if (request.method == 'OPTIONS') {
+    response.statusCode = 204;
+    return response.close();
+  }
+  var path = request.uri.path;
+  if (path == '/player-policy') {
+    final readme = await File.fromUri(Platform.script.resolve('../README.md'))
+        .readAsString();
+    final policy = RegExp(r'```csp\s+([\s\S]+?)```').firstMatch(readme)?[1];
+    if (policy == null) {
+      response.statusCode = HttpStatus.notFound;
+      return response.close();
+    }
+    response.headers.contentType = ContentType.text;
+    response.write(policy);
+    return response.close();
+  }
+  if (path == '/log') {
+    response.headers.contentType = ContentType.json;
+    response.write(jsonEncode(_log));
+    if (request.uri.query == 'clear') _log.clear();
+    return response.close();
+  }
+  _log.add({
+    'server': name,
+    'path': path,
+    'authorization': request.headers.value('authorization'),
+    'ticket': request.headers.value('x-ticket'),
+  });
+
+  Future<void> say(int status, String type, String body) {
+    response.statusCode = status;
+    response.headers.set('Content-Type', type);
+    response.write(body);
+    return response.close();
+  }
+
+  // The package's scripts: Flutter's test server gives no assets.
+  if (path.startsWith('/assets/') && !path.contains('..')) {
+    response.headers.set('Content-Type', 'text/javascript; charset=utf-8');
+    await response.addStream(
+      File.fromUri(Platform.script.resolve('..$path')).openRead(),
+    );
+    return response.close();
+  }
+
+  final list = _types['m3u8']!;
+  if (path.startsWith('/401/')) return say(401, 'text/plain', 'who');
+  if (path.startsWith('/503/')) return say(503, 'text/plain', 'busy');
+  if (path.startsWith('/never/')) return;
+  if (path.startsWith('/broken/')) return say(200, list, 'this is no list');
+  // What follows /late, with pieces that come so late that a live list has moved on past its first ones.
+  if (path.startsWith('/late/')) {
+    path = path.substring('/late'.length);
+    if (path.endsWith('.ts')) {
+      await Future<void>.delayed(const Duration(seconds: 5));
+    }
+  }
+  if (path == '/live/list.m3u8') return say(200, list, _live());
+  if (path == '/live/reset') {
+    _liveFrom = null;
+    _manifestFrom = null;
+    return say(200, 'text/plain', 'reset');
+  }
+  // Lists here, pieces and media lists there.
+  if (path == '/away/master.m3u8') {
+    return say(200, list, _master('$elsewhere/hls/'));
+  }
+  if (path == '/away/pieces/list.m3u8') {
+    final own = await File('${media.path}/hls/high/list.m3u8').readAsString();
+    return say(
+      200,
+      list,
+      own.replaceAllMapped(
+        RegExp(r'^s\d+\.ts$', multiLine: true),
+        (m) => '$elsewhere/hls/high/${m[0]}',
+      ),
+    );
+  }
+  Future<String> read(String file) =>
+      File('${media.path}/$file').readAsString();
+  final mpd = _types['mpd']!;
+  // The manifest with something changed, served from its own folder so that what it names is found.
+  if (path == '/dash/text-gone.mpd') {
+    return say(
+      200,
+      mpd,
+      (await read('dash/manifest.mpd')).replaceFirst('es.vtt', 'gone.vtt'),
+    );
+  }
+  if (path == '/dash/away.mpd' || path == '/dash/ticket.mpd') {
+    final base = path == '/dash/away.mpd'
+        ? '$elsewhere/dash/'
+        : "/gone/a(1)/it's/TICKETabc/";
+    return say(
+      200,
+      mpd,
+      (await read('dash/manifest.mpd'))
+          .replaceFirst('<Period', '<BaseURL>$base</BaseURL><Period'),
+    );
+  }
+  if (path.startsWith('/dlive/') && path.endsWith('.mpd')) {
+    final from = _manifestFrom ??= DateTime.now().toUtc().subtract(
+      const Duration(seconds: 30),
+    );
+    var body = (await read('dlive/manifest.mpd'))
+        .replaceFirst(
+          'type="static"',
+          'type="dynamic" availabilityStartTime="${from.toIso8601String()}" publishTime="${from.toIso8601String()}" '
+              'minimumUpdatePeriod="PT2S" timeShiftBufferDepth="PT20S" suggestedPresentationDelay="PT6S"',
+        )
+        .replaceFirst(RegExp(r'\s+mediaPresentationDuration="[^"]*"'), '');
+    if (path == '/dlive/location.mpd') {
+      body = body.replaceFirst(
+        '<Period',
+        '<Location>$elsewhere/dlive/live.mpd</Location><Period',
+      );
+    }
+    return say(200, mpd, body);
+  }
+  // One piece alone is not there.
+  if (path.startsWith('/hole/')) {
+    path = path.substring('/hole'.length);
+    if (RegExp(r'chunk-stream\d+-0*5\.m4s$').hasMatch(path)) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return say(404, 'text/plain', 'no');
+    }
+  }
+  // Two pieces in a row (4 to 8 s) are not there.
+  if (path.startsWith('/holes/')) {
+    path = path.substring('/holes'.length);
+    if (RegExp(r'chunk-stream\d+-0*[34]\.m4s$').hasMatch(path)) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return say(404, 'text/plain', 'no');
+    }
+  }
+  // A list that says pieces are not there: its fifth (8 to 10 s), or its third and fourth (4 to 8 s).
+  if (path == '/gapped/list.m3u8' || path == '/gapped/two.m3u8') {
+    final gone = path == '/gapped/list.m3u8' ? const {5} : const {3, 4};
+    var piece = 0;
+    final own = await File('${media.path}/hls/high/list.m3u8').readAsString();
+    return say(
+      200,
+      _types['m3u8']!,
+      own.replaceAllMapped(
+        RegExp(r'(#EXTINF:[^\n]*\n)([^\n]*)'),
+        (m) => gone.contains(++piece)
+            ? '#EXT-X-GAP\n${m[1]}gone.ts'
+            : '${m[1]}/hls/high/${m[2]}',
+      ),
+    );
+  }
+  // A link dash.js can measure: it reads a piece's speed between the parts it arrives in, and a small one comes in one.
+  var inTwo = false;
+  if (path.startsWith('/near/')) {
+    path = path.substring('/near'.length);
+    inTwo = path.endsWith('.m4s');
+  }
+  // From the third piece on there is nothing, and the server takes a moment to say so.
+  if (path.startsWith('/gap/')) {
+    path = path.substring('/gap'.length);
+    final piece = RegExp(r'chunk-stream\d+-(\d+)\.m4s$').firstMatch(path);
+    if (piece != null && int.parse(piece[1]!) >= 3) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return say(404, 'text/plain', 'no');
+    }
+  }
+  if (path == '/enc/away.m3u8') {
+    return say(
+      200,
+      list,
+      (await read('enc/list.m3u8'))
+          .replaceAll('KEYPLACE', '$elsewhere/enc/enc.key'),
+    );
+  }
+  // A list that is slow to come.
+  if (path == '/lag/list.m3u8') {
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    final own = await read('hls/high/list.m3u8');
+    return say(
+      200,
+      list,
+      own.replaceAllMapped(
+        RegExp(r'^s\d+\.ts$', multiLine: true),
+        (m) => '/hls/high/${m[0]}',
+      ),
+    );
+  }
+  // What the element reads is no film, and whoever asks after it (with no range) is never answered.
+  if (path == '/silent/film.mp4') {
+    if (request.headers.value('range') == null) return;
+    return say(200, 'video/mp4', 'this is no film');
+  }
+  if (path == '/stream/film') {
+    response.headers.set('Content-Type', 'video/webm');
+    response.add(await File('${media.path}/stream.webm').readAsBytes());
+    return response.flush();
+  }
+  if (path.startsWith('/redirect/')) {
+    response.statusCode = 302;
+    response.headers.set(
+      'Location',
+      '$elsewhere/hls/high/${path.substring('/redirect/'.length)}',
+    );
+    return response.close();
+  }
+  if (path.startsWith('/moved/')) {
+    response.statusCode = 302;
+    response.headers.set(
+      'Location',
+      '$elsewhere/${path.substring('/moved/'.length)}',
+    );
+    return response.close();
+  }
+  if (path.contains('..')) return say(404, 'text/plain', 'no');
+  final file = File('${media.path}$path');
+  if (!await file.exists()) return say(404, 'text/plain', 'no');
+  final length = await file.length();
+  response.headers
+    ..set(
+      'Content-Type',
+      _types[path.split('.').last] ?? 'application/octet-stream',
+    )
+    ..set('Accept-Ranges', 'bytes');
+  var from = 0, to = length - 1;
+  final range = RegExp(r'^bytes=(\d*)-(\d*)$')
+      .firstMatch(request.headers.value('range') ?? '');
+  if (range != null && range[1]!.isNotEmpty) {
+    from = int.parse(range[1]!);
+    if (range[2]!.isNotEmpty) to = int.parse(range[2]!).clamp(from, length - 1);
+    response.statusCode = 206;
+    response.headers.set('Content-Range', 'bytes $from-$to/$length');
+  }
+  response.contentLength = to - from + 1;
+  if (inTwo) {
+    final half = (from + to + 1) ~/ 2;
+    await response.addStream(file.openRead(from, half));
+    await response.flush();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    from = half;
+  }
+  await response.addStream(file.openRead(from, to + 1));
+  return response.close();
+}
