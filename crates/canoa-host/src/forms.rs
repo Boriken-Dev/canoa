@@ -5,11 +5,10 @@
 use std::collections::BTreeSet;
 
 use coqui_acp_api::guatiao::schema::{
-    SchemaDoc, SchemaRef, inline_refs, redact, unredact, validate_map,
+    SchemaDoc, SchemaRef, UnredactError, destinations_changed, inline_refs, redact, unredact,
+    validate_map,
 };
-use coqui_acp_api::guatiao::{
-    Alloc, FromValue, Map as Members, Schema, Value as Described, ValueError,
-};
+use coqui_acp_api::guatiao::{Alloc, FromValue, Map as Members, Schema, Value as Described};
 use guatiao_intake::Screen;
 use serde_json::{Map, Value};
 
@@ -106,11 +105,44 @@ impl Doc {
         submitted: &Map<String, Value>,
         stored: &Map<String, Value>,
     ) -> Result<(), canoa::destination::Refused> {
-        let schema = self
-            .inlined()
-            .and_then(|schema| json_of(&schema))
-            .unwrap_or(Value::Null);
-        canoa::destination::check_kept(rule, &schema, stored, submitted)
+        let described = self.inlined().unwrap_or_default();
+        let schema = json_of(&described).unwrap_or(Value::Null);
+        canoa::destination::check_kept(rule, &schema, stored, submitted)?;
+        if rule == canoa::destination::Keep::Settings
+            && let Some(schema) = SchemaRef::new(&described)
+        {
+            let names: BTreeSet<_> = schema
+                .fields()
+                .filter(|field| field.is_secret_name())
+                .map(|field| field.key())
+                .collect();
+            if let Some(first) = names.first() {
+                let refuse = |key: &str, by: &str| canoa::destination::Refused {
+                    secret: key.to_owned(),
+                    setting: by.to_owned(),
+                    why: canoa::destination::Why::Named,
+                };
+                let submitted = members_in(submitted).map_err(|_| refuse(first, first))?;
+                let stored = members_in(stored).map_err(|_| refuse(first, first))?;
+                let changed = destinations_changed(
+                    schema,
+                    &Described::from(submitted),
+                    &Described::from(stored),
+                    canoa::settings_section::SECRET_PLACEHOLDER,
+                )
+                .map_err(|_| refuse(first, first))?;
+                if let Some(bound) = changed
+                    .iter()
+                    .find(|bound| names.contains(bound.key.as_str()))
+                {
+                    return Err(refuse(
+                        &bound.key,
+                        bound.by.as_deref().unwrap_or(&bound.key),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Resolves each placeholder against the settings the form showed.
@@ -128,7 +160,9 @@ impl Doc {
             canoa::settings_section::SECRET_PLACEHOLDER,
         )
         .map_err(|why| match why {
-            ValueError::Unpaired => "a secret was left as it was but none is kept".to_owned(),
+            UnredactError::Refused(list) if list.iter().all(|bound| bound.by.is_none()) => {
+                "a secret was left as it was but none is kept".to_owned()
+            }
             other => other.to_string(),
         })?;
         match json_of(&kept)? {

@@ -71,6 +71,8 @@ fn origins(
         .collect()
 }
 
+impl coqui_acp_api::AccountProviderOffers for Lent {}
+
 impl AccountProvider for Lent {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         self.inner.describe()

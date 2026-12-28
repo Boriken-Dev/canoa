@@ -496,6 +496,8 @@ mod declared_link {
     #[provider(AccountProvider, id = "vault_logins", crate = ::coqui_acp_api::guatiao)]
     struct Vault;
 
+    impl coqui_acp_api::AccountProviderOffers for Vault {}
+
     impl AccountProvider for Vault {
         fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
             Ok(AccountProviderInfo::new("Vault"))

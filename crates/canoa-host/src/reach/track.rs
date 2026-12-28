@@ -144,10 +144,11 @@ pub(super) fn process(
     .into_object()
 }
 
-impl Process for ProcessHandle {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::exec::ProcessSlot) -> bool {
-        self.core.inner.has_slot(slot)
+impl canoa::environment::exec::ProcessWrapper for ProcessHandle {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn Process {
+        &*self.core.inner
     }
 
     fn read(&self, stream: u8, dst: &mut [u8], wait_ms: u64) -> Result<i64, ProviderError> {
@@ -228,10 +229,11 @@ pub(super) fn terminal(
     .into_object()
 }
 
-impl Terminal for TerminalHandle {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::terminal::TerminalSlot) -> bool {
-        self.core.inner.has_slot(slot)
+impl canoa::environment::terminal::TerminalWrapper for TerminalHandle {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn Terminal {
+        &*self.core.inner
     }
 
     fn read(&self, dst: &mut [u8], wait_ms: u64) -> Result<i64, ProviderError> {
@@ -286,10 +288,11 @@ pub(super) fn file(shared: &Arc<Shared>, inner: Object<dyn File>, slot: Slot) ->
     .into_object()
 }
 
-impl File for FileHandle {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::files::FileSlot) -> bool {
-        self.inner.has_slot(slot)
+impl canoa::environment::files::FileWrapper for FileHandle {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn File {
+        &*self.inner
     }
 
     fn read_at(&self, offset: u64, dst: &mut [u8]) -> Result<u64, ProviderError> {

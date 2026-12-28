@@ -308,9 +308,11 @@
     "properties": {
       "url": {
         "type": "string",
+        "format": "uri",
         "title": "Address",
         "description": "The address the audio is posted to, such as `https://speech.example.test/v1/audio/transcriptions`.",
-        "x-section": "endpoint"
+        "x-section": "endpoint",
+        "x-destination": "origin"
       },
       "model": {
         "type": [

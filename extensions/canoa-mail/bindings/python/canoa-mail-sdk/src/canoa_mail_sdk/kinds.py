@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from guatiao import Ref
-from guatiao.kinds import I64, U16, U32, U64, U8, KindProtocol, Lent, ValueAnswer, fallible, required
+from guatiao.kinds import I64, U16, U32, U64, U8, KindProtocol, Lent, ValueAnswer, fallible, required, since
 from canoa_sdk.kinds import HostReach
 
 

@@ -38,7 +38,7 @@ pub enum EwsAuthMode {
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 #[allow(dead_code, reason = "read via schema/form generation and JSON parsing")]
 struct EwsFields {
-    #[schema(title = "Server")]
+    #[schema(title = "Server", format = "uri", destination = "origin")]
     #[form(placeholder = "https://mail.example.com/EWS/Exchange.asmx")]
     server: Option<String>,
     #[schema(title = "Email address")]
@@ -50,10 +50,15 @@ struct EwsFields {
     #[schema(title = "Password")]
     #[form(widget = "password")]
     password: Option<Secret<String>>,
-    #[schema(advanced, title = "Autodiscover address")]
+    #[schema(
+        advanced,
+        title = "Autodiscover address",
+        format = "uri",
+        destination = "origin"
+    )]
     #[form(placeholder = "https://autodiscover.example.com/autodiscover/autodiscover.xml")]
     autodiscover: Option<String>,
-    #[schema(advanced, title = "Sign-in")]
+    #[schema(advanced, title = "Sign-in", destination)]
     auth: Option<EwsAuthMode>,
 }
 
@@ -62,10 +67,10 @@ struct EwsFields {
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 #[allow(dead_code, reason = "read via schema/form generation and JSON parsing")]
 struct GraphFields {
-    #[schema(title = "Application (client) ID")]
+    #[schema(title = "Application (client) ID", destination)]
     #[form(placeholder = "11111111-2222-3333-4444-555555555555")]
     client_id: String,
-    #[schema(title = "Tenant")]
+    #[schema(title = "Tenant", destination)]
     #[form(placeholder = "example.com or organizations")]
     tenant: Option<String>,
     #[schema(title = "Email address")]
@@ -76,7 +81,12 @@ struct GraphFields {
         description = "Also ask Microsoft for the permission to send, so the Mail notifier can send from this account. Agents' tools never send."
     )]
     send: Option<bool>,
-    #[schema(advanced, title = "Graph service address")]
+    #[schema(
+        advanced,
+        title = "Graph service address",
+        format = "uri",
+        destination = "origin"
+    )]
     #[form(placeholder = "https://graph.microsoft.com/v1.0")]
     server: Option<String>,
     #[schema(advanced, title = "Sign-in helper command")]

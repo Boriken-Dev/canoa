@@ -194,10 +194,11 @@ impl<S: ProcessSpawner> GuardedSpawner<S> {
     }
 }
 
-impl<S: ProcessSpawner> ProcessSpawner for GuardedSpawner<S> {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: crate::environment::spawner::ProcessSpawnerSlot) -> bool {
-        self.inner.has_slot(slot)
+impl<S: ProcessSpawner> crate::environment::spawner::ProcessSpawnerWrapper for GuardedSpawner<S> {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn ProcessSpawner {
+        &self.inner
     }
 
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
@@ -444,6 +445,8 @@ mod tests {
     #[derive(Debug)]
     struct DummySpawner;
 
+    impl coqui_acp_api::ProcessSpawnerOffers for DummySpawner {}
+
     impl ProcessSpawner for DummySpawner {
         fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
             Ok(SpawnerInfo::new("windows", "x86_64", true))
@@ -476,10 +479,13 @@ mod tests {
     /// A spawner of a kind that grew after it was built: it offers every slot but the one that removes files.
     struct WithoutRemove;
 
-    impl ProcessSpawner for WithoutRemove {
+    impl crate::environment::spawner::ProcessSpawnerOffers for WithoutRemove {
         fn has_slot(&self, slot: crate::environment::spawner::ProcessSpawnerSlot) -> bool {
             slot.name() != "remove_file"
         }
+    }
+
+    impl ProcessSpawner for WithoutRemove {
         fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
             DummySpawner.describe()
         }
@@ -510,7 +516,7 @@ mod tests {
 
     #[test]
     fn a_guarded_spawner_offers_the_slots_its_inner_one_offers() {
-        use crate::environment::spawner::ProcessSpawnerSlot as Slot;
+        use crate::environment::spawner::{ProcessSpawnerOffers as _, ProcessSpawnerSlot as Slot};
         let whole = GuardedSpawner::new(DummySpawner, ".");
         let short = GuardedSpawner::new(WithoutRemove, ".");
         assert!(whole.has_slot(Slot::RemoveFile));

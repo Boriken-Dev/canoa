@@ -288,6 +288,8 @@ fn linked_and_loaded_account_http_use_the_declared_origins_selected_route_and_tr
 #[provider(AccountProvider, id = "legacy_only_accounts", crate = ::coqui_acp_api::guatiao)]
 struct Plain;
 
+impl coqui_acp_api::AccountProviderOffers for Plain {}
+
 impl AccountProvider for Plain {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         Ok(AccountProviderInfo::new("Plain"))

@@ -68,7 +68,12 @@ const fn default_request() -> EndpointRequest {
 #[non_exhaustive]
 pub struct EndpointSettings {
     /// The address the audio is posted to, such as `https://speech.example.test/v1/audio/transcriptions`.
-    #[schema(section = "endpoint", title = "Address")]
+    #[schema(
+        section = "endpoint",
+        title = "Address",
+        format = "uri",
+        destination = "origin"
+    )]
     #[form(placeholder = "https://host/v1/audio/transcriptions")]
     pub url: String,
     /// The model to ask for, when the endpoint takes one.

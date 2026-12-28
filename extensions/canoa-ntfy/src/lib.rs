@@ -54,7 +54,12 @@ const TIMEOUT_SECONDS: u32 = 10;
 #[form(section(id = "ntfy", label = "ntfy"))]
 struct NtfySettings {
     /// The server notices are posted to; empty is ntfy.sh.
-    #[schema(section = "ntfy", title = "Server")]
+    #[schema(
+        section = "ntfy",
+        title = "Server",
+        format = "uri",
+        destination = "origin"
+    )]
     server: Option<String>,
     /// The topic the phone subscribes to: 1 to 64 letters, digits, `-` and `_`. Anyone who knows it can read what is posted to it.
     #[schema(section = "ntfy", title = "Topic")]

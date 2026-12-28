@@ -80,18 +80,16 @@ pub const PANE_COOKIE: &str = "__Host-canoa-pane";
 /// The `Set-Cookie` that keeps `token` in the session cookie `name` for `lasts`; `partitioned` for the task pane's frame, which
 /// another site frames. Empty, it clears the cookie.
 fn session_cookie(name: &str, partitioned: bool, token: &str, lasts: Duration) -> String {
-    match SessionCookie::new(name) {
-        Ok(cookie) => {
-            let cookie = if partitioned {
+    SessionCookie::new(name)
+        .and_then(|cookie| {
+            if partitioned {
                 cookie.partitioned()
             } else {
-                cookie
-            };
-            cookie.set(token, lasts)
-        }
-        // The names are this module's constants, which the shared cookie takes.
-        Err(_) => String::new(),
-    }
+                Ok(cookie)
+            }
+        })
+        .map(|cookie| cookie.set(token, lasts))
+        .unwrap_or_default()
 }
 /// Set while a browser signs in for the Office dialog, so that the sign-in ends there and not at the site.
 pub const OFFICE_COOKIE: &str = "__Host-canoa-office";

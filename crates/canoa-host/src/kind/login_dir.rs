@@ -10,10 +10,7 @@ use std::path::{Path, PathBuf};
 
 use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::{
-    Environment, FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess,
-    SpawnerInfo,
-};
+use coqui_acp_api::{Environment, ProcessSpawner, SpawnSpec, SpawnedProcess};
 
 /// The longest account id a provider takes, in bytes.
 const MAX_ID: usize = 128;
@@ -173,43 +170,15 @@ struct InLoginDir {
     inner: Object<dyn ProcessSpawner>,
 }
 
-impl ProcessSpawner for InLoginDir {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
-        self.inner.has_slot(slot)
-    }
+impl canoa::environment::spawner::ProcessSpawnerWrapper for InLoginDir {
+    const KNOWS: u32 = 0;
 
-    fn notice(&self, notice: HarnessNotice) -> Result<(), ProviderError> {
-        self.inner.notice(notice)
-    }
-
-    fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
-        self.inner.describe()
+    fn inner(&self) -> &dyn ProcessSpawner {
+        &*self.inner
     }
 
     fn spawn(&self, spec: SpawnSpec) -> Result<Object<dyn SpawnedProcess>, ProviderError> {
         self.inner.spawn(self.dir.apply(spec))
-    }
-
-    fn write_file(
-        &self,
-        path: &str,
-        bytes: Secret<SecretBytes>,
-        private: bool,
-    ) -> Result<(), ProviderError> {
-        self.inner.write_file(path, bytes, private)
-    }
-
-    fn read_file(&self, path: &str, max_bytes: u64) -> Result<Secret<SecretBytes>, ProviderError> {
-        self.inner.read_file(path, max_bytes)
-    }
-
-    fn file_info(&self, path: &str) -> Result<Option<FileInfo>, ProviderError> {
-        self.inner.file_info(path)
-    }
-
-    fn remove_file(&self, path: &str) -> Result<(), ProviderError> {
-        self.inner.remove_file(path)
     }
 }
 

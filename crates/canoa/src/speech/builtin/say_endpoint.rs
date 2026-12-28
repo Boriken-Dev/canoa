@@ -55,7 +55,12 @@ const fn default_max_chars() -> u32 {
 #[non_exhaustive]
 pub struct EndpointSaySettings {
     /// The address the text is posted to, such as `https://speech.example.test/v1/audio/speech`.
-    #[schema(section = "endpoint", title = "Address")]
+    #[schema(
+        section = "endpoint",
+        title = "Address",
+        format = "uri",
+        destination = "origin"
+    )]
     #[form(placeholder = "https://speech.example.test/v1/audio/speech")]
     pub url: String,
     /// A key sent as `Authorization: Bearer`, when the endpoint asks for one.

@@ -98,11 +98,13 @@ pub struct ProxySettings {
     /// The port it listens on, on loopback; a free one when none.
     pub port: Option<u16>,
     /// The proxy its tunnels go through, `host:port`; none goes straight out.
+    #[schema(destination)]
     pub upstream: Option<String>,
     /// The user the upstream proxy is logged in as.
     pub upstream_user: Option<String>,
     /// The id of the secret of the host's store that holds the upstream proxy's password. The proxy stays stopped until the store
     /// holds it.
+    #[schema(secret_name)]
     pub upstream_password_secret: Option<String>,
     /// Whether the host waits for the proxy to be ready before it serves.
     #[map(default)]
@@ -125,13 +127,17 @@ pub struct ProxySettings {
 pub struct IdentitySettings {
     /// The name the Settings section knows the identity by; its file and password are the secrets `proxy_identity_NAME` and
     /// `proxy_identity_NAME_password`. An entry written by hand has none and is changed in canoa.cfg.
+    #[schema(identity)]
     pub name: Option<String>,
     /// The hosts that ask for the certificate: a name, `*.name` for the name and what is under it, or an address, on any port.
+    #[schema(destination)]
     pub hosts: Vec<String>,
     /// The id of the secret of the host's store that holds the identity: PEM with the chain and the key (the key encrypted or not),
     /// or a PKCS#12 file as base64.
+    #[schema(secret_name)]
     pub identity_secret: String,
     /// The id of the secret that holds its password; none for a file that has none (an empty password is a password).
+    #[schema(secret_name)]
     pub password_secret: Option<String>,
 }
 

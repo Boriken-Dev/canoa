@@ -54,7 +54,13 @@ fn on_route<T>(
     }
 }
 
-impl AccountProvider for Routed {
+impl coqui_acp_api::AccountProviderWrapper for Routed {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn AccountProvider {
+        &*self.inner
+    }
+
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         self.inner.describe()
     }
@@ -145,6 +151,8 @@ mod tests {
     fn refused() -> ProviderError {
         canoa::status::unsupported("a stand-in")
     }
+
+    impl coqui_acp_api::AccountProviderOffers for Asking {}
 
     impl AccountProvider for Asking {
         fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {

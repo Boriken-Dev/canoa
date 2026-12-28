@@ -1503,6 +1503,10 @@ const described = kindsOf({
     {
       "name": "host_terminal_session",
       "floor_hash": 1879845119,
+      "generations": [
+        2655871301,
+        577826622
+      ],
       "object": true,
       "slots": [
         {
@@ -1589,6 +1593,64 @@ const described = kindsOf({
               "type": "str"
             }
           ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "notices",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "send_break",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [
+            {
+              "name": "millis",
+              "type": "u64"
+            }
+          ]
+        },
+        {
+          "name": "line",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "set_line",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [
+            {
+              "name": "line",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "ending",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [],
           "answer": {
             "type": "value"
           }

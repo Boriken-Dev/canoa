@@ -47,7 +47,7 @@ mod recipients {
 #[map(crate = ::coqui_acp_api::guatiao)]
 struct MailNotifierSettings {
     /// A name in `[host.services.mail.accounts]`.
-    #[schema(title = "Mail account")]
+    #[schema(title = "Mail account", secret_name)]
     account: String,
     /// Where notices go, as addresses.
     #[schema(title = "Send to")]

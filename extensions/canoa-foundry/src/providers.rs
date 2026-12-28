@@ -53,6 +53,8 @@ pub const STORE_TYPE: &str = "foundry";
 #[provider(AccountProvider, id = "foundry_accounts", crate = ::coqui_acp_api::guatiao)]
 pub struct FoundryAccounts;
 
+impl coqui_acp_api::AccountProviderOffers for FoundryAccounts {}
+
 impl AccountProvider for FoundryAccounts {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         let mut info = AccountProviderInfo::new("Foundry Local");

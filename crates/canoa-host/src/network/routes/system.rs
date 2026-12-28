@@ -19,21 +19,21 @@ use super::shared::{Lease, judge, tls};
 pub struct SystemSettings {
     /// The hosts that go direct, in `NO_PROXY` form, replacing the system's list: names (a name covers its subdomains),
     /// `*.suffix`, networks (`10.0.0.0/8`), `host:port`, `<-loopback>` to send loopback through the proxy too.
-    #[schema(section = "route", title = "Hosts that go direct")]
+    #[schema(section = "route", title = "Hosts that go direct", destination)]
     pub no_proxy: Option<Vec<String>>,
     /// Whether a proxy that asks for Negotiate or NTLM is answered with the logon session (default true where this build can).
     #[schema(section = "route", title = "Answer a proxy's Negotiate login")]
     pub negotiate: Option<bool>,
     /// `system` (what a browser here would send, from the operating system's keystores), `none`, or the path of a PEM file
     /// holding a certificate chain and its unencrypted private key.
-    #[schema(advanced, section = "tls", title = "Client certificate")]
+    #[schema(advanced, section = "tls", title = "Client certificate", destination)]
     pub client_certificate: Option<String>,
     /// Trust exactly the certificates of this PEM file, replacing the system's trust.
-    #[schema(advanced, section = "tls", title = "Trust only this file")]
+    #[schema(advanced, section = "tls", title = "Trust only this file", destination)]
     pub ca_file: Option<String>,
     /// `system` (Schannel on Windows, so git uses the system's certificate store) or `git` (git's own and the person's git
     /// configuration).
-    #[schema(advanced, section = "tls", title = "Git's TLS library")]
+    #[schema(advanced, section = "tls", title = "Git's TLS library", destination)]
     pub git_tls: Option<String>,
 }
 

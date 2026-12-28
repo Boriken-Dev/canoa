@@ -19,21 +19,21 @@ use super::shared::{Lease, judge, tls};
 )]
 pub struct ManualSettings {
     /// The proxy of `http` addresses: `[scheme://][user[:password]@]host[:port]`.
-    #[schema(section = "proxy", title = "HTTP proxy")]
+    #[schema(section = "proxy", title = "HTTP proxy", destination)]
     #[form(placeholder = "proxy.example.com:8080")]
     pub http_proxy: Option<String>,
     /// The proxy of `https` addresses.
-    #[schema(section = "proxy", title = "HTTPS proxy")]
+    #[schema(section = "proxy", title = "HTTPS proxy", destination)]
     #[form(placeholder = "proxy.example.com:8080")]
     pub https_proxy: Option<String>,
     /// The proxy of every address the two above do not cover: an HTTP proxy, or `socks5://host:port`.
-    #[schema(section = "proxy", title = "Any other proxy")]
+    #[schema(section = "proxy", title = "Any other proxy", destination)]
     #[form(placeholder = "socks5://proxy.example.com:1080")]
     pub all_proxy: Option<String>,
     /// The hosts that go direct, in `NO_PROXY` form: names (a name covers its subdomains), `*.suffix`, networks (`10.0.0.0/8`),
     /// `host:port`, `<-loopback>` to send loopback through the proxy too.
     #[map(default)]
-    #[schema(section = "proxy", title = "Hosts that go direct")]
+    #[schema(section = "proxy", title = "Hosts that go direct", destination)]
     pub no_proxy: Vec<String>,
     /// A login for every proxy that names none of its own.
     #[schema(section = "login", title = "User name")]
@@ -44,20 +44,25 @@ pub struct ManualSettings {
     pub password_env: Option<String>,
     /// The id of the secret of the host's store that holds that login's password: the password itself is never in canoa.cfg, and
     /// an extension that runs the proxy names the secret it made.
-    #[schema(section = "login", title = "Password secret")]
+    #[schema(section = "login", title = "Password secret", secret_name)]
     #[form(placeholder = "proxy_credential")]
     pub password_secret: Option<String>,
     /// Whether a proxy that asks for Negotiate or NTLM is answered with the logon session.
-    #[schema(advanced, section = "login", title = "Answer Negotiate login")]
+    #[schema(
+        advanced,
+        section = "login",
+        title = "Answer Negotiate login",
+        destination
+    )]
     pub negotiate: Option<bool>,
     /// `system`, `none`, or the path of a PEM file holding a certificate chain and its unencrypted private key.
-    #[schema(advanced, section = "tls", title = "Client certificate")]
+    #[schema(advanced, section = "tls", title = "Client certificate", destination)]
     pub client_certificate: Option<String>,
     /// Trust exactly the certificates of this PEM file, replacing the system's trust.
-    #[schema(advanced, section = "tls", title = "Trust only this file")]
+    #[schema(advanced, section = "tls", title = "Trust only this file", destination)]
     pub ca_file: Option<String>,
     /// `system` or `git`.
-    #[schema(advanced, section = "tls", title = "Git's TLS library")]
+    #[schema(advanced, section = "tls", title = "Git's TLS library", destination)]
     pub git_tls: Option<String>,
 }
 

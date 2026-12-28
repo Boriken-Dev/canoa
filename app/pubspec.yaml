@@ -14,53 +14,53 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 15f7d6196d12ab5b4f5fbdf87bf60944ce083a87
+      ref: 417973e0db474c0e03798053ef25a858870e4a86
   # The chat's model and widgets, from the same commit as coqui_acp, which they depend on by path.
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 15f7d6196d12ab5b4f5fbdf87bf60944ce083a87
+      ref: 417973e0db474c0e03798053ef25a858870e4a86
   coqui_acp_chat_ui:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat_ui
-      ref: 15f7d6196d12ab5b4f5fbdf87bf60944ce083a87
+      ref: 417973e0db474c0e03798053ef25a858870e4a86
   # Agent overlays: reading, validating, digests, composition and the environment, shared with the other consumers.
   coqui_aos:
     git:
       url: https://github.com/Boriken-Dev/coqui-aos.git
       path: dart
-      ref: 14bebfb0bf9bac8805656db14dbe5aa549c13fd7
+      ref: a43d778d3fcdbb2f1f488fcd4b459ca7a14513b5
   coqui_transport_web:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
       path: bindings/dart/coqui_transport_web
-      ref: 229434c420a9a55282c6b2e413cff905eb8721d8
+      ref: e5d22ca62ff894c3285eb77e388709ac0ca32ab6
   # The app's windows: native ones on the desktop, browser windows that are views of the running app on the web; the files
   # and links of any of them, files dropped and pasted in any of them, notices, the page's start and whether the person is at
   # the app.
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 4c81eb43a5b97bf12361f20737002d7502f29b17
+      ref: cf94df1cabd31aed86f33afe5b8216d37767b37d
   # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
   # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
   guatiao:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: db837c57707d59e77779b903b5ba987f4c03292d
+      ref: a3ba8258daeee5d1b9be86f950aac181490d1102
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: db837c57707d59e77779b903b5ba987f4c03292d
+      ref: a3ba8258daeee5d1b9be86f950aac181490d1102
   guatiao_flutter:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_flutter
-      ref: db837c57707d59e77779b903b5ba987f4c03292d
+      ref: a3ba8258daeee5d1b9be86f950aac181490d1102
   # What the app shares with a program without Flutter: the control channel, the ACP client, the words.
   canoa_client:
     path: ../clients/dart/canoa_client
@@ -82,12 +82,7 @@ dependencies:
   # The browser's WebCrypto and IndexedDB, for the web peer bridge.
   web: ^1.1.2
   # The terminal surface's emulator and view (pure Dart, no dart:io or dart:html, so the web build has it too).
-  # A commit that opens the terminal's text input on the view it is drawn in (a window of the web app is a view): take the release
-  # that contains it once one is published.
-  xterm2:
-    git:
-      url: https://github.com/SoFluffyOS/xterm2.git
-      ref: eaa4b8b103f740a2745a9ec43dd7c7446dcd72e6
+  xterm2: ^5.5.0
   # Dictation through the operating system's own speech service (Windows, macOS); no model or cloud service ships with the app.
   speech_to_text: ^7.5.0
   record: ^7.2.0
@@ -105,17 +100,22 @@ dev_dependencies:
 # speech_to_text's Windows plugin never asked SAPI for the phrase being spoken and lost a phrase still in the recognizer when
 # dictation stopped; this copy of it (see its README) delivers both.
 dependency_overrides:
+  # Use the same build as Caney for text input in secondary views of the web app.
+  xterm2:
+    git:
+      url: https://github.com/SoFluffyOS/xterm2.git
+      ref: eaa4b8b103f740a2745a9ec43dd7c7446dcd72e6
   # guatiao_flutter names the other two as released packages; the app takes all three from the one commit above.
   guatiao:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: db837c57707d59e77779b903b5ba987f4c03292d
+      ref: a3ba8258daeee5d1b9be86f950aac181490d1102
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: db837c57707d59e77779b903b5ba987f4c03292d
+      ref: a3ba8258daeee5d1b9be86f950aac181490d1102
   speech_to_text_windows:
     path: third_party/speech_to_text_windows
 

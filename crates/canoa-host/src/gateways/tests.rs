@@ -237,6 +237,8 @@ impl Interaction for Mute {
 /// An account provider that makes nothing: the harness's own, which lists no sign-in method of a gateway's kind.
 struct Plain;
 
+impl coqui_acp_api::AccountProviderOffers for Plain {}
+
 impl AccountProvider for Plain {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         Ok(AccountProviderInfo::new("Plain"))

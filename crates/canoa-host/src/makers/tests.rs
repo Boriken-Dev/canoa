@@ -65,6 +65,8 @@ fn refuse() -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, "a stand-in does not")
 }
 
+impl coqui_acp_api::AccountProviderOffers for Two {}
+
 impl AccountProvider for Two {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         Ok(AccountProviderInfo::new("Stand-in"))

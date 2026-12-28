@@ -6,227 +6,226 @@ import { kindsOf } from 'guatiao/kinds';
 const described = kindsOf({
   "kinds": [
     {
-      "floor_hash": 1613525961,
       "name": "mail_backend",
+      "floor_hash": 1613525961,
       "object": false,
       "slots": [
         {
-          "answer": {
-            "type": "value"
-          },
-          "args": [],
-          "fallible": true,
           "name": "describe",
-          "required": true
-        },
-        {
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
             "type": "value"
-          },
-          "args": [
-            {
-              "name": "request",
-              "pass": "borrowed",
-              "type": "value"
-            },
-            {
-              "kind": "host_reach",
-              "name": "reach",
-              "pass": "lent",
-              "type": "object"
-            }
-          ],
-          "fallible": true,
-          "name": "validate",
-          "required": true
+          }
         },
         {
-          "answer": {
-            "kind": "mailbox",
-            "type": "object"
-          },
+          "name": "validate",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "request",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             },
             {
-              "kind": "host_reach",
               "name": "reach",
-              "pass": "lent",
-              "type": "object"
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
             }
           ],
-          "fallible": true,
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
           "name": "open",
-          "required": true
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "reach",
+              "type": "object",
+              "kind": "host_reach",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "mailbox"
+          }
         }
       ]
     },
     {
-      "floor_hash": 3762884586,
       "name": "mailbox",
+      "floor_hash": 3762884586,
       "object": true,
       "slots": [
         {
+          "name": "folders",
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
             "type": "value"
-          },
-          "args": [],
-          "fallible": true,
-          "name": "folders",
-          "required": true
+          }
         },
         {
-          "answer": {
-            "type": "value"
-          },
+          "name": "search",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "query",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "search",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "id",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "read",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "find_by_message_id",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "message_id",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "find_by_message_id",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "summaries",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "ids",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "summaries",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "thread",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "summary",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "thread",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "draft",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "draft",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "draft",
-          "required": true
+          "answer": {
+            "type": "value"
+          }
         },
         {
+          "name": "change",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "ids",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             },
             {
               "name": "change",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
-          ],
-          "fallible": true,
-          "name": "change",
-          "required": true
+          ]
         },
         {
+          "name": "send_message",
+          "required": false,
+          "fallible": true,
           "args": [
             {
               "name": "message",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
-          ],
-          "fallible": true,
-          "name": "send_message",
-          "required": false
+          ]
         }
       ]
     },
     {
-      "floor_hash": 1862970698,
       "name": "host_reach",
+      "floor_hash": 1862970698,
       "object": true,
       "slots": [
         {
-          "answer": {
-            "type": "value"
-          },
-          "args": [],
-          "fallible": true,
           "name": "scope",
-          "required": true
-        },
-        {
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
             "type": "value"
-          },
-          "args": [],
-          "fallible": true,
-          "name": "places",
-          "required": true
+          }
         },
         {
+          "name": "places",
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
-            "kind": "host_exec_process",
-            "type": "object"
-          },
+            "type": "value"
+          }
+        },
+        {
+          "name": "spawn",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -234,19 +233,19 @@ const described = kindsOf({
             },
             {
               "name": "start",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "spawn",
-          "required": true
+          "answer": {
+            "type": "object",
+            "kind": "host_exec_process"
+          }
         },
         {
-          "answer": {
-            "kind": "host_terminal_session",
-            "type": "object"
-          },
+          "name": "open_terminal",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -254,18 +253,19 @@ const described = kindsOf({
             },
             {
               "name": "request",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "open_terminal",
-          "required": true
+          "answer": {
+            "type": "object",
+            "kind": "host_terminal_session"
+          }
         },
         {
-          "answer": {
-            "type": "value"
-          },
+          "name": "stat",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -280,14 +280,14 @@ const described = kindsOf({
               "type": "bool"
             }
           ],
-          "fallible": true,
-          "name": "stat",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "list",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -306,14 +306,14 @@ const described = kindsOf({
               "type": "u32"
             }
           ],
-          "fallible": true,
-          "name": "list",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "read_file",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -328,11 +328,14 @@ const described = kindsOf({
               "type": "u64"
             }
           ],
-          "fallible": true,
-          "name": "read_file",
-          "required": true
+          "answer": {
+            "type": "value"
+          }
         },
         {
+          "name": "write_file",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -348,19 +351,15 @@ const described = kindsOf({
             },
             {
               "name": "options",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
-          ],
-          "fallible": true,
-          "name": "write_file",
-          "required": true
+          ]
         },
         {
-          "answer": {
-            "kind": "host_file",
-            "type": "object"
-          },
+          "name": "open_file",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -372,15 +371,19 @@ const described = kindsOf({
             },
             {
               "name": "options",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
-          "name": "open_file",
-          "required": true
+          "answer": {
+            "type": "object",
+            "kind": "host_file"
+          }
         },
         {
+          "name": "create_dir",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -396,15 +399,15 @@ const described = kindsOf({
             },
             {
               "name": "mode",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
-          ],
-          "fallible": true,
-          "name": "create_dir",
-          "required": true
+          ]
         },
         {
+          "name": "remove",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -418,12 +421,12 @@ const described = kindsOf({
               "name": "recursive",
               "type": "bool"
             }
-          ],
-          "fallible": true,
-          "name": "remove",
-          "required": true
+          ]
         },
         {
+          "name": "rename",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -441,15 +444,12 @@ const described = kindsOf({
               "name": "overwrite",
               "type": "bool"
             }
-          ],
-          "fallible": true,
-          "name": "rename",
-          "required": true
+          ]
         },
         {
-          "answer": {
-            "type": "text"
-          },
+          "name": "read_link",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -460,11 +460,14 @@ const described = kindsOf({
               "type": "str"
             }
           ],
-          "fallible": true,
-          "name": "read_link",
-          "required": true
+          "answer": {
+            "type": "text"
+          }
         },
         {
+          "name": "symlink",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -482,12 +485,12 @@ const described = kindsOf({
               "name": "to_directory",
               "type": "bool"
             }
-          ],
-          "fallible": true,
-          "name": "symlink",
-          "required": true
+          ]
         },
         {
+          "name": "set_times",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -499,20 +502,20 @@ const described = kindsOf({
             },
             {
               "name": "accessed",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             },
             {
               "name": "modified",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
-          ],
-          "fallible": true,
-          "name": "set_times",
-          "required": true
+          ]
         },
         {
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "place",
@@ -526,142 +529,139 @@ const described = kindsOf({
               "name": "mode",
               "type": "u32"
             }
-          ],
-          "fallible": true,
-          "name": "set_mode",
-          "required": true
+          ]
         },
         {
-          "answer": {
-            "type": "value"
-          },
-          "args": [
-            {
-              "name": "request",
-              "pass": "borrowed",
-              "type": "value"
-            }
-          ],
-          "fallible": true,
           "name": "fetch",
-          "required": true
-        },
-        {
-          "answer": {
-            "kind": "reach_exchange",
-            "type": "object"
-          },
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "request",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
           "name": "begin",
-          "required": true
-        },
-        {
-          "answer": {
-            "kind": "egress",
-            "type": "object"
-          },
+          "required": true,
+          "fallible": true,
           "args": [
             {
-              "name": "id",
-              "type": "str"
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
-          "fallible": true,
+          "answer": {
+            "type": "object",
+            "kind": "reach_exchange"
+          }
+        },
+        {
           "name": "egress",
-          "required": true
-        },
-        {
-          "answer": {
-            "type": "value"
-          },
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "id",
               "type": "str"
             }
           ],
-          "fallible": true,
+          "answer": {
+            "type": "object",
+            "kind": "egress"
+          }
+        },
+        {
           "name": "secret",
-          "required": true
-        },
-        {
-          "answer": {
-            "type": "value"
-          },
-          "args": [],
+          "required": true,
           "fallible": true,
-          "name": "services",
-          "required": true
-        },
-        {
+          "args": [
+            {
+              "name": "id",
+              "type": "str"
+            }
+          ],
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "services",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "service",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "name",
               "type": "str"
             }
           ],
-          "fallible": true,
-          "name": "service",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "config",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "path",
               "type": "str"
             }
           ],
-          "fallible": true,
-          "name": "config",
-          "required": true
+          "answer": {
+            "type": "value"
+          }
         }
       ]
     },
     {
-      "floor_hash": 3310920596,
       "name": "reach_exchange",
+      "floor_hash": 3310920596,
       "object": true,
       "slots": [
         {
-          "answer": {
-            "type": "u64"
-          },
+          "name": "write",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "data",
               "type": "bytes"
             }
           ],
-          "fallible": true,
-          "name": "write",
-          "required": true
+          "answer": {
+            "type": "u64"
+          }
         },
         {
+          "name": "finish",
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
             "type": "value"
-          },
-          "args": [],
-          "fallible": true,
-          "name": "finish",
-          "required": true
+          }
         },
         {
-          "answer": {
-            "type": "i64"
-          },
+          "name": "read",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "dst",
@@ -672,74 +672,74 @@ const described = kindsOf({
               "type": "u64"
             }
           ],
-          "fallible": true,
-          "name": "read",
-          "required": true
-        },
-        {
-          "args": [],
-          "fallible": true,
-          "name": "cancel",
-          "required": true
-        }
-      ]
-    },
-    {
-      "floor_hash": 2744307408,
-      "name": "egress",
-      "object": true,
-      "slots": [
-        {
-          "answer": {
-            "type": "value"
-          },
-          "args": [],
-          "fallible": true,
-          "name": "describe",
-          "required": true
-        },
-        {
-          "answer": {
-            "type": "value"
-          },
-          "args": [
-            {
-              "name": "request",
-              "pass": "borrowed",
-              "type": "value"
-            }
-          ],
-          "fallible": true,
-          "name": "fetch",
-          "required": true
-        },
-        {
-          "answer": {
-            "kind": "reach_exchange",
-            "type": "object"
-          },
-          "args": [
-            {
-              "name": "request",
-              "pass": "borrowed",
-              "type": "value"
-            }
-          ],
-          "fallible": true,
-          "name": "begin",
-          "required": true
-        }
-      ]
-    },
-    {
-      "floor_hash": 3762830037,
-      "name": "host_exec_process",
-      "object": true,
-      "slots": [
-        {
           "answer": {
             "type": "i64"
-          },
+          }
+        },
+        {
+          "name": "cancel",
+          "required": true,
+          "fallible": true,
+          "args": []
+        }
+      ]
+    },
+    {
+      "name": "egress",
+      "floor_hash": 2744307408,
+      "object": true,
+      "slots": [
+        {
+          "name": "describe",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "fetch",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "begin",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "reach_exchange"
+          }
+        }
+      ]
+    },
+    {
+      "name": "host_exec_process",
+      "floor_hash": 3762830037,
+      "object": true,
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "stream",
@@ -754,87 +754,87 @@ const described = kindsOf({
               "type": "u64"
             }
           ],
-          "fallible": true,
-          "name": "read",
-          "required": true
+          "answer": {
+            "type": "i64"
+          }
         },
         {
-          "answer": {
-            "type": "u64"
-          },
+          "name": "write",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "data",
               "type": "bytes"
             }
           ],
-          "fallible": true,
-          "name": "write",
-          "required": true
-        },
-        {
-          "args": [],
-          "fallible": true,
-          "name": "close_input",
-          "required": true
-        },
-        {
           "answer": {
-            "type": "value"
-          },
+            "type": "u64"
+          }
+        },
+        {
+          "name": "close_input",
+          "required": true,
+          "fallible": true,
+          "args": []
+        },
+        {
+          "name": "wait",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "wait_ms",
               "type": "u64"
             }
           ],
-          "fallible": true,
-          "name": "wait",
-          "required": true
-        },
-        {
           "answer": {
             "type": "value"
-          },
-          "args": [],
-          "fallible": true,
+          }
+        },
+        {
           "name": "kill",
-          "required": true
-        },
-        {
-          "answer": {
-            "type": "value"
-          },
-          "args": [],
+          "required": true,
           "fallible": true,
-          "name": "pid",
-          "required": false
-        },
-        {
+          "args": [],
           "answer": {
             "type": "value"
-          },
+          }
+        },
+        {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "fallible": true,
           "args": [
             {
               "name": "name",
               "type": "str"
             }
           ],
-          "fallible": true,
-          "name": "signal",
-          "required": false
+          "answer": {
+            "type": "value"
+          }
         }
       ]
     },
     {
-      "floor_hash": 316669372,
       "name": "host_file",
+      "floor_hash": 316669372,
       "object": true,
       "slots": [
         {
-          "answer": {
-            "type": "u64"
-          },
+          "name": "read_at",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "offset",
@@ -845,14 +845,14 @@ const described = kindsOf({
               "type": "bytes_mut"
             }
           ],
-          "fallible": true,
-          "name": "read_at",
-          "required": true
-        },
-        {
           "answer": {
             "type": "u64"
-          },
+          }
+        },
+        {
+          "name": "write_at",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "offset",
@@ -863,70 +863,74 @@ const described = kindsOf({
               "type": "bytes"
             }
           ],
-          "fallible": true,
-          "name": "write_at",
-          "required": true
+          "answer": {
+            "type": "u64"
+          }
         },
         {
+          "name": "set_len",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "len",
               "type": "u64"
             }
-          ],
-          "fallible": true,
-          "name": "set_len",
-          "required": true
+          ]
         },
         {
-          "args": [],
-          "fallible": true,
           "name": "sync",
-          "required": true
+          "required": true,
+          "fallible": true,
+          "args": []
         },
         {
+          "name": "stat",
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
             "type": "value"
-          },
-          "args": [],
-          "fallible": true,
-          "name": "stat",
-          "required": true
+          }
         },
         {
+          "name": "set_modified",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "time",
-              "pass": "borrowed",
-              "type": "value"
+              "type": "value",
+              "pass": "borrowed"
             }
-          ],
-          "fallible": true,
-          "name": "set_modified",
-          "required": true
+          ]
         },
         {
+          "name": "set_mode",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "mode",
               "type": "u32"
             }
-          ],
-          "fallible": true,
-          "name": "set_mode",
-          "required": true
+          ]
         }
       ]
     },
     {
-      "floor_hash": 1879845119,
       "name": "host_terminal_session",
+      "floor_hash": 1879845119,
+      "generations": [
+        2655871301,
+        577826622
+      ],
       "object": true,
       "slots": [
         {
-          "answer": {
-            "type": "i64"
-          },
+          "name": "read",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "dst",
@@ -937,52 +941,55 @@ const described = kindsOf({
               "type": "u64"
             }
           ],
-          "fallible": true,
-          "name": "read",
-          "required": true
+          "answer": {
+            "type": "i64"
+          }
         },
         {
-          "answer": {
-            "type": "u64"
-          },
+          "name": "write",
+          "required": true,
+          "fallible": true,
           "args": [
             {
               "name": "data",
               "type": "bytes"
             }
           ],
-          "fallible": true,
-          "name": "write",
-          "required": true
+          "answer": {
+            "type": "u64"
+          }
         },
         {
-          "answer": {
-            "type": "value"
-          },
-          "args": [],
-          "fallible": true,
           "name": "kill",
-          "required": true
-        },
-        {
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
             "type": "value"
-          },
-          "args": [],
-          "fallible": true,
+          }
+        },
+        {
           "name": "exit",
-          "required": true
-        },
-        {
+          "required": true,
+          "fallible": true,
+          "args": [],
           "answer": {
             "type": "value"
-          },
-          "args": [],
-          "fallible": true,
-          "name": "pid",
-          "required": false
+          }
         },
         {
+          "name": "pid",
+          "required": false,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "resize",
+          "required": false,
+          "fallible": true,
           "args": [
             {
               "name": "cols",
@@ -992,24 +999,79 @@ const described = kindsOf({
               "name": "rows",
               "type": "u16"
             }
-          ],
-          "fallible": true,
-          "name": "resize",
-          "required": false
+          ]
         },
         {
-          "answer": {
-            "type": "value"
-          },
+          "name": "signal",
+          "required": false,
+          "fallible": true,
           "args": [
             {
               "name": "name",
               "type": "str"
             }
           ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "notices",
+          "required": false,
           "fallible": true,
-          "name": "signal",
-          "required": false
+          "since": 1,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "send_break",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [
+            {
+              "name": "millis",
+              "type": "u64"
+            }
+          ]
+        },
+        {
+          "name": "line",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "set_line",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [
+            {
+              "name": "line",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "ending",
+          "required": false,
+          "fallible": true,
+          "since": 2,
+          "args": [],
+          "answer": {
+            "type": "value"
+          }
         }
       ]
     }

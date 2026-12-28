@@ -181,7 +181,13 @@ struct Noting {
     inner: Object<dyn ProcessSpawner>,
 }
 
-impl ProcessSpawner for Noting {
+impl canoa::environment::spawner::ProcessSpawnerWrapper for Noting {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn ProcessSpawner {
+        &*self.inner
+    }
+
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
         self.inner.describe()
     }

@@ -96,7 +96,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 [[package]]
 name = "coqui-builder"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=8b640c314b7a08abaf7e58c66c04c818b4f32ad9#8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
+source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=c51fa9448ba0ea33826528b3fdd27d0a22512c63#c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 dependencies = [
  "coqui-builder-derive",
 ]
@@ -104,7 +104,7 @@ dependencies = [
 [[package]]
 name = "coqui-builder-derive"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=8b640c314b7a08abaf7e58c66c04c818b4f32ad9#8b640c314b7a08abaf7e58c66c04c818b4f32ad9"
+source = "git+https://github.com/Boriken-Dev/coqui-builder?rev=c51fa9448ba0ea33826528b3fdd27d0a22512c63#c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -114,7 +114,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=77490317988a2e90b72f3a877e321f16a7f6271b#77490317988a2e90b72f3a877e321f16a7f6271b"
+source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=0af42bb803bf8f8f3e1c3fa96be05e44f8436429#0af42bb803bf8f8f3e1c3fa96be05e44f8436429"
 dependencies = [
  "coqui-builder",
  "data-encoding",
@@ -132,7 +132,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-noise"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=e28e723e9d31e3c7fd659c88511bf0211eb6e3b2#e28e723e9d31e3c7fd659c88511bf0211eb6e3b2"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=56463706136373f8c05f91d165559f160dea037e#56463706136373f8c05f91d165559f160dea037e"
 dependencies = [
  "aes-gcm",
  "coqui-builder",
@@ -149,7 +149,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-noise-wasm"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=e28e723e9d31e3c7fd659c88511bf0211eb6e3b2#e28e723e9d31e3c7fd659c88511bf0211eb6e3b2"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=56463706136373f8c05f91d165559f160dea037e#56463706136373f8c05f91d165559f160dea037e"
 dependencies = [
  "coqui-peer",
  "coqui-peer-noise",

@@ -8,11 +8,11 @@
 use std::collections::BTreeSet;
 
 use canoa::settings_section::SECRET_PLACEHOLDER;
-use coqui_acp_api::guatiao::schema::SchemaRef;
+use coqui_acp_api::guatiao::schema::{SchemaRef, UnredactError};
 use coqui_acp_api::guatiao::schema::{
     inline_refs, redact as guatiao_redact, unredact as guatiao_unredact,
 };
-use coqui_acp_api::guatiao::{Alloc, Value as Described, ValueError};
+use coqui_acp_api::guatiao::{Alloc, Value as Described};
 use serde_json::{Map, Value as JsonValue};
 
 /// The settings a schema marks as secrets: a read never answers them.
@@ -62,7 +62,9 @@ pub(crate) fn unredact(
         SECRET_PLACEHOLDER,
     )
     .map_err(|why| match why {
-        ValueError::Unpaired => "a secret was left as it was but none is kept".to_owned(),
+        UnredactError::Refused(list) if list.iter().all(|bound| bound.by.is_none()) => {
+            "a secret was left as it was but none is kept".to_owned()
+        }
         other => other.to_string(),
     })?;
     object(&kept)

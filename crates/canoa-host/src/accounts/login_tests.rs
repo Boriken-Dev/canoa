@@ -75,6 +75,8 @@ fn proxy_lines(spawner: &dyn ProcessSpawner, spec: SpawnSpec) -> Result<String, 
 /// with no program it signs in by itself.
 struct Printing(Option<SpawnSpec>);
 
+impl coqui_acp_api::AccountProviderOffers for Printing {}
+
 impl AccountProvider for Printing {
     fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
         Ok(AccountProviderInfo::new("Printing"))

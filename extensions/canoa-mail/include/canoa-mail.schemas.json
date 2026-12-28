@@ -1,115 +1,909 @@
 {
-  "Attachment": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "content_type": {
-        "description": "MIME media type when reported.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "name": {
-        "description": "Attachment file name.",
-        "type": "string"
-      },
-      "size": {
-        "description": "Byte size when reported.",
-        "maximum": 18446744073709551615,
-        "minimum": 0,
-        "type": [
-          "integer",
-          "null"
-        ]
-      }
-    },
-    "required": [
-      "name"
-    ],
-    "type": "object"
-  },
   "BackendInfo": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
+    "type": "object",
     "properties": {
+      "id": {
+        "type": "string",
+        "description": "The id the backend is named by in `canoa.cfg`: 1 to 32 lower-case ASCII letters, digits and `_`."
+      },
+      "title": {
+        "type": "string",
+        "description": "Its name for people (`Exchange Server`, `Microsoft Graph`, `Outlook`)."
+      },
       "description": {
-        "description": "One line saying what it connects to or how it signs in.",
         "type": [
           "string",
           "null"
-        ]
-      },
-      "form": {
-        "description": "How the schema is shown in Setup/Settings, as a guatiao-intake form document; none shows the form the schema implies."
-      },
-      "id": {
-        "description": "The id the backend is named by in `canoa.cfg`: 1 to 32 lower-case ASCII letters, digits and `_`.",
-        "type": "string"
+        ],
+        "description": "One line saying what it connects to or how it signs in."
       },
       "no_secret_state": {
-        "description": "Status text shown when no password or secret is kept in the host store (for example `\"signed in by Outlook\"`).",
         "type": [
           "string",
           "null"
-        ]
+        ],
+        "description": "Status text shown when no password or secret is kept in the host store (for example `\"signed in by Outlook\"`)."
       },
       "schema": {
         "description": "The settings the backend takes, as a guatiao schema of an object; sensitive fields are kept in the host account store."
       },
+      "form": {
+        "description": "How the schema is shown in Setup/Settings, as a guatiao-intake form document; none shows the form the schema implies."
+      },
       "texts": {
-        "additionalProperties": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "description": "The same texts in other languages (`canoa::texts`): for each language, the English text of the title, description, state words, schema and form and what says it there; English stays for a text with no word.",
         "type": [
           "object",
           "null"
-        ]
-      },
-      "title": {
-        "description": "Its name for people (`Exchange Server`, `Microsoft Graph`, `Outlook`).",
-        "type": "string"
+        ],
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": "The same texts in other languages (`canoa::texts`): for each language, the English text of the title, description, state words, schema and form and what says it there; English stays for a text with no word."
       }
     },
+    "additionalProperties": false,
     "required": [
       "id",
       "title"
-    ],
-    "type": "object"
+    ]
   },
-  "Change": {
+  "ValidateRequest": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
+    "type": "object",
     "properties": {
-      "add_categories": {
-        "default": [],
-        "description": "Categories to add.",
+      "settings": {
+        "type": "string",
+        "description": "The account's settings as a JSON object keyed by the schema's members."
+      },
+      "has_secret": {
+        "type": "boolean",
+        "description": "Whether a secret is available for this account (saved in the account store, set in `password_env`, or provided during add).",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "settings"
+    ]
+  },
+  "PreparedAccount": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "needs_secret": {
+        "type": "boolean",
+        "description": "Whether opening this account relies on a stored secret or environment variable.",
+        "default": false
+      },
+      "state": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Optional status wording shown in account listings when no generic password status applies."
+      },
+      "details": {
+        "type": "array",
         "items": {
           "type": "string"
         },
-        "type": "array"
+        "description": "Short human-readable summary details (such as mailbox address, server, or profile) for listings.",
+        "default": []
+      },
+      "check_urls": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "URLs the account connects to, for host plain-HTTP advisory notes.",
+        "default": []
+      }
+    },
+    "additionalProperties": false
+  },
+  "OpenMailbox": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "settings": {
+        "type": "string",
+        "description": "The account's non-secret settings as a JSON object keyed by the schema's members."
+      },
+      "secret": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "writeOnly": true,
+        "x-sensitive": true,
+        "description": "The resolved secret when one is stored or read from `password_env`."
+      },
+      "timeout_secs": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Maximum duration in seconds for one call to the mailbox."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "settings",
+      "timeout_secs"
+    ]
+  },
+  "Person": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Display name, or empty when omitted."
+      },
+      "address": {
+        "type": "string",
+        "description": "Mail address."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name",
+      "address"
+    ]
+  },
+  "Summary": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Backend-local message identifier."
+      },
+      "conversation": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Conversation or thread identifier, when provided by the backend."
+      },
+      "folder": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Backend-local folder identifier containing the message."
+      },
+      "subject": {
+        "type": "string",
+        "description": "Message subject line."
+      },
+      "from": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Display name, or empty when omitted."
+          },
+          "address": {
+            "type": "string",
+            "description": "Mail address."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "address"
+        ],
+        "description": "Sender, if known."
+      },
+      "to": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Display name, or empty when omitted."
+            },
+            "address": {
+              "type": "string",
+              "description": "Mail address."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "description": "Direct recipients.",
+        "default": []
+      },
+      "cc": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Display name, or empty when omitted."
+            },
+            "address": {
+              "type": "string",
+              "description": "Mail address."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "address"
+          ]
+        },
+        "description": "Copy recipients.",
+        "default": []
+      },
+      "received": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Received timestamp in ISO-8601 form when available."
+      },
+      "unread": {
+        "type": "boolean",
+        "description": "True if unread.",
+        "default": false
+      },
+      "attachments": {
+        "type": "boolean",
+        "description": "True if the message has file attachments.",
+        "default": false
+      },
+      "flagged": {
+        "type": "boolean",
+        "description": "True if flagged for follow-up.",
+        "default": false
+      },
+      "categories": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Category labels applied to the message.",
+        "default": []
+      },
+      "preview": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Short body preview text when returned by search."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "subject"
+    ]
+  },
+  "Attachment": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Attachment file name."
+      },
+      "content_type": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "MIME media type when reported."
+      },
+      "size": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Byte size when reported."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "name"
+    ]
+  },
+  "Message": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "summary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Backend-local message identifier."
+          },
+          "conversation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Conversation or thread identifier, when provided by the backend."
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Backend-local folder identifier containing the message."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Message subject line."
+          },
+          "from": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Display name, or empty when omitted."
+              },
+              "address": {
+                "type": "string",
+                "description": "Mail address."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "address"
+            ],
+            "description": "Sender, if known."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Display name, or empty when omitted."
+                },
+                "address": {
+                  "type": "string",
+                  "description": "Mail address."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "address"
+              ]
+            },
+            "description": "Direct recipients.",
+            "default": []
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Display name, or empty when omitted."
+                },
+                "address": {
+                  "type": "string",
+                  "description": "Mail address."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "address"
+              ]
+            },
+            "description": "Copy recipients.",
+            "default": []
+          },
+          "received": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Received timestamp in ISO-8601 form when available."
+          },
+          "unread": {
+            "type": "boolean",
+            "description": "True if unread.",
+            "default": false
+          },
+          "attachments": {
+            "type": "boolean",
+            "description": "True if the message has file attachments.",
+            "default": false
+          },
+          "flagged": {
+            "type": "boolean",
+            "description": "True if flagged for follow-up.",
+            "default": false
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Category labels applied to the message.",
+            "default": []
+          },
+          "preview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short body preview text when returned by search."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "subject"
+        ],
+        "description": "Envelope summary of the message."
+      },
+      "body": {
+        "type": "string",
+        "description": "Plain-text body of the message."
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Attachment file name."
+            },
+            "content_type": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "MIME media type when reported."
+            },
+            "size": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "description": "Byte size when reported."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ]
+        },
+        "description": "Attachments listed on the message.",
+        "default": []
+      },
+      "message_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "RFC 5322 `Message-ID` header value."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "summary",
+      "body"
+    ]
+  },
+  "Folder": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Backend-local folder identifier."
+      },
+      "name": {
+        "type": "string",
+        "description": "Folder display name."
+      },
+      "path": {
+        "type": "string",
+        "description": "Slash-separated folder path from root."
+      },
+      "total": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Total message count when reported."
+      },
+      "unread": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Unread message count when reported."
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "name",
+      "path"
+    ]
+  },
+  "Query": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Server query expression or free text."
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Sender name or address filter."
+      },
+      "to": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Recipient name or address filter."
+      },
+      "subject": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Subject substring or query."
+      },
+      "folder": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Folder id, path, name, or well-known name."
+      },
+      "after": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Lower received date bound (ISO date)."
+      },
+      "before": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Upper received date bound (ISO date)."
+      },
+      "attachments": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Filter by attachment presence."
+      },
+      "unread": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Filter by unread state."
+      },
+      "flagged": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Filter by follow-up flag."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Maximum items to return in this page.",
+        "default": 25
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Number of matching items to skip.",
+        "default": 0
+      }
+    },
+    "additionalProperties": false
+  },
+  "Page": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Backend-local message identifier."
+            },
+            "conversation": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Conversation or thread identifier, when provided by the backend."
+            },
+            "folder": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Backend-local folder identifier containing the message."
+            },
+            "subject": {
+              "type": "string",
+              "description": "Message subject line."
+            },
+            "from": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Display name, or empty when omitted."
+                },
+                "address": {
+                  "type": "string",
+                  "description": "Mail address."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "address"
+              ],
+              "description": "Sender, if known."
+            },
+            "to": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Display name, or empty when omitted."
+                  },
+                  "address": {
+                    "type": "string",
+                    "description": "Mail address."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "address"
+                ]
+              },
+              "description": "Direct recipients.",
+              "default": []
+            },
+            "cc": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Display name, or empty when omitted."
+                  },
+                  "address": {
+                    "type": "string",
+                    "description": "Mail address."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "address"
+                ]
+              },
+              "description": "Copy recipients.",
+              "default": []
+            },
+            "received": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Received timestamp in ISO-8601 form when available."
+            },
+            "unread": {
+              "type": "boolean",
+              "description": "True if unread.",
+              "default": false
+            },
+            "attachments": {
+              "type": "boolean",
+              "description": "True if the message has file attachments.",
+              "default": false
+            },
+            "flagged": {
+              "type": "boolean",
+              "description": "True if flagged for follow-up.",
+              "default": false
+            },
+            "categories": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Category labels applied to the message.",
+              "default": []
+            },
+            "preview": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Short body preview text when returned by search."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "subject"
+          ]
+        },
+        "description": "Messages on this page.",
+        "default": []
+      },
+      "total": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 18446744073709551615,
+        "description": "Total match count when the backend reports it."
+      },
+      "more": {
+        "type": "boolean",
+        "description": "True when more matches exist past this page.",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "Draft": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "to": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Recipient addresses.",
+        "default": []
+      },
+      "cc": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Carbon-copy addresses.",
+        "default": []
+      },
+      "bcc": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Blind carbon-copy addresses.",
+        "default": []
+      },
+      "subject": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Message subject for new drafts."
+      },
+      "body": {
+        "type": "string",
+        "description": "Plain-text message body."
+      },
+      "reply_to": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Message id being replied to, when creating a reply draft."
+      },
+      "reply_all": {
+        "type": "boolean",
+        "description": "Reply to all recipients when `reply_to` is set.",
+        "default": false
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "body"
+    ]
+  },
+  "Change": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "move_to": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "Destination folder path, name, or well-known name; when set, messages are moved there."
       },
       "archive": {
-        "default": false,
+        "type": "boolean",
         "description": "True to archive the messages to the mailbox's Archive folder.",
-        "type": "boolean"
+        "default": false
+      },
+      "read": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "description": "Mark messages read (`Some(true)`) or unread (`Some(false)`)."
       },
       "flag": {
         "anyOf": [
           {
+            "type": "string",
             "enum": [
               "flagged",
               "complete",
               "none"
             ],
-            "type": "string",
             "x-enum-labels": {
-              "complete": "Marked completed.",
               "flagged": "Marked for follow-up.",
+              "complete": "Marked completed.",
               "none": "Follow-up flag cleared."
             }
           },
@@ -119,817 +913,23 @@
         ],
         "description": "Set, complete, or clear follow-up flag."
       },
-      "move_to": {
-        "description": "Destination folder path, name, or well-known name; when set, messages are moved there.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "read": {
-        "description": "Mark messages read (`Some(true)`) or unread (`Some(false)`).",
-        "type": [
-          "boolean",
-          "null"
-        ]
+      "add_categories": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Categories to add.",
+        "default": []
       },
       "remove_categories": {
-        "default": [],
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
         "description": "Categories to remove.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
+        "default": []
       }
     },
-    "type": "object"
-  },
-  "Draft": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "bcc": {
-        "default": [],
-        "description": "Blind carbon-copy addresses.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "body": {
-        "description": "Plain-text message body.",
-        "type": "string"
-      },
-      "cc": {
-        "default": [],
-        "description": "Carbon-copy addresses.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "reply_all": {
-        "default": false,
-        "description": "Reply to all recipients when `reply_to` is set.",
-        "type": "boolean"
-      },
-      "reply_to": {
-        "description": "Message id being replied to, when creating a reply draft.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "subject": {
-        "description": "Message subject for new drafts.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "to": {
-        "default": [],
-        "description": "Recipient addresses.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      }
-    },
-    "required": [
-      "body"
-    ],
-    "type": "object"
-  },
-  "Folder": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "id": {
-        "description": "Backend-local folder identifier.",
-        "type": "string"
-      },
-      "name": {
-        "description": "Folder display name.",
-        "type": "string"
-      },
-      "path": {
-        "description": "Slash-separated folder path from root.",
-        "type": "string"
-      },
-      "total": {
-        "description": "Total message count when reported.",
-        "maximum": 18446744073709551615,
-        "minimum": 0,
-        "type": [
-          "integer",
-          "null"
-        ]
-      },
-      "unread": {
-        "description": "Unread message count when reported.",
-        "maximum": 18446744073709551615,
-        "minimum": 0,
-        "type": [
-          "integer",
-          "null"
-        ]
-      }
-    },
-    "required": [
-      "id",
-      "name",
-      "path"
-    ],
-    "type": "object"
-  },
-  "Message": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "attachments": {
-        "default": [],
-        "description": "Attachments listed on the message.",
-        "items": {
-          "additionalProperties": false,
-          "properties": {
-            "content_type": {
-              "description": "MIME media type when reported.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "name": {
-              "description": "Attachment file name.",
-              "type": "string"
-            },
-            "size": {
-              "description": "Byte size when reported.",
-              "maximum": 18446744073709551615,
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "name"
-          ],
-          "type": "object"
-        },
-        "type": "array"
-      },
-      "body": {
-        "description": "Plain-text body of the message.",
-        "type": "string"
-      },
-      "message_id": {
-        "description": "RFC 5322 `Message-ID` header value.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "summary": {
-        "additionalProperties": false,
-        "description": "Envelope summary of the message.",
-        "properties": {
-          "attachments": {
-            "default": false,
-            "description": "True if the message has file attachments.",
-            "type": "boolean"
-          },
-          "categories": {
-            "default": [],
-            "description": "Category labels applied to the message.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "cc": {
-            "default": [],
-            "description": "Copy recipients.",
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "address": {
-                  "description": "Mail address.",
-                  "type": "string"
-                },
-                "name": {
-                  "description": "Display name, or empty when omitted.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "address"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "conversation": {
-            "description": "Conversation or thread identifier, when provided by the backend.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "flagged": {
-            "default": false,
-            "description": "True if flagged for follow-up.",
-            "type": "boolean"
-          },
-          "folder": {
-            "description": "Backend-local folder identifier containing the message.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "from": {
-            "additionalProperties": false,
-            "description": "Sender, if known.",
-            "properties": {
-              "address": {
-                "description": "Mail address.",
-                "type": "string"
-              },
-              "name": {
-                "description": "Display name, or empty when omitted.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "name",
-              "address"
-            ],
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "id": {
-            "description": "Backend-local message identifier.",
-            "type": "string"
-          },
-          "preview": {
-            "description": "Short body preview text when returned by search.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "received": {
-            "description": "Received timestamp in ISO-8601 form when available.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "subject": {
-            "description": "Message subject line.",
-            "type": "string"
-          },
-          "to": {
-            "default": [],
-            "description": "Direct recipients.",
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "address": {
-                  "description": "Mail address.",
-                  "type": "string"
-                },
-                "name": {
-                  "description": "Display name, or empty when omitted.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "address"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "unread": {
-            "default": false,
-            "description": "True if unread.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "subject"
-        ],
-        "type": "object"
-      }
-    },
-    "required": [
-      "summary",
-      "body"
-    ],
-    "type": "object"
-  },
-  "OpenMailbox": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "secret": {
-        "description": "The resolved secret when one is stored or read from `password_env`.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "writeOnly": true,
-        "x-sensitive": true
-      },
-      "settings": {
-        "description": "The account's non-secret settings as a JSON object keyed by the schema's members.",
-        "type": "string"
-      },
-      "timeout_secs": {
-        "description": "Maximum duration in seconds for one call to the mailbox.",
-        "maximum": 18446744073709551615,
-        "minimum": 0,
-        "type": "integer"
-      }
-    },
-    "required": [
-      "settings",
-      "timeout_secs"
-    ],
-    "type": "object"
-  },
-  "Page": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "items": {
-        "default": [],
-        "description": "Messages on this page.",
-        "items": {
-          "additionalProperties": false,
-          "properties": {
-            "attachments": {
-              "default": false,
-              "description": "True if the message has file attachments.",
-              "type": "boolean"
-            },
-            "categories": {
-              "default": [],
-              "description": "Category labels applied to the message.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "cc": {
-              "default": [],
-              "description": "Copy recipients.",
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "address": {
-                    "description": "Mail address.",
-                    "type": "string"
-                  },
-                  "name": {
-                    "description": "Display name, or empty when omitted.",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name",
-                  "address"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "conversation": {
-              "description": "Conversation or thread identifier, when provided by the backend.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "flagged": {
-              "default": false,
-              "description": "True if flagged for follow-up.",
-              "type": "boolean"
-            },
-            "folder": {
-              "description": "Backend-local folder identifier containing the message.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "from": {
-              "additionalProperties": false,
-              "description": "Sender, if known.",
-              "properties": {
-                "address": {
-                  "description": "Mail address.",
-                  "type": "string"
-                },
-                "name": {
-                  "description": "Display name, or empty when omitted.",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "address"
-              ],
-              "type": [
-                "object",
-                "null"
-              ]
-            },
-            "id": {
-              "description": "Backend-local message identifier.",
-              "type": "string"
-            },
-            "preview": {
-              "description": "Short body preview text when returned by search.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "received": {
-              "description": "Received timestamp in ISO-8601 form when available.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "subject": {
-              "description": "Message subject line.",
-              "type": "string"
-            },
-            "to": {
-              "default": [],
-              "description": "Direct recipients.",
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "address": {
-                    "description": "Mail address.",
-                    "type": "string"
-                  },
-                  "name": {
-                    "description": "Display name, or empty when omitted.",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "name",
-                  "address"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "unread": {
-              "default": false,
-              "description": "True if unread.",
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "id",
-            "subject"
-          ],
-          "type": "object"
-        },
-        "type": "array"
-      },
-      "more": {
-        "default": false,
-        "description": "True when more matches exist past this page.",
-        "type": "boolean"
-      },
-      "total": {
-        "description": "Total match count when the backend reports it.",
-        "maximum": 18446744073709551615,
-        "minimum": 0,
-        "type": [
-          "integer",
-          "null"
-        ]
-      }
-    },
-    "type": "object"
-  },
-  "Person": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "address": {
-        "description": "Mail address.",
-        "type": "string"
-      },
-      "name": {
-        "description": "Display name, or empty when omitted.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "name",
-      "address"
-    ],
-    "type": "object"
-  },
-  "PreparedAccount": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "check_urls": {
-        "default": [],
-        "description": "URLs the account connects to, for host plain-HTTP advisory notes.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "details": {
-        "default": [],
-        "description": "Short human-readable summary details (such as mailbox address, server, or profile) for listings.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "needs_secret": {
-        "default": false,
-        "description": "Whether opening this account relies on a stored secret or environment variable.",
-        "type": "boolean"
-      },
-      "state": {
-        "description": "Optional status wording shown in account listings when no generic password status applies.",
-        "type": [
-          "string",
-          "null"
-        ]
-      }
-    },
-    "type": "object"
-  },
-  "Query": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "after": {
-        "description": "Lower received date bound (ISO date).",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "attachments": {
-        "description": "Filter by attachment presence.",
-        "type": [
-          "boolean",
-          "null"
-        ]
-      },
-      "before": {
-        "description": "Upper received date bound (ISO date).",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "flagged": {
-        "description": "Filter by follow-up flag.",
-        "type": [
-          "boolean",
-          "null"
-        ]
-      },
-      "folder": {
-        "description": "Folder id, path, name, or well-known name.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "from": {
-        "description": "Sender name or address filter.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "limit": {
-        "default": 25,
-        "description": "Maximum items to return in this page.",
-        "maximum": 18446744073709551615,
-        "minimum": 0,
-        "type": "integer"
-      },
-      "offset": {
-        "default": 0,
-        "description": "Number of matching items to skip.",
-        "maximum": 18446744073709551615,
-        "minimum": 0,
-        "type": "integer"
-      },
-      "subject": {
-        "description": "Subject substring or query.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "text": {
-        "description": "Server query expression or free text.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "to": {
-        "description": "Recipient name or address filter.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "unread": {
-        "description": "Filter by unread state.",
-        "type": [
-          "boolean",
-          "null"
-        ]
-      }
-    },
-    "type": "object"
-  },
-  "Summary": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "attachments": {
-        "default": false,
-        "description": "True if the message has file attachments.",
-        "type": "boolean"
-      },
-      "categories": {
-        "default": [],
-        "description": "Category labels applied to the message.",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "cc": {
-        "default": [],
-        "description": "Copy recipients.",
-        "items": {
-          "additionalProperties": false,
-          "properties": {
-            "address": {
-              "description": "Mail address.",
-              "type": "string"
-            },
-            "name": {
-              "description": "Display name, or empty when omitted.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "name",
-            "address"
-          ],
-          "type": "object"
-        },
-        "type": "array"
-      },
-      "conversation": {
-        "description": "Conversation or thread identifier, when provided by the backend.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "flagged": {
-        "default": false,
-        "description": "True if flagged for follow-up.",
-        "type": "boolean"
-      },
-      "folder": {
-        "description": "Backend-local folder identifier containing the message.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "from": {
-        "additionalProperties": false,
-        "description": "Sender, if known.",
-        "properties": {
-          "address": {
-            "description": "Mail address.",
-            "type": "string"
-          },
-          "name": {
-            "description": "Display name, or empty when omitted.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "address"
-        ],
-        "type": [
-          "object",
-          "null"
-        ]
-      },
-      "id": {
-        "description": "Backend-local message identifier.",
-        "type": "string"
-      },
-      "preview": {
-        "description": "Short body preview text when returned by search.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "received": {
-        "description": "Received timestamp in ISO-8601 form when available.",
-        "type": [
-          "string",
-          "null"
-        ]
-      },
-      "subject": {
-        "description": "Message subject line.",
-        "type": "string"
-      },
-      "to": {
-        "default": [],
-        "description": "Direct recipients.",
-        "items": {
-          "additionalProperties": false,
-          "properties": {
-            "address": {
-              "description": "Mail address.",
-              "type": "string"
-            },
-            "name": {
-              "description": "Display name, or empty when omitted.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "name",
-            "address"
-          ],
-          "type": "object"
-        },
-        "type": "array"
-      },
-      "unread": {
-        "default": false,
-        "description": "True if unread.",
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "id",
-      "subject"
-    ],
-    "type": "object"
-  },
-  "ValidateRequest": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "additionalProperties": false,
-    "properties": {
-      "has_secret": {
-        "default": false,
-        "description": "Whether a secret is available for this account (saved in the account store, set in `password_env`, or provided during add).",
-        "type": "boolean"
-      },
-      "settings": {
-        "description": "The account's settings as a JSON object keyed by the schema's members.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "settings"
-    ],
-    "type": "object"
+    "additionalProperties": false
   }
 }

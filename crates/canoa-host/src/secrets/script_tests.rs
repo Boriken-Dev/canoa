@@ -69,6 +69,8 @@ fn take(from: &Mutex<Vec<u8>>, into: &mut [u8]) -> i64 {
     i64::try_from(n).unwrap()
 }
 
+impl coqui_acp_api::SpawnedProcessOffers for Canned {}
+
 impl SpawnedProcess for Canned {
     fn write(&self, _: &[u8]) -> Result<(), ProviderError> {
         Ok(())
@@ -141,6 +143,8 @@ fn failed(why: &str) -> Canned {
         hangs: false,
     }
 }
+
+impl coqui_acp_api::ProcessSpawnerOffers for StandIn {}
 
 impl ProcessSpawner for StandIn {
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {

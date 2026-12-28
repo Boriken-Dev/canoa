@@ -17,11 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::{
-    FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
-};
+use coqui_acp_api::{HarnessNotice, ProcessSpawner, SpawnSpec, SpawnedProcess};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -273,14 +270,11 @@ struct Timed {
     trace: Arc<Trace>,
 }
 
-impl ProcessSpawner for Timed {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
-        self.inner.has_slot(slot)
-    }
+impl canoa::environment::spawner::ProcessSpawnerWrapper for Timed {
+    const KNOWS: u32 = 0;
 
-    fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
-        self.inner.describe()
+    fn inner(&self) -> &dyn ProcessSpawner {
+        &*self.inner
     }
 
     fn spawn(&self, spec: SpawnSpec) -> Result<Object<dyn SpawnedProcess>, ProviderError> {
@@ -307,27 +301,6 @@ impl ProcessSpawner for Timed {
             error_seen: AtomicBool::new(false),
         }
         .into_object())
-    }
-
-    fn write_file(
-        &self,
-        path: &str,
-        bytes: Secret<SecretBytes>,
-        private: bool,
-    ) -> Result<(), ProviderError> {
-        self.inner.write_file(path, bytes, private)
-    }
-
-    fn read_file(&self, path: &str, max_bytes: u64) -> Result<Secret<SecretBytes>, ProviderError> {
-        self.inner.read_file(path, max_bytes)
-    }
-
-    fn file_info(&self, path: &str) -> Result<Option<FileInfo>, ProviderError> {
-        self.inner.file_info(path)
-    }
-
-    fn remove_file(&self, path: &str) -> Result<(), ProviderError> {
-        self.inner.remove_file(path)
     }
 
     fn notice(&self, notice: HarnessNotice) -> Result<(), ProviderError> {
@@ -370,10 +343,11 @@ struct TimedProcess {
     error_seen: AtomicBool,
 }
 
-impl SpawnedProcess for TimedProcess {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::spawner::SpawnedProcessSlot) -> bool {
-        self.inner.has_slot(slot)
+impl canoa::environment::spawner::SpawnedProcessWrapper for TimedProcess {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn SpawnedProcess {
+        &*self.inner
     }
 
     fn write(&self, bytes: &[u8]) -> Result<(), ProviderError> {

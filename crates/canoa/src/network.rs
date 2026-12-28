@@ -651,7 +651,7 @@ impl Network {
         }
         let tls = self.tls.clone().build()?;
         let connector = self.connector(&tls)?;
-        Ok(Some(connector.connect_url(self.dialing(), url)?))
+        self.connect_url(&connector, url).map(Some)
     }
 
     /// A connection to the host and port of `url` as [`tunnel`](Self::tunnel) reaches it (through the proxy this network
@@ -780,7 +780,7 @@ impl Network {
             .map_err(|_| NetworkError::new("the address names no valid server name"))?;
         let tls = tls.build()?;
         let connector = self.connector(&tls)?;
-        let connection = connector.connect_url(self.dialing(), url)?;
+        let connection = self.connect_url(&connector, url)?;
         let config = tls.client_config(&host)?;
         let session = ClientConnection::new(config, name)
             .map_err(|error| NetworkError::new(alloc::format!("TLS to {host}: {error}")))?;
@@ -804,6 +804,24 @@ impl Network {
                 .map(|info| data_encoding::HEXLOWER.encode(info.fingerprint())),
         };
         Ok(SecureConnection { stream, server })
+    }
+
+    fn connect_url(
+        &self,
+        connector: &ProxyConnector,
+        url: &str,
+    ) -> Result<Connection, NetworkError> {
+        connector.connect_url(self.dialing(), url).map_err(|error| {
+            let Ok(url) = url::Url::parse(url.trim()) else {
+                return NetworkError::from(error);
+            };
+            match (url.host(), url.port_or_known_default()) {
+                (Some(host), Some(port)) => {
+                    NetworkError::new(alloc::format!("connecting to {host}:{port}: {error}"))
+                }
+                _ => NetworkError::from(error),
+            }
+        })
     }
 
     fn connector(&self, tls: &Tls) -> Result<ProxyConnector, NetworkError> {
@@ -932,6 +950,23 @@ fn read_identity(path: &Path) -> Result<Identity, NetworkError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_tunnel_reports_the_host_and_port_without_the_url() {
+        let network = Network::new(&NetworkSettings {
+            proxy: ProxyChoice::None,
+            ..NetworkSettings::default()
+        })
+        .expect("a direct network");
+        let why = network
+            .secure_tunnel("https://127.0.0.1:0/private?token=sample-secret")
+            .map(|_| ())
+            .expect_err("port zero cannot accept a connection")
+            .to_string();
+        assert!(why.contains("127.0.0.1:0"), "{why}");
+        assert!(!why.contains("private"), "{why}");
+        assert!(!why.contains("sample-secret"), "{why}");
+    }
 
     #[test]
     fn a_revoked_network_refuses_each_request_made_with_it_afterwards() {

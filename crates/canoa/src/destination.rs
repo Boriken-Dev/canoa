@@ -1,6 +1,7 @@
 //! The settings that accompany a saved secret.
 use crate::settings_section::SECRET_PLACEHOLDER;
 use alloc::collections::{BTreeMap, BTreeSet};
+use guatiao::schema::vocab::{X_DESTINATION, X_IDENTITY};
 use serde_json::{Map, Value};
 
 /// How much of a form must agree to keep a secret.
@@ -42,6 +43,7 @@ fn child(prefix: &str, key: &str) -> String {
 #[derive(Default)]
 struct Form {
     addresses: Destination,
+    servers: BTreeSet<String>,
     /// The domains of the mail addresses, by path: a server is looked up by one where the form names none.
     mail: Destination,
     settings: BTreeMap<String, Value>,
@@ -85,6 +87,76 @@ fn member_shapes<'a>(schemas: &[&'a Value], name: &str) -> Vec<&'a Value> {
     found
 }
 
+/// What a wrapper that only says "this, or null", or holds a lone `allOf`, wraps: the wrappers `guatiao::schema::unredact`
+/// reads through.
+// typed-boundary: free-form the provider writes its schema
+fn wrapped(schema: &Value) -> Option<&Value> {
+    let typed = schema.get("type").is_some();
+    if !typed && let Some([one, other]) = schema["anyOf"].as_array().map(Vec::as_slice) {
+        let null = |arm: &Value| arm["type"] == "null" || arm.get("const") == Some(&Value::Null);
+        let inner = match (null(one), null(other)) {
+            (true, false) => Some(other),
+            (false, true) => Some(one),
+            _ => None,
+        };
+        if inner.is_some_and(Value::is_object) {
+            return inner;
+        }
+    }
+    let beside = ["type", "enum", "const", "anyOf", "oneOf"];
+    match schema["allOf"].as_array().map(Vec::as_slice) {
+        Some([only]) if beside.iter().all(|word| schema.get(word).is_none()) => Some(only),
+        _ => None,
+    }
+}
+
+/// Whether a member's schema says its value names the row it is in.
+// typed-boundary: free-form the provider writes its schema
+fn names_its_row(schema: &Value) -> bool {
+    schema[X_IDENTITY] == true
+        || schema["allOf"]
+            .as_array()
+            .is_some_and(|all| all.iter().any(names_its_row))
+        || wrapped(schema).is_some_and(names_its_row)
+}
+
+/// The members that name a row of a list of `items`. They are found where `guatiao::schema::unredact` finds them and nowhere
+/// else: a list it restores by position must not be checked by name.
+// typed-boundary: free-form the provider writes its schema
+fn identity_keys<'a>(mut items: &'a Value, found: &mut BTreeSet<&'a str>) {
+    while let Some(inner) = wrapped(items) {
+        items = inner;
+    }
+    let mut add = |object: &'a Value| {
+        for (name, field) in object["properties"].as_object().into_iter().flatten() {
+            if names_its_row(field) {
+                found.insert(name);
+            }
+        }
+    };
+    let object = match &items["type"] {
+        Value::String(kind) => kind == "object",
+        Value::Array(kinds) => {
+            kinds.iter().any(|kind| kind == "object")
+                && kinds.iter().all(|kind| kind == "object" || kind == "null")
+        }
+        _ => false,
+    };
+    if object && items.get("x-variant-tag").is_some() {
+        items["oneOf"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .for_each(add);
+    } else if object {
+        add(items);
+    } else if items.get("type").is_none() {
+        for arm in items["anyOf"].as_array().into_iter().flatten() {
+            identity_keys(arm, found);
+        }
+    }
+}
+
 /// Whether a value is something: null and empty are nothing.
 // typed-boundary: free-form any setting's value
 fn something(value: &Value) -> bool {
@@ -108,11 +180,11 @@ impl Form {
         let mut top = Vec::new();
         shapes(schema, &mut top);
         for (key, value) in values {
-            form.visit(&member_shapes(&top, key), key, key, value);
+            form.visit(&member_shapes(&top, key), key, key, value, false);
         }
         for (path, domain) in core::mem::take(&mut form.mail) {
             // Beside a server it is only whose mail it is.
-            if !form.addresses.keys().any(|at| level(at) == level(&path)) {
+            if !form.servers.contains(level(&path)) {
                 form.addresses.insert(path, domain);
             }
         }
@@ -120,7 +192,7 @@ impl Form {
     }
 
     // typed-boundary: free-form nested object members and items are described by the provider
-    fn visit(&mut self, schemas: &[&Value], path: &str, key: &str, value: &Value) {
+    fn visit(&mut self, schemas: &[&Value], path: &str, key: &str, value: &Value, marked: bool) {
         // The placeholder is a secret left as it was, wherever it stands and whatever the schema says.
         if value == SECRET_PLACEHOLDER {
             self.secrets.push(path.to_owned());
@@ -136,6 +208,11 @@ impl Form {
             }
             return;
         }
+        // A mark that compares origins counts any change of a value that is no address of the web.
+        let marked = marked
+            || schemas
+                .iter()
+                .any(|schema| schema[X_DESTINATION] == true || schema[X_DESTINATION] == "origin");
         match value {
             Value::Object(map) => {
                 for (name, item) in map {
@@ -144,6 +221,7 @@ impl Form {
                         &child(path, name),
                         name,
                         item,
+                        marked,
                     );
                 }
             }
@@ -155,7 +233,7 @@ impl Form {
                     shapes(&schema["items"], &mut each);
                 }
                 for (index, item) in items.iter().enumerate() {
-                    self.visit(&each, &format!("{path}[{index}]"), key, item);
+                    self.visit(&each, &format!("{path}[{index}]"), key, item, marked);
                 }
             }
             _ => {
@@ -178,10 +256,14 @@ impl Form {
                 let mail = says(&["email", "mail"]);
                 if let Some(url) = value.as_str().and_then(origin) {
                     self.addresses.insert(path.to_owned(), url);
+                    self.servers.insert(level(path).to_owned());
                 } else if let Some(domain) = value.as_str().filter(|_| mail).and_then(mail_domain) {
                     self.mail.insert(path.to_owned(), domain);
-                } else if address && something(value) {
+                } else if (address || marked) && something(value) {
                     self.addresses.insert(path.to_owned(), value.to_string());
+                    if address {
+                        self.servers.insert(level(path).to_owned());
+                    }
                 }
                 if !shown_name(key) || !value.is_string() {
                     self.settings.insert(path.to_owned(), value.clone());
@@ -497,23 +579,81 @@ pub fn check_kept(
     let stored = Value::Object(stored.clone());
     let submitted = Value::Object(submitted.clone());
     for secret in new.secrets {
-        check_rows(&stored, &submitted, &secret)?;
+        check_rows(rule, schema, &stored, &submitted, &secret)?;
     }
     Ok(())
 }
 
 // typed-boundary: free-form the provider defines each setting and each row in its schema
-fn check_rows(mut old: &Value, mut new: &Value, secret: &str) -> Result<(), Refused> {
+fn check_rows(
+    rule: Keep,
+    schema: &Value,
+    mut old: &Value,
+    mut new: &Value,
+    secret: &str,
+) -> Result<(), Refused> {
+    let mut schemas = Vec::new();
+    shapes(schema, &mut schemas);
     for part in secret.split('.') {
         let mut pieces = part.split('[');
         let member = pieces.next().unwrap_or_default();
         old = &old[member];
         new = &new[member];
+        schemas = member_shapes(&schemas, member);
         for piece in pieces {
             let index = piece
                 .trim_end_matches(']')
                 .parse::<usize>()
                 .map_err(|_| refusal(secret, member))?;
+            // An optional list is the list beside null, so the rows' schema may stand under a branch.
+            let rows: Vec<&Value> = schemas
+                .iter()
+                .map(|schema| &schema["items"])
+                .filter(|items| items.is_object())
+                .collect();
+            let mut each = Vec::new();
+            let mut identity = BTreeSet::new();
+            for items in &rows {
+                shapes(items, &mut each);
+                identity_keys(items, &mut identity);
+            }
+            if !identity.is_empty() {
+                let submitted = &new[index];
+                let named = |row: &Value| {
+                    identity.iter().all(|key| {
+                        let id = &submitted[*key];
+                        (id.is_number() || id.as_str().is_some_and(|s| !s.trim().is_empty()))
+                            && id == &row[*key]
+                    })
+                };
+                let unique = |rows: &Value| {
+                    rows.as_array()
+                        .is_some_and(|rows| rows.iter().filter(|row| named(row)).count() == 1)
+                };
+                if !unique(old) || !unique(new) {
+                    return Err(refusal(secret, member));
+                }
+                let stored_index = old
+                    .as_array()
+                    .and_then(|rows| rows.iter().position(named))
+                    .ok_or_else(|| refusal(secret, member))?;
+                old = &old[stored_index];
+                if stored_index != index {
+                    let stored = old.as_object().ok_or_else(|| refusal(secret, member))?;
+                    let submitted = submitted
+                        .as_object()
+                        .ok_or_else(|| refusal(secret, member))?;
+                    let any = rows.iter().map(|&items| items.clone()).collect();
+                    let row =
+                        Value::Object(Map::from_iter([("anyOf".to_owned(), Value::Array(any))]));
+                    // Positional checks above cannot see an address moved from one named row to another.
+                    return check_kept(rule, &row, stored, submitted)
+                        .map_err(|why| refusal(secret, &why.setting));
+                }
+                new = submitted;
+                schemas = each;
+                continue;
+            }
             let unique = ["id", "name", "host", "url", "address", "server"]
                 .iter()
                 .any(|&key| {
@@ -531,6 +671,7 @@ fn check_rows(mut old: &Value, mut new: &Value, secret: &str) -> Result<(), Refu
             }
             old = &old[index];
             new = &new[index];
+            schemas = each;
         }
     }
     Ok(())
@@ -617,6 +758,151 @@ mod tests {
         assert!(save(&sent).is_err());
         sent["rows"].as_array_mut().expect("list").swap(0, 1);
         assert!(save(&sent).is_err());
+    }
+
+    #[test]
+    fn marked_trust_settings_bind_a_saved_password() {
+        let schema = json!({"properties": {
+            "password": {"writeOnly": true}, "tls": {"x-destination": true},
+            "ca_file": {"x-destination": true}, "allow_plain": {"x-destination": true}
+        }});
+        let stored = json!({"password": "sample", "tls": true, "ca_file": "roots.pem", "allow_plain": false});
+        for (key, value) in [
+            ("tls", json!(false)),
+            ("ca_file", json!("other.pem")),
+            ("allow_plain", json!(true)),
+        ] {
+            let mut sent = stored.clone();
+            sent["password"] = json!(SECRET_PLACEHOLDER);
+            sent[key] = value;
+            assert_eq!(
+                check_kept(
+                    Keep::Destination,
+                    &schema,
+                    stored.as_object().unwrap(),
+                    sent.as_object().unwrap()
+                ),
+                Err(refusal("password", key))
+            );
+        }
+    }
+
+    #[test]
+    fn a_marked_auth_setting_does_not_stand_in_for_a_mail_server() {
+        let schema = json!({"properties": {
+            "password": {"writeOnly": true}, "auth": {"x-destination": true},
+            "email": {"title": "Email address"}
+        }});
+        let stored = json!({"password": "sample", "auth": "basic", "email": "ana@one.test"});
+        let sent =
+            json!({"password": SECRET_PLACEHOLDER, "auth": "basic", "email": "ana@two.test"});
+        assert_eq!(
+            check_kept(
+                Keep::Destination,
+                &schema,
+                stored.as_object().unwrap(),
+                sent.as_object().unwrap()
+            ),
+            Err(refusal("password", "email"))
+        );
+    }
+
+    #[test]
+    fn a_named_row_keeps_its_own_password_when_the_first_row_is_removed() {
+        let schema = json!({"type": "object", "properties": {
+            "server": {"type": "string", "x-destination": "origin"},
+            "rows": {"type": "array", "items": {"type": "object", "properties": {
+                "alias": {"type": "string", "x-identity": true},
+                "password": {"type": "string", "writeOnly": true}
+            }}}
+        }});
+        let stored = json!({"server": "https://one.test", "rows": [
+            {"alias": "first", "password": "sample-one"},
+            {"alias": "second", "password": "sample-two"}
+        ]});
+        let sent = json!({"server": "https://one.test", "rows": [
+            {"alias": "second", "password": SECRET_PLACEHOLDER}
+        ]});
+        assert_eq!(
+            check_kept(
+                Keep::Destination,
+                &schema,
+                stored.as_object().unwrap(),
+                sent.as_object().unwrap()
+            ),
+            Ok(())
+        );
+        let convert = |value: &Value| {
+            guatiao_serde::adapt::to_value_in(value, guatiao::Alloc::rust()).unwrap()
+        };
+        let schema = convert(&schema);
+        let kept = guatiao::schema::unredact(
+            guatiao::schema::SchemaRef::new(&schema).unwrap(),
+            &convert(&sent),
+            &convert(&stored),
+            SECRET_PLACEHOLDER,
+        )
+        .unwrap();
+        let kept: Value = guatiao_serde::adapt::from_value(&kept).unwrap();
+        assert_eq!(kept["rows"][0]["password"], "sample-two");
+    }
+
+    #[cfg(feature = "speech-builtin")]
+    #[test]
+    fn a_saved_key_stays_when_only_the_path_of_its_endpoint_changes() {
+        use crate::speech::builtin::{EndpointSaySettings, EndpointSettings};
+        use guatiao::Schema as _;
+
+        let held = |value: &Value| {
+            guatiao_serde::adapt::to_value_in(value, guatiao::Alloc::rust()).unwrap()
+        };
+        let stored = json!({"url": "https://speech.example.test/v1/a", "key": "sample"});
+        for schema in [
+            EndpointSettings::schema().unwrap(),
+            EndpointSaySettings::schema().unwrap(),
+        ] {
+            let restored = |url: &str| {
+                guatiao::schema::unredact(
+                    guatiao::schema::SchemaRef::new(&schema).unwrap(),
+                    &held(&json!({"url": url, "key": SECRET_PLACEHOLDER})),
+                    &held(&stored),
+                    SECRET_PLACEHOLDER,
+                )
+            };
+            assert!(restored("https://speech.example.test/v2/a").is_ok());
+            assert!(restored("https://other.example.test/v1/a").is_err());
+        }
+    }
+
+    #[test]
+    fn an_optional_list_of_named_rows_keeps_each_password_with_its_own_server() {
+        // The list is optional and its rows name themselves; nothing here marks the server.
+        let schema = json!({"properties": {"rows": {"anyOf": [{"type": "array", "items": {
+            "type": "object", "properties": {
+                "alias": {"anyOf": [{"type": "string", "x-identity": true}, {"type": "null"}]},
+                "password": {"type": "string", "writeOnly": true}
+            }}}, {"type": "null"}]}}});
+        let stored = json!({"rows": [
+            {"alias": "first", "host": "one.test", "password": "sample-one"},
+            {"alias": "second", "host": "two.test", "password": "sample-two"}
+        ]});
+        let sent = |first: &str, second: &str| {
+            json!({"rows": [
+                {"alias": first, "host": "one.test", "password": SECRET_PLACEHOLDER},
+                {"alias": second, "host": "two.test", "password": SECRET_PLACEHOLDER}
+            ]})
+        };
+        let save = |values: &Value| {
+            check_kept(
+                Keep::Destination,
+                &schema,
+                stored.as_object().unwrap(),
+                values.as_object().unwrap(),
+            )
+        };
+        assert_eq!(save(&sent("first", "second")), Ok(()));
+        // The rows are restored by name, so each password would go to the other row's server.
+        assert!(save(&sent("second", "first")).is_err());
     }
 }
 

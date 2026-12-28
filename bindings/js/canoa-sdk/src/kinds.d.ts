@@ -1371,6 +1371,50 @@ export interface HostTerminalSession {
    * `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
    */
   signal?(name: string): unknown;
+  /**
+   * What a person should be told since this was last asked. It is asked after a read, whatever the read answered.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   */
+  notices?(): unknown;
+  /**
+   * Holds the line in the Break condition for `millis` milliseconds, and returns when it is over.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when it has none (the source does not offer `break`), `GONE` when the device went away.
+   */
+  sendBreak?(millis: bigint): void;
+  /**
+   * The settings of the serial line, those that are known.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when it is no line (the source does not offer `line`), `GONE` when the device went away.
+   */
+  line?(): unknown;
+  /**
+   * Changes what `line` names of the serial line's settings, for everybody who uses it, and answers them all as
+   * they are then. They hold until they are changed again or the source is built anew.
+   *
+   * # Errors
+   *
+   * As `line`, and `BAD_VALUE` for a setting no line has. The line is then as it was.
+   */
+  setLine?(line: g.Ref): unknown;
+  /**
+   * Why the terminal is over, when the source knows more than that its program ended: it was closed, the link to
+   * the machine was lost, the device is gone. `None` while it goes on, and for a program that came to its own end.
+   * It is asked after `read` answered `-1` or failed and after `exit` answered; a console whose `read` answers `-1`
+   * ends with it.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   */
+  ending?(): unknown;
 }
 
 /** A caller's handle on a `host_terminal_session` table or object: a method per slot. */
@@ -1440,6 +1484,60 @@ export interface HostTerminalSessionRemote extends k.RemoteBase<typeof HostTermi
    * Throws `Unsupported` when the table lacks it: `has()` asks first.
    */
   signal(name: string): g.Value;
+  /**
+   * What a person should be told since this was last asked. It is asked after a read, whatever the read answered.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  notices(): g.Value;
+  /**
+   * Holds the line in the Break condition for `millis` milliseconds, and returns when it is over.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when it has none (the source does not offer `break`), `GONE` when the device went away.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  sendBreak(millis: number | bigint): void;
+  /**
+   * The settings of the serial line, those that are known.
+   *
+   * # Errors
+   *
+   * `UNSUPPORTED` when it is no line (the source does not offer `line`), `GONE` when the device went away.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  line(): g.Value;
+  /**
+   * Changes what `line` names of the serial line's settings, for everybody who uses it, and answers them all as
+   * they are then. They hold until they are changed again or the source is built anew.
+   *
+   * # Errors
+   *
+   * As `line`, and `BAD_VALUE` for a setting no line has. The line is then as it was.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  setLine(line: unknown): g.Value;
+  /**
+   * Why the terminal is over, when the source knows more than that its program ended: it was closed, the link to
+   * the machine was lost, the device is gone. `None` while it goes on, and for a program that came to its own end.
+   * It is asked after `read` answered `-1` or failed and after `exit` answered; a console whose `read` answers `-1`
+   * ends with it.
+   *
+   * # Errors
+   *
+   * Never, by default.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  ending(): g.Value;
 }
 
 /** One open terminal. Every method takes `&self`: the host reads on one thread and writes on another. */

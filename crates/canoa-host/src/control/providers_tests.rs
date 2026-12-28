@@ -76,6 +76,8 @@ mod standin {
         )
     }
 
+    impl coqui_acp_api::AccountProviderOffers for ZedAccounts {}
+
     impl AccountProvider for ZedAccounts {
         fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
             Ok(AccountProviderInfo::new("Zed accounts"))
@@ -161,6 +163,8 @@ mod standin {
     #[derive(Default, Debug, Provider)]
     #[provider(AccountProvider, id = "gate_accounts", crate = ::coqui_acp_api::guatiao)]
     pub(super) struct GateAccounts;
+
+    impl coqui_acp_api::AccountProviderOffers for GateAccounts {}
 
     impl AccountProvider for GateAccounts {
         fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {

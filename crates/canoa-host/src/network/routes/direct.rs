@@ -16,13 +16,13 @@ use super::shared::{Lease, judge, tls};
 pub struct DirectSettings {
     /// `system` (what a browser here would send, from the operating system's keystores), `none`, or the path of a PEM file
     /// holding a certificate chain and its unencrypted private key.
-    #[schema(advanced, section = "tls", title = "Client certificate")]
+    #[schema(advanced, section = "tls", title = "Client certificate", destination)]
     pub client_certificate: Option<String>,
     /// Trust exactly the certificates of this PEM file, replacing the system's trust.
-    #[schema(advanced, section = "tls", title = "Trust only this file")]
+    #[schema(advanced, section = "tls", title = "Trust only this file", destination)]
     pub ca_file: Option<String>,
     /// `system` or `git`.
-    #[schema(advanced, section = "tls", title = "Git's TLS library")]
+    #[schema(advanced, section = "tls", title = "Git's TLS library", destination)]
     pub git_tls: Option<String>,
 }
 

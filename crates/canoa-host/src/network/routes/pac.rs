@@ -19,12 +19,12 @@ use super::shared::{Lease, absolute, judge, tls};
 )]
 pub struct PacSettings {
     /// Where the script is: a URL, a `file:` URL or a path.
-    #[schema(section = "script", title = "Script location")]
+    #[schema(section = "script", title = "Script location", destination)]
     #[form(placeholder = "http://wpad.example.com/proxy.pac")]
     #[map(default)]
     pub location: String,
     /// The hosts that go direct, in `NO_PROXY` form, replacing the system's list.
-    #[schema(section = "script", title = "Hosts that go direct")]
+    #[schema(section = "script", title = "Hosts that go direct", destination)]
     pub no_proxy: Option<Vec<String>>,
     /// A login for every proxy the script names that names none of its own.
     #[schema(section = "login", title = "User name")]
@@ -33,16 +33,21 @@ pub struct PacSettings {
     #[schema(section = "login", title = "Password variable")]
     pub password_env: Option<String>,
     /// Whether a proxy that asks for Negotiate or NTLM is answered with the logon session.
-    #[schema(advanced, section = "login", title = "Answer Negotiate login")]
+    #[schema(
+        advanced,
+        section = "login",
+        title = "Answer Negotiate login",
+        destination
+    )]
     pub negotiate: Option<bool>,
     /// `system`, `none`, or the path of a PEM file holding a certificate chain and its unencrypted private key.
-    #[schema(advanced, section = "tls", title = "Client certificate")]
+    #[schema(advanced, section = "tls", title = "Client certificate", destination)]
     pub client_certificate: Option<String>,
     /// Trust exactly the certificates of this PEM file, replacing the system's trust.
-    #[schema(advanced, section = "tls", title = "Trust only this file")]
+    #[schema(advanced, section = "tls", title = "Trust only this file", destination)]
     pub ca_file: Option<String>,
     /// `system` or `git`.
-    #[schema(advanced, section = "tls", title = "Git's TLS library")]
+    #[schema(advanced, section = "tls", title = "Git's TLS library", destination)]
     pub git_tls: Option<String>,
 }
 

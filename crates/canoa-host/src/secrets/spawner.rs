@@ -6,11 +6,8 @@
     reason = "paths are std's"
 )]
 
-use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
-use coqui_acp_api::{
-    FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
-};
+use coqui_acp_api::{ProcessSpawner, SpawnSpec, SpawnedProcess};
 use coqui_acp_harness::LocalSpawner;
 
 use crate::store::runtimes::secret_programs;
@@ -35,44 +32,16 @@ fn resolved_in(program: &str, allowed: &[String]) -> String {
 
 struct Managed(LocalSpawner);
 
-impl ProcessSpawner for Managed {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
-        self.0.has_slot(slot)
-    }
+impl canoa::environment::spawner::ProcessSpawnerWrapper for Managed {
+    const KNOWS: u32 = 0;
 
-    fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
-        self.0.describe()
+    fn inner(&self) -> &dyn ProcessSpawner {
+        &self.0
     }
 
     fn spawn(&self, mut spec: SpawnSpec) -> Result<Object<dyn SpawnedProcess>, ProviderError> {
         spec.program = resolved(&spec.program);
         self.0.spawn(spec)
-    }
-
-    fn write_file(
-        &self,
-        path: &str,
-        bytes: Secret<SecretBytes>,
-        private: bool,
-    ) -> Result<(), ProviderError> {
-        self.0.write_file(path, bytes, private)
-    }
-
-    fn read_file(&self, path: &str, max_bytes: u64) -> Result<Secret<SecretBytes>, ProviderError> {
-        self.0.read_file(path, max_bytes)
-    }
-
-    fn file_info(&self, path: &str) -> Result<Option<FileInfo>, ProviderError> {
-        self.0.file_info(path)
-    }
-
-    fn remove_file(&self, path: &str) -> Result<(), ProviderError> {
-        self.0.remove_file(path)
-    }
-
-    fn notice(&self, notice: HarnessNotice) -> Result<(), ProviderError> {
-        self.0.notice(notice)
     }
 }
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from guatiao import Ref, Value
-from guatiao.kinds import I64, U16, U32, U64, U8, KindProtocol, Lent, Taken, ValueAnswer, fallible, required
+from guatiao.kinds import I64, U16, U32, U64, U8, KindProtocol, Lent, Taken, ValueAnswer, fallible, required, since
 
 
 class SpawnedProcess(KindProtocol, Protocol, kind="spawned_process", floor_hash=3306532587, is_object=True):
@@ -559,7 +559,7 @@ class HostExecProcess(KindProtocol, Protocol, kind="host_exec_process", floor_ha
         ...
 
 
-class HostTerminalSession(KindProtocol, Protocol, kind="host_terminal_session", floor_hash=1879845119, is_object=True):
+class HostTerminalSession(KindProtocol, Protocol, kind="host_terminal_session", floor_hash=1879845119, generations=(2655871301, 577826622), is_object=True):
     """One open terminal. Every method takes `&self`: the host reads on one thread and writes on another."""
 
     @required
@@ -636,6 +636,65 @@ class HostTerminalSession(KindProtocol, Protocol, kind="host_terminal_session", 
         # Errors
 
         `UNSUPPORTED` when the source has no program to signal (it lacks `signals`).
+        """
+        ...
+
+    @since(1)
+    @fallible
+    def notices(self) -> ValueAnswer:
+        """What a person should be told since this was last asked. It is asked after a read, whatever the read answered.
+
+        # Errors
+
+        Never, by default.
+        """
+        ...
+
+    @since(2)
+    @fallible
+    def send_break(self, millis: U64) -> None:
+        """Holds the line in the Break condition for `millis` milliseconds, and returns when it is over.
+
+        # Errors
+
+        `UNSUPPORTED` when it has none (the source does not offer `break`), `GONE` when the device went away.
+        """
+        ...
+
+    @since(2)
+    @fallible
+    def line(self) -> ValueAnswer:
+        """The settings of the serial line, those that are known.
+
+        # Errors
+
+        `UNSUPPORTED` when it is no line (the source does not offer `line`), `GONE` when the device went away.
+        """
+        ...
+
+    @since(2)
+    @fallible
+    def set_line(self, line: Ref) -> ValueAnswer:
+        """Changes what `line` names of the serial line's settings, for everybody who uses it, and answers them all as
+        they are then. They hold until they are changed again or the source is built anew.
+
+        # Errors
+
+        As `line`, and `BAD_VALUE` for a setting no line has. The line is then as it was.
+        """
+        ...
+
+    @since(2)
+    @fallible
+    def ending(self) -> ValueAnswer:
+        """Why the terminal is over, when the source knows more than that its program ended: it was closed, the link to
+        the machine was lost, the device is gone. `None` while it goes on, and for a program that came to its own end.
+        It is asked after `read` answered `-1` or failed and after `exit` answered; a console whose `read` answers `-1`
+        ends with it.
+
+        # Errors
+
+        Never, by default.
         """
         ...
 
