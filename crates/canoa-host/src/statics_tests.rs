@@ -139,6 +139,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("scope.rs", "thread_local! {"),
     ("scope.rs", "static HOST_OWN:"),
     ("scripts.rs", "static ROOT:"),
+    // The home's Noise key, given once to a hub whose own identity is another
+    ("secrets.rs", "door: OnceLock::new(),"),
     ("secrets/bundled.rs", "static BUNDLE:"),
     // A test-only stand-in safe, keyed by tag so two hosts in one process do not share an unlock
     ("secrets/safe.rs", "static SAFES:"),

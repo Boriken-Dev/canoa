@@ -313,7 +313,7 @@ fn check_prints_entries_and_a_bad_configuration_exits_2() {
         run(&["serve", "--config", &config_arg]).status.code(),
         Some(2)
     );
-    std::fs::write(&path, "[desktop]\nstart_hidden = true\n").expect("written");
+    std::fs::write(&path, "[host.native]\nenabled = false\n").expect("written");
     assert_eq!(
         run(&["serve", "--config", &config_arg]).status.code(),
         Some(2)

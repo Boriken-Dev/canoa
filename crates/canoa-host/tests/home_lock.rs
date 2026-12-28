@@ -101,7 +101,8 @@ fn a_dead_holders_lock_is_taken_over() {
 fn with_nothing_to_serve_it_ends_unless_told_to_stay() {
     let scratch = Scratch::new();
     let path = scratch.0.join("canoa.cfg");
-    std::fs::write(&path, "").expect("written");
+    // The browser's door is something to serve, so it is off here.
+    std::fs::write(&path, "[host.native]\nenabled = false\n").expect("written");
     let refused = host_command()
         .args(["serve", "--config"])
         .arg(&path)

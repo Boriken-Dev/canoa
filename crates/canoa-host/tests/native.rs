@@ -623,8 +623,10 @@ fn a_start_that_fails_is_said_by_hello() {
         let until = Instant::now() + WAIT;
         loop {
             let reply = relay.ask(&json!({ "op": "hello" }));
-            assert_eq!(reply["running"], false, "{reply}");
-            if let Some(why) = reply["why"].as_str() {
+            // The program holds the home until it gives up, and what `hello` says meanwhile is that it runs.
+            if reply["running"] == false
+                && let Some(why) = reply["why"].as_str()
+            {
                 assert!(why.contains("no [host.agents]"), "{why}");
                 break;
             }
