@@ -129,8 +129,6 @@ struct Line {
     origin: Option<Origin>,
     #[serde(default)]
     is_error: bool,
-    #[serde(default)]
-    parent_tool_use_id: Option<String>,
 }
 
 /// Who began the turn a result ends.
@@ -147,8 +145,8 @@ fn hear(line: &[u8]) {
     };
     let subtype = line.subtype.as_deref();
     let listed = line.kind == "system" && subtype == Some("background_tasks_changed");
-    let began = (line.kind == "system" && subtype == Some("init"))
-        || (line.kind == "assistant" && line.parent_tool_use_id.is_none());
+    // The program says this as each turn starts; a message alone starts none, so no stray one leaves a turn open.
+    let began = line.kind == "system" && subtype == Some("init");
     let result = line.kind == "result";
     if !(listed || began || result) {
         return;

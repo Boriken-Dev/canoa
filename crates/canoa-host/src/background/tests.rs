@@ -51,11 +51,11 @@ fn background_work_is_open_until_the_list_drops_it_and_its_turn_is_the_programs_
 }
 
 #[test]
-fn a_subagents_words_and_another_sessions_lines_change_nothing() {
+fn a_message_alone_and_another_sessions_lines_change_nothing() {
     let watched = watch("background-tests-2");
     say(
         "background-tests-2",
-        r#"{"type":"assistant","parent_tool_use_id":"toolu_1","session_id":"SESSION"}"#,
+        r#"{"type":"assistant","parent_tool_use_id":null,"session_id":"SESSION"}"#,
     );
     say(
         "background-tests-other",

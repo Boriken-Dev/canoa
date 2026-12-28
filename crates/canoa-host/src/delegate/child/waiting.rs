@@ -240,11 +240,11 @@ impl Work<'_> {
                 self.said = Said::default();
                 continue;
             }
-            let quiet = seen.news.max(self.heard).elapsed();
-            // A turn that goes on says so as it works; one long silent with nothing open will not end by being waited for.
-            if seen.running && !(seen.open.is_empty() && quiet >= ask_after) {
+            // A turn that runs ends itself, however long it says nothing, as the task's first turn does.
+            if seen.running {
                 continue;
             }
+            let quiet = seen.news.max(self.heard).elapsed();
             // No turn runs, so what was sent to the task meanwhile is its agent's prompt now.
             if let Some(words) = self.child.waiting_prompt() {
                 let (next, unanswered) =
