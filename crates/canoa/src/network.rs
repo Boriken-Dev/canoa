@@ -776,6 +776,16 @@ impl Network {
             })
             .filter(|host| !host.is_empty())
             .ok_or_else(|| NetworkError::new("the address names no host"))?;
+        let default_port = if uri.scheme_str() == Some("http") {
+            80
+        } else {
+            443
+        };
+        let at = alloc::format!(
+            "{}:{}",
+            uri.host().unwrap_or_default(),
+            uri.port_u16().unwrap_or(default_port)
+        );
         let name = ServerName::try_from(host.clone())
             .map_err(|_| NetworkError::new("the address names no valid server name"))?;
         let tls = tls.build()?;
@@ -783,14 +793,14 @@ impl Network {
         let connection = self.connect_url(&connector, url)?;
         let config = tls.client_config(&host)?;
         let session = ClientConnection::new(config, name)
-            .map_err(|error| NetworkError::new(alloc::format!("TLS to {host}: {error}")))?;
+            .map_err(|error| NetworkError::new(alloc::format!("TLS to {at}: {error}")))?;
         let mut stream = Box::new(StreamOwned::new(session, connection));
         // Finish the handshake here, so a certificate that is not trusted is reported as that.
         while stream.conn.is_handshaking() {
             stream
                 .conn
                 .complete_io(&mut stream.sock)
-                .map_err(|error| NetworkError::new(alloc::format!("TLS to {host}: {error}")))?;
+                .map_err(|error| NetworkError::new(alloc::format!("TLS to {at}: {error}")))?;
         }
         let certificate = stream
             .conn
@@ -974,6 +984,30 @@ mod tests {
         assert!(!why.contains("proxy"), "{why}");
         assert!(!why.contains("private"), "{why}");
         assert!(!why.contains("sample-secret"), "{why}");
+    }
+
+    #[test]
+    fn a_failed_handshake_reports_the_host_and_port() {
+        let network = Network::new(&NetworkSettings {
+            proxy: ProxyChoice::None,
+            ..NetworkSettings::default()
+        })
+        .expect("a direct network");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a listener");
+        let port = listener.local_addr().expect("its address").port();
+        // Takes the connection and closes it without a word of TLS.
+        let server = std::thread::spawn(move || drop(listener.accept()));
+        let why = network
+            .secure_tunnel(&alloc::format!("https://127.0.0.1:{port}/private"))
+            .map(|_| ())
+            .expect_err("no handshake is answered")
+            .to_string();
+        server.join().expect("accepted");
+        assert!(
+            why.contains(&alloc::format!("TLS to 127.0.0.1:{port}")),
+            "{why}"
+        );
+        assert!(!why.contains("private"), "{why}");
     }
 
     #[test]
