@@ -8,11 +8,11 @@ use core::time::Duration;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use cabuya::auth;
+use cabuya::auth::{self, Proof};
 use coqui_transport::Channel as _;
 use serde_json::{Value, json};
 
-use super::{Entered, Served, Shared, connection};
+use super::{Entered, Served, Shared, ThroughDoor, connection};
 use crate::native::{self, MAX_PREAMBLE};
 use crate::pipe;
 
@@ -27,6 +27,9 @@ pub(super) type Doors = (Arc<Served>, Arc<Served>);
 /// What the door serves.
 pub(super) struct Door {
     listener: pipe::Listener,
+    /// What the host proves itself by here when its listeners prove by a method the browser extension does not pair with;
+    /// `None` when the listeners' own is Noise.
+    proof: Option<Arc<Proof>>,
     /// What `@hello` answers: a claim, with no proof, to a process of this user.
     hello: Arc<Mutex<Value>>,
     served: Vec<Arc<Served>>,
@@ -39,6 +42,7 @@ pub(super) struct Door {
 impl Door {
     pub(super) fn new(
         listener: pipe::Listener,
+        proof: Option<Arc<Proof>>,
         hello: Value,
         served: Vec<Arc<Served>>,
         control: Doors,
@@ -46,6 +50,7 @@ impl Door {
     ) -> Self {
         Self {
             listener,
+            proof,
             hello: Arc::new(Mutex::new(hello)),
             served,
             control,
@@ -86,11 +91,13 @@ impl Door {
             let served = self.served.clone();
             let control = self.control.clone();
             let office_tools = self.office_tools;
+            let proof = self.proof.clone();
             let spawned = thread::Builder::new()
                 .name("canoa-door".to_owned())
                 .spawn(move || {
                     meet(
                         &shared,
+                        proof.as_deref(),
                         (&hello, &served, &control, office_tools),
                         &channel,
                         entered,
@@ -110,6 +117,7 @@ fn reply(channel: &pipe::PipeChannel, value: &Value) -> bool {
 
 fn meet(
     shared: &Arc<Shared>,
+    proof: Option<&Proof>,
     (hello, served, (control, tools), office_tools): (&Value, &[Arc<Served>], &Doors, bool),
     channel: &Arc<pipe::PipeChannel>,
     entered: Entered,
@@ -160,19 +168,13 @@ fn meet(
     let admit = |peer: &coqui_peer_webcrypto::PeerId| {
         native::origin_allows_in(&shared.state_db, &peer.to_string(), &origin)
     };
-    // Only a key the extension's PIN pairing bound to this origin speaks for the extension: what it says of a page's session
-    // (which Office tools its pane holds) is taken from it and from no other key.
-    let extension = |peer: &coqui_peer_webcrypto::PeerId| {
-        native::origin_allows_in(&shared.state_db, &peer.to_string(), &origin)
+    // A key admitted here is one the extension's PIN pairing bound to this origin, so it speaks for the extension: what it
+    // says of a page's session (which Office tools its pane holds) is taken from it and from no other key.
+    let through = ThroughDoor {
+        proof: proof.unwrap_or(&shared.method),
+        admit: &admit,
     };
-    connection(
-        shared,
-        target,
-        channel,
-        entered,
-        Some(&admit),
-        Some(&extension),
-    );
+    connection(shared, target, channel, entered, Some(&through));
 }
 
 /// The key the Office add-in's provider is held under: one add-in per application, the newest replacing the older.

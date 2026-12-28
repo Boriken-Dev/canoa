@@ -78,6 +78,32 @@ fn a_task_connection_gets_no_binding() {
     assert!(hub.sealing(&host.peer_id(), false, false).is_none());
 }
 
+/// The browser extension proves the home's Noise key at the native door whatever the home's own method, so its binding is made
+/// with that key, and a WebCrypto key's stays as it was.
+#[test]
+fn a_noise_key_at_the_door_of_a_webcrypto_host_is_bound_with_the_doors_key() {
+    let dir = Dir::new("door");
+    let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+    let host = Identity::generate(Method::WebCrypto).expect("a key");
+    let door = Identity::generate(Method::Noise).expect("a key");
+    let browser = Identity::generate(Method::Noise).expect("a key");
+    let kept = Identity::generate(Method::WebCrypto).expect("a key");
+    for paired in [&browser, &kept] {
+        store
+            .accept_key(&paired.key_material())
+            .expect("the client is paired");
+    }
+    let hub = Hub::new(&host, &store);
+    hub.also_prove_with(&door);
+    let binding = |peer: &Identity| {
+        hub.sealing_for_peer(&peer.peer_id())
+            .expect("a paired key")
+            .binding
+    };
+    assert_eq!(binding(&browser), coqui_acp::secret::BINDING_DH);
+    assert_eq!(binding(&kept), coqui_acp::secret::BINDING_ECDSA);
+}
+
 #[test]
 fn each_host_mints_its_own_secret_and_keeps_it_for_its_life() {
     let (dir_a, dir_b) = (Dir::new("secret-a"), Dir::new("secret-b"));

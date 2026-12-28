@@ -43,7 +43,8 @@ pub(crate) enum Door {
 
 /// What a pairing is run with.
 pub(crate) struct Run {
-    /// The host's own identity: what the other side pins, and the method it pairs by.
+    /// The host's own identity: what the other side pins, and the method it pairs by. Over the native door it is the home's
+    /// Noise key instead, when this one is of another method.
     pub(crate) identity: Arc<Identity>,
     pub(crate) store: Arc<TrustStore>,
     /// The host's home, where an origin a key is bound to is recorded and the native door's name comes from.
@@ -111,7 +112,13 @@ pub(crate) fn run(
     run: &Run,
     shown: &mut dyn FnMut(&Value) -> Result<(), String>,
 ) -> Result<String, Fail> {
-    let identity = &run.identity;
+    let identity = match &door {
+        Door::Native => {
+            Arc::new(crate::native::door_identity(&run.home, &run.identity).map_err(Fail::run)?)
+        }
+        Door::Network { .. } => Arc::clone(&run.identity),
+    };
+    let identity = &identity;
     let store = &run.store;
     let desk = pairing::desk().map_err(Fail::run)?;
     let (mut announce, accept): (Value, Accept) = match door {

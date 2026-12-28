@@ -269,7 +269,49 @@ impl Host {
         Self::launch(scratch, None, entries, args, env, Stdio::inherit())
     }
 
+    /// As [`Host::start_in`], naming no method: the host proves by the one `scratch`'s home records.
+    pub fn start_by_recorded_method(scratch: Scratch, config: &str, entries: usize) -> Self {
+        let recorded = canoa_host::Home::at(scratch.0.join("home"))
+            .recorded()
+            .expect("the method file is read")
+            .expect("the home records a method");
+        Self::launch_by(
+            None,
+            recorded,
+            scratch,
+            Some(config),
+            entries,
+            &[],
+            &[],
+            Stdio::inherit(),
+        )
+    }
+
     fn launch(
+        scratch: Scratch,
+        config: Option<&str>,
+        entries: usize,
+        args: &[&str],
+        env: &[(&str, std::ffi::OsString)],
+        stderr: Stdio,
+    ) -> Self {
+        Self::launch_by(
+            Some(method()),
+            method(),
+            scratch,
+            config,
+            entries,
+            args,
+            env,
+            stderr,
+        )
+    }
+
+    /// `named` is what `--method` says, and `proves` the method the host is to say it proves by.
+    #[allow(clippy::too_many_arguments, reason = "one start, each part its own")]
+    fn launch_by(
+        named: Option<Method>,
+        proves: Method,
         scratch: Scratch,
         config: Option<&str>,
         entries: usize,
@@ -343,7 +385,11 @@ impl Host {
         }
         let mut child = command
             .args(args)
-            .args(["--method", method().name()])
+            .args(
+                named
+                    .into_iter()
+                    .flat_map(|named| ["--method", named.name()]),
+            )
             .envs(env.iter().map(|(name, value)| (name, value)))
             .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
             .env("CANOA_LOG", "debug")
@@ -371,7 +417,7 @@ impl Host {
                 .recv_timeout(WAIT)
                 .expect("the host says where each entry listens");
             let value: Value = serde_json::from_str(&line).expect("one JSON object per line");
-            assert_eq!(value["method"], method().name(), "the method it proves by");
+            assert_eq!(value["method"], proves.name(), "the method it proves by");
             served.insert(
                 value["name"].as_str().expect("a name").to_owned(),
                 value.clone(),
@@ -577,7 +623,7 @@ pub fn with_link<R>(
     let url = url::Url::parse(url).map_err(|error| error.to_string())?;
     let channel = websocket::Dialer::builder()
         .frames(Frames::Binary)
-        .limits(max_message(method().record_length(MAX)))
+        .limits(max_message(identity.method().record_length(MAX)))
         .build()
         .expect("a dialer")
         .dial(Kind::WebSocket, &url, WAIT)
@@ -586,7 +632,7 @@ pub fn with_link<R>(
         .responders(Trust::pinned([host]))
         .build()
         .map_err(|error| error.to_string())?;
-    let established = auth::prove_out(&proof, &channel, WAIT, method().record_length(MAX))
+    let established = auth::prove_out(&proof, &channel, WAIT, identity.method().record_length(MAX))
         .map_err(|error| error.to_string())?;
     let sealed = Sealed::new(&channel, established.session);
     let rpc = Rpc {
@@ -610,13 +656,14 @@ pub fn with_pipe_link<R>(
     let name: canoa_host::pipe::PipeName = listen
         .parse()
         .map_err(|error: canoa_host::pipe::Error| error.to_string())?;
-    let channel = canoa_host::pipe::PipeChannel::connect(&name, method().record_length(MAX))
-        .map_err(|error| error.to_string())?;
+    let channel =
+        canoa_host::pipe::PipeChannel::connect(&name, identity.method().record_length(MAX))
+            .map_err(|error| error.to_string())?;
     let proof = Proof::builder(identity.clone())
         .responders(Trust::pinned([host]))
         .build()
         .map_err(|error| error.to_string())?;
-    let established = auth::prove_out(&proof, &channel, WAIT, method().record_length(MAX))
+    let established = auth::prove_out(&proof, &channel, WAIT, identity.method().record_length(MAX))
         .map_err(|error| error.to_string())?;
     let sealed = Sealed::new(&channel, established.session);
     let rpc = Rpc {
@@ -693,7 +740,7 @@ pub fn with_channel<C: Channel, R>(
         .responders(Trust::pinned([host]))
         .build()
         .map_err(|error| error.to_string())?;
-    let established = auth::prove_out(&proof, &channel, WAIT, method().record_length(MAX))
+    let established = auth::prove_out(&proof, &channel, WAIT, identity.method().record_length(MAX))
         .map_err(|error| error.to_string())?;
     let sealed = Sealed::new(&channel, established.session);
     let rpc = Rpc {

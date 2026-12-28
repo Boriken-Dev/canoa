@@ -11,7 +11,7 @@ use core::time::Duration;
 use std::ffi::OsString;
 use std::thread;
 
-use cabuya::auth::{self, Sealed};
+use cabuya::auth::{self, Proof, Sealed};
 use cabuya::link::Prefilled;
 use cabuya::mux;
 use coqui_builder::builder::BuildError;
@@ -109,7 +109,7 @@ pub(super) fn accept_loop(
             .spawn(move || match pending.handshake() {
                 Ok(channel) => {
                     let channel = Arc::new(channel);
-                    connection(&shared, &served, &channel, entered, None, None);
+                    connection(&shared, &served, &channel, entered, None);
                     channel.close();
                 }
                 Err(failure) => tracing::debug!("a handshake failed: {failure}"),
@@ -153,7 +153,7 @@ pub(super) fn accept_transport_loop(
             .name("canoa-peer".to_owned())
             .spawn(move || {
                 let link = Arc::new(link);
-                connection(&shared, &served, &link, entered, None, None);
+                connection(&shared, &served, &link, entered, None);
                 link.close();
             });
         if let Err(error) = spawned {
@@ -205,7 +205,7 @@ pub(super) fn accept_pipe_loop(
         let spawned = thread::Builder::new()
             .name("canoa-peer".to_owned())
             .spawn(move || {
-                connection(&shared, &served, &channel, entered, None, None);
+                connection(&shared, &served, &channel, entered, None);
                 channel.close();
             });
         if let Err(error) = spawned {
@@ -214,21 +214,28 @@ pub(super) fn accept_pipe_loop(
     }
 }
 
-/// A connection's proof and what follows it. `admit`, when given, is asked once the key is known and may turn it away: the native
-/// door uses it to bind a browser's key to the extension that paired it.
+/// What a connection through the native door is held to.
+pub(super) struct ThroughDoor<'a> {
+    /// What the host proves itself by there.
+    pub(super) proof: &'a Proof,
+    /// Whether the key is bound to the extension that opened the connection; asked once the key is known.
+    pub(super) admit: &'a dyn Fn(&PeerId) -> bool,
+}
+
+/// A connection's proof and what follows it. `door` is given for a connection through the native door.
 pub(super) fn connection<C: Channel + 'static>(
     shared: &Arc<Shared>,
     served: &Arc<Served>,
     channel: &Arc<C>,
     unproven: Entered,
-    admit: Option<&dyn Fn(&PeerId) -> bool>,
-    extension: Option<&dyn Fn(&PeerId) -> bool>,
+    door: Option<&ThroughDoor<'_>>,
 ) {
+    let proof = door.map_or(&shared.method, |door| door.proof);
     let established = match auth::prove(
-        &shared.method,
+        proof,
         &**channel,
         PROOF_LIMIT,
-        shared.method.method().record_length(shared.max_line),
+        proof.method().record_length(shared.max_line),
     ) {
         Ok(established) => established,
         Err(error @ cabuya::Error::OtherMethod { .. }) => {
@@ -252,8 +259,8 @@ pub(super) fn connection<C: Channel + 'static>(
     if !shared.allows(&peer, served) {
         return tracing::info!(entry = served.name, %peer, "a paired key this entry does not list was turned away");
     }
-    if let Some(admit) = admit
-        && !admit(&peer)
+    if let Some(door) = door
+        && !(door.admit)(&peer)
     {
         tracing::info!(entry = served.name, %peer, "a browser's key was turned away: no extension is recorded for it, or it was paired by another");
         // Said to the key, sealed, in words: the first thing it sends is answered with the refusal, and the link ends.
@@ -271,7 +278,8 @@ pub(super) fn connection<C: Channel + 'static>(
     let checked = peer;
     let sealed = Sealed::new(&**channel, established.session)
         .with_check(move || !stopped.load(Ordering::SeqCst) && store.is_accepted(&checked));
-    let reach = if extension.is_some_and(|bound| bound(&peer)) {
+    // A key that came through the door was admitted as the one the extension's PIN pairing bound to its origin.
+    let reach = if door.is_some() {
         Reach::Extension
     } else {
         Reach::Remote

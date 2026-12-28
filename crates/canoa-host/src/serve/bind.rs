@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
 use std::ffi::OsString;
 use std::sync::Mutex;
 
-use cabuya::auth::{Identity, Proof, Trust};
+use cabuya::auth::{Identity, Method, Proof, Trust};
 use canoa::{Capability, ClientId, Registry, Service, ServiceId};
 use coqui_acp_api::guatiao::library::Registry as GuatiaoRegistry;
 use coqui_acp_api::guatiao::{List, Map, TryAsMut, TryAsRef, Value};
@@ -1806,6 +1806,25 @@ impl Serving {
             .ok()
     }
 
+    /// What the native door proves by when the listeners' method is not Noise, the only one the browser extension pairs
+    /// with: the home's Noise key, which the secret prompts of a connection through the door are then bound with too.
+    fn door_proof(
+        &self,
+        home: &std::path::Path,
+        options: &ServeOptions,
+    ) -> Result<Option<Proof>, String> {
+        if self.method() == Method::Noise {
+            return Ok(None);
+        }
+        let identity = crate::home::Home::at(home)
+            .noise_identity()
+            .map_err(|error| error.to_string())?;
+        self.shared.secrets.also_prove_with(&identity);
+        bind_proof(identity, &self.shared.store, options)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    }
+
     /// Binds the native door in the home, when the configuration and the options leave one. A door that cannot be bound is
     /// logged and left out: the host serves its entries without it.
     fn open_door(&self, config: &Config, options: &ServeOptions) -> Option<Door> {
@@ -1841,6 +1860,19 @@ impl Serving {
                 return None;
             }
         };
+        let proof = match self.door_proof(home, options) {
+            Ok(proof) => proof,
+            Err(error) => {
+                tracing::warn!(
+                    "the native door has no key, so a browser cannot reach this host: {error}"
+                );
+                crate::native::note_door(
+                    &self.shared.state_db,
+                    Some(&format!("the door for browsers has no key: {error}")),
+                );
+                return None;
+            }
+        };
         crate::native::note_door(&self.shared.state_db, None);
         let served = self.local().served;
         let entries: Vec<super::door::HelloEntry<'_>> = self
@@ -1861,8 +1893,8 @@ impl Serving {
         let mut hello = serde_json::json!({
             "name": "Canoa",
             "version": env!("CARGO_PKG_VERSION"),
-            "peer": self.peer().to_string(),
-            "method": self.method().name(),
+            "peer": proof.as_ref().map_or_else(|| self.peer(), Proof::peer_id).to_string(),
+            "method": proof.as_ref().map_or_else(|| self.method(), Proof::method).name(),
             "entries": entries,
             "control": true,
         });
@@ -1908,6 +1940,7 @@ impl Serving {
         });
         Some(Door::new(
             listener,
+            proof.map(Arc::new),
             hello,
             self.local().served,
             (control, tools),

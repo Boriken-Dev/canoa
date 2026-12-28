@@ -32,7 +32,7 @@ pub(crate) use canoa::connection_layer::is_bypass;
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use cabuya::auth::Identity;
 use canoa::connection_layer::Sealing;
@@ -42,6 +42,11 @@ use coqui_acp::secret::{
 };
 use coqui_peer_webcrypto::{PeerId, TrustStore};
 use zeroize::Zeroizing;
+
+/// How the `SubjectPublicKeyInfo` of an X25519 key, a Noise one, begins (RFC 8410).
+const X25519_SPKI: [u8; 12] = [
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00,
+];
 
 /// What agrees a key with a peer's point.
 type Agreement = Box<dyn Fn(&[u8; 32]) -> Result<[u8; 32], coqui_acp::secret::Error> + Send + Sync>;
@@ -89,6 +94,8 @@ struct ProcessLink {
 /// What the host holds for every connection: its identity and the keys it has paired, and the vault of its secrets.
 pub(crate) struct Hub {
     identity: Identity,
+    /// The home's Noise key, when the native door proves by it and `identity` is not it.
+    door: OnceLock<Identity>,
     /// Absent when the system had no randomness to mint the secret from: the application in this process then gets no tools.
     local: Option<ProcessLink>,
     store: Arc<TrustStore>,
@@ -112,10 +119,17 @@ impl Hub {
             .map(|key| ProcessLink { secret, key });
         Arc::new(Self {
             identity: identity.clone(),
+            door: OnceLock::new(),
             local,
             store: Arc::clone(store),
             vault: vault::Vault::new(),
         })
+    }
+
+    /// Takes the Noise key the native door proves by: a paired Noise key, which proved that one, is bound with it.
+    pub(crate) fn also_prove_with(&self, identity: &Identity) {
+        // One home has one Noise key, so a second call brings the same.
+        let _ = self.door.set(identity.clone());
     }
 
     /// The vault of this host's secrets.
@@ -208,7 +222,13 @@ impl Hub {
 
     /// The host's key as the prover and the verifier of a binding with `owner`, whose `SubjectPublicKeyInfo` is `owner_spki`.
     fn keys(&self, owner_spki: &[u8], owner: IdentityId) -> Result<Keys, &'static str> {
-        let pem = match &self.identity {
+        // A Noise key came through the native door, where the host proved its own Noise key.
+        let host = self
+            .door
+            .get()
+            .filter(|_| owner_spki.starts_with(&X25519_SPKI))
+            .unwrap_or(&self.identity);
+        let pem = match host {
             Identity::WebCrypto(identity) => identity.to_pkcs8_pem().map_err(|_| ()),
             Identity::Noise(identity) => identity.to_pkcs8_pem().map_err(|_| ()),
             _ => return Err("the host's key is of a method secret prompts do not serve"),
@@ -219,7 +239,7 @@ impl Hub {
                 .ok_or("the host's key is not PEM")?
                 .bytes,
         );
-        match &self.identity {
+        match host {
             Identity::WebCrypto(_) => {
                 let prover = unprotected::ecdsa_p256_pkcs8(&der).map_err(|_| "a P-256 key")?;
                 let verifier = Verifier::builder(prover.id()).trust(owner).build();
@@ -232,8 +252,8 @@ impl Hub {
             _ => {
                 let prover =
                     unprotected::x25519_pkcs8(&der, owner_spki).map_err(|_| "an X25519 key")?;
-                let agree = noise_agreement(&self.identity)?;
-                let Identity::Noise(noise) = &self.identity else {
+                let agree = noise_agreement(host)?;
+                let Identity::Noise(noise) = host else {
                     return Err("an X25519 key");
                 };
                 let verifier = Verifier::builder(prover.id())

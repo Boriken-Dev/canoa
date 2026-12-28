@@ -1,6 +1,7 @@
 // An agent outside any session drives a real browser: the entry `canoa mcp-config --browser` prints, started as an MCP client starts it,
 // through the host's door, the native messaging host and the extension, to a page of the run's own. No host runs at first: a call starts
 // the one `native install` recorded. Two clients at once have tabs of their own, and the person's stop ends both.
+// The run's home records `webcrypto`, so the extension pairs a home whose own key it cannot pair with: the door's is Noise.
 //
 //   CANOA_E2E_BROWSER=path/to/edge CANOA_E2E_HOST=path/to/canoa [CANOA_E2E_NATIVE_BROWSER=edge|chrome|chromium] node e2e/browser_mcp.mjs
 //
@@ -118,9 +119,10 @@ try {
     run(["native", "uninstall", "--name", name]);
     console.log(`     removed ${name}, which a run that was killed left`);
   }
+  run(["id", "--method", "webcrypto"]);
   registered = true;
   run(["native", "install", "--name", NAME, "--browser", nativeBrowser, "--profile", path.join(work, "profile"),
-    "--launch", canoa, "--", "serve", "--allow-empty", "--method", "noise", "--config", config]);
+    "--launch", canoa, "--", "serve", "--allow-empty", "--config", config]);
   await own.ready();
   const worker = await own.worker("typeof chrome.debugger === 'object'");
   const id = await worker.run("chrome.runtime.id");
@@ -129,7 +131,7 @@ try {
   await waitFor("the page", () => options.run("typeof chrome?.runtime?.sendMessage === 'function'"));
 
   // The person's part: the PIN that `pair --native` shows, typed once in the extension. No host runs yet.
-  const pairing = spawn(canoa, ["pair", "--native", "--method", "noise"], { env: environment, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+  const pairing = spawn(canoa, ["pair", "--native"], { env: environment, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
   let shown = "";
   pairing.stdout.on("data", (chunk) => { shown += chunk; });
   const { pin } = JSON.parse(await waitFor("the PIN", async () => (shown.includes("\n") ? shown.split("\n")[0] : null)));
@@ -178,6 +180,9 @@ try {
   await assert.rejects(ana.call("browser_snapshot"), /turn|person/i);
   assert.ok(!(await ana.tools()).includes("browser_navigate"));
   done("the stop ends it");
+
+  assert.equal(readFileSync(path.join(home, "method"), "utf8").trim(), "webcrypto");
+  done("the home's own method is left as it was");
 } catch (error) {
   failed = true;
   console.error(String(error.stack ?? error));

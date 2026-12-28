@@ -230,6 +230,19 @@ fn host() -> Host {
     Host::start(&agent_entry(), 1)
 }
 
+/// A key as the browser extension makes it: it proves and pins by Noise alone, whatever method the host's listeners use.
+fn door_key() -> cabuya::auth::Identity {
+    cabuya::auth::Identity::generate(cabuya::auth::Method::Noise).expect("a key")
+}
+
+/// The key the door proves the host by.
+fn door_peer(host: &Host) -> coqui_peer_webcrypto::PeerId {
+    canoa_host::Home::at(host.home())
+        .noise_identity()
+        .expect("the home's Noise key")
+        .peer_id()
+}
+
 /// Pairs `client` as the extension's PIN pairing does: its key accepted, and the extension at [`ORIGIN`] recorded for it.
 fn pair_for_the_extension(host: &Host, client: &cabuya::auth::Identity) {
     host.pair(client);
@@ -238,6 +251,15 @@ fn pair_for_the_extension(host: &Host, client: &cabuya::auth::Identity) {
 }
 
 fn turn(rpc: &support::Rpc<'_, Link<'_>>, dir: &str, text: &str) -> Result<String, Value> {
+    turn_over(rpc, dir, text)
+}
+
+/// One turn on any link.
+fn turn_over<C: Channel>(
+    rpc: &support::Rpc<'_, C>,
+    dir: &str,
+    text: &str,
+) -> Result<String, Value> {
     rpc.initialize()?;
     let session = rpc.request("session/new", json!({"cwd": dir, "mcpServers": []}))?;
     rpc.prompt(session["sessionId"].as_str().expect("an id"), text)
@@ -251,8 +273,8 @@ fn hello_lists_the_entries_and_says_the_host_runs() {
     assert_eq!(reply["reply"], "hello", "{reply}");
     assert_eq!(reply["running"], true, "{reply}");
     assert_eq!(reply["name"], "Canoa");
-    assert_eq!(reply["peer"], host.peer.to_string().as_str());
-    assert_eq!(reply["method"], support::method().name());
+    assert_eq!(reply["peer"], door_peer(&host).to_string().as_str());
+    assert_eq!(reply["method"], "noise");
     assert_eq!(reply["entries"][0]["name"], "fixture", "{reply}");
     assert_eq!(reply["entries"][0]["kind"], "agent");
     assert_eq!(
@@ -320,46 +342,51 @@ fn no_host_running_answers_that_it_is_not() {
 fn a_host_of_another_home_is_not_reached() {
     let ours = host();
     let theirs = host();
-    assert_ne!(ours.peer, theirs.peer);
+    assert_ne!(door_peer(&ours), door_peer(&theirs));
     let relay = Relay::start(&theirs.home(), ORIGIN);
     let reply = relay.ask(&json!({ "op": "hello" }));
-    assert_eq!(reply["peer"], theirs.peer.to_string().as_str(), "{reply}");
+    assert_eq!(
+        reply["peer"],
+        door_peer(&theirs).to_string().as_str(),
+        "{reply}"
+    );
     let other = Relay::start(&ours.home(), ORIGIN);
     assert_eq!(
         other.ask(&json!({ "op": "hello" }))["peer"],
-        ours.peer.to_string().as_str()
+        door_peer(&ours).to_string().as_str()
     );
 }
 
 #[test]
 fn a_paired_key_runs_a_turn_through_the_relay_and_an_unpaired_one_is_refused() {
     let host = host();
-    let client = support::key();
+    let client = door_key();
 
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
-    let refused = support::with_channel(link, &client, host.peer, |rpc| rpc.initialize());
+    let refused = support::with_channel(link, &client, door_peer(&host), |rpc| rpc.initialize());
     let refused = refused.map(|inner| inner.map_err(|error| error.to_string()));
-    let none = match support::method() {
-        cabuya::auth::Method::WebCrypto => refused.is_err(),
-        _ => !matches!(refused, Ok(Ok(_))),
-    };
-    assert!(none, "an unpaired key gets nothing: {refused:?}");
+    assert!(
+        !matches!(refused, Ok(Ok(_))),
+        "an unpaired key gets nothing: {refused:?}"
+    );
 
     pair_for_the_extension(&host, &client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
     let dir = cwd(&host.scratch);
-    let text = support::with_channel(link, &client, host.peer, |rpc| turn(rpc, &dir, "hello"))
-        .expect("a paired key is served")
-        .expect("the turn ends");
+    let text = support::with_channel(link, &client, door_peer(&host), |rpc| {
+        turn(rpc, &dir, "hello")
+    })
+    .expect("a paired key is served")
+    .expect("the turn ends");
     assert_eq!(text, "echo: hello");
 }
 
 #[test]
 fn a_record_of_three_mebibytes_arrives_whole_in_pieces_under_the_limit() {
     let host = host();
-    let client = support::key();
+    let client = door_key();
     pair_for_the_extension(&host, &client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
@@ -368,9 +395,10 @@ fn a_record_of_three_mebibytes_arrives_whole_in_pieces_under_the_limit() {
     let sizes = std::cell::RefCell::new(Vec::new());
     let outcome = {
         let link_ref = &link;
-        let result = support::with_channel(Spy { link: link_ref }, &client, host.peer, |rpc| {
-            turn_spy(rpc, &dir, &big)
-        });
+        let result =
+            support::with_channel(Spy { link: link_ref }, &client, door_peer(&host), |rpc| {
+                turn_spy(rpc, &dir, &big)
+            });
         sizes.borrow_mut().extend(link_ref.sizes());
         result
     };
@@ -748,16 +776,18 @@ fn install_leaves_the_persons_file_alone_when_a_lower_layer_says_the_same() {
 
 /// `canoa pair --native` on the host's home: its first line is the PIN it shows.
 fn pairing_door(home: &Path) -> (Child, Value) {
+    pairing_door_naming(home, Some(support::method()))
+}
+
+fn pairing_door_naming(home: &Path, method: Option<cabuya::auth::Method>) -> (Child, Value) {
     use std::io::BufRead as _;
     let mut child = host_command()
-        .args([
-            "pair",
-            "--native",
-            "--timeout-seconds",
-            "120",
-            "--method",
-            support::method().name(),
-        ])
+        .args(["pair", "--native", "--timeout-seconds", "120"])
+        .args(
+            method
+                .into_iter()
+                .flat_map(|method| ["--method", method.name()]),
+        )
         .env("AGENTIC_PEER_HOME", home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -780,11 +810,11 @@ fn a_browser_pairs_by_pin_through_the_relay_and_its_key_is_bound_to_its_extensio
     let host = host();
     let (mut pair, shown) = pairing_door(&host.home());
     assert_eq!(shown["native"], true, "{shown}");
-    assert_eq!(shown["peer"], host.peer.to_string().as_str());
+    assert_eq!(shown["peer"], door_peer(&host).to_string().as_str());
     let pin =
         Pin::parse(&CodeAlphabet::pin(), shown["pin"].as_str().expect("a PIN")).expect("a PIN");
 
-    let client = support::key();
+    let client = door_key();
     let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
         .store()
         .expect("a store");
@@ -794,7 +824,7 @@ fn a_browser_pairs_by_pin_through_the_relay_and_its_key_is_bound_to_its_extensio
     link.close();
     assert_eq!(
         joined.peer.id(),
-        host.peer,
+        door_peer(&host),
         "the browser learned the host's key by the PIN, not from hello"
     );
     assert!(
@@ -806,9 +836,11 @@ fn a_browser_pairs_by_pin_through_the_relay_and_its_key_is_bound_to_its_extensio
     let dir = cwd(&host.scratch);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
-    let text = support::with_channel(link, &client, host.peer, |rpc| turn(rpc, &dir, "paired"))
-        .expect("the paired key is served")
-        .expect("the turn ends");
+    let text = support::with_channel(link, &client, door_peer(&host), |rpc| {
+        turn(rpc, &dir, "paired")
+    })
+    .expect("the paired key is served")
+    .expect("the turn ends");
     assert_eq!(text, "echo: paired");
 
     // ...and to no other origin.
@@ -817,11 +849,98 @@ fn a_browser_pairs_by_pin_through_the_relay_and_its_key_is_bound_to_its_extensio
         "chrome-extension://pppppppppppppppppppppppppppppppp/",
     );
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
-    let refused = support::with_channel(link, &client, host.peer, |rpc| rpc.initialize());
+    let refused = support::with_channel(link, &client, door_peer(&host), |rpc| rpc.initialize());
     let served = matches!(refused, Ok(Ok(_)));
     assert!(
         !served,
         "a key bound to one extension is turned away from another: {refused:?}"
+    );
+}
+
+/// A home that records `webcrypto` keeps that key on its listeners and for the keys paired with it; the door, where the browser
+/// extension pairs, proves the home's Noise key.
+#[test]
+fn a_webcrypto_home_pairs_a_browser_by_pin_and_keeps_serving_its_webcrypto_keys() {
+    use cabuya::auth::{Identity, Method};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let scratch = Scratch::new();
+    let recorded = canoa_host::Home::at(scratch.0.join("home"))
+        .identity(Some(Method::WebCrypto))
+        .expect("the home records webcrypto");
+    // A host left to the home's own method, as a person starts it.
+    let config = format!("{}args = [\"--scripted\", \"--mcp-http\"]\n", agent_entry());
+    let host = Host::start_by_recorded_method(scratch, &config, 1);
+    assert_eq!(
+        host.peer,
+        recorded.peer_id(),
+        "the listeners keep the home's key"
+    );
+    let kept = Identity::generate(Method::WebCrypto).expect("a key");
+    host.pair(&kept);
+    let listener = host.url("fixture").to_owned();
+    let dir = cwd(&host.scratch);
+    let over_listener = |text: &str| {
+        support::with_link(&listener, &kept, recorded.peer_id(), |rpc| {
+            turn_over(rpc, &dir, &format!("Say {text}"))
+        })
+        .expect("the webcrypto key is served on the listener")
+        .expect("the turn ends")
+    };
+    assert_eq!(over_listener("before"), "before");
+
+    let relay = Relay::start(&host.home(), ORIGIN);
+    let hello = relay.ask(&json!({ "op": "hello" }));
+    assert_eq!(hello["method"], "noise", "{hello}");
+    assert_eq!(
+        hello["peer"],
+        door_peer(&host).to_string().as_str(),
+        "{hello}"
+    );
+    assert_ne!(door_peer(&host), recorded.peer_id());
+
+    // `pair --native` names no method: the home's recorded one is webcrypto, and the PIN is the Noise key's.
+    let client = pair_by_pin_naming(&host, None);
+    let relay = Relay::start(&host.home(), ORIGIN);
+    let link = Link::open(&relay, "@tools").expect("the door opens @tools");
+    let done = AtomicBool::new(false);
+    let mut seen = Vec::new();
+    let listed = support::with_channel(link, &client, door_peer(&host), |rpc| {
+        rpc.send(&json!({"type": "register", "provider": "browser"}))
+            .expect("sent");
+        let registered = rpc.next_message(WAIT).expect("the host answers");
+        assert_eq!(registered["type"], "registered", "{registered}");
+        // Apart from the host itself, which one thread holds.
+        let (home, door) = (host.home(), door_peer(&host));
+        std::thread::scope(|scope| {
+            let session = scope.spawn(|| {
+                let relay = Relay::start(&home, ORIGIN);
+                let link = Link::open(&relay, "fixture").expect("the door opens the entry");
+                let listed = support::with_channel(link, &client, door, |rpc| {
+                    turn(rpc, &dir, "ListOn canoa-browser")
+                })
+                .expect("the paired key is served")
+                .expect("the turn ends");
+                done.store(true, Ordering::SeqCst);
+                listed
+            });
+            provide_until(rpc, &done, &mut seen);
+            session.join().expect("the session ran")
+        })
+    })
+    .expect("the browser's key is served");
+    assert_eq!(
+        listed, "browser_request_access",
+        "the browser's tools reach a session"
+    );
+
+    assert_eq!(over_listener("after"), "after");
+    assert_eq!(
+        canoa_host::Home::at(host.home())
+            .recorded()
+            .expect("the method file is read"),
+        Some(Method::WebCrypto),
+        "the home's method is left as it was"
     );
 }
 
@@ -856,7 +975,7 @@ fn a_wrong_pin_pairs_nobody() {
     let last = wrong.pop().expect("a PIN has characters");
     wrong.push(if last == '0' { '1' } else { '0' });
     let pin = Pin::parse(&CodeAlphabet::pin(), &wrong).expect("a PIN of the same alphabet");
-    let client = support::key();
+    let client = door_key();
     let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
         .store()
         .expect("a store");
@@ -881,13 +1000,13 @@ fn on_control<R>(
 ) -> Result<R, String> {
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@control").map_err(|error| error.to_string())?;
-    support::with_channel(link, client, host.peer, body)
+    support::with_channel(link, client, door_peer(host), body)
 }
 
 #[test]
 fn control_through_the_door_refuses_what_installs_restarts_or_belongs_to_the_owner() {
     let host = host();
-    let client = support::key();
+    let client = door_key();
     pair_for_the_extension(&host, &client);
     let refused = on_control(&host, &client, |rpc| {
         let listed = rpc.request("ledger/list", json!({}));
@@ -924,7 +1043,7 @@ fn control_through_the_door_refuses_what_installs_restarts_or_belongs_to_the_own
 #[test]
 fn a_key_forgets_itself_over_the_door_and_is_refused_after() {
     let host = host();
-    let client = support::key();
+    let client = door_key();
     pair_for_the_extension(&host, &client);
     let said = on_control(&host, &client, |rpc| rpc.request("peer/forget", json!({})))
         .expect("a paired key reaches the control channel");
@@ -938,7 +1057,7 @@ fn a_key_forgets_itself_over_the_door_and_is_refused_after() {
     );
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
-    let again = support::with_channel(link, &client, host.peer, |rpc| rpc.initialize());
+    let again = support::with_channel(link, &client, door_peer(&host), |rpc| rpc.initialize());
     assert!(!matches!(again, Ok(Ok(_))), "{again:?}");
 }
 
@@ -957,11 +1076,11 @@ fn host_with_an_unreadable_database() -> Host {
 #[test]
 fn a_database_that_cannot_be_read_admits_no_key_at_the_door() {
     let host = host_with_an_unreadable_database();
-    let client = support::key();
+    let client = door_key();
     host.pair(&client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
-    let served = support::with_channel(link, &client, host.peer, |rpc| rpc.initialize());
+    let served = support::with_channel(link, &client, door_peer(&host), |rpc| rpc.initialize());
     assert!(
         !matches!(served, Ok(Ok(_))),
         "a key was served with the record of origins unreadable: {served:?}"
@@ -971,12 +1090,12 @@ fn a_database_that_cannot_be_read_admits_no_key_at_the_door() {
 #[test]
 fn a_key_with_no_origin_is_refused_in_words_and_served_once_it_is_paired_again() {
     let host = host();
-    let client = support::key();
+    let client = door_key();
     // Accepted the way a key was before the host kept origins: nothing says which extension it belongs to.
     host.pair(&client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
-    let refused = support::with_channel(link, &client, host.peer, |rpc| rpc.initialize());
+    let refused = support::with_channel(link, &client, door_peer(&host), |rpc| rpc.initialize());
     let Ok(Err(refusal)) = refused else {
         panic!("a key with no origin was not refused in words: {refused:?}");
     };
@@ -993,9 +1112,11 @@ fn a_key_with_no_origin_is_refused_in_words_and_served_once_it_is_paired_again()
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
     let dir = cwd(&host.scratch);
-    let text = support::with_channel(link, &client, host.peer, |rpc| turn(rpc, &dir, "again"))
-        .expect("the key is served")
-        .expect("the turn ends");
+    let text = support::with_channel(link, &client, door_peer(&host), |rpc| {
+        turn(rpc, &dir, "again")
+    })
+    .expect("the key is served")
+    .expect("the turn ends");
     assert_eq!(text, "echo: again");
 }
 
@@ -1008,7 +1129,7 @@ fn pairing_that_cannot_record_its_origin_leaves_no_accepted_key() {
     let (mut pair, shown) = pairing_door(&host.home());
     let pin =
         Pin::parse(&CodeAlphabet::pin(), shown["pin"].as_str().expect("a PIN")).expect("a PIN");
-    let client = support::key();
+    let client = door_key();
     let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
         .store()
         .expect("a store");
@@ -1126,7 +1247,7 @@ fn discover_nearby_over_the_door_lists_the_agents_this_machine_advertises() {
         &[],
         &[("COQUI_ACP_DESCRIPTORS", &nearby.path().to_string_lossy())],
     );
-    let client = support::key();
+    let client = door_key();
     pair_for_the_extension(&host, &client);
     let result = on_control(&host, &client, |rpc| {
         rpc.request("discover/nearby", json!({ "seconds": 1 }))
@@ -1186,7 +1307,7 @@ fn discover_nearby_reports_a_descriptor_folder_another_user_owns_as_shared() {
         &[],
         &[("COQUI_ACP_DESCRIPTORS", &nearby.path().to_string_lossy())],
     );
-    let client = support::key();
+    let client = door_key();
     pair_for_the_extension(&host, &client);
     let result = on_control(&host, &client, |rpc| {
         rpc.request("discover/nearby", json!({ "seconds": 1 }))
@@ -1214,7 +1335,7 @@ fn discover_nearby_is_refused_to_a_key_without_the_grant_and_a_seconds_that_is_n
         &[],
         &[("COQUI_ACP_DESCRIPTORS", &nearby.path().to_string_lossy())],
     );
-    let client = support::key();
+    let client = door_key();
     pair_for_the_extension(&host, &client);
     let refused = on_control(&host, &client, |rpc| {
         rpc.request("discover/nearby", json!({ "seconds": 1 }))
@@ -1309,13 +1430,17 @@ fn provide_until(
 
 /// Pairs a new key the way the extension does: by the PIN `canoa pair --native` shows, which binds the key to `ORIGIN`.
 fn pair_by_pin(host: &Host) -> cabuya::auth::Identity {
+    pair_by_pin_naming(host, Some(support::method()))
+}
+
+fn pair_by_pin_naming(host: &Host, method: Option<cabuya::auth::Method>) -> cabuya::auth::Identity {
     use cabuya::pairing;
     use coqui_peer_webcrypto::pair::{CodeAlphabet, Pin};
 
-    let (mut pair, shown) = pairing_door(&host.home());
+    let (mut pair, shown) = pairing_door_naming(&host.home(), method);
     let pin =
         Pin::parse(&CodeAlphabet::pin(), shown["pin"].as_str().expect("a PIN")).expect("a PIN");
-    let client = support::key();
+    let client = door_key();
     let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
         .store()
         .expect("a store");
@@ -1341,7 +1466,7 @@ fn a_browser_offers_its_tools_through_the_door_to_every_session_but_a_pages() {
         &[("XDG_DOCUMENTS_DIR", documents.into_os_string())],
     );
     let client = pair_by_pin(&host);
-    let (home, peer) = (host.home(), host.peer);
+    let (home, peer) = (host.home(), door_peer(&host));
     let dir = cwd(&host.scratch);
 
     let relay = Relay::start(&home, ORIGIN);
@@ -1432,7 +1557,7 @@ fn a_browser_key_whose_door_gives_it_no_tools_provide_is_refused() {
     let client = pair_by_pin(&host);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@tools").expect("the door opens @tools");
-    let refused = support::with_channel(link, &client, host.peer, |rpc| {
+    let refused = support::with_channel(link, &client, door_peer(&host), |rpc| {
         rpc.send(&json!({"type": "register", "provider": "browser"}))
             .expect("sent");
         rpc.next_message(WAIT).expect("the host answers")
@@ -1444,12 +1569,12 @@ fn a_browser_key_whose_door_gives_it_no_tools_provide_is_refused() {
 #[test]
 fn a_key_paired_another_way_is_turned_away_at_the_tools_door_and_at_every_entry() {
     let host = host();
-    let client = support::key();
+    let client = door_key();
     // `canoa accept`: the key is paired, and no extension is recorded for it.
     host.pair(&client);
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@tools").expect("the door opens @tools");
-    let answered = support::with_channel(link, &client, host.peer, |rpc| {
+    let answered = support::with_channel(link, &client, door_peer(&host), |rpc| {
         rpc.send(&json!({"type": "register", "provider": "browser"}))
             .ok()?;
         rpc.next_message(WAIT).ok()
@@ -1461,7 +1586,8 @@ fn a_key_paired_another_way_is_turned_away_at_the_tools_door_and_at_every_entry(
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "fixture").expect("the door opens the entry");
     let dir = cwd(&host.scratch);
-    let served = support::with_channel(link, &client, host.peer, |rpc| turn(rpc, &dir, "no"));
+    let served =
+        support::with_channel(link, &client, door_peer(&host), |rpc| turn(rpc, &dir, "no"));
     assert!(
         !matches!(served, Ok(Ok(_))),
         "the door serves no key it has no origin for: {served:?}"

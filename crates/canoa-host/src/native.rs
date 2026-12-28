@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use agentic_peer::Error;
 use agentic_peer::companion::{self, Browser, Registration};
+use cabuya::auth::{Identity, Method};
 use coqui_transport_pipe::{OsIdentity, ReadTimeout as _};
 use coqui_transport_web::frame;
 use data_encoding::BASE64;
@@ -88,6 +89,15 @@ pub fn read_preamble(bytes: &[u8]) -> Option<Preamble> {
         .take(256)
         .collect();
     (!open.is_empty() && open.len() <= 256).then_some(Preamble { open, origin })
+}
+
+/// The key the browser extension pins and is answered with over this computer's pipes. It proves and pairs by Noise alone, so
+/// a home that records `webcrypto` uses its Noise key here; `own`, the key in force, is that key when it is a Noise one.
+pub(crate) fn door_identity(home: &Path, own: &Identity) -> Result<Identity, cabuya::Error> {
+    if own.method() == Method::Noise {
+        return Ok(own.clone());
+    }
+    Home::at(home).noise_identity()
 }
 
 /// The door of the host that holds `home`: on Windows a pipe named for the home's path, on Unix `native.sock` in the home, or
