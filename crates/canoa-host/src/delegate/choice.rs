@@ -149,7 +149,12 @@ impl Choice {
                 )));
             }
         }
-        if self.model.is_none() && self.effort.is_none() {
+        let agent =
+            crate::profile::hosted::harness_identity(source.harness.as_deref(), &source.name);
+        let (wanted_model, wanted_effort) =
+            crate::vendors::asked_model(agent, self.model.as_deref(), self.effort.as_deref())
+                .map_err(invalid)?;
+        if wanted_model.is_none() && wanted_effort.is_none() {
             return Ok(());
         }
         // The account a task runs on is the one it names, else the entry's first: the models are those that account lists.
@@ -180,31 +185,47 @@ impl Choice {
                 .filter_map(|effort| effort.as_str().map(str::to_owned))
                 .collect()
         };
+        // Each model with its efforts: an id that says an effort is that model at that effort.
+        let mut offered: Vec<(String, Vec<String>)> = Vec::new();
+        for model in models {
+            let Some(id) = id_of(model) else { continue };
+            let (id, mut efforts) = match crate::vendors::model_effort(agent, &id) {
+                Some((model, effort)) => (model, vec![effort]),
+                None => (id, Vec::new()),
+            };
+            efforts.extend(efforts_of(model));
+            match offered.iter_mut().find(|(seen, _)| *seen == id) {
+                Some((_, held)) => held.append(&mut efforts),
+                None => offered.push((id, efforts)),
+            }
+        }
         let mut chosen = None;
-        if let Some(model) = &self.model {
-            chosen = models
-                .iter()
-                .find(|offered| id_of(offered).as_deref() == Some(model.as_str()));
+        if let Some(model) = &wanted_model {
+            chosen = offered.iter().find(|(id, _)| id == model);
             if chosen.is_none() {
                 let ids: Vec<String> = models.iter().filter_map(id_of).collect();
                 return Err(invalid(format!(
-                    "model {model:?} is not one {by} lists{}",
+                    "model {:?} is not one {by} lists{}",
+                    self.model.as_deref().unwrap_or(model),
                     lists(&ids)
                 )));
             }
         }
-        if let Some(effort) = &self.effort {
-            let offered: Vec<String> = match chosen {
-                Some(model) => efforts_of(model),
-                None => models.iter().flat_map(efforts_of).collect(),
+        if let Some(effort) = &wanted_effort {
+            let efforts: Vec<String> = match chosen {
+                Some((_, efforts)) => efforts.clone(),
+                None => offered
+                    .iter()
+                    .flat_map(|(_, efforts)| efforts.clone())
+                    .collect(),
             };
-            if !offered.contains(effort) {
+            if !efforts.contains(effort) {
                 return Err(invalid(format!(
                     "effort {effort:?} is not one {by}{} lists{}",
-                    self.model
+                    wanted_model
                         .as_ref()
                         .map_or_else(String::new, |model| format!("'s model {model}")),
-                    lists(&offered)
+                    lists(&efforts)
                 )));
             }
         }
@@ -252,6 +273,8 @@ mod tests {
         }
         fn choices(&self, _source: &str, _who: &Principal, account: Option<&str>) -> Option<Value> {
             let ids: &[&str] = match account {
+                // As `agy models` lists them, the effort in each id.
+                Some("agy") => &["neon-high", "neon-low", "argon-medium"],
                 Some("big") => &["large", "small"],
                 Some("small") => &["small"],
                 _ => &["local-only"],
@@ -318,6 +341,41 @@ mod tests {
         // An entry that offers none runs on the login the program has where it runs.
         assert_eq!(refused("local-only", None, &[]), None);
         assert!(refused("large", None, &[]).is_some());
+    }
+
+    #[test]
+    fn a_model_whose_listed_id_says_an_effort_is_taken_under_either_name() {
+        let refused = |model: Option<&str>, effort: Option<&str>| {
+            let choice = Choice {
+                model: model.map(str::to_owned),
+                effort: effort.map(str::to_owned),
+                ..Choice::default()
+            };
+            let source = Source {
+                harness: Some("antigravity".to_owned()),
+                ..source(&["agy"])
+            };
+            choice
+                .check_local(&ByAccount, &Principal::Owner, &source)
+                .err()
+                .map(|error| error.message)
+        };
+        for (model, effort) in [
+            (Some("neon-high"), None),
+            (Some("neon"), None),
+            (Some("neon"), Some("high")),
+            (Some("neon"), Some("low")),
+            (Some("neon-high"), Some("high")),
+            (None, Some("medium")),
+        ] {
+            assert_eq!(refused(model, effort), None, "{model:?} {effort:?}");
+        }
+        let why = refused(Some("neon"), Some("medium")).expect("neon has no medium");
+        assert!(why.contains("it lists: high, low"), "{why}");
+        let why = refused(Some("neon-high"), Some("low")).expect("two efforts");
+        assert!(why.contains("\"high\"") && why.contains("\"low\""), "{why}");
+        let why = refused(Some("xenon-high"), None).expect("not listed");
+        assert!(why.contains("\"xenon-high\""), "{why}");
     }
 
     fn metadata(value: &Value) -> Map<String, Value> {

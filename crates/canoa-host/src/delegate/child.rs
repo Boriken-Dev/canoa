@@ -2250,9 +2250,17 @@ impl Work<'_> {
         {
             self.set_mode(&modes, &id, &wanted)?;
         }
+        let name = self.child.source();
+        let harness = self.engine.source(&name).and_then(|source| source.harness);
+        let (model, effort) = crate::vendors::asked_model(
+            crate::profile::hosted::harness_identity(harness.as_deref(), &name),
+            self.choice.model.as_deref(),
+            self.choice.effort.as_deref(),
+        )
+        .map_err(Outcome::Rejected)?;
         for (category, wanted, what) in [
-            ("model", &self.choice.model, "model"),
-            ("thought_level", &self.choice.effort, "effort"),
+            ("model", &model, "model"),
+            ("thought_level", &effort, "effort"),
         ] {
             if let Some(wanted) = wanted {
                 self.choose(&opened, &id, (category, what), wanted)?;

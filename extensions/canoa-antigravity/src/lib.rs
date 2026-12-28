@@ -20,7 +20,8 @@ use canoa::store::extension::{CatalogWords, DefaultCatalog};
 use canoa::store::recipe::{Recipe, Release, UnpackStep};
 use canoa::store::{MANAGER_NATIVE, MANAGER_UNKNOWN, Platform, StoreInfo, Updatable};
 use canoa::vendor::{
-    AccessTarget, AgentVendor, ModeTitle, SkillsDelivery, SkillsRequest, StandardTitle, VendorInfo,
+    AccessTarget, AgentVendor, ModeTitle, ModelEffort, SkillsDelivery, SkillsRequest,
+    StandardTitle, VendorInfo,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::{LimitHit, infer_limit};
@@ -106,11 +107,27 @@ impl AgentVendor for AgyVendor {
         Ok(quota_notice(&said))
     }
 
+    fn model_effort(&self, id: String) -> Result<Option<ModelEffort>, ProviderError> {
+        Ok(model_effort(&id))
+    }
+
     fn skills_not_taken(&self) -> Result<Option<String>, ProviderError> {
         Ok(Some(
             "Antigravity reads skills from a session's additionalDirectories, and this agent does not say it takes them".to_owned(),
         ))
     }
+}
+
+/// The efforts `agy` writes at the end of a model's id in `agy models` and in a session's `models`, where the session's own
+/// options take the model and the thought level apart.
+const EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
+
+/// The model and effort of a listed id such as `gemini-4-neon-high`.
+pub(crate) fn model_effort(id: &str) -> Option<ModelEffort> {
+    let (model, effort) = id.rsplit_once('-')?;
+    (!model.is_empty() && EFFORTS.contains(&effort)).then(|| ModelEffort::new(model, effort))
+}
+
 /// How `agy` starts the reply it writes when the login's quota is used up; it ends that turn as it ends any other.
 const QUOTA_REACHED: &str = "Individual quota reached.";
 /// The sentence that follows it.
@@ -281,6 +298,26 @@ mod tests {
     #[test]
     fn the_preset_starts_the_program_the_recipe_installs() {
         assert_eq!([PRESET.program], AgyRecipe.names());
+    }
+
+    #[test]
+    fn a_listed_id_names_its_model_and_its_effort() {
+        for (id, model, effort) in [
+            ("gemini-4-neon-high", "gemini-4-neon", "high"),
+            ("claude-sonnet-5-5-low", "claude-sonnet-5-5", "low"),
+            ("gemini-4-hydrogen-xhigh", "gemini-4-hydrogen", "xhigh"),
+        ] {
+            assert_eq!(model_effort(id), Some(ModelEffort::new(model, effort)));
+        }
+        for id in [
+            "gemini-4-neon",
+            "claude-opus-5-5",
+            "gemini-pro-orchestrator-neon",
+            "-high",
+            "high",
+        ] {
+            assert_eq!(model_effort(id), None, "{id}");
+        }
     }
 
     #[test]

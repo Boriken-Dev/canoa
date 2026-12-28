@@ -160,7 +160,13 @@ pub(crate) fn candidates(
             }
             if let (false, Some(model)) = (mine, model) {
                 let lists = listed(config, built, name, account, any);
-                if let Some(why) = lists.refuses(&format!("account {name:?}"), model) {
+                if let Some(why) = lists.refuses(&format!("account {name:?}"), model)
+                    && !crate::vendors::lists_model(
+                        crate::profile::hosted::harness_identity(Some(built.id()), ""),
+                        lists.models.iter().map(|listed| listed.id.as_str()),
+                        model,
+                    )
+                {
                     standing = standing.unavailable(why);
                     return standing;
                 }

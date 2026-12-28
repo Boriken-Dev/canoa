@@ -791,6 +791,51 @@ fn bypassed(line: &Value) -> bool {
         })
     });
     by_request || by_argument
+#[test]
+fn a_model_named_with_its_effort_sets_the_sessions_model_and_effort() {
+    let place = Place::new("");
+    let state = place.scratch.0.join("agent.json");
+    // The entry's name is what says whose agent a program is.
+    let config = format!(
+        "[host.agents.Antigravity]\nprogram = {}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\", {}]\nlisten = \"127.0.0.1:0\"\n\n\
+         [host.roles.r]\nmembers = [{{ agent = \"Antigravity\", model = \"fast-high\" }}]\n",
+        quoted(&example("stdio_agent", false).to_string_lossy()),
+        quoted(&format!("--state={}", state.display()))
+    );
+    std::fs::write(place.config(), config).expect("written");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say done").expect("written");
+    let work = place.work();
+    let ran = |args: &[&str]| {
+        let mut all = vec!["run", "--brief", brief.to_str().expect("text")];
+        all.extend_from_slice(&["--cwd", work.to_str().expect("text")]);
+        all.extend_from_slice(args);
+        place.run(&all)
+    };
+    for args in [
+        &["--agent", "Antigravity", "--model", "fast-high"][..],
+        &["--role", "r"],
+    ] {
+        let _ = std::fs::remove_file(&state);
+        let output = ran(args);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {}", said(&output));
+        let calls = std::fs::read_to_string(&state).expect("kept");
+        assert!(
+            calls.contains("set model=fast\"") && calls.contains("set effort=high\""),
+            "{args:?}: {calls}"
+        );
+    }
+    let refused = ran(&[
+        "--agent",
+        "Antigravity",
+        "--model",
+        "fast-low",
+        "--effort",
+        "high",
+    ]);
+    assert_eq!(refused.status.code(), Some(2), "{}", said(&refused));
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(why.contains("low") && why.contains("high"), "{why}");
 }
 
 #[test]

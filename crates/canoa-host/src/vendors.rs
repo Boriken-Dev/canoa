@@ -236,6 +236,45 @@ pub(crate) fn limit_notice(aos: &str, said: &str) -> Option<coqui_acp_api::Limit
     behave_aos(aos, |vendor| vendor.limit_notice(said.to_owned()))?.ok()?
 }
 
+/// The model and the effort the model id `id` names to the vendor of the agent whose registry id is `aos`, when it says both.
+pub(crate) fn model_effort(aos: Option<&str>, id: &str) -> Option<(String, String)> {
+    let said = behave_aos(aos?, |vendor| vendor.model_effort(id.to_owned()))?.ok()??;
+    Some((said.model, said.effort))
+}
+
+/// What a task asking `model` and `effort` of the agent `aos` sets: a model named with its effort is that model and that effort.
+///
+/// # Errors
+///
+/// Both named, when the effort in the model's name is not the one asked beside it.
+pub(crate) fn asked_model(
+    aos: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<(Option<String>, Option<String>), String> {
+    let split = model.and_then(|name| Some((name, model_effort(aos, name)?)));
+    let Some((name, (model, said))) = split else {
+        return Ok((model.map(str::to_owned), effort.map(str::to_owned)));
+    };
+    match effort {
+        Some(asked) if asked != said => Err(format!(
+            "model {name:?} says effort {said:?} and effort {asked:?} was asked: name one of the two"
+        )),
+        _ => Ok((Some(model), Some(said))),
+    }
+}
+
+/// Whether a listing of the ids `listed` has the model `wanted`, under either way the agent `aos` names it.
+pub(crate) fn lists_model<'a>(
+    aos: Option<&str>,
+    mut listed: impl Iterator<Item = &'a str>,
+    wanted: &str,
+) -> bool {
+    let bare = |id: &str| model_effort(aos, id).map_or_else(|| id.to_owned(), |(model, _)| model);
+    let wanted = bare(wanted);
+    listed.any(|id| bare(id) == wanted)
+}
+
 /// Runs `f` on the `agent_vendor` provider of the bundled agent that reports itself as `name` in `initialize`.
 pub(crate) fn behave_name<T>(name: &str, f: impl FnOnce(&dyn AgentVendor) -> T) -> Option<T> {
     let known = by_name(name)?;

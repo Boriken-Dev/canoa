@@ -16,6 +16,7 @@ use canoa::usage_reader::{
 };
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
+use coqui_acp_api::usage::Coverage;
 use coqui_acp_harness::antigravity::{
     AcpModel, AgyAccount, AgyQuota, BUCKET_PREFIX, LoginReading, ReadError, ReadLimits,
 };
@@ -145,6 +146,28 @@ impl UsageReading for Quota {
     }
 
     fn read(&self, root: u32, tree: bool) -> Result<Reading, ProviderError> {
+        self.quota(root, tree).map(with_model_names)
+    }
+}
+
+/// A group that stops a model at one effort stops that model under its own name too, which is how a run may ask for it.
+fn with_model_names(mut reading: Reading) -> Reading {
+    for bucket in &mut reading.buckets {
+        if let Coverage::Only { models } = &mut bucket.models {
+            for listed in models.clone() {
+                if let Some(split) = crate::model_effort(&listed)
+                    && !models.contains(&split.model)
+                {
+                    models.push(split.model);
+                }
+            }
+        }
+    }
+    reading
+}
+
+impl Quota {
+    fn quota(&self, root: u32, tree: bool) -> Result<Reading, ProviderError> {
         let models = lock(&self.models).clone();
         let stored = self.stored(&models);
         if root == 0 || (stored.failure.is_none() && !stored.buckets.is_empty()) {
@@ -216,7 +239,7 @@ fn models_of(result: &Value) -> Vec<AcpModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coqui_acp_api::usage::{Coverage, Status as BucketStatus};
+    use coqui_acp_api::usage::Status as BucketStatus;
     use serde_json::json;
 
     /// A host that finds only the process asked about.
@@ -458,13 +481,19 @@ mod tests {
                     "gemini-4-neon-high".to_string(),
                     "gemini-4-argon-medium".to_string(),
                     "gemini-3.8-flash-low".to_string(),
+                    "gemini-4-neon".to_string(),
+                    "gemini-4-argon".to_string(),
+                    "gemini-3.8-flash".to_string(),
                 ]
             }
         );
         assert_eq!(
             read.buckets[2].models,
             Coverage::Only {
-                models: alloc::vec!["claude-opus-5-5-high".to_string()]
+                models: alloc::vec![
+                    "claude-opus-5-5-high".to_string(),
+                    "claude-opus-5-5".to_string()
+                ]
             }
         );
 
