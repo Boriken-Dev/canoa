@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 const ALLOWED: &[(&str, &str)] = &[
     // What holds this host up: one ledger for the process, which everything it runs takes holds on
     ("activity.rs", "static LEDGER:"),
+    // The sessions whose background work a task follows, by session id, and how many: the spawner that reads a
+    // program's stream knows only that id
+    ("background.rs", "static WATCHED:"),
+    ("background.rs", "static WATCHING:"),
     // Test builds only: the folder a test process's environment is pointed at, made once
     ("test_isolation.rs", "static STATE:"),
     // The environments and `[host.reach]` limits every reach lent to a provider is made over, set when the host starts to serve

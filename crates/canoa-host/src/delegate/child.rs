@@ -2106,6 +2106,15 @@ struct PromptParams<'a> {
     prompt: Vec<TextBlock<'a>>,
 }
 
+/// A `tool_call` or `tool_call_update`, as far as a task follows which calls are in progress.
+#[derive(serde::Deserialize)]
+struct CallUpdate {
+    #[serde(rename = "toolCallId")]
+    id: String,
+    title: Option<String>,
+    status: Option<String>,
+}
+
 /// The host as the ACP client of a task's agent.
 struct Work<'a> {
     engine: &'a Arc<Engine>,
@@ -2588,16 +2597,15 @@ impl Work<'_> {
 
     /// Keeps the tool calls the agent said are in progress, for an agent whose program lists no background work.
     fn running_call(&mut self, update: &Value) {
-        let Some(id) = update.get("toolCallId").and_then(Value::as_str) else {
+        let Ok(call) = CallUpdate::deserialize(update) else {
             return;
         };
-        let title = update.get("title").and_then(Value::as_str);
-        match update.get("status").and_then(Value::as_str) {
-            Some("in_progress") if self.running.iter().all(|(known, _)| known != id) => {
-                self.running
-                    .push((id.to_owned(), title.unwrap_or(id).to_owned()));
+        match call.status.as_deref() {
+            Some("in_progress") if self.running.iter().all(|(known, _)| *known != call.id) => {
+                let title = call.title.unwrap_or_else(|| call.id.clone());
+                self.running.push((call.id, title));
             }
-            Some("completed" | "failed") => self.running.retain(|(known, _)| known != id),
+            Some("completed" | "failed") => self.running.retain(|(known, _)| *known != call.id),
             _ => {}
         }
     }

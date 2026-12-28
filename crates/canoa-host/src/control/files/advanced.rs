@@ -241,6 +241,7 @@ pub(crate) const TABLES: &[Table] = &[
             ("context_bytes", Int),
             ("wait_seconds", Int),
             ("dial_seconds", Int),
+            ("background_ask_seconds", Int),
         ],
     },
     Table {

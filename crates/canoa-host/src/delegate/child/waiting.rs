@@ -370,6 +370,7 @@ impl Work<'_> {
     fn hear(&mut self, wait: Duration) -> Result<bool, Outcome> {
         match self.link.receive(Some(wait)) {
             Ok(Some(bytes)) => {
+                // typed-boundary: free-form an ACP message of the task's agent, which `incoming` takes whole
                 if let Ok(message) = serde_json::from_slice::<Value>(&bytes)
                     && message.get("method").is_some()
                 {
