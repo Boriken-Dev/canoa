@@ -30,6 +30,7 @@ __pycache__/
 # Flutter
 /app/.dart_tool/
 /app/build/
+/build/
 /app/.flutter-plugins*
 
 # Runners `flutter create` generates (python app/tool/build.py desktop); never committed
