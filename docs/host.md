@@ -913,6 +913,11 @@ args = ["serve"]
 
 `control` is what a browser key may do on the control channel; it cannot hold `config.write.sessions`, `overlay.write`, `host.restart` or `upload`. A key paired this way works only from the extension that paired it. `{{ program }} native status` shows what is registered and what Start would run, and `{{ program }} native uninstall` removes it. Chrome, Edge and Chromium installed as Flatpak or Snap cannot start a native host. See [browser integration](browser.md#{{ name }}-on-this-computer).
 
+The extension's side panel lists **For you**, what agents left for you and still wait on, and answers it, when `control` also holds
+`services.setup`; with `notify` as well a new ask appears as it is made, and without it the list is read again each time it is drawn.
+Neither is in the default: `services.setup` also lets the browser's key set up the session services (your mail accounts among them),
+and `notify` the notifiers.
+
 ## A pipe or Unix socket
 
 A native client on the same machine can reach an entry without a port: set its `listen` to `pipe:NAME` on Windows, a named

@@ -1493,6 +1493,7 @@ and tells nobody when no window is open. Another is an entry of `[notifications.
 [notifications]
 permission = ["desktop", "inbox"]   # a session asks leave to use a tool
 question = ["desktop"]              # a session asks a question
+ask = ["desktop"]                   # a session leaves something for you ("For you")
 finished = ["desktop"]              # a turn finished
 failed = ["desktop"]                # a turn failed, or its agent ended while it ran
 usage_warn = ["desktop"]            # a usage limit is near
@@ -1511,7 +1512,13 @@ An event not named goes to `desktop`, but the two host events. A name that is no
 `permission = true` form are refused when {{ config_file }} is read, with the key named. A notifier's sensitive setting (a token) is kept as
 the secret `notifiers/NAME/MEMBER`, never in {{ config_file }}. A notice is built from the session's title, the agent's name and a fixed
 phrase in the app's language, and never names a command, a path or anything an agent sent. A window reports the session it shows while it
-is focused, and the host tells nobody, through any notifier, of an event of that session. The `mail` notifier sends from one of the accounts of
+is focused, and the host tells nobody, through any notifier, of an event of that session.
+
+`ask` is what an agent leaves for you while it goes on working. The asks of one turn are one notice, sent when the turn ends or
+`notice_seconds` (`[host.services.asks]`, 30) after the latest of them, whichever comes first; it says which conversation and agent
+and how many, never a title, a detail or a choice, and it has no answer buttons. A `ntfy` entry with `page`, the address of the
+host's web page as the phone reaches it (`settings = { topic = "...", page = "https://host.example:8787/" }`), opens the ask on that
+page when the notice is tapped; the browser there has to be one the host accepts. The `mail` notifier sends from one of the accounts of
 `[host.services.mail.accounts]` to the addresses it lists, any addresses; the `canoa-mail` tools an agent is given never send. Settings,
 Notifications edits all of this, and its Test button sends a notice of the words "Test" to one notifier. Adding or changing a
 notifier's `library` or `source` from a paired key takes the `hosting` grant, as everything that loads code does.
