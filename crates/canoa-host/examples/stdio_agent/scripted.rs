@@ -1865,6 +1865,10 @@ fn trusting(file: &str) -> Option<Arc<rustls::ClientConfig>> {
     if roots.is_empty() {
         return None;
     }
+    #[allow(
+        deprecated,
+        reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+    )]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

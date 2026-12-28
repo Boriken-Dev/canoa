@@ -190,6 +190,10 @@ impl KubeStandin {
     /// When loopback cannot be bound.
     #[must_use]
     pub fn secure(pki: &Pki, client_certificates: bool) -> Self {
+        #[allow(
+            deprecated,
+            reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+        )]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_safe_default_protocol_versions()

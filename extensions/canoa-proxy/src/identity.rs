@@ -15,6 +15,10 @@ use p12_keystore::error::Error as Pkcs12Error;
 use p12_keystore::{Certificate, Pkcs12Archive};
 use rustls::RootCertStore;
 use rustls::client::ClientConfig;
+#[allow(
+    deprecated,
+    reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+)]
 use rustls::crypto::ring::default_provider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::sign::CertifiedKey;
@@ -165,6 +169,10 @@ impl Identity {
         if certs.is_empty() {
             return Err(IdentityError::NoCertificate);
         }
+        #[allow(
+            deprecated,
+            reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+        )]
         let signing = default_provider()
             .key_provider
             .load_private_key(key.clone_key())
@@ -244,6 +252,10 @@ impl Identity {
     ///
     /// The key cannot sign for TLS.
     pub fn client_config(&self, roots: RootCertStore) -> Result<ClientConfig, String> {
+        #[allow(
+            deprecated,
+            reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+        )]
         let mut config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
             .with_safe_default_protocol_versions()
             .map_err(|error| error.to_string())?

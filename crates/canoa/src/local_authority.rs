@@ -288,6 +288,10 @@ impl LocalAuthority {
             return Ok(Arc::clone(&answer.config));
         }
         let leaf = self.leaf_at(&name, at)?;
+        #[allow(
+            deprecated,
+            reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+        )]
         let mut config =
             ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
                 .with_safe_default_protocol_versions()

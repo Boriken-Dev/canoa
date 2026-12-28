@@ -5,6 +5,10 @@
     clippy::std_instead_of_alloc,
     reason = "a test names what it uses from std"
 )]
+#![allow(
+    deprecated,
+    reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+)]
 
 use std::sync::Arc;
 

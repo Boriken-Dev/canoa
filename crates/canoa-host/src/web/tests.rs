@@ -3,6 +3,10 @@
     clippy::std_instead_of_alloc,
     reason = "tests name what they use from std"
 )]
+#![allow(
+    deprecated,
+    reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+)]
 
 use std::collections::BTreeMap;
 use std::net::Shutdown;

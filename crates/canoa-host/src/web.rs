@@ -579,6 +579,10 @@ fn tls_config(tls: &WebTls) -> Result<Arc<rustls::ServerConfig>, WebError> {
             tls.key.display()
         );
     }
+    #[allow(
+        deprecated,
+        reason = "rustls deprecates the ring provider from 0.23.48; Canoa stays on it"
+    )]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
