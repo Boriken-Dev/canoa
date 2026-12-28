@@ -254,6 +254,27 @@ fn a_limit_in_the_turn_the_work_brought_sends_the_task_to_the_next_member() {
 }
 
 #[test]
+fn words_are_taken_by_the_member_that_goes_on_after_a_limit_met_while_waiting() {
+    let place = both("claude", "codex");
+    release(&place);
+    // Returns at the permission the next member asks.
+    let begun = kept_run_with(
+        &place,
+        "background limit",
+        &[],
+        &[("STANDIN_LIMIT_IN", "claude-home")],
+    );
+    assert_eq!(begun.status.code(), Some(5), "{}", said(&begun));
+    let id = place.tasks().into_keys().next().expect("the run");
+    let sent = place.run(&["task", &id, "--send", "and the docs"]);
+    assert_eq!(sent.status.code(), Some(0), "{}", said(&sent));
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = String::from_utf8_lossy(&output.stdout);
+    assert!(reply.contains("and the docs"), "{reply}");
+}
+
+#[test]
 fn a_job_an_agent_that_lists_none_left_running_is_said_beside_its_reply() {
     let place = Place::new("");
     std::fs::write(

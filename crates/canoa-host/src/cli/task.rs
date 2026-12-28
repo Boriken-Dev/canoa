@@ -1512,21 +1512,9 @@ pub(super) fn deliver(
         _ => None,
     };
     if let (Some(text), true) = (&text, ended) {
-        let limits = Limits {
-            timeout: Some(STOP_WAIT),
-            idle: None,
-            canceled: None,
-        };
-        if let Ok(ended) = wait_for(
-            home,
-            rows,
-            core::slice::from_ref(&row.id),
-            limits,
-            Until::End,
-        ) {
-            return follow_up_when(front, (home, rows), &ended, (text, wait))
-                .map(|begun| Delivered::FollowedUp(Box::new(begun)));
-        }
+        let row = ended_row(home, rows, &row.id, ENDING_QUIET, &|line| front.say(line))?;
+        return follow_up_when(front, (home, rows), &row, (text, wait))
+            .map(|begun| Delivered::FollowedUp(Box::new(begun)));
     }
     // An answer that came after the run ended: its question was answered, or ended with it.
     if let (Some(question), true) = (answers, ended) {
@@ -1574,6 +1562,34 @@ fn seen_answered(home: &Home, rows: &Runs, id: &str, asked: &str) {
             return;
         }
         std::thread::sleep(POLL);
+    }
+}
+
+/// How long the row of a run whose work ended may stay unwritten before the wait for it is said.
+const ENDING_QUIET: Duration = Duration::from_secs(5);
+
+/// The ended row of run `id`, whose runner says its work has ended. The runner writes it only once it has stopped serving, so
+/// the wait has no limit: words given up on here would be lost.
+fn ended_row(
+    home: &Home,
+    rows: &Runs,
+    id: &str,
+    quiet: Duration,
+    say: &dyn Fn(&str),
+) -> Result<Run, Failed> {
+    let ids = [id.to_owned()];
+    let limits = Limits {
+        timeout: Some(quiet),
+        ..Limits::default()
+    };
+    match wait_for(home, rows, &ids, limits, Until::End) {
+        Err(failed) if i32::from(failed.status) == runs::EXIT_TIMEOUT => {
+            say(&format!(
+                "run {id}'s work has ended and its runner is still ending: waiting for its row before the follow-up starts"
+            ));
+            wait_for(home, rows, &ids, Limits::default(), Until::End)
+        }
+        read => read,
     }
 }
 
@@ -1945,6 +1961,48 @@ mod tests {
             }
         });
         assert_eq!(read.map_err(|failed| failed.why), Ok(3));
+    }
+
+    #[test]
+    fn the_wait_for_the_row_of_a_run_that_ended_outlasts_its_quiet_time_and_says_so() {
+        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let home = Home::at(&dir);
+        let rows = Runs::open(&runs::dir(&dir)).expect("opens");
+        // This process stands for a runner that is still there.
+        let row = Run {
+            id: "a".to_owned(),
+            folder: ".".to_owned(),
+            state: state::WORKING.to_owned(),
+            pid: Some(i64::from(std::process::id())),
+            pid_started: runs::own_start(),
+            ..Run::default()
+        };
+        rows.put_new(&row).expect("written");
+        let other = Runs::open(&runs::dir(&dir)).expect("opens");
+        let said = std::sync::Mutex::new(Vec::new());
+        let ended = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(700));
+                let text = format!("UPDATE runs SET state = '{}'", state::COMPLETED);
+                other
+                    .store()
+                    .write(|tx| tx.sql(|tx| tx.batch(&text)))
+                    .expect("written");
+            });
+            ended_row(&home, &rows, "a", Duration::from_millis(100), &|line| {
+                said.lock().expect("not poisoned").push(line.to_owned());
+            })
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            ended.ok().map(|row| row.state).as_deref(),
+            Some(state::COMPLETED)
+        );
+        let said = said.into_inner().expect("not poisoned");
+        assert!(
+            matches!(said.as_slice(), [line] if line.contains("waiting for its row")),
+            "{said:?}"
+        );
     }
 
     #[test]

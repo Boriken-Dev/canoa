@@ -2297,16 +2297,20 @@ impl Work<'_> {
                 return Ok(Outcome::Failed("the agent cancelled its turn".to_owned()));
             }
             // An agent out of usage is sent nothing more: what waits is for whoever goes on with the task.
-            if stop == "refusal"
-                && (limit_meta(&turn).is_some()
-                    || named_limit(self.said.last(), self.phrases).is_some())
-            {
+            let phrases = self.phrases;
+            let out = |said: &Said, stop: &str, reported: bool| {
+                stop == "refusal" && (reported || named_limit(said.last(), phrases).is_some())
+            };
+            if out(&self.said, &stop, limit_meta(&turn).is_some()) {
                 break (stop, limit_meta(&turn));
             }
             // The turn's program has background work open, or turns of its own to take: the task goes on until they end.
             if let Some(after) = mark.after(self.watch.as_deref()) {
                 let over = self.wait_for_work(&id, (stop, limit_meta(&turn)), heading, after)?;
                 heading = over.heading;
+                if out(&self.said, &over.stop, over.limit.is_some()) {
+                    break (over.stop, over.limit);
+                }
                 // What was sent to the task as the wait ended follows as any other words do.
                 let Some(next) = self.child.next_prompt() else {
                     break (over.stop, over.limit);
