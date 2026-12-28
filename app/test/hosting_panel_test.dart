@@ -52,7 +52,7 @@ final class _Harness {
     };
   }
 
-  Future<void> show(WidgetTester tester, {CanoaConfig config = const CanoaConfig(), FindProgram? findProgram, VoidCallback? onStore, Size size = const Size(900, 1400), bool scroll = false}) async {
+  Future<void> show(WidgetTester tester, {CanoaConfig config = const CanoaConfig(), FindProgram? findProgram, VoidCallback? onStore, Size size = const Size(900, 1600), bool scroll = false}) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -520,6 +520,27 @@ void main() {
     await tester.pump();
     expect(find.text('sha256:host'), findsOneWidget);
     expect(find.text(' (webcrypto)'), findsOneWidget);
+  });
+
+  testWidgets('the browser asks switch defaults to off and writes [host.native] asks', (tester) async {
+    final host = _Harness();
+    await host.show(tester);
+    final tile = find.byKey(const Key('hosting-browser-asks'));
+    expect(tile, findsOneWidget);
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(host.saved, hasLength(1));
+    expect(host.saved.single.browserAsks, isTrue);
+    expect(host.saved.single.host!['native'], {'asks': true}, reason: 'the one key, and no list of grants');
+
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(host.saved, hasLength(2));
+    expect(host.saved.last.browserAsks, isFalse);
+    expect(host.saved.last.host?['native'], isNull, reason: 'turning off restores the default');
   });
 
   group('goldens', () {

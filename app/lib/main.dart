@@ -1843,7 +1843,7 @@ class _CanoaAppState extends State<CanoaApp> {
     // The chat-only app has them only in the extension's panel, over its own link to the Canoa on this computer.
     final control = _mode.chatOnly ? _panelControl : _control;
     final grants = _mode.chatOnly ? _panelGrants : _grants;
-    if (control == null || !(grants?.may(HostGrants.servicesSetup) ?? false)) return null;
+    if (control == null || !(grants?.mayAsks ?? false)) return null;
     final feature = _asksHeld ??= _buildAsks(control);
     return feature.model.offered ? feature : null;
   }
@@ -1891,7 +1891,7 @@ class _CanoaAppState extends State<CanoaApp> {
   AsksFeature _buildAsks(HostControl control) {
     final files = _services.hostFiles;
     final feature = AsksFeature(
-      AsksModel(ControlAsksHost(control, language: _language)),
+      AsksModel(ControlAsksHost(control)),
       actions: AsksActions(
         conversationTitle: _askConversation,
         openConversation: _openAskConversation,

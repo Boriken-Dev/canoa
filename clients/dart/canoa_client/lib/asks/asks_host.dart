@@ -52,12 +52,9 @@ abstract interface class AsksHost {
 
 /// [AsksHost] over the host's control channel.
 final class ControlAsksHost implements AsksHost {
-  ControlAsksHost(this._control, {this.language});
+  ControlAsksHost(this._control);
 
   final HostControl _control;
-
-  /// The language the person reads, as `es` or `es-PR`.
-  final String Function()? language;
 
   /// The host opens the session for up to a minute and waits for it to take the turn for up to two.
   static const continueWait = Duration(minutes: 4);
@@ -89,7 +86,7 @@ final class ControlAsksHost implements AsksHost {
   @override
   Future<void> subscribe() async {
     final client = await _client();
-    await client.call('notify/subscribe', {'language': ?language?.call()});
+    await client.call('asks/watch');
   }
 
   @override

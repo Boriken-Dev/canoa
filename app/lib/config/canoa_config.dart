@@ -421,6 +421,34 @@ final class CanoaConfig {
     return withHost(copy);
   }
 
+  /// Whether a browser extension paired with this computer may list, watch and answer "For you": `[host.native] asks`, or `asks`
+  /// among the grants of `control`.
+  bool get browserAsks {
+    final native = host?['native'];
+    if (native is! Map) return false;
+    final control = native['control'];
+    return native['asks'] == true || (control is List && control.contains('asks'));
+  }
+
+  /// This configuration with [browserAsks] turned [on] or off; what else `[host.native]` holds is kept.
+  CanoaConfig withBrowserAsks(bool on) {
+    final copy = _deepCopy(host ?? const {});
+    final native = copy['native'] is Map ? Map<String, dynamic>.of((copy['native'] as Map).cast<String, dynamic>()) : <String, dynamic>{};
+    if (on) {
+      native['asks'] = true;
+    } else {
+      native.remove('asks');
+      final control = native['control'];
+      if (control is List) native['control'] = [for (final each in control) if (each != 'asks') each];
+    }
+    if (native.isEmpty) {
+      copy.remove('native');
+    } else {
+      copy['native'] = native;
+    }
+    return withHost(copy);
+  }
+
   /// This configuration without the `[host]` entry [name].
   CanoaConfig withoutHostEntry(String name) {
     final copy = _deepCopy(host ?? const {});

@@ -59,7 +59,9 @@ final class _Worker implements LocalHostBridge, LocalHostPushes {
 
   @override
   Future<Stream<String>> watch(String? language) async {
-    if (!grants.contains('notify')) throw const LocalHostRefused(-32001, 'this key has no notify grant');
+    if (!grants.contains('asks') && !grants.contains('services.setup')) {
+      throw const LocalHostRefused(-32001, 'this key has no asks grant');
+    }
     final watch = StreamController<String>();
     watches.add(watch);
     return watch.stream;
@@ -82,8 +84,8 @@ Future<void> _panel(WidgetTester tester, _Worker worker) async {
 }
 
 void main() {
-  testWidgets('the panel lists the open asks and answers one', (tester) async {
-    final worker = _Worker(grants: const ['services.setup', 'notify'], asks: [wireAsk('a1', title: 'Which database?')]);
+  testWidgets('the panel lists the open asks and answers one with only the asks grant', (tester) async {
+    final worker = _Worker(grants: const ['asks'], asks: [wireAsk('a1', title: 'Which database?')]);
     await _panel(tester, worker);
     expect(find.text('For you'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('rail-ask a1')));
@@ -100,8 +102,8 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('a push over the worker\'s link brings a new ask into the list', (tester) async {
-    final worker = _Worker(grants: const ['services.setup', 'notify'], asks: [wireAsk('a1')]);
+  testWidgets('a push over the worker\'s link brings a new ask into the list with only the asks grant', (tester) async {
+    final worker = _Worker(grants: const ['asks'], asks: [wireAsk('a1')]);
     await _panel(tester, worker);
     expect(worker.watches, hasLength(1));
     worker.push(wireAsk('a2', title: 'Which colour?'));
@@ -111,7 +113,7 @@ void main() {
   });
 
   testWidgets('a panel narrow enough for a drawer counts what waits on the drawer\'s button', (tester) async {
-    final worker = _Worker(grants: const ['services.setup', 'notify'], asks: [wireAsk('a1')]);
+    final worker = _Worker(grants: const ['asks'], asks: [wireAsk('a1')]);
     await pumpApp(
       tester,
       SessionStore(ledger: SessionLedger(MemoryLedgerBackend())),
@@ -129,15 +131,15 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('a key without notify still lists the asks', (tester) async {
+  testWidgets('a key holding services.setup today keeps listing and watching asks', (tester) async {
     final worker = _Worker(grants: const ['services.setup'], asks: [wireAsk('a1')]);
     await _panel(tester, worker);
     expect(find.byKey(const ValueKey('rail-ask a1')), findsOneWidget);
-    expect(worker.watches, isEmpty);
+    expect(worker.watches, hasLength(1));
     await finish(tester);
   });
 
-  testWidgets('a key without services.setup shows none and never asks for them', (tester) async {
+  testWidgets('a key without asks or services.setup shows none and never asks for them', (tester) async {
     final worker = _Worker(grants: const ['ledger.read', 'ledger.write'], asks: [wireAsk('a1')]);
     await _panel(tester, worker);
     expect(find.text('For you'), findsNothing);

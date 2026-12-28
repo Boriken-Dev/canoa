@@ -55,7 +55,7 @@ export function serveWatch(port, { dial, answerMs = ANSWER_MS }) {
         }
       });
       try {
-        await link.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "notify/subscribe", params: language ? { language } : {} }));
+        await link.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "asks/watch", params: {} }));
         const said = await answer;
         if (said.error) {
           tell({ error: { code: said.error.code, message: String(said.error.message ?? "refused") } });
@@ -75,11 +75,9 @@ export function serveWatch(port, { dial, answerMs = ANSWER_MS }) {
 
 /**
  * What the extension's page says where this browser's key, holding `grants`, is not given the asks: that the panel's list is off,
- * and what to set in Canoa. Empty where it is on, or the grants are not known. `control` replaces its default, so the line names
- * every grant it is to hold.
+ * and where to turn it on in Canoa. Empty where it is on (`asks` or `services.setup`), or the grants are not known.
  */
 export function asksOffLine(grants) {
-  if (!Array.isArray(grants) || grants.includes("services.setup")) return "";
-  const control = [...grants, "services.setup"].join(", ");
-  return `The side panel's "For you" list is off for this browser. To turn it on in Canoa, open Settings, Advanced, [host.native], set control to ${control}, and restart Canoa.`;
+  if (!Array.isArray(grants) || grants.includes("asks") || grants.includes("services.setup")) return "";
+  return 'The side panel\'s "For you" list is off for this browser. To turn it on, open Hosting in Canoa and turn on "Show what agents left for you in the browser extension".';
 }

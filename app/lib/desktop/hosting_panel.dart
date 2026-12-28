@@ -366,6 +366,16 @@ class _HostingPanelState extends State<HostingPanel> {
           ),
           const SizedBox(height: 8),
           _pinPanel(text),
+          const Divider(height: 32),
+          Text(context.t('hosting.browser_extension'), style: text.titleSmall),
+          SwitchListTile(
+            key: const Key('hosting-browser-asks'),
+            contentPadding: EdgeInsets.zero,
+            value: config.browserAsks,
+            onChanged: busy || !widget.supervisor.managesKeys ? null : (value) => unawaited(_run(() => _save(config.withBrowserAsks(value)))),
+            title: Text(context.t('hosting.browser_asks')),
+            subtitle: Text(context.t('hosting.browser_asks_detail')),
+          ),
           if (message != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),

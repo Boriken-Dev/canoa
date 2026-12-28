@@ -74,7 +74,7 @@ final class _Host implements HostLink {
     asked.add(method);
     final Object? result = switch (method) {
       'host/grants' => {'grants': grants},
-      'notify/subscribe' => <String, Object?>{},
+      'asks/watch' || 'notify/subscribe' => <String, Object?>{},
       'history/export' => history,
       'asks/list' when service => {'asks': asks, 'total': asks.length},
       'asks/read' when service => {'ask': asks.firstWhere((ask) => ask['id'] == params['id'])},
@@ -130,6 +130,17 @@ Future<void> _palette(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a key that holds only asks has the section, and the count follows the host\'s push', (tester) async {
+    final host = _Host(grants: const ['ledger.read', 'asks'], asks: [wireAsk('a1')]);
+    await _app(tester, host);
+    expect(_section, findsOneWidget);
+    expect(_count('1'), findsOneWidget);
+    host.push(wireAsk('a2', title: 'Which colour?'));
+    await frames(tester);
+    expect(_count('2'), findsOneWidget);
+    await finish(tester);
+  });
+
   testWidgets('a key that holds services.setup has the section, and the count follows the host\'s push', (tester) async {
     final host = _Host(asks: [wireAsk('a1')]);
     await _app(tester, host);

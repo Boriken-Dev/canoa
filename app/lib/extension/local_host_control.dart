@@ -10,7 +10,7 @@ import 'local_host.dart';
 /// A [HostLink] that answers each control request by asking the worker to run it: the control channel's JSON-RPC lines in,
 /// its answers out. A refusal of the host is its error object, with its code; a failure of the worker is an error with `-32000`.
 ///
-/// `notify/subscribe` is the one request that outlives its answer: the worker holds a link for it, whose pushes come out here, and
+/// `asks/watch` (and `notify/subscribe`) outlive their answer: the worker holds a link for them, whose pushes come out here, and
 /// this link ends when that one does.
 final class BridgeControlLink implements HostLink {
   BridgeControlLink(this._bridge);
@@ -48,7 +48,7 @@ final class BridgeControlLink implements HostLink {
       try {
         final params = (request['params'] as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
         final Object? result;
-        if (_bridge case final LocalHostPushes worker when request['method'] == 'notify/subscribe') {
+        if (_bridge case final LocalHostPushes worker when request['method'] == 'asks/watch' || request['method'] == 'notify/subscribe') {
           await (_subscribing ??= _subscribe(worker, params['language'] as String?));
           result = const <String, Object?>{};
         } else {

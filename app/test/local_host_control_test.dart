@@ -78,14 +78,14 @@ void main() {
     await client.close();
   });
 
-  test('a subscription is one link of the worker\'s: its pushes come out, and its end ends the control link', () async {
+  test('an asks/watch subscription is one link of the worker\'s: its pushes come out, and its end ends the control link', () async {
     final worker = _Watching();
     final client = await localHostControl(worker).ready();
     final heard = <String>[];
     client.pushes.listen((push) => heard.add(push.method));
-    await client.call('notify/subscribe', {'language': 'es'});
-    await client.call('notify/subscribe', {'language': 'es'});
-    expect(worker.languages, ['es']);
+    await client.call('asks/watch', {});
+    await client.call('asks/watch', {});
+    expect(worker.languages, [null]);
     worker.watched.add(jsonEncode({'jsonrpc': '2.0', 'method': 'asks/changed', 'params': {'id': 'a1', 'revision': 2}}));
     await Future<void>.delayed(Duration.zero);
     expect(heard, ['asks/changed']);
@@ -95,9 +95,9 @@ void main() {
   });
 
   test('a refused subscription is the host\'s refusal, and the link goes on', () async {
-    final worker = _Watching()..refusal = const LocalHostRefused(-32001, 'this key has no notify grant');
+    final worker = _Watching()..refusal = const LocalHostRefused(-32001, 'this key has no asks grant');
     final client = await localHostControl(worker).ready();
-    await expectLater(client.call('notify/subscribe', {}), throwsA(isA<ControlFailed>().having((e) => e.code, 'code', -32001)));
+    await expectLater(client.call('asks/watch', {}), throwsA(isA<ControlFailed>().having((e) => e.code, 'code', -32001)));
     expect(await client.call('ledger/put', {'id': 'a', 'record': <String, Object?>{}}), {'ok': true});
     await client.close();
   });

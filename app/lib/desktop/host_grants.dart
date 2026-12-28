@@ -53,8 +53,14 @@ final class HostGrants extends ChangeNotifier {
   /// The grant that answers what the host needs set up: a secret, a setting, an unlock.
   static const servicesSetup = 'services.setup';
 
+  /// The grant that reads and answers what agents left ("For you") and watches `asks/changed`, and nothing else.
+  static const asks = 'asks';
+
   /// Whether the host said this key holds [grant]; false until it has said.
   bool may(String grant) => _held?.contains(grant) ?? false;
+
+  /// Whether this key may read, watch and answer what agents left (`asks`, or `services.setup`).
+  bool get mayAsks => may(asks) || may(servicesSetup);
 
   /// The grants the host said, or null before it has said.
   Set<String>? get held => _held == null ? null : Set.unmodifiable(_held!);

@@ -37,13 +37,13 @@ function host(answer = { result: {} }) {
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("the panel is subscribed in its language and told what moved among the asks, and no notice", async () => {
+test("the panel subscribes to asks/watch and is told what moved among the asks, and no notice", async () => {
   const panel = port();
   const link = host();
   serveWatch(panel, { dial: async () => link });
   panel.onMessage.emit({ language: "es" });
   await settled();
-  assert.deepEqual(link.sent.map((each) => [each.method, each.params]), [["notify/subscribe", { language: "es" }]]);
+  assert.deepEqual(link.sent.map((each) => [each.method, each.params]), [["asks/watch", {}]]);
   assert.deepEqual(panel.posted, [{ subscribed: true }]);
 
   link.push("asks/changed", { id: "a1", revision: 2, state: "answered", by: "person" });
@@ -62,12 +62,12 @@ test("the panel is subscribed in its language and told what moved among the asks
 
 test("a key that may not subscribe is told so with the host's code, and no link is kept", async () => {
   const panel = port();
-  const link = host({ error: { code: -32001, message: "this key has no notify grant" } });
+  const link = host({ error: { code: -32001, message: "this key has no asks grant" } });
   serveWatch(panel, { dial: async () => link });
   panel.onMessage.emit({});
   await settled();
   assert.deepEqual(link.sent[0].params, {});
-  assert.deepEqual(panel.posted, [{ error: { code: -32001, message: "this key has no notify grant" } }]);
+  assert.deepEqual(panel.posted, [{ error: { code: -32001, message: "this key has no asks grant" } }]);
   assert.equal(link.closed, true);
 });
 
@@ -87,11 +87,12 @@ test("a host that cannot be reached is an error, and a link that ends ends the p
   assert.equal(panel.disconnected, true);
 });
 
-test("the extension's page says the list is off only for a key without the grant, and names every grant to set", () => {
+test("the extension's page says the list is off only for a key without asks or services.setup, and points to Canoa's switch", () => {
   const line = asksOffLine(["ledger.read", "config.read"]);
   assert.match(line, /is off for this browser/);
-  assert.match(line, /set control to ledger\.read, config\.read, services\.setup, and restart Canoa/);
+  assert.match(line, /Show what agents left for you in the browser extension/);
   assert.equal(line.split("\n").length, 1);
+  assert.equal(asksOffLine(["ledger.read", "asks"]), "");
   assert.equal(asksOffLine(["ledger.read", "services.setup"]), "");
   assert.equal(asksOffLine(undefined), "");
 });

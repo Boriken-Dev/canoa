@@ -64,7 +64,7 @@ final class FakeAsks {
     return link;
   });
 
-  AsksHost host({String language = 'en'}) => ControlAsksHost(control(), language: () => language);
+  AsksHost host() => ControlAsksHost(control());
 
   /// Changes an ask as the agent or the host would, and tells the windows.
   void change(String id, Map<String, Object?> members) {
@@ -100,7 +100,7 @@ final class FakeAsks {
 
   Object? _answer(FakeAsksLink link, String method, Map<String, Object?> params) {
     calls.add((method, params));
-    if (method == 'notify/subscribe') {
+    if (method == 'asks/watch' || method == 'notify/subscribe') {
       link.subscribed = true;
       return const <String, Object?>{};
     }

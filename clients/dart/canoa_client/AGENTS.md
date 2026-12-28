@@ -95,7 +95,7 @@ Map<String, String?> askTurnBlocks(String turn, List<String> refs);  // what the
 
 // asks/asks_host.dart
 abstract interface class AsksHost { list, read, answer, reply, later, dismiss, reopen, sendAgain, continueNow, changes, reconnected, subscribe, dispose }
-ControlAsksHost(HostControl control, {String Function()? language});  // a change names the revision of the Ask given it
+ControlAsksHost(HostControl control);               // a change names the revision of the Ask given it
 
 // asks/asks_model.dart
 AsksModel(AsksHost host, {DateTime Function()? now});   // a ChatNotifier; dispose closes the host
@@ -113,7 +113,8 @@ AsksModel(AsksHost host, {DateTime Function()? now});   // a ChatNotifier; dispo
 - `answer` sends nothing when the ask changed since the person began (`problem(id).moved`); the next call answers it as it is then.
   A change the host refuses as stale reads the ask again and keeps the words. Picked choices are dropped when the agent offers
   others (`draft.choicesChanged`): a choice is named by its place.
-- A host answers these methods to a key holding `services.setup`, and pushes only after `subscribe` (`notify/subscribe`).
+- A host answers these methods to a key holding `asks` (or `services.setup`), and pushes only after `subscribe` (`asks/watch`,
+  which brings `asks/changed` and no desktop notice).
 
 ## What is kept
 

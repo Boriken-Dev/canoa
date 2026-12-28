@@ -1046,6 +1046,10 @@ const Map<String, Map<String, String>> baseStrings = {
     'hosting.not_installed': 'Not installed',
     'hosting.install': 'Install from the Store',
     'hosting.host': 'Host',
+    'hosting.browser_extension': 'Browser extension',
+    'hosting.browser_asks': 'Show what agents left for you in the browser extension',
+    'hosting.browser_asks_detail':
+        'Its side panel lists what is under "For you" and you answer it there. This gives the browser no other access.',
     'catalogs.intro': 'Where each type of the Store finds what it lists. What a type\'s extension registers is its default; an entry in {config_file} with the same label replaces it, a new label adds a source, and the switch turns a default off. A source says how far it is trusted: verified (the publisher gives a digest for every file), pinned (fixed to a reviewed revision) or unverified (it may hand over files with no checksum).',
     'catalogs.add': 'Add a {noun}',
     'catalogs.none': 'No {plural} yet.',
@@ -2835,6 +2839,10 @@ const Map<String, Map<String, String>> baseStrings = {
     'hosting.not_installed': 'No instalado',
     'hosting.install': 'Instalar desde la Tienda',
     'hosting.host': 'Alojar',
+    'hosting.browser_extension': 'Extensión del navegador',
+    'hosting.browser_asks': 'Mostrar en la extensión del navegador lo que los agentes dejaron para ti',
+    'hosting.browser_asks_detail':
+        'Su panel lateral muestra lo que está en «Para ti» y allí lo respondes. No le da al navegador ningún otro acceso.',
     'catalogs.intro': 'Dónde encuentra cada tipo de la Tienda lo que lista. Lo que registra la extensión de un tipo es su valor por defecto; una entrada de {config_file} con la misma etiqueta lo reemplaza, una etiqueta nueva añade una fuente, y el interruptor apaga un valor por defecto. Cada fuente dice cuánta confianza tiene: verificada (el editor da un resumen de cada archivo), fijada (atada a una revisión revisada) o sin verificar (puede entregar archivos sin suma de comprobación).',
     'catalogs.add': 'Añadir {noun}',
     'catalogs.none': 'Aún no hay {plural}.',

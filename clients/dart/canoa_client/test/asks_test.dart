@@ -34,8 +34,8 @@ final class _Refusing implements AsksHost {
 
 Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
-Future<AsksModel> window(FakeAsks host, {String language = 'en', DateTime Function()? now}) async {
-  final model = AsksModel(host.host(language: language), now: now);
+Future<AsksModel> window(FakeAsks host, {DateTime Function()? now}) async {
+  final model = AsksModel(host.host(), now: now);
   addTearDown(model.dispose);
   await model.start();
   return model;
@@ -75,14 +75,13 @@ void main() {
     expect(Ask.parse({...wireAsk('a7'), 'state': 'something_new'}), isNull);
   });
 
-  test('reads the asks, subscribes in the person\'s language and follows the pushes', () async {
+  test('reads the asks, watches for changes and follows the pushes', () async {
     final host = FakeAsks()..add(wireAsk('a1'));
-    final model = await window(host, language: 'es');
+    final model = await window(host);
 
     expect(model.asks.map((a) => a.id), ['a1']);
-    expect(host.calls.first.$1, 'notify/subscribe');
-    expect(host.calls.first.$2, {'language': 'es'});
-    // The `asks` methods refuse a member they do not know, so no language goes with them.
+    expect(host.calls.first.$1, 'asks/watch');
+    // The `asks` methods refuse a member they do not know.
     expect([host.calls[1].$1, host.calls[1].$2], ['asks/list', const <String, Object?>{}]);
 
     host.add(wireAsk('a2', title: 'Sign the release', at: 1100));
@@ -297,7 +296,7 @@ void main() {
     host.add(wireAsk('a2', at: 3000));
     await Future<void>.delayed(const Duration(seconds: 1));
 
-    expect(methods(host), containsAll(['notify/subscribe', 'asks/list']));
+    expect(methods(host), containsAll(['asks/watch', 'asks/list']));
     expect(model.asks.map((a) => a.id), ['a2', 'a1']);
   });
 
