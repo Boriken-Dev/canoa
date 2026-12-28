@@ -230,6 +230,12 @@ pub(crate) fn takes_no_mcp(aos: Option<&str>) -> bool {
         .is_some_and(|said| matches!(said, Ok(Some(_))))
 }
 
+/// The limit the vendor of the agent whose registry id is `aos` reads in `said`, the whole last message of a turn that ended
+/// as a normal one.
+pub(crate) fn limit_notice(aos: &str, said: &str) -> Option<coqui_acp_api::LimitHit> {
+    behave_aos(aos, |vendor| vendor.limit_notice(said.to_owned()))?.ok()?
+}
+
 /// Runs `f` on the `agent_vendor` provider of the bundled agent that reports itself as `name` in `initialize`.
 pub(crate) fn behave_name<T>(name: &str, f: impl FnOnce(&dyn AgentVendor) -> T) -> Option<T> {
     let known = by_name(name)?;

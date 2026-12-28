@@ -23,6 +23,7 @@ use canoa::vendor::{
     AccessTarget, AgentVendor, ModeTitle, SkillsDelivery, SkillsRequest, StandardTitle, VendorInfo,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
+use coqui_acp_api::{LimitHit, infer_limit};
 use coqui_acp_harness::Target;
 
 use canoa::store::recipe::{dotted, measured_platforms, path_has, serves_when};
@@ -101,11 +102,41 @@ impl AgentVendor for AgyVendor {
         Ok(Some(AccessTarget::new("antigravity", true)))
     }
 
+    fn limit_notice(&self, said: String) -> Result<Option<LimitHit>, ProviderError> {
+        Ok(quota_notice(&said))
+    }
+
     fn skills_not_taken(&self) -> Result<Option<String>, ProviderError> {
         Ok(Some(
             "Antigravity reads skills from a session's additionalDirectories, and this agent does not say it takes them".to_owned(),
         ))
     }
+/// How `agy` starts the reply it writes when the login's quota is used up; it ends that turn as it ends any other.
+const QUOTA_REACHED: &str = "Individual quota reached.";
+/// The sentence that follows it.
+const UPGRADE: &str = "Please upgrade your subscription to increase your limits.";
+
+/// The limit `said` is `agy`'s own notice of. Only the notice from end to end is one, so a reply that quotes or discusses it
+/// stays a reply.
+fn quota_notice(said: &str) -> Option<LimitHit> {
+    let said = said.trim();
+    let rest = said.strip_prefix(QUOTA_REACHED)?.trim_start();
+    let rest = rest.strip_prefix(UPGRADE).unwrap_or(rest).trim_start();
+    let length = |text: &str| {
+        !text.is_empty()
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'd' | b'h' | b'm' | b's'))
+    };
+    let notice = rest.is_empty()
+        || rest
+            .strip_prefix("Resets in ")
+            .and_then(|rest| rest.strip_suffix('.'))
+            .is_some_and(length);
+    if !notice {
+        return None;
+    }
+    infer_limit(said, &[QUOTA_REACHED])
 }
 
 /// Gemini CLI has no crate of its own: Google's agents are described here, so a program that reports itself as `gemini-cli` is
@@ -250,5 +281,48 @@ mod tests {
     #[test]
     fn the_preset_starts_the_program_the_recipe_installs() {
         assert_eq!([PRESET.program], AgyRecipe.names());
+    }
+
+    #[test]
+    fn the_quota_notice_is_a_limit_that_says_when_it_lifts() {
+        let said = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h38m15s.";
+        let hit = AgyVendor
+            .limit_notice(said.to_owned())
+            .expect("answers")
+            .expect("a limit");
+        assert_eq!(
+            hit.retry_after,
+            Some(core::time::Duration::from_secs(3 * 3600 + 38 * 60 + 15))
+        );
+        assert_eq!(hit.kind, Some(coqui_acp_api::LimitKind::UsageQuota));
+        for bare in [
+            "Individual quota reached.",
+            "Individual quota reached. Resets in 45m.\n",
+        ] {
+            assert!(
+                AgyVendor
+                    .limit_notice(bare.to_owned())
+                    .expect("answers")
+                    .is_some(),
+                "{bare:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reply_that_only_mentions_the_quota_is_a_reply() {
+        for said in [
+            "",
+            "The log says: Individual quota reached. Resets in 3h.",
+            "Individual quota reached. is what agy prints when the login is used up.",
+            "Individual quota reached. Resets in 3h38m15s. I added a test for that line.",
+            "Individual quota reached. Resets in a while.",
+        ] {
+            assert_eq!(
+                AgyVendor.limit_notice(said.to_owned()).expect("answers"),
+                None,
+                "{said:?}"
+            );
+        }
     }
 }

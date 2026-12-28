@@ -80,6 +80,60 @@ fn a_run_that_ran_out_with_nobody_to_go_on_fails_with_10_and_no_word_of_the_limi
     );
 }
 
+#[test]
+fn antigravitys_notice_that_its_quota_is_used_up_is_a_limit_and_not_its_reply() {
+    const NOTICE: &str = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h38m15s.";
+    let agent = quoted(&example("stdio_agent", false).to_string_lossy());
+    let entry = |name: &str| {
+        format!(
+            "[host.agents.{name}]\nprogram = {agent}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n\n"
+        )
+    };
+    // The entry's name is what says whose agent a program is.
+    let place = Place::new(&format!(
+        "{}{}[host.roles.r]\nmembers = [{{ agent = \"Antigravity\", priority = 2 }}, {{ agent = \"other\", priority = 1 }}]\n",
+        entry("Antigravity"),
+        entry("other")
+    ));
+    let ran = |args: &[&str], brief: &str| {
+        let file = place.scratch.0.join("brief.txt");
+        std::fs::write(&file, brief).expect("written");
+        let work = place.work();
+        let mut all = vec!["run", "--brief", file.to_str().expect("text")];
+        all.extend_from_slice(&["--cwd", work.to_str().expect("text")]);
+        all.extend_from_slice(args);
+        place.run(&all)
+    };
+    let mentioned = ran(
+        &["--agent", "Antigravity"],
+        &format!("Say The log says: {NOTICE}"),
+    );
+    assert_eq!(mentioned.status.code(), Some(0), "{}", said(&mentioned));
+    let out = ran(&["--agent", "Antigravity"], &format!("Say {NOTICE}"));
+    assert_eq!(out.status.code(), Some(10), "{}", said(&out));
+    let why = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        why.contains("ran out of usage") && why.contains("refills"),
+        "{why}"
+    );
+    assert!(out.stdout.is_empty(), "{}", said(&out));
+    // Another agent's same words are its reply; a role goes on with it when Antigravity is the one out.
+    let before = place.tasks();
+    let moved = ran(&["--role", "r"], &format!("Say {NOTICE}"));
+    assert_eq!(moved.status.code(), Some(0), "{}", said(&moved));
+    let tasks = place.tasks();
+    let (_, row) = tasks
+        .iter()
+        .find(|(id, _)| !before.contains_key(*id))
+        .expect("the role's run");
+    assert!(
+        row["member"]
+            .as_str()
+            .is_some_and(|member| member.starts_with("other")),
+        "{row}"
+    );
+}
+
 /// A role of Claude Code and Codex, each a stand-in with a login of its own that keeps its sessions; the one named first is taken
 /// while it has room.
 pub(super) fn both(first: &str, second: &str) -> Place {

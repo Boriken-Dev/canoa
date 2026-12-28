@@ -29,7 +29,7 @@ pub const MARK: &str;                 // the contents of mark.svg: the vendor's 
 pub struct AgyUsage;                   // a `usage_reader` provider (id `antigravity_usage`, reader id `antigravity`, config `AgySettings`, `stored`): reads the account and quota from agy's stored login and Google's service, as `agy`'s `/usage` lists it (groups of models, each with a weekly and a five-hour window, one of which may not apply); in a session with no stored login, from the loopback port agy's own language server opens; bucket ids `agy:...`; settle 10 s, retries after 2, 4, 8 and 16 s, cached 15 s, a private agent 40 s
 pub use coqui_acp_harness::vendors::antigravity::{AgySettings, AntigravityAccounts, SIGN_IN};
 pub const NOT_SIGNED_IN: &str;         // a stored-login reading's failure when no login is stored
-pub struct AgyVendor;                  // an `agent_vendor` provider (id `antigravity_vendor`): title, program, vendor, registry id, model variable, credential standards, reported names, modes, mark
+pub struct AgyVendor;                  // an `agent_vendor` provider (id `antigravity_vendor`): title, program, vendor, registry id, model variable, credential standards, reported names, modes, mark; `limit_notice`: the whole of `agy`'s "Individual quota reached." reply (its upgrade sentence and "Resets in 3h38m15s." when it has them) is a usage limit, a reply that only quotes it is not
 pub fn library(host: Host) -> Option<LibraryParts>;   // what the crate offers, for `Registry::register_local`: AntigravityProvider (`acp_harness`, id `antigravity`), AntigravityAccounts (`account_provider`, id `antigravity_accounts`), AgyVendor, GeminiVendor, AgyStore, AgyUsage, and AgyReleases
 ```
 
