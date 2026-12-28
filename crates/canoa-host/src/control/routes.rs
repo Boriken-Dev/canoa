@@ -26,6 +26,13 @@ use super::{
     usage_read,
 };
 
+/// `[notifications]`, read for where each notifier's code comes from.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct NotifierOrigins {
+    notifiers: BTreeMap<String, crate::speech_scripts::WrittenOrigin>,
+}
+
 impl Control {
     pub(super) fn r_ledger_list(
         &self,
@@ -1315,12 +1322,18 @@ impl Control {
             }
             Some("notifications") => {
                 let held = self.files.section_value("notifications").ok().flatten();
-                let held = held.as_ref().and_then(|section| section.get("notifiers"));
-                let wanted = wanted.get("notifiers").and_then(Value::as_object);
-                if wanted.into_iter().flatten().any(|(name, table)| {
-                    let held = held.and_then(|all| all.get(name));
-                    crate::speech_scripts::names_new_origin(held, table)
-                }) {
+                let held = NotifierOrigins::deserialize(held.unwrap_or(Value::Null))
+                    .unwrap_or_default()
+                    .notifiers;
+                // A table that does not read may name code all the same, so it is not let through.
+                let names_code = !wanted.is_null()
+                    && NotifierOrigins::deserialize(wanted).map_or(true, |wanted| {
+                        wanted
+                            .notifiers
+                            .iter()
+                            .any(|(name, origin)| origin.is_new_beside(held.get(name)))
+                    });
+                if names_code {
                     return Err((
                         DENIED,
                         "a notifier loaded from a library or a script takes the hosting grant"

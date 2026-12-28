@@ -29,13 +29,21 @@ struct NoSettings {}
 /// The keys of a table that name where its provider comes from: the host's, never settings of the provider.
 pub(crate) const ORIGIN_KEYS: [&str; 4] = ["library", "source", "source_settings", "import_search"];
 
-/// Whether the table `wanted`, written over `held`, says where a provider's code comes from in a way `held` did not.
-pub(crate) fn names_new_origin(held: Option<&Value>, wanted: &Value) -> bool {
-    let named = |key: &&str| wanted.get(*key).is_some_and(|value| !value.is_null());
-    ORIGIN_KEYS.iter().any(named)
-        && ORIGIN_KEYS
-            .iter()
-            .any(|key| held.and_then(|table| table.get(*key)) != wanted.get(*key))
+/// Where a table says its provider's code comes from: its [`ORIGIN_KEYS`], as written.
+#[derive(Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct WrittenOrigin {
+    library: Option<String>,
+    source: Option<String>,
+    source_settings: Option<Map<String, Value>>,
+    import_search: Option<String>,
+}
+
+impl WrittenOrigin {
+    /// Whether this table, written over `held`, names code in a way `held` did not.
+    pub(crate) fn is_new_beside(&self, held: Option<&Self>) -> bool {
+        *self != Self::default() && held != Some(self)
+    }
 }
 
 /// The script providers that ship in the host, with the SDK modules they import.
