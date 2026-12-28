@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use coqui_acp_api::{Bucket, Refill, UsageReport};
 use coqui_acp_pool::{Ask, NoneLeft, Pool, Reason, Switchboard};
@@ -198,6 +199,31 @@ pub(crate) fn left_text(usage: &Reading) -> String {
         )
 }
 
+/// How long `canoa roles` waits for the logins to say what they have left.
+const READ_WITHIN: Duration = Duration::from_secs(10);
+
+/// The roles of `config` (or the one named `only`) as canoa.cfg writes them: each with its members and the login each counts
+/// on, shown while their usage is read.
+pub(crate) fn outline(config: &Config, only: Option<&str>) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (name, role) in &config.roles {
+        if only.is_some_and(|only| only != name.as_str()) {
+            continue;
+        }
+        lines.push(fit(&format!(
+            "{name} ({}): reading each login's usage, {} s at most",
+            role.strategies,
+            READ_WITHIN.as_secs()
+        )));
+        for member in &role.members {
+            let login = super::seats::login_of(config, &member.agent, member.account.as_deref())
+                .unwrap_or_else(|| super::seats::agent_login(&member.agent));
+            lines.push(fit(&format!("  {}  {}", member.id(), shown_login(&login))));
+        }
+    }
+    lines
+}
+
 /// The roles of `config` (or the one named `only`) as they stand, with the seats and readings of `book` when the home's runs'
 /// database opened.
 ///
@@ -231,7 +257,7 @@ pub(crate) fn roles(
         .iter()
         .flat_map(|(.., pool, gather)| pool.members.iter().map(move |member| (gather, member)))
         .collect();
-    let read = || roles::read_at_once(&wanted, &Ask::new(crate::usage_splice::unix_now()));
+    let read = || roles::read_within(&wanted, crate::usage_splice::unix_now(), READ_WITHIN);
     match book {
         Some(book) => super::readings::through(book, read),
         None => read(),
@@ -477,12 +503,19 @@ fn runs_text(runs: Option<u32>, max: Option<u32>) -> String {
 pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
     let mut lines = Vec::new();
     for role in rows {
+        let unread = role.members.iter().any(|member| {
+            member
+                .why_not
+                .as_ref()
+                .is_some_and(|why| why.text == roles::NOT_READ)
+        });
         let serving = role.serving.as_deref().map_or_else(
             || {
                 let soonest = role.soonest.map_or_else(String::new, |at| {
                     format!("; the soonest refills {}", when(at))
                 });
-                format!("no member has room{soonest}")
+                let read = if unread { " that was read" } else { "" };
+                format!("no member{read} has room{soonest}")
             },
             |member| format!("serving {member}"),
         );
@@ -496,12 +529,20 @@ pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
                 (Some(why), _) => why.text.clone(),
                 (None, false) => "has room".to_owned(),
             };
-            lines.push(fit(&format!(
-                "  {}  {}  {}  {state}",
+            let named = format!(
+                "  {}  {}  {}",
                 member.id,
                 member.login,
                 runs_text(member.runs, member.max_concurrent)
-            )));
+            );
+            // Why a member is out is never what a long login cuts off.
+            let line = format!("{named}  {state}");
+            if line.chars().count() <= WIDTH {
+                lines.push(line);
+            } else {
+                lines.push(fit(&named));
+                lines.push(fit(&format!("      {state}")));
+            }
             lines.extend(reading_lines(&member.usage));
         }
     }

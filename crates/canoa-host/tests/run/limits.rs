@@ -6,7 +6,7 @@ use std::process::{Output, Stdio};
 use serde_json::Value;
 use sha2::Digest as _;
 
-use super::{FULL_ACCESS, Place, claude_program, example, quoted, said};
+use super::{FULL_ACCESS, Place, claude_login, claude_program, example, quoted, said};
 
 /// Signs `name` in to Claude Code's stand-in; the part of its folder's name that is the account's alone.
 fn sign_in(place: &Place, name: &str) -> String {
@@ -100,6 +100,42 @@ fn a_pool_goes_on_with_its_other_account_until_each_ran_out() {
     assert_eq!(second.status.code(), Some(10), "{}", said(&second));
     let none = run(&two);
     assert_eq!(none.status.code(), Some(4), "{}", said(&none));
+}
+
+#[test]
+fn roles_shows_its_members_and_gives_up_on_a_login_that_does_not_answer() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let login = claude_login(&place.scratch.0.join("logins"), ".claude-ana", "pro");
+    // Takes connections into its backlog and never answers them.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = silent.local_addr().expect("its address");
+    std::fs::write(
+        place.config(),
+        format!(
+            "[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\nlogin_dir = {}\n\
+             account_settings = {{ usage_endpoint = \"http://{address}\" }}\n\n\
+             [host.roles.r]\nmembers = [{{ agent = \"Claude\" }}]\n",
+            quoted(&program.to_string_lossy()),
+            quoted(&login.to_string_lossy())
+        ),
+    )
+    .expect("written");
+    let began = std::time::Instant::now();
+    let shown = place.run(&["roles"]);
+    let took = began.elapsed();
+    assert_eq!(shown.status.code(), Some(0), "{}", said(&shown));
+    let text = String::from_utf8_lossy(&shown.stdout);
+    let (outline, standing) = text.split_once("\n\n").expect("two parts");
+    assert!(
+        outline.contains("reading each login's usage") && outline.contains("Claude"),
+        "{text}"
+    );
+    assert!(
+        standing.contains("not read in time") && standing.contains("that was read"),
+        "{text}"
+    );
+    assert!(took < std::time::Duration::from_secs(45), "{took:?}");
 }
 
 /// A role of two members, the first of which ends every turn on a usage limit.

@@ -13,8 +13,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, LazyLock, mpsc};
+use std::time::{Duration, Instant};
 
 use coqui_acp_api::LOCAL_ACCOUNT;
 use coqui_acp_pool::{
@@ -195,6 +196,66 @@ pub(crate) fn read_at_once(wanted: &[(&Gather<'_>, &Member<RoleMember>)], ask: &
     });
     for (at, kept) in read {
         wanted[at].0.kept.borrow_mut().extend(kept);
+    }
+}
+
+/// What is said of a member whose login did not answer within the time a listing waits.
+pub(crate) const NOT_READ: &str = "not read in time";
+
+/// [`read_at_once`] for a listing, which waits `limit` and no longer: each login is read on a thread of its own, and a member
+/// whose login has not answered by then is held out as [`NOT_READ`]. A reading that comes later is still kept for the home.
+pub(crate) fn read_within(
+    wanted: &[(&Gather<'_>, &Member<RoleMember>)],
+    now: i64,
+    limit: Duration,
+) {
+    let Some((first, _)) = wanted.first() else {
+        return;
+    };
+    // The threads outlive this call, so each takes what it reads with it.
+    let config = Arc::new(first.config.clone());
+    let mut logins: BTreeMap<String, Vec<(usize, RoleConfig, Member<RoleMember>)>> =
+        BTreeMap::new();
+    for (at, (gather, member)) in wanted.iter().enumerate() {
+        logins
+            .entry(gather.login(&member.payload))
+            .or_default()
+            .push((at, gather.role.clone(), (*member).clone()));
+    }
+    let book = crate::run::readings::current();
+    let (sender, receiver) = mpsc::channel();
+    for members in logins.into_values() {
+        let (config, store) = (Arc::clone(&config), Arc::clone(first.store));
+        let (book, sender) = (book.clone(), sender.clone());
+        std::thread::spawn(move || {
+            let endpoints = Endpoints::default();
+            crate::run::readings::through_any(book.as_ref(), || {
+                for (at, role, member) in members {
+                    let gather = Gather::new(&config, &store, &endpoints, &role);
+                    gather.fetch(&member, &Ask::new(now));
+                    // Nobody listens once the listing has stopped waiting.
+                    let _ = sender.send((at, gather.kept.into_inner()));
+                }
+            });
+        });
+    }
+    drop(sender);
+    let until = Instant::now() + limit;
+    let mut unread: BTreeSet<usize> = (0..wanted.len()).collect();
+    while !unread.is_empty() {
+        let left = until.saturating_duration_since(Instant::now());
+        let Ok((at, kept)) = receiver.recv_timeout(left) else {
+            break;
+        };
+        unread.remove(&at);
+        wanted[at].0.kept.borrow_mut().extend(kept);
+    }
+    for at in unread {
+        let (gather, member) = wanted[at];
+        gather.kept.borrow_mut().insert(
+            key_of(member, &Ask::new(now)),
+            Standing::new().unavailable(NOT_READ),
+        );
     }
 }
 

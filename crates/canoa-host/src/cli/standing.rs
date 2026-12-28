@@ -96,6 +96,14 @@ pub(super) fn standing(
     if args.spent {
         return spent(listing, args, &runs_dir, front);
     }
+    // Reading the logins' usage may take seconds: what canoa.cfg says is shown first.
+    if listing == Listing::Roles && !args.json {
+        let config = config_of(args.config.as_deref(), front)?;
+        for line in standing::outline(&config, args.name.as_deref()) {
+            print(front, &line)?;
+        }
+        print(front, "")?;
+    }
     let (lines, json, counted) =
         listed(listing, args.name.as_deref(), args.config.as_deref(), front)?;
     if args.json {
