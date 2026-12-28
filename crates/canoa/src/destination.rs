@@ -142,7 +142,11 @@ fn identity_keys<'a>(mut items: &'a Value, found: &mut BTreeSet<&'a str>) {
         }
         _ => false,
     };
-    if object && items.get("x-variant-tag").is_some() {
+    let untyped = items.get("type").is_none();
+    // A tagged `oneOf` is a variant with `type: object` and with no `type` at all; an `anyOf` beside it is read first.
+    let variant = items.get("x-variant-tag").is_some()
+        && (object || untyped && items.get("anyOf").is_none() && items.get("oneOf").is_some());
+    if variant {
         items["oneOf"]
             .as_array()
             .into_iter()
@@ -150,7 +154,7 @@ fn identity_keys<'a>(mut items: &'a Value, found: &mut BTreeSet<&'a str>) {
             .for_each(add);
     } else if object {
         add(items);
-    } else if items.get("type").is_none() {
+    } else if untyped {
         for arm in items["anyOf"].as_array().into_iter().flatten() {
             identity_keys(arm, found);
         }
@@ -823,6 +827,46 @@ mod tests {
         let sent = json!({"server": "https://one.test", "rows": [
             {"alias": "second", "password": SECRET_PLACEHOLDER}
         ]});
+        assert_eq!(
+            check_kept(
+                Keep::Destination,
+                &schema,
+                stored.as_object().unwrap(),
+                sent.as_object().unwrap()
+            ),
+            Ok(())
+        );
+        let convert = |value: &Value| {
+            guatiao_serde::adapt::to_value_in(value, guatiao::Alloc::rust()).unwrap()
+        };
+        let schema = convert(&schema);
+        let kept = guatiao::schema::unredact(
+            guatiao::schema::SchemaRef::new(&schema).unwrap(),
+            &convert(&sent),
+            &convert(&stored),
+            SECRET_PLACEHOLDER,
+        )
+        .unwrap();
+        let kept: Value = guatiao_serde::adapt::from_value(&kept).unwrap();
+        assert_eq!(kept["rows"][0]["password"], "sample-two");
+    }
+
+    #[test]
+    fn a_row_of_a_tagged_variant_without_a_type_is_found_by_its_name() {
+        let arm = json!({"properties": {
+            "kind": {"const": "key"},
+            "alias": {"type": "string", "x-identity": true},
+            "password": {"type": "string", "writeOnly": true}
+        }});
+        let schema = json!({"type": "object", "properties": {
+            "rows": {"type": "array", "items": {"x-variant-tag": "kind", "oneOf": [arm]}}
+        }});
+        let stored = json!({"rows": [
+            {"kind": "key", "alias": "first", "password": "sample-one"},
+            {"kind": "key", "alias": "second", "password": "sample-two"}
+        ]});
+        let sent =
+            json!({"rows": [{"kind": "key", "alias": "second", "password": SECRET_PLACEHOLDER}]});
         assert_eq!(
             check_kept(
                 Keep::Destination,
