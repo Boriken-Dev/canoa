@@ -500,7 +500,8 @@ pub(super) enum Command {
 #[derive(Debug, Subcommand)]
 pub(super) enum NativeAction {
     /// Register this program as the native messaging host `dev.boriken.canoa` for Chrome, Edge and Chromium, for this user.
-    /// Prints what it wrote.
+    /// What Start runs is written to `[host.native]` in your own canoa.cfg, or the last file `--config` names, unless a layer
+    /// of canoa.cfg already says the same. Prints what it wrote.
     Install(NativeInstall),
     /// Remove what `install` wrote.
     Uninstall(NativeScope),

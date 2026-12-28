@@ -885,7 +885,8 @@ fn registration(home: &Home, program: &Path, options: &Install) -> Result<Regist
     Ok(registration)
 }
 
-/// Registers `program` as the native host for this user, and records what `op:start` runs in `[host.native]`. Returns what it wrote.
+/// Registers `program` as the native host for this user, and records what `op:start` runs in `[host.native]`, unless the layers
+/// of canoa.cfg already say it. Returns what it wrote.
 ///
 /// # Errors
 /// When a file or the registry refuses, or no browser profile exists to register in.
@@ -900,7 +901,10 @@ pub fn install(
         Error::Discovery(format!("the native folder could not be made: {error}"))
     })?;
     let mut wrote = companion::install(&registration)?;
-    if let Some(launch) = &options.launch {
+    // What a layer below the person's own already says is left to it, so their file does not pin it.
+    if let Some(launch) = &options.launch
+        && Launch::read(layers).ok().as_ref() != Some(launch)
+    {
         launch.write(layers).map_err(|error| {
             Error::Discovery(format!("[host.native] could not be written: {error}"))
         })?;

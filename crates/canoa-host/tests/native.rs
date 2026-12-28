@@ -675,6 +675,77 @@ fn install_status_and_uninstall_leave_nothing_behind() {
     outcome.expect("the registration was as asked");
 }
 
+#[test]
+fn install_leaves_the_persons_file_alone_when_a_lower_layer_says_the_same() {
+    let scratch = Scratch::new();
+    let home = scratch.0.join("home");
+    let name = format!("dev.boriken.canoa_test_{}_b", std::process::id());
+    let profile = scratch.0.join("profile");
+    let lower = scratch.0.join("lower.cfg");
+    let own = scratch.0.join("canoa.cfg");
+    std::fs::write(
+        &lower,
+        format!(
+            "[host.native]\nprogram = '{}'\nargs = [\"serve\"]\n",
+            host_binary()
+        ),
+    )
+    .expect("a lower layer");
+    std::fs::write(&own, "# mine\n").expect("the person's own");
+    let mut listed = lower.clone().into_os_string();
+    listed.push(if cfg!(windows) { ";" } else { ":" });
+    listed.push(&own);
+    let run = |args: &[&str]| {
+        let mut command = host_command();
+        command.arg("native").arg(args[0]);
+        command
+            .args(["--name", &name, "--profile"])
+            .arg(&profile)
+            .args(&args[1..])
+            .env("AGENTIC_PEER_HOME", &home)
+            .env("CANOA_CONFIG", &listed);
+        command.output().expect("canoa native runs")
+    };
+    let text = || std::fs::read_to_string(&own).expect("canoa.cfg");
+    let same = [
+        "install",
+        "--browser",
+        "edge",
+        "--launch",
+        host_binary(),
+        "--",
+        "serve",
+    ];
+    let installed = run(&same);
+    let after_same = text();
+    let other = [
+        "install",
+        "--browser",
+        "edge",
+        "--launch",
+        host_binary(),
+        "--",
+        "serve",
+        "--allow-empty",
+    ];
+    let changed = run(&other);
+    let after_other = text();
+    let removed = run(&["uninstall"]);
+    for output in [&installed, &changed, &removed] {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert_eq!(after_same, "# mine\n");
+    assert!(
+        !String::from_utf8_lossy(&installed.stdout).contains("[host.native]"),
+        "it says it wrote nothing there"
+    );
+    assert!(after_other.contains("--allow-empty"), "{after_other:?}");
+}
+
 /// `canoa pair --native` on the host's home: its first line is the PIN it shows.
 fn pairing_door(home: &Path) -> (Child, Value) {
     use std::io::BufRead as _;
