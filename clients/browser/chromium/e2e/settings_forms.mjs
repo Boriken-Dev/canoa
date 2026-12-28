@@ -326,6 +326,9 @@ try {
     await typing(first, "Topic", "ana-alerts", [640, 450]);
     await typing(first, "Server", "http://127.0.0.1:9", [640, 450]);
     await typing(first, "Token", "tk_ana_secret", [640, 450]);
+    // The switch is at the edge of what the dialog shows, where a press misses it.
+    await wheel(first, 640, 450, 300);
+    await sleep(300);
     await pressing(first, "Redact", [640, 450]);
     // Firefox clicks what is drawn under the pointer, and the row is below what the dialog shows until it is scrolled.
     for (let tries = 0; tries < 4 && !(await fields(first)).some((label) => label?.startsWith("Time to answer")); tries++) {
