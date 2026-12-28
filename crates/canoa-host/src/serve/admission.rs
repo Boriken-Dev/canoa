@@ -36,6 +36,7 @@ pub(super) fn page_grants(
     }
     // The page is the person's own app: it answers what the host needs set up, as the app on the desktop does.
     grants.insert(control::Grant::ServicesSetup);
+    grants.insert(control::Grant::Asks);
     grants
 }
 

@@ -1294,6 +1294,11 @@ fn a_restart_between_the_sending_and_the_answer_leaves_it_not_confirmed() {
 
     let again = Rig::over(rig.base.clone(), true);
     again.seat("s1", SessionStatus::at(Seat::Open));
+    // A command or a run that reads the same asks leaves a sending under way as it is; the host that serves again does not.
+    assert_eq!(again.ask_now(&id)["delivery"], "sending");
+    AsksService
+        .serving(again.context.clone(), &NoReach)
+        .unwrap();
     assert_eq!(again.ask_now(&id)["delivery"], "not_confirmed");
     again.step("{}", later());
     assert!(again.turns().is_empty());
@@ -1447,12 +1452,59 @@ fn the_worker_of_a_host_hands_the_turn_by_itself() {
     *locked(&rig.host.config) = r#"{"tick_ms":20,"together_seconds":0}"#.to_owned();
     rig.seat("s1", SessionStatus::at(Seat::Open));
     let id = rig.answered("s1");
+    // A host that only runs one command or one run never says it serves, so nothing is handed by itself.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(rig.turns().len(), 0);
+    AsksService.serving(rig.context.clone(), &NoReach).unwrap();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while rig.ask_now(&id)["delivery"] != "given" {
         assert!(std::time::Instant::now() < end);
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(rig.turns().len(), 1);
+}
+
+#[test]
+fn an_ask_another_program_writes_is_told_by_the_serving_host() {
+    let rig = Rig::new();
+    *locked(&rig.host.config) = r#"{"tick_ms":20,"together_seconds":0}"#.to_owned();
+    // What was there before the host served is not told as news.
+    rig.tool("s0", None, "ask_add", r#"{"title":"Old"}"#);
+    let before = locked(&rig.host.waiting).len();
+    AsksService.serving(rig.context.clone(), &NoReach).unwrap();
+
+    // Another program writes to the same database, past the service.
+    let asks = canoa_asks::store::Asks::open(&rig.host.state_dir("asks").unwrap()).unwrap();
+    let who = canoa_asks::tools::Who {
+        session: "ext:1".to_owned(),
+        workspace: String::new(),
+        agent: None,
+    };
+    let config = canoa_asks::config::Config::default();
+    let add = ToolCall::new("ask_add", r#"{"title":"From outside"}"#);
+    let done = canoa_asks::tools::run(&asks, &config, &who, &add, later());
+    let id = done.added.expect("added");
+
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while locked(&rig.host.waiting).len() == before {
+        assert!(std::time::Instant::now() < end);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let waiting = locked(&rig.host.waiting);
+    let news: Vec<&str> = waiting[before..]
+        .iter()
+        .map(|each| each.item.as_str())
+        .collect();
+    assert_eq!(news, [id.as_str()], "told once, and the old one not at all");
+    assert_eq!(waiting[before].session, "ext:1");
+    drop(waiting);
+    let pushed: Vec<String> = locked(&rig.host.pushed)
+        .iter()
+        .filter(|(_, params)| params.contains(&format!("\"{id}\"")))
+        .map(|(method, _)| method.clone())
+        .collect();
+    assert_eq!(pushed, ["asks/changed"]);
 }
 
 #[test]

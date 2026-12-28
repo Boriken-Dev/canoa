@@ -1195,6 +1195,11 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_setup,
     ),
     rpc(
+        "asks/watch",
+        Access::Any(&[Grant::Asks, Grant::ServicesSetup]),
+        Control::r_needs_output_link,
+    ),
+    rpc(
         "notify/subscribe",
         Access::Require(Grant::Notify),
         Control::r_needs_output_link,
@@ -1327,7 +1332,7 @@ impl Control {
                     .as_ref()
                     .is_some_and(|services| services.has_namespace(method)) =>
                 {
-                    allow(caller, Grant::ServicesSetup)
+                    self.allow_service(caller, method)
                         .and_then(|()| self.services_call(caller, method, &params))
                 }
                 None if self

@@ -1023,6 +1023,7 @@ pub(super) fn assist_of(
 pub(super) struct RawNative {
     pub(super) enabled: Option<bool>,
     pub(super) control: Option<Vec<String>>,
+    pub(super) asks: Option<bool>,
     pub(super) program: Option<String>,
     pub(super) args: Option<Vec<String>>,
 }

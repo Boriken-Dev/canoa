@@ -131,6 +131,12 @@ pub struct ServiceInfo {
     /// The files of that skill, `SKILL.md` among them.
     #[map(default)]
     pub skill_files: Vec<SkillFile>,
+    /// A narrower control grant that lets a key call this service's control methods (`ID/*`) and receive its pushes, besides
+    /// `services.setup`; `None` means `services.setup` alone.
+    pub grant: Option<String>,
+    /// Whether headless `canoa run` sessions (which hold no `services` grant) are still given this service's MCP server.
+    #[map(default)]
+    pub in_runs: bool,
 }
 
 impl ServiceInfo {
@@ -144,6 +150,8 @@ impl ServiceInfo {
             tools: Vec::new(),
             skill: None,
             skill_files: Vec::new(),
+            grant: None,
+            in_runs: false,
         }
     }
 
@@ -218,8 +226,27 @@ impl ServiceInfo {
                 ));
             }
         }
+        if let Some(grant) = &self.grant
+            && !is_grant(grant)
+        {
+            return Some(alloc::format!(
+                "the grant name {grant:?} of the service {:?} is not 1 to 64 lower-case letters, digits and dots",
+                self.id
+            ));
+        }
         None
     }
+}
+
+fn is_grant(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 64
+        && !text.starts_with('.')
+        && !text.ends_with('.')
+        && !text.contains("..")
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.')
 }
 
 /// Whether `text` is a service id: 1 to 32 lower-case letters, digits and `_`.
@@ -759,6 +786,14 @@ impl ControlReply {
 pub trait SessionService: Send + Sync {
     /// What this service is and what it gives a session.
     fn describe(&self) -> Result<ServiceInfo, ProviderError>;
+
+    /// The host that keeps its home's state is serving, said once it can hand turns and tell the person, and again when a
+    /// library that offers the service comes in: what a service does on its own starts here. A host that serves one run or
+    /// one command and ends never says it.
+    fn serving(&self, context: Context, reach: &dyn HostReach) -> Result<(), ProviderError> {
+        let _ = (context, reach);
+        Ok(())
+    }
 
     /// Whether the sessions of a connection that may have it are given the service now: a service with nothing to read has
     /// nothing to give. `assistant` is true for the connection of the host's assistant, which a service may give what it gives

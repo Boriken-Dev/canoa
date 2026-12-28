@@ -2397,6 +2397,25 @@ fn host_native_is_on_with_a_narrow_control_by_default_and_takes_a_list_that_neve
         empty.native.control.is_empty(),
         "an empty list grants nothing"
     );
+    assert!(!none.native.control.contains(&Grant::Asks));
+    let asks = Config::from_str_in("[host.native]\nasks = true\n", &base()).expect("parses");
+    let mut expected = NativeConfig::default_control();
+    expected.insert(Grant::Asks);
+    assert_eq!(
+        asks.native.control, expected,
+        "the switch adds its one grant"
+    );
+    let both = Config::from_str_in(
+        "[host.native]\nasks = true\ncontrol = [\"ledger.read\"]\n",
+        &base(),
+    )
+    .expect("parses");
+    assert_eq!(
+        both.native.control,
+        [Grant::LedgerRead, Grant::Asks].into_iter().collect()
+    );
+    let not = Config::from_str_in("[host.native]\nasks = false\n", &base()).expect("parses");
+    assert_eq!(not.native.control, NativeConfig::default_control());
     for (text, what) in [
         (
             "[host.native]\ncontrol = [\"host.restart\"]\n",

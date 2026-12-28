@@ -119,6 +119,10 @@ pub enum Grant {
     /// person set up, whose secrets the host keeps and whose servers the host connects to with them. What it sets up is what a key
     /// holding `services` then reads, so it is as much as access to what the service gives.
     ServicesSetup,
+    /// `asks/*` and `asks/watch`: reads and answers what agents left for the person ("For you") and receives `asks/changed` pushes
+    /// on its link, and nothing else (no other session service, no setup, no notifiers). Default off for a browser's key; a key that
+    /// holds `services.setup` also reaches `asks/*` and `asks/watch`.
+    Asks,
     /// `secrets/providers`, `secrets/list`, `secrets/reveal`, `secrets/forget`, `secrets/set` and `secrets/unlock`: the list of the secrets this
     /// host holds (where each is kept, its name, how long it has left), showing the value of one on request, forgetting one, setting one
     /// by a form sealed to the key that asked and unlocking a vault that is locked, by a password typed into such a form. A secret is whatever an agent may be given a handle to use, so this is as much as access to
@@ -147,7 +151,7 @@ pub(super) struct GrantSpec {
     pub(super) control: bool,
 }
 
-pub(super) const GRANT_SPECS: [GrantSpec; 32] = [
+pub(super) const GRANT_SPECS: [GrantSpec; 33] = [
     GrantSpec {
         grant: Grant::LedgerRead,
         name: "ledger.read",
@@ -294,6 +298,11 @@ pub(super) const GRANT_SPECS: [GrantSpec; 32] = [
         control: true,
     },
     GrantSpec {
+        grant: Grant::Asks,
+        name: "asks",
+        control: true,
+    },
+    GrantSpec {
         grant: Grant::Secrets,
         name: "secrets",
         control: false,
@@ -313,7 +322,7 @@ pub(super) const GRANT_SPECS: [GrantSpec; 32] = [
 impl Grant {
     /// Every grant but `portal`: what a user's own browser holds on a host run for a portal, whose person never administers it.
     #[must_use]
-    pub const fn all() -> [Self; 31] {
+    pub const fn all() -> [Self; 32] {
         [
             GRANT_SPECS[0].grant,
             GRANT_SPECS[1].grant,
@@ -346,6 +355,7 @@ impl Grant {
             GRANT_SPECS[28].grant,
             GRANT_SPECS[29].grant,
             GRANT_SPECS[30].grant,
+            GRANT_SPECS[31].grant,
         ]
     }
 

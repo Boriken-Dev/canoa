@@ -27,6 +27,11 @@ pub(crate) fn is_link_method(method: &str) -> bool {
     matches!(method, "notify/subscribe" | "notify/attended")
 }
 
+/// Whether `method` subscribes a link to `asks/changed` pushes alone (`asks/watch`).
+pub(crate) fn is_asks_watch(method: &str) -> bool {
+    method == "asks/watch"
+}
+
 /// What a link has asked of the notifications, ended with the link.
 pub(crate) struct Link {
     hub: Option<Arc<Hub>>,
@@ -55,6 +60,7 @@ impl Link {
                     Some(held) => {
                         *held.language.lock().unwrap_or_else(PoisonError::into_inner) =
                             language.to_owned();
+                        held.receive_notices();
                     }
                     None => *state = Some(hub.subscribe(language)),
                 }
@@ -62,26 +68,44 @@ impl Link {
             }
             _ => {
                 let session = text_param(params, "session")?.map(str::to_owned);
-                let held = state.as_ref().ok_or((
-                    REFUSED,
-                    "ask for notices with notify/subscribe first".to_owned(),
-                ))?;
+                let held = state
+                    .as_ref()
+                    .filter(|held| held.receives_notices())
+                    .ok_or((
+                        REFUSED,
+                        "ask for notices with notify/subscribe first".to_owned(),
+                    ))?;
                 *held.attended.lock().unwrap_or_else(PoisonError::into_inner) = session;
                 Ok(json!({}))
             }
         }
     }
 
+    /// `asks/watch`: subscribes this link to `asks/changed` pushes alone, without desktop notices.
+    pub(crate) fn watch_asks(&self) -> Result<(), (i32, String)> {
+        let hub = self.hub.as_ref().ok_or((
+            REFUSED,
+            "this host does not tell the person of events".to_owned(),
+        ))?;
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        match state.as_ref() {
+            Some(held) => held.read_asks(true),
+            None => *state = Some(hub.subscribe_asks()),
+        }
+        Ok(())
+    }
+
     /// Says whether the key behind this link may read what the host's services give, for the services' own pushes. A link that has not
     /// subscribed has nothing to be told.
-    pub(crate) fn read_services(&self, may: bool) {
+    pub(crate) fn read_services(&self, may_services: bool, may_asks: bool) {
         if let Some(state) = self
             .state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
         {
-            state.read_services(may);
+            state.read_services(may_services);
+            state.read_asks(may_asks);
         }
     }
 

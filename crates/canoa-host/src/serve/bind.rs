@@ -1455,12 +1455,22 @@ impl Serving {
         ));
         let method = bind_proof(identity, &store, options)?;
         let accounts = bind_accounts_and_boxes(config, options)?;
-        let host_services = Arc::new(crate::services::HostServices::following(
-            config,
-            options.account_layers.clone(),
-            options.state_dir.clone(),
-            Arc::clone(&generations),
-        ));
+        // A run's serving has no state of its own: what its services keep (the asks its agent leaves) is the home's.
+        let lent = options
+            .state_dir
+            .is_none()
+            .then(|| options.accounts_home.clone())
+            .flatten();
+        let of_run = lent.is_some();
+        let host_services = Arc::new(
+            crate::services::HostServices::following(
+                config,
+                options.account_layers.clone(),
+                options.state_dir.clone(),
+                Arc::clone(&generations),
+            )
+            .keeping_files_in(lent),
+        );
         // The secrets extensions and settings name by id are the ones this host's store holds, and the daemons the loaded libraries
         // declare start now that they are loaded.
         crate::stored_secrets::install(host_services.clone());
@@ -1620,7 +1630,10 @@ impl Serving {
             &generations,
             &state_db,
         );
-        host_services.tell(Arc::clone(&notices));
+        // A run's agent tells nobody of what it leaves: the home's host, when one serves, finds it there and does.
+        if !of_run {
+            host_services.tell(Arc::clone(&notices));
+        }
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }
@@ -1680,6 +1693,7 @@ impl Serving {
                     &options.program_args,
                 )),
                 hosted,
+                of_run,
                 max_line: config.max_message_bytes,
                 mcp_list: config.mcp_list,
                 keep_awake: crate::awake::KeepAwake::new(config.keep_awake),
@@ -1704,6 +1718,7 @@ impl Serving {
                                 control::Grant::Discover
                                     | control::Grant::Services
                                     | control::Grant::ServicesSetup
+                                    | control::Grant::Asks
                             )
                         })
                         .collect()
@@ -1773,6 +1788,10 @@ impl Serving {
         }));
         serving.link = serving.open_link(options);
         serving.attach_delegation(config, dialer, usage_log);
+        // Only the host that keeps the home's state has services that act on their own.
+        if options.state_dir.is_some() {
+            services.serving();
+        }
 
         if let Some(sockets) = &options.portal {
             let peer = serving.shared.method.peer_id().to_string();

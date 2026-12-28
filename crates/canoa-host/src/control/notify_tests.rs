@@ -179,9 +179,69 @@ fn only_a_window_whose_key_may_read_services_is_marked_to_be_told_what_a_service
         let answer: Value =
             serde_json::from_slice(&control.notify_link(&key(grants), &link, &line)).expect("JSON");
         assert!(answer["result"].is_object(), "{answer}");
-        hub.push_to_services(b"{\"method\":\"asks/changed\"}");
+        hub.push_to_service("asks/changed", b"{\"method\":\"asks/changed\"}");
         assert_eq!(link.pending().len() == 1, told, "{grants:?}");
     }
+}
+
+#[test]
+fn asks_watch_sends_only_asks_changed_and_needs_neither_notify_nor_services_setup() {
+    let hub = hub();
+    let control = control(Some(Arc::clone(&hub)));
+
+    // A key with neither asks nor services.setup is refused asks/watch.
+    let link = Link::new(Some(Arc::clone(&hub)));
+    let watch = serde_json::to_vec(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "asks/watch", "params": {}}),
+    )
+    .expect("encodes");
+    let refused: Value =
+        serde_json::from_slice(&control.asks_watch(&key(&[Grant::Notify]), &link, &watch))
+            .expect("JSON");
+    assert_eq!(refused["error"]["code"], DENIED, "{refused}");
+
+    // A key with ONLY Grant::Asks subscribes through asks/watch, gets asks/changed, and gets no desktop notices or other service pushes.
+    let asks_link = Link::new(Some(Arc::clone(&hub)));
+    let ok: Value =
+        serde_json::from_slice(&control.asks_watch(&key(&[Grant::Asks]), &asks_link, &watch))
+            .expect("JSON");
+    assert!(ok["result"].is_object(), "{ok}");
+    assert!(
+        !hub.has_window(),
+        "an asks-only watcher does not count as a desktop window"
+    );
+    // notify/subscribe is still refused to an asks-only key.
+    let sub = serde_json::to_vec(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "notify/subscribe", "params": {}}),
+    )
+    .expect("encodes");
+    let refused_sub: Value =
+        serde_json::from_slice(&control.notify_link(&key(&[Grant::Asks]), &asks_link, &sub))
+            .expect("JSON");
+    assert_eq!(refused_sub["error"]["code"], DENIED, "{refused_sub}");
+
+    hub.push_to_windows(b"{\"method\":\"setup/changed\"}");
+    hub.push_to_service("mail/changed", b"{\"method\":\"mail/changed\"}");
+    hub.push_to_service("asks/changed", b"{\"method\":\"asks/changed\"}");
+    let pending = asks_link.pending();
+    assert_eq!(
+        pending.len(),
+        1,
+        "only asks/changed reached the asks watcher"
+    );
+    assert_eq!(pending[0], b"{\"method\":\"asks/changed\"}");
+
+    // A key holding services.setup also passes asks/watch.
+    let setup_link = Link::new(Some(Arc::clone(&hub)));
+    let ok: Value = serde_json::from_slice(&control.asks_watch(
+        &key(&[Grant::ServicesSetup]),
+        &setup_link,
+        &watch,
+    ))
+    .expect("JSON");
+    assert!(ok["result"].is_object(), "{ok}");
+    hub.push_to_service("asks/changed", b"{\"method\":\"asks/changed\"}");
+    assert_eq!(setup_link.pending().len(), 1);
 }
 
 #[test]

@@ -794,6 +794,21 @@ impl Control {
         allow(caller, grant)
     }
 
+    /// Whether `caller` may call the control method `method` of a service: `services.setup`, or the narrower grant the service
+    /// declares when it names one (`asks` for `asks/*`).
+    fn allow_service(&self, caller: &Caller, method: &str) -> Result<(), (i32, String)> {
+        if caller.may(Grant::ServicesSetup) {
+            return Ok(());
+        }
+        let grant = self
+            .services
+            .as_ref()
+            .and_then(|services| services.grant_of(method))
+            .and_then(|name| Grant::named(&name))
+            .unwrap_or(Grant::ServicesSetup);
+        allow(caller, grant)
+    }
+
     /// The stores of the generation of libraries now in force: the stores this host was given or built, with the Store types the
     /// extensions of that generation add. Made again when a generation is published, never when it is not.
     fn stores(&self) -> Result<Arc<Stores>, (i32, String)> {
@@ -983,6 +998,14 @@ fn is_notify_link(line: &[u8]) -> bool {
         })
 }
 
+/// Whether `line` is `asks/watch`, subscribing this link to `asks/changed` pushes alone.
+fn is_asks_watch(line: &[u8]) -> bool {
+    line.windows(b"asks/watch".len())
+        .any(|window| window == b"asks/watch")
+        && serde_json::from_slice::<coqui_acp_api::jsonrpc::Request>(line)
+            .is_ok_and(|request| notify::is_asks_watch(&request.method))
+}
+
 /// Whether `line` is `store/jobs` asking to hear of every change on its link.
 fn is_jobs_watch(line: &[u8]) -> bool {
     line.windows(b"store/jobs".len())
@@ -1036,7 +1059,10 @@ impl Control {
             notices.call(method, request.get("params").unwrap_or(&Value::Null))
         });
         if outcome.is_ok() {
-            notices.read_services(caller.may(Grant::ServicesSetup));
+            notices.read_services(
+                caller.may(Grant::ServicesSetup),
+                caller.may(Grant::Asks) || caller.may(Grant::ServicesSetup),
+            );
         }
         match outcome {
             Ok(result) => {
@@ -1045,6 +1071,29 @@ impl Control {
             }
             Err((code, message)) => error_line(&id, code, &message),
         }
+    }
+
+    /// `asks/watch`: subscribes the link to `asks/changed` pushes alone, for a key holding `asks` or `services.setup`.
+    fn asks_watch(&self, caller: &Caller, notices: &notify::Link, line: &[u8]) -> Vec<u8> {
+        #[derive(serde::Serialize)]
+        struct Empty {}
+        use coqui_acp_api::jsonrpc::{Carried, Request, Response, RpcError};
+        let Ok(request) = serde_json::from_slice::<Request>(line) else {
+            return Vec::new();
+        };
+        let allowed = if caller.may(Grant::ServicesSetup) {
+            Ok(())
+        } else {
+            allow(caller, Grant::Asks)
+        };
+        let response = match allowed.and_then(|()| notices.watch_asks()) {
+            Ok(()) => Response::<Empty, Carried>::ok(request.id, Empty {}),
+            Err((code, message)) => Response::<Empty, Carried>::failed(
+                request.id,
+                RpcError::new(i64::from(code), message),
+            ),
+        };
+        serde_json::to_vec(&response).unwrap_or_default()
     }
 
     /// `store/jobs` with `watch`: the list now, and from then on `store/job` notifications on this link.
@@ -1331,6 +1380,8 @@ fn serve_requests<'scope, 'env, C: Channel>(
                     Some(control.terminal(caller, terminals, &line))
                 } else if is_notify_link(&line) {
                     Some(control.notify_link(caller, notices, &line))
+                } else if is_asks_watch(&line) {
+                    Some(control.asks_watch(caller, notices, &line))
                 } else if is_jobs_watch(&line) {
                     Some(control.jobs_watch(caller, jobs, &line))
                 } else if running.load(Ordering::SeqCst) < IN_FLIGHT {

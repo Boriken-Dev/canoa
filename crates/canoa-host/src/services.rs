@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use canoa::session_service::{
@@ -47,6 +48,8 @@ enum Source {
 pub(crate) struct HostServices {
     source: Mutex<Source>,
     home: Option<PathBuf>,
+    /// Where the services keep their files, when that is not `home`: a run's serving keeps nothing of its own.
+    files: Option<PathBuf>,
     registries: Registries,
     /// The windows a service's push reaches; none while the host has not bound its notices.
     windows: Mutex<Option<Arc<crate::notify::Hub>>>,
@@ -89,10 +92,18 @@ impl HostServices {
                 None => Source::Memory(Box::new(config.clone())),
             }),
             home,
+            files: None,
             registries: Registries::Fixed(crate::control::providers::registries_of(Some(config))),
             windows: Mutex::new(None),
             sessions: Mutex::new(None),
         }
+    }
+
+    /// The same reach, whose services keep their files under `home`: the home of a run, whose serving has no state of its own.
+    /// Its secrets and its other state stay where they were.
+    pub(crate) fn keeping_files_in(mut self, home: Option<PathBuf>) -> Self {
+        self.files = home;
+        self
     }
 
     /// Lets the services of this host tell `hub`'s windows what moved ([`ServiceHost::publish`]).
@@ -310,8 +321,9 @@ impl ServiceHost for HostServices {
 
     fn state_dir(&self, service: &str) -> Result<PathBuf, String> {
         let home = self
-            .home
+            .files
             .as_deref()
+            .or(self.home.as_deref())
             .ok_or("this host has no home to keep a service's files in")?;
         Ok(home.join(service))
     }
@@ -325,7 +337,7 @@ impl ServiceHost for HostServices {
             params: &params.members.0,
         })
         .map_err(|error| error.to_string())?;
-        hub.push_to_services(&line);
+        hub.push_to_service(method, &line);
         Ok(())
     }
 
@@ -571,6 +583,14 @@ impl ServiceEntry {
         body(instance).map_err(|error| error.to_string())
     }
 
+    fn serving(&self) {
+        if let Err(why) =
+            self.with(|service| service.serving(self.context.clone(), &crate::reach::host()))
+        {
+            tracing::warn!("the service {} did not start: {why}", self.info.id);
+        }
+    }
+
     fn offered(&self, assistant: bool) -> bool {
         self.with(|service| service.offered(self.context.clone(), &crate::reach::host(), assistant))
             .unwrap_or(false)
@@ -625,6 +645,8 @@ pub(crate) struct Services {
     generations: Option<Arc<Generations>>,
     registration: Arc<Registration>,
     exposures: Arc<Exposures>,
+    /// Whether the host said it serves ([`Self::serving`]), so a service that comes in later is told too.
+    standing: AtomicBool,
 }
 
 impl core::fmt::Debug for Services {
@@ -679,6 +701,15 @@ impl Services {
             generations,
             registration,
             exposures,
+            standing: AtomicBool::new(false),
+        }
+    }
+
+    /// Tells every service that this host, which keeps its home's state, is serving ([`SessionService::serving`]).
+    pub(crate) fn serving(&self) {
+        self.standing.store(true, Ordering::SeqCst);
+        for entry in &self.set().entries {
+            entry.serving();
         }
     }
 
@@ -695,13 +726,22 @@ impl Services {
         }
         let mut held = self.set.write().unwrap_or_else(PoisonError::into_inner);
         let current = generations.current();
+        let mut fresh = false;
         if held.epoch != current.epoch() {
             *held = Arc::new(ServiceSet {
                 epoch: current.epoch(),
                 entries: offered(&self.registration, &self.exposures, &current.plain()),
             });
+            fresh = true;
         }
-        Arc::clone(&held)
+        let set = Arc::clone(&held);
+        drop(held);
+        if fresh && self.standing.load(Ordering::SeqCst) {
+            for entry in &set.entries {
+                entry.serving();
+            }
+        }
+        set
     }
 
     /// Marks the session `session` as exposed to `sources` (a web page sent with its prompt, a delegated task's output), as an
@@ -766,6 +806,16 @@ impl Services {
         method
             .split_once('/')
             .is_some_and(|(id, _)| self.set().entries.iter().any(|entry| entry.info.id == id))
+    }
+
+    /// The narrower control grant the service of `method` declares, if any (`"asks"` for `asks/*`).
+    pub(crate) fn grant_of(&self, method: &str) -> Option<String> {
+        let (id, _) = method.split_once('/')?;
+        self.set()
+            .entries
+            .iter()
+            .find(|entry| entry.info.id == id)
+            .and_then(|entry| entry.info.grant.clone())
     }
 
     /// What the assistant's session is told before the person's first message: the memory service's starting summaries
@@ -976,6 +1026,10 @@ impl Extra for ServiceExtra {
 
     fn offered(&self, grants: &BTreeSet<Grant>, assistant: bool) -> bool {
         grants.contains(&Grant::Services) && self.0.offered(assistant)
+    }
+
+    fn offered_in_run(&self) -> bool {
+        self.0.info.in_runs && self.0.offered(false)
     }
 
     fn opened(&self, session: &str, loaded: bool) {

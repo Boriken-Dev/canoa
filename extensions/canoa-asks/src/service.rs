@@ -5,7 +5,8 @@
     reason = "files are std's"
 )]
 
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use canoa::reach::HostReach;
 use canoa::session_service::{
@@ -18,7 +19,7 @@ use coqui_acp_api::mcp::ToolResult;
 
 use crate::config::Config;
 use crate::delivery;
-use crate::model::{Changed, PersonAsk, PersonContinue, State};
+use crate::model::{Ask, Author, Changed, PersonAsk, PersonContinue, Sending, State};
 use crate::store::Asks;
 use crate::tools::{self, Who};
 use crate::workspace;
@@ -50,15 +51,33 @@ fn open(host: &dyn ServiceHost) -> Result<(Arc<Asks>, Config), String> {
     Ok((Asks::open(&dir)?, config))
 }
 
-/// Tells the windows that `moved` happened; a host with none to tell has nothing to do.
-fn tell(host: &dyn ServiceHost, moved: &[Changed]) {
-    for each in moved {
-        let Ok(params) = canoa::typed::to_json(each) else {
-            continue;
-        };
-        if let Err(why) = host.publish(CHANGED, &params) {
-            tracing::debug!("the asks that moved were not announced: {why}");
+/// The revision of each ask that the standing host of a handle has said, by handle. A row that differs was written by another
+/// program (`canoa mcp-asks`, `canoa asks`, a run), which told nobody.
+static SAID: Mutex<BTreeMap<String, BTreeMap<String, i64>>> = Mutex::new(BTreeMap::new());
+
+fn said() -> MutexGuard<'static, BTreeMap<String, BTreeMap<String, i64>>> {
+    SAID.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Pushes to the windows that `each` happened; a host with none to tell has nothing to do.
+fn publish(host: &dyn ServiceHost, each: &Changed) {
+    let Ok(params) = canoa::typed::to_json(each) else {
+        return;
+    };
+    if let Err(why) = host.publish(CHANGED, &params) {
+        tracing::debug!("the asks that moved were not announced: {why}");
+    }
+}
+
+/// Tells the windows of `context`'s host what this process made of the asks in `moved`.
+fn tell(context: &Context, host: &dyn ServiceHost, moved: &[Changed]) {
+    if let Some(known) = said().get_mut(&context.host) {
+        for each in moved {
+            known.insert(each.id.clone(), each.revision);
         }
+    }
+    for each in moved {
+        publish(host, each);
     }
 }
 
@@ -71,42 +90,107 @@ fn left_for_person(host: &dyn ServiceHost, config: &Config, who: &Who, id: &str)
     host.waiting(&waiting);
 }
 
-/// The hosts a worker already looks after, by handle, the asks of each recovered before anything of this run sends.
-static WORKERS: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// The hosts a worker looks after, by handle.
+static WORKERS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// Starts the worker of `context`'s host if there is none: it looks at the asks on a timer and hands idle sessions the turn that
-/// carries what the person answered. It ends when the host is gone.
+/// Whether the host has a database of asks yet: the worker makes none for a home nobody left anything in.
+fn has_store(host: &dyn ServiceHost) -> bool {
+    host.state_dir(SERVICE)
+        .is_ok_and(|dir| dir.join(crate::store::FILE).exists())
+}
+
+/// Starts the worker of `context`'s host if there is none: it looks at the asks on a timer, tells the windows and the person of
+/// what another program wrote, and hands idle sessions the turn that carries what the person answered. It ends when the host is
+/// gone.
 fn ensure_worker(context: &Context) {
     let handle = context.host.clone();
-    let mut workers = WORKERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut workers = WORKERS.lock().unwrap_or_else(PoisonError::into_inner);
     if workers.contains(&handle) {
         return;
     }
-    // Done before the lock is let go, so no sending of this run is taken for one the last run left.
-    if let Some(host) = canoa::session_service::host(context)
-        && let Ok((asks, _)) = open(&*host)
-        && asks.recover(crate::now_ms()).is_err()
-    {
+    let Some(host) = canoa::session_service::host(context) else {
         return;
+    };
+    // Both before the lock is let go: no sending of this run is taken for one the last run left, and what is there now is not
+    // told as news.
+    let mut known = BTreeMap::new();
+    if has_store(&*host) {
+        let Ok((asks, _)) = open(&*host) else {
+            return;
+        };
+        if asks.recover(crate::now_ms()).is_err() {
+            return;
+        }
+        let Ok(all) = asks.all() else {
+            return;
+        };
+        known.extend(all.iter().map(|ask| (ask.id(), ask.revision)));
     }
+    said().insert(handle.clone(), known);
     let looked_after = context.clone();
     let spawned = std::thread::Builder::new()
         .name("canoa-asks".to_owned())
         .spawn(move || {
             work(&looked_after);
+            said().remove(&looked_after.host);
             WORKERS
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .unwrap_or_else(PoisonError::into_inner)
                 .remove(&looked_after.host);
         });
     match spawned {
         Ok(_) => {
             workers.insert(handle);
         }
-        Err(why) => tracing::debug!("the asks' worker was not started: {why}"),
+        Err(why) => tracing::warn!("the asks' worker was not started: {why}"),
+    }
+}
+
+/// Tells what another program did to the asks since the host last looked: the windows of each row that moved, and the person of
+/// each new open one.
+fn tell_of_others(context: &Context, host: &dyn ServiceHost, config: &Config, all: &[Ask]) {
+    let moved: Vec<(&Ask, bool)> = {
+        let mut said = said();
+        let Some(known) = said.get_mut(&context.host) else {
+            return;
+        };
+        all.iter()
+            .filter_map(|ask| {
+                let id = ask.id();
+                let before = known.get(&id).copied();
+                if before.is_some_and(|before| before >= ask.revision) {
+                    return None;
+                }
+                known.insert(id, ask.revision);
+                Some((ask, before.is_none()))
+            })
+            .collect()
+    };
+    for (ask, new) in moved {
+        let by = if ask.person_rev == ask.revision {
+            Author::Person
+        } else {
+            Author::Agent
+        };
+        publish(
+            host,
+            &Changed {
+                id: ask.id(),
+                revision: ask.revision,
+                state: ask.state,
+                by,
+            },
+        );
+        if ask.state != State::Open {
+            host.waiting_over(LEFT, &ask.id());
+        } else if new {
+            let who = Who {
+                session: ask.session.clone(),
+                workspace: ask.workspace.clone(),
+                agent: ask.agent.clone(),
+            };
+            left_for_person(host, config, &who, &ask.id());
+        }
     }
 }
 
@@ -120,7 +204,7 @@ fn look(context: &Context) {
         return;
     };
     let moved = delivery::step(&*host, &asks, &config, crate::now_ms());
-    tell(&*host, &moved);
+    tell(context, &*host, &moved);
 }
 
 fn work(context: &Context) {
@@ -129,16 +213,27 @@ fn work(context: &Context) {
             return;
         };
         let mut tick = 1000;
-        if let Ok((asks, config)) = open(&*host) {
+        if has_store(&*host)
+            && let Ok((asks, config)) = open(&*host)
+        {
             tick = config.tick();
-            if asks.to_send().is_ok_and(|waiting| !waiting.is_empty()) {
-                let context = context.clone();
-                let spawned = std::thread::Builder::new()
-                    .name("canoa-asks-look".to_owned())
-                    .spawn(move || look(&context));
-                if let Err(why) = spawned {
-                    tracing::debug!("the asks were not looked at: {why}");
+            match asks.all() {
+                Ok(all) => {
+                    tell_of_others(context, &*host, &config, &all);
+                    if all
+                        .iter()
+                        .any(|ask| ask.waiting() && ask.sending == Sending::Idle)
+                    {
+                        let context = context.clone();
+                        let spawned = std::thread::Builder::new()
+                            .name("canoa-asks-look".to_owned())
+                            .spawn(move || look(&context));
+                        if let Err(why) = spawned {
+                            tracing::debug!("the asks were not looked at: {why}");
+                        }
+                    }
                 }
+                Err(why) => tracing::debug!("the asks could not be read: {why}"),
             }
         }
         drop(host);
@@ -148,6 +243,7 @@ fn work(context: &Context) {
 
 /// `asks/continue`: opens the session of an ask if it is closed and gives it what waits.
 fn continue_now(
+    context: &Context,
     host: &dyn ServiceHost,
     asks: &Asks,
     config: &Config,
@@ -188,7 +284,7 @@ fn continue_now(
         &ask.session,
         crate::now_ms(),
     );
-    tell(host, &moved);
+    tell(context, host, &moved);
     match asks.get(&params.id) {
         Ok(Some(now)) => ControlReply::ok_with(&PersonAsk {
             ask: crate::model::AskView::from(&now),
@@ -215,7 +311,14 @@ impl SessionService for AsksService {
                 .replace("@PREFIX@", canoa::brand::SERVER_PREFIX)
                 .replace("@SECRETS@", canoa::brand::SECRETS_SERVER),
         )];
+        info.grant = Some(SERVICE.to_owned());
+        info.in_runs = true;
         Ok(info)
+    }
+
+    fn serving(&self, context: Context, _reach: &dyn HostReach) -> Result<(), ProviderError> {
+        ensure_worker(&context);
+        Ok(())
     }
 
     fn offered(
@@ -227,8 +330,6 @@ impl SessionService for AsksService {
         let Ok(host) = host_of(&context) else {
             return Ok(false);
         };
-        // A session being opened is what an answer may be waiting for, after a restart of the host too.
-        ensure_worker(&context);
         // A host with no home has nowhere to keep asks, so it has none to give.
         Ok(host.state_dir(SERVICE).is_ok()
             && Config::of(&*host).is_ok_and(|config| config.offers_tools()))
@@ -241,7 +342,6 @@ impl SessionService for AsksService {
         _reach: &dyn HostReach,
     ) -> Result<Outcome, ProviderError> {
         let host = host_of(&context)?;
-        ensure_worker(&context);
         // The answer is given to a session, so a call from none the host knows has nobody to give it to.
         let Some(session) = call.session.clone() else {
             return Ok(failed(
@@ -262,7 +362,7 @@ impl SessionService for AsksService {
                 .unwrap_or_default(),
         };
         let done = tools::run(&asks, &config, &who, &call, crate::now_ms());
-        tell(&*host, &done.moved);
+        tell(&context, &*host, &done.moved);
         if let Some(id) = &done.added {
             left_for_person(&*host, &config, &who, id);
         }
@@ -296,7 +396,7 @@ impl SessionService for AsksService {
         let host = host_of(&context)?;
         if let Ok((asks, _)) = open(&*host) {
             let moved = tools::written_to_agent(&asks, &receipt, written, crate::now_ms());
-            tell(&*host, &moved);
+            tell(&context, &*host, &moved);
         }
         Ok(())
     }
@@ -308,7 +408,6 @@ impl SessionService for AsksService {
         _reach: &dyn HostReach,
     ) -> Result<ControlReply, ProviderError> {
         let host = host_of(&context)?;
-        ensure_worker(&context);
         let (asks, config) = match open(&*host) {
             Ok(opened) => opened,
             Err(why) => {
@@ -319,10 +418,10 @@ impl SessionService for AsksService {
             }
         };
         if call.method == "continue" {
-            return Ok(continue_now(&*host, &asks, &config, &call));
+            return Ok(continue_now(&context, &*host, &asks, &config, &call));
         }
         let handled = control::run(&asks, &call, crate::now_ms());
-        tell(&*host, handled.moved.as_slice());
+        tell(&context, &*host, handled.moved.as_slice());
         // What the person has had in hand is nothing to tell them of.
         if let Some(moved) = &handled.moved {
             host.waiting_over(LEFT, &moved.id);

@@ -294,6 +294,8 @@ struct Shared {
     hosted: Arc<sessions::Hosted>,
     /// The longest ACP message, as one line, either way (`[host] max_message_bytes`).
     max_line: usize,
+    /// Whether this serving is one run's: its task is given the services that runs have (`ServiceInfo::in_runs`).
+    of_run: bool,
     /// What listing a session's MCP servers is held to (`[host.mcp_list]`).
     mcp_list: crate::config::McpListConfig,
     /// Keeps the computer awake while an agent turn runs, when `[settings.power] keep_awake` is on.

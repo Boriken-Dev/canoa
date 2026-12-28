@@ -109,6 +109,10 @@ pub(crate) trait Extra: Send + Sync {
     fn server(&self) -> &str;
     /// Whether a connection whose key holds `grants` is given the server; `assistant` is true for the host's assistant's connection.
     fn offered(&self, grants: &BTreeSet<Grant>, assistant: bool) -> bool;
+    /// Whether a headless `canoa run` session (which holds no `services` grant) is still given this server.
+    fn offered_in_run(&self) -> bool {
+        false
+    }
     /// The tools and their input, as `tools/list` answers.
     fn list(&self) -> ToolList;
     /// Runs the tool `call` names and answers as `tools/call` does.
@@ -291,22 +295,45 @@ impl Hub {
         grants: Option<&BTreeSet<Grant>>,
         assistant: bool,
     ) -> Option<Arc<Link>> {
-        self.for_agent(grants, assistant, None)
+        self.for_agent(grants, assistant, None, false)
     }
 
     /// [`Self::for_connection_of`] for a connection that runs the agent `agent`, which the services of its sessions are told.
+    /// `in_run` is a run's task, which holds no grants: it gets no store tools, only the services runs are given.
     pub(crate) fn for_agent(
         self: &Arc<Self>,
         grants: Option<&BTreeSet<Grant>>,
         assistant: bool,
         agent: Option<&str>,
+        in_run: bool,
     ) -> Option<Arc<Link>> {
-        let grants = grants?;
         let mut all: Vec<Arc<dyn Extra>> = lock(&self.extras).clone();
         let source = lock(&self.extras_from).clone();
         if let Some(source) = source {
             all.extend(source());
         }
+        let Some(grants) = grants else {
+            if !in_run {
+                return None;
+            }
+            let extras: Vec<Arc<dyn Extra>> = all
+                .into_iter()
+                .filter(|extra| extra.offered_in_run())
+                .collect();
+            if extras.is_empty() {
+                return None;
+            }
+            return Some(Arc::new(Link {
+                hub: Arc::clone(self),
+                grants: BTreeSet::new(),
+                store: false,
+                extras,
+                state: Mutex::new(State::default()),
+                questions: Questions::default(),
+                closed: AtomicBool::new(false),
+                agent: agent.map(str::to_owned),
+            }));
+        };
         let extras: Vec<Arc<dyn Extra>> = all
             .into_iter()
             .filter(|extra| extra.offered(grants, assistant))

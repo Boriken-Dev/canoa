@@ -169,3 +169,69 @@ fn a_service_a_library_brings_later_answers_its_namespace_and_is_given_to_connec
         "the control method is the service's: {answered}"
     );
 }
+
+#[test]
+fn a_key_holding_only_asks_reaches_asks_and_is_refused_other_services_setup_and_notify() {
+    let dir = std::env::temp_dir().join(format!("canoa-asks-grant-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("home");
+    let config = crate::config::Config::from_str_in("", &dir).expect("config");
+    let host = Arc::new(crate::services::HostServices::new(
+        &config,
+        None,
+        Some(dir.clone()),
+    ));
+    let db = crate::host_db::HostDb::open(None).expect("db");
+    let services = Services::new_in(host, db);
+    let hub = crate::notify::Hub::fixed(crate::notify::Directory::from_registries(
+        crate::config::NotificationsConfig::default(),
+        Vec::new(),
+        None,
+    ));
+    let control = control(Some(services)).with_notices(hub);
+
+    assert_eq!(Grant::named("asks"), Some(Grant::Asks));
+    assert!(
+        !crate::config::NativeConfig::default_control().contains(&Grant::Asks),
+        "asks is off by default for a browser's key"
+    );
+
+    let asks_only = key(&[Grant::Asks]);
+    let listed = ask(&control, &asks_only, "asks/list", json!({}));
+    assert!(listed["error"].is_null(), "asks/list allowed: {listed}");
+    assert_eq!(listed["result"]["total"], 0);
+
+    // Every other service, setup write, section input and every notify/* method is refused.
+    for (method, params) in [
+        ("mail/accounts", json!({})),
+        ("memory/list", json!({})),
+        ("setup/submit", json!({"need": "x", "values": {}})),
+        ("setup/skip", json!({"need": "x"})),
+        (
+            "settings/section_input",
+            json!({"id": "mail", "name": "a", "input": "x", "value": "y"}),
+        ),
+        ("notify/notifiers", json!({})),
+        ("notify/events", json!({})),
+        ("notify/test", json!({"name": "desktop"})),
+        ("notify/keep", json!({"name": "desktop"})),
+        ("notify/subscribe", json!({})),
+        ("notify/attended", json!({})),
+    ] {
+        let answer = ask(&control, &asks_only, method, params);
+        assert_eq!(
+            answer["error"]["code"], DENIED,
+            "asks-only key must be refused {method}: {answer}"
+        );
+    }
+
+    // A key holding services.setup today keeps working for asks/* too.
+    let setup = key(&[Grant::ServicesSetup]);
+    let listed = ask(&control, &setup, "asks/list", json!({}));
+    assert!(
+        listed["error"].is_null(),
+        "services.setup still reads asks: {listed}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

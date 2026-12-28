@@ -897,6 +897,7 @@ pub(super) fn give_agent_flow<C: Channel>(
             .iter()
             .any(|requirement| requirement.name == coqui_acp_api::MCP_ONLY),
         Some(served.name.as_str()),
+        shared.of_run && context.is_some_and(|context| context.task.is_some()),
     );
     let peeked = Peek::new(channel, conn.as_ref());
     let raw = Raw::new(&peeked, link.as_ref());

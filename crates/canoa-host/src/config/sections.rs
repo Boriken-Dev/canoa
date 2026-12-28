@@ -89,7 +89,7 @@ pub(super) fn native_of(raw: RawNative) -> Result<NativeConfig, ConfigError> {
         what: format!("host.native: {what}"),
     };
     let default = NativeConfig::default();
-    let control = match raw.control {
+    let mut control = match raw.control {
         None => default.control,
         Some(names) => {
             let mut set = BTreeSet::new();
@@ -121,6 +121,10 @@ pub(super) fn native_of(raw: RawNative) -> Result<NativeConfig, ConfigError> {
             set
         }
     };
+    // The switch adds its one grant to whatever `control` says, the default included.
+    if raw.asks == Some(true) {
+        control.insert(crate::control::Grant::Asks);
+    }
     let launch = raw.program.map(|program| crate::native::Launch {
         program: program.into(),
         args: raw.args.unwrap_or_default(),

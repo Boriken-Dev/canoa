@@ -1,13 +1,14 @@
 //! What the session services report as waiting for the person ([`ServiceHost::waiting`](canoa::session_service::ServiceHost::waiting)),
 //! gathered so that a session's turn is one notice: it is sent when the turn ends, or once the session has reported nothing more for
-//! a while. The notice says who has something and how many things, and nothing of what they hold.
+//! a while. The notice says who has something and how many things, and nothing of what they hold. A session this host sees
+//! no turns of is told again each time its reports have been quiet.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
     reason = "threads and locks are std's"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -37,6 +38,8 @@ struct Held {
 pub(super) struct Gathering {
     held: BTreeMap<(String, String), Held>,
     titles: BTreeMap<String, String>,
+    /// The sessions a turn of which this host saw begin: the others (an agent outside it) have no turn to tell one notice by.
+    turns: BTreeSet<String>,
     waits: u64,
 }
 
@@ -106,7 +109,12 @@ impl Hub {
 
     /// A turn of `session` began: what it reports is told anew.
     pub(crate) fn turn_began(&self, session: &str) {
-        for ((_, of), held) in &mut self.gathering().held {
+        let mut gathering = self.gathering();
+        if gathering.turns.len() >= TITLES && !gathering.turns.contains(session) {
+            gathering.turns.pop_first();
+        }
+        gathering.turns.insert(session.to_owned());
+        for ((_, of), held) in &mut gathering.held {
             if of == session {
                 held.told = false;
             }
@@ -160,6 +168,9 @@ impl Hub {
             },
         );
         held.told = sending.is_some();
+        if !gathering.turns.contains(&key.1) {
+            gathering.held.remove(key);
+        }
         sending
     }
 }

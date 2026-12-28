@@ -127,6 +127,13 @@ impl Hub {
         link
     }
 
+    /// Opens a link that watches `asks/changed` alone, without receiving desktop notices or host window pushes.
+    pub(crate) fn subscribe_asks(&self) -> Arc<LinkState> {
+        let link = LinkState::for_asks();
+        self.links.add(&link);
+        link
+    }
+
     /// Closes a window's link: its notices stop and what it said it was looking at is forgotten.
     pub(crate) fn unsubscribe(&self, link: &Arc<LinkState>) {
         self.links.remove(link);
@@ -135,34 +142,41 @@ impl Hub {
     /// Puts `line` (a notification of the control channel) on every window's link, whatever the notifiers say: the windows' own
     /// business, not the person's to be told.
     pub(crate) fn push_to_windows(&self, line: &[u8]) {
-        for window in self.links.all() {
-            window.push(line.to_vec());
-        }
-    }
-
-    /// Puts `line` on the link of every window whose key may read what the host's services give: what a service tells (`asks/changed`)
-    /// says that its data moved, and a window that may not read it is not told.
-    pub(crate) fn push_to_services(&self, line: &[u8]) {
         for window in self
             .links
             .all()
             .iter()
-            .filter(|window| window.reads_services())
+            .filter(|window| window.receives_notices())
         {
             window.push(line.to_vec());
         }
     }
 
-    /// Whether any window is open on the host.
+    /// Puts a service's notification `method` (`asks/changed`, which says that its data moved) on every link allowed to hear it:
+    /// `asks/*` reaches links watching asks or reading services; every other service's push reaches links reading services alone.
+    pub(crate) fn push_to_service(&self, method: &str, line: &[u8]) {
+        let is_asks = method.starts_with("asks/");
+        for window in self
+            .links
+            .all()
+            .iter()
+            .filter(|window| window.reads_services() || (is_asks && window.reads_asks()))
+        {
+            window.push(line.to_vec());
+        }
+    }
+
+    /// Whether any window subscribed to notices is open on the host.
     pub(crate) fn has_window(&self) -> bool {
-        !self.links.all().is_empty()
+        self.links.all().iter().any(|link| link.receives_notices())
     }
 
     /// The language the fixed phrases are in: the first window's, else English.
     pub(crate) fn language(&self) -> String {
         self.links
             .all()
-            .first()
+            .iter()
+            .find(|link| link.receives_notices())
             .map(|link| {
                 link.language
                     .lock()
@@ -174,13 +188,17 @@ impl Hub {
 
     /// Whether a window reports the person is looking at `session` now.
     pub(crate) fn attended(&self, session: &str) -> bool {
-        self.links.all().iter().any(|link| {
-            link.attended
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_deref()
-                == Some(session)
-        })
+        self.links
+            .all()
+            .iter()
+            .filter(|link| link.receives_notices())
+            .any(|link| {
+                link.attended
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_deref()
+                    == Some(session)
+            })
     }
 
     fn first_time(&self, key: String) -> bool {

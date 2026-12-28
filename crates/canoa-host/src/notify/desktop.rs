@@ -27,9 +27,13 @@ pub(crate) struct LinkState {
     queue: Mutex<VecDeque<Vec<u8>>>,
     /// The session the person is looking at in that window, while it is focused.
     pub(crate) attended: Mutex<Option<String>>,
+    /// Whether this link subscribed to desktop notices (`notify/subscribe`), rather than watching a narrower service stream alone.
+    notices: AtomicBool,
     /// Whether the key behind the window may read what the host's services give: only such a window is told that a service's data
-    /// moved ([`Hub::push_to_services`](super::Hub::push_to_services)).
+    /// moved ([`Hub::push_to_service`](super::Hub::push_to_service)).
     services: AtomicBool,
+    /// Whether the key behind the window may watch asks (`asks/watch`, or `notify/subscribe` with `asks` / `services.setup`).
+    asks: AtomicBool,
 }
 
 impl LinkState {
@@ -38,8 +42,32 @@ impl LinkState {
             language: Mutex::new(language.to_owned()),
             queue: Mutex::new(VecDeque::new()),
             attended: Mutex::new(None),
+            notices: AtomicBool::new(true),
             services: AtomicBool::new(false),
+            asks: AtomicBool::new(false),
         })
+    }
+
+    /// A link that watches `asks/changed` alone: it receives no desktop notices and does not count as a window of the host.
+    pub(crate) fn for_asks() -> Arc<Self> {
+        Arc::new(Self {
+            language: Mutex::new("en".to_owned()),
+            queue: Mutex::new(VecDeque::new()),
+            attended: Mutex::new(None),
+            notices: AtomicBool::new(false),
+            services: AtomicBool::new(false),
+            asks: AtomicBool::new(true),
+        })
+    }
+
+    /// Marks this link as receiving desktop notices (`notify/subscribe`).
+    pub(crate) fn receive_notices(&self) {
+        self.notices.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether this link receives desktop notices and host window pushes.
+    pub(crate) fn receives_notices(&self) -> bool {
+        self.notices.load(Ordering::SeqCst)
     }
 
     /// Says whether the key behind this window may read what the host's services give.
@@ -50,6 +78,16 @@ impl LinkState {
     /// Whether the key behind this window may read what the host's services give.
     pub(crate) fn reads_services(&self) -> bool {
         self.services.load(Ordering::SeqCst)
+    }
+
+    /// Says whether the key behind this link watches `asks/changed`.
+    pub(crate) fn read_asks(&self, may: bool) {
+        self.asks.store(may, Ordering::SeqCst);
+    }
+
+    /// Whether the key behind this link watches `asks/changed`.
+    pub(crate) fn reads_asks(&self) -> bool {
+        self.asks.load(Ordering::SeqCst)
     }
 
     /// What waits to be sent on the link, oldest first.
@@ -141,9 +179,13 @@ impl Notifier for Desktop {
     }
 }
 
-/// Pushes `notice` to every window of `links`, or says that none is open.
+/// Pushes `notice` to every window of `links` that subscribed to notices, or says that none is open.
 pub(crate) fn push(links: &Links, notice: &Notice) -> Result<(), String> {
-    let windows = links.all();
+    let windows: Vec<Arc<LinkState>> = links
+        .all()
+        .into_iter()
+        .filter(|window| window.receives_notices())
+        .collect();
     if windows.is_empty() {
         return Err("no window is open".to_owned());
     }

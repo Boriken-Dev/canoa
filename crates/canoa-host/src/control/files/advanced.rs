@@ -196,6 +196,7 @@ pub(crate) const TABLES: &[Table] = &[
         fields: &[
             ("enabled", Bool),
             ("control", Lines),
+            ("asks", Bool),
             ("program", Text),
             ("args", Lines),
         ],

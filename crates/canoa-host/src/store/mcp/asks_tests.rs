@@ -96,6 +96,25 @@ fn every_session_with_the_services_grant_is_given_the_tools_unless_the_table_tur
 }
 
 #[test]
+fn a_canoa_run_session_gets_asks_and_no_other_service_or_store() {
+    let dir = home("in-run");
+    let services = kept_over(dir.clone(), "[host.services.memory]\ntools = true\n", &[]);
+    let hub = hub_over(&services);
+    // A regular delegated subagent (grants = None, in_run = false) gets no store or service tools.
+    assert!(hub.for_agent(None, false, Some("agent"), false).is_none());
+    // A `canoa run` session (grants = None, in_run = true) gets `canoa-asks` alone.
+    let link = hub
+        .for_agent(None, false, Some("agent"), true)
+        .expect("a run gets canoa-asks");
+    opened(&link, false, &http_capabilities());
+    let offered: Vec<String> = servers(&link.client_said(session_in(2, "/work")))
+        .into_iter()
+        .filter_map(|server| server["name"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(offered, vec![ASKS.to_owned()], "only canoa-asks in runs");
+}
+
+#[test]
 fn the_folder_a_session_was_opened_with_is_its_workspace_and_another_folder_sees_nothing() {
     let dir = home("workspace");
     let work = dir.join("repo");
