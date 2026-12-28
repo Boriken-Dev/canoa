@@ -1505,6 +1505,34 @@ mod tests {
     }
 
     #[test]
+    fn two_right_answers_to_one_waiting_sign_in_open_it_once() {
+        let pendings = Pendings::new(Duration::from_secs(60), 5, 10, 4).unwrap();
+        let token = pendings.open(&pending("a")).unwrap();
+        // Both requests read the waiting sign-in before either answer is decided.
+        let read = || pendings.get(&token, Purpose::SignIn, None).unwrap();
+        let (first, second) = (read(), read());
+        let Tried::Allowed(one) = pendings.begin_try(&first) else {
+            panic!("a first try");
+        };
+        let Tried::Allowed(two) = pendings.begin_try(&second) else {
+            panic!("a second try");
+        };
+        let mut decide = |_: &[Factor]| {
+            Some(super::super::policy::Decision {
+                complete: true,
+                offers: Vec::new(),
+                rule: None,
+            })
+        };
+        let settled = [(first, one), (second, two)].map(|(read, trying)| {
+            let code = super::super::policy::factor(Method::Totp, "stand-in", 1);
+            pendings.settle(&read, Some(trying), code, Marks::default(), &mut decide)
+        });
+        assert!(matches!(settled[0], Settled::Complete(..)));
+        assert!(matches!(settled[1], Settled::Ended | Settled::Refused));
+    }
+
+    #[test]
     fn a_pending_state_is_one_purpose_s_and_one_session_s() {
         let pendings = Pendings::new(Duration::from_secs(60), 5, 10, 4).unwrap();
         let mut setup = pending("a");
