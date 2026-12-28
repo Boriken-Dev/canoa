@@ -111,6 +111,8 @@ Open a card to read everything the agent wrote for you to decide with: the detai
 
 You never have to open the conversation, though **Open conversation** takes you to it. The lists **Open**, **Answered** and **Settled** keep every ask readable, and a menu narrows them to one folder. An answer you have not sent stays in its card, and one given in another window is shown to you before yours can replace it. The answer is your word on that question only: it gives the agent no permission.
 
+To see and answer **For you** in the browser extension's side panel, turn on **Show what agents left for you in the browser extension** under **Hosting** (off by default; it gives the browser this and no other access). Agents started outside {{ name }} (such as Claude Code, Codex or Antigravity using `{{ program }} mcp-asks`) appear in the same list; because {{ name }} cannot start a turn in a program it does not run, your answer reaches it with its next `canoa-asks` call, or through a hook of its own running `{{ program }} asks waiting` (see [the host](../host.md#asks-from-the-command-line)).
+
 ## On a phone-sized window
 
 Everything above works at phone width. The conversation takes the whole window, the list becomes a drawer, and a panel opens over the whole window, with an arrow back to the conversation.

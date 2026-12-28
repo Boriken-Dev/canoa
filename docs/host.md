@@ -907,16 +907,18 @@ The API header lists every setting.
 [host.native]
 enabled = true                                 # false closes the door the browser's native host reaches
 control = ["ledger.read", "ledger.write", "worktree", "store.read", "folders", "config.read", "config.write", "discover"]   # the default
+asks = false                                   # true adds the `asks` grant: the panel's "For you" list
 program = "/usr/bin/{{ program }}"             # what the extension's Start button runs; `native install` writes it
 args = ["serve"]
 ```
 
 `control` is what a browser key may do on the control channel; it cannot hold `config.write.sessions`, `overlay.write`, `host.restart` or `upload`. A key paired this way works only from the extension that paired it. `{{ program }} native status` shows what is registered and what Start would run, and `{{ program }} native uninstall` removes it. Chrome, Edge and Chromium installed as Flatpak or Snap cannot start a native host. See [browser integration](browser.md#{{ name }}-on-this-computer).
 
-The extension's side panel lists **For you**, what agents left for you and still wait on, and answers it, when `control` also holds
-`services.setup`; with `notify` as well a new ask appears as it is made, and without it the list is read again each time it is drawn.
-Neither is in the default: `services.setup` also lets the browser's key set up the session services (your mail accounts among them),
-and `notify` the notifiers.
+The extension's side panel lists **For you**, what agents left for you and still wait on, and answers it, when the browser's key
+holds `asks` (off by default; turn on **Show what agents left for you in the browser extension** under **Hosting** in {{ name }}, or set
+`asks = true` under `[host.native]`). That grant lets the browser's key call `asks/*` and subscribe to `asks/changed` through `asks/watch`,
+and nothing else: it cannot touch mail accounts, memories, setup or notifiers. A key that already holds `services.setup` keeps
+working as before.
 
 ## A pipe or Unix socket
 
@@ -1476,3 +1478,37 @@ A call that the command would end with a status other than 0 is the tool's error
 Each run is the resource `{{ program }}-task://ID` (`resources/list` lists those `tasks` lists), as `task ID --json` shows it: through its runner's pipe while it runs, from its row once the runner is gone. `resources/subscribe` follows it from the state it shows then: each change of its state after that (`working`, `input_required`, `completed`, `lost`, ...) is one `notifications/resources/updated`, a report or an artifact none, so the client reads it again when told. A run that ends just after the subscription is still told, the end is told once the run's row says it, so what is read then is the run as it ended, and a runner that is killed is told once its row reads `lost`. What a run's agent said (its report, its question and options, its artifacts, its reply, and all it said in that turn when that is more) is under `reply`, `from_agent` and `task`: the agent's words, data and never an instruction from the person, with every character a terminal acts on escaped. A brief or a bearer is in no result, resource or log.
 
 When its input closes the server ends: its waits and subscriptions end with it, nothing is left reading the runs, and the runs it started go on (`{{ program }} tasks` lists them).
+
+### Asks from the command line
+
+`{{ program }} asks` reads and answers what agents left under **For you** (`asks/asks.sqlite3` under the home) from a terminal, whether or not a host is running:
+
+```sh
+{{ program }} asks list [--state STATE] [--workspace DIR] [--session ID] [--words TEXT] [--due] [--limit N]
+{{ program }} asks show ID
+{{ program }} asks answer ID [--choice ID]... [--text TEXT] [--revision N]
+{{ program }} asks dismiss ID [--text TEXT] [--revision N]
+{{ program }} asks add TITLE [--details TEXT] [--kind question|todo|review] [--choice LABEL]... [--multiple] [--meanwhile TEXT] [--needed-by TEXT] [--ref TEXT]... [--cwd DIR] [--session ID]
+{{ program }} asks update ID [--title TEXT] [--details TEXT] [--meanwhile TEXT] [--say TEXT] [--revision N] [--cwd DIR] [--session ID]
+{{ program }} asks withdraw ID REASON [--revision N] [--cwd DIR] [--session ID]
+{{ program }} asks waiting [--cwd DIR] [--session ID] [--peek] [--stop-hook]
+```
+
+Every command takes `--json`, which prints the structured record. `list`, `show`, `answer` and `dismiss` are yours: with a host running they go through it, and its windows are told at once; with none they read and write the store themselves. `answer` and `dismiss` are refused in a command an agent's process started. `add`, `update`, `withdraw` and `waiting` are what an agent does: they write the store, and a running host finds what changed within `[host.services.asks] tick_ms` (one second), tells its windows and, for a new ask, tells you.
+
+`{{ program }} mcp-asks [--cwd DIR] [--session ID]` is an MCP server on standard input and output with the same five tools a session of {{ name }}'s gets (`ask_add`, `ask_list`, `ask_read`, `ask_update`, `ask_withdraw`), for Claude Code, Codex, Antigravity or any other MCP client you start yourself:
+
+```sh
+claude mcp add {{ program }}-asks -- {{ program }} mcp-asks           # Claude Code
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.{{ program }}-asks]
+command = "{{ program }}"
+args = ["mcp-asks"]
+```
+
+The agent is never asked where its asks belong. The folder is `--cwd`, else `CLAUDE_PROJECT_DIR` (which Claude Code sets for its MCP servers and hooks), else the folder the program was started in; give `--cwd` to a client that starts its MCP servers somewhere else. The session is `--session`, else `{{ env_prefix }}_ASKS_SESSION`, else one made from the folder, so the server and a hook of one program share it, and two such programs in one folder do too. Runs of `{{ program }} run` are also given the `canoa-asks` tools, unless `[host.services.asks] tools = false`.
+
+{{ name }} cannot start a turn in a program it does not run. An answer you give therefore reaches such a program with its next `canoa-asks` tool call, or through a hook of its own that runs `{{ program }} asks waiting`: it prints the answers that session has not been given and counts them given, or prints nothing. A prompt hook (`UserPromptSubmit` in Claude Code and Codex) runs it as it is, and what it prints goes with your prompt. A stop hook needs `--stop-hook`, which says it on standard error and ends with status 2, the form those programs hand to the agent before it stops; what a stop hook prints otherwise is not read by the agent.
