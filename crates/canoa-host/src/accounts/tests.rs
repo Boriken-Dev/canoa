@@ -362,6 +362,25 @@ fn settings_of_address(address: &str) -> crate::config::Settings {
 }
 
 #[test]
+fn a_setting_marked_write_only_is_a_credential_as_one_marked_sensitive_is() {
+    use serde_json::json;
+    for mark in ["writeOnly", "x-sensitive"] {
+        let mut info = endpoint_kind();
+        info.settings = guatiao_serde::from_serde(json!({
+            "type": "object",
+            "properties": {"token": {"type": "string", mark: true}},
+        }))
+        .expect("a schema");
+        let table = json!({"token": "typed"});
+        let settings =
+            crate::config::Settings::literal(table.as_object().cloned().expect("a table"));
+        let why = check_settings(&info, Some(&settings), &canoa::policy::Policy::shipped())
+            .expect_err("a credential in canoa.cfg");
+        assert!(why.contains("token is a credential"), "{mark}: {why}");
+    }
+}
+
+#[test]
 fn an_endpoint_is_any_http_or_https_address_and_plain_http_beyond_this_machine_is_told_of() {
     let info = endpoint_kind();
     for good in [

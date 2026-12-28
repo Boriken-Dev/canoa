@@ -156,10 +156,11 @@ fn check_inputs(
 ) -> Result<(), Failed> {
     let schema = inline_refs(&method.inputs)
         .map_err(|_| Failed::run("the method's inputs cannot be read"))?;
+    let secrets = crate::forms::Doc::new(schema.clone()).secrets();
     let schema = SchemaRef::new(&schema)
         .ok_or_else(|| Failed::run("the method's inputs are not a schema"))?;
     for (key, value) in inputs {
-        if schema.find(key).is_some_and(|field| field.is_sensitive()) {
+        if secrets.contains(key) {
             return Err(Failed::usage(format!(
                 "{key} is a secret: the sign-in asks for it, and it is never taken from the command line"
             )));

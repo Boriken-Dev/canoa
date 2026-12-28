@@ -1173,10 +1173,11 @@ pub(crate) fn check_settings(
     let map = settings.map(Settings::as_map).cloned().unwrap_or_default();
     let schema =
         inline_refs(&info.settings).map_err(|_| "the kind's schema cannot be read".to_owned())?;
+    let credentials = crate::forms::Doc::new(schema.clone()).secrets();
     let schema =
         SchemaRef::new(&schema).ok_or_else(|| "the kind's schema is not one".to_owned())?;
     for key in map.keys() {
-        if schema.find(key).is_some_and(|field| field.is_sensitive()) {
+        if credentials.contains(key) {
             return Err(format!(
                 "{key} is a credential, and a credential never goes in {CONFIG_FILE}: `{PROGRAM} accounts add` keeps it in the account store"
             ));

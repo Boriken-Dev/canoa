@@ -330,6 +330,7 @@ pub(crate) fn form_fields(form: &LoginForm) -> Vec<(String, String, bool)> {
     let Ok(schema) = inline_refs(&form.schema) else {
         return Vec::new();
     };
+    let secrets = crate::forms::Doc::new(schema.clone()).secrets();
     let Some(schema) = SchemaRef::new(&schema) else {
         return Vec::new();
     };
@@ -340,7 +341,7 @@ pub(crate) fn form_fields(form: &LoginForm) -> Vec<(String, String, bool)> {
             (
                 field.key().to_owned(),
                 if title.is_empty() { field.key() } else { title }.to_owned(),
-                field.is_sensitive(),
+                secrets.contains(field.key()),
             )
         })
         .collect()
