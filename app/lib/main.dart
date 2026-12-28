@@ -92,6 +92,7 @@ import 'package:canoa_client/asks/asks_model.dart';
 import 'asks/ask_reference.dart' show referenceBytes;
 import 'asks/ask_turns.dart' show askTurnRenderers;
 import 'asks/asks_feature.dart';
+import 'asks/asks_view.dart';
 import 'surfaces/asks_surface.dart';
 import 'files/viewers/file_viewer.dart' show ViewerChoices, ViewerRegistry;
 import 'files/viewers/standard_viewers.dart';
@@ -1768,16 +1769,49 @@ class _CanoaAppState extends State<CanoaApp> {
 
   HostControl? get _control => _services.control;
 
-  /// What the host's agents left for the person, where the host has the service and this key may read and answer it; none in the
-  /// chat-only app.
+  /// What the host's agents left for the person, where the host has the service and this key may read and answer it.
   AsksFeature? get _asks {
-    final control = _control;
-    if (_mode.chatOnly || control == null || !(_grants?.may(HostGrants.servicesSetup) ?? false)) return null;
+    // The chat-only app has them only in the extension's panel, over its own link to the Canoa on this computer.
+    final control = _mode.chatOnly ? _panelControl : _control;
+    final grants = _mode.chatOnly ? _panelGrants : _grants;
+    if (control == null || !(grants?.may(HostGrants.servicesSetup) ?? false)) return null;
     final feature = _asksHeld ??= _buildAsks(control);
     return feature.model.offered ? feature : null;
   }
 
   AsksFeature? _asksHeld;
+
+  /// The control channel of the Canoa on this computer and what it grants this browser, where the app is the extension's panel.
+  HostControl? _panelControl;
+  HostGrants? _panelGrants;
+
+  /// The list of asks over the panel's chat, while it is open.
+  bool _asksPage = false;
+
+  Future<void> _showAsksPage() async {
+    final feature = _asksHeld, above = _navigator.currentContext;
+    if (_asksPage || feature == null || above == null) return;
+    _asksPage = true;
+    await showDialog<void>(
+      context: above,
+      builder: (context) => Dialog.fullscreen(
+        key: const Key('asks-page'),
+        child: Scaffold(appBar: AppBar(), body: AsksView(feature: feature)),
+      ),
+    );
+    _asksPage = false;
+  }
+
+  /// The panel's index was drawn: a browser paired since the app started is asked its grants, and the asks are read again.
+  void _relatedShown() {
+    final grants = _panelGrants;
+    if (grants == null) return;
+    if (!grants.known) {
+      unawaited(grants.refresh());
+    } else {
+      unawaited(_asksHeld?.model.refresh());
+    }
+  }
 
   /// The ask the app was opened on, until it was brought up.
   late String? _asked = widget.ask ?? ClientMode.askOf(Uri.base);
@@ -1795,7 +1829,7 @@ class _CanoaAppState extends State<CanoaApp> {
         readFile: files == null ? null : (path) => files.readFile(path, maxBytes: referenceBytes),
         workspaceName: _askWorkspaceName,
       ),
-      show: () => _showSection(AsksFeature.section),
+      show: () => _mode.chatOnly ? unawaited(_showAsksPage()) : _showSection(AsksFeature.section),
     );
     var marks = '', offered = true;
     feature.model.addListener(() {
@@ -1834,6 +1868,8 @@ class _CanoaAppState extends State<CanoaApp> {
   }
 
   Future<void> _openAskConversation(Ask ask) async {
+    // The panel's list lies over the chat.
+    if (_asksPage) _navigator.currentState?.pop();
     _layout.select(CanoaLayout.conversations);
     try {
       if (_askOpen(ask) case final session?) {
@@ -4023,6 +4059,15 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     unawaited(_claimContext());
     _localHost = widget.localHost ?? platformLocalHostBridge();
+    if (_localHost case final bridge? when _mode.chatOnly) {
+      final control = _panelControl = localHostControl(bridge);
+      control.language = _language;
+      _panelGrants = HostGrants(() => control.ready(wait: false))
+        ..addListener(() {
+          if (mounted) setState(() {});
+        });
+      unawaited(_panelGrants!.refresh());
+    }
     final bridge = widget.tabBridge;
     _tabs = bridge == null ? TabsComposerExtension.platform(store) : TabsComposerExtension(TabShares(bridge), store: store);
     final front = _tabs?.tabs;
@@ -4113,6 +4158,8 @@ class _CanoaAppState extends State<CanoaApp> {
     if (identical(store.roles, _rolesHeld)) store.roles = null;
     _asksHeld?.dispose();
     _asksMoved.dispose();
+    _panelGrants?.dispose();
+    unawaited(_panelControl?.close());
     _services.dispose();
     _dictation.dispose();
     _reader.stop();
@@ -4449,6 +4496,7 @@ class _CanoaAppState extends State<CanoaApp> {
           onNewRelated: _newRelatedSession,
           onResumeRelated: _resumeRelated,
           onOpenFullApp: _openFullApp,
+          onRelatedShown: _mode.chatOnly ? _relatedShown : null,
           onShowFullPage: _mode.chatOnly && _handOver != null ? _showFullPage : null,
           startOptions: _startOptions(),
           shortcutOverrides: config.shortcuts,

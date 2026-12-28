@@ -9,12 +9,31 @@ import 'local_host.dart';
 
 /// A [HostLink] that answers each control request by asking the worker to run it: the control channel's JSON-RPC lines in,
 /// its answers out. A refusal of the host is its error object, with its code; a failure of the worker is an error with `-32000`.
+///
+/// `notify/subscribe` is the one request that outlives its answer: the worker holds a link for it, whose pushes come out here, and
+/// this link ends when that one does.
 final class BridgeControlLink implements HostLink {
   BridgeControlLink(this._bridge);
 
   final LocalHostBridge _bridge;
   final _messages = StreamController<String>();
   bool _closed = false;
+  Future<void>? _subscribing;
+  StreamSubscription<String>? _pushes;
+
+  Future<void> _subscribe(LocalHostPushes worker, String? language) async {
+    final Stream<String> pushes;
+    try {
+      pushes = await worker.watch(language);
+    } on Object {
+      _subscribing = null;
+      rethrow;
+    }
+    if (_closed) return pushes.listen(null).cancel();
+    _pushes = pushes.listen((line) {
+      if (!_closed) _messages.add(line);
+    }, onDone: () => unawaited(close()));
+  }
 
   @override
   Stream<String> get messages => _messages.stream;
@@ -27,7 +46,14 @@ final class BridgeControlLink implements HostLink {
     unawaited(() async {
       Map<String, Object?> answer;
       try {
-        final result = await _bridge.control('${request['method']}', (request['params'] as Map?)?.cast<String, Object?>() ?? const {});
+        final params = (request['params'] as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
+        final Object? result;
+        if (_bridge case final LocalHostPushes worker when request['method'] == 'notify/subscribe') {
+          await (_subscribing ??= _subscribe(worker, params['language'] as String?));
+          result = const <String, Object?>{};
+        } else {
+          result = await _bridge.control('${request['method']}', params);
+        }
         answer = {'jsonrpc': '2.0', 'id': id, 'result': result};
       } on LocalHostRefused catch (refused) {
         answer = {
@@ -48,7 +74,9 @@ final class BridgeControlLink implements HostLink {
 
   @override
   Future<void> close() async {
+    if (_closed) return;
     _closed = true;
+    unawaited(_pushes?.cancel());
     await _messages.close();
   }
 }

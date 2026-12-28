@@ -63,6 +63,41 @@ const HOST = {
   control: (method, params) => send("canoa.host.control", { method, params })
 };
 
+// What the host says moved (`asks/changed`), over a link the worker holds for as long as the port is open.
+const watches = new Map();
+let watched = 0;
+
+/** Answers `{id}` once the host took the subscription, or `{error}`; `heard` is given each push, and `null` when the link ended. */
+function watchHost(language, heard) {
+  return new Promise((resolve, reject) => {
+    const port = chrome.runtime.connect({ name: "canoa.host.watch" });
+    const id = ++watched;
+    let answered = false;
+    port.onMessage.addListener((message) => {
+      if (message.push !== undefined) return heard(JSON.stringify(message.push));
+      answered = true;
+      if (message.error) {
+        port.disconnect();
+        resolve(JSON.stringify({ error: message.error }));
+      } else {
+        watches.set(id, port);
+        resolve(JSON.stringify({ id }));
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      watches.delete(id);
+      if (answered) heard(null);
+      else reject(new Error("Canoa did not answer"));
+    });
+    port.postMessage({ language });
+  });
+}
+
+function unwatchHost(id) {
+  watches.get(id)?.disconnect();
+  watches.delete(id);
+}
+
 // A full page opened by the side panel to take a conversation has the name of the link in its address's fragment. It is taken out
 // of the address as this script runs, before the app loads, and is given once: a reload, a bookmark or a copied address never
 // carries it.
@@ -104,6 +139,8 @@ window.canoaBridge = Object.freeze({
     start: async () => JSON.stringify(await HOST.start()),
     pair: async (pin) => JSON.stringify(await HOST.pair(pin)),
     unpair: async () => JSON.stringify(await HOST.unpair()),
+    watch: watchHost,
+    unwatch: unwatchHost,
     // The host's own refusal comes back as its error object, with its code; a failure of the worker's is a rejection.
     control: async (method, params) => {
       try {

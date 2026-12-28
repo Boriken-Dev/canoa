@@ -1,4 +1,6 @@
 // The part of the permissions page about agents that drive the whole browser: the Canoa on this computer, the machines, the stop, the log.
+import { asksOffLine } from "./host-watch.js";
+
 const at = (id) => document.getElementById(id);
 
 async function ask(message) {
@@ -27,6 +29,14 @@ function showHere({ state, paired, changed, why, forbidden, host, canPin, notice
   at("here-start").hidden = state !== "stopped";
   at("here-pair").hidden = !running || paired || !canPin;
   at("here-unpair").hidden = !paired;
+  showAsks(running && paired).catch(() => { at("here-asks").hidden = true; });
+}
+
+// Whether the side panel may show what agents left, by what the host grants this browser's key.
+async function showAsks(here) {
+  const line = here ? asksOffLine((await ask({ type: "canoa.host.control", method: "host/grants", params: {} })).result?.grants) : "";
+  at("here-asks").textContent = line;
+  at("here-asks").hidden = line === "";
 }
 
 function showMachines({ machines, debuggerBuild, files, tabs }) {

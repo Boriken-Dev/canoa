@@ -12,6 +12,7 @@ import { dispatchBrowserTool } from "./browser-tools.js";
 import { installDrive } from "./drive-install.js";
 import { installSelfUpdate } from "./self-update.js";
 import { markActing } from "./tab-marks.js";
+import { serveWatch, WATCH_PORT } from "./host-watch.js";
 import { onGrantsChanged, readGrants, updateGrants } from "./browser-grants.js";
 import { handleMcpRequest } from "./mcp.js";
 import { askableCapabilities, createAccess } from "./mcp-access.js";
@@ -184,13 +185,17 @@ async function addAgent({ label, url, peer, method, source, webtransport, offers
     return agent;
 }
 
+/** A proven link to the control channel of Canoa on this computer, for a paired browser. */
+async function dialControl() {
+  const { state, pinned } = await refreshLocal();
+  if (!viewOf(state, pinned).paired) throw new Error("Canoa on this computer is not paired with this browser");
+  return dialAgent({ native: { entry: "@control" }, peer: pinned.peer, method: pinned.method, label: "Canoa" }, {});
+}
+
 /** Runs one control method of Canoa on this computer, over a proven link of its own that lasts for the call. */
 async function controlCall(method, params) {
   if (typeof method !== "string" || !/^[a-z_]{1,32}\/[a-z_]{1,32}$/.test(method)) throw new Error("not a control method");
-  const { state, pinned } = await refreshLocal();
-  const view = viewOf(state, pinned);
-  if (!view.paired) throw new Error("Canoa on this computer is not paired with this browser");
-  const link = await dialAgent({ native: { entry: "@control" }, peer: pinned.peer, method: pinned.method, label: "Canoa" }, {});
+  const link = await dialControl();
   try {
     const answered = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Canoa did not answer in time")), CONTROL_MS);
@@ -273,6 +278,12 @@ function installLocalHost() {
     // A refusal of the host keeps its code, which the page reads to tell a grant it lacks from a failure.
     answer.then(reply, (error) => reply({ error: String(error?.refusal ?? error?.message ?? error), ...(Number.isInteger(error?.code) ? { code: error.code } : {}) }));
     return true;
+  });
+  // What the host says moved, for as long as a page of the extension's holds a port for it.
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== WATCH_PORT) return;
+    if (!fromOwnPage(port.sender, chrome.runtime)) return port.disconnect();
+    serveWatch(port, { dial: dialControl });
   });
   // A worker that starts looks once, so the first list a panel asks for already knows.
   refreshLocal().catch(() => {});

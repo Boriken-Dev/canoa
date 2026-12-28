@@ -4,6 +4,7 @@ import 'dart:math' show max;
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show SessionUsage;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' as chat;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../acp/client.dart' show AcpSessionInfo;
@@ -74,6 +75,7 @@ class ConversationView extends StatefulWidget {
     this.sessionSpend,
     this.sessionWatches,
     this.chatOnly = false,
+    this.forYou,
     this.onOpenFullApp,
     this.onShowFullPage,
     this.only,
@@ -89,6 +91,9 @@ class ConversationView extends StatefulWidget {
   final AssistantView? assistant;
 
   final bool chatOnly;
+
+  /// How many asks wait, for the button that opens the index where the index is all that lists them.
+  final ValueListenable<int>? forYou;
   final VoidCallback? onOpenFullApp;
 
   /// Brings forward the full page a conversation was handed to, from the line that says where it went; null where there is none.
@@ -450,6 +455,14 @@ class _ConversationViewState extends State<ConversationView> {
     ];
   }
 
+  Widget _indexIcon() => switch (widget.forYou) {
+    null => const Icon(Icons.menu),
+    final waiting => ValueListenableBuilder<int>(
+      valueListenable: waiting,
+      builder: (context, count, _) => Badge.count(count: count, isLabelVisible: count > 0, child: const Icon(Icons.menu)),
+    ),
+  };
+
   @override
   Widget build(BuildContext context) {
     final chosen = _shown;
@@ -473,7 +486,7 @@ class _ConversationViewState extends State<ConversationView> {
           child: LayoutBuilder(
             builder: (context, headerBox) => Row(children: [
               if (widget.narrow)
-                Builder(builder: (inner) => IconButton(tooltip: 'Sessions', icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(inner).openDrawer())),
+                Builder(builder: (inner) => IconButton(tooltip: 'Sessions', icon: _indexIcon(), onPressed: () => Scaffold.of(inner).openDrawer())),
               Expanded(
                 child: start ? const SizedBox.shrink() : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(widget.assistant != null ? context.t('assistant.title') : session?.title ?? Brand.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),

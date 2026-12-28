@@ -1,9 +1,13 @@
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:canoa_client/asks/ask.dart' show AskGroup;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
+import '../asks/asks_feature.dart';
 import '../assistant/assistant.dart';
 import '../brand.dart';
+import '../l10n/app_text.dart';
+import '../listenable.dart';
 import '../ledger/ledger_list.dart';
 import '../ledger/running_sessions.dart';
 import '../ledger/session_ledger.dart';
@@ -31,7 +35,14 @@ class RelatedRail extends StatelessWidget {
     this.onAttach,
     this.startOptions,
     this.assistant,
+    this.asks,
+    this.onShown,
   });
+
+  /// What agents left for the person, listed where the host has the service and this key may read it; and what is told each time
+  /// this index is drawn anew, as a drawer is each time it opens.
+  final AsksFeature? asks;
+  final VoidCallback? onShown;
 
   /// The host's assistant, listed first among the conversations when it has one.
   final AssistantController? assistant;
@@ -86,6 +97,7 @@ class RelatedRail extends StatelessWidget {
               final relation = source.current;
               final others = [for (final session in store.listed) if (relation == null || !relation.relates(session.relation)) session];
               return ListView(padding: const EdgeInsets.only(bottom: 8), children: [
+                _ForYou(asks: asks, onShown: onShown, onChosen: () => _closeDrawer(context)),
                 if ((relation == null || ledger == null) && assistant != null && assistant!.configured)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -181,5 +193,67 @@ class RelatedRail extends StatelessWidget {
         ],
       ]),
     );
+  }
+}
+
+/// The open asks, as the lists under it are drawn; a row brings its ask up to be answered. Nothing where none waits.
+class _ForYou extends StatefulWidget {
+  const _ForYou({required this.asks, required this.onShown, required this.onChosen});
+
+  /// Null where the host has no asks, or this key may not read them.
+  final AsksFeature? asks;
+
+  /// Told each time the list is drawn anew, as a drawer is each time it opens.
+  final VoidCallback? onShown;
+
+  /// Told as a row is pressed, before its ask is brought up.
+  final VoidCallback onChosen;
+
+  @override
+  State<_ForYou> createState() => _ForYouState();
+}
+
+class _ForYouState extends State<_ForYou> {
+  @override
+  void initState() {
+    super.initState();
+    // Told after the build it is drawn in: what it does may draw the app again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onShown?.call();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final feature = widget.asks;
+    if (feature == null) return const SizedBox.shrink();
+    return ListenableBuilder(listenable: feature.model.listenable, builder: (context, _) => _rows(context, feature));
+  }
+
+  Widget _rows(BuildContext context, AsksFeature feature) {
+    final model = feature.model;
+    final waiting = [for (final ask in model.shown(AskGroup.open)) if (!ask.later(model.now)) ask];
+    if (waiting.isEmpty) return const SizedBox.shrink();
+    final look = context.chatLook;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 12, 2),
+        child: Semantics(header: true, child: Text(context.t('nav.asks'), style: TextStyle(color: look.muted, fontSize: 12, fontWeight: FontWeight.w600))),
+      ),
+      for (final ask in waiting)
+        ListTile(
+          key: ValueKey('rail-ask ${ask.id}'),
+          dense: true,
+          title: Text(ask.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: switch (feature.actions.conversationTitle?.call(ask) ?? (ask.workspace.isEmpty ? null : folderName(ask.workspace))) {
+            final where? => Text(where, maxLines: 1, overflow: TextOverflow.ellipsis),
+            null => null,
+          },
+          onTap: () {
+            widget.onChosen();
+            feature.reveal(ask.id);
+          },
+        ),
+    ]);
   }
 }

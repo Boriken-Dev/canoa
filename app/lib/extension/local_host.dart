@@ -101,6 +101,13 @@ abstract interface class LocalHostBridge {
   Future<Object?> control(String method, Map<String, Object?> params);
 }
 
+/// A [LocalHostBridge] whose worker can also hold a link for what the host says moved (`asks/changed`).
+abstract interface class LocalHostPushes {
+  /// Subscribes to those pushes in [language]. It answers once the host has taken the subscription (its refusal is a
+  /// [LocalHostRefused]) with each pushed line; the stream ends when the worker's link does, and cancelling it ends the link.
+  Future<Stream<String>> watch(String? language);
+}
+
 /// What the host answered a control method with, when it refused: its error object, with its code (`-32001` is a grant the key lacks).
 /// Any other failure of the call is an ordinary exception, which the control link reports with `-32000`.
 final class LocalHostRefused implements Exception {
