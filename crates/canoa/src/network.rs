@@ -958,12 +958,18 @@ mod tests {
             ..NetworkSettings::default()
         })
         .expect("a direct network");
+        // Bound and closed again, so the connection is refused.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a free port")
+            .port();
+        let url = alloc::format!("https://127.0.0.1:{port}/private?token=sample-secret");
         let why = network
-            .secure_tunnel("https://127.0.0.1:0/private?token=sample-secret")
+            .secure_tunnel(&url)
             .map(|_| ())
-            .expect_err("port zero cannot accept a connection")
+            .expect_err("nothing listens there")
             .to_string();
-        assert!(why.contains("127.0.0.1:0"), "{why}");
+        assert!(why.contains(&alloc::format!("127.0.0.1:{port}")), "{why}");
         // No proxy was on the way, so what is said is why the server could not be reached.
         assert!(!why.contains("proxy"), "{why}");
         assert!(!why.contains("private"), "{why}");
