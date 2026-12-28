@@ -15,6 +15,8 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
+use crate::answers::Answered;
+
 /// What an approver answered for a request the hub holds.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Decided {
@@ -22,6 +24,8 @@ pub(crate) struct Decided {
     pub(crate) request: Value,
     /// The outcome the agent is answered with.
     pub(crate) outcome: Value,
+    /// Who answered it, for the history and the clients.
+    pub(crate) record: Answered,
 }
 
 /// The hub's side of the approvers of one shared session: the answers they gave, and how many clients are attached.
@@ -32,12 +36,16 @@ pub(crate) struct Answers {
 }
 
 impl Answers {
-    /// An approver answered the agent's request `request` with `outcome`.
-    pub(crate) fn decide(&self, request: Value, outcome: Value) {
+    /// An approver answered the agent's request `request` with `outcome`; `record` says who.
+    pub(crate) fn decide(&self, request: Value, outcome: Value, record: Answered) {
         self.decided
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push_back(Decided { request, outcome });
+            .push_back(Decided {
+                request,
+                outcome,
+                record,
+            });
     }
 
     /// The answers given since the last look, oldest first.
@@ -72,8 +80,16 @@ mod tests {
         assert!(!shared.window());
         shared.attach(2);
         assert!(shared.window());
-        shared.decide(json!(1), json!({"outcome": "cancelled"}));
-        shared.decide(json!(2), json!({"outcome": "cancelled"}));
+        shared.decide(
+            json!(1),
+            json!({"outcome": "cancelled"}),
+            Answered::default(),
+        );
+        shared.decide(
+            json!(2),
+            json!({"outcome": "cancelled"}),
+            Answered::default(),
+        );
         let taken = shared.take();
         assert_eq!(taken.len(), 2);
         assert_eq!(taken[0].request, json!(1));

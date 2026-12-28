@@ -425,6 +425,15 @@ fn give_agent<C: Channel>(
     (first, peer): (&[u8], &PeerId),
     (context, reach, carrier): (Option<&delegate::ChildContext>, Reach, &Arc<dyn Channel>),
 ) {
+    // A delegated agent's answers are its parent's, inside the host: only a client's are stamped.
+    let via = match reach {
+        _ if context.is_some() => None,
+        Reach::InProcess | Reach::Linked(_) => Some("app"),
+        Reach::Extension => Some("extension"),
+        Reach::Remote if shared.is_admitted(peer) => Some("page"),
+        Reach::Remote => Some("device"),
+    };
+    let channel = &crate::answers::Stamped::new(channel, via);
     if let (Some(keep), Run::Agent { .. }, None) = (&served.keep, &served.run, context) {
         return super::sessions::serve(shared, served, keep, channel, (first, peer), reach);
     }

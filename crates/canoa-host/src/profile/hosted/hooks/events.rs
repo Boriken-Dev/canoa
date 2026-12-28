@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 
 use super::{Firing, report_item};
 use super::{allow, forward::Forward};
+use crate::answers::{self, Answered};
 use crate::approve;
 use crate::approve::catalog::Catalog;
 use crate::approve::chain::{Asking, Chain, Outcome, Presence, Settle, Settled};
@@ -884,7 +885,10 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
             _ => return None,
         };
         if let Some(answer) = approve::options::answer(id, &outcome) {
-            hold.book.inject.push_back(answer);
+            let by = fired.by.as_deref().unwrap_or_default();
+            hold.book
+                .inject
+                .push_back(answers::by_host(answer, "profile", by));
         }
         tracing::info!(
             entry = self.connection.entry,
@@ -940,6 +944,7 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
             };
             let mut hold = self.hold();
             if let Some(answer) = approve::options::answer(asked.id, &outcome) {
+                let answer = answers::by_host(answer, how(&settled), &settled.by);
                 hold.book.inject.push_back(answer);
             }
             if let Some(notice) = approve::notice::approved(asked.agent, asked.call, &settled) {
@@ -1028,9 +1033,11 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                 if let Some(shared) = &self.connection.shared {
                     // The hub holds the request: it answers the agent, closes every client's card, and drops what a client answers
                     // after.
-                    shared.decide(pending.id.clone(), outcome);
+                    let record = Answered::by_host(how(&settled), &settled.by);
+                    shared.decide(pending.id.clone(), outcome, record);
                 } else {
                     if let Some(answer) = approve::options::answer(&pending.id, &outcome) {
+                        let answer = answers::by_host(answer, how(&settled), &settled.by);
                         hold.book.inject.push_back(answer);
                     }
                     if let Some(closed) =
@@ -1215,5 +1222,13 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                 }
             }
         }
+    }
+}
+
+/// How the record of an answer the approvers gave says it came: an approver's, or nobody's in time.
+const fn how(settled: &Settled) -> &'static str {
+    match settled.outcome {
+        Outcome::Refused => "timeout",
+        Outcome::Allowed | Outcome::Rejected => "approver",
     }
 }

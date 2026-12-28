@@ -34,6 +34,7 @@ use coqui_transport::{Channel, Failure};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+use crate::answers::{self, Asked};
 use crate::config::HistoryConfig;
 use crate::generation::{Generations, Libraries};
 
@@ -68,6 +69,10 @@ const MAX_LIVE: usize = 16;
 const MAX_OPENING: usize = 16;
 /// The largest `initialize` or open request kept to start a recorder with, in bytes.
 const MAX_KEPT_REQUEST: usize = 64 * 1024;
+/// Permission requests of one connection noted at once.
+const MAX_ASKED: usize = 64;
+/// The method a permission request is made with.
+const REQUEST: &str = "session/request_permission";
 /// Room for the header beyond `max_session_bytes` when a history is read.
 const HEADER_ROOM: u64 = 64 * 1024;
 
@@ -755,6 +760,8 @@ struct Slot {
     uuid: String,
     origin: Origin,
     recorder: SessionRecorder,
+    /// The `_meta` of each answer's line not yet written, by the call it answers.
+    answered: BTreeMap<String, Value>,
 }
 
 struct Log {
@@ -769,6 +776,10 @@ struct Log {
     slots: Vec<Slot>,
     /// A message was too large to record: what follows would have a hole in it.
     lost: bool,
+    /// The permission requests waiting for their answers, by request id.
+    asked: BTreeMap<String, Asked>,
+    /// What the client is to be told of the answers just seen.
+    tell: Vec<Vec<u8>>,
 }
 
 fn id_key(message: &Value) -> Option<String> {
@@ -830,6 +841,7 @@ impl Log {
             }
             _ => {}
         }
+        self.watch_answer(direction, message, key.as_deref(), at.as_deref());
         for slot in &mut self.slots {
             slot.recorder.observe_at(direction, message, at.as_deref());
         }
@@ -863,14 +875,62 @@ impl Log {
         }
     }
 
+    /// Keeps who answered each permission request for the line the recorder writes of the answer, and tells the client.
+    fn watch_answer(
+        &mut self,
+        direction: Direction,
+        message: &Value,
+        key: Option<&str>,
+        at: Option<&str>,
+    ) {
+        let Some(key) = key else { return };
+        if direction == Direction::Received {
+            if let Some(asked) = Asked::read(message) {
+                if self.asked.len() >= MAX_ASKED {
+                    self.asked.pop_first();
+                }
+                self.asked.insert(key.to_owned(), asked);
+            }
+            return;
+        }
+        if message.get("method").is_some() {
+            return;
+        }
+        let Some(asked) = self.asked.remove(key) else {
+            return;
+        };
+        let Some((outcome, record)) = asked.answered(message) else {
+            return;
+        };
+        if let Some(slot) = self
+            .slots
+            .iter_mut()
+            .find(|slot| slot.session == asked.session)
+            && let Some(meta) = answers::line_meta(&record)
+        {
+            slot.answered.insert(asked.call.clone(), meta);
+        }
+        self.tell.extend(answers::notice(
+            &asked.session,
+            &asked.call,
+            at,
+            &outcome,
+            &record,
+        ));
+    }
+
     /// An open was answered: the session it names is recorded from here, starting with the messages that led to it.
     fn opened(&mut self, request: &Value, answer: &Value, at: Option<&str>) {
         let params = request.get("params");
-        let named = match request.get("method").and_then(Value::as_str) {
-            Some("session/load" | "session/resume") => params
+        let reopened = matches!(
+            request.get("method").and_then(Value::as_str),
+            Some("session/load" | "session/resume")
+        );
+        let named = match reopened {
+            true => params
                 .and_then(|params| params.get("sessionId"))
                 .and_then(Value::as_str),
-            _ => answer
+            false => answer
                 .get("result")
                 .and_then(|result| result.get("sessionId"))
                 .and_then(Value::as_str),
@@ -905,7 +965,12 @@ impl Log {
             uuid,
             origin,
             recorder,
+            answered: BTreeMap::new(),
         });
+        // A session opened again is told who answered what was asked before.
+        if reopened && let Ok(history) = self.store.load(&self.entry, session) {
+            self.tell.extend(answers::notices(&history, session));
+        }
     }
 
     /// Writes what `session` has recorded since the last time and starts again.
@@ -918,10 +983,16 @@ impl Log {
             self.recorder(&slot.uuid, &slot.session, &slot.origin)
         };
         let old = core::mem::replace(&mut self.slots[index].recorder, fresh);
-        self.write(session, old);
+        let answered = core::mem::take(&mut self.slots[index].answered);
+        self.write(session, old, answered);
     }
 
-    fn write(&self, session: &str, recorder: SessionRecorder) {
+    fn write(
+        &self,
+        session: &str,
+        recorder: SessionRecorder,
+        mut answered: BTreeMap<String, Value>,
+    ) {
         // A stretch that lost a message to a limit is not a whole turn: none of it is kept, and nothing more of the session is.
         if self.lost || recorder.truncated() || recorder.skipped() > 0 {
             tracing::warn!(
@@ -944,6 +1015,13 @@ impl Log {
         if doc.lines.is_empty() {
             return;
         }
+        for line in &mut doc.lines {
+            if let Body::PermissionAnswer { tool_call_id, .. } = &line.body
+                && let Some(meta) = answered.remove(tool_call_id)
+            {
+                line.meta = Some(meta);
+            }
+        }
         // A connection that ended inside a turn: the history says the turn did not end well, so the next stretch can begin.
         if doc.check().is_ok_and(|summary| summary.open_turn) {
             doc.lines.push(Line::new(Body::TurnEnd {
@@ -962,7 +1040,7 @@ impl Log {
     fn finish(&mut self) {
         let slots = core::mem::take(&mut self.slots);
         for slot in slots {
-            self.write(&slot.session, slot.recorder);
+            self.write(&slot.session, slot.recorder, slot.answered);
         }
     }
 }
@@ -995,6 +1073,8 @@ impl<'a, C: Channel + ?Sized> Recording<'a, C> {
                 prompts: BTreeMap::new(),
                 slots: Vec::new(),
                 lost: false,
+                asked: BTreeMap::new(),
+                tell: Vec::new(),
             })
         });
         Self {
@@ -1004,6 +1084,7 @@ impl<'a, C: Channel + ?Sized> Recording<'a, C> {
         }
     }
 
+    /// Records `bytes`, and tells the client what that says of who answered a request.
     fn watch(&self, direction: Direction, bytes: &[u8]) {
         let Some(log) = &self.log else {
             return;
@@ -1013,9 +1094,16 @@ impl<'a, C: Channel + ?Sized> Recording<'a, C> {
             return;
         }
         if let Ok(message) = serde_json::from_slice::<Value>(bytes) {
-            log.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .observe(direction, &message);
+            let tell = {
+                let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+                log.observe(direction, &message);
+                core::mem::take(&mut log.tell)
+            };
+            for notice in tell {
+                if let Err(error) = self.inner.send(&notice) {
+                    tracing::debug!("a client was not told who answered: {error}");
+                }
+            }
         }
     }
 }
@@ -1030,9 +1118,19 @@ impl<C: ?Sized> Drop for Recording<'_, C> {
 
 impl<C: Channel + ?Sized> Channel for Recording<'_, C> {
     fn send(&self, message: &[u8]) -> Result<(), Failure> {
-        self.inner.send(message)?;
+        // A request is noted before it goes out, so that no answer is here before it: a hook gives one while it is sent.
+        let asking = self.log.is_some()
+            && message
+                .windows(REQUEST.len())
+                .any(|part| part == REQUEST.as_bytes());
         // The agent's line is kept as it came, but the mark of a turn of the host's is not the agent's to write.
-        self.watch(Direction::Received, &crate::scope::unmarked(message));
+        if asking {
+            self.watch(Direction::Received, &crate::scope::unmarked(message));
+        }
+        self.inner.send(message)?;
+        if !asking {
+            self.watch(Direction::Received, &crate::scope::unmarked(message));
+        }
         Ok(())
     }
 

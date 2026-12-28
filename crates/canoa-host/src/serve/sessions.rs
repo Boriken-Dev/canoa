@@ -937,7 +937,10 @@ impl Session {
                     continue;
                 };
                 hub.poll(self.now_ms());
-                match hub.decide(number, json!({"outcome": decided.outcome})) {
+                match hub.decide(
+                    number,
+                    crate::answers::result(&decided.outcome, &decided.record),
+                ) {
                     Ok(outputs) => outputs,
                     Err(error) => {
                         tracing::debug!(
@@ -1875,6 +1878,7 @@ mod tests {
     use canoa::session_service::{Turn, TurnOutcome, TurnResult};
 
     use super::*;
+    use crate::answers::Answered;
 
     fn all_grants() -> BTreeSet<Grant> {
         Grant::all().into_iter().collect()
@@ -2183,7 +2187,11 @@ mod tests {
             );
         }
         let chosen = json!({"outcome": "selected", "optionId": "yes"});
-        session.approvers.decide(json!(41), chosen.clone());
+        session.approvers.decide(
+            json!(41),
+            chosen.clone(),
+            Answered::by_host("approver", "ntfy"),
+        );
         let mut late = Vec::new();
         session.settle_approvals(&mut late);
         assert!(late.is_empty());
@@ -2200,6 +2208,10 @@ mod tests {
             .collect();
         assert_eq!(answers.len(), 1, "{answers:?}");
         assert_eq!(answers[0]["result"]["outcome"], chosen);
+        assert_eq!(
+            answers[0]["result"]["_meta"][crate::answers::RECORD]["name"],
+            "ntfy"
+        );
         // A client's answer after it is the hub's to drop: the agent is answered once.
         session.client_said(
             &ClientId::from("a"),
@@ -2214,9 +2226,11 @@ mod tests {
     #[test]
     fn an_answer_that_comes_before_the_hub_holds_the_request_waits_for_it() {
         let (session, host, [a, _b]) = open_with_two_clients();
-        session
-            .approvers
-            .decide(json!(42), json!({"outcome": "cancelled"}));
+        session.approvers.decide(
+            json!(42),
+            json!({"outcome": "cancelled"}),
+            Answered::default(),
+        );
         let mut late = Vec::new();
         session.settle_approvals(&mut late);
         assert_eq!(late.len(), 1, "kept for the request that is on its way");
@@ -2247,9 +2261,11 @@ mod tests {
             .to_string()
             .as_bytes(),
         );
-        session
-            .approvers
-            .decide(json!(43), json!({"outcome": "cancelled"}));
+        session.approvers.decide(
+            json!(43),
+            json!({"outcome": "cancelled"}),
+            Answered::default(),
+        );
         let mut late = Vec::new();
         session.settle_approvals(&mut late);
         let answers: Vec<Value> = agent_got(&host)

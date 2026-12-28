@@ -589,3 +589,106 @@ fn a_history_store_an_extension_brings_is_offered_once_it_is_installed_into_the_
     );
     let _ = fs::remove_dir_all(dir);
 }
+
+/// The next notice of who answered that the client is sent; none when the link goes quiet first.
+fn told(client: &local::Link) -> Option<Value> {
+    while let Ok(Some(bytes)) = client.receive(Some(std::time::Duration::from_millis(200))) {
+        let message: Value = serde_json::from_slice(&bytes).expect("a message");
+        if message["method"] == crate::answers::NOTICE {
+            return Some(message["params"].clone());
+        }
+    }
+    None
+}
+
+#[test]
+fn who_answered_is_kept_on_the_answers_line_and_told_to_the_client_and_again_on_a_load() {
+    let dir = dir("answered");
+    let store = Arc::new(Store::open(Some(dir.clone()), limits()));
+    let record = crate::answers::RECORD;
+    {
+        let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+        let stamped = crate::answers::Stamped::new(&host, Some("page"));
+        let recording = Recording::new(&stamped, &store, "Claude", "claude");
+        let answer = |value: Value| recording.send(value.to_string().as_bytes()).expect("sent");
+        send(
+            &client,
+            &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}),
+        );
+        recording.receive(None).expect("read");
+        answer(json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}));
+        send(
+            &client,
+            &json!({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work"}}),
+        );
+        recording.receive(None).expect("read");
+        answer(json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":ID}}));
+        send(
+            &client,
+            &json!({"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":ID,"prompt":[{"type":"text","text":"hello"}]}}),
+        );
+        recording.receive(None).expect("read");
+        answer(
+            json!({"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{
+                "sessionId": ID,
+                "toolCall": {"toolCallId": "call-1", "title": "Write", "kind": "edit"},
+                "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}],
+            }}),
+        );
+        send(
+            &client,
+            &json!({"jsonrpc":"2.0","id":9,"result":{
+                "outcome": {"outcome": "selected", "optionId": "yes"},
+                "_meta": {
+                    crate::answers::CLAIM: {"how": "rule", "device": "browser", "name": "Firefox", "rule": "ledger"},
+                    record: {"how": "approver", "via": "host"},
+                },
+            }}),
+        );
+        let got = recording.receive(None).expect("read").expect("the answer");
+        let got: Value = serde_json::from_slice(&got).expect("a message");
+        assert!(
+            got["result"]["_meta"][crate::answers::CLAIM].is_null(),
+            "{got}"
+        );
+        assert_eq!(got["result"]["_meta"][record]["via"], "page", "{got}");
+        let notice = told(&client).expect("the client is told");
+        assert_eq!(notice["toolCallId"], "call-1");
+        assert_eq!(notice["outcome"]["optionId"], "yes");
+        assert!(notice["at"].is_string(), "{notice}");
+        assert_eq!(
+            notice["answered"],
+            json!({"how": "rule", "via": "page", "device": "browser", "name": "Firefox", "rule": "ledger", "kind": "allow_once"})
+        );
+        answer(json!({"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}));
+    }
+    let doc = store.load("Claude", ID).expect("kept");
+    let line = doc
+        .lines
+        .iter()
+        .find(|line| matches!(line.body, Body::PermissionAnswer { .. }))
+        .expect("the answer's line");
+    assert_eq!(
+        line.meta.as_ref().expect("who answered")[record]["name"],
+        "Firefox"
+    );
+    // Another connection, as another client or a reload, opens the session again.
+    let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let recording = Recording::new(&host, &store, "Claude", "claude");
+    send(
+        &client,
+        &json!({"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":ID,"cwd":"/work"}}),
+    );
+    recording.receive(None).expect("read");
+    recording
+        .send(
+            json!({"jsonrpc":"2.0","id":2,"result":{}})
+                .to_string()
+                .as_bytes(),
+        )
+        .expect("sent");
+    let notice = told(&client).expect("told again");
+    assert_eq!(notice["toolCallId"], "call-1");
+    assert_eq!(notice["answered"]["how"], "rule");
+    let _ = fs::remove_dir_all(dir);
+}

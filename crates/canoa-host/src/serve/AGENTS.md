@@ -136,6 +136,12 @@ An agent or harness entry with `shared = true` keeps each session's agent runnin
 - `shared_permission_window_seconds` is the hub's `permission_window_ms`: once a permission request has waited that long with nobody answering, the host logs it at `info` (`has waited for an answer past the entry's window`) and leaves it open for whoever attaches next.
 - The hub's notes (a refused action, a permission answered, an unanswered one) are logged at `info` with the entry; nothing is auto-denied. Two sessions of one entry whose agent gave the same id are both kept, but only the older can be attached to.
 
+## Who answered a permission request
+
+A client may say how it answered in its response's `_meta["dev.boriken.canoa/answer"]`: `{how: "person"|"rule"|"bypass", device: "app"|"browser"|"phone"|"extension", name?, rule?, then?: "stop"|"message"}`. Where the response enters the host this is replaced by `_meta["dev.boriken.canoa/answered"]`, `{how, via, device?, name?, rule?, then?, kind?}`: the claim held to those words (names to 80 characters) and `via`, `app`, `extension`, `page` or `device`, from how the client is connected. A hook (`how: "profile"`, `name` the overlay) or an approver (`"approver"`, or `"timeout"` when nobody answered in time, `name` the entry) answers with `via: "host"`. A client can claim neither.
+
+With a history kept (`[host.history]`), the answer's `history/permission_answer` line holds that `_meta`, and every client of the session is sent `_dev.boriken.canoa/answered` `{sessionId, toolCallId, at, outcome, answered}`, when the request is answered and again after a `session/load` or `session/resume` for every answer the history holds. `kind` is the chosen option's.
+
 ## A transport provider (`transport = "<id>"`)
 
 An entry listens through a provider of coqui-transport-guatiao's `transport` kind when it names one: `transport = "pipe"` or `"websocket"` (compiled in, registered in a registry of the entry's own) or the id of an outside provider that `transport_library` or `transport_source` loads, into a registry of its own too, so an id is resolved from that entry's own file and no other (`ServeError::Transport` names the entry; its words quote no setting's value). `transport_settings` is the provider's configuration, checked against its schema first. With no `transport` key nothing changes: `listen` is an address, `pipe:NAME` or `unix:PATH` as always.
