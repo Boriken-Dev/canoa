@@ -282,16 +282,20 @@ impl Sessions {
         if let Some(code_made) = made.code_made {
             marks = marks.code_made(code_made);
         }
-        let who = SignedIn::new(person, made.done.clone())
+        let who = SignedIn::new(person.clone(), made.done.clone())
             .name(user)
             .marks(marks);
-        let (token, kept) = self.kept.issue(who)?;
+        let issued = self.kept.issue(who)?;
+        // What `per_person` ended is closed by its relays' own look at the session.
+        if let Some(error) = issued.trim_error {
+            tracing::warn!("older sessions of {person} could not be ended: {error}");
+        }
         Ok(Some((
-            token,
+            issued.token,
             Session {
                 user: user.to_owned(),
                 uid,
-                id: kept.id,
+                id: issued.session.id,
                 password_at: made.password_at,
                 fingerprint: made.fingerprint,
                 certificate_pinned: made.certificate_pinned,
