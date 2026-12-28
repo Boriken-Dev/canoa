@@ -165,6 +165,16 @@ fn secret_of(record: Zeroizing<String>) -> Zeroizing<String> {
     Zeroizing::new(parts(&record).1.to_owned())
 }
 
+/// What a person is shown of the secret `name`: for one a section or a notifier keeps, the secret without the address it was
+/// typed for.
+pub(crate) fn shown_to_person(name: &str, value: Zeroizing<String>) -> Zeroizing<String> {
+    if name.starts_with("settings/") || name.starts_with("notifiers/") {
+        secret_of(value)
+    } else {
+        value
+    }
+}
+
 impl<'a> Keeper<'a> {
     /// The keeper for `config` under the host's `home`; nothing is asked of the provider until a secret is.
     pub(crate) fn new(config: &'a Config, home: Option<&'a Path>) -> Self {

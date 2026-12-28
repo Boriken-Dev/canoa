@@ -297,6 +297,26 @@ fn a_secret_is_shown_when_asked_for_by_name_and_forgotten_when_told_to() {
     }
 }
 
+#[test]
+fn a_saved_notification_token_is_shown_as_the_token_alone() {
+    const CONFIG: &str = "[secrets]\naccounts = \"file\"\n";
+    let (rig, path) = rig_in("saved-token", true);
+    std::fs::write(&path, CONFIG).expect("written");
+    let home = path.parent().expect("a folder");
+    let config = crate::config::Config::from_str_in(CONFIG, home).expect("a configuration");
+    let server = std::collections::BTreeMap::from([("provider".to_owned(), "ntfy".to_owned())]);
+    super::settings_sections::Keeper::new(&config, Some(home))
+        .put_for("notifiers/phone/token", VALUE, &server)
+        .expect("kept");
+    let shown = ask(
+        &rig.control,
+        &Caller::Owner,
+        "secrets/reveal",
+        json!({"provider": "file", "name": "notifiers/phone/token"}),
+    );
+    assert_eq!(shown["result"]["value"], VALUE, "{shown}");
+}
+
 /// The person's app answering the form the host put on `client`: sealed under the link's secret, with `value` typed and `keep` chosen.
 fn app_answers(hub: &Hub, request: &Value, plain: &str, value: Option<&str>) -> Value {
     app_answers_field(hub, request, plain, "value", value)

@@ -247,7 +247,10 @@ impl VaultSeam for Seam {
     }
 
     fn reveal(&self, provider: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
-        self.vault.reveal(provider, name)
+        Ok(self
+            .vault
+            .reveal(provider, name)?
+            .map(|value| crate::control::settings_sections::shown_to_person(name, value)))
     }
 
     fn forget(&self, provider: &str, name: &str) -> Result<bool, String> {
