@@ -15,6 +15,7 @@ mod passkeys;
 #[cfg(test)]
 mod tests;
 
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -620,9 +621,13 @@ impl Access {
         for (kind, keys) in self.unreadable_records() {
             match keys {
                 Ok(keys) => {
+                    let mut reasons = self.unreadable_reasons(kind);
                     for key in keys {
+                        let why = reasons
+                            .remove(&key)
+                            .map_or_else(String::new, |why| alloc::format!(" ({why})"));
                         tracing::warn!(
-                            "a {kind} record kept under {key} cannot be read: its account is refused that way in until it is removed ({}) or its key is given back",
+                            "a {kind} record kept under {key} cannot be read{why}: its account is refused that way in until it is removed ({}) or its key is given back",
                             removal(kind, &key)
                         );
                     }
@@ -630,6 +635,21 @@ impl Access {
                 Err(why) => tracing::warn!("the {kind} records cannot be listed: {why}"),
             }
         }
+    }
+
+    /// What the provider says is wrong with the records of `kind` it read and cannot use, by the key each is kept under.
+    fn unreadable_reasons(&self, kind: &str) -> BTreeMap<String, String> {
+        let accounts = match kind {
+            "code" => self.codes.as_ref().map(|store| &store.accounts),
+            "passkey" => self.passkeys.as_ref().map(|store| &store.accounts),
+            _ => self.pins.as_ref().map(|store| &store.accounts),
+        };
+        accounts
+            .and_then(|accounts| accounts.accounts().ok())
+            .into_iter()
+            .flatten()
+            .filter_map(|account| Some((account.name, account.unreadable_reason?)))
+            .collect()
     }
 
     /// The providers that keep an owner for each record, with what they keep.

@@ -736,6 +736,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - **The entries of a list do not take each other's saved secrets.** Where entries hold secrets and the provider names no field for them, an entry that cannot be told apart from another asks for its secret again.
 - **In the portal, one damaged record closes its own account alone.** A password, code, passkey or certificate record that read and failed its check refused everybody's sign-in, at start and while running; now that account is refused and listed as unreadable, and the others sign in.
+- **The portal's log says what is wrong with a record it cannot use**, where the provider says: a damaged hash, or an id another record has.
 - **On Linux without a certificate store, plain `http` works.** In a container without `ca-certificates`, the program's own requests failed before they were sent, to a model on the same machine too; the store is now read when a server first shows a certificate, and an `https` request without one fails with an error that names it.
 - **A direct connection that fails says why the server could not be reached**, where a tunnel said that no proxy was reachable.
 - **On macOS a certificate that is not trusted, or is out of its dates, is refused in words**, where the message ended in the system's status code.
