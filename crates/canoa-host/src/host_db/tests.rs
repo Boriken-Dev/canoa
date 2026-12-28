@@ -170,6 +170,76 @@ fn a_file_a_newer_build_made_is_refused_left_as_it_was_and_the_host_goes_on_in_m
     assert_eq!(std::fs::read(&file).expect("untouched"), before);
 }
 
+#[test]
+fn a_file_of_version_5_opens_with_its_rows_and_gains_the_website_sessions() {
+    let home = Home::new("five");
+    let file = home.path().join(FILE);
+    let tables = Tables::new();
+    let five = RecordSchema::builder(SCHEMA, 5)
+        .table(&tables.last_run)
+        .table(&tables.assistant_session)
+        .table(&tables.limit_announcements)
+        .table(&tables.admitted_pages)
+        .table(&tables.schedule_runs)
+        .table(&tables.session_exposure)
+        .table(&tables.usage_seen)
+        .table(&tables.account_allowances)
+        .table(&tables.door_status)
+        .table(&tables.own_keys)
+        .table(&tables.door_origins)
+        .table(&tables.host_turns)
+        .step(2, Step::add_table("assistant_session"))
+        .step(2, Step::add_table("limit_announcements"))
+        .step(3, Step::add_table("admitted_pages"))
+        .step(3, Step::add_table("schedule_runs"))
+        .step(3, Step::add_table("session_exposure"))
+        .step(3, Step::add_table("usage_seen"))
+        .step(3, Step::add_table("account_allowances"))
+        .step(3, Step::add_table("door_status"))
+        .step(4, Step::add_table("own_keys"))
+        .step(4, Step::add_table("door_origins"))
+        .step(5, Step::add_table("host_turns"))
+        .build()
+        .expect("the schema of version 5");
+    let turn = HostTurn {
+        entry: "a".to_owned(),
+        session: "s".to_owned(),
+        digest: "d".to_owned(),
+        service: "asks".to_owned(),
+        refs: "1".to_owned(),
+        at: 7,
+    };
+    {
+        let older = Store::open(Location::file(&file), &five, coqui_db::Settings::default())
+            .expect("a file of version 5");
+        older
+            .write(|tx| {
+                tx.put(&tables.host_turns, &turn)?;
+                Ok::<_, coqui_db::Error>(())
+            })
+            .expect("written");
+    }
+    let db = HostDb::open(Some(home.path())).expect("the older file opens");
+    let site = SiteSession {
+        session: "s".to_owned(),
+        entry: "a".to_owned(),
+        site: "example.com".to_owned(),
+    };
+    db.store()
+        .write(|tx| {
+            tx.put(&db.tables().site_sessions, &site)?;
+            Ok::<_, coqui_db::Error>(())
+        })
+        .expect("the new table is there");
+    let key = [Value::from("a"), Value::from("s"), Value::from("d")];
+    let kept = db
+        .store()
+        .read(|tx| tx.get(&db.tables().host_turns, &key))
+        .expect("read")
+        .map(|stored| stored.row.at);
+    assert_eq!(kept, Some(7));
+}
+
 #[cfg(unix)]
 #[test]
 fn the_host_state_database_is_private() {
