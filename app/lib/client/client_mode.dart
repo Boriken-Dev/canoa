@@ -67,6 +67,15 @@ final class ClientMode {
     return key == null || key.isEmpty ? null : key;
   }
 
+  /// The address parameter that names an ask a link to the app brings up, as a notice on a phone has it.
+  static const askParameter = 'ask';
+
+  /// The ask [address] asks the app to bring up; null when it names none.
+  static String? askOf(Uri address) {
+    final id = address.queryParameters[askParameter];
+    return id == null || id.isEmpty ? null : id;
+  }
+
   /// What a [conversationParameter] value asks for: the assistant, a conversation of the ledger by its key, or nothing.
   static ConversationLink? parseConversation(String? value) => value == null || value.isEmpty
       ? null
@@ -79,7 +88,7 @@ final class ClientMode {
   static Uri fullAppOf(Uri address, {String? conversation}) {
     final query = {
       for (final entry in address.queryParameters.entries)
-        if (entry.key != parameter && entry.key != clientParameter && entry.key != conversationParameter && !relationParameters.contains(entry.key))
+        if (entry.key != parameter && entry.key != clientParameter && entry.key != conversationParameter && entry.key != askParameter && !relationParameters.contains(entry.key))
           entry.key: entry.value,
       'view': 'full',
       conversationParameter: ?conversation,

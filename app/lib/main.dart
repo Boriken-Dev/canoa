@@ -411,8 +411,11 @@ class CanoaApp extends StatefulWidget {
     this.isGitRepository, this.folderExists, this.home, this.hostFolders, this.listFolder, this.resolveInside, this.pickFolder, this.pickFiles, this.statFile, this.clipboard,
     this.worktrees, this.askChoices, this.renderers = chat.ChatRenderers.none, this.popoutWindows,
     this.tabBridge, this.localHost, this.browserProvider, this.gitReader, this.accountsHost, this.rolesHost, this.agentMoves, this.served, this.layout, this.surfaces, this.probe, this.connectEndpoint, this.openRemote, this.terminalOnConnection, this.speechCapture, this.voiceOutputs, this.pcmPlayer,
-    this.mode, this.relations, this.openPage, this.paneLink, this.handOver,
+    this.mode, this.relations, this.openPage, this.paneLink, this.handOver, this.ask,
   });
+
+  /// The ask to bring up once the host's asks are read; by default the one the page's address names (`ask=`).
+  final String? ask;
 
   /// Which app this page shows: the whole app, or the chat alone with the sessions of what is in front of the client first. The
   /// address says by default (`mode=chat`); the extension's side panel and an Office task pane ask for the chat alone.
@@ -1776,6 +1779,9 @@ class _CanoaAppState extends State<CanoaApp> {
 
   AsksFeature? _asksHeld;
 
+  /// The ask the app was opened on, until it was brought up.
+  late String? _asked = widget.ask ?? ClientMode.askOf(Uri.base);
+
   /// Bumped when which conversations have asks, or how many wait, changes: what the panels offer and mark.
   final ValueNotifier<int> _asksMoved = ValueNotifier(0);
 
@@ -1793,6 +1799,13 @@ class _CanoaAppState extends State<CanoaApp> {
     );
     var marks = '', offered = true;
     feature.model.addListener(() {
+      if (_asked case final id? when feature.model[id] != null) {
+        _asked = null;
+        // After the listeners: showing a section rebuilds the app.
+        scheduleMicrotask(() {
+          if (mounted) feature.reveal(id);
+        });
+      }
       // The section, the panel's tab and the palette's entry come and go with the host's service.
       if (offered != feature.model.offered) {
         offered = feature.model.offered;

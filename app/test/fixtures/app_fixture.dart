@@ -35,6 +35,7 @@ import 'package:canoa/config/connection.dart' show Connection;
 import 'package:canoa/profile/profile_home.dart' show ProfileHome;
 import 'package:canoa/workspace/host_folders.dart' show HostFolders;
 import 'package:canoa/workspace/remote_host.dart' show RemoteHost;
+import 'package:canoa/extension/local_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_files.dart' show testFiles;
@@ -163,6 +164,9 @@ Future<List<CanoaConfig>> pumpApp(
   PcmPlayer? pcmPlayer,
   // The chat alone, as the extension's panel and an Office pane ask for it.
   ClientMode? mode,
+  String? ask,
+  // The extension's bridge to the Canoa on this computer, where the app is its panel.
+  LocalHostBridge? localHost,
   // What shows the host's notices outside the window; none by default.
   Notifier? notifier,
 }) async {
@@ -220,6 +224,8 @@ Future<List<CanoaConfig>> pumpApp(
     pcmPlayer: pcmPlayer,
     mode: mode,
     notifier: notifier,
+    ask: ask,
+    localHost: localHost,
   );
   await tester.pumpWidget(around == null ? app : around(app));
   await tester.pumpAndSettle();

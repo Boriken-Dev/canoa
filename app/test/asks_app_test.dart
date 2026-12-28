@@ -105,12 +105,13 @@ final class _Host implements HostLink {
   Future<void> close() => _out.close();
 }
 
-Future<SessionStore> _app(WidgetTester tester, _Host host, {SessionStore? store}) async {
+Future<SessionStore> _app(WidgetTester tester, _Host host, {SessionStore? store, String? ask}) async {
   final sessions = store ?? SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
   await pumpApp(
     tester,
     sessions,
     host: linkedHost((name) => name == '@control' ? host : throw StateError('nothing starts in this test: $name')),
+    ask: ask,
   );
   await frames(tester);
   return sessions;
@@ -157,6 +158,17 @@ void main() {
     expect(_section, findsNothing);
     await _palette(tester);
     expect(find.text('For you'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('an app opened on an ask, as a notice links to it, shows that ask open', (tester) async {
+    // The other one is newer, so it is the one a list opened with nothing named has on top.
+    await _app(tester, _Host(asks: [wireAsk('a1', title: 'Which colour?', at: 3000), wireAsk('a2', title: 'Which name?')]), ask: 'a2');
+    expect(_list, findsOneWidget);
+    // The one named is on top and open: its choices are there, the other's are not.
+    expect(find.byKey(const Key('ask-choice-a2-1')), findsOneWidget);
+    expect(find.byKey(const Key('ask-choice-a1-1')), findsNothing);
+    expect(tester.getTopLeft(find.text('Which name?')).dy, lessThan(tester.getTopLeft(find.text('Which colour?')).dy));
     await finish(tester);
   });
 
