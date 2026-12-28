@@ -964,6 +964,8 @@ mod tests {
             .expect_err("port zero cannot accept a connection")
             .to_string();
         assert!(why.contains("127.0.0.1:0"), "{why}");
+        // No proxy was on the way, so what is said is why the server could not be reached.
+        assert!(!why.contains("proxy"), "{why}");
         assert!(!why.contains("private"), "{why}");
         assert!(!why.contains("sample-secret"), "{why}");
     }
