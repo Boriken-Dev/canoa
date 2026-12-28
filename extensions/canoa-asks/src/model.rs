@@ -59,7 +59,7 @@ pub enum Sending {
 }
 
 /// How the person's last word stands with the agent, as a client shows it.
-#[derive(ToValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
 pub enum Delivery {
     /// The person has said nothing the agent has not been given.
@@ -76,7 +76,7 @@ pub enum Delivery {
 
 /// Why the host has not sent the person's word in a turn of its own, when the reason is one of its fixed ones, which a client can
 /// say in its own words and language.
-#[derive(ToValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
 pub enum Hold {
     /// The host is set to start no turns.
@@ -271,7 +271,7 @@ pub fn number_of(id: &str) -> Option<i64> {
 ///
 /// `title`, `details`, the choices, `meanwhile`, `needed_by`, `references`, `reason` and every thread line whose `by` is `agent` were
 /// written by the agent: they are untrusted text, and a client shows them as such.
-#[derive(ToValue, Debug, Clone, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct AskView {
     /// Its id.
@@ -359,7 +359,7 @@ impl From<&Ask> for AskView {
 }
 
 /// What the person said about an ask, as an agent is given it with the result of a tool.
-#[derive(ToValue, Debug, Clone, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Debug, Clone, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct Told {
     /// The ask.
@@ -381,7 +381,7 @@ pub struct Told {
 }
 
 /// What the person did to an ask.
-#[derive(ToValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
 pub enum Word {
     /// They answered it.
@@ -393,7 +393,7 @@ pub enum Word {
 }
 
 /// Why a tool refused.
-#[derive(ToValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
 pub enum Code {
     /// The arguments are not what the tool takes.
@@ -417,7 +417,7 @@ pub enum Code {
 // ---- the tools' arguments ----
 
 /// What `ask_add` takes.
-#[derive(FromValue, Schema, Debug)]
+#[derive(ToValue, FromValue, Schema, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct AddArgs {
     /// A line saying what you need from the person.
@@ -455,7 +455,7 @@ pub struct AddArgs {
 }
 
 /// One choice as an agent writes it.
-#[derive(FromValue, Schema, Debug, Clone)]
+#[derive(ToValue, FromValue, Schema, Debug, Clone)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct ChoiceArg {
     /// What it says, in a line.
@@ -470,7 +470,7 @@ pub struct ChoiceArg {
 }
 
 /// What `ask_list` takes.
-#[derive(FromValue, Schema, Debug)]
+#[derive(ToValue, FromValue, Schema, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct ListArgs {
     /// Which asks.
@@ -540,7 +540,7 @@ pub enum Scope {
 }
 
 /// What `ask_read` takes.
-#[derive(FromValue, Schema, Debug)]
+#[derive(ToValue, FromValue, Schema, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct ReadArgs {
     /// The ask.
@@ -549,7 +549,7 @@ pub struct ReadArgs {
 }
 
 /// What `ask_update` takes.
-#[derive(FromValue, Schema, Debug)]
+#[derive(ToValue, FromValue, Schema, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct UpdateArgs {
     /// The ask.
@@ -589,7 +589,7 @@ pub struct UpdateArgs {
 }
 
 /// What `ask_withdraw` takes.
-#[derive(FromValue, Schema, Debug)]
+#[derive(ToValue, FromValue, Schema, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct WithdrawArgs {
     /// The ask.
@@ -606,7 +606,7 @@ pub struct WithdrawArgs {
 // ---- the tools' answers ----
 
 /// What `ask_add`, `ask_read`, `ask_update` and `ask_withdraw` answer: the ask.
-#[derive(ToValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct AskReply {
     /// The ask as it is now.
@@ -614,7 +614,7 @@ pub struct AskReply {
 }
 
 /// What `ask_list` answers.
-#[derive(ToValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct ListReply {
     /// The asks, newest first.
@@ -626,7 +626,7 @@ pub struct ListReply {
 }
 
 /// What a tool refuses with.
-#[derive(ToValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct Refused {
     /// Why.
@@ -654,7 +654,7 @@ pub struct Sent<'a, R: ToValue> {
 // ---- the control methods ----
 
 /// What `asks/list` takes.
-#[derive(FromValue, Debug, Default)]
+#[derive(ToValue, FromValue, Debug, Default)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonList {
     /// Which asks; every one when left out.
@@ -672,7 +672,7 @@ pub struct PersonList {
 }
 
 /// How many asks stand in each state.
-#[derive(ToValue, Debug, Default, PartialEq, Eq)]
+#[derive(ToValue, FromValue, Debug, Default, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct Counts {
     /// Open.
@@ -688,7 +688,7 @@ pub struct Counts {
 }
 
 /// What `asks/list` answers.
-#[derive(ToValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct PersonListReply {
     /// The asks, newest change first.
@@ -700,7 +700,7 @@ pub struct PersonListReply {
 }
 
 /// What `asks/read` takes.
-#[derive(FromValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonRead {
     /// The ask.
@@ -708,7 +708,7 @@ pub struct PersonRead {
 }
 
 /// What `asks/answer` takes.
-#[derive(FromValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonAnswer {
     /// The ask.
@@ -722,7 +722,7 @@ pub struct PersonAnswer {
 }
 
 /// What `asks/reply` takes.
-#[derive(FromValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonReply {
     /// The ask.
@@ -734,7 +734,7 @@ pub struct PersonReply {
 }
 
 /// What `asks/later` takes.
-#[derive(FromValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonLater {
     /// The ask.
@@ -746,7 +746,7 @@ pub struct PersonLater {
 }
 
 /// What `asks/dismiss` takes.
-#[derive(FromValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonDismiss {
     /// The ask.
@@ -758,7 +758,7 @@ pub struct PersonDismiss {
 }
 
 /// What `asks/reopen` takes.
-#[derive(FromValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonReopen {
     /// The ask.
@@ -768,7 +768,7 @@ pub struct PersonReopen {
 }
 
 /// What `asks/read` and every method that changes an ask answer.
-#[derive(ToValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct PersonAsk {
     /// The ask as it is now.
@@ -776,7 +776,7 @@ pub struct PersonAsk {
 }
 
 /// What `asks/changed` carries: what moved, never the data.
-#[derive(ToValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub struct Changed {
     /// The ask that moved.
@@ -790,13 +790,26 @@ pub struct Changed {
 }
 
 /// What `asks/send_again` takes.
-#[derive(FromValue, Debug)]
+#[derive(ToValue, FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
 pub struct PersonSendAgain {
     /// The ask.
     pub id: String,
     /// The revision read.
     pub revision: u64,
+}
+
+/// What `canoa asks waiting --json` prints: what the person answered that this session has not been given yet.
+#[derive(ToValue, FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub struct WaitingReply {
+    /// The session checked.
+    pub session: String,
+    /// What the person said.
+    #[map(default)]
+    pub from_the_person: Vec<Told>,
+    /// What to make of `from_the_person`, present when any waited.
+    pub note: Option<String>,
 }
 
 /// What `asks/continue` takes.

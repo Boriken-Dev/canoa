@@ -407,6 +407,12 @@ pub(super) enum Command {
     /// beforehand; when its input closes it ends and its runs go on. Add it to a client as a stdio server: `canoa mcp-tasks`.
     #[command(after_help = EXIT_CODES)]
     McpTasks(super::mcp_tasks::McpTasksArgs),
+    /// List, show, add, update, withdraw, answer, dismiss and poll waiting answers for what agents left ("For you"). Works with
+    /// or without a host running on this home.
+    Asks(super::asks::AsksArgs),
+    /// An MCP server on standard input and output with the same tools as the `canoa-asks` session service (`ask_add`, `ask_list`,
+    /// `ask_read`, `ask_update`, `ask_withdraw`), for Claude Code, Codex, Antigravity or another client started outside Canoa.
+    McpAsks(super::mcp_asks::McpAsksArgs),
     /// Make, list, sign in again to and remove accounts: logins an agent entry may run its sessions on, which keep their
     /// credentials in the account store and never in canoa.cfg.
     Accounts {

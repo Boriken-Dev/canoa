@@ -82,6 +82,21 @@ impl Config {
         host.config_as::<Self>(crate::SERVICE)
     }
 
+    /// The table as a host holds it, the text of a JSON object; absent is the defaults.
+    ///
+    /// # Errors
+    ///
+    /// The member that does not fit, or a key the table does not know.
+    pub fn from_table(text: Option<&str>) -> Result<Self, String> {
+        text.map_or_else(
+            || Ok(Self::default()),
+            |text| {
+                canoa::typed::from_object(text)
+                    .map_err(|why| format!("[host.services.{}]: {why}", crate::SERVICE))
+            },
+        )
+    }
+
     /// Whether sessions are given the tools: every one's, unless `tools` is `false`.
     #[must_use]
     pub fn offers_tools(&self) -> bool {

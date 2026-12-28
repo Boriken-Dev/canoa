@@ -919,7 +919,9 @@ fn arguments<A: FromValue>(call: &ToolCall) -> Result<A, Failed> {
 }
 
 /// The parameters of a message, read into `T`.
-fn params_of<T: serde::de::DeserializeOwned>(params: Option<&Carried>) -> Result<T, String> {
+pub(super) fn params_of<T: serde::de::DeserializeOwned>(
+    params: Option<&Carried>,
+) -> Result<T, String> {
     let value = serde_json::to_value(params).map_err(|error| error.to_string())?;
     serde_json::from_value::<T>(value).map_err(|error| format!("the parameters: {error}"))
 }

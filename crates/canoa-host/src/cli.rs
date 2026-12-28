@@ -17,11 +17,13 @@ use crate::home::Home;
 use crate::{HostLine, Origin, ProviderOptions, peers};
 
 mod args;
+mod asks;
 mod bridge;
 mod browser;
 mod commands;
 mod history;
 mod link;
+mod mcp_asks;
 mod mcp_tasks;
 mod office;
 #[cfg(all(unix, feature = "portal"))]
@@ -187,6 +189,8 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         Command::Pools(args) => standing::standing(standing::Listing::Pools, &args, front),
         Command::Task(args) => task::task(&args, front),
         Command::McpTasks(args) => mcp_tasks::mcp_tasks(&args, front),
+        Command::Asks(args) => asks::run(&args, front),
+        Command::McpAsks(args) => mcp_asks::mcp_asks(&args, front),
         Command::Id {
             method,
             identity: Some(path),
