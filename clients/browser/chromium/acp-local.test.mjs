@@ -112,6 +112,8 @@ test("three states: no native host, no Canoa running, and Canoa running with wha
 
   const stopped = scripted(() => ({ reply: "hello", running: false, door: false }));
   assert.deepEqual(await createLocalHost(stopped).hello(), { state: "stopped" });
+  const failedStart = scripted(() => ({ reply: "hello", running: false, why: "Canoa did not start:\u202e no door" }));
+  assert.deepEqual(await createLocalHost(failedStart).hello(), { state: "stopped", why: "Canoa did not start: no door" });
 
   const running = scripted(() => runningReply());
   const state = await createLocalHost(running).hello();
@@ -163,6 +165,10 @@ test("Start that the host program refuses, or that never brings Canoa up, says s
   const slow = await createLocalHost({ ...never, startWaitMs: 30, pollMs: 5, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }).start();
   assert.equal(slow.state, "unavailable");
   assert.match(slow.why, /did not come up/);
+
+  const broke = scripted((request) => (request.op === "start" ? { reply: "start", started: 1 } : { reply: "hello", running: false, why: "Canoa did not start: no door" }));
+  // Long enough that waiting it out would fail the test run.
+  assert.deepEqual(await createLocalHost({ ...broke, startWaitMs: 600_000 }).start(), { state: "stopped", why: "Canoa did not start: no door" });
 
   const missing = scripted(() => "Specified native messaging host not found.");
   assert.deepEqual(await createLocalHost(missing).start(), { state: "not-installed" });

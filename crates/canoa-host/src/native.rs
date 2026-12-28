@@ -254,6 +254,24 @@ pub(crate) fn note_door(db: &crate::host_db::HostDb, error: Option<&str>) {
     }
 }
 
+/// Keeps why a `serve` ended in a failure as why the door is shut, for `hello` to say once no host holds `home`. Nothing is
+/// written where a host does hold it: what it noted is the truth there.
+pub(crate) fn note_failed_start(home: &Home, why: &str) {
+    note_stopped(home, Some(&format!("Canoa did not start: {why}")));
+}
+
+/// Writes or clears the door's row for a home with no host.
+fn note_stopped(home: &Home, why: Option<&str>) {
+    // Clearing makes no database; a reason to keep does, in a home that is there.
+    let held = home.dir().join(crate::host_db::FILE).is_file();
+    if running(home) || !(held || why.is_some() && home.dir().is_dir()) {
+        return;
+    }
+    if let Ok(db) = HostDb::open(Some(home.dir())) {
+        note_door(&db, why);
+    }
+}
+
 /// Why the host that holds `home` has no door, in the words it noted; none when it says the door is open, says nothing, or the
 /// database cannot be read.
 pub(crate) fn door_error(home: &Path) -> Option<String> {
@@ -534,6 +552,13 @@ fn hello(home: &Home, origin: &str) -> Value {
                 });
                 reply["why"] = why.into();
             }
+            // No host holds the home: what the last one noted says why a start came to nothing.
+            if !held
+                && home.dir().join(crate::host_db::FILE).is_file()
+                && let Some(why) = door_error(home.dir())
+            {
+                reply["why"] = why.into();
+            }
             add_this_computer(&mut reply);
             reply
         }
@@ -628,6 +653,8 @@ impl Launch {
         if running(home) {
             return Err("Canoa is already running".to_owned());
         }
+        // So what `hello` says next is this start's own.
+        note_stopped(home, None);
         let mut command = Command::new(&self.program);
         command
             .args(&self.args)

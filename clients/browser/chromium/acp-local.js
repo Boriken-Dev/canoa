@@ -166,7 +166,11 @@ export function createLocalHost({
     // Even a stopped Canoa's native host says what this computer is called: an agent there is held as one on it.
     const named = answer.reply?.reply === "hello" ? computerNames(answer.reply) : [];
     const names = named.length === 0 ? {} : { thisComputer: named };
-    if (answer.reply?.reply === "hello" && answer.reply.running === false) return { state: "stopped", ...names };
+    if (answer.reply?.reply === "hello" && answer.reply.running === false) {
+      // The last start that came to nothing, in the host's words.
+      const why = clean(answer.reply.why, 300);
+      return { state: "stopped", ...names, ...(why ? { why } : {}) };
+    }
     // The host holds the home with its door off, or something that is no host answered.
     if (answer.reply?.reply === "hello" && answer.reply.running === true) return { state: "unavailable", why: "Canoa runs, but not for browsers", ...names };
     return { state: "unavailable", why: "the native host answered something else" };
@@ -200,7 +204,9 @@ export function createLocalHost({
         const until = Date.now() + startWaitMs;
         for (;;) {
           const state = await hello();
-          if (state.state === "running" || Date.now() >= until) return state.state === "running" ? state : { state: "unavailable", why: "Canoa did not come up in time" };
+          // A start that failed says why, and there is nothing more to wait for.
+          if (state.state === "running" || (state.state === "stopped" && state.why)) return state;
+          if (Date.now() >= until) return { state: "unavailable", why: "Canoa did not come up in time" };
           await sleep(pollMs);
         }
       } finally {

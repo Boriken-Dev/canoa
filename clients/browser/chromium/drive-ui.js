@@ -8,15 +8,19 @@ async function ask(message) {
 }
 
 const failed = (where) => (error) => { at(where).textContent = String(error?.message ?? error); };
+// Why the last press of Start came to nothing: the status asked for later need not say it again.
+let startFailed;
 
 function showHere({ state, paired, changed, why, forbidden, host, canPin, notice }) {
   const running = state === "running";
+  if (running) startFailed = undefined;
+  const reason = why ?? startFailed;
   at("here").textContent = running
     ? paired ? `${host.name} runs here, and this browser is paired with it.`
       : changed ? "Another Canoa than the one this browser was paired with runs here. Pair again to use it."
         : canPin ? "Canoa runs here. Pair this browser with it to let its agents reach you."
           : "Canoa runs here, with a key this browser cannot pair with by a PIN."
-    : state === "stopped" ? "Canoa is not running."
+    : state === "stopped" ? `Canoa is not running.${reason ? ` ${reason}` : ""}`
       : state === "not-installed" ? (forbidden ? "Canoa is installed here for another extension: run canoa native install again." : "Canoa is not installed for this browser: run canoa native install.")
         : `Canoa cannot be reached${why ? `: ${why}` : "."}`;
   if (notice) at("here").textContent += ` ${notice}`;
@@ -86,12 +90,19 @@ async function refresh() {
 
 at("here-start").addEventListener("click", async () => {
   at("here").textContent = "Starting Canoa…";
-  await ask({ type: "canoa.host.start" }).then(refresh, failed("here"));
+  try {
+    const view = await ask({ type: "canoa.host.start" });
+    startFailed = view.state === "running" ? undefined : view.why;
+    await refresh();
+  } catch (error) {
+    failed("here")(error);
+  }
 });
 at("here-pair").addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
-    await ask({ type: "canoa.host.pair", pin: at("pin").value.trim() });
+    // The answer says it is paired; asking again takes as long as the host takes to answer.
+    showHere(await ask({ type: "canoa.host.pair", pin: at("pin").value.trim() }));
     at("pin").value = "";
     await refresh();
   } catch (error) {

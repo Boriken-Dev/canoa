@@ -503,7 +503,7 @@ fn start_runs_the_recorded_program_only_when_no_host_holds_the_home() {
     let home = scratch.0.join("home");
     let config = scratch.0.join("canoa.cfg");
     std::fs::write(&config, "").expect("a configuration");
-    // The program a person registered: this same canoa, serving nothing.
+    // The program a person registered: this same canoa, with no entry to serve, as a new person's is.
     let install = host_command()
         .args([
             "native",
@@ -513,14 +513,7 @@ fn start_runs_the_recorded_program_only_when_no_host_holds_the_home() {
         ])
         .args(["--browser", "edge", "--profile"])
         .arg(scratch.0.join("profile"))
-        .args([
-            "--launch",
-            host_binary(),
-            "--",
-            "serve",
-            "--allow-empty",
-            "--config",
-        ])
+        .args(["--launch", host_binary(), "--", "serve", "--config"])
         .arg(&config)
         .env("AGENTIC_PEER_HOME", &home)
         .env("CANOA_CONFIG", &config)
@@ -582,6 +575,68 @@ fn start_runs_the_recorded_program_only_when_no_host_holds_the_home() {
     }
     cleanup();
     outcome.expect("start brought the host up");
+}
+
+#[test]
+fn a_start_that_fails_is_said_by_hello() {
+    let scratch = Scratch::new();
+    let home = scratch.0.join("home");
+    let config = scratch.0.join("canoa.cfg");
+    std::fs::write(&config, "").expect("a configuration");
+    let name = format!("dev.boriken.canoa_test_{}_f", std::process::id());
+    let native = |verb: &str| {
+        let mut command = host_command();
+        command
+            .args(["native", verb, "--name", &name, "--profile"])
+            .arg(scratch.0.join("profile"))
+            .env("AGENTIC_PEER_HOME", &home)
+            .env("CANOA_CONFIG", &config);
+        command
+    };
+    let install = native("install")
+        .args([
+            "--browser",
+            "edge",
+            "--launch",
+            host_binary(),
+            "--",
+            "serve",
+            "--config",
+        ])
+        .arg(&config)
+        .output()
+        .expect("native install runs");
+    let outcome = std::panic::catch_unwind(|| {
+        assert!(
+            install.status.success(),
+            "{}",
+            String::from_utf8_lossy(&install.stderr)
+        );
+        // With the door off and no entry there is nothing at all to serve.
+        let mut written = std::fs::read_to_string(&config).expect("canoa.cfg");
+        written.push_str("enabled = false\n");
+        std::fs::write(&config, written).expect("the door turned off");
+
+        let relay = Relay::start_with(&home, ORIGIN, &[("CANOA_CONFIG", &config)]);
+        let started = relay.ask(&json!({ "op": "start" }));
+        assert!(started["started"].is_u64(), "{started}");
+        let until = Instant::now() + WAIT;
+        loop {
+            let reply = relay.ask(&json!({ "op": "hello" }));
+            assert_eq!(reply["running"], false, "{reply}");
+            if let Some(why) = reply["why"].as_str() {
+                assert!(why.contains("no [host.agents]"), "{why}");
+                break;
+            }
+            assert!(
+                Instant::now() < until,
+                "the failure was never said: {reply}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    native("uninstall").output().expect("native uninstall runs");
+    outcome.expect("hello said why the start failed");
 }
 
 #[test]

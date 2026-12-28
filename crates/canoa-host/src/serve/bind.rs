@@ -1420,11 +1420,14 @@ impl Serving {
             .control
             .as_ref()
             .is_some_and(|control| control.listen.is_some());
-        if config.entries.is_empty()
+        // The browser's door is something to serve by itself: with no agent yet, a person pairs and drives through it.
+        let door_only = config.entries.is_empty()
             && sources.is_empty()
             && !controlled
-            && !options.nothing_to_serve
-        {
+            && !options.nothing_to_serve;
+        let has_door =
+            config.native.enabled && options.state_dir.is_some() && options.portal.is_none();
+        if door_only && !has_door {
             return Err(ServeError::NothingToServe);
         }
         let store = Arc::new(store);
@@ -1759,6 +1762,9 @@ impl Serving {
         let _ = serving.shared.control.keep_fresh();
         serving.shared.control.look_at_overlays();
         serving.door = serving.open_door(config, options);
+        if door_only && serving.door.is_none() {
+            return Err(ServeError::NothingToServe);
+        }
         // What a service hands a session, and opens one, goes through the host's own way in.
         host_services.hold_sessions(Arc::new(super::sessions::Port {
             shared: Arc::downgrade(&serving.shared),

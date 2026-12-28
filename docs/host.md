@@ -901,7 +901,7 @@ The API header lists every setting.
 
 ## The browser extension on this computer
 
-`{{ program }} native install` lets the {{ name }} extension in Chrome, Edge or Chromium use the {{ name }} on this computer; the desktop app does it each time it starts. The extension then lists the host's entries, its own sources and your own agent commands among them, and its sessions and settings, once you pair it with a PIN: **Hosting, then Pair the browser extension** in the app, or `{{ program }} pair --native`, shows the PIN and you type it in the extension. When {{ name }} is not running the extension says so and offers **Start {{ name }}**.
+`{{ program }} native install` lets the {{ name }} extension in Chrome, Edge or Chromium use the {{ name }} on this computer; the desktop app does it each time it starts. The extension then lists the host's entries, its own sources and your own agent commands among them, and its sessions and settings, once you pair it with a PIN: **Hosting, then Pair the browser extension** in the app, or `{{ program }} pair --native`, shows the PIN and you type it in the extension. When {{ name }} is not running the extension says so and offers **Start {{ name }}**. It starts with no agent or source set up yet, so you can pair and let an agent drive first, and a start that fails says why on the same page.
 
 ```toml
 [host.native]

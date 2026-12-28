@@ -169,6 +169,19 @@ pub(super) fn mcp_bridge() -> Result<(), Failed> {
 }
 
 pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
+    let served = serve_until_stopped(args, front);
+    // A browser that asked for this start has no other way to hear why it came to nothing.
+    if let Err(failed) = &served
+        && !args.program
+        && args.portal.is_none()
+        && let Ok(home) = home_of(front)
+    {
+        crate::native::note_failed_start(&home, &failed.why);
+    }
+    served
+}
+
+fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
     if args.for_link {
         // Closing the terminal of the command that started it must not end it.
         crate::run::detach::own_session().map_err(Failed::run)?;

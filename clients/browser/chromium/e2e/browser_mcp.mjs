@@ -2,6 +2,7 @@
 // through the host's door, the native messaging host and the extension, to a page of the run's own. No host runs at first: a call starts
 // the one `native install` recorded. Two clients at once have tabs of their own, and the person's stop ends both.
 // The run's home records `webcrypto`, so the extension pairs a home whose own key it cannot pair with: the door's is Noise.
+// Its canoa.cfg has no entry either, as a new person's: the host that Start runs serves the browser all the same.
 //
 //   CANOA_E2E_BROWSER=path/to/edge CANOA_E2E_HOST=path/to/canoa [CANOA_E2E_NATIVE_BROWSER=edge|chrome|chromium] node e2e/browser_mcp.mjs
 //
@@ -122,7 +123,7 @@ try {
   run(["id", "--method", "webcrypto"]);
   registered = true;
   run(["native", "install", "--name", NAME, "--browser", nativeBrowser, "--profile", path.join(work, "profile"),
-    "--launch", canoa, "--", "serve", "--allow-empty", "--config", config]);
+    "--launch", canoa, "--", "serve", "--config", config]);
   await own.ready();
   const worker = await own.worker("typeof chrome.debugger === 'object'");
   const id = await worker.run("chrome.runtime.id");
