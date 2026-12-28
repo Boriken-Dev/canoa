@@ -413,6 +413,43 @@ impl Turn {
     }
 }
 
+/// Something a service holds that waits for the person, which the host tells them of ([`ServiceHost::waiting`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Waiting {
+    /// The event of `[notifications]` that tells of it (`ask`).
+    pub event: String,
+    /// The session it came from.
+    pub session: String,
+    /// The host's name for that session's agent, when the service knows it.
+    pub agent: Option<String>,
+    /// The service's own id for it, which [`ServiceHost::waiting_over`] takes it back by.
+    pub item: String,
+    /// The query that brings it up on the host's web page (`ask=a12`).
+    pub open: Option<String>,
+    /// How long after the session's latest one the host tells, unless the turn ends first.
+    pub quiet_ms: u64,
+}
+
+impl Waiting {
+    /// `item` of the session `session`, told as `event` with no wait.
+    #[must_use]
+    pub fn new(
+        event: impl Into<String>,
+        session: impl Into<String>,
+        item: impl Into<String>,
+    ) -> Self {
+        Self {
+            event: event.into(),
+            session: session.into(),
+            agent: None,
+            item: item.into(),
+            open: None,
+            quiet_ms: 0,
+        }
+    }
+}
+
 /// What became of a [`Turn`].
 #[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
@@ -903,6 +940,15 @@ pub trait ServiceHost: Send + Sync {
     fn publish(&self, _method: &str, _params: &str) -> Result<(), String> {
         Err("this host keeps no window to tell".to_owned())
     }
+
+    /// Tells the person that `waiting` waits for them, through the notifiers `[notifications]` names for its event. What one session
+    /// reports during one turn is one notice, which says who has it and how many there are and nothing of what they hold; a session
+    /// the person is looking at is not told of. The default tells nobody.
+    fn waiting(&self, _waiting: &Waiting) {}
+
+    /// Takes back what [`Self::waiting`] reported for `event` as `item`: it no longer waits, so a notice not yet sent leaves it
+    /// out. The default has nothing to take back.
+    fn waiting_over(&self, _event: &str, _item: &str) {}
 
     /// Where the session `session` of the agent `agent` (the host's name for it, when the service knows it) is, and what runs in it.
     /// The default says the host keeps no session a service could hand a turn to.

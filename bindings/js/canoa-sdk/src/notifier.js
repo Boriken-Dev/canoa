@@ -12,7 +12,7 @@
 //   }
 //
 // The host decides which events happen and which notifiers are told; a notifier delivers one notice a `send`. A notice is built by the
-// host from fixed words and ids (`id`, `event`, `title`, `body`, `session`, `urgency`, `at`), never from what an agent said.
+// host from fixed words and ids (`id`, `event`, `title`, `body`, `session`, `urgency`, `at`, and `open`, a query for the host's web page), never from what an agent said.
 // `settings` is the notifier entry's settings, a sensitive member resolved from the host's secret. A failure is a thrown error: `Gone`
 // when nothing can be told now, `BadValue` for settings that do not fit, any other for a refusal; each message is one line with no
 // secret.

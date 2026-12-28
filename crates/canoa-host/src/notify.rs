@@ -18,6 +18,7 @@ pub(crate) mod events;
 pub(crate) mod hub;
 pub(crate) mod observer;
 pub(crate) mod run;
+mod waiting;
 pub(crate) mod words;
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ pub const SERVER_NAME: &str;                            // "canoa-asks" (the bra
 pub const SERVICE: &str = "asks";                       // the table's key and the methods' namespace
 pub fn workspace::key(folder: &str) -> String;          // the one spelling of a folder
 pub struct store::Asks;                                 // the table; open(dir), add, get, all, of_workspace, of_session, change, take_told, to_send, claim, confirm, release, hold, unconfirm, recover
-pub fn tools::run(&Asks, &Config, &Who, &ToolCall, now_ms) -> Done;       // Done { result, moved, receipt }
+pub fn tools::run(&Asks, &Config, &Who, &ToolCall, now_ms) -> Done;       // Done { result, moved, added, receipt }
 pub fn tools::written_to_agent(&Asks, receipt, written, now_ms) -> Vec<Changed>;
 pub fn delivery::step(&dyn ServiceHost, &Asks, &Config, now_ms) -> Vec<Changed>;   // one look: who is handed a turn
 pub fn delivery::send(&dyn ServiceHost, &Asks, &Config, &Words, agent, session, now_ms) -> Vec<Changed>;
@@ -28,6 +28,7 @@ pub fn control::run(&Asks, &ControlCall, now_ms) -> Handled;
 tools = true                          # false gives no session the tools while the asks stay readable and answerable (left out: every session has them)
 continue = true                       # false: the host starts no turns; an answer goes only with the agent's next tool call
 together_seconds = 5                  # answers this close together go in one turn
+notice_seconds = 30                   # how long after a conversation's latest new ask the person is told, unless its turn ends first
 retry_seconds = 300                   # before a refused turn is tried again, when no limit says when it ends
 tick_ms = 1000                        # how often the service looks at the asks
 language = "en"                       # or "es": the fixed words of a turn and of why one waits
@@ -88,6 +89,10 @@ An answer is **sent once** and is delivered when it is known to have arrived. Ea
 - **A session that is closed** (`shared`, not open) holds the answer until it is opened, or `asks/continue`. **A session of an agent that is not `shared`** ends with its connection and can be handed no turn: the answer goes only with its next tool call, and `held` says so.
 - **`not_confirmed` is never sent again by itself**, a restart included (a sending under way when the host stopped is made `not_confirmed` when the service is next first used). `asks/send_again` sends it; a new word of the person's on the ask is sent as any other.
 - The worker that looks starts when the service is first asked anything after the host starts: a session being given its tools, a tool call or an `asks/*` call.
+
+## Telling the person
+
+`ask_add` reports the new ask to the host (`ServiceHost::waiting`, event `ask`), which tells the person through the notifiers `[notifications] ask` names (the desktop when the file says nothing). The asks of one turn are one notice, sent when the turn ends or `notice_seconds` after the latest of them; it says which conversation and agent and how many, never a title, a detail or a choice. None is sent for a conversation a window shows the person, and an ask answered, dismissed, put off or withdrawn before the notice went is not counted. The notice carries `open = "ask=a<n>"`, which a notifier set up with the web page's address turns into a link to that ask.
 
 ## The control methods
 

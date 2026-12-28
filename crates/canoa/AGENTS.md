@@ -348,7 +348,8 @@ pub enum Urgency { Low, Normal /* default */, High }
 #[non_exhaustive] pub struct SessionRef { pub id: String, pub title: Option<String>, pub agent: Option<String> }
 #[non_exhaustive] pub struct Action { pub id: String, pub label: String }   #[non_exhaustive] pub struct ReplyTo { pub nonce: String }
 #[non_exhaustive] pub struct Notice { pub id: String, pub event: String, pub title: String, pub body: String, pub session: Option<SessionRef>,
-    pub urgency: Urgency, pub at: i64 /* Unix seconds */, pub actions: Vec<Action>, pub reply: Option<ReplyTo> }
+    pub urgency: Urgency, pub at: i64 /* Unix seconds */, pub actions: Vec<Action>, pub reply: Option<ReplyTo>,
+    pub open: Option<String> /* a query for the host's web page that brings the notice's subject up (`ask=a12`) */ }
 #[non_exhaustive] pub struct NotifierInfo { pub id: String, pub title: String, pub help: Option<String>, pub events: Option<Vec<String>>,
     pub replies: bool, pub schema: Option<Value>, pub form: Option<Value> }
 #[non_exhaustive] pub struct SendRequest { pub settings: String, pub notice: Notice, pub services: Option<String> }   // settings: the entry's JSON, a sensitive member resolved; services: the handle of the host's session services (`session_service::host(&Context::new(handle))`); ::with_services(Option<String>)
@@ -1437,6 +1438,8 @@ pub fn is_id(text: &str) -> bool;   // 1 to 32 lower-case letters, digits and `_
 **Written results.** A call whose answer matters once it has arrived names it: `Outcome::with_receipt(..)`, and the host calls `SessionService::written(context, receipt, written, reach)` after writing the result to the agent, or failing to (the default does nothing). `canoa::loopback::Reply::Noted {answer, written}` is how a loopback server says so.
 
 `ServiceHost::publish(method, params)` tells the clients of the host that may read what services give (the windows whose key holds `services.setup`) that `method` happened, `params` being the text of a JSON object: a push says what moved, never the data. The default answers that this host has no window to tell. `canoa-asks` uses it for `asks/changed`.
+
+`ServiceHost::waiting(&Waiting { event, session, agent, item, open, quiet_ms })` (`Waiting::new(event, session, item)`, `#[non_exhaustive]`) reports something that now waits for the person, and `waiting_over(event, item)` takes it back. What one session reports during one turn is one notice of `event`, sent when the turn ends or `quiet_ms` after the latest report, saying who and how many and never what; none for a session the person is looking at. Both default to doing nothing. `canoa-asks` uses them for the `ask` event.
 
 `ServiceInfo::problem()` says why a provider cannot be offered (an id that is no word, tools with no server, a repeated tool, an input schema that is no JSON object, a skill with no `SKILL.md` or a path that leaves its folder). `id` is the key of the service's table of canoa.cfg (`[host.services.ID]`) and the namespace of its control methods (`ID/accounts`, answered to a key holding `services.setup`); `server` is the MCP server a session is given when a connection's key holds `services` and `offered` is true; `skill` and its files are delivered with it.
 

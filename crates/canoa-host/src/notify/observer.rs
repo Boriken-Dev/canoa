@@ -82,6 +82,7 @@ impl<'a, C: ?Sized> Observed<'a, C> {
                 session: Some(self.session(session)),
                 request,
                 figure: None,
+                open: None,
                 except: if event == "permission" {
                     self.approvers.clone()
                 } else {
@@ -91,10 +92,16 @@ impl<'a, C: ?Sized> Observed<'a, C> {
         ));
     }
 
+    /// Whether a prompt of `session` waits for its answer.
+    fn running(&self, session: &str) -> bool {
+        self.book().turns.values().any(|each| each == session)
+    }
+
     /// The agent's process ended or stopped reading: every turn that was running failed.
     pub(crate) fn agent_ended(&self) {
         let turns = core::mem::take(&mut self.book().turns);
         for (request, session) in turns {
+            drop(self.hub.turn_over(&session));
             self.fire("failed", &session, Some(request));
         }
     }
@@ -132,12 +139,16 @@ impl<'a, C: ?Sized> Observed<'a, C> {
                             .and_then(Value::as_str),
                     )
                 {
+                    self.hub.titled(&session, title);
                     self.book().titles.insert(session, title.to_owned());
                 }
             }
             (None, Some(id)) => {
                 let session = self.book().turns.remove(&id);
                 let Some(session) = session else { return };
+                if !self.running(&session) {
+                    drop(self.hub.turn_over(&session));
+                }
                 let cancelled = self.book().cancelled.remove(&session);
                 if value.get("error").is_some() {
                     self.fire("failed", &session, Some(id));
@@ -166,6 +177,9 @@ impl<'a, C: ?Sized> Observed<'a, C> {
                         .map(Value::to_string),
                     session_of(&value),
                 ) {
+                    if !self.running(&session) {
+                        self.hub.turn_began(&session);
+                    }
                     self.book().turns.insert(id, session);
                 }
             }

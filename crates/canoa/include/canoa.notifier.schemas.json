@@ -164,6 +164,13 @@
               "nonce"
             ],
             "description": "Where an answer is matched to the notice; set with `actions`."
+          },
+          "open": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The query that brings what the notice is about up on the host's web page (`ask=a12`), for a notifier that is set up with that page's address and can open it."
           }
         },
         "additionalProperties": false,
@@ -301,6 +308,13 @@
           "nonce"
         ],
         "description": "Where an answer is matched to the notice; set with `actions`."
+      },
+      "open": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "The query that brings what the notice is about up on the host's web page (`ask=a12`), for a notifier that is set up with that page's address and can open it."
       }
     },
     "additionalProperties": false,

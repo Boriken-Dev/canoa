@@ -573,3 +573,73 @@ fn a_conversation_opened_again_still_says_which_words_were_an_answer() {
     marked(&replayed, "the agent's history");
     host.stop();
 }
+
+/// The notices of asks `window` is pushed: the first one waited for, and any that follows it within a second.
+fn ask_notices(window: &Link, first_within: Duration) -> Vec<Value> {
+    let mut seen = Vec::new();
+    let mut until = Instant::now() + first_within;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return seen;
+        }
+        let Ok(Some(bytes)) = window.receive(Some(left.min(Duration::from_millis(200)))) else {
+            continue;
+        };
+        let message: Value = serde_json::from_slice(&bytes).expect("a line");
+        if message["method"] == "notify/notice" && message["params"]["event"] == "ask" {
+            if seen.is_empty() {
+                until = Instant::now() + Duration::from_secs(1);
+            }
+            seen.push(message["params"].clone());
+        }
+    }
+}
+
+/// One turn of the agent's that leaves an ask for each title, each with words a notice must not hold.
+fn leaving(titles: &[&str]) -> String {
+    let steps: Vec<String> = titles
+        .iter()
+        .map(|title| {
+            format!(
+                "CallOn canoa-asks ask_add {{\"title\":\"{title}\",\"details\":\"hidden detail\",\
+                 \"meanwhile\":\"hidden assumption\",\"choices\":[{{\"label\":\"hidden choice\"}}]}}"
+            )
+        })
+        .collect();
+    format!("Steps {}", steps.join(" ;; "))
+}
+
+#[test]
+fn three_asks_of_one_turn_are_one_notice_and_a_conversation_in_view_gets_none() {
+    for shared in ["", "shared = true"] {
+        let host = Hosted::start(&config(shared));
+        let dir = cwd(&host.scratch);
+        let link = host.local.open("agent").expect("a link");
+        let session = open_session(&link, &dir);
+        let window = host.local.open("@control").expect("the control channel");
+        ask(&window, 70, "notify/subscribe", json!({"language": "en"})).expect("subscribed");
+
+        turn(
+            &link,
+            20,
+            &session,
+            &leaving(&["Alpha title", "Beta title", "Gamma title"]),
+        );
+        // The wait for more asks is 30 seconds here, so this one is sent because the turn ended.
+        let notices = ask_notices(&window, Duration::from_secs(20));
+        assert_eq!(notices.len(), 1, "{shared}: {notices:?}");
+        assert_eq!(notices[0]["body"], "agent left 3 things for you");
+        assert_eq!(notices[0]["session"]["id"], session.as_str());
+        let words = notices[0].to_string();
+        for held in ["Alpha", "Beta", "Gamma", "hidden"] {
+            assert!(!words.contains(held), "{words}");
+        }
+
+        ask(&window, 71, "notify/attended", json!({"session": session})).expect("in view");
+        turn(&link, 21, &session, &leaving(&["Delta title"]));
+        let notices = ask_notices(&window, Duration::from_secs(3));
+        assert!(notices.is_empty(), "{shared}: {notices:?}");
+        host.stop();
+    }
+}

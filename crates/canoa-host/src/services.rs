@@ -105,6 +105,14 @@ impl HostServices {
         *self.sessions.lock().unwrap_or_else(PoisonError::into_inner) = Some(port);
     }
 
+    /// The host's notices and windows, once it bound them.
+    fn hub(&self) -> Option<Arc<crate::notify::Hub>> {
+        self.windows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     fn port(&self) -> Option<Arc<dyn SessionPort>> {
         self.sessions
             .lock()
@@ -309,12 +317,7 @@ impl ServiceHost for HostServices {
     }
 
     fn publish(&self, method: &str, params: &str) -> Result<(), String> {
-        let hub = self
-            .windows
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-            .ok_or("this host has no window to tell")?;
+        let hub = self.hub().ok_or("this host has no window to tell")?;
         let params = canoa::typed::from_object::<PushParams>(params)?;
         let line = serde_json::to_vec(&PushLine {
             jsonrpc: "2.0",
@@ -324,6 +327,18 @@ impl ServiceHost for HostServices {
         .map_err(|error| error.to_string())?;
         hub.push_to_services(&line);
         Ok(())
+    }
+
+    fn waiting(&self, waiting: &canoa::session_service::Waiting) {
+        if let Some(hub) = self.hub() {
+            hub.waiting(waiting);
+        }
+    }
+
+    fn waiting_over(&self, event: &str, item: &str) {
+        if let Some(hub) = self.hub() {
+            hub.waiting_over(event, item);
+        }
     }
 
     fn session_status(

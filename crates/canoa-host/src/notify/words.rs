@@ -57,6 +57,10 @@ pub(crate) fn notice(event: &str, language: &str, facts: &Facts) -> (String, Str
         ("permission", true) => format!("{agent} pide permiso para usar una herramienta"),
         ("question", false) => format!("{agent} has a question for you"),
         ("question", true) => format!("{agent} tiene una pregunta para ti"),
+        ("ask", false) if figure == "1" => format!("{agent} left something for you"),
+        ("ask", false) => format!("{agent} left {figure} things for you"),
+        ("ask", true) if figure == "1" => format!("{agent} dejó algo para ti"),
+        ("ask", true) => format!("{agent} dejó {figure} cosas para ti"),
         ("finished", false) => format!("{agent} finished its turn"),
         ("finished", true) => format!("{agent} terminó su turno"),
         ("failed", false) => format!("{agent} could not finish its turn"),
@@ -177,6 +181,27 @@ mod tests {
         let (title, body) = notice("finished", "es-PR", &session(None));
         assert_eq!(title, "Una conversación");
         assert_eq!(body, "Claude terminó su turno");
+    }
+
+    #[test]
+    fn what_was_left_for_the_person_is_counted_in_both_languages() {
+        let mut facts = session(Some("Fix the build"));
+        for (figure, english, spanish) in [
+            (
+                "1",
+                "Claude left something for you",
+                "Claude dejó algo para ti",
+            ),
+            (
+                "3",
+                "Claude left 3 things for you",
+                "Claude dejó 3 cosas para ti",
+            ),
+        ] {
+            facts.figure = Some(figure.to_owned());
+            assert_eq!(notice("ask", "en", &facts).1, english);
+            assert_eq!(notice("ask", "es", &facts).1, spanish);
+        }
     }
 
     #[test]

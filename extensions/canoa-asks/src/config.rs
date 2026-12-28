@@ -14,6 +14,8 @@ pub struct Config {
     pub continue_turns: Option<bool>,
     /// Seconds the person's answers wait for each other, so a few given one after another go in one turn.
     pub together_seconds: Option<u64>,
+    /// Seconds after a conversation's latest new ask before the person is told of them, unless its turn ends first.
+    pub notice_seconds: Option<u64>,
     /// Seconds before the host tries again a turn that a limit refused.
     pub retry_seconds: Option<u64>,
     /// Milliseconds between the worker's looks at the asks.
@@ -96,6 +98,12 @@ impl Config {
     #[must_use]
     pub fn together_ms(&self) -> i64 {
         i64::try_from(self.together_seconds.unwrap_or(5).saturating_mul(1000)).unwrap_or(i64::MAX)
+    }
+
+    /// Milliseconds a notice of new asks waits for more of them.
+    #[must_use]
+    pub fn notice_ms(&self) -> u64 {
+        self.notice_seconds.unwrap_or(30).saturating_mul(1000)
     }
 
     /// Milliseconds before a refused turn is tried again.

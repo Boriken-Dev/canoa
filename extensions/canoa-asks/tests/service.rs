@@ -14,7 +14,7 @@ use std::sync::{Arc, Barrier, Mutex, PoisonError};
 use canoa::reach::NoReach;
 use canoa::session_service::{
     Context, ControlCall, Registration, Seat, ServiceHost, SessionService, SessionStatus, ToolCall,
-    Turn, TurnOutcome, register,
+    Turn, TurnOutcome, Waiting, register,
 };
 use canoa_asks::config::Config;
 use canoa_asks::store::Asks;
@@ -36,6 +36,9 @@ struct TestHost {
     outcome: Mutex<TurnOutcome>,
     turns: Mutex<Vec<(String, String, Turn)>>,
     opened: Mutex<Vec<(String, String)>>,
+    /// What the host was told waits for the person, and what of it was taken back.
+    waiting: Mutex<Vec<Waiting>>,
+    over: Mutex<Vec<(String, String)>>,
 }
 
 impl ServiceHost for TestHost {
@@ -95,6 +98,12 @@ impl ServiceHost for TestHost {
         ));
         locked(&self.outcome).clone()
     }
+    fn waiting(&self, waiting: &Waiting) {
+        locked(&self.waiting).push(waiting.clone());
+    }
+    fn waiting_over(&self, event: &str, item: &str) {
+        locked(&self.over).push((event.to_owned(), item.to_owned()));
+    }
     fn open_session(&self, agent: &str, session: &str, _: Option<&str>) -> Result<(), String> {
         locked(&self.opened).push((agent.to_owned(), session.to_owned()));
         locked(&self.sessions).insert(session.to_owned(), SessionStatus::at(Seat::Open));
@@ -142,6 +151,8 @@ impl Rig {
             outcome: Mutex::new(TurnOutcome::accepted()),
             turns: Mutex::new(Vec::new()),
             opened: Mutex::new(Vec::new()),
+            waiting: Mutex::new(Vec::new()),
+            over: Mutex::new(Vec::new()),
         });
         let registration = register(host.clone());
         Self {
@@ -1442,4 +1453,48 @@ fn the_worker_of_a_host_hands_the_turn_by_itself() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(rig.turns().len(), 1);
+}
+
+#[test]
+fn a_new_ask_is_reported_as_waiting_and_taken_back_once_it_no_longer_does() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    rig.tool("s1", Some(&work), "ask_add", ADD);
+    rig.tool("s1", Some(&work), "ask_add", r#"{"title":"Again"}"#);
+    // Only a new ask is reported: reading, listing and changing one are not.
+    rig.tool("s1", Some(&work), "ask_read", r#"{"id":"a1"}"#);
+    rig.tool("s1", Some(&work), "ask_list", "{}");
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        r#"{"id":"a1","revision":1,"say":"Still so"}"#,
+    );
+    {
+        let waiting = locked(&rig.host.waiting);
+        let items: Vec<&str> = waiting.iter().map(|each| each.item.as_str()).collect();
+        assert_eq!(items, ["a1", "a2"]);
+        assert_eq!(waiting[0].event, "ask");
+        assert_eq!(waiting[0].session, "s1");
+        assert_eq!(waiting[0].open.as_deref(), Some("ask=a1"));
+        assert_eq!(waiting[0].quiet_ms, 30_000);
+    }
+    assert!(locked(&rig.host.over).is_empty());
+
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_withdraw",
+        r#"{"id":"a2","revision":1,"reason":"No need"}"#,
+    );
+    rig.person("answer", r#"{"id":"a1","revision":2,"choices":["1"]}"#)
+        .unwrap();
+    let over = locked(&rig.host.over).clone();
+    assert_eq!(
+        over,
+        [
+            ("ask".to_owned(), "a2".to_owned()),
+            ("ask".to_owned(), "a1".to_owned())
+        ]
+    );
 }

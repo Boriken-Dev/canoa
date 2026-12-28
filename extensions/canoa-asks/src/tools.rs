@@ -75,6 +75,8 @@ pub struct Done {
     pub result: Option<ToolResult>,
     /// What moved.
     pub moved: Vec<Changed>,
+    /// The ask the call left for the person, when it added one.
+    pub added: Option<String>,
     /// What the host is to say it wrote, when the result carries the person's word.
     pub receipt: Option<String>,
 }
@@ -144,7 +146,12 @@ pub fn run(asks: &Asks, config: &Config, who: &Who, call: &ToolCall, now_ms: i64
         )),
     };
     match attempt {
-        Ok((Reply::Ask(reply), moved)) => finish(asks, who, now_ms, Ok(reply), moved),
+        Ok((Reply::Ask(reply), moved)) => {
+            let added = (call.tool == "ask_add").then(|| reply.ask.id.clone());
+            let mut done = finish(asks, who, now_ms, Ok(reply), moved);
+            done.added = added;
+            done
+        }
         Ok((Reply::List(reply), moved)) => finish(asks, who, now_ms, Ok(reply), moved),
         Err(refusal) => finish::<AskReply>(asks, who, now_ms, Err(refusal), Vec::new()),
     }
@@ -210,6 +217,7 @@ fn finish<R: ToValue>(
     Done {
         result: Some(result.unwrap_or_else(ToolResult::refused)),
         moved,
+        added: None,
         receipt,
     }
 }

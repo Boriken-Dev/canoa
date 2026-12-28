@@ -103,6 +103,7 @@ fn the_catalog_lists_each_event_with_where_it_goes_and_the_host_events_start_off
         [
             "permission",
             "question",
+            "ask",
             "finished",
             "failed",
             "usage_warn",

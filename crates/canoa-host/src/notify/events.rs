@@ -39,6 +39,12 @@ pub(crate) const CATALOG: &[Event] = &[
         true,
     ),
     event("question", "A session asks a question", Urgency::High, true),
+    event(
+        "ask",
+        "A session leaves something for you",
+        Urgency::Normal,
+        true,
+    ),
     event("finished", "A turn finished", Urgency::Normal, true),
     event(
         "failed",
@@ -98,6 +104,7 @@ mod tests {
             assert!(!each.title.is_empty());
         }
         assert_eq!(default_route("permission"), [DESKTOP]);
+        assert_eq!(default_route("ask"), [DESKTOP]);
         assert!(default_route("host_restarted").is_empty());
         assert!(default_route("host_updated").is_empty());
         assert!(default_route("no_such_event").is_empty());

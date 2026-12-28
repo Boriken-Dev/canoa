@@ -191,6 +191,7 @@ fn about(id: &str, request: Option<&str>) -> Occurrence {
         session: session(id),
         request: request.map(str::to_owned),
         figure: None,
+        open: None,
         except: Vec::new(),
     }
 }
@@ -740,4 +741,125 @@ fn a_notifier_an_extension_brings_is_told_once_it_is_installed_into_the_running_
         }]
     );
     assert_eq!(recorded("installed").len(), 1);
+}
+
+/// `item` left by the session `session` for the person, told once `quiet_ms` passed with no more or the turn ended.
+fn left(session: &str, item: &str, quiet_ms: u64) -> canoa::session_service::Waiting {
+    let mut waiting = canoa::session_service::Waiting::new("ask", session, item);
+    waiting.agent = Some("Claude".to_owned());
+    waiting.open = Some(format!("ask={item}"));
+    waiting.quiet_ms = quiet_ms;
+    waiting
+}
+
+/// Ends the turn of `session` and waits for what it sent.
+fn over(hub: &Arc<Hub>, session: &str) {
+    for sending in hub.turn_over(session) {
+        sending.join().expect("the thread ends");
+    }
+}
+
+/// Waits until `topic` was sent `count` notices.
+fn until_sent(topic: &str, count: usize) -> Vec<Notice> {
+    let end = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let seen = recorded(topic);
+        if seen.len() >= count {
+            return seen;
+        }
+        assert!(std::time::Instant::now() < end, "{seen:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn what_a_turn_leaves_for_the_person_is_one_notice_that_says_who_and_how_many() {
+    let hub = hub("left", &[("ask", &["rec"])]);
+    hub.titled("s1", "Fix the build");
+    hub.turn_began("s1");
+    for item in ["a1", "a2", "a3", "a3"] {
+        hub.waiting(&left("s1", item, 60_000));
+    }
+    assert!(recorded("left").is_empty(), "the turn is still running");
+    over(&hub, "s1");
+    let seen = recorded("left");
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0].event, "ask");
+    assert_eq!(seen[0].title, "Fix the build");
+    assert_eq!(seen[0].body, "Claude left 3 things for you");
+    assert_eq!(seen[0].open.as_deref(), Some("ask=a1"));
+    assert_eq!(seen[0].session.as_ref().expect("a session").id, "s1");
+
+    // The next turn is told of its own.
+    hub.turn_began("s1");
+    hub.waiting(&left("s1", "a4", 60_000));
+    over(&hub, "s1");
+    let seen = recorded("left");
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(seen[1].body, "Claude left something for you");
+
+    // A turn that left nothing says nothing.
+    hub.turn_began("s1");
+    over(&hub, "s1");
+    assert_eq!(recorded("left").len(), 2);
+}
+
+#[test]
+fn a_long_turn_is_told_once_what_it_left_has_been_quiet() {
+    let hub = hub("quiet", &[("ask", &["rec"])]);
+    hub.turn_began("s1");
+    hub.waiting(&left("s1", "a1", 200));
+    hub.waiting(&left("s1", "a2", 200));
+    let seen = until_sent("quiet", 1);
+    assert_eq!(seen[0].body, "Claude left 2 things for you");
+    // What the same turn leaves afterwards makes no second notice.
+    hub.waiting(&left("s1", "a3", 0));
+    std::thread::sleep(Duration::from_millis(200));
+    over(&hub, "s1");
+    assert_eq!(recorded("quiet").len(), 1);
+    // Left with no turn running, as an agent's background work does, it is told all the same.
+    hub.waiting(&left("s1", "a4", 0));
+    assert_eq!(
+        until_sent("quiet", 2)[1].body,
+        "Claude left something for you"
+    );
+}
+
+#[test]
+fn a_conversation_in_view_is_told_of_nothing_it_left() {
+    let hub = hub("seen", &[("ask", &["rec"])]);
+    let window = hub.subscribe("en");
+    *window.attended.lock().expect("held") = Some("s1".to_owned());
+    hub.turn_began("s1");
+    hub.waiting(&left("s1", "a1", 0));
+    std::thread::sleep(Duration::from_millis(200));
+    hub.waiting(&left("s1", "a2", 60_000));
+    over(&hub, "s1");
+    assert!(recorded("seen").is_empty(), "{:?}", recorded("seen"));
+
+    // Looked away, the person is told of what came after, and not of what they saw.
+    *window.attended.lock().expect("held") = None;
+    hub.turn_began("s1");
+    hub.waiting(&left("s1", "a3", 60_000));
+    over(&hub, "s1");
+    assert_eq!(recorded("seen")[0].body, "Claude left something for you");
+}
+
+#[test]
+fn what_no_longer_waits_is_not_counted() {
+    let hub = hub("gone", &[("ask", &["rec"])]);
+    hub.turn_began("s1");
+    hub.waiting(&left("s1", "a1", 60_000));
+    hub.waiting(&left("s1", "a2", 60_000));
+    hub.waiting_over("ask", "a1");
+    over(&hub, "s1");
+    let seen = recorded("gone");
+    assert_eq!(seen[0].body, "Claude left something for you");
+    assert_eq!(seen[0].open.as_deref(), Some("ask=a2"));
+
+    hub.turn_began("s1");
+    hub.waiting(&left("s1", "a3", 60_000));
+    hub.waiting_over("ask", "a3");
+    over(&hub, "s1");
+    assert_eq!(recorded("gone").len(), 1, "nothing is left to tell");
 }

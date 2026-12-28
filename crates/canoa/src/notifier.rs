@@ -206,6 +206,9 @@ pub struct Notice {
     pub actions: Vec<Action>,
     /// Where an answer is matched to the notice; set with `actions`.
     pub reply: Option<ReplyTo>,
+    /// The query that brings what the notice is about up on the host's web page (`ask=a12`), for a notifier that is set up with
+    /// that page's address and can open it.
+    pub open: Option<String>,
 }
 
 impl Notice {
@@ -228,6 +231,7 @@ impl Notice {
             at,
             actions: Vec::new(),
             reply: None,
+            open: None,
         }
     }
 }

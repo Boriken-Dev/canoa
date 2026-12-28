@@ -10,7 +10,7 @@ use std::sync::Arc;
 use canoa::reach::HostReach;
 use canoa::session_service::{
     Context, ControlCall, ControlReply, Outcome, Resume, ServiceHost, ServiceInfo, SessionService,
-    SkillFile, ToolCall,
+    SkillFile, ToolCall, Waiting,
 };
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Provider, Status as Code};
@@ -18,7 +18,7 @@ use coqui_acp_api::mcp::ToolResult;
 
 use crate::config::Config;
 use crate::delivery;
-use crate::model::{Changed, PersonAsk, PersonContinue};
+use crate::model::{Changed, PersonAsk, PersonContinue, State};
 use crate::store::Asks;
 use crate::tools::{self, Who};
 use crate::workspace;
@@ -30,6 +30,8 @@ pub const SERVER_NAME: &str = tools::SERVER_NAME;
 const SKILL: &str = include_str!("canoa-asks.md");
 /// The push that says an ask moved.
 const CHANGED: &str = "asks/changed";
+/// The event of `[notifications]` that tells the person of asks left for them.
+const LEFT: &str = "ask";
 
 /// The asks service: what an agent leaves for the person, to its sessions.
 #[derive(Default, Debug, Clone, Copy, Provider)]
@@ -58,6 +60,15 @@ fn tell(host: &dyn ServiceHost, moved: &[Changed]) {
             tracing::debug!("the asks that moved were not announced: {why}");
         }
     }
+}
+
+/// Has the host tell the person of the ask `id` that `who` left; what it says holds nothing of the ask.
+fn left_for_person(host: &dyn ServiceHost, config: &Config, who: &Who, id: &str) {
+    let mut waiting = Waiting::new(LEFT, who.session.clone(), id);
+    waiting.agent.clone_from(&who.agent);
+    waiting.open = Some(format!("ask={id}"));
+    waiting.quiet_ms = config.notice_ms();
+    host.waiting(&waiting);
 }
 
 /// The hosts a worker already looks after, by handle, the asks of each recovered before anything of this run sends.
@@ -252,6 +263,13 @@ impl SessionService for AsksService {
         };
         let done = tools::run(&asks, &config, &who, &call, crate::now_ms());
         tell(&*host, &done.moved);
+        if let Some(id) = &done.added {
+            left_for_person(&*host, &config, &who, id);
+        }
+        // One withdrawn before the person was told of it is not counted.
+        for gone in done.moved.iter().filter(|each| each.state != State::Open) {
+            host.waiting_over(LEFT, &gone.id);
+        }
         let result = done
             .result
             .unwrap_or_else(|| ToolResult::refused("the service gave no answer"));
@@ -305,6 +323,10 @@ impl SessionService for AsksService {
         }
         let handled = control::run(&asks, &call, crate::now_ms());
         tell(&*host, handled.moved.as_slice());
+        // What the person has had in hand is nothing to tell them of.
+        if let Some(moved) = &handled.moved {
+            host.waiting_over(LEFT, &moved.id);
+        }
         Ok(handled.reply)
     }
 }

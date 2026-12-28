@@ -43,6 +43,8 @@ pub(crate) struct Occurrence {
     pub(crate) request: Option<String>,
     /// A figure the phrase carries.
     pub(crate) figure: Option<String>,
+    /// The query that brings what it is about up on the web page.
+    pub(crate) open: Option<String>,
     /// The notifiers this occurrence is not told to: ones an approver already puts the request to.
     pub(crate) except: Vec<String>,
 }
@@ -57,6 +59,8 @@ pub(crate) struct Hub {
     source: Source,
     /// The handle of this host's session services, for a provider that reaches what they hold.
     services: Option<String>,
+    /// What the services report as waiting, until its notice goes.
+    pub(super) gathering: Mutex<super::waiting::Gathering>,
     /// What tells the host's telemetry how each notice went, once the host has any.
     telemetry: Mutex<Option<Arc<crate::telemetry::Telemetry>>>,
 }
@@ -91,6 +95,7 @@ impl Hub {
             sequence: AtomicU64::new(0),
             source,
             services,
+            gathering: Mutex::default(),
             telemetry: Mutex::new(None),
         })
     }
@@ -233,6 +238,7 @@ impl Hub {
         );
         notice.session = facts.session;
         notice.urgency = known.urgency;
+        notice.open = occurrence.open;
         let hub = Arc::clone(self);
         let except = occurrence.except;
         Some(std::thread::spawn(move || hub.deliver(&notice, &except)))
