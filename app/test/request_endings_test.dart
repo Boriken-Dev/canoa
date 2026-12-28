@@ -256,6 +256,8 @@ void main() {
     await _settle(tester);
     final line = find.textContaining('You allowed this once · ');
     expect(line, findsOneWidget);
+    // One call in the turn: the line stands under it and need not name it.
+    expect(find.textContaining('Edit calc.js: '), findsNothing);
     expect(tester.getTopLeft(line).dy, greaterThan(tester.getTopLeft(find.textContaining('calc.js').first).dy));
   });
 
@@ -278,6 +280,18 @@ void main() {
     expect(find.textContaining('Denied by a hook of guard'), findsOneWidget);
     // What was said of the request the agent took back is past once the host says it was answered.
     expect(_banner, findsNothing);
+  });
+
+  testWidgets('where a turn has several calls, each line names its own, the last one under the folded work too', (tester) async {
+    final (agent, _, _) = await _waiting(tester);
+    await _allow(tester);
+    agent.update({'sessionUpdate': 'tool_call_update', 'toolCallId': 't1', 'status': 'completed'});
+    agent.update({'sessionUpdate': 'tool_call', 'toolCallId': 't2', 'title': 'Edit sum.js', 'kind': 'edit', 'status': 'completed'});
+    agent.notify('_dev.boriken.canoa/answered', _answered({'how': 'person', 'via': 'app', 'device': 'app', 'kind': 'allow_once'}));
+    agent.notify('_dev.boriken.canoa/answered', _answered({'how': 'person', 'via': 'page', 'device': 'phone', 'kind': 'reject_once'}, outcome: 'no', call: 't2'));
+    agent.reply(agent.prompts.single['id'], {'stopReason': 'end_turn'});
+    await _settle(tester);
+    expect(find.textContaining('Edit sum.js: Denied on a phone · '), findsOneWidget);
   });
 
   testWidgets('the words are in the person\'s language', (tester) async {

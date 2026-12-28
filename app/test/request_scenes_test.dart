@@ -56,6 +56,7 @@ final class _Agent {
     final opened = await client.openSession(cwd: '/home/ana/projects/ledger');
     final session = store.addProviderSession(title: 'Fix the sums', agent: 'Claude', peerId: client.peerId, remoteSessionId: opened.id, cwd: '/home/ana/projects/ledger');
     store.attachVerifiedClient(session.id, client);
+    store.applyOpened(session, opened);
     store.select(session.id);
     return session;
   }
@@ -138,6 +139,15 @@ final Map<String, _Scene> _scenes = {
     agent.say({'id': agent.promptId, 'result': {'stopReason': 'end_turn'}});
     await _settle(tester);
   },
+  // The same conversation with its folded work opened: each answer under its step.
+  'answered_open': (tester, agent, session, store) async {
+    await _scenes['answered']!(tester, agent, session, store);
+    await tester.tap(find.textContaining('Worked for'));
+    await _settle(tester);
+    expect(find.textContaining('You allowed this once'), findsOneWidget);
+    expect(find.textContaining('Allowed once in Firefox'), findsOneWidget);
+    expect(find.textContaining('Allowed once by a rule in ledger'), findsOneWidget);
+  },
   'withdrawn': (tester, agent, session, store) async {
     agent.say({'id': agent.promptId, 'result': {'stopReason': 'end_turn'}});
     await _settle(tester);
@@ -193,6 +203,7 @@ Future<void> _draw(
   agent.ask(7);
   await _settle(tester);
   if (name == 'card') {
+    expect(find.text('Manual'), findsOneWidget);
     expect(find.byKey(const Key('permission-place')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('permission-place')), matching: find.textContaining('ledger · ')), findsOneWidget);
     if (extension) expect(find.byKey(const Key('option-mode')), findsOneWidget);

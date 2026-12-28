@@ -194,6 +194,8 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
     return _ShareOfColumn(
       share: 0.62,
       least: 110,
+      // The line over the card is the conversation's to give up, not the change's.
+      head: _PlaceLine.height(context),
       // The column's height changes with the window and the keyboard, which this is drawn again for.
       window: Object.hash(media.size, media.viewInsets, media.textScaler),
       child: LayoutBuilder(
@@ -339,27 +341,35 @@ class _PlaceLine extends StatelessWidget {
 /// [child] at its own height, but no taller than [share] of the height of the column it is a child of, and no shorter a limit than
 /// [least]. It must be a direct child of a `Column`.
 class _ShareOfColumn extends SingleChildRenderObjectWidget {
-  const _ShareOfColumn({required this.share, required this.least, required this.window, required super.child});
+  const _ShareOfColumn({required this.share, required this.least, required this.head, required this.window, required super.child});
 
-  final double share, least;
+  /// [head] is added to the share.
+  final double share, least, head;
   final int window;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderShareOfColumn(share, least);
+  RenderObject createRenderObject(BuildContext context) => _RenderShareOfColumn(share, least, head);
 
   @override
   void updateRenderObject(BuildContext context, _RenderShareOfColumn renderObject) {
     renderObject
       ..share = share
       ..least = least
+      ..head = head
       ..markNeedsLayout();
   }
 }
 
 class _RenderShareOfColumn extends RenderProxyBox {
-  _RenderShareOfColumn(this._share, this._least);
+  _RenderShareOfColumn(this._share, this._least, this._head);
 
-  double _share, _least;
+  double _share, _least, _head;
+
+  set head(double value) {
+    if (value == _head) return;
+    _head = value;
+    markNeedsLayout();
+  }
 
   set share(double value) {
     if (value == _share) return;
@@ -378,7 +388,7 @@ class _RenderShareOfColumn extends RenderProxyBox {
     final column = parent is RenderFlex ? (parent! as RenderFlex).constraints : null;
     var room = double.infinity;
     if (column != null && column.hasBoundedHeight) {
-      final cap = math.max(_least, column.maxHeight * _share);
+      final cap = math.max(_least, column.maxHeight * _share + _head);
       // The conversation keeps a few lines above the card when the rest allows it; when it does not, the card has what is left.
       room = math.max(math.min(_least, column.maxHeight), math.min(cap, column.maxHeight - _above));
     }

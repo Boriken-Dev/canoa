@@ -1,7 +1,7 @@
 /// The line that stays under a step: who answered its request, what, and when.
 library;
 
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatEntry, ChatEntryData;
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatEntry, ChatEntryData, shortLine;
 import 'package:material_ui/material_ui.dart';
 
 import '../acp/client.dart';
@@ -76,24 +76,35 @@ String answerLine(BuildContext context, ChatSession session, String call, Answer
 final Expando<Map<String, ChatEntry>> _lines = Expando();
 
 /// [entries] with a line under each step whose request somebody answered. A step the transcript does not hold has no line.
+/// A finished turn is folded up to its last call, which leaves that call's line alone under the fold, so where a turn has
+/// several calls each line names its own.
 List<ChatEntryData> withAnswers(BuildContext context, ChatSession session, List<ChatEntryData> entries, {DateTime? now}) {
   if (session.answers.isEmpty) return entries;
   final today = now ?? DateTime.now();
   final held = _lines[session] ??= {};
-  ChatEntry line(String call, AnswerRecord record, DateTime at) {
-    final text = answerLine(context, session, call, record, today);
+  ChatEntry line(String call, String? step, AnswerRecord record, DateTime at) {
+    var text = answerLine(context, session, call, record, today);
+    if (step != null) text = AppText.of(context)('answer.step', {'step': step, 'line': text});
     final key = 'answer:$call';
     final kept = held[key];
     if (kept != null && kept.text == text) return kept;
     return held[key] = ChatEntry(MessageRole.notice, text, at: record.at ?? at, key: key, version: text);
   }
 
+  // How many calls each turn holds: a turn starts at a message of the person.
+  final calls = [0];
+  for (final entry in entries) {
+    if (entry.role == MessageRole.user) calls.add(0);
+    if (entry.tool != null) calls.last++;
+  }
+  var turn = 0;
   final shown = <ChatEntryData>[];
   for (final entry in entries) {
+    if (entry.role == MessageRole.user) turn++;
     shown.add(entry);
-    final call = entry.tool?.id;
-    final record = call == null ? null : session.answers[call];
-    if (record != null) shown.add(line(call!, record, entry.at));
+    final tool = entry.tool;
+    final record = tool == null ? null : session.answers[tool.id];
+    if (record != null) shown.add(line(tool!.id, calls[turn] > 1 ? shortLine(tool.title) : null, record, entry.at));
   }
   return shown;
 }
