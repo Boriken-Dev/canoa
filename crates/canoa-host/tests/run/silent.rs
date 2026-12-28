@@ -44,12 +44,35 @@ fn follow_up(place: &Place, id: &str, text: &str, phantom: &str) -> (String, std
         .output()
         .expect("runs");
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    (following(place, id), record)
+}
+
+/// The id of the run that follows `id`.
+fn following(place: &Place, id: &str) -> String {
     let tasks = place.tasks();
     let next = tasks
         .iter()
         .find(|(_, row)| row["follows"] == id)
         .expect("a follow-up");
-    (next.0.clone(), record)
+    next.0.clone()
+}
+
+#[test]
+fn a_resumed_run_does_not_end_with_a_turn_the_program_began_by_itself() {
+    let place = claude_place();
+    let id = place.detached("Say hello", &["--role", "r"]);
+    assert_eq!(finished(&place, &id).status.code(), Some(0));
+    // The program ends its own turn before it starts the message; that end is not the message's answer.
+    let output = place
+        .command(&["task", &id, "--send", "and now this"])
+        .env("STANDIN_OWN_FIRST", "1")
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let output = finished(&place, &following(&place, &id));
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(printed.contains("Done: and now this"), "{printed}");
 }
 
 #[test]

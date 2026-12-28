@@ -36,6 +36,8 @@
 //! each `--version` the program is asked is a record line `{"version_asked": true}`; unset, the record's first line is a start.
 //! `STANDIN_PHANTOM` names a file: a resumed Claude Code answers a prompt with a bare `result`, taking nothing, while it is there;
 //! it is removed by the first such turn unless it says `always`.
+//! With `STANDIN_OWN_FIRST` set, a resumed Claude Code reports delivery (`msg_lifecycle_v1`) and ends a turn of its own, on a
+//! notice from an earlier run, before it starts the first prompt.
 //! With `STANDIN_SILENT_STARTS=N` set, the first N Claude Code processes asked to start a session never answer `initialize`; each
 //! is a record line `{"silent": PID}`, which is what counts them, so it needs `STANDIN_RECORD`.
 //!
@@ -523,6 +525,8 @@ fn claude(args: &[String]) {
     let mut turn = 0_u32;
     let mut waiting: Option<(String, String)> = None;
     let mut background: Option<Background> = None;
+    let reports_delivery =
+        flag(args, "resume").is_some() && std::env::var_os("STANDIN_OWN_FIRST").is_some();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
@@ -571,11 +575,13 @@ fn claude(args: &[String]) {
                 send(&json!({"type": "control_response",
                     "response": {"subtype": "success", "request_id": id, "response": response}}));
                 if subtype == "initialize" {
-                    send(
-                        &json!({"type": "system", "subtype": "init", "cwd": cwd, "session_id": session,
+                    let mut init = json!({"type": "system", "subtype": "init", "cwd": cwd, "session_id": session,
                         "claude_code_version": version(), "tools": ["Write"], "mcp_servers": [], "model": "standin-small",
-                        "permissionMode": "default"}),
-                    );
+                        "permissionMode": "default"});
+                    if reports_delivery {
+                        init["capabilities"] = json!(["msg_lifecycle_v1"]);
+                    }
+                    send(&init);
                 }
             }
             Some("user") => {
@@ -586,6 +592,16 @@ fn claude(args: &[String]) {
                 );
                 if text == "die" {
                     std::process::exit(3);
+                }
+                if reports_delivery {
+                    if turn == 1 {
+                        let notice = Some(json!({"kind": "task-notification"}));
+                        turn_of(&session, "An earlier task ended.", notice, false);
+                    }
+                    send(
+                        &json!({"type": "command_lifecycle", "command_uuid": message["uuid"],
+                        "state": "started", "session_id": session}),
+                    );
                 }
                 if let Some(background) = &mut background {
                     background.prompted(&text);
