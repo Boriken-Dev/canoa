@@ -109,6 +109,11 @@ fn antigravitys_notice_that_its_quota_is_used_up_is_a_limit_and_not_its_reply() 
         &format!("Say The log says: {NOTICE}"),
     );
     assert_eq!(mentioned.status.code(), Some(0), "{}", said(&mentioned));
+    let signed = ran(
+        &["--agent", "Antigravity"],
+        &format!("Say \u{26a0} {NOTICE}"),
+    );
+    assert_eq!(signed.status.code(), Some(10), "{}", said(&signed));
     let out = ran(&["--agent", "Antigravity"], &format!("Say {NOTICE}"));
     assert_eq!(out.status.code(), Some(10), "{}", said(&out));
     let why = String::from_utf8_lossy(&out.stderr);

@@ -130,6 +130,8 @@ pub(crate) fn model_effort(id: &str) -> Option<ModelEffort> {
 
 /// How `agy` starts the reply it writes when the login's quota is used up; it ends that turn as it ends any other.
 const QUOTA_REACHED: &str = "Individual quota reached.";
+/// The sign `agy` sets before it in some turns, with or without the selector that draws it in colour.
+const WARNING: char = '\u{26a0}';
 /// The sentence that follows it.
 const UPGRADE: &str = "Please upgrade your subscription to increase your limits.";
 
@@ -137,6 +139,9 @@ const UPGRADE: &str = "Please upgrade your subscription to increase your limits.
 /// stays a reply.
 fn quota_notice(said: &str) -> Option<LimitHit> {
     let said = said.trim();
+    let said = said.strip_prefix(WARNING).map_or(said, |said| {
+        said.trim_start_matches('\u{fe0f}').trim_start()
+    });
     let rest = said.strip_prefix(QUOTA_REACHED)?.trim_start();
     let rest = rest.strip_prefix(UPGRADE).unwrap_or(rest).trim_start();
     let length = |text: &str| {
@@ -335,6 +340,8 @@ mod tests {
         for bare in [
             "Individual quota reached.",
             "Individual quota reached. Resets in 45m.\n",
+            "\n\u{26a0} Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h38m4s.\n",
+            "\u{26a0}\u{fe0f} Individual quota reached.",
         ] {
             assert!(
                 AgyVendor
@@ -351,6 +358,7 @@ mod tests {
         for said in [
             "",
             "The log says: Individual quota reached. Resets in 3h.",
+            "\u{26a0} The log says: Individual quota reached. Resets in 3h.",
             "Individual quota reached. is what agy prints when the login is used up.",
             "Individual quota reached. Resets in 3h38m15s. I added a test for that line.",
             "Individual quota reached. Resets in a while.",
