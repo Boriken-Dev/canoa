@@ -112,6 +112,10 @@ metadata for `Annotated[T, ui(...)]`; `section(id, title, description=None)` nam
 `__sections__` tuple); `form_of(dataclass, sections=())` is the guatiao-intake form document, `form_meta(dataclass)` the `meta` entry
 (`{"form": ...}`), and a provider class given `form=` carries it. There is no field type of Canoa's own.
 
+In a list whose entries hold secrets, mark the field that names an entry (`Annotated[str, {"x-identity": True}]`), and what
+decides who receives a secret (`{"x-destination": True}`). With no such name, entries are told apart by what a form shows, and
+where that does not decide, the secret is asked for again.
+
 ## Files, programs and the network (`canoa_sdk.reach`, `canoa_sdk.http`)
 
 What a slot reaches through the host: the `host_reach` it was lent, as `hostctl` hosts and `pathapi`/`syshttp` clients. Importing these
