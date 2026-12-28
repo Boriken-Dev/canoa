@@ -1823,13 +1823,14 @@ is the policy's rules (see Policies above), which you change.
 
 ## Windows, macOS and Linux tray behavior
 
-{{ name }} uses a desktop tray controller and the shared Flutter app under root app/. The app can start without a visible main window, remain alive when its window closes, and expose Open {{ name }}, Hosting, Settings, Hide and Exit commands via the notification area. Closing the window leaves the app, its conversations, its own agents and `{{ program }}` running; Exit, or **Quit {{ name }}** in Settings, ends them.
+{{ name }} makes its main window itself and puts its icon in the tray, both through [caney](https://github.com/Boriken-Dev/caney). The app can start with no window on screen, stays alive when its window closes, and offers Open {{ name }}, Hosting, Settings, Hide and Exit from the tray's menu. A click on the icon opens the chat. Closing the window leaves the app, its conversations, its own agents and `{{ program }}` running; Exit ends them. Where there is no tray, such as GNOME without the AppIndicator extension, closing minimizes the window instead of hiding it where nothing could bring it back.
+
+One {{ name }} runs for a configuration's folder. A second start hands over to it and ends, and the first one's window comes forward; a second start at sign-in raises nothing. A start that finds the running one not answering says so, and opens nothing else on the same files.
 
 What has been run, by platform:
 
-- **Windows 11 (arm64)**: the icon is in the notification area (in its overflow, until the person pins it), named {{ name }}. Closing the window hides it while the host keeps serving, and the real extension in Edge ran a turn through that host with the window closed. Two clicks on the icon within half a second, Windows' default double-click time, open the window; that decision is tested through the plugin's events, and a double click by mouse was not run.
-- **Linux (Fedora 44 under WSLg, arm64)**: tray_manager draws the icon as a StatusNotifier item, which passes no clicks on, so **Open {{ name }}** in its menu opens the chat. The app looks for a StatusNotifier host on the session bus (`org.kde.StatusNotifierWatcher`). With one, closing the window hides it, and picking Open {{ name }} from the menu over D-Bus, as a panel does, brings it back. WSLg's desktop has none, so there the app shows no icon, and closing the window minimizes it instead of hiding it where nothing could bring it back; WSLg does not report the window as minimized.
-- **macOS**: not run.
+- **Windows 11 (arm64)**: the window, the tray and the second start are tested with caney's stand-ins for the tray and for the running app; on a real desktop they have not been run since they moved to caney.
+- **Linux and macOS**: not run.
 
 The Settings action brings up the main window and opens Settings, a page (Ctrl+, from anywhere in the app) with a list of sections at its left: App (General, Appearance, Notifications, Voice, Shortcuts), Agents (Sources, Profiles, MCP servers, Permissions, Accounts, Shells, Usage), Store (Catalog sources, Advanced) and Extensions (Libraries, Providers), then About, and a search over their keywords. A value applies as it is changed and is written at once to the same {{ config_file }} file, not an unrelated preferences database; there is no Save or Cancel, and every section keeps the tables it does not edit. A value kept only on this computer is marked. Quitting is the tray's and the menu's, not Settings'. A system-hosted web application cannot overwrite its deployment {{ config_file }}.
 
@@ -1883,6 +1884,7 @@ This repository keeps the canonical Flutter code in app/. `python app/tool/build
     flutter create --org dev.boriken --platforms=windows,linux,macos --project-name canoa .
     sh tool/name_runner.sh
     flutter pub get
+    dart run caney:runner   # Windows and macOS: the runner starts the engine alone, the app makes its window
     flutter build windows  # use linux or macos on that platform
 
 The generated runner names the executable `{{ program }}`, the command-line program's name, which Windows and macOS read as the
@@ -1890,25 +1892,17 @@ same file. `app/tool/name_runner.sh` renames it before the first build, as above
 (`{{ executable }}.exe` on Windows), the window and the file's description are titled {{ name }}, and on macOS the bundle is `{{ name }}.app`
 with the executable `{{ executable }}` (not yet run on a Mac). People see {{ name }} everywhere; only the file is `{{ executable }}`.
 
-On Linux the tray and window packages (leanflutter's `tray_manager` and `window_manager`) link system libraries that no Dart package carries, so a build needs them installed, offline too:
-
-    sudo apt-get install libayatana-appindicator3-dev libgtk-3-dev libx11-dev libxi-dev
-
-On Fedora the package for the tray is `libayatana-appindicator-gtk3-devel`. Its version 0.6 marks a function tray_manager calls as
-deprecated, and the generated runner builds with `-Werror`, so build with
-`CXXFLAGS=-Wno-error=deprecated-declarations` there (Fedora 44).
-
 A desktop build carries the host as a library, with no `{{ program }}` program: the app's own plugin, `app/native`, builds
 `crates/canoa-ffi` with cargo as part of `flutter build`, so `cargo` has to be on PATH or in `~/.cargo/bin`, and the runner
 has to be generated in `app/`, whose workspace the plugin finds from there. The result is `canoa_ffi.dll` beside
 `{{ executable }}.exe`, or `lib/libcanoa_ffi.so` in a Linux bundle; a macOS build is written and has not been run. With
 `CANOA_WEB_DIST` set to the absolute path of a web build, the library has the web app built in.
 
-`app/integration_test/desktop_test.dart` runs the app on a real desktop. On a Linux session with no tray, run
-`python3 integration_test/sni_watcher.py` first to have one: it is a minimal StatusNotifier watcher that draws nothing,
-and the test picks the menu's entries over D-Bus.
+`app/integration_test/popout_test.dart` drives the app's windows on a real desktop, the main one's closing to the tray and
+coming back among them. On a Linux session with no tray, run `python3 integration_test/sni_watcher.py` first to have one:
+it is a minimal StatusNotifier watcher that draws nothing.
 
-The `deps` branch mirrors those packages' Dart side and names these in its `manifest.json`. The desktop CI workflow generates the appropriate runner on each OS with the app's identifier and builds it. Windows, macOS and Linux compilation have been verified in GitHub Actions; the tray on a full Linux desktop panel (KDE, GNOME with its AppIndicator extension) has not been run. Platform-native plugins and tray host support are required. A standard Flutter Web/PWA build does not create a system notification icon.
+The desktop CI workflow generates the runner on Windows and Linux with the app's identifier and builds it; it has not been run since the window and the tray moved to caney. The tray on a full Linux desktop panel (KDE, GNOME with its AppIndicator extension) has not been run either. A standard Flutter Web/PWA build does not create a system notification icon.
 
 ## Limitations
 

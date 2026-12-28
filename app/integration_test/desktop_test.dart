@@ -1,5 +1,6 @@
-// The desktop app on a real desktop: its own window and tray through their native plugins, canoa running as its child,
-// and a browser's key reaching a hosted agent while the window is closed.
+// The desktop app on a real desktop: its tray icon through caney, canoa running as its child, a browser's key reaching a hosted
+// agent, and what the app shows of what it hosts. Closing and reopening the main window is in popout_test.dart, whose app makes
+// the window as a person's start does.
 //
 //   flutter test integration_test/desktop_test.dart -d windows   (or -d linux)
 //
@@ -19,75 +20,10 @@ import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'main_window.dart';
 
 import '../test/fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = Platform.environment['CANOA_TEST_HOST'];
-
-/// `gdbus call` on the session bus, its output.
-Future<String> _gdbus(List<String> args) async {
-  final ran = await Process.run('gdbus', ['call', '--session', ...args]);
-  if (ran.exitCode != 0) throw StateError('gdbus ${args.join(' ')}: ${ran.stderr}');
-  return ran.stdout as String;
-}
-
-/// Picks [label] in this app's tray menu as a StatusNotifier host does on a click: the item the watcher lists, its
-/// dbusmenu, and that entry's `clicked` event.
-Future<void> pickFromTrayMenu(String label) async {
-  final listed = await _gdbus([
-    '--dest',
-    'org.kde.StatusNotifierWatcher',
-    '--object-path',
-    '/StatusNotifierWatcher',
-    '--method',
-    'org.freedesktop.DBus.Properties.Get',
-    'org.kde.StatusNotifierWatcher',
-    'RegisteredStatusNotifierItems',
-  ]);
-  final item = RegExp(r"'(:[0-9.]+)(/[^']+)'").allMatches(listed).last;
-  final menu = RegExp(r"objectpath '([^']+)'")
-      .firstMatch(
-        await _gdbus([
-          '--dest',
-          item.group(1)!,
-          '--object-path',
-          item.group(2)!,
-          '--method',
-          'org.freedesktop.DBus.Properties.Get',
-          'org.kde.StatusNotifierItem',
-          'Menu',
-        ]),
-      )!
-      .group(1)!;
-  final layout = await _gdbus([
-    '--dest',
-    item.group(1)!,
-    '--object-path',
-    menu,
-    '--method',
-    'com.canonical.dbusmenu.GetLayout',
-    // GOption would read -1 as an option.
-    '--',
-    '0',
-    '-1',
-    '[]',
-  ]);
-  final id = RegExp("\\((\\d+), \\{[^}]*'label': <'${RegExp.escape(label)}'>").firstMatch(layout)?.group(1);
-  if (id == null) throw StateError('no $label in the tray menu: $layout');
-  await _gdbus([
-    '--dest',
-    item.group(1)!,
-    '--object-path',
-    menu,
-    '--method',
-    'com.canonical.dbusmenu.Event',
-    id,
-    'clicked',
-    '<0>',
-    '0',
-  ]);
-}
 
 String _example(String name) {
   final examples = File(_hostBinary!).absolute.parent.uri.resolve('examples/').toFilePath();
@@ -98,7 +34,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'closed to the tray, the host keeps serving a browser; the app opens again and shows what it hosts',
+    'the host runs as a child and serves a paired browser, and the app shows what it hosts',
     (tester) async {
       final dir = await Directory.systemTemp.createTemp('canoa-desktop');
       final cfg = File('${dir.path}${Platform.pathSeparator}canoa.cfg');
@@ -114,7 +50,6 @@ void main() {
       final hosting = ValueNotifier<int>(0);
       final shell = TrayShell();
       await shell.initialize(config, onSettings: () {}, onHosting: () => hosting.value++);
-      expect(await mainWindow.getTitle(), 'Canoa', reason: 'the runner titles it with the project name');
       final browser = await WebPeerBridge.start();
       addTearDown(() async {
         browser.kill();
@@ -144,21 +79,8 @@ void main() {
       await until(() async => host.phase == HostPhase.running, 'the host to run');
       final hostPid = host.pid;
       debugPrint('platform ${Platform.operatingSystem}: tray shown ${shell.hasTray}, host pid $hostPid');
-      expect(await mainWindow.isVisible(), isTrue);
 
-      // The window's own close, as its title bar's button sends it.
-      await mainWindow.close();
-      if (shell.hasTray) {
-        await until(() async => !await mainWindow.isVisible(), 'the window to go to the tray');
-      } else {
-        // Minimized, which not every desktop reports: what matters is that it is not hidden where nothing brings it back.
-        await tester.pump(const Duration(seconds: 1));
-        expect(await mainWindow.isVisible(), isTrue, reason: 'with no tray, closing does not hide the window');
-      }
-      expect(host.phase, HostPhase.running);
-      expect(host.pid, hostPid, reason: 'closing the window does not touch the host');
-
-      // A browser's key, with the window closed: turned away, paired by the person, then served.
+      // A browser's key: turned away, paired by the person, then served.
       final url = host.served.single.url;
       final method = PeerMethod.parse(host.served.single.method!);
       Future<String> browserTurn() async {
@@ -184,18 +106,6 @@ void main() {
       final browserId = await browser.localId(method);
       await host.accept(browserId);
       expect(await browserTurn(), 'echo: hello');
-
-      // Back: the tray menu's Open on Linux, picked over the StatusNotifier protocol as a panel does; a double click on the
-      // icon elsewhere; the taskbar where there is no tray.
-      if (shell.hasTray && Platform.isLinux) {
-        await pickFromTrayMenu('Open Canoa');
-      } else if (shell.hasTray) {
-        shell.onTrayIconMouseDown();
-        shell.onTrayIconMouseDown();
-      } else {
-        await shell.open();
-      }
-      await until(() async => await mainWindow.isVisible() && !await mainWindow.isMinimized(), 'the window');
 
       // Hosting is Local's overview in the Hosts section, which the tray's Hosting item opens (its callback is `hosting`).
       hosting.value++;

@@ -9,12 +9,11 @@ import 'package:canoa/desktop/login_start.dart';
 import 'package:canoa/desktop/login_start_io.dart' hide systemLoginStart;
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
+import 'package:caney/testing.dart' show TestTray;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:canoa/desktop/desktop_shell_io.dart';
-
-import 'fixtures/fake_desktop.dart';
 
 final class _Recorded implements LoginStart {
   final calls = <bool>[];
@@ -35,7 +34,9 @@ final class _Shell implements DesktopShell {
   final asked = <bool>[];
   final updates = <bool?>[];
   @override
-  Future<void> Function()? beforeQuit;
+  Future<void> Function()? lastWork;
+  @override
+  set window(Object? window) {}
   @override
   bool get isDesktop => true;
   @override
@@ -46,8 +47,6 @@ final class _Shell implements DesktopShell {
 
   @override
   Future<void> update(CanoaConfig config) async => updates.add(config.startAtLogin);
-  @override
-  Future<void> quit() async {}
   @override
   Future<void> showWaiting(int count) async {}
   @override
@@ -135,16 +134,14 @@ void main() {
   });
 
   group('the tray shell', () {
-    late FakeDesktop desktop;
-    late List<String> calls;
-    setUp(() {
-      desktop = FakeDesktop();
-      calls = desktop.calls;
-    });
+    late TestTray tray;
+    setUp(() => tray = TestTray());
+    tearDown(() => tray.dispose());
 
-    Future<TrayShell> started(_Recorded entry, CanoaConfig config, {bool background = false}) async {
-      final shell = TrayShell(trayAvailable: () async => true, desktop: true, loginStart: entry, platform: desktop);
-      await shell.initialize(config, onSettings: () {}, background: background);
+    Future<TrayShell> started(_Recorded entry, CanoaConfig config) async {
+      final shell = TrayShell(desktop: true, loginStart: entry);
+      await shell.initialize(config, onSettings: () {});
+      await shell.shown;
       addTearDown(shell.dispose);
       return shell;
     }
@@ -167,13 +164,6 @@ void main() {
       expect(entry.calls, [true]);
     });
 
-    test('the background word starts with no window, and its absence leaves it', () async {
-      await started(_Recorded(), const CanoaConfig(), background: true);
-      expect(calls, contains('window.hide'));
-      calls.clear();
-      await started(_Recorded(), const CanoaConfig());
-      expect(calls, isNot(contains('window.hide')));
-    });
   });
 
   group('the first run', () {

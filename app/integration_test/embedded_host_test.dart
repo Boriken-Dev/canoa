@@ -1,6 +1,5 @@
-// The built app hosting agents from the library it carries, with no `canoa` anywhere: its own window and tray through their
-// native plugins, the scripted agent as the host's child, a key served while the window is closed, and what the app does on
-// Quit ending every agent.
+// The built app hosting agents from the library it carries, with no `canoa` anywhere: its tray icon through caney, the scripted
+// agent as the host's child, a paired key served, and what the app does on Quit ending every agent.
 //
 //   flutter test integration_test/embedded_host_test.dart -d windows   (or -d linux)
 //
@@ -23,7 +22,6 @@ import 'package:canoa_native/canoa_native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'main_window.dart';
 
 import '../test/fixtures/examples.dart';
 import '../test/fixtures/web_peer_bridge.dart';
@@ -52,7 +50,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'with no canoa on disk the app hosts the scripted agent, through a closed window, and stops everything on Quit',
+    'with no canoa on disk the app hosts the scripted agent, and stops everything on Quit',
     (tester) async {
       expect(Platform.environment['CANOA_HOST'], isNull, reason: 'the route under test takes no program');
 
@@ -169,14 +167,6 @@ context = { text = "A profile, so that this entry starts through the host's own 
       await host.accept(await browser.localId(method));
       expect(await turn('scripted'), 'hello from scripted');
 
-      // Closed to the tray, where there is one: the host goes on.
-      await mainWindow.close();
-      if (shell.hasTray) {
-        await until(() async => !await mainWindow.isVisible(), 'the window to go to the tray');
-      } else {
-        await tester.pump(const Duration(seconds: 1));
-      }
-      expect(host.phase, HostPhase.running);
       expect(
         await turn('profiled', hold: true),
         'hello from profiled',
@@ -188,7 +178,7 @@ context = { text = "A profile, so that this entry starts through the host's own 
       expect(agents, isNotEmpty, reason: 'the agents are this host\'s children');
       final launchers = await _processes(canoaChildFlag);
       expect(launchers, isNotEmpty, reason: 'the profile went through this executable');
-      debugPrint('window closed: agents $agents, launchers $launchers');
+      debugPrint('agents $agents, launchers $launchers');
 
       // A second host on this home, in this process: it says who holds it and does not start.
       final second = HostSupervisor(tool);
@@ -197,9 +187,9 @@ context = { text = "A profile, so that this entry starts through the host's own 
       expect(second.problem, contains('CanoaUI (process $pid)'));
       expect(host.phase, HostPhase.running, reason: 'the first goes on');
 
-      // What Exit Canoa runs, up to destroying the window, which would end this test's process too.
+      // What Exit Canoa runs before the process ends, which would end this test's too.
       final log = host.log;
-      await shell.beforeQuit!();
+      await shell.ending!();
       expect(host.phase, HostPhase.stopped);
       expect(host.served, isEmpty);
       for (final client in held) {

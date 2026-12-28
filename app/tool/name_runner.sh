@@ -29,7 +29,10 @@ edit linux/CMakeLists.txt "s/set(BINARY_NAME \"[A-Za-z0-9]*\")/set(BINARY_NAME \
 edit windows/runner/Runner.rc \
   "s/\"FileDescription\", \"[^\"]*\"/\"FileDescription\", \"$NAME\"/; s/\"InternalName\", \"[^\"]*\"/\"InternalName\", \"$EXECUTABLE\"/; s/\"OriginalFilename\", \"[^\"]*\"/\"OriginalFilename\", \"$EXECUTABLE.exe\"/; s/\"ProductName\", \"[^\"]*\"/\"ProductName\", \"$NAME\"/" \
   "OriginalFilename\", \"$EXECUTABLE.exe\""
-edit windows/runner/main.cpp "s/window.Create(L\"[^\"]*\"/window.Create(L\"$NAME\"/" "Create(L\"$NAME\""
+# A runner that starts the engine alone (`dart run caney:runner`) has no window to title: the app titles the one it makes.
+if grep -qs 'window.Create(L"' windows/runner/main.cpp; then
+  edit windows/runner/main.cpp "s/window.Create(L\"[^\"]*\"/window.Create(L\"$NAME\"/" "Create(L\"$NAME\""
+fi
 edit linux/runner/my_application.cc "s/_title(header_bar, \"[^\"]*\")/_title(header_bar, \"$NAME\")/; s/_title(window, \"[^\"]*\")/_title(window, \"$NAME\")/" "_title(window, \"$NAME\")"
 # The bundle is NAME.app; its executable keeps clear of the `canoa` host in Contents/MacOS.
 if [ -f macos/Runner/Configs/AppInfo.xcconfig ]; then

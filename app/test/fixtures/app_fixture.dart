@@ -3,6 +3,7 @@
 import 'dart:io' show Directory;
 import 'dart:typed_data';
 
+import 'package:caney/one_app.dart' show SecondStart;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import 'package:canoa/shell/hosts/host_status.dart' show ConnectionProbe;
@@ -134,6 +135,8 @@ Future<List<CanoaConfig>> pumpApp(
   HostLink Function(String name)? linked,
   Worktrees? worktrees,
   DesktopShell? shell,
+  // The later starts of the app, as a desktop's first start hears them.
+  Stream<SecondStart>? starts,
   HostSupervisor? host,
   String? documents,
   ChoicesLoader? askChoices,
@@ -197,6 +200,7 @@ Future<List<CanoaConfig>> pumpApp(
     clipboard: clipboard ?? FakeClipboard(),
     worktrees: () => worktrees ?? CountedWorktrees(),
     shell: shell,
+    starts: starts,
     // The host's own sources are listed, and a session on one runs over a link that is the test's.
     host: host ??
         linkedHost(linked ?? (name) => throw StateError('nothing starts in this test: $name'),

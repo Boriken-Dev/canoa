@@ -9,6 +9,8 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell.dart';
 import 'package:canoa/session_store.dart';
 import 'package:caney/notify.dart';
+import 'package:caney/one_app.dart';
+import 'package:caney/testing.dart' show TestOneApp;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -66,13 +68,13 @@ final class _Shell implements DesktopShell {
   int opened = 0;
 
   @override
-  Future<void> Function()? beforeQuit;
+  Future<void> Function()? lastWork;
+  @override
+  set window(Object? window) {}
   @override
   bool get isDesktop => true;
   @override
   Future<void> open() async => opened++;
-  @override
-  Future<void> quit() async => beforeQuit?.call();
   @override
   Future<void> update(CanoaConfig config) async {}
   @override
@@ -160,8 +162,8 @@ void main() {
       final caney = _Caney();
       final shell = _Shell();
       await pumpApp(tester, SessionStore(), shell: shell, notifier: AppNotices(caney, asks: false));
-      expect(shell.beforeQuit, isNotNull);
-      await tester.runAsync(() => shell.quit());
+      expect(shell.lastWork, isNotNull);
+      await tester.runAsync(() => shell.lastWork!());
       expect(caney.disposed, isTrue);
     });
 
@@ -195,6 +197,27 @@ void main() {
       caney.click(first.id);
       await _settle(tester);
       expect(store.selectedId, first.id);
+      expect(shell.opened, 1);
+    });
+
+    testWidgets('a second start brings the window forward, and one that asks for no window raises nothing', (tester) async {
+      final system = TestOneApp();
+      addTearDown(system.dispose);
+      final first = await OneApp.claim(app: 'dev.example.app') as OneAppFirst;
+      final shell = _Shell();
+      await pumpApp(tester, SessionStore(), shell: shell, starts: first.starts);
+
+      // What the later start is told: the app takes it, so that start ends.
+      Future<OneAppAnswer?> started(List<String> args) async {
+        OneAppAnswer? answer;
+        unawaited(system.start(args).then((given) => answer = given));
+        await _settle(tester);
+        return answer;
+      }
+
+      expect(await started(const []), isA<OneAppHandedOver>());
+      expect(shell.opened, 1);
+      expect(await started(const ['--background']), isA<OneAppHandedOver>(), reason: 'it ends all the same');
       expect(shell.opened, 1);
     });
   });

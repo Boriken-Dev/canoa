@@ -45,7 +45,9 @@ SessionStore _remembering() => SessionStore(
 
 final class _Shell implements DesktopShell {
   @override
-  Future<void> Function()? beforeQuit;
+  Future<void> Function()? lastWork;
+  @override
+  set window(Object? window) {}
   @override
   bool get isDesktop => true;
   @override
@@ -226,7 +228,7 @@ void main() {
     await frames(tester);
     await send(tester, 'Slow');
     await until(tester, () => worktrees.made.isNotEmpty, 'the worktree');
-    await tester.runAsync(() => shell.beforeQuit!());
+    await tester.runAsync(() => shell.lastWork!());
     expect(worktrees.removed.map((worktree) => worktree.branch), [worktrees.made.single.$2]);
     held.go();
     await settle(tester);

@@ -116,15 +116,14 @@ final class WindowsInput {
   /// The view inside this process's visible Flutter window; with [titled], the one whose title starts so (`Canoa`, or `Right panel -
   /// Canoa`), for a process that has several.
   factory WindowsInput.ofThisProcess(WindowsInputMode mode, {String? titled}) {
-    final runnerClass = _wide('FLUTTER_RUNNER_WIN32_WINDOW');
     final viewClass = _wide('FLUTTERVIEW');
     final owner = _localAlloc(0x40, 4).cast<Uint32>();
     final text = _localAlloc(0x40, 1024).cast<Uint16>();
     try {
       var at = 0;
       while (true) {
-        // Any class when a title names the window: the engine's windows of a second view are not all the runner's.
-        at = _findWindowEx(0, at, titled == null ? runnerClass : nullptr, nullptr);
+        // Of any class: the runner's window and the ones the engine makes differ, and each Flutter window holds a view.
+        at = _findWindowEx(0, at, nullptr, nullptr);
         if (at == 0) throw WindowsInputRefused(titled == null ? 'this process has no Flutter window' : 'this process has no Flutter window titled $titled');
         _windowThreadProcessId(at, owner);
         if (owner.value != pid || _isWindowVisible(at) == 0) continue;
@@ -133,11 +132,11 @@ final class WindowsInput {
           if (!String.fromCharCodes([for (var i = 0; i < length; i++) text[i]]).startsWith(titled)) continue;
         }
         final view = _findWindowEx(at, 0, viewClass, nullptr);
+        if (view == 0 && titled == null) continue;
         if (view == 0) throw const WindowsInputRefused('the Flutter window holds no view');
         return WindowsInput._(mode, at, view);
       }
     } finally {
-      _localFree(runnerClass.cast());
       _localFree(viewClass.cast());
       _localFree(owner.cast());
       _localFree(text.cast());

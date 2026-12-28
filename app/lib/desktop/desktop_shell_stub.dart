@@ -1,13 +1,21 @@
+import 'package:caney/windows.dart' show MainWindow, MainWindowHandle;
+
 import '../config/canoa_config.dart';
 import 'desktop_shell.dart';
 
 DesktopShell createDesktopShell() => _NoShell();
+
+Never endStart() => throw UnsupportedError('a page has no process to end');
+
 class _NoShell implements DesktopShell {
   @override
-  Future<void> Function()? beforeQuit;
-
+  Future<void> initialize(CanoaConfig config, {required void Function() onSettings, void Function()? onHosting}) async {}
   @override
-  Future<void> initialize(CanoaConfig config, {required void Function() onSettings, void Function()? onHosting, bool background = false}) async {}
+  MainWindow? mainWindow(CanoaConfig config, {required bool background}) => null;
+  @override
+  set window(MainWindowHandle? window) {}
+  @override
+  set lastWork(Future<void> Function()? work) {}
   @override
   Future<void> update(CanoaConfig config) async {}
   @override
@@ -18,8 +26,6 @@ class _NoShell implements DesktopShell {
   bool get hasTray => false;
   @override
   bool get isDesktop => false;
-  @override
-  Future<void> quit() async {}
   @override
   Future<String?> setStartAtLogin(bool on) async => 'This app has no computer to register with.';
   @override

@@ -33,13 +33,12 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           platforms: web,${{ matrix.platform }}
-      - run: flutter config --enable-windowing
       - uses: dtolnay/rust-toolchain@stable
       - name: Linux native dependencies
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libayatana-appindicator3-dev libx11-dev libxi-dev xvfb
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
       - name: Generate platform runner
         working-directory: app
         run: flutter create --org dev.boriken --platforms=${{ matrix.platform }} .
@@ -49,26 +48,9 @@ jobs:
       - name: Resolve packages
         working-directory: app
         run: flutter pub get
-      - name: Compile native app and tray integration
-        working-directory: app
-        # appindicator 0.6 deprecates a call tray_manager makes, and the runner builds with -Werror.
-        env:
-          CXXFLAGS: ${{ matrix.platform == 'linux' && '-Wno-error=deprecated-declarations' || '' }}
-        run: flutter build ${{ matrix.platform }} --release
-      # The app carries its host: flutter build ran cargo through app/native. A build that says it worked proves nothing.
-      - name: The built app holds the host's library, and no canoa
-        shell: bash
-        run: |
-          case "${{ matrix.platform }}" in
-            windows) test -f "${{ matrix.bundle }}/canoa_ffi.dll" ;;
-            linux) test -f "${{ matrix.bundle }}/lib/libcanoa_ffi.so" ;;
-          esac
-          test ! -e "${{ matrix.bundle }}/${{ matrix.host }}"
       - name: The app on a desktop, with its host
         working-directory: app
         shell: bash
-        env:
-          CXXFLAGS: ${{ matrix.platform == 'linux' && '-Wno-error=deprecated-declarations' || '' }}
         run: |
           cargo build -p canoa-host --bin canoa --examples
           export CANOA_TEST_HOST="$GITHUB_WORKSPACE/target/debug/${{ matrix.host }}" CANOA_TEST_APP="$PWD"
@@ -80,8 +62,6 @@ jobs:
       - name: The app on a desktop, from the library it carries
         working-directory: app
         shell: bash
-        env:
-          CXXFLAGS: ${{ matrix.platform == 'linux' && '-Wno-error=deprecated-declarations' || '' }}
         run: |
           export CANOA_TEST_APP="$PWD"
           if [ "${{ matrix.platform }}" = linux ]; then
@@ -97,3 +77,21 @@ jobs:
               CANOA_TEST_LAUNCH_STEP=$step CANOA_CONFIG="$d/canoa.cfg" AGENTIC_PEER_HOME="$d/home" flutter test integration_test/launch_test.dart -d windows
             done
           fi
+      # The integration tests above draw into the runner `flutter create` made. The app ships with a runner that starts the
+      # engine alone on Windows, and makes its main window itself.
+      - name: Start the engine alone, as the app ships
+        if: matrix.platform != 'linux'
+        working-directory: app
+        run: dart run caney:runner
+      - name: Compile the app
+        working-directory: app
+        run: flutter build ${{ matrix.platform }} --release
+      # The app carries its host: flutter build ran cargo through app/native. A build that says it worked proves nothing.
+      - name: The built app holds the host's library, and no canoa
+        shell: bash
+        run: |
+          case "${{ matrix.platform }}" in
+            windows) test -f "${{ matrix.bundle }}/canoa_ffi.dll" ;;
+            linux) test -f "${{ matrix.bundle }}/lib/libcanoa_ffi.so" ;;
+          esac
+          test ! -e "${{ matrix.bundle }}/${{ matrix.host }}"

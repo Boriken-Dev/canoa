@@ -15,7 +15,6 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           platforms: web
-      - run: flutter config --enable-windowing
       - name: The deps branch holds every lock
         run: python3 tools/build.py deps check --deps deps-cache
       - name: Resolve the Dart graph without network

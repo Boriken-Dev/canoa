@@ -148,7 +148,7 @@ Future<void> main() async {
 
       s = await ask('pt $slotName prepare');
       final start = at('start');
-      final main = start['implicit view'];
+      final main = start['main view'];
       check(start['drawn'] == true && start['shells'] == 1 && start['view'] == main, 'the terminal $where is drawn in the main window, over the one shell: ${start['view']}');
 
       if (aside) check((start['files in this view'] as List).contains(main), 'the Files tab shows a file in the main window: ${start['files in this view']}');

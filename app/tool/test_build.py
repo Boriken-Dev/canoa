@@ -78,6 +78,17 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
             self.assertTrue((app / "test" / "widget_test.dart").exists())
 
+    @patch("build.flutter_program", return_value="flutter")
+    @patch("build.subprocess.run")
+    def test_windows_and_macos_runners_are_made_to_start_the_engine_alone(self, run, _f):
+        for platform in ("windows", "macos", "linux"):
+            build.engine_runner(platform, Path("app"))
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertEqual(Path(call.args[0][0]).stem, "dart")
+            self.assertEqual(call.args[0][1:], ["run", "caney:runner", "."])
+            self.assertEqual(call.kwargs["cwd"], Path("app"))
+
     @patch("build.sh_program", return_value="/bin/sh")
     @patch("build.subprocess.run")
     def test_windows_gets_the_icon(self, _run, _s):
@@ -250,6 +261,10 @@ class PubModeTests(unittest.TestCase):
     def commands(self, run):
         return [call.args[0] for call in run.call_args_list]
 
+    def engine_alone(self):
+        # Asked while the test's flutter is the stand-in, so that its dart is named.
+        return [build.dart_program(), "run", "caney:runner", "."]
+
     @patch("build.shared_build.deps_checkout", return_value=Path("/deps"))
     @patch("build.shared_build.offline_environment", return_value=seeded())
     def test_offline_is_the_default_and_builds_without_resolving_again(self, plan, _d, run, _t, _f, ensure, *_):
@@ -259,10 +274,11 @@ class PubModeTests(unittest.TestCase):
         build.build_desktop("windows", False, False)
         self.assertEqual(self.commands(run), [
             ["flutter", "pub", "get", "--offline", "--enforce-lockfile"],
+            self.engine_alone(),
             ["flutter", "build", "windows", "--release", "--no-pub", *build.BRAND.defines()],
         ])
         seen = ["cache" if s == str(Path("/seeded")) else s for s in seen]
-        self.assertEqual(seen, ["runner", "cache", "cache"], "the runner exists before pub get writes its plugin files")
+        self.assertEqual(seen, ["runner", "cache", "cache", "cache"], "the runner exists before pub get writes its plugin files")
         self.assertEqual(build.os.environ["PUB_CACHE"], "/user/cache", "the cache is put back")
         self.assertEqual(ensure.call_args.kwargs, {"offline": True})
 
@@ -275,7 +291,7 @@ class PubModeTests(unittest.TestCase):
         with patch.dict("build.os.environ", {"CARGO_HOME": "/mine"}):
             build.build_desktop("windows", False, False)
             self.assertEqual(build.os.environ["CARGO_HOME"], "/mine")
-        self.assertEqual(seen, [(str(Path("/cargo_home")), "true", "http://127.0.0.1:9", "true")] * 2)
+        self.assertEqual(seen, [(str(Path("/cargo_home")), "true", "http://127.0.0.1:9", "true")] * 3)
         for key in ("CARGO_NET_OFFLINE", "FLUTTER_STORAGE_BASE_URL", "FLUTTER_SUPPRESS_ANALYTICS"):
             self.assertNotIn(key, build.os.environ)
 
@@ -309,7 +325,8 @@ class PubModeTests(unittest.TestCase):
     def test_online_skips_deps(self, plan, run, *_):
         build.build_desktop("windows", False, False, online=True)
         plan.assert_not_called()
-        self.assertEqual(self.commands(run), [["flutter", "build", "windows", "--release", *build.BRAND.defines()]])
+        self.assertEqual(self.commands(run), [["flutter", "pub", "get"], self.engine_alone(),
+                                              ["flutter", "build", "windows", "--release", *build.BRAND.defines()]])
         self.assertNotIn("FLUTTER_STORAGE_BASE_URL", build.os.environ)
 
 

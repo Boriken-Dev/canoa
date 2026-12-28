@@ -17,7 +17,6 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           platforms: web
-      - run: flutter config --enable-windowing
       - name: Resolve Dart packages
         env:
           PUB_CACHE: /tmp/canoa_pub

@@ -48,6 +48,11 @@ def flutter_program() -> str:
     return flutter
 
 
+def dart_program() -> str:
+    # The SDK's own, beside flutter: another Dart may be on PATH.
+    return str(Path(flutter_program()).resolve().parent / ("dart.bat" if os.name == "nt" else "dart"))
+
+
 # What `flutter create` leaves in app/ once a platform's runner exists.
 RUNNER_MARKERS = {
     "windows": Path("windows/runner/CMakeLists.txt"),
@@ -122,6 +127,13 @@ def ensure_runner(platform: str, app: Path = APP, offline: bool = False) -> None
     target = app / "windows" / "runner" / "resources" / "app_icon.ico"
     if platform == "windows" and (not target.is_file() or target.read_bytes() != icon.read_bytes()):
         shutil.copyfile(icon, target)
+
+
+def engine_runner(platform: str, app: Path = APP) -> None:
+    """Make the Windows or macOS runner start the engine with no window, since the app makes its main window itself; Linux
+    keeps Flutter's runner. It needs the app's packages resolved, and is safe to repeat."""
+    if platform != "linux":
+        subprocess.run([dart_program(), "run", "caney:runner", "."], check=True, cwd=app)
 
 
 def clear_stale_build(platform: str, app: Path = APP) -> bool:
@@ -392,8 +404,8 @@ def build_desktop(platform: str, debug: bool, run: bool, portable: bool = False,
         with environment(outer), build_environment(online, platform) as offline:
             # The runner first: pub get is what writes a platform's plugin files, so it must run once the runner exists.
             ensure_runner(platform, offline=offline is not None)
-            if offline is not None:
-                pub_get_offline(offline)
+            prepare_packages(offline)
+            engine_runner(platform)
             env = None
             if portable:
                 # The built library carries the web app, which the plugin builds in when CANOA_WEB_DIST names it.

@@ -22,7 +22,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/services.dart' show HardwareKeyboard, TextEditingValue, TextInput, TextInputClient, TextInputConfiguration, TextInputControl, TextSelection;
 
 import 'package:caney/caney.dart' show AppWindows, PickCancelled, WindowsHost;
@@ -51,7 +50,6 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity;
 import 'package:material_ui/material_ui.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_driver/driver_extension.dart';
-import 'main_window.dart';
 // The text input's state is how the drive tells whether the platform's keyboard is attached to a terminal.
 // ignore: implementation_imports
 import 'package:xterm2/src/ui/custom_text_edit.dart' show CustomTextEditState;
@@ -77,6 +75,9 @@ List<Element> _elements(bool Function(Element element) test) {
   WidgetsBinding.instance.rootElement!.visitChildren(visit);
   return found;
 }
+
+/// The view of the main window, which the app made.
+int? _mainView;
 
 bool _inWindow(Element element) {
   var inside = false;
@@ -352,7 +353,6 @@ final class _Scene {
     final shell = TrayShell();
     const config = CanoaConfig(agents: [scripted], density: ChatDensity.verbose);
     await shell.initialize(config, onSettings: () {}, onHosting: () {});
-    mainWindow.bind();
     // Nothing of the person's: a folder of its own for the config and for sessions, and a host that starts nothing.
     final dir = Directory.systemTemp.createTempSync('canoa-popout');
     File('${dir.path}/notes.txt').writeAsStringSync('the text of the notes file');
@@ -367,10 +367,10 @@ final class _Scene {
       _keyLog.add('${event.runtimeType}:${event.logicalKey.keyLabel}:${event.character}');
       return false;
     });
-    runApp(
-      WindowsHost.wrap(
+    WindowsHost.run(
         Builder(builder: (context) {
           windows = AppWindows.of(context);
+          _mainView = View.of(context).viewId;
           return CanoaApp(
           hostFolders: ScratchHost(dir.path, template: config.sessions.workspace),
           store: store,
@@ -391,7 +391,7 @@ final class _Scene {
           surfaces: [...builtInSurfaces(), files, terminals],
           );
         }),
-      ),
+      mainWindow: shell.mainWindow(config, background: false),
     );
     await Future<void>.delayed(const Duration(seconds: 1));
     final agent = ScriptedAgent();
@@ -432,7 +432,7 @@ final class _Scene {
     'status': session.status.name,
     'answers': agent.answers().map((m) => m['id']).toList(),
     'prompts': agent.sent.where((m) => m['method'] == 'session/prompt').length,
-    'visible': await mainWindow.isVisible(),
+    'visible': windows.main!.shown.value,
     'tray': shell.hasTray,
     'extra': extra,
     'strips': _strips(),
@@ -479,7 +479,7 @@ final class _Scene {
       ],
       'file reads': _diskReads,
       'read log': _readLog.length > 8 ? _readLog.sublist(_readLog.length - 8) : [..._readLog],
-      'implicit view': PlatformDispatcher.instance.implicitView?.viewId,
+      'main view': _mainView,
     };
   }
 
@@ -561,7 +561,7 @@ final class _Scene {
         await until(() => windows.windows.any((w) => _plain(w.title) == title), 'the $slotName panel\'s window');
         await until(() {
           final element = _terminalElement(pane());
-          return element != null && View.of(element).viewId != PlatformDispatcher.instance.implicitView?.viewId;
+          return element != null && View.of(element).viewId != _mainView;
         }, 'the terminal drawn in the window');
         await Future<void>.delayed(const Duration(milliseconds: 800));
         extra[key('in the window')] = _terminalNow();
@@ -586,7 +586,7 @@ final class _Scene {
         await until(() => !windows.windows.any((w) => _plain(w.title) == title), 'the $slotName panel\'s window to close');
         await until(() {
           final element = _terminalElement(pane());
-          return element != null && View.of(element).viewId == PlatformDispatcher.instance.implicitView?.viewId;
+          return element != null && View.of(element).viewId == _mainView;
         }, 'the terminal drawn in the main window again');
         await Future<void>.delayed(const Duration(milliseconds: 800));
         extra[key('back')] = _terminalNow();
@@ -635,12 +635,17 @@ final class _Scene {
         }
         await until(() => windows.windows.isEmpty && _chat == null, 'the window to close');
       case 'close_main':
-        await mainWindow.close();
-        if (shell.hasTray) await until(() async => !await mainWindow.isVisible(), 'the main window to go to the tray');
+        // Its own close button on Windows; elsewhere nothing but the person closes it, so it is hidden as closing hides it.
+        if (Platform.isWindows) {
+          if (!closeWindowTitled(Brand.name)) throw StateError('no main window to close among ${windowTitles()}');
+        } else {
+          windows.main!.hide();
+        }
+        if (shell.hasTray) await until(() => !windows.main!.shown.value, 'the main window to go to the tray');
         await Future<void>.delayed(const Duration(seconds: 1));
       case 'restore':
         await shell.open();
-        await until(() async => await mainWindow.isVisible() && !await mainWindow.isMinimized(), 'the main window');
+        await until(() => windows.main!.shown.value, 'the main window');
       case 'dock':
         final dock = _elements((e) => e.widget is IconButton && _inWindow(e) && (e.widget as IconButton).tooltip == 'Bring back to the main window').single.widget as IconButton;
         dock.onPressed!();

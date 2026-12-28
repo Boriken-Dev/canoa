@@ -5,7 +5,7 @@
 //     flutter test integration_test/launch_test.dart -d windows   (or -d linux)
 //
 // STEP is `first` (no canoa.cfg at all), `flag` (`--no-local-host`), `config` (`[desktop] local_host = false`) or `hosted`
-// (an agent served, through a closed window). DIR is a new empty directory. The scripted agent (canoa-host's stdio_agent
+// (agents served). DIR is a new empty directory. The scripted agent (canoa-host's stdio_agent
 // example) and the browser's peer (its web_peer example) are found as test/fixtures/examples.dart says. CANOA_HOST has to be
 // unset, as it is for a person. It spends nothing.
 import 'dart:convert';
@@ -21,7 +21,6 @@ import 'package:canoa_native/canoa_native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'main_window.dart';
 
 import '../test/fixtures/examples.dart';
 import '../test/fixtures/web_peer_bridge.dart';
@@ -171,16 +170,12 @@ context = { text = "A profile, so that this entry starts through the host's own 
         expect(await turn(first), 'hello from the launch test');
         await first.close();
 
-        // Closed as a person closes it: to the tray, or minimized where there is none. The host goes on.
-        await mainWindow.close();
-        await tester.pump(const Duration(seconds: 1));
-        expect(hostsItself(), isTrue);
         final direct = await connect(port);
         final launched = await connect(launchedPort);
         expect(await turn(direct), 'hello from the launch test');
         expect(await turn(launched), 'hello from the launch test', reason: 'through this executable as `launch`');
         final agents = await _processes(marker);
-        debugPrint('with the window closed: agents and the launcher of one $agents, visible ${await mainWindow.isVisible()}');
+        debugPrint('agents and the launcher of one: $agents');
         expect(agents, hasLength(greaterThanOrEqualTo(3)));
         await direct.close();
         await launched.close();

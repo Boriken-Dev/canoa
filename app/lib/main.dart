@@ -2,6 +2,7 @@ import 'desktop/tray_follower.dart';
 import 'brand.dart';
 import 'l10n/app_text.dart';
 import 'package:caney/appearance.dart' show Appearance, AppearanceBuilder;
+import 'package:caney/one_app.dart';
 import 'listenable.dart';
 import 'setup/setup_controller.dart';
 import 'setup/setup_views.dart';
@@ -26,6 +27,7 @@ import 'config/canoa_config.dart';
 import 'config/connection.dart' show Connection, ConnectionKind, ConnectionTransport;
 import 'config/canoa_config_file.dart';
 import 'desktop/desktop_shell.dart';
+import 'desktop/already_running.dart';
 import 'desktop/login_start.dart' show backgroundFlag;
 import 'desktop/host_control.dart';
 import 'net/cookie_vault.dart';
@@ -128,7 +130,7 @@ import 'permissions/config_rules_backend.dart' show ConfigRulesBackend;
 import 'permissions/permission_rules.dart';
 import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
-import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, PickAnswer, PickedFolder, pickFiles, pickFolder;
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, MainWindow, PickAnswer, PickedFolder, pickFiles, pickFolder;
 import 'package:caney/instance_link.dart' show InstanceInfo, InstanceLink, LinkSide;
 import 'package:caney/shell.dart' show NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
 import 'popout/platform.dart' as popout_platform;
@@ -313,8 +315,25 @@ Future<void> main(List<String> args) async {
   final hostCfg = await reached?.loadConfig();
   // The chat alone shows no Store or Settings, and a browser key is not granted what the overlays list needs.
   final overlays = hostCfg != null && !ClientMode.fromUri(Uri.base).chatOnly ? reached?.refreshOverlays() : null;
-  var config = hostCfg ?? await loadConfig();
+  // One running app for a configuration's folder: a later start hands its words to the first and ends, before it opens
+  // anything that may be open once.
   final shell = createDesktopShell();
+  final background = args.contains(backgroundFlag);
+  Stream<SecondStart>? starts;
+  if (shell.isDesktop) {
+    switch (await OneApp.claim(app: Brand.id, key: _parentFolder(desktopConfigPath()), args: args)) {
+      case OneAppFirst(starts: final later):
+        starts = later;
+      case OneAppHandedOver():
+        endStart();
+      case OneAppNotAnswering():
+        if (background) endStart();
+        return popout_platform.startApp(const AlreadyRunningApp(), mainWindow: const MainWindow(size: Size(480, 220), title: Brand.name));
+      case OneAppUnguarded(:final why):
+        debugPrint('${Brand.name}: another start cannot be told apart: $why');
+    }
+  }
+  var config = hostCfg ?? await loadConfig();
   final host = served?.supervisor ??
       (shell.isDesktop ? _desktopSupervisor(config, args) : null);
   // The host starts first: it keeps the session list, which it answers once it is up.
@@ -387,15 +406,17 @@ Future<void> main(List<String> args) async {
     config,
     onSettings: () => settingsSignal.value++,
     onHosting: host == null || served != null ? null : () => hostingSignal.value++,
-    background: args.contains(backgroundFlag),
   );
   final noticeIcon = await noticeAppIcon();
   // The windows are drawn beside the app, in the same engine: the root of the app says where.
-  popout_platform.startApp(CanoaApp(
-    config: config, shell: shell, settingsSignal: settingsSignal,
-    host: host, hostingSignal: hostingSignal, ledger: ledger, rules: rules, notifier: platformNotifier(appIcon: noticeIcon), drafts: drafts, served: served, layout: layout,
-    localHost: localHost,
-  ));
+  popout_platform.startApp(
+    CanoaApp(
+      config: config, shell: shell, settingsSignal: settingsSignal,
+      host: host, hostingSignal: hostingSignal, ledger: ledger, rules: rules, notifier: platformNotifier(appIcon: noticeIcon), drafts: drafts, served: served, layout: layout,
+      localHost: localHost, starts: starts,
+    ),
+    mainWindow: shell.mainWindow(config, background: background),
+  );
   // Guatiao's functions, which the settings forms are drawn with: opened (a desktop) or fetched (the web) once the first frame is on the
   // screen, so that the page's own start does not share its connection with them; a form drawn before they are there waits for them.
   WidgetsBinding.instance.addPostFrameCallback((_) => startGuatiao());
@@ -412,8 +433,11 @@ class CanoaApp extends StatefulWidget {
     this.isGitRepository, this.folderExists, this.home, this.hostFolders, this.listFolder, this.resolveInside, this.pickFolder, this.pickFiles, this.statFile, this.clipboard,
     this.worktrees, this.askChoices, this.renderers = chat.ChatRenderers.none, this.popoutWindows,
     this.tabBridge, this.localHost, this.browserProvider, this.gitReader, this.accountsHost, this.rolesHost, this.agentMoves, this.served, this.layout, this.surfaces, this.probe, this.connectEndpoint, this.openRemote, this.terminalOnConnection, this.speechCapture, this.voiceOutputs, this.pcmPlayer,
-    this.mode, this.relations, this.openPage, this.paneLink, this.handOver, this.ask,
+    this.mode, this.relations, this.openPage, this.paneLink, this.handOver, this.ask, this.starts,
   });
+
+  /// The later starts of the app on this desktop, each taken and its window brought forward.
+  final Stream<SecondStart>? starts;
 
   /// The ask to bring up once the host's asks are read; by default the one the page's address names (`ask=`).
   final String? ask;
@@ -1432,6 +1456,16 @@ class _CanoaAppState extends State<CanoaApp> {
   }
 
   void _showWaiting() => unawaited(widget.shell?.showWaiting(store.waiting));
+
+  StreamSubscription<SecondStart>? _starts;
+
+  /// A later start of the app, which ends once it is taken: the window is brought forward, but not for a start that asks for
+  /// none, as sign-in's does.
+  Future<void> _secondStart(SecondStart start) async {
+    if (!await start.take() || !mounted) return;
+    if (!start.args.contains(backgroundFlag)) await widget.shell?.open();
+  }
+
   bool _claimingContext = false;
 
   /// The tabs the extension's panel shares with a session; null outside the extension.
@@ -4063,8 +4097,10 @@ class _CanoaAppState extends State<CanoaApp> {
       unawaited(_linkedOpen!);
     }));
     unawaited(_joinHandOver());
-    // Closing a window to the tray keeps its agents. Quitting does not, and `dispose` does not run when the window is destroyed.
-    widget.shell?.beforeQuit = _beforeQuit;
+    // Closing the window to the tray keeps its agents. Quitting does not, and `dispose` does not run as the app ends.
+    widget.shell?.lastWork = _beforeQuit;
+    widget.shell?.window = _windows.main;
+    _starts = widget.starts?.listen((start) => unawaited(_secondStart(start)));
     _conversation.close = _closeSession;
     _conversation
       ..moveTargets = _moveTargets
@@ -4214,7 +4250,9 @@ class _CanoaAppState extends State<CanoaApp> {
     _remoteAccounts.clear();
     widget.settingsSignal?.removeListener(_requestSettings);
     widget.hostingSignal?.removeListener(_requestHosting);
-    widget.shell?.beforeQuit = null;
+    widget.shell?.lastWork = null;
+    widget.shell?.window = null;
+    unawaited(_starts?.cancel());
     if (ownsStore) store.dispose();
     for (final client in _ownedClients) {
       unawaited(client.close());

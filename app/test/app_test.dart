@@ -154,10 +154,10 @@ void main() {
   testWidgets('quitting has something to run, and leaving takes it back', (tester) async {
     final shell = _FakeShell();
     await tester.pumpWidget(CanoaApp(store: SessionStore(), shell: shell));
-    expect(shell.beforeQuit, isNotNull);
-    await shell.beforeQuit!();
+    expect(shell.lastWork, isNotNull);
+    await shell.lastWork!();
     await tester.pumpWidget(const SizedBox());
-    expect(shell.beforeQuit, isNull);
+    expect(shell.lastWork, isNull);
   });
 
   testWidgets('the selector opens Settings and Hosts, and quitting stops the host', (tester) async {
@@ -181,7 +181,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await host.apply(configPath: '/c/canoa.cfg');
-    await shell.beforeQuit!();
+    await shell.lastWork!();
     expect(tool.children.single.inputClosed, isTrue, reason: 'the host and its agents end with the app');
   });
 
@@ -294,11 +294,11 @@ void _staleDialogs() {
 
 final class _FakeShell implements DesktopShell {
   @override
-  Future<void> Function()? beforeQuit;
+  Future<void> Function()? lastWork;
+  @override
+  set window(Object? window) {}
   @override
   bool get isDesktop => true;
-  @override
-  Future<void> quit() async {}
   @override
   Future<void> update(CanoaConfig config) async {}
   @override

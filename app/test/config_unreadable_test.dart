@@ -12,11 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 final class _Shell implements DesktopShell {
   @override
-  Future<void> Function()? beforeQuit;
+  Future<void> Function()? lastWork;
+  @override
+  set window(Object? window) {}
   @override
   bool get isDesktop => true;
-  @override
-  Future<void> quit() async {}
   @override
   Future<void> update(CanoaConfig config) async {}
   @override

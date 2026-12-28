@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""A minimal StatusNotifier watcher and host, for running the desktop test on a Linux session with no tray of its own.
+"""A minimal StatusNotifier watcher and host, for running the pop-out drive on a Linux session with no tray of its own.
 
 It owns org.kde.StatusNotifierWatcher on the session bus and records each item that registers, as a desktop's panel does,
-and draws nothing: the test picks the item's menu entries over D-Bus, as a panel would on a person's click. Run it
-before the test, and end it after: python3 sni_watcher.py. Needs python3-dbus and python3-gobject.
+and draws nothing. Run it before the test, and end it after: python3 sni_watcher.py. Needs python3-dbus and
+python3-gobject.
 """
 import dbus
 import dbus.mainloop.glib

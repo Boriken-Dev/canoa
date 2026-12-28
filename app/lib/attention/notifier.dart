@@ -24,8 +24,8 @@ abstract interface class Notifier {
   String? get problem;
 
   /// Calls [onChange] with whether the person is looking at the app each time that changes, and once now, until the returned
-  /// function is called. [attended] is the app's windows' own answer (`AppWindows.attended`): a browser's is the page and every
-  /// window of it, so one an undocked conversation is in counts.
+  /// function is called. [attended] is the app's windows' own answer (`AppWindows.attended`): any window of the app with the
+  /// keyboard, so one an undocked conversation is in counts.
   VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange);
 
   /// Shows one notification for the session [sessionId]; another for the same session replaces it.
@@ -41,10 +41,7 @@ abstract interface class Notifier {
 /// This platform's notifier: caney's notices (Windows' toasts, macOS' notification centre, a freedesktop notification server on
 /// Linux, a browser's `Notification`), under the app's name. [appIcon] is the absolute path of the icon Windows shows beside it
 /// ([noticeAppIcon]); the other platforms take none.
-Notifier platformNotifier({String? appIcon}) => AppNotices(
-  AppNotifier(appName: Brand.name, appId: noticeAppId(Brand.name), appIcon: appIcon),
-  watch: platform.watchAttention,
-);
+Notifier platformNotifier({String? appIcon}) => AppNotices(AppNotifier(appName: Brand.name, appId: noticeAppId(Brand.name), appIcon: appIcon));
 
 /// The icon file for [platformNotifier]'s `appIcon`: the brand's mark, written where Windows can read it; null where the platform
 /// has no use for one.
@@ -69,15 +66,9 @@ VoidCallback followAttention(ValueListenable<bool> attended, void Function(bool 
 /// A [Notifier] over caney's [AppNotifier]. A notice is shown whenever the host sends one, as the host decides when; its id is the
 /// session's, so a newer one replaces it. Nothing is asked of the platform before the first notice or the person's click.
 final class AppNotices implements Notifier {
-  AppNotices(
-    this._notifier, {
-    VoidCallback Function(ValueListenable<bool> attended, void Function(bool attended) onChange)? watch,
-    @visibleForTesting bool? asks,
-  }) : _watch = watch ?? followAttention,
-       _asks = asks ?? (kIsWeb || defaultTargetPlatform == TargetPlatform.macOS);
+  AppNotices(this._notifier, {@visibleForTesting bool? asks}) : _asks = asks ?? (kIsWeb || defaultTargetPlatform == TargetPlatform.macOS);
 
   final AppNotifier _notifier;
-  final VoidCallback Function(ValueListenable<bool> attended, void Function(bool attended) onChange) _watch;
   final bool _asks;
   StreamSubscription<String>? _opened;
   bool _disposed = false;
@@ -102,7 +93,7 @@ final class AppNotices implements Notifier {
   }
 
   @override
-  VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) => _watch(attended, onChange);
+  VoidCallback watchAttention(ValueListenable<bool> attended, void Function(bool attended) onChange) => followAttention(attended, onChange);
 
   @override
   Future<void> show({required String title, required String body, required String sessionId}) async {
