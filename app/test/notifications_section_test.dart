@@ -18,7 +18,7 @@ import 'fixtures/dialog_checks.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/guatiao_fixture.dart';
 
-const _events = ['permission', 'question', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated', 'setup_changed'];
+const _events = ['permission', 'question', 'ask', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated', 'setup_changed'];
 
 final class _Link implements HostLink {
   final inbox = StreamController<String>();
@@ -392,6 +392,8 @@ void main() {
       expect(asked, isEmpty, reason: 'never at the start');
       expect(find.text('This Mac'), findsOneWidget);
       expect(find.text('macOS shows them only once you allow it, and asks you once'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('settings-allow-notifications')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('settings-allow-notifications')));
       await tester.pumpAndSettle();
       expect(asked, ['asked']);
@@ -417,6 +419,8 @@ void main() {
     testWidgets('a browser says it is the browser', (tester) async {
       await mac(tester, (allowed: false, why: null), browser: true);
       expect(find.text('This browser'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('settings-allow-notifications')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('settings-allow-notifications')));
       await tester.pumpAndSettle();
       expect(find.text('This browser did not allow them.'), findsOneWidget);
