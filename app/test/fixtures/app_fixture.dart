@@ -124,6 +124,8 @@ Future<List<CanoaConfig>> pumpApp(
   Set<String> missing = const {},
   Size size = const Size(1280, 800),
   Future<String?> Function()? pickFolder,
+  // The operating system's own folder dialog, which the test's `FileSelectorPlatform` answers.
+  bool systemFolders = false,
   bool Function(String folder)? folderExists,
   Future<PickAnswer> Function(BuildContext context)? pickFiles,
   Map<String, int> files = const {},
@@ -185,7 +187,7 @@ Future<List<CanoaConfig>> pumpApp(
     folderExists: folderExists ?? (_) => true,
     listFolder: listFolder,
     resolveInside: resolveInside,
-    pickFolder: pickFolder ?? () async => '/work/repo',
+    pickFolder: systemFolders ? null : pickFolder ?? () async => '/work/repo',
     pickFiles: pickFiles ?? (_) async => const PickCancelled(),
     statFile: (path) async => files[path],
     clipboard: clipboard ?? FakeClipboard(),

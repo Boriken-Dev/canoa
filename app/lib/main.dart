@@ -67,7 +67,6 @@ import 'desktop/child_flag.dart';
 import 'forms/guatiao_library.dart' show startGuatiao;
 import 'package:coqui_acp/page.dart';
 import 'connect_dialog.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:material_ui/material_ui.dart';
 
@@ -127,7 +126,7 @@ import 'permissions/config_rules_backend.dart' show ConfigRulesBackend;
 import 'permissions/permission_rules.dart';
 import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
-import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, PickAnswer, pickFiles;
+import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, PickAnswer, PickedFolder, pickFiles, pickFolder;
 import 'package:caney/instance_link.dart' show InstanceInfo, InstanceLink, LinkSide;
 import 'package:caney/shell.dart' show NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
 import 'popout/platform.dart' as popout_platform;
@@ -2967,18 +2966,23 @@ class _CanoaAppState extends State<CanoaApp> {
     await showAddConnectionDialog(above, onAdd: _hosts.add, nearby: _hosts.nearby);
   }
 
+  /// Asks which folder the person chooses through the operating system's dialog over the window of [context].
+  Future<String?> _pickSystemFolder(BuildContext context) async => switch (await pickFolder(context)) {
+    PickedFolder(:final path) => path,
+    _ => null,
+  };
+
   /// Asks which folder [session] works in, through the folder listing of the host it starts on.
-  Future<String?> _browseFolder(ChatSession session) async {
-    final above = _navigator.currentContext;
-    if (above == null || !above.mounted) return null;
+  Future<String?> _browseFolder(BuildContext context, ChatSession session) async {
+    if (!context.mounted) return null;
     final name = session.host;
     if (name == null) {
       if (widget.pickFolder != null) return widget.pickFolder!();
       final files = widget.served?.files ?? (_viaHost ? _hostFiles : null);
       final folders = _hostFolders;
-      if (files == null || folders == null) return canRunLocalAgents ? getDirectoryPath() : null;
+      if (files == null || folders == null) return canRunLocalAgents ? _pickSystemFolder(context) : null;
       return pickHostFolder(
-        above,
+        context,
         (path) => files.listFolders(path: path),
         start: _lastFolders[null],
         recent: _recentFoldersOn(null),
@@ -2987,7 +2991,7 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     final connection = _connection(name);
     if (connection == null) return null;
-    if (connection.kind == ConnectionKind.acp) return _typePath(above, connection);
+    if (connection.kind == ConnectionKind.acp) return _typePath(context, connection);
     final RemoteHost remote;
     try {
       remote = await _remoteOf(name);
@@ -2995,13 +2999,13 @@ class _CanoaAppState extends State<CanoaApp> {
       _shellNotices.show('Could not read $name: ${reasonOf(error)}', kind: NoticeKind.error);
       return null;
     }
-    if (!above.mounted) return null;
+    if (!context.mounted) return null;
     if (!remote.hasControl) {
       _shellNotices.show('$name listens for no control channel, so its workspaces cannot be browsed.', kind: NoticeKind.error);
       return null;
     }
     return pickHostFolder(
-      above,
+      context,
       (path) async {
         if (path != null && !pathFitsSystem(remote.os, path)) throw StateError('$path is not a path on $name, which runs ${remote.os}.');
         return remote.files.listFolders(path: path);
@@ -4170,11 +4174,10 @@ class _CanoaAppState extends State<CanoaApp> {
   }
 
   /// Asks which folder of the host's computer a new session works in, from the places the host lets this page's key browse.
-  Future<String?> _pickHostFolder() async {
-    final above = _navigator.currentContext;
+  Future<String?> _pickHostFolder(BuildContext context) async {
     final served = widget.served;
-    if (above == null || served == null) return null;
-    return pickHostFolder(above, (path) => served.files.listFolders(path: path), start: _lastFolder);
+    if (!context.mounted || served == null) return null;
+    return pickHostFolder(context, (path) => served.files.listFolders(path: path), start: _lastFolder);
   }
 
   /// Whether [session]'s agent runs on the host that served this page: a draft starts on one of its entries, and a started session
@@ -4206,14 +4209,20 @@ class _CanoaAppState extends State<CanoaApp> {
     foldersReadable: (session) =>
         session.host == null && (widget.listFolder != null ? session.place == SessionPlace.local : _viaHost && _filesOf(session) != null),
     remoteFolders: _remoteFoldersOf,
-    pickFolder: widget.pickFolder ?? (widget.served != null ? _pickHostFolder : canRunLocalAgents ? () => getDirectoryPath() : null),
+    pickFolder: widget.pickFolder != null
+        ? (_) => widget.pickFolder!()
+        : widget.served != null
+            ? _pickHostFolder
+            : canRunLocalAgents
+                ? _pickSystemFolder
+                : null,
     // A served page has no file system: the host makes a chat's folder when the session opens.
     hosts: _hostChoices,
     chooseHost: _chooseHost,
     addHost: _addHost,
     manageHosts: () => _showSection(HostsController.section),
     browseFolder: _browseFolder,
-    nativeFolder: widget.pickFolder == null && widget.served == null && canRunLocalAgents && _viaHost ? () => getDirectoryPath() : null,
+    nativeFolder: widget.pickFolder == null && widget.served == null && canRunLocalAgents && _viaHost ? _pickSystemFolder : null,
     sourcesOf: (session) => session.host == null ? _sources : _sourcesOn(session.host!),
     recentFoldersOf: (session) => _recentFoldersOn(session.host),
     repositoryOf: (session) {

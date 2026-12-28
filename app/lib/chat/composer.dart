@@ -115,10 +115,10 @@ final class ComposerKit {
   final VoidCallback? manageHosts;
 
   /// Asks which folder [session] works in through its host's own folder listing; null where [pickFolder] is all there is.
-  final Future<String?> Function(ChatSession session)? browseFolder;
+  final Future<String?> Function(BuildContext context, ChatSession session)? browseFolder;
 
-  /// This computer's own folder dialog, a shortcut for a draft on Local; null where there is none.
-  final Future<String?> Function()? nativeFolder;
+  /// This computer's own folder dialog from the window of [context], a shortcut for a draft on Local; null where there is none.
+  final Future<String?> Function(BuildContext context)? nativeFolder;
 
   /// The sources [session] can start from, which are its host's; [sources] when null.
   final List<AgentSource> Function(ChatSession session)? sourcesOf;
@@ -192,7 +192,7 @@ final class ComposerKit {
   /// Folders sessions worked in, most recent first.
   final List<String> recentFolders;
   final bool Function(String folder)? inGitRepository;
-  final Future<String?> Function()? pickFolder;
+  final Future<String?> Function(BuildContext context)? pickFolder;
 
   /// The folder a draft with none chosen works in; null where there is none.
   final String? Function(ChatSession session)? scratchFolder;
@@ -636,7 +636,7 @@ class SessionComposer extends StatelessWidget {
               PickedFiles(:final files) => [for (final file in files) pickedFile(file)],
               _ => const <PickedFile>[],
             },
-      pickFolder: simple || kit.hostFiles?.call(session) == false ? null : kit.pickFolder,
+      pickFolder: simple || kit.hostFiles?.call(session) == false || kit.pickFolder == null ? null : () => kit.pickFolder!(context),
       clipboard: clipboard,
       pasteAsFile: kit.pasteAsFile,
       plusItems: [

@@ -6,6 +6,7 @@ import 'package:canoa/chat/new_session_view.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/sources/sources.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,18 @@ Future<(SessionStore, Starts, CountedWorktrees, List<CanoaConfig>)> _app(
   final written = await pumpApp(tester, store, config: config, missing: missing, size: size, pickFolder: pickFolder,
       linked: starts.open, worktrees: worktrees);
   return (store, starts, worktrees, written);
+}
+
+/// The operating system's folder dialog: it answers [chosen], null as when the person closes it.
+final class _Folders extends FileSelectorPlatform {
+  String? chosen;
+  int asked = 0;
+
+  @override
+  Future<String?> getDirectoryPath({String? initialDirectory, String? confirmButtonText}) async {
+    asked++;
+    return chosen;
+  }
 }
 
 /// The labels the source menu offers.
@@ -178,6 +191,33 @@ void main() {
     await newSession(tester);
     await openFolder(tester);
     expect(_worktreeEnabled(tester), isFalse);
+  });
+
+  testWidgets('the system folder dialog gives the new session its folder, and closing it changes nothing', (tester) async {
+    final before = FileSelectorPlatform.instance;
+    final folders = _Folders()..chosen = '/work/chosen/repo';
+    FileSelectorPlatform.instance = folders;
+    addTearDown(() => FileSelectorPlatform.instance = before);
+    final store = SessionStore();
+    await pumpApp(tester, store, systemFolders: true);
+    await newSession(tester);
+
+    Future<void> ask() async {
+      if (find.byKey(const Key('new-session-folder')).evaluate().isEmpty) await chooseWorkspace(tester);
+      await tester.tap(find.byKey(const Key('new-session-folder')));
+      await frames(tester);
+      await tester.tap(find.byKey(const Key('new-session-native')));
+      await frames(tester);
+    }
+
+    await ask();
+    expect(folders.asked, 1);
+    expect(store.sessions.single.cwd, '/work/chosen/repo');
+
+    folders.chosen = null;
+    await ask();
+    expect(folders.asked, 2);
+    expect(store.sessions.single.cwd, '/work/chosen/repo');
   });
 
   testWidgets('a new session closed before its first message leaves nothing', (tester) async {

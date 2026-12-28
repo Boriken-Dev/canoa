@@ -43,7 +43,7 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: cf94df1cabd31aed86f33afe5b8216d37767b37d
+      ref: b49091a7a64c6133d284add5b04ae490e6b17bf5
   # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
   # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
   guatiao:
@@ -68,7 +68,6 @@ dependencies:
   canoa_native:
     path: native
   crypto: ^3.0.6
-  file_selector: ^1.1.0
   markdown: ^7.3.1
   url_launcher: ^6.3.1
   flutter_markdown_plus: ^1.0.12
@@ -82,7 +81,7 @@ dependencies:
   # The browser's WebCrypto and IndexedDB, for the web peer bridge.
   web: ^1.1.2
   # The terminal surface's emulator and view (pure Dart, no dart:io or dart:html, so the web build has it too).
-  xterm2: ^5.5.0
+  xterm2: ^5.6.0
   # Dictation through the operating system's own speech service (Windows, macOS); no model or cloud service ships with the app.
   speech_to_text: ^7.5.0
   record: ^7.2.0

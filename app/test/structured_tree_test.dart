@@ -110,12 +110,33 @@ void main() {
     expect(jsonDecode(copied!), [80, 443]);
   });
 
-  testWidgets('a key and a value are cut at 200 characters in what a screen reader hears, and the text can be selected', (tester) async {
+  testWidgets('a key and a value are cut at 200 characters in what a screen reader hears', (tester) async {
     final handle = tester.ensureSemantics();
     await _show(tester, _sample('a.json', jsonEncode({'k' * 300: 'v' * 300})));
     expect(find.bySemanticsLabel(RegExp('^${'k' * 200}…: "${'v' * 199}…')), findsOneWidget);
-    expect(find.byType(SelectableRegion), findsWidgets, reason: 'a mouse drawn over the rows selects their text');
     handle.dispose();
+  });
+
+  testWidgets('a mouse drawn over a value selects its text, and Ctrl+C copies it', (tester) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text'] as String);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await _show(tester, _sample('a.json', _document));
+    final words = tester.getRect(_text('ui: "flutter"'));
+    final mouse = await tester.startGesture(words.centerLeft + const Offset(1, 0), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    await mouse.moveTo(words.centerRight + const Offset(40, 0));
+    await tester.pump();
+    await mouse.up();
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(copied, [contains('flutter')]);
   });
 
   testWidgets('YAML and TOML read the same, and a document that does not read says so and shows its text', (tester) async {

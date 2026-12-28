@@ -29,7 +29,9 @@ class NewSessionView extends StatelessWidget {
   static const recentShown = 5;
 
   Future<void> _open(BuildContext context, {bool system = false}) async {
-    final folder = system ? await kit.nativeFolder?.call() : await (kit.browseFolder?.call(session) ?? kit.pickFolder?.call());
+    final folder = system
+        ? await kit.nativeFolder?.call(context)
+        : await (kit.browseFolder?.call(context, session) ?? kit.pickFolder?.call(context));
     if (folder != null) store.updateDraft(session, cwd: folder);
   }
 

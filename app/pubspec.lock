@@ -38,8 +38,17 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: cf94df1cabd31aed86f33afe5b8216d37767b37d
-      resolved-ref: cf94df1cabd31aed86f33afe5b8216d37767b37d
+      ref: b49091a7a64c6133d284add5b04ae490e6b17bf5
+      resolved-ref: b49091a7a64c6133d284add5b04ae490e6b17bf5
+      url: "https://github.com/Boriken-Dev/caney.git"
+    source: git
+    version: "0.0.0-alpha.0"
+  caney_core:
+    dependency: transitive
+    description:
+      path: "packages/caney_core"
+      ref: b49091a7a64c6133d284add5b04ae490e6b17bf5
+      resolved-ref: b49091a7a64c6133d284add5b04ae490e6b17bf5
       url: "https://github.com/Boriken-Dev/caney.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -231,7 +240,7 @@ packages:
     source: hosted
     version: "7.0.1"
   file_selector:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: file_selector
       sha256: bd15e43e9268db636b53eeaca9f56324d1622af30e5c34d6e267649758c84d9a
