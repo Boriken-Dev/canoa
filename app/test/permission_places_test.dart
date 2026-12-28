@@ -562,9 +562,9 @@ void main() {
   });
 
   test('the words exist in English and Spanish, with the same placeholders', () {
-    final keys = AppText.base;
+    final keys = AppText.english;
     expect(keys('permission.deny_and_stop'), 'Deny and stop');
-    const spanish = AppText(language: 'es');
+    final spanish = AppText(language: 'es');
     expect(spanish('permission.deny_and_stop'), 'Denegar y detener');
     expect(spanish('permission.lasting'), 'Permitir siempre aquí');
     expect(spanish('permission.more_choices'), 'Más opciones');

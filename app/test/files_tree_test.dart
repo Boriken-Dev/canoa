@@ -6,11 +6,11 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/appearance.dart' show AppWordsScope, CaneyWords;
 import 'package:caney/shell.dart' show ShellWordsScope;
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/files/workspace_file_drag.dart';
 import 'package:canoa/l10n/app_text.dart';
-import 'package:canoa/l10n/shell_words.dart';
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/surface.dart';
@@ -93,7 +93,7 @@ Future<void> _show(
       theme: themeFor(LookId.canoa, Brightness.dark),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
-        child: AppTextScope(text: text, child: ShellWordsScope(words: CanoaShellWords(text), child: child!)),
+        child: AppWordsScope(words: text, child: ShellWordsScope(words: text.shell, child: child!)),
       ),
       home: Scaffold(body: body),
     ),

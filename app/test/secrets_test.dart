@@ -1,6 +1,7 @@
 // The Secrets section against a host that holds what the test says: the table, the value that is shown only when asked for, forgetting,
 // the time left, and setting one by hand. A made-up value stands for a secret, and the page is checked never to hold it unasked.
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/secrets/secrets_controller.dart';
 import 'package:canoa/secrets/secrets_host.dart';
@@ -145,7 +146,7 @@ Future<(SecretsController, _FakeSecrets)> _page(WidgetTester tester, List<Secret
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final page = Row(children: [SizedBox(width: 260, child: SecretsIndex(controller: controller)), Expanded(child: SecretsPage(controller: controller, refreshEvery: null))]);
   // The text scope is above the navigator, as the app's is, so a dialog speaks the page's language too.
-  await tester.pumpWidget(MaterialApp(builder: language == null ? null : (_, child) => AppTextScope(text: AppText(language: language), child: child!), home: Scaffold(body: page)));
+  await tester.pumpWidget(MaterialApp(builder: language == null ? null : (_, child) => AppWordsScope(words: AppText(language: language), child: child!), home: Scaffold(body: page)));
   await tester.pump();
   await tester.pump();
   return (controller, host);

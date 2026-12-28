@@ -2,8 +2,8 @@ import 'package:canoa/brand.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/l10n/base_text.dart';
-import 'package:canoa_client/l10n/text_pack.dart';
-import 'package:caney/shell.dart' show AppSection, SectionRail;
+import 'package:caney/appearance.dart' show AppWords, CaneyWords, GlyphSymbol, IconSymbol, LanguageNames, WordPack;
+import 'package:caney/shell.dart' show AppSection, NoticeKind, SectionRail;
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/theme/vendor_looks.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,52 +34,52 @@ void main() {
   tearDown(vendorLooks.clear);
 
   group('the lookup', () {
-    final pack = TextPack.parse(_document()['text'])!;
+    final pack = WordPack.parse(_document()['text'])!;
 
     test('without a theme every key is the base English', () {
-      const text = AppText();
+      final text = AppText();
       expect(text('nav.conversations'), 'Conversations');
       expect(text('nav.settings_tooltip'), '${Brand.name} settings');
       expect(text('tray.open_waiting', {'count': 3}), 'Open ${Brand.name} (3 waiting for you)');
     });
 
     test('a theme replaces some keys and the rest fall back to the base', () {
-      final text = AppText(pack: pack);
+      final text = AppText(look: pack);
       expect(text('nav.conversations'), 'Scenes');
       expect(text('nav.settings'), 'Backstage');
       expect(text('nav.store'), 'Store');
     });
 
     test('a language the base has replaces a word, and the theme still wins where it has one', () {
-      final text = AppText(language: 'es', pack: pack);
+      final text = AppText(language: 'es', look: pack);
       // The theme has no Spanish: its own default language (English) comes before the base's Spanish.
       expect(text('nav.conversations'), 'Scenes');
       // A key only the base has in Spanish reads in Spanish.
       expect(text('nav.store'), 'Tienda');
       // A language the base has no text in falls back to English.
-      expect(const AppText(language: 'fr')('nav.store'), 'Store');
+      expect(AppText(language: 'fr')('nav.store'), 'Store');
     });
 
     test('a language only the theme adds is offered and read', () {
-      final text = AppText(language: 'fr', pack: pack);
+      final text = AppText(language: 'fr', look: pack);
       expect(text('nav.conversations'), 'Scènes');
       expect(text('nav.store'), 'Store');
       expect(text.languages, containsAll(['en', 'es', 'fr']));
-      expect(text.languageName('fr'), 'Français');
+      expect(text.ownNameOfLanguage('fr'), 'Français');
       expect(AppText.resolveLanguage('fr', pack), 'fr');
       expect(AppText.resolveLanguage('fr', null), isNot('fr'));
     });
 
     test('a key nobody has reads as itself, and maybe says so', () {
-      const text = AppText();
+      final text = AppText();
       expect(text('no.such.key'), 'no.such.key');
       expect(text.maybe('no.such.key'), isNull);
       expect(text.maybe('settings.section.general'), 'General');
     });
 
     test('a symbol is the theme\'s glyph, another base symbol, or the base one', () {
-      final text = AppText(pack: pack);
-      expect(text.symbol('conversations'), isA<GlyphSymbol>().having((symbol) => symbol.glyph, 'glyph', '>'));
+      final text = AppText(look: pack);
+      expect(text.symbol('conversations'), isA<GlyphSymbol>().having((symbol) => symbol.text, 'text', '>'));
       expect(text.symbol('store'), isA<IconSymbol>().having((symbol) => symbol.icon, 'icon', baseSymbols['terminal']));
       expect(text.symbol('settings'), isA<IconSymbol>().having((symbol) => symbol.icon, 'icon', baseSymbols['settings']));
     });
@@ -106,6 +106,57 @@ void main() {
       for (final MapEntry(key: language, value: table) in baseStrings.entries) {
         expect(english.containsAll(table.keys), isTrue, reason: '$language has keys English lacks: ${table.keys.toSet().difference(english)}');
       }
+    });
+  });
+
+  group('caney\'s words', () {
+    test('every key of the shell that Canoa words itself is one caney reads', () {
+      final ours = canoaWords.strings['en']!.keys.where((key) => key.startsWith('shell.') && key != 'shell.sign_out');
+      expect(ours, isNotEmpty);
+      final theirs = AppWords('en');
+      for (final key in ours) {
+        expect(theirs.maybe(key), isNotNull, reason: 'caney has no $key, so nothing reads it');
+      }
+    });
+
+    test('the shell reads Canoa\'s words where it has them and caney\'s elsewhere', () {
+      final es = AppText(language: 'es').shell;
+      expect(es.noticeKind(NoticeKind.success), 'Hecho');
+      expect(es.tabMoved('Uno', 2, 3), 'Uno, movida al lugar 2 de 3');
+      expect(es.more, 'Más');
+      expect(es.badge(1), '1 nuevo');
+      expect(es.badge(2), '2 nuevos');
+      expect(es.treeRow('src', level: 1, place: 2, count: 3, open: true), 'src, nivel 1, 2 de 3, abierto');
+      expect(es.resizePanel('Panel derecho'), 'Cambiar el tamaño de Panel derecho');
+      expect(AppText().shell.resizeSide, 'Resize the section index');
+      expect(AppText().shell.paletteResults(1), '1 result');
+    });
+
+    test('the brand\'s names are filled in: the product, its command and its configuration file', () {
+      for (final language in canoaWords.languages) {
+        final text = AppText(language: language);
+        for (final key in canoaWords.strings[language]!.keys) {
+          expect(text(key), isNot(matches(RegExp(r'\{(brand|short|cli|config_file)\}'))), reason: '$language $key');
+        }
+      }
+      expect(AppText()('nav.settings_tooltip'), '${Brand.name} settings');
+    });
+
+    testWidgets('Flutter\'s own words are in the person\'s language, and in English where Flutter has none', (tester) async {
+      late BuildContext under;
+      Widget app(String? language) => MaterialApp(
+        builder: (context, child) => AppTextHost(language: language, child: child!),
+        home: Builder(builder: (context) {
+          under = context;
+          return const SizedBox();
+        }),
+      );
+      await tester.pumpWidget(app('es'));
+      await tester.pumpAndSettle();
+      expect(MaterialLocalizations.of(under).cancelButtonLabel, 'Cancelar');
+      await tester.pumpWidget(app('en'));
+      await tester.pumpAndSettle();
+      expect(MaterialLocalizations.of(under).cancelButtonLabel, 'Cancel');
     });
   });
 

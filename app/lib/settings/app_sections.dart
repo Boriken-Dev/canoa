@@ -1,6 +1,6 @@
 import 'dart:async' show unawaited;
 
-import 'package:caney/caney.dart' show AppWindows, ShortcutSpec, ShortcutTable, WebWindowFallback;
+import 'package:caney/caney.dart' show AppWindows, LanguageNames, ShortcutSpec, ShortcutTable, WebWindowFallback;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity, ChatLook;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
@@ -249,7 +249,7 @@ class AppearanceSection extends StatelessWidget {
             value: AppText.of(context).languages.contains(config.language) ? config.language : '',
             choices: [
               ('', context.t('settings.language_system')),
-              for (final code in AppText.of(context).languages) (code, AppText.of(context).languageName(code)),
+              for (final code in AppText.of(context).languages) (code, AppText.of(context).ownNameOfLanguage(code)),
             ],
             onChanged: (v) => controller.change((c) => c.copyWith(language: v)),
           ),

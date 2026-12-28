@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/forms/shared_form.dart';
 import 'package:canoa/l10n/app_text.dart';
@@ -186,8 +187,8 @@ void main() {
       final controller = SharedFormController();
       await tester.pumpWidget(
         MaterialApp(
-          home: AppTextScope(
-            text: AppText(language: 'en'),
+          home: AppWordsScope(
+            words: AppText(language: 'en'),
             child: Scaffold(
               body: SingleChildScrollView(
                 child: SharedForm(key: UniqueKey(), controller: controller, schema: proxy.schema, form: proxy.form, values: {'client_certificate_hosts': rows}),

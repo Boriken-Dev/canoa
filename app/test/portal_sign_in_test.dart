@@ -134,7 +134,7 @@ Future<void> _signInWithPassword(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-String _text(String key, [Map<String, Object?> args = const {}]) => AppText.base(key, args);
+String _text(String key, [Map<String, Object?> args = const {}]) => AppText.english(key, args);
 
 void main() {
   testWidgets('a session that holds goes straight in, with no screen', (tester) async {

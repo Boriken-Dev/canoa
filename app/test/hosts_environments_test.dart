@@ -124,18 +124,15 @@ Future<(HostsController, ScriptedEnvironments, List<EnvironmentRow>)> _show(
     openEnvironmentShell: shells.add,
   )..adopt(const CanoaConfig().withConnection(_desk));
   addTearDown(controller.dispose);
-  await tester.pumpWidget(AppTextHost(
-    language: language,
-    child: MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, sampleBrightness),
-      builder: (context, child) => WindowNotices(child: child!),
-      home: Scaffold(
-        body: Row(children: [
-          SizedBox(width: 320, child: HostsIndex(controller: controller)),
-          Expanded(child: HostsOverview(controller: controller)),
-        ]),
-      ),
+  await tester.pumpWidget(MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: themeFor(LookId.canoa, sampleBrightness),
+    builder: (context, child) => AppTextHost(language: language, child: WindowNotices(child: child!)),
+    home: Scaffold(
+      body: Row(children: [
+        SizedBox(width: 320, child: HostsIndex(controller: controller)),
+        Expanded(child: HostsOverview(controller: controller)),
+      ]),
     ),
   ));
   await tester.pumpAndSettle();

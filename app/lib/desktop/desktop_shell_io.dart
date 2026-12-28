@@ -53,7 +53,7 @@ class TrayShell extends DesktopListener implements DesktopShell, TrayAppearance 
   final DateTime Function() _clock;
   final LoginStart? _loginStart;
   final Future<String> Function(Color accent) _iconFile;
-  AppText _text = AppText.base;
+  AppText _text = AppText.english;
   /// Until the look's own accent arrives: the default look's, in the variant that shows on a light and a dark tray alike.
   Color _accent = lookFor(LookId.canoa, Brightness.dark).tokens.accent;
   CanoaConfig config = const CanoaConfig();

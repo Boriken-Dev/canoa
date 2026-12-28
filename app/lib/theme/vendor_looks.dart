@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
-import 'package:canoa_client/l10n/text_pack.dart';
 import 'look.dart';
+import 'package:caney/appearance.dart' show WordPack;
 
 /// The conversation tokens a look sets apart from the shell's.
 typedef ChatTokens = ({Color user, Color notice, Color added, Color removed, Color code});
@@ -155,7 +155,7 @@ final class _Document {
   final String vendor;
 
   /// What the document sets of the words and symbols, from its `text` table.
-  final TextPack? text;
+  final WordPack? text;
   final _Tokens? _light, _dark;
 
   _Tokens? of(Brightness brightness) => brightness == Brightness.dark ? _dark : _light;
@@ -168,7 +168,7 @@ final class _Document {
     final look = id is String ? LookId.named(id, label: label is String ? label : null) : null;
     // Canoa's and the terminal's looks are built in: a host does not replace them.
     if (look == null || look.isBuiltIn || vendor is! String) return null;
-    return _Document(look, vendor, _Tokens.parse(item['light']), _Tokens.parse(item['dark']), TextPack.parse(item['text']));
+    return _Document(look, vendor, _Tokens.parse(item['light']), _Tokens.parse(item['dark']), WordPack.parse(item['text']));
   }
 }
 

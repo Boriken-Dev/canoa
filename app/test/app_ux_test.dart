@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/chat/conversation_view.dart';
 import 'package:canoa/chat/palette.dart';
@@ -409,8 +410,8 @@ shortcut_help = "Ctrl+/"
       await tester.pumpWidget(
         MaterialApp(
           theme: themeFor(LookId.canoa, Brightness.dark),
-          home: AppTextScope(
-            text: AppText(language: language),
+          home: AppWordsScope(
+            words: AppText(language: language),
             child: Scaffold(body: SingleChildScrollView(child: ShortcutsSection(controller: controller))),
           ),
         ),

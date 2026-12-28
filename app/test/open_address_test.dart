@@ -3,6 +3,7 @@
 @TestOn('vm')
 library;
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:caney/shell.dart' show ShellNotices, ShellNoticesScope;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/open_address.dart';
@@ -15,8 +16,8 @@ Future<ShellNotices> _show(WidgetTester tester, Widget child, {String language =
   addTearDown(notices.dispose);
   await tester.pumpWidget(
     MaterialApp(
-      home: AppTextScope(
-        text: AppText(language: language),
+      home: AppWordsScope(
+        words: AppText(language: language),
         child: ShellNoticesScope(notices: notices, child: Scaffold(body: child)),
       ),
     ),

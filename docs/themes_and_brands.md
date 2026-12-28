@@ -5,18 +5,24 @@ them, a language can translate them, and a build can carry another name.
 
 ## The words of the app
 
-The app holds a base of words, in English and Spanish, each under a key such as `nav.conversations` or `composer.more`. A word is
-looked up in this order, and the first that has it is shown:
+The app holds a base of words, in English and Spanish, each under a key such as `nav.conversations` or `composer.more`. Under it are
+the words of the window's frame (tabs, panels, menus, the palette), which the app draws with and words itself only in part; their keys
+begin with `shell.`. A word is looked up in this order, and the first that has it is shown:
 
 1. the look's own text, in the language the person reads;
 2. the look's own default language;
 3. the base text, in the language the person reads;
 4. the base text in English;
-5. the key itself, when nobody has it.
+5. the frame's words, in the language the person reads and then in English;
+6. the key itself, when nobody has it.
+
+A language with a region that has no word falls back to the language (`es-PR` to `es`), key by key. A word that counts something has
+a form for each number its language tells apart, as `shell.badge.one` and `shell.badge.other`.
 
 The language is `[appearance] language` in canoa.cfg (Settings, Appearance, Language), or the system's when none is chosen or when
 nothing has words in the one chosen. A language is offered for choosing when the base or the look in force has words in it, each
-named by its own `language.name` word.
+named by its own `language.name` word, or by its own name for itself where no words give one. The words of the toolkit the app is
+built on (a date picker, the menu of a text field) are in the same language where it has it, and in English where it does not.
 
 `{brand}` and `{short}` in a word are the build's name and short name; any other `{name}` is filled in by the screen that shows it.
 
@@ -46,8 +52,9 @@ A look listed by the host (`looks/list`) may carry a `text` table beside its col
 ```
 
 It replaces as many words as it names and takes the rest from the base, so a look that sets none draws the base unchanged, and one
-that adds a language is offered that language. A symbol is drawn as a glyph of text (`"glyph"`, or the bare string) or as another
-of the base's symbols (`"like"`): the base symbols are `conversations`, `hosts`, `terminal`, `usage`, `secrets`, `loadouts`,
+that adds a language is offered that language. A look that rewords the frame writes the frame's keys, such as `shell.tabAdd`,
+`shell.panelClose` or `shell.resizePanel`. A symbol is drawn as a glyph of text (`"glyph"`, or the bare string) or as another
+symbol (`"like"`): the base symbols are `conversations`, `hosts`, `terminal`, `usage`, `secrets`, `loadouts`,
 `store`, `settings`, `sign_out`, `layout`, `search` and `more`. The tray's menu and tooltip follow the look the same way.
 
 ## A build with another name

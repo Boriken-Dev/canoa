@@ -3,6 +3,7 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/forms/shared_form.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/guatiao_fixture.dart';
 
 Widget _page(Widget form) => MaterialApp(
-  home: AppTextScope(text: AppText(language: 'en'), child: Scaffold(body: SingleChildScrollView(child: form))),
+  home: AppWordsScope(words: AppText(language: 'en'), child: Scaffold(body: SingleChildScrollView(child: form))),
 );
 
 typedef _Typing = Future<void> Function(WidgetTester tester);

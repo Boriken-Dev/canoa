@@ -137,13 +137,12 @@ program sets it; one that draws on the terminal must, or the line lands in its p
 // brand.dart: what this build is called (--dart-define).
 abstract final class Brand { static const String name, shortName, id, executable, program, configFile, folder, homeDir, envPrefix; }
 
-// l10n/base_text.dart, l10n/roles_text.dart: the base words by language and key.
+const AppBrand canoaBrand;  // caney_core's: {brand}, {short}, {cli}, {config_file}
+
+// l10n/base_text.dart, l10n/roles_text.dart: the app's words by language and key.
 const String baseLanguage;  const Map<String, Map<String, String>> baseStrings;
-// l10n/words.dart: the lookup.
-Words({String language, TextPack? pack});
-  String call(String key, [Map<String, Object?> args]);  String? maybe(String key, [Map<String, Object?> args]);
-  List<String> get languages;  String languageName(String code);
-  static String languageAmong(Iterable<String?> candidates, TextPack? pack);
-// l10n/text_pack.dart: a theme's own words and symbol names.
-TextPack, SymbolSpec
+const WordPack canoaWords;  // baseStrings as caney_core's pack
+
+// The lookup is caney_core's, not this package's:
+//   AppWords('es', app: canoaWords, brand: canoaBrand)('nav.store')
 ```

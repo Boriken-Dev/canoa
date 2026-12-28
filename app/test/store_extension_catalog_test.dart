@@ -120,7 +120,7 @@ void main() {
     expect(type.items(), isEmpty);
     final notice = type.notices!().single;
     expect(notice.problem, isTrue);
-    expect(notice.words(AppText.base), 'Extensions: the catalog source was not reachable: no network');
+    expect(notice.words(AppText.english), 'Extensions: the catalog source was not reachable: no network');
     host.failures.clear();
     await notice.retry!();
     expect(type.notices!(), isEmpty);

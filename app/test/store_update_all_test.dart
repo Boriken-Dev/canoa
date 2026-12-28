@@ -230,7 +230,7 @@ void main() {
         final names = RegExp(r'\{(\w+)\}');
         expect({for (final m in names.allMatches(spanish[key]!)) m.group(1)}, {for (final m in names.allMatches(english[key]!)) m.group(1)}, reason: key);
       }
-      expect(const AppText(language: 'es')('store.update_all_count', {'count': 2}), 'Actualizar todo (2)');
+      expect(AppText(language: 'es')('store.update_all_count', {'count': 2}), 'Actualizar todo (2)');
     });
   });
 

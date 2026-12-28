@@ -135,7 +135,7 @@ class ScheduledTasks extends ChangeNotifier {
   final ScheduleCall _call;
 
   /// Says a word of this page in the person's language; the page sets it, and the base English is used before it does.
-  String Function(String key, [Map<String, Object?> args]) say = AppText.base.call;
+  String Function(String key, [Map<String, Object?> args]) say = AppText.english.call;
 
   bool _disposed = false;
   List<ScheduledTask> _tasks = const [];

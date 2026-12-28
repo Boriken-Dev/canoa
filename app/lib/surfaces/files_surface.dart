@@ -712,7 +712,7 @@ class _FilesPanelState extends State<FilesPanel> {
           children: [
             Text(problem, key: const ValueKey('files problem')),
             const SizedBox(height: 8),
-            OutlinedButton(key: const ValueKey('files retry'), onPressed: () => unawaited(_loadRoots()), child: Text(t('shell.try_again'))),
+            OutlinedButton(key: const ValueKey('files retry'), onPressed: () => unawaited(_loadRoots()), child: Text(t('shell.tryAgain'))),
           ],
         ),
       );

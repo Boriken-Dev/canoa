@@ -290,7 +290,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
         image: _extension(id)?.image,
         installed: _installedCount(id),
         available: _discoverCount(id),
-        updates: _candidates(id, AppText.base).length,
+        updates: _candidates(id, AppText.english).length,
       ),
   ]);
 
@@ -424,7 +424,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
   String? _updateAllReason(BuildContext context, String id) {
     if (!_canUpdate(id)) return context.t('store.update_all_unsupported', {'type': _labelOf(id)});
     if (controller.busy != null) return context.t('store.update_all_busy');
-    if (_candidates(id, AppText.base).isEmpty) return context.t('store.update_all_none');
+    if (_candidates(id, AppText.english).isEmpty) return context.t('store.update_all_none');
     return null;
   }
 
@@ -662,7 +662,7 @@ class StoreSectionState extends State<StoreSection> with TickerProviderStateMixi
             ),
           ),
           UpdateAllButton(
-            count: _candidates(current, AppText.base).length,
+            count: _candidates(current, AppText.english).length,
             reason: _updateAllReason(context, current),
             onPressed: () => unawaited(_updateAll(current)),
             onReview: () => unawaited(_updateAll(current, review: true)),

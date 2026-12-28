@@ -7,12 +7,12 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:caney/appearance.dart' show AppWordsScope, CaneyWords;
 import 'package:caney/shell.dart' show ShellWordsScope;
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/files/viewers/file_sample.dart';
 import 'package:canoa/files/viewers/structured_viewer.dart';
 import 'package:canoa/l10n/app_text.dart';
-import 'package:canoa/l10n/shell_words.dart';
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/theme/look.dart';
@@ -64,7 +64,7 @@ Future<void> _draw(WidgetTester tester, Widget panel, Size size, Brightness brig
   await tester.pumpWidget(
     MaterialApp(
       theme: themeFor(LookId.canoa, brightness),
-      builder: (context, child) => AppTextScope(text: text, child: ShellWordsScope(words: CanoaShellWords(text), child: child!)),
+      builder: (context, child) => AppWordsScope(words: text, child: ShellWordsScope(words: text.shell, child: child!)),
       home: Scaffold(body: panel),
     ),
   );

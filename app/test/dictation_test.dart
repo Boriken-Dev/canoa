@@ -579,7 +579,7 @@ void main() {
 
   test('the words a speech service makes with no widget at hand follow the language shown', () async {
     final catalog = HostSpeechCatalog(HostControl.dialing(() async => AssistVoiceHost()));
-    addTearDown(() => AppText.current = AppText.base);
+    addTearDown(() => AppText.current = AppText.english);
     Future<String> failure() async {
       try {
         await catalog.assistBackend.start().toList();
@@ -589,7 +589,7 @@ void main() {
       return '';
     }
     expect(await failure(), 'This build cannot record audio yet.');
-    AppText.current = const AppText(language: 'es');
+    AppText.current = AppText(language: 'es');
     expect(await failure(), 'Esta versión todavía no puede grabar audio.');
     expect(catalog.assistBackend.name, 'El host (assist)');
     expect(catalog.assistBackend.where.words, startsWith('La grabación va a tu host'));

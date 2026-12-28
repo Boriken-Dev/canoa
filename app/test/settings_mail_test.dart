@@ -391,10 +391,10 @@ Future<void> _settle(WidgetTester tester) async {
 
 void spanishWords() {
   test('the list controls of a section read in Spanish and in English', () {
-    const es = AppText(language: 'es');
+    final es = AppText(language: 'es');
     expect(es('collection.remove'), 'Quitar');
     expect(es('collection.remove_title', {'name': 'work'}), '¿Quitar "work"?');
-    expect(const AppText()('collection.remove_title', {'name': 'work'}), 'Remove "work"?');
+    expect(AppText()('collection.remove_title', {'name': 'work'}), 'Remove "work"?');
     for (final key in baseStrings['en']!.keys.where((key) => key.startsWith('collection.'))) {
       expect(baseStrings['es']!.containsKey(key), isTrue, reason: key);
     }

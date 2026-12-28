@@ -7,6 +7,7 @@ library;
 
 import 'dart:io';
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
@@ -115,8 +116,8 @@ Future<void> _pump(WidgetTester tester, LimitsController controller, {Size size 
     ..physicalSize = size
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(AppTextScope(
-    text: AppText(language: language),
+  await tester.pumpWidget(AppWordsScope(
+    words: AppText(language: language),
     child: MaterialApp(
       theme: themeFor(LookId.canoa, Brightness.dark),
       home: Scaffold(
@@ -333,8 +334,8 @@ void main() {
         ..physicalSize = const Size(700, 190)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(AppTextScope(
-        text: AppText.base,
+      await tester.pumpWidget(AppWordsScope(
+        words: AppText.english,
         child: MaterialApp(
           theme: themeFor(LookId.canoa, Brightness.dark),
           home: Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: LimitStopCard(stop: LimitStop.of(meta)!, onContinue: () => continued++, onOpenLimits: () => opened++))),

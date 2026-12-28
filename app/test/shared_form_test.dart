@@ -4,6 +4,7 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/forms/form_words.dart';
 import 'package:canoa/forms/guatiao_library.dart';
@@ -37,8 +38,8 @@ const _form = {
 };
 
 Widget _page(Widget form, {String language = 'en'}) => MaterialApp(
-  home: AppTextScope(
-    text: AppText(language: language),
+  home: AppWordsScope(
+    words: AppText(language: language),
     child: Scaffold(body: SingleChildScrollView(child: form)),
   ),
 );
@@ -253,8 +254,8 @@ void main() {
   });
 
   test('FormWords.invalid names the single broken limit when keyword and limit are given, and keeps all declared limits when null', () {
-    final en = CanoaFormWords(const AppText(language: 'en'));
-    final es = CanoaFormWords(const AppText(language: 'es'));
+    final en = CanoaFormWords(AppText(language: 'en'));
+    final es = CanoaFormWords(AppText(language: 'es'));
     final boundedCode = FieldSchema(const {'type': 'string', 'minLength': 4, 'maxLength': 8});
     final boundedPort = FieldSchema(const {'type': 'integer', 'minimum': 1, 'maximum': 65535});
     final boundedItems = FieldSchema(const {'type': 'array', 'minItems': 2, 'maxItems': 5});

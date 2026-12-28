@@ -3,6 +3,7 @@
 // after the item it is in was drawn. Each test draws the conversation, changes the one thing, and looks again.
 import 'dart:convert';
 
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/chat/composer.dart';
 import 'package:canoa/chat/conversation_panels.dart';
 import 'package:canoa/chat/conversation_view.dart';
@@ -59,8 +60,8 @@ final class _Scene {
   Widget app() => MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: themeFor(LookId.canoa, brightness, density: ChatDensity.verbose),
-    home: AppTextScope(
-      text: AppText(language: language),
+    home: AppWordsScope(
+      words: AppText(language: language),
       child: Scaffold(
         body: ListenableBuilder(
           listenable: store,

@@ -184,7 +184,7 @@ void main() {
         ..status = SessionStatus.draft;
       rig.show(draft);
       await tester.pump();
-      expect(_divider('Resize the right panel'), findsNothing, reason: 'no empty panel beside the conversation');
+      expect(_divider('Resize Right panel'), findsNothing, reason: 'no empty panel beside the conversation');
       rig.show(rig.first);
       await tester.pump();
       expect(_body(SurfaceSlot.right).hitTestable(), findsOneWidget);
@@ -251,7 +251,7 @@ void main() {
       rig.layout.setPanelOpen(PanelSlot.right, true);
       await tester.pump();
       final firstRight = _rightWidth(tester);
-      await tester.drag(_divider('Resize the right panel'), const Offset(-100, 0));
+      await tester.drag(_divider('Resize Right panel'), const Offset(-100, 0));
       await tester.pumpAndSettle();
       expect(_rightWidth(tester), firstRight + 100);
       // The menu's command and the panel opened again before a frame is drawn: the panel stays, its size is cleared.
@@ -363,7 +363,7 @@ void main() {
       rig.layout.setPanelOpen(PanelSlot.right, true);
       await tester.pump();
       expect(_rightWidth(tester), 420);
-      final divider = _divider('Resize the right panel');
+      final divider = _divider('Resize Right panel');
       await tester.drag(divider, const Offset(-60, 0));
       await tester.pump();
       expect(_rightWidth(tester), 480);
@@ -496,7 +496,7 @@ void main() {
       await tester.pump();
       double height() => tester.getSize(_body(SurfaceSlot.bottom)).height + tester.getSize(find.byType(WorkPanelBar)).height + 1;
       expect(height(), 260);
-      final divider = _divider('Resize the bottom panel');
+      final divider = _divider('Resize Bottom panel');
       await tester.drag(divider, const Offset(0, -60));
       await tester.pump();
       expect(height(), 320);

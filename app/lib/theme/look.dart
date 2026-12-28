@@ -7,9 +7,9 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
-import 'package:canoa_client/l10n/text_pack.dart';
 import '../highlight/highlighted.dart' show codeSpansFor;
 import 'vendor_looks.dart';
+import 'package:caney/appearance.dart' show WordPack;
 
 /// The id of a look family. Canoa's own look and the terminal's are built in; every other is a family the host lists (`looks/list`,
 /// from the agents it loaded) or one a config names that it does not, which draws as Canoa's look and is kept as written.
@@ -65,7 +65,7 @@ final class CanoaLook extends ThemeExtension<CanoaLook> {
   final LookId id;
 
   /// The words and symbols this look sets in place of the base ones; null when it draws the base.
-  final TextPack? words;
+  final WordPack? words;
 
   static const String monospaceFont = 'monospace';
 
@@ -123,7 +123,7 @@ FamilyLook familyLook({
   double gap = 22,
   double padding = 12,
   VisualDensity density = VisualDensity.standard,
-  TextPack? words,
+  WordPack? words,
 }) => (
   canoa: CanoaLook(id: id, words: words),
   tokens: LookTokens(

@@ -186,8 +186,8 @@ void main() {
       expect(spanish.containsKey(key), isTrue, reason: '$key has no Spanish');
       expect({for (final m in placeholder.allMatches(spanish[key]!)) m.group(1)}, {for (final m in placeholder.allMatches(english[key]!)) m.group(1)}, reason: key);
     }
-    expect(const AppText(language: 'es')('content.cache.state', {'entries': 3, 'size': '1.0 KiB', 'max': '2.0 KiB'}), '3 documentos, 1.0 KiB de 2.0 KiB');
-    expect(const AppText(language: 'es')('content.try.verified', {'hash': 'SHA-256'}), 'SHA-256 verificado');
+    expect(AppText(language: 'es')('content.cache.state', {'entries': 3, 'size': '1.0 KiB', 'max': '2.0 KiB'}), '3 documentos, 1.0 KiB de 2.0 KiB');
+    expect(AppText(language: 'es')('content.try.verified', {'hash': 'SHA-256'}), 'SHA-256 verificado');
   });
 
   for (final (label, size) in [('desktop', const Size(1280, 1500)), ('phone', const Size(390, 1900))]) {

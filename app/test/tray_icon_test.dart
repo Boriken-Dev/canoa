@@ -4,12 +4,12 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:caney/appearance.dart' show WordPack;
 import 'package:canoa/brand.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
 import 'package:canoa/desktop/tray_icon.dart';
 import 'package:canoa/l10n/app_text.dart';
-import 'package:canoa_client/l10n/text_pack.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_test/flutter_test.dart';
@@ -113,18 +113,18 @@ void main() {
       final shell = await started();
       expect(icons, hasLength(1));
       expect(icons.single, endsWith(lookFor(LookId.canoa, ui.Brightness.dark).tokens.accent.toARGB32().toRadixString(16)));
-      await shell.applyAppearance(text: AppText.base, accent: _red);
+      await shell.applyAppearance(text: AppText.english, accent: _red);
       expect(icons, hasLength(2));
       expect(icons.last, endsWith('ffc0392b'));
-      await shell.applyAppearance(text: AppText.base, accent: _red);
+      await shell.applyAppearance(text: AppText.english, accent: _red);
       expect(icons, hasLength(2));
     });
 
     test('the menu and tooltip take the look\'s words, in its language', () async {
       final shell = await started();
       expect(labels(shell).first, 'Open ${Brand.name}');
-      const pack = TextPack(strings: {'es': {'tray.hosting': 'Anfitrión…'}, 'en': {'tray.settings': 'Preferences…'}}, defaultLanguage: 'en');
-      await shell.applyAppearance(text: const AppText(language: 'es', pack: pack), accent: lookFor(LookId.canoa, ui.Brightness.dark).tokens.accent);
+      const pack = WordPack(strings: {'es': {'tray.hosting': 'Anfitrión…'}, 'en': {'tray.settings': 'Preferences…'}}, defaultLanguage: 'en');
+      await shell.applyAppearance(text: AppText(language: 'es', look: pack), accent: lookFor(LookId.canoa, ui.Brightness.dark).tokens.accent);
       expect(labels(shell), ['Abrir ${Brand.name}', 'Anfitrión…', 'Preferences…', 'Ocultar en la bandeja', null, 'Salir de ${Brand.name}']);
       await shell.showWaiting(2);
       expect(labels(shell).first, 'Abrir ${Brand.name} (2 esperan por ti)');

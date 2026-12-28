@@ -1,5 +1,6 @@
 // Going back to before one of the person's messages, and editing it to send again: which message is which turn, the buttons on a
 // message and what they hand the app, the box an edit is written in, and the words in both languages.
+import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/chat/turn_actions.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/session_store.dart';
@@ -37,8 +38,8 @@ Future<void> _show(
     addTearDown(tester.view.resetDevicePixelRatio);
   }
   await tester.pumpWidget(
-    AppTextScope(
-      text: AppText(language: language),
+    AppWordsScope(
+      words: AppText(language: language),
       child: MaterialApp(
         home: Scaffold(
           body: ChatTranscript(

@@ -8,6 +8,11 @@ environment:
 
 # The same commits as app/pubspec.yaml: the app depends on this package by path, and one build has one of each.
 dependencies:
+  caney_core:
+    git:
+      url: https://github.com/Boriken-Dev/caney.git
+      path: packages/caney_core
+      ref: b49091a7a64c6133d284add5b04ae490e6b17bf5
   coqui_acp:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git

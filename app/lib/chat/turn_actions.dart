@@ -185,7 +185,7 @@ class _UserTurnState extends State<UserTurn> {
               tooltip: context.t('turn.rewind'),
               visualDensity: VisualDensity.compact,
               iconSize: 16,
-              icon: context.symbol('turn.rewind').build(size: 16),
+              icon: const SymbolIcon('turn.rewind', size: 16),
               onPressed: _busy ? null : () => unawaited(_run(widget.onRewind)),
             ),
             IconButton(
@@ -193,7 +193,7 @@ class _UserTurnState extends State<UserTurn> {
               tooltip: context.t('turn.edit'),
               visualDensity: VisualDensity.compact,
               iconSize: 16,
-              icon: context.symbol('turn.edit').build(size: 16),
+              icon: const SymbolIcon('turn.edit', size: 16),
               onPressed: _busy ? null : _startEdit,
             ),
           ],

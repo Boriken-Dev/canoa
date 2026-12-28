@@ -1,94 +1,61 @@
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:caney/appearance.dart' show AppSymbol, AppWords, AppWordsScope, CaneyWords, IconSymbol, WordPack;
 import 'package:caney/shell.dart' show ShellWordsScope;
-import 'package:canoa_client/l10n/words.dart';
+import 'package:canoa_client/brand.dart' show canoaBrand;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/look.dart';
 import 'base_text.dart';
-import 'shell_words.dart';
-import 'package:canoa_client/l10n/text_pack.dart';
 
-/// A symbol as it is drawn: an icon, or a glyph of text a theme put in its place.
-sealed class AppSymbol {
-  const AppSymbol();
+/// Canoa's words and symbols as the app's pack of caney's [AppWords]: the client's words, and an icon for each symbol's name.
+final WordPack canoaPack = WordPack(
+  defaultLanguage: baseLanguage,
+  strings: baseStrings,
+  symbols: {for (final MapEntry(:key, :value) in baseSymbols.entries) key: IconSymbol(value)},
+);
 
-  /// The symbol at [size], in [color] (the icon theme's when null).
-  Widget build({double? size, Color? color});
-}
+/// The words the app shows, in one language: caney's [AppWords] with Canoa's pack and brand under the look's own words.
+final class AppText extends AppWords {
+  AppText({String language = baseLanguage, WordPack? look}) : super(language, look: look, app: canoaPack, brand: canoaBrand);
 
-final class IconSymbol extends AppSymbol {
-  const IconSymbol(this.icon);
-  final IconData icon;
+  /// The words in English with no look's own, for a widget with no scope above it.
+  static final AppText english = AppText();
 
-  @override
-  Widget build({double? size, Color? color}) => Icon(icon, size: size, color: color);
-}
-
-final class GlyphSymbol extends AppSymbol {
-  const GlyphSymbol(this.glyph);
-  final String glyph;
-
-  @override
-  Widget build({double? size, Color? color}) => Builder(builder: (context) {
-    final style = DefaultTextStyle.of(context).style;
-    final base = IconTheme.of(context);
-    return SizedBox.square(
-      dimension: size ?? base.size ?? 24,
-      child: FittedBox(
-        child: Text(glyph, style: style.copyWith(color: color ?? base.color ?? style.color, fontWeight: FontWeight.w600, height: 1)),
-      ),
-    );
-  });
-}
-
-/// Every word and symbol the app shows, resolved for one language and one theme: the words as [Words] has them, and the
-/// symbols, the theme's when it sets one and the base one otherwise.
-@immutable
-final class AppText extends Words {
-  const AppText({super.language, super.pack});
-
-  /// The base text in English, for a widget with no scope above it.
-  static const AppText base = AppText();
-
-  /// The text the app is showing now, for the words made where no [BuildContext] is at hand (a failure a speech service reports):
+  /// The words the app is showing now, for those made where no [BuildContext] is at hand (a failure a speech service reports):
   /// [AppTextHost] sets it each time the language or look changes. It is read when the words are made, never kept.
-  static AppText current = base;
+  static AppText current = english;
 
-  /// The text of [context]'s theme and language; the base English where there is none.
-  static AppText of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppTextScope>()?.text ?? base;
+  /// The words of [context]'s language and look; [english] where there are none.
+  static AppText of(BuildContext context) => switch (context.dependOnInheritedWidgetOfExactType<AppWordsScope>()?.words) {
+    final AppText text => text,
+    _ => english,
+  };
 
-  /// How the symbol [name] is drawn: the theme's, or the base one (a blank square for a name nobody knows).
-  AppSymbol symbol(String name) {
-    final spec = pack?.symbols[name];
-    if (spec?.glyph != null) return GlyphSymbol(spec!.glyph!);
-    // A theme may point a symbol at another base symbol, never at one of its own.
-    return IconSymbol(baseSymbols[spec?.like] ?? baseSymbols[name] ?? Icons.crop_square);
+  /// The languages the person can choose with [look] in force, Canoa's and the look's, each by its code.
+  static List<String> offered(WordPack? look) => {...canoaPack.languages, ...?look?.languages}.toList()..sort();
+
+  List<String> get languages => offered(look);
+
+  /// The language to read in: [chosen] when it is offered, else the system's, else English.
+  static String resolveLanguage(String? chosen, WordPack? look) {
+    final available = offered(look);
+    for (final candidate in [chosen, PlatformDispatcher.instance.locale.languageCode]) {
+      if (candidate != null && available.contains(candidate)) return candidate;
+    }
+    return baseLanguage;
   }
 
-  /// The language to read in: [chosen] when text for it exists, else the system's, else English.
-  static String resolveLanguage(String? chosen, TextPack? pack) =>
-      Words.languageAmong([chosen, PlatformDispatcher.instance.locale.languageCode], pack);
+  @override
+  bool operator ==(Object other) => other is AppText && other.language == language && other.look == look;
 
   @override
-  bool operator ==(Object other) => other is AppText && other.language == language && other.pack == pack;
-
-  @override
-  int get hashCode => Object.hash(language, pack);
+  int get hashCode => Object.hash(language, look);
 }
 
-/// Makes [AppText.of] answer for the subtree.
-class AppTextScope extends InheritedWidget {
-  const AppTextScope({super.key, required this.text, required super.child});
-
-  final AppText text;
-
-  @override
-  bool updateShouldNotify(AppTextScope oldWidget) => oldWidget.text != text;
-}
-
-/// Builds the scope above the app's pages, for its own widgets and caney's shell: the language chosen in the config (the system's
-/// when null) and the text of the look in force, which follows the platform's language when it changes.
+/// Puts the words above the app's pages, for its own widgets, caney's and Flutter's: the language chosen in the config (the system's
+/// when null) and the words of the look in force, which follow the platform's language when it changes. It needs a `Localizations`
+/// above it, which a `MaterialApp`'s builder has.
 class AppTextHost extends StatefulWidget {
   const AppTextHost({super.key, required this.language, required this.child});
 
@@ -118,14 +85,28 @@ class _AppTextHostState extends State<AppTextHost> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final pack = context.canoaLook.words;
-    final text = AppText(language: AppText.resolveLanguage(widget.language, pack), pack: pack);
+    final look = context.canoaLook.words;
+    final text = AppText(language: AppText.resolveLanguage(widget.language, look), look: look);
     AppText.current = text;
-    return AppTextScope(text: text, child: ShellWordsScope(words: CanoaShellWords(text), child: widget.child));
+    // Flutter's own words (a date picker, the menu of a text field) are in the same language where Flutter has it, else English.
+    final parts = text.language.split('-');
+    final locale = Locale(parts.first);
+    return AppWordsScope(
+      words: text,
+      child: ShellWordsScope(
+        words: text.shell,
+        child: Localizations.override(
+          context: context,
+          locale: GlobalMaterialLocalizations.delegate.isSupported(locale) ? locale : const Locale(baseLanguage),
+          delegates: GlobalMaterialLocalizations.delegates,
+          child: widget.child,
+        ),
+      ),
+    );
   }
 }
 
-/// A named symbol, as the theme draws it.
+/// A named symbol, as the look draws it: the icon of [baseSymbols] where the look's words say nothing that can be drawn.
 class SymbolIcon extends StatelessWidget {
   const SymbolIcon(this.name, {super.key, this.size, this.color});
 
@@ -134,13 +115,10 @@ class SymbolIcon extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => AppText.of(context).symbol(name).build(size: size, color: color);
+  Widget build(BuildContext context) => AppSymbol(name, icon: baseSymbols[name] ?? Icons.crop_square, size: size, color: color);
 }
 
 extension AppTextContext on BuildContext {
-  /// The text [key] names in the theme and language in force.
+  /// The text [key] names in the look and language in force.
   String t(String key, [Map<String, Object?> args = const {}]) => AppText.of(this)(key, args);
-
-  /// The symbol [name] as the theme draws it.
-  AppSymbol symbol(String name) => AppText.of(this).symbol(name);
 }

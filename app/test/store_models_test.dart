@@ -175,7 +175,7 @@ void main() {
     expect(nothing.items(), isEmpty, reason: 'a library that lists none is a note, never a row');
     final note = nothing.notices!().single;
     expect(note.problem, isFalse);
-    expect(note.words(AppText.base), contains('Runner list'));
+    expect(note.words(AppText.english), contains('Runner list'));
     none.dispose();
   });
 
@@ -209,7 +209,7 @@ void main() {
     expect(type.items(), isEmpty, reason: 'an error is not a model');
     final notice = type.notices!().single;
     expect(notice.problem, isTrue);
-    expect(notice.words(AppText.base), 'Runner models: the model catalog was not listed: no network');
+    expect(notice.words(AppText.english), 'Runner models: the model catalog was not listed: no network');
     host.failures.clear();
     await notice.retry!();
     expect(type.notices!(), isEmpty);

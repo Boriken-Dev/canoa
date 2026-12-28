@@ -424,8 +424,8 @@ void main() {
   });
 
   test('every word of the page is in Spanish too, and an event the app has no words for is called what the host calls it', () {
-    const english = AppText();
-    const spanish = AppText(language: 'es');
+    final english = AppText();
+    final spanish = AppText(language: 'es');
     for (final id in _events) {
       final key = 'notifications.event.$id';
       expect(english.maybe(key), isNotNull, reason: key);

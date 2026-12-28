@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:caney_core/caney_core.dart' show AppBrand;
+
 /// What this build is called and how it names things, set by the build from the brand file (`app/brand.json`) as
 /// `--dart-define`s: the display name, the identifiers, the command line's name, the configuration file and the folders, the prefix of
 /// the environment variables the app reads, the accents and the mark. Without a definition a value is the brand file's own; `test/brand_test.dart` checks they agree.
@@ -51,3 +53,10 @@ abstract final class Brand {
     return decoded is Map<String, Object?> ? decoded : null;
   }
 }
+
+/// This build's names as words are filled with them: `{brand}`, `{short}`, `{cli}` (the command line's name) and `{config_file}`.
+const AppBrand canoaBrand = AppBrand(
+  name: Brand.name,
+  shortName: Brand.shortName,
+  names: {'cli': Brand.program, 'config_file': Brand.configFile},
+);

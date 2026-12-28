@@ -9,6 +9,7 @@ import '../store/store_jobs.dart';
 import '../theme/look.dart';
 import 'canoa_layout.dart';
 import 'layout_controls.dart';
+import 'package:caney/appearance.dart' show AppWordsScope;
 
 /// A shortcut as the person reads it on this platform: "Ctrl+B", or "⌘B" on a Mac.
 String shortcutLabel(String key) => defaultTargetPlatform == TargetPlatform.macOS ? '⌘$key' : 'Ctrl+$key';
@@ -154,8 +155,8 @@ class _CanoaFrameState extends State<CanoaFrame> {
 
 /// A panel in a window of its own as the app draws it: its words, zoom and selection, and [PanelInWindow] for its surfaces. Its
 /// notices are the window's, which the frame gives it.
-Widget _wrapWindow(BuildContext app, Widget child) => AppTextScope(
-  text: AppText.of(app),
+Widget _wrapWindow(BuildContext app, Widget child) => AppWordsScope(
+  words: AppText.of(app),
   child: PanelInWindow(
     child: InterfaceZoom(
       factor: app.findAncestorWidgetOfExactType<InterfaceZoom>()?.factor ?? 1,

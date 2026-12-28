@@ -103,7 +103,7 @@ Future<HostStatus> _probeHost(Connection connection, http.Client? client, Durati
 
 Future<HostStatus> _readHostList(Connection connection, http.Client ask, Uri list, Duration timeout) async {
   final reply = await ask.get(list).timeout(timeout);
-  if (reply.statusCode == 401) return HostStatus(HostState.refused, detail: AppText.base('portal_signin.server_needs_sign_in'));
+  if (reply.statusCode == 401) return HostStatus(HostState.refused, detail: AppText.english('portal_signin.server_needs_sign_in'));
   if (reply.statusCode != 200) return HostStatus(HostState.offline, detail: 'It answered ${reply.statusCode} for its list.');
   final host = ServedHost.parse(reply.body);
   if (host == null) return const HostStatus(HostState.offline, detail: 'That address does not serve a ${Brand.name} host\'s list.');

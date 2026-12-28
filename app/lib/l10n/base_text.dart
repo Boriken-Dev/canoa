@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 export 'package:canoa_client/l10n/base_text.dart';
 
-/// The base symbols by name: the icon each draws. A look's text may draw a name as a glyph, or as another of these.
+/// The app's symbols by name: the icon each draws. A look's words may draw a name as a glyph, or as another of these.
 const Map<String, IconData> baseSymbols = {
   'conversations': Icons.chat_bubble_outline,
   'hosts': Icons.lan_outlined,

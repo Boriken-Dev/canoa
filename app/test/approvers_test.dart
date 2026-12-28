@@ -176,8 +176,8 @@ void main() {
       expect(spanish[key], isNotNull, reason: 'es lacks $key');
     }
     expect(spanish.keys.where((key) => key.startsWith('approvers.')).toSet(), keys.toSet());
-    expect(const AppText(language: 'es')('approvers.title'), 'Aprobadores');
-    expect(const AppText()('approvers.title'), 'Approvers');
-    expect(const AppText(language: 'es')('approvers.removing', {'name': 'phone'}), '¿Quitar phone?');
+    expect(AppText(language: 'es')('approvers.title'), 'Aprobadores');
+    expect(AppText()('approvers.title'), 'Approvers');
+    expect(AppText(language: 'es')('approvers.removing', {'name': 'phone'}), '¿Quitar phone?');
   });
 }
