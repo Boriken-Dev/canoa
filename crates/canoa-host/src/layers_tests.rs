@@ -376,11 +376,15 @@ fn a_layer_may_say_to_the_client_only_what_its_prefix_allows_and_the_answer_is_n
     client
         .send(br#"{"jsonrpc":"2.0","id":3,"result":{}}"#)
         .expect("sent");
-    let reached: Vec<Vec<u8>> =
-        std::iter::from_fn(|| match raw.receive(Some(Duration::from_millis(200))) {
-            Ok(Some(message)) => Some(message),
-            _ => None,
-        })
+    // A loaded machine may take long over the two that are not the agent's; after the third, silence shows that nothing follows.
+    let first = raw
+        .receive(Some(Duration::from_secs(30)))
+        .expect("a message");
+    let reached: Vec<Vec<u8>> = first
+        .into_iter()
+        .chain(std::iter::from_fn(|| {
+            raw.receive(Some(Duration::from_millis(200))).ok().flatten()
+        }))
         .collect();
     assert_eq!(reached.len(), 1, "{reached:?}");
     assert!(String::from_utf8_lossy(&reached[0]).contains("\"id\":3"));
