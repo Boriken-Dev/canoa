@@ -17,12 +17,12 @@ package and is self-contained. Development documentation lives with the source a
 MSRV 1.89, edition 2024. A default build depends on `coqui-builder` and `thiserror` and has no
 driver: it reads a `Location`, a `Schema`'s text, a `Row` and the `Lease` rule. `Database`,
 `DatabaseBuilder`, `TransactionBuilder`, `Transaction`, `Access`, `Isolation`, `Stats`, `Leases`,
-`Claims`, `Listener`, `Event` and `Notification` exist with `sqlite` or `postgres`; only `postgres`
+`Claims`, `Listener`, `Event`, `Notification` and `FileAccess` exist with `sqlite` or `postgres`; only `postgres`
 listens. The crate holds no `unsafe` (`#![forbid(unsafe_code)]`), no `static` and no logger;
 with a driver it emits `tracing` events at `debug`, and one at `warn` (Records, "One question").
 
 The root re-exports `Database`, `DatabaseBuilder`, `TransactionBuilder`, `Transaction`, `Access`,
-`Isolation`, `Stats`, `Answer`, `Lease`, `Leases`, `Claims`, `Listener`, `Event`, `Notification`, `Dialect`, `Error`, `ErrorKind`, `Result`, `Location`, `TlsMode`, `Schema`,
+`Isolation`, `Stats`, `FileAccess`, `Answer`, `Lease`, `Leases`, `Claims`, `Listener`, `Event`, `Notification`, `Dialect`, `Error`, `ErrorKind`, `Result`, `Location`, `TlsMode`, `Schema`,
 `SchemaBuilder`, `Text`, `Settings`, `Row` and `Value`. The modules `location` (`redact`), `tls`
 (`postgres`), `testing` (`testing`) and `records` (`records`) are public.
 
@@ -86,6 +86,7 @@ impl Database {
     pub fn settings(&self) -> &Settings;
     pub fn non_defaults(&self) -> Vec<coqui_builder::NonDefault>;
     pub fn stats(&self) -> Stats;                                   // { transactions, statements }
+    pub fn file_access(&self) -> Option<FileAccess>;                // who may reach the SQLite file; None for a server or memory
     pub fn read<T, E: From<Error>>(&self, work: impl FnOnce(&mut Transaction<'_>) -> Result<T, E>) -> Result<T, E>;
     pub fn read_lone<T, E: From<Error>>(&self, work: impl FnOnce(&mut Transaction<'_>) -> Result<T, E>) -> Result<T, E>;
     pub fn read_one(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>>;
@@ -95,9 +96,11 @@ impl Database {
     pub fn listen(&self, channels: &[&str]) -> Result<Listener>;           // PostgreSQL; Unsupported on SQLite
     pub fn listens(&self) -> bool;                                         // whether listen and notify work: PostgreSQL
     pub fn compact(&self) -> Result<()>;                                   // VACUUM; SQLite also empties its log
+    pub fn copy_to(&self, path: &Path) -> Result<()>;                      // SQLite, to a new file; Unsupported on PostgreSQL
 }
 
 #[non_exhaustive] pub struct Answer { pub columns: Vec<String>, pub rows: Vec<Row> }   // Debug, Clone, PartialEq
+#[non_exhaustive] pub enum FileAccess { OwnerOnly, Others { mode: u32 }, Unknown }   // Debug, Clone, Copy, PartialEq, Eq, Hash
 ```
 
 `Database` is `Send + Sync`. Its calls block the calling thread: async code calls them through
@@ -128,11 +131,26 @@ thread, waiting at most a second.
   so the log empties and the file shrinks, each on one connection with no transaction open;
   PostgreSQL runs `VACUUM`. It holds the database's lock for as long as the rewrite takes
   (`TimedOut` after `busy_timeout` on SQLite). `PermissionDenied` when read-only.
+- **`copy_to(path)`** copies a SQLite database to a new file while it is read and written: whole, and as
+  one moment had it. It is SQLite's online backup inside one read transaction, on a connection of its own
+  (a database in memory is read through the pool), so it ends however busy the writers are and, in WAL
+  mode, holds up none of them; the log grows until it is done. In another journal mode a writer waits for
+  it. There may be nothing at `path`, a link included (`Conflict`, left as it is). The copy is its owner's
+  alone on Unix (mode `0600` from the call that makes it; made by the superuser in another user's folder,
+  that user's) and takes its folder's access list on Windows. It is written as
+  `<path>.<16 hex digits>.part` and named when whole: a failure removes it, a process killed meanwhile
+  leaves the `.part` file, or an empty file at `path` when killed in the instant before the rename.
+  `InvalidLocation` for a folder that does not exist, `PermissionDenied` for one that may not be written,
+  `TimedOut` for a lock held past `busy_timeout`. It works on a database opened read-only. PostgreSQL is
+  `Unsupported`: use `pg_dump`.
 - **`transaction(access).isolation(level).run(work)`**: `Access::{Read, Write}` and
   `Isolation::{ReadCommitted, RepeatableRead, Serializable}`; SQLite takes any isolation and stays
   serializable.
-- A transaction is never retried for the caller. A connection the server closed before it began is
-  replaced and the begin tried once more; a closed one found at checkout is replaced.
+- On PostgreSQL a transaction's `START TRANSACTION` goes out in the same flush as its first statement
+  (one round trip for both), and a transaction that runs no statement sends nothing; a serializable one
+  begins at once. A transaction is never retried for the caller. A connection the server closed before
+  the transaction began is replaced, and the begin and the first statement sent again once (nothing of
+  the transaction had committed); a closed one found at checkout is replaced.
 
 ```rust
 pub struct DatabaseBuilder;   // #[must_use]; every setter takes and returns self
@@ -154,6 +172,7 @@ impl DatabaseBuilder {
     pub fn session_setting(self, name: impl Into<String>, value: impl Into<String>) -> Self;   // PostgreSQL only
     pub fn sqlite_pragma(self, name: impl Into<String>, value: impl Into<String>) -> Self;    // SQLite only
     pub fn read_only(self, yes: bool) -> Self;                                 // default false
+    pub fn owner_only(self, yes: bool) -> Self;                                // default true; SQLite on Unix
     pub fn schema(self, schema: Schema) -> Self;
     pub fn tls_roots(self, roots: tls::Roots) -> Self;                          // postgres
     pub fn tls_client_config(self, config: Arc<rustls::ClientConfig>) -> Self;  // postgres
@@ -166,6 +185,15 @@ impl DatabaseBuilder {
 parameters, and `-c` in its `options`, win over the builder's settings; the builder fills only what
 the location leaves out. A dialect whose cargo feature is off is `Unsupported`; `pool_size(0)` and a
 `session_setting` name that is not an identifier (`extension.name` is allowed) are `Usage`.
+On PostgreSQL the three timeouts (`statement_timeout`, `lock_timeout`, `idle_in_transaction_timeout`)
+travel with the connection's startup as `-c` options, so a connection costs one round trip and the
+timeouts none; the other session settings are `SET` statements after it. A server that refuses
+startup options (PgBouncer answers `unsupported startup parameter: options`, SQLSTATE `08P01`; a
+server that does not know a setting answers `unrecognized configuration parameter`) is asked again
+without them, its timeouts are sent with `SET`, and the connections after it start that way. A
+pooler that accepts the option and ignores it (`ignore_startup_parameters = options`) leaves the
+timeouts unset with no error: set them on the role or the database, or in the location's own
+`options`, behind such a pooler.
 `session_setting` values are quoted as literals; each is sent with `SET` on every new connection
 unless the location's `options` set that name. **`session_setting` applies to PostgreSQL only; SQLite
 ignores it.** SQLite's per-connection settings are `sqlite_pragma(name, value)`: each runs
@@ -179,13 +207,33 @@ ignores pragmas. The bundled SQLite is built with `foreign_keys` on, and `synchr
 **`read_only(true)`** (`Settings::read_only`) makes a database that can only be read. SQLite opens the
 file with `SQLITE_OPEN_READ_ONLY` and `query_only` on, never switches the journal mode, makes no file
 (a missing one fails to open) and reads the file's header, so a file or a directory that cannot be
-written is no obstacle, and a file that is not a database fails `open` as `InvalidData`; a database
-already in WAL mode needs its directory writable for the `-shm` file, or the log files present.
+written is no obstacle, and a file that is not a database fails `open` as `InvalidData`. A database in
+WAL mode in a directory that cannot be written, where SQLite cannot make its `-shm`, opens as SQLite's
+`immutable` when there is no `-wal` beside it or an empty one. **Nobody may write to the file meanwhile**:
+SQLite takes no lock on it then and does not look for changes. The crate looks at the file's length and
+time around each transaction and answers `Contended` for one it changed under (read again); that is a help
+and no guarantee. With a `-wal` that holds something, `open` is `LogWaiting`, never the older state the file
+alone holds: open the database once where its directory can be written. A file of 0 bytes beside a `-wal` that
+holds something is `LogWaiting` anywhere, and the log is left (SQLite would remove it unread). Only
+`read_only` does any of this.
 PostgreSQL sets `default_transaction_read_only = on` on each connection. Any write transaction
 (`write`, `transaction(Access::Write)`, and so a `schema` given to the builder), a statement that
-writes, and `compact` are `PermissionDenied`. A `records::Store` opened on it only checks: the schema
-never opened here, or at a version below the stored one, is `SchemaLacking`; one above is
+writes, and `compact` are `PermissionDenied`. A `records::Store` opened on it only checks: a database
+with no table at all (a SQLite file of 0 bytes included) is `NoStore`; the schema never opened in one that
+holds other tables, or at a version below the stored one, is `SchemaLacking`; one above is
 `SchemaNewer`; what a writer would have made or changed is `SchemaLacking` too, and nothing is made.
+
+**`owner_only`** (`Settings::owner_only`, on by default) makes a SQLite file the database makes its
+owner's alone. On Unix the file has mode `0600` from the call that makes it (there is no moment at which
+others may open it), and SQLite gives the `-wal`, `-shm` and `-journal` it makes beside it, then or
+later, the file's mode and owner whatever the umask. Made by the superuser in another user's folder, the
+file is given to that user and group. A link to nothing in the file's place is `InvalidLocation`, and
+nothing is made through it; a link to a file opens the file. A file that is there keeps the permissions
+it has: `Database::file_access()` tells them at each call, `OwnerOnly`, `Others { mode }` (the bits of
+the file, its `-wal` and its `-shm` together) or `Unknown`, and the caller decides (narrow the file while
+nothing has it open: a log that is there keeps its own). Only Unix does it: on Windows a new file takes
+its folder's access list and `file_access` is `Unknown`. A URI filename (`sqlite:file:…`) is made by
+SQLite and the umask. `false` leaves every file to SQLite and the umask, as before.
 
 ## Transactions (`Transaction`)
 
@@ -233,17 +281,20 @@ impl Row {
 
 An accessor is `InvalidData` for a missing column, a `NULL` where there must be none, or another type;
 the message names the column and the types, never the value. PostgreSQL `BOOL` and `INT2` columns
-come back as `Int`, and an `Int` binds to a `BOOL`, `INT2`, `INT4`, `INT8` or `FLOAT8` parameter
-(refused if it does not fit). Other column types are read as text: cast what has no `Value` form
-(`::text`).
+come back as `Int`. Other column types are read as text: cast what has no `Value` form (`::text`).
 
-**PostgreSQL parameter types.** Binding accepts a parameter PostgreSQL infers as `BOOL`, `INT2`,
-`INT4`, `INT8`, `FLOAT8`, `TEXT`, `VARCHAR` or `BYTEA` (`Real` binds to `FLOAT8`, `Int` to those that
-fit it). A parameter the server infers as anything else (`box`, `jsonb`, `timestamptz`, `float4`,
-`uuid`, `numeric`, ...) fails at bind time, before the statement runs. Cast in the SQL so the server
-infers a bindable type: `::text::box`, `::text::jsonb`, `::text::timestamptz`, and for a
-`Real` into `float4` (`real`) `::float8::real`. Reading goes the other way: select `col::text`, or
-`col::float8` for a `float4`.
+**PostgreSQL parameter types.** A statement with parameters is one round trip, in a transaction and
+alone (`query`, `execute`, `read_statement`, `read_one`): nothing is prepared first. The server infers
+each parameter's type from the SQL, as for a prepared statement, and reads the value's text for it:
+an `Int` as its digits, a `Real` as its shortest decimal text (`NaN`, `inf`), a `Text` as it is, `Null`
+as `NULL`. So `1` is a `bool`, an `int4` or a `numeric` as the SQL needs, and a `box`, `jsonb`,
+`timestamptz`, `float4`, `uuid` or `numeric` parameter takes its text with no cast (`::text::box` still
+works). A value the inferred type cannot read (an integer past `int2` or other than 0 and 1 for a `bool`,
+`{not json` for `jsonb`) is the
+server's refusal (`Other`) and writes nothing. A `Bytes` goes as raw bytes, which `bytea` and `text`
+read alike. A parameter nothing in the SQL types (`SELECT $1`) is the server's refusal, as before.
+Reading goes the other way: select `col::text`, or `col::float8` for a `float4`. A `read_statement`
+that answers no row asks the server for its column names in a second round trip.
 
 ## Schemas (`Schema`, `SchemaBuilder`, `Text`)
 
@@ -407,8 +458,8 @@ was down is lost**, so read your state again on `Reconnected`. `recv` and `try_r
 dropped and a single `Event::Lagged` takes their place: it means the same as `Reconnected`, read your
 state again. Events that come after it queue in order behind it, and a reader that keeps up never sees
 it. On SQLite,
-`listen` and `notify` are `Unsupported`: one process holds a SQLite database, so its events stay in
-process, and the crate offers no polling.
+`listen` and `notify` are `Unsupported`: SQLite tells no other process of a write, and the crate offers no
+polling. Several processes may have one file open (Gotchas); ask `counter_of` whether another has written.
 
 ## Records (`coqui_db::records`, `records`)
 
@@ -546,6 +597,8 @@ pub struct Store;   // Debug
 impl Store {
     pub fn open(location: Location, schema: &RecordSchema, settings: Settings) -> Result<Store>;
     pub fn with_database(database: Database, schema: &RecordSchema) -> Result<Store>;
+    pub fn open_schemas(location: Location, schemas: &[&RecordSchema], settings: Settings) -> Result<Store>;   // several schemas, asked once
+    pub fn with_schemas(database: Database, schemas: &[&RecordSchema]) -> Result<Store>;   // the first of the list is `schema()`; one question and one check for all
     pub fn attach(&mut self, schema: &RecordSchema) -> Result<()>;   // another schema's tables, in the same transactions
     pub fn check(&self) -> Result<()>;       // the whole check an open may skip, of every schema opened or attached; writes nothing
     pub fn retire(&self, name: &str, rows: Retire) -> Result<Vec<Retired>>;   // drops a schema's tables and bookkeeping
@@ -1149,12 +1202,20 @@ pub struct LeaseRecord { pub name: String, pub holder: String, pub expires: Time
   given twice is one branch, `1` beside `1.0` and two values of an instant column are not split at all (they
   may be one value). SQLite takes at most 500 terms in a compound SELECT, so on SQLite more than 500 branches
   read as one query whatever `branch_limit` says (`explain` and the warning say so, for `lanes` too). The
-  database plans every branch: `needs x 2 states` branches measured on 64,000 rows (mostly done), a claim of 10
-  rows / an empty claim, Windows, a loaded machine, so read the ratios: PostgreSQL 20 branches 10 / 5-7 ms, 64
-  branches 41-60 / 24-47 ms, 128 branches 65-91 / 60-71 ms (planning is nearly all of it); SQLite 20 branches
-  8 / 2-3 ms, 64 branches 12-22 / 8-9 ms, 128 branches 18 / 18 ms. Count the branches a claim needs
-  (`explain`) before raising `branch_limit`; on PostgreSQL the cost is the planning of each branch, so a few
-  dozen branches is the sweet spot.
+  database plans every branch of a union, so on SQLite the cost grows with the number of branches; on PostgreSQL a
+  claim with lists is one join over the lists (`(VALUES ...)` of each list, cross joined, then a `LATERAL`
+  probe of the index per combination stopped at the limit, the best kept; text and integer columns), planned once
+  whatever the lengths, so `branch_limit` there bounds the index probes of a claim and not the planning. Measured
+  on a quiet WSL machine (shared PostgreSQL, 64,000 rows, mostly done, 11 and 60 needs in the table, the planning
+  of a claim (`explain`, which plans and does not run) and an empty claim, `needs x 2 states` branches, three runs
+  of 128): as a union of branches, PostgreSQL 20 branches planning 5.6-7.2 ms, empty claim 3.7-3.9 ms; 64
+  branches 12-16 ms, 8-8.6 ms; 128 branches 15.7-18.5 ms, 12.7-17.5 ms; 500 branches 102-113 ms, 82-97 ms; as one
+  join, 20 branches 3.1-4.0 ms, 2.7-3.0 ms; 64 branches 2.9-3.2 ms, 2.8-3.0 ms; 128 branches 2.7-3.9 ms,
+  2.6-3.7 ms; 500 branches 7.0-7.4 ms, 5.2-5.7 ms (an earlier 12 ms sample at 128 on a busy laptop was noise).
+  SQLite stays on branches: 20 branches 2-7 ms planning, 128 branches 12-21 ms, 500 branches 63-88 ms. `explain`'s first line says which shape a claim has.
+  `Claims::lanes` stays a union of recursive branches. Statements are sent unnamed (`query_typed`): nothing is
+  prepared or kept, so every execution is parsed and planned; a named statement kept per connection with an
+  array parameter would let a generic plan be reused, and was not needed for 128 values in under 10 ms.
 - **The lanes present.** `Claims::lanes(tx, "lane", max)` answers (`Lanes { values, more }`) the distinct
   values of a text column among the rows a claim could take now, by jumping from value to value in the
   index (a recursive `min(lane) > last` per branch), so its cost follows the number of values asked
@@ -1468,6 +1529,7 @@ Limits:
     pub session_settings: BTreeMap<String, String>,   // PostgreSQL only
     pub sqlite_pragmas: BTreeMap<String, String>,     // SQLite only
     pub read_only: bool,                              // false: see `read_only`
+    pub owner_only: bool,                             // true: a SQLite file it makes is its owner's alone (Unix)
 }
 impl Settings { pub fn non_defaults(&self) -> Vec<NonDefault>; }
 ```
@@ -1489,16 +1551,17 @@ impl Error {
     pub fn constraint(&self) -> Option<&str>;    // the declared unique a Conflict broke
 }
 #[non_exhaustive] pub enum ErrorKind {
-    Conflict, TimedOut, PermissionDenied, Unreachable, ConnectionLost, InvalidLocation,
-    Unsupported, SchemaNewer, SchemaLacking, InvalidData, Contended, Usage, Other,
+    Conflict, TimedOut, PermissionDenied, LogWaiting, Unreachable, ConnectionLost, InvalidLocation,
+    Unsupported, SchemaNewer, SchemaLacking, NoStore, InvalidData, Contended, Usage, Other,
 }
-impl From<Error> for std::io::Error   // AlreadyExists, TimedOut, PermissionDenied, ConnectionRefused,
-                                      // ConnectionAborted, InvalidInput, Unsupported (twice),
-                                      // InvalidData (twice), ResourceBusy, Other (twice), in
+impl From<Error> for std::io::Error   // AlreadyExists, TimedOut, PermissionDenied (twice),
+                                      // ConnectionRefused, ConnectionAborted, InvalidInput,
+                                      // Unsupported (twice), InvalidData, NotFound, InvalidData,
+                                      // ResourceBusy, Other (twice), in
                                       // ErrorKind order
 ```
 
-SQLite's own codes map as follows: a unique or key constraint is `Conflict`, busy and locked
+`Conflict` is also something at the path of a `copy_to`. SQLite's own codes map as follows: a unique or key constraint is `Conflict`, busy and locked
 `TimedOut`, `SQLITE_READONLY` (and PostgreSQL's read-only transaction) `PermissionDenied`, a file that
 is not a database or is damaged (`SQLITE_NOTADB`, `SQLITE_CORRUPT`) `InvalidData`, and a second
 statement where one was asked `Usage`.
@@ -1598,6 +1661,11 @@ user may create schemas) and `COQUI_SQL_TEST_POSTGRES_TLS_URL` (a TLS-only serve
 - A location's own parameters win over the builder's settings.
 - `pool_size` defaults to 1: one call at a time. SQLite connections of a pool share the file in WAL
   mode; a second writer waits for `busy_timeout`.
+- **Several processes on one SQLite file** (a daemon and a command line) work, on one machine and a local
+  disk: WAL needs shared memory, so never a network share. Readers carry on while one process writes, a
+  second writer waits for `busy_timeout`, then `TimedOut`. Events do not cross. `RecordTx::counter_of(tables)`
+  in a `read` is one statement and moves whenever a process writes one of the tables through a `Store`; a
+  write by plain SQL does not move it.
 - A notification channel belongs to the whole PostgreSQL database, not to a schema: handles on
   different schemas of one database hear each other on a shared name. Tests give each channel a name of
   their own.

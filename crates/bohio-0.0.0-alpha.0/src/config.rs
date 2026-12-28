@@ -1317,6 +1317,9 @@ pub struct ShellConfig {
     /// What happens to a session's program tree when the host itself dies without ending it, as
     /// `[execution] host_death` does for processes. Default `kill`.
     pub host_death: HostDeath,
+    /// How long a question the source asks while it opens may stand before it ends as `timed_out`; a source may ask for
+    /// less. Same units as `link.recheck`; not zero. Default `2m`.
+    pub ask_timeout: Span,
 }
 
 impl Default for ShellConfig {
@@ -1330,6 +1333,7 @@ impl Default for ShellConfig {
             drain_quiet: Span(Duration::from_millis(200)),
             kill_wait: Span(Duration::from_secs(2)),
             host_death: HostDeath::default(),
+            ask_timeout: Span(Duration::from_secs(120)),
         }
     }
 }
@@ -2080,6 +2084,14 @@ pub struct SecretsConfig {
     /// Whether a sensitive setting may hold the secret itself instead of a reference. A literal is then in the configuration
     /// file and its backups, readable by whoever reads them; logged `non-default:`. Lowest layer only. Default `false`.
     pub allow_literal: bool,
+    /// The Guácara configuration file whose vaults a `secret:INSTANCE/ITEM#FIELD` reference names, an absolute path. Lowest
+    /// layer only. Default `None`: `guacara/guacara.cfg` in the node account's own configuration directory. The `bohio` command
+    /// reads it, when built with the feature `guacara`.
+    pub guacara: Option<PathBuf>,
+    /// Whether the provider libraries that file names are loaded: each runs as the node's own account, and must pass
+    /// `[providers] check_access`. `true` is logged `non-default:`. Lowest layer only. Default `false`: a vault that needs one
+    /// is refused, and the providers built in work.
+    pub guacara_libraries: bool,
 }
 
 impl Default for SecretsConfig {
@@ -2089,6 +2101,8 @@ impl Default for SecretsConfig {
             check_access: true,
             group_readable: false,
             allow_literal: false,
+            guacara: None,
+            guacara_libraries: false,
         }
     }
 }
@@ -2518,6 +2532,9 @@ impl NodeConfig {
         if self.shell.poll_interval.0.is_zero() {
             return Err(invalid("shell.poll_interval", "must not be zero"));
         }
+        if self.shell.ask_timeout.0.is_zero() {
+            return Err(invalid("shell.ask_timeout", "must not be zero"));
+        }
         let sessions = &self.sessions;
         for (key, zero) in [
             ("sessions.max_detached", sessions.max_detached == 0),
@@ -2638,6 +2655,15 @@ impl NodeConfig {
         }
         if self.secrets.max_bytes == 0 {
             return Err(invalid("secrets.max_bytes", "must be at least 1"));
+        }
+        // A service has no useful working directory. `/etc/..` counts as absolute on every platform, as for `providers.ld_so`.
+        if self
+            .secrets
+            .guacara
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute() && !path.to_string_lossy().starts_with('/'))
+        {
+            return Err(invalid("secrets.guacara", "must be an absolute path"));
         }
         if self
             .providers

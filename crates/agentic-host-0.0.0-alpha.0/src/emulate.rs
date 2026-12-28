@@ -22,7 +22,7 @@ use guatiao::library::{Object, ProviderError};
 use guatiao::{FromValue, Schema, ToValue};
 
 use crate::exec::{ExecSource, Process, STDERR, STDOUT};
-use crate::files::{DirReader, Directory, File, FilesSource, failure, word};
+use crate::files::{DirReader, Directory, File, FileOffers, FilesSource, failure, word};
 use crate::model::{DirEntryModel, ExecStart, FileStat, OpenModel, SourceInfo, TimeModel, VfsStat};
 use crate::vocab;
 
@@ -47,6 +47,9 @@ pub struct ShellFilesSettings {
     /// The shell's program, found on the system's own `PATH`. Default `sh`.
     #[map(default)]
     pub shell: ShellProgram,
+    /// Whether hard links are offered. Off for a system whose shell may not make one. Default `true`.
+    #[map(default = true)]
+    pub hard_links: bool,
 }
 
 impl Default for ShellFilesSettings {
@@ -55,6 +58,7 @@ impl Default for ShellFilesSettings {
             deadline_ms: 60_000,
             max_output: 64 * 1024 * 1024,
             shell: ShellProgram::Sh,
+            hard_links: true,
         }
     }
 }
@@ -305,26 +309,21 @@ impl FilesSource for ShellFiles {
             SET_READONLY, SET_TIMES, STATVFS, SYMLINK, SYNC, WRITE,
         };
         let exec = self.exec.describe()?;
-        let info = SourceInfo::new(
-            &self.provider,
-            &[
-                READ,
-                WRITE,
-                SYMLINK,
-                HARD_LINK,
-                SET_MODE,
-                SET_READONLY,
-                POSIX_PATHS,
-            ],
-            &[
-                CONFINED,
-                ATOMIC_REPLACE,
-                SET_TIMES,
-                SYNC,
-                STATVFS,
-                LIST_STATS,
-            ],
-        );
+        let mut offers = alloc::vec![READ, WRITE, SYMLINK, SET_MODE, SET_READONLY, POSIX_PATHS];
+        let mut lacks = alloc::vec![
+            CONFINED,
+            ATOMIC_REPLACE,
+            SET_TIMES,
+            SYNC,
+            STATVFS,
+            LIST_STATS,
+        ];
+        if self.settings.hard_links {
+            offers.push(HARD_LINK);
+        } else {
+            lacks.push(HARD_LINK);
+        }
+        let info = SourceInfo::new(&self.provider, &offers, &lacks);
         Ok(if exec.available {
             info
         } else {
@@ -527,6 +526,9 @@ impl Directory for ShellDirectory {
     }
 
     fn hard_link(&self, from: &str, to: &str) -> Result<(), ProviderError> {
+        if !self.shell.settings.hard_links {
+            return Err(failure(word::UNSUPPORTED, "this source makes no hard link"));
+        }
         let script = alloc::format!(
             "a={}; b={}; [ -e \"$a\" ] || exit {EXIT_NOT_FOUND}; if [ -e \"$b\" ] || [ -L \"$b\" ]; then exit {EXIT_EXISTS}; fi; \
              ln -- \"$a\" \"$b\"",
@@ -621,6 +623,8 @@ fn block_for(offset: u64) -> u64 {
     }
     block
 }
+
+impl FileOffers for ShellFile {}
 
 impl File for ShellFile {
     fn read_at(&self, offset: u64, dst: &mut [u8]) -> Result<u64, ProviderError> {

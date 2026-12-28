@@ -201,6 +201,8 @@ with file, line, column and key (a value of the file is never quoted). Defaults:
 | `[secrets] check_access` | `true` | a `file:` secret must be the node's account's and closed to the group and others; `false` reads any and logs `non-default:`; lowest layer only |
 | `[secrets] group_readable` | `false` | accept a `file:` secret of mode `0640` owned by the node's account or root (Unix), logged `non-default:`; lowest layer only |
 | `[secrets] allow_literal` | `false` | let a sensitive setting hold the secret itself instead of a reference, logged `non-default:`; lowest layer only |
+| `[secrets] guacara` | none | the Guácara configuration file whose vaults `secret:INSTANCE/ITEM#FIELD` names, an absolute path; none is `guacara.cfg` of the node's account. Read by the command built with the feature `guacara`, and held to the ownership rule of a layer; lowest layer only |
+| `[secrets] guacara_libraries` | `false` | load the provider libraries that file names, each as the node's account and under `[providers] check_access`; `true` logs `non-default:`; lowest layer only |
 | `[providers] paths` | empty | provider libraries mapped at start: files, or directories of `.so`/`.dll`/`.dylib`; only a library that declares a Bohío kind (`bohio_terminal`, `bohio_desktop`, `bohio_power`, `bohio_media`, `bohio_exec`, `bohio_files`) is mapped. Empty: nothing is read or loaded. A statically linked Linux build (x86_64, aarch64) maps them through the system's own `ld.so` and glibc, started inside the node (glibc and its dynamic linker must exist; one foreign C library per process, which takes signal 33); an empty path is refused |
 | `[providers] dlopen` | `auto` | which loader maps a library: `auto` (the system's `ld.so` and glibc on a static Linux build, the platform's loader elsewhere), `system` (never the foreign one: a static build then loads nothing) or `foreign` (always it); not `auto` logs `non-default:` |
 | `[providers] ld_so` | unset | the dynamic linker the foreign loader enters when it is not at the usual path (`/lib64/ld-linux-x86-64.so.2`, `/lib/ld-linux-aarch64.so.1`); an absolute path (a relative one is refused when the file is read); mapped and run, so only the lowest layer sets it; the first node of a process sets the loader's settings, and a later node's different ones are not applied (it logs a warning); a file that is not a linker is refused (`ld-linux*`, `ld64*`) |
@@ -217,6 +219,7 @@ with file, line, column and key (a value of the file is never quoted). Defaults:
 | `[shell] poll_interval` | `20ms` | how often a session looks at its program and its stream; not zero |
 | `[shell] drain_quiet` | `200ms` | how long the terminal must stay quiet after the program exited before the session ends |
 | `[shell] kill_wait` | `2s` | how long the host waits for the output reader after the tree was ended before it reports the exit regardless |
+| `[shell] ask_timeout` | `2m` | how long a question the source asks while it opens may stand before it is `timed_out`; a source may ask for less; not zero |
 
 **Layers.** `Layers::load` reads each file alone (syntax, unknown keys, types: the error names the file, line, column and key) and then merges them with
 `anycfg` over `toml::Value`: tables merge by key, arrays and scalars replace (an array is one setting, so a higher layer can narrow a root list or `[[listen]]`;
@@ -232,7 +235,7 @@ checks the system file when it exists, as `serve` checks every layer.
 ## Peer grants (`bohio::policy`)
 
 ```rust
-#[non_exhaustive] pub enum Permission { Info, FsRead, FsWrite, Exec, Shell, Admin, ForwardConnect, GuiView, GuiInput, GuiClipboard, ForwardListen, Session, Power, Media, Vscode }   // Ord; names "info","fs.read","fs.write","exec","shell","admin","forward.connect","gui.view","gui.input","gui.clipboard","forward.listen","session","power","media","vscode"
+#[non_exhaustive] pub enum Permission { Info, FsRead, FsWrite, Exec, Shell, Admin, ForwardConnect, GuiView, GuiInput, GuiClipboard, GuiSound, ForwardListen, Session, Power, Media, Vscode }   // Ord; names "info","fs.read","fs.write","exec","shell","admin","forward.connect","gui.view","gui.input","gui.clipboard","gui.sound","forward.listen","session","power","media","vscode"
 impl Permission { pub const fn name(self) -> &'static str; }
 pub struct Grant;                                                // Default = nothing
 impl Grant { pub fn none() -> Self; pub fn allowing(permissions) -> Self; pub fn with_fs_roots(self, roots) -> Self; pub fn with_programs(self, programs) -> Self; pub fn restricts_programs(&self) -> bool;

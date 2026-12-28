@@ -9,27 +9,42 @@ mod commands;
 mod gui;
 mod gui_helper;
 mod host;
+mod line;
 mod mcp;
 pub(crate) mod output;
 mod remote;
 mod secret;
 mod service;
+#[cfg(feature = "guacara")]
+mod vaults;
 mod vscode;
 
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::LazyLock;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::config::Environment;
 
+static VERSION: LazyLock<String> = LazyLock::new(|| version_of(option_env!("BOHIO_REVISION")));
+
+/// The package's version, with the revision it was built from when the build named one.
+fn version_of(revision: Option<&str>) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match revision {
+        Some(revision) if !revision.is_empty() => format!("{version} ({revision})"),
+        _ => version.to_owned(),
+    }
+}
+
 /// Bohío: a remote host runtime.
 #[derive(Debug, Parser)]
 #[command(
     name = "bohio",
-    version,
+    version = VERSION.as_str(),
     about = "Bohío: a remote host runtime serving files, processes and shells to proven peers",
     after_help = "Environment variables:\n  \
         BOHIO_CONFIG   the configuration file (the only layer), when --config is not given\n  \
@@ -42,7 +57,8 @@ use crate::config::Environment;
         SystemRoot     where the system's own programs are looked for (Windows)\n  \
         CREDENTIALS_DIRECTORY  where a `credential:` secret is read from (set by systemd)\n  \
         APPDATA, LOCALAPPDATA, ProgramData (Windows) and XDG_CONFIG_HOME, XDG_DATA_HOME, HOME (Unix)\n                 \
-        where the system and user configuration files and the data directory are looked for\n\n\
+        where the system and user configuration files and the data directory are looked for, and the\n                 \
+        `guacara.cfg` a `secret:` reference is read through (a build with the feature `guacara`)\n\n\
         Exit status: 0 success, 1 the operation failed, 2 the invocation was wrong.
 \n        `remote search` finding nothing is 0; an item it could not read is 1."
 )]
@@ -833,6 +849,10 @@ pub(crate) struct RemoteConsoleArgs {
     /// Pick the console up from this output offset of what the host kept (`attach`, with the source named), then live.
     #[arg(long, value_name = "OFFSET")]
     pub from: Option<u64>,
+    /// Change the serial line first, for everybody who uses it: a speed, the characters, the flow control (`none`,
+    /// `software`, `hardware`), each where it is named: `9600`, `9600,8N1`, `7E1,hardware`.
+    #[arg(long, value_name = "SETTINGS", value_parser = line::parse)]
+    pub line: Option<bohio_proto::line::LineSettings>,
     /// How soon a second Ctrl-C after the first (`1s`, `500ms`; a bare number is seconds) interrupts again; a console's
     /// program is never ended from here.
     #[arg(long, value_name = "SPAN", value_parser = parse_positive_span)]
@@ -1449,4 +1469,20 @@ pub(crate) enum AfterAction {
     Screenshot,
     /// Nothing more.
     None,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_version_names_the_revision_a_build_was_given() {
+        let version = env!("CARGO_PKG_VERSION");
+        assert_eq!(version_of(None), version);
+        assert_eq!(version_of(Some("")), version);
+        assert_eq!(
+            version_of(Some("0a1b2c3d")),
+            format!("{version} (0a1b2c3d)")
+        );
+    }
 }

@@ -75,7 +75,7 @@ fn node(
     )
     .map_err(|error| error.to_string())?
     .with_secrets(Arc::new(
-        super::secret::CommandSecrets::from_environment().with_settings(&config.secrets),
+        super::secret::CommandSecrets::from_environment().with_settings(config, &found.trust),
     ))
     .map_err(|error| error.to_string())?
     .with_pairing(data.store().map_err(|error| error.to_string())?)
@@ -1099,7 +1099,8 @@ mod tests {
     fn status_reaches_an_all_addresses_listener_and_says_a_port_chosen_at_start() {
         use crate::node::Endpoint;
         let wait = std::time::Duration::from_secs(5);
-        let listener = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        // Status asks over loopback, so a listener there is enough.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let all = Endpoint::parse(&format!("tcp://0.0.0.0:{port}")).unwrap();
         assert_eq!(answers(&all, wait), "reachable");
