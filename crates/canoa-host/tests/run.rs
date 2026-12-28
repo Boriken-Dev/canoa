@@ -791,6 +791,57 @@ fn bypassed(line: &Value) -> bool {
         })
     });
     by_request || by_argument
+}
+
+#[test]
+fn a_role_member_without_a_profile_keeps_the_access_of_its_agents_first() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let folder = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    let config = format!(
+        "{FULL_ACCESS}{}[host.roles.r]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
+        claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9")
+    );
+    std::fs::write(place.config(), config).expect("written");
+    let record = place.scratch.0.join("record.jsonl");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say hello").expect("written");
+    let work = place.work();
+    let output = place
+        .command(&[
+            "run",
+            "--role",
+            "r",
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+            "--detach",
+        ])
+        .env("STANDIN_RECORD", &record)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let lines = recorded(&record, |lines| {
+        lines.iter().any(|line| line["prompt"].is_string())
+    });
+    // The session is put in the profile's mode before its first words. The stand-in asks before it writes whatever its mode,
+    // so what the program was told is what is looked at.
+    assert!(
+        lines
+            .iter()
+            .any(|line| line["control"] == "set_permission_mode"
+                && line["request"]["mode"] == "bypassPermissions"),
+        "its session is not in the profile's mode: {lines:?}"
+    );
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    place.run(&["task", &id, "--stop"]);
+}
+
 #[test]
 fn a_model_named_with_its_effort_sets_the_sessions_model_and_effort() {
     let place = Place::new("");

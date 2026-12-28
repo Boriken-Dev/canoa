@@ -2234,7 +2234,12 @@ impl Work<'_> {
             .and_then(Value::as_str);
         // A run has no parent: the access of the profile its member names gives the mode.
         let wanted = if let Some(rule) = self.session.run() {
-            rule.mode(self.choice.profile.as_deref(), &modes.available, at_start)
+            // One that names none runs as its agent's first, which its program was started with.
+            let profile = self.choice.profile.clone().or_else(|| {
+                let source = self.engine.source(&self.child.source())?;
+                source.profiles.into_iter().next().map(|(name, _)| name)
+            });
+            rule.mode(profile.as_deref(), &modes.available, at_start)
                 .map_err(Outcome::Rejected)?
         } else {
             let parent = self.session.mode().filter(|_| same_kind);
