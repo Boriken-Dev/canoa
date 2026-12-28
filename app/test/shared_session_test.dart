@@ -288,17 +288,16 @@ void main() {
       await _settle();
       expect(session.pendingPermissions, isEmpty, reason: 'it is closed here');
       expect(session.needsYou, isFalse);
-      expect(
-        session.messages.map((message) => message.text),
-        contains(allOf(contains('shared (phone0)'), contains('Write a file'), contains('Allow once'))),
-      );
+      final record = session.answers['t1']!;
+      expect((record.how, record.via, record.kind), ('person', 'device', 'allow_once'), reason: 'the line under the step');
+      expect(session.messages.any((message) => message.tool?.id == 't1'), isTrue, reason: 'the step it stands under');
       // This client answers nothing for the host: what it sends is a refusal to choose, which the hub ignores once it is closed.
       expect((host.answers['hub-perm-3']!['result'] as Map)['outcome'], {'outcome': 'cancelled'});
     });
   });
 
   group('a request an approver settled', () {
-    for (final (outcome, said) in [('allowed', 'Approved from phone'), ('rejected', 'Refused from phone'), ('refused', 'Refused, no answer in time')]) {
+    for (final (outcome, how, kind) in [('allowed', 'approver', 'allow_once'), ('rejected', 'approver', 'reject_once'), ('refused', 'timeout', 'reject_once')]) {
       test('closes the card and says it was $outcome', () async {
         final host = _Host()..otherSays('one');
         final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
@@ -314,7 +313,9 @@ void main() {
         host.approved('t1', 'phone', outcome);
         await _settle();
         expect(session.pendingPermissions, isEmpty);
-        expect(session.messages.map((message) => message.text), contains(allOf(contains(said), contains('Write a file'))));
+        final record = session.answers['t1']!;
+        expect((record.how, record.name, record.kind), (how, 'phone', kind));
+        expect(session.ending?.kind, outcome == 'refused' ? EndingKind.timedOut : null);
       });
     }
 
