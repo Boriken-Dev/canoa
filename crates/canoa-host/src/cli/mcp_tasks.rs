@@ -898,7 +898,7 @@ fn list() -> ToolList {
 }
 
 /// Reads past the rest of a line, keeping none of it.
-fn skip_line(input: &mut impl std::io::BufRead) -> std::io::Result<()> {
+pub(super) fn skip_line(input: &mut impl std::io::BufRead) -> std::io::Result<()> {
     loop {
         let buffer = input.fill_buf()?;
         if buffer.is_empty() {

@@ -478,6 +478,16 @@ fn cli_and_mcp_asks_work_without_a_host_running_and_refuse_agent_marked_answers(
         "your call"
     );
 
+    // A line over the limit is refused and skipped whole, and the next call is answered.
+    let stdin = agent.child.stdin.as_mut().expect("stdin");
+    writeln!(stdin, "{}", "x".repeat((8 << 20) + 10)).expect("write");
+    stdin.flush().expect("flush");
+    let mut refused = String::new();
+    agent.out.read_line(&mut refused).expect("read");
+    let refused: Value = serde_json::from_str(&refused).expect("refusal json");
+    assert_eq!(refused["error"]["code"], -32600, "{refused}");
+    assert!(agent.call("ping", json!({}))["error"].is_null());
+
     agent.close();
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -25,7 +25,7 @@ use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
 use serde::{Deserialize, Serialize};
 
 use super::asks::{asks_config, now_ms, open_asks, resolve_who};
-use super::mcp_tasks::params_of;
+use super::mcp_tasks::{params_of, skip_line};
 use super::{Failed, Front, home_of};
 
 /// The longest line of input taken, in bytes; a longer one is refused and skipped.
@@ -263,15 +263,4 @@ fn instructions() -> String {
          any of these tools (under `from_the_person`), or through `{program} asks waiting` in your program's prompt hook.",
         canoa::brand::NAME
     )
-}
-
-fn skip_line(input: &mut impl BufRead) -> std::io::Result<()> {
-    let mut discard = Vec::new();
-    loop {
-        discard.clear();
-        let read = input.read_until(b'\n', &mut discard)?;
-        if read == 0 || discard.last() == Some(&b'\n') {
-            return Ok(());
-        }
-    }
 }
