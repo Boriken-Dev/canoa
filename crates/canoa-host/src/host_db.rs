@@ -38,7 +38,7 @@ pub(crate) const FILE: &str = "state.sqlite3";
 /// The schema's name, where its version is kept.
 const SCHEMA: &str = "canoa_host";
 /// The newest version of the schema.
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 /// How long a write waits for another process's before it says it could not.
 const BUSY: Duration = Duration::from_secs(5);
 
