@@ -304,6 +304,7 @@ fn a_saved_notification_token_is_shown_as_the_token_alone() {
     std::fs::write(&path, CONFIG).expect("written");
     let home = path.parent().expect("a folder");
     let config = crate::config::Config::from_str_in(CONFIG, home).expect("a configuration");
+    rig.hub.vault().set_home(home);
     let server = std::collections::BTreeMap::from([("provider".to_owned(), "ntfy".to_owned())]);
     super::settings_sections::Keeper::new(&config, Some(home))
         .put_for("notifiers/phone/token", VALUE, &server)
