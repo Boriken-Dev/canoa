@@ -238,21 +238,29 @@ class _ForYouState extends State<_ForYou> {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 12, 2),
-        child: Semantics(header: true, child: Text(context.t('nav.asks'), style: TextStyle(color: look.muted, fontSize: 12, fontWeight: FontWeight.w600))),
+        child: Semantics(
+          header: true,
+          container: true,
+          child: Text(context.t('nav.asks'), style: TextStyle(color: look.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+        ),
       ),
       for (final ask in waiting)
-        ListTile(
-          key: ValueKey('rail-ask ${ask.id}'),
-          dense: true,
-          title: Text(ask.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: switch (feature.actions.conversationTitle?.call(ask) ?? (ask.workspace.isEmpty ? null : folderName(ask.workspace))) {
-            final where? => Text(where, maxLines: 1, overflow: TextOverflow.ellipsis),
-            null => null,
-          },
-          onTap: () {
-            widget.onChosen();
-            feature.reveal(ask.id);
-          },
+        // A node of its own: a lone row would otherwise be read as part of the heading above it.
+        Semantics(
+          container: true,
+          child: ListTile(
+            key: ValueKey('rail-ask ${ask.id}'),
+            dense: true,
+            title: Text(ask.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: switch (feature.actions.conversationTitle?.call(ask) ?? (ask.workspace.isEmpty ? null : folderName(ask.workspace))) {
+              final where? => Text(where, maxLines: 1, overflow: TextOverflow.ellipsis),
+              null => null,
+            },
+            onTap: () {
+              widget.onChosen();
+              feature.reveal(ask.id);
+            },
+          ),
         ),
     ]);
   }

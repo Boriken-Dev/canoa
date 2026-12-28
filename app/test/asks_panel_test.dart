@@ -88,6 +88,10 @@ void main() {
     final worker = _Worker(grants: const ['asks'], asks: [wireAsk('a1', title: 'Which database?')]);
     await _panel(tester, worker);
     expect(find.text('For you'), findsOneWidget);
+    // A lone row is a node of its own to a screen reader, not part of the heading above it.
+    final semantics = tester.ensureSemantics();
+    expect(tester.getSemantics(find.byKey(const ValueKey('rail-ask a1'))).label, allOf(startsWith('Which database?'), isNot(contains('For you'))));
+    semantics.dispose();
     await tester.tap(find.byKey(const ValueKey('rail-ask a1')));
     await frames(tester);
     expect(find.byKey(const Key('asks-page')), findsOneWidget);
