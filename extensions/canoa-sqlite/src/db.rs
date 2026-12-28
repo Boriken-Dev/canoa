@@ -546,9 +546,6 @@ impl SqliteDb {
         if exists {
             refuse_earlier_file(&options.path, busy_ms)?;
         }
-        if !exists {
-            make_private(&options.path)?;
-        }
         let mut builder = Database::builder(Location::file(&options.path))
             .busy_timeout(Duration::from_millis(busy_ms))
             .read_only(options.read_only);
@@ -773,24 +770,6 @@ fn refuse_earlier_file(path: &Path, busy_ms: u64) -> Result<(), StoreError> {
          Choose another file, or delete this one to start over",
         path.display()
     )))
-}
-
-#[cfg(unix)]
-fn make_private(path: &Path) -> Result<(), StoreError> {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map(drop)
-        .map_err(|_| StoreError::Gone("the database file cannot be made".to_owned()))
-}
-
-#[cfg(not(unix))]
-fn make_private(_path: &Path) -> Result<(), StoreError> {
-    // The home folder's own permissions protect the file.
-    Ok(())
 }
 
 impl HistoryDb for SqliteDb {

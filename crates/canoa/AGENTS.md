@@ -53,7 +53,7 @@ What a save of settings may keep of a saved secret. `Keep::{Destination, Setting
 
 ## `canoa::owned_files`
 
-Folders and files only their owner reads and writes, for what the host and its extensions keep under a person's home. The modes are Unix's; on Windows these only make what is missing. Each returns `io::Result<()>`: `private_dir(dir)` makes a folder and its parents `0700` and leaves one that is there; `owned_dir(dir)` also narrows one that is there; `owned_file(path)` makes an empty `0600` file or narrows the one there, its contents kept; `owned_database(path)` is `owned_file` plus narrowing the `-wal`, `-shm` and `-journal` files SQLite already has beside it, and is called before the database is opened (SQLite gives the files it makes later the database's permissions); `restrict(path, mode)` sets the permissions of whatever is there.
+Folders and files only their owner reads and writes, for what the host and its extensions keep under a person's home. The modes are Unix's; on Windows these only make what is missing. Each returns `io::Result<()>`: `private_dir(dir)` makes a folder and its parents `0700` and leaves one that is there; `owned_dir(dir)` also narrows one that is there; `owned_file(path)` makes an empty `0600` file or narrows the one there, its contents kept; `owned_database(path)` narrows a SQLite database that is there and the `-wal`, `-shm` and `-journal` files SQLite has beside it, makes nothing (coqui-db makes a missing database `0600`), and is called before the database is opened (SQLite gives the files it makes later the database's permissions); `restrict(path, mode)` sets the permissions of whatever is there.
 
 ## `canoa::brand`
 

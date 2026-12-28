@@ -4,9 +4,9 @@
 
 use alloc::sync::Arc;
 use core::time::Duration;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use coqui_access_kit::db::{AccessTables, TableNames};
@@ -53,8 +53,7 @@ pub fn open(path: &Path) -> Result<(AccessTables, Arc<Store>), String> {
     ))
 }
 
-/// Makes `path` a file only its owner reads and writes: a new one is made so, and an existing one is brought to it. A link or a
-/// folder there is refused, and so is a missing folder: the state folder is the service manager's to make.
+/// Brings a file at `path` to mode `0600`; where there is none, coqui-db makes one so. A link or a folder there is refused.
 fn private(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_file() => {
@@ -64,12 +63,7 @@ fn private(path: &Path) -> io::Result<()> {
             Ok(())
         }
         Ok(_) => Err(io::Error::other("it is not a file")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .map(drop),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
 }

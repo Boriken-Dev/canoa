@@ -74,14 +74,15 @@ pub fn owned_file(path: &Path) -> io::Result<()> {
     restrict(path, 0o600)
 }
 
-/// [`owned_file`] for a SQLite database, and for the files SQLite already keeps beside it. SQLite gives the ones it makes later
-/// the database's own permissions, so this is called before the database is opened.
+/// Takes every right but this user's from a SQLite database that is there and from the files SQLite keeps beside it. coqui-db
+/// makes a missing database this user's alone, and SQLite gives the files it makes later the database's own permissions, so
+/// this is called before the database is opened.
 ///
 /// # Errors
 ///
-/// As [`owned_file`].
+/// The system's refusal to change the permissions.
 pub fn owned_database(path: &Path) -> io::Result<()> {
-    owned_file(path)?;
+    restrict(path, 0o600)?;
     for suffix in BESIDE {
         let mut name = path.as_os_str().to_owned();
         name.push(suffix);
