@@ -45,6 +45,34 @@ Widget _page(Widget form, {String language = 'en'}) => MaterialApp(
 );
 
 void main() {
+  test('a null is not sent, however deep: a setting holds none', () {
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'proxy': {'type': 'string'},
+        'server': {'type': 'object'},
+      },
+    };
+    final values = {
+      'proxy': null,
+      'server': {
+        'host': 'h',
+        'user': null,
+        'tags': [
+          {'name': 'a', 'note': null},
+        ],
+      },
+    };
+    expect(keptValues(schema, values), {
+      'server': {
+        'host': 'h',
+        'tags': [
+          {'name': 'a'},
+        ],
+      },
+    });
+  });
+
   test('a saved password is requested again under its field in both languages', () {
     final form = SharedFormController();
     addTearDown(form.dispose);

@@ -20,10 +20,12 @@ final class CanoaFormWords extends FormWords {
   final String? Function(String path)? unsetOf;
 
   @override
-  FieldText? textOf(String path, FieldSchema field) {
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) {
     final prefix = textPrefix;
-    final title = prefix == null ? null : text.maybe('$prefix.$path');
-    final help = prefix == null ? null : text.maybe('$prefix.$path.help');
+    // A member of an entry is looked up without the entry's position or key; an entry itself has no words of its own.
+    final name = path.endsWith(']') ? path : fieldPath;
+    final title = prefix == null ? null : text.maybe('$prefix.$name');
+    final help = prefix == null ? null : text.maybe('$prefix.$name.help');
     final unset = unsetOf?.call(path);
     return title == null && help == null && unset == null ? null : FieldText(title: title, help: help, unset: unset);
   }

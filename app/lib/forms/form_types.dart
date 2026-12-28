@@ -3,6 +3,8 @@
 /// it draws one.
 library;
 
+import 'dart:typed_data';
+
 Map<String, Object?> _map(Object? value) => value is Map ? value.cast<String, Object?>() : const {};
 
 /// The members of [schema], by name.
@@ -108,7 +110,7 @@ Map<String, Object?> newRow(Map<String, Object?> entry) => {
 
 /// What a form sends of [values] when it is kept: the members the schema declares that hold something (an empty text is nothing, a
 /// secret excepted), and of a list of objects the rows that hold something the person gave, each the same way. A member nobody declared
-/// is left out.
+/// is left out, and so is a null at any depth: the form writes one for a required member that may be null, and a setting holds none.
 Map<String, Object?> keptValues(Map<String, Object?> schema, Map<String, Object?> values) {
   final out = <String, Object?>{};
   for (final MapEntry(:key, value: spec) in schemaProperties(schema).entries) {
@@ -125,7 +127,13 @@ Map<String, Object?> keptValues(Map<String, Object?> schema, Map<String, Object?
       if (rows.isNotEmpty) out[key] = rows;
       continue;
     }
-    out[key] = held;
+    out[key] = _withoutNulls(held);
   }
   return out;
 }
+
+Object? _withoutNulls(Object? value) => switch (value) {
+  Map() => {for (final MapEntry(:key, value: held) in value.entries) if (held != null) key as String: _withoutNulls(held)},
+  List() when value is! TypedData => [for (final item in value) if (item != null) _withoutNulls(item)],
+  _ => value,
+};
