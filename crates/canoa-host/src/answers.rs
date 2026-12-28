@@ -5,7 +5,7 @@
 //! say for itself. A hook or an approver that answers is marked by [`by_host`]. The history keeps [`RECORD`] on the answer's
 //! line and every client is told with [`NOTICE`].
 
-use std::time::Duration;
+use core::time::Duration;
 
 use coqui_acp_api::guatiao::Alloc;
 use coqui_acp_api::guatiao::{FromValue, ToValue};
@@ -13,6 +13,8 @@ use coqui_acp_history::{Body, Document};
 use coqui_transport::{Channel, Failure};
 use serde_json::{Map, Value};
 
+/// The `_meta` key, `true` in the answer to `initialize`, by which a client knows the host reads [`CLAIM`].
+pub(crate) const READS: &str = "dev.boriken.canoa/answers";
 /// The `_meta` key of a response in which a client says how it answered.
 pub(crate) const CLAIM: &str = "dev.boriken.canoa/answer";
 /// The `_meta` key of an answer, and of its line in the history, holding what the host records of who answered.

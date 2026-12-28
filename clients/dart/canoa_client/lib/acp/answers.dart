@@ -1,6 +1,10 @@
 /// Who answered a permission request: what a client says of its own answer, and what the host records and tells every client.
 library;
 
+/// The `_meta` key, `true` in the answer to `initialize`, of a host that reads [answerClaimKey]: with no such host, an
+/// answer goes to the agent with nothing added.
+const String answersReadKey = 'dev.boriken.canoa/answers';
+
 /// The `_meta` key of a response in which a client says how it answered.
 const String answerClaimKey = 'dev.boriken.canoa/answer';
 

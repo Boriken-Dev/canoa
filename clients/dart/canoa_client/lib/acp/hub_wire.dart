@@ -119,7 +119,8 @@ final class HubEnded extends HubEvent {
 /// What a connection to a session the host keeps takes from the hub's messages, and what it adds to the ones it sends to attach:
 /// who else is attached, a request another client answered, and the cursor of the last message seen, from which a later attach
 /// replays only what was missed. A connection to an agent that has no hub sees none of it and nothing changes. Beside the hub's,
-/// it takes the host's record of who answered each request, and says on each answer sent how it was given.
+/// it takes the host's record of who answered each request, and, to a host that says it reads it, says on each answer sent how
+/// it was given.
 final class HubWire {
   HubWire({AnswerDevice? device}) : _device = device;
 
@@ -142,6 +143,7 @@ final class HubWire {
   final _awaiting = <Object?, String>{};
   final _events = StreamController<HubEvent>.broadcast(sync: true);
   bool _seen = false;
+  bool _reads = false;
 
   /// What the hub says as it says it.
   Stream<HubEvent> get events => _events.stream;
@@ -197,6 +199,7 @@ final class HubWire {
     if (!message.contains('hub') &&
         !message.contains(approvedMethod) &&
         !message.contains(answeredMethod) &&
+        !message.contains(answersReadKey) &&
         !message.contains('session/request_permission') &&
         !message.contains(r'$/cancel_request')) {
       return message;
@@ -211,6 +214,7 @@ final class HubWire {
     final method = decoded['method'];
     final params = decoded['params'];
     if (method == null) {
+      _initialized(decoded['result']);
       _answered(decoded);
       return message;
     }
@@ -250,6 +254,12 @@ final class HubWire {
     return message;
   }
 
+  void _initialized(Object? result) {
+    if (result is! Map || result['protocolVersion'] == null) return;
+    final meta = result['_meta'];
+    _reads = meta is Map && meta[answersReadKey] == true;
+  }
+
   void _noteOpen(Object? id, Object? session, Map<Object?, Object?> params) {
     final call = _toolCallOf(params);
     if (id == null || session is! String || call == null) return;
@@ -257,10 +267,11 @@ final class HubWire {
     _open[id] = (sessionId: session, toolCallId: call);
   }
 
-  /// The response [message] to a permission request, saying in its `_meta` how it was given; any other message as it is.
+  /// The response [message] to a permission request, saying in its `_meta` how it was given to a host that reads it; any other
+  /// message as it is. The request it answers is no longer open either way.
   String _claimed(String message) {
     final from = device;
-    if (from == null || _open.isEmpty || !message.contains('"outcome"')) return message;
+    if (_open.isEmpty || !message.contains('"outcome"')) return message;
     final Object? decoded;
     try {
       decoded = jsonDecode(message);
@@ -273,6 +284,7 @@ final class HubWire {
     final asked = _open.remove(decoded['id']);
     if (asked == null) return message;
     final said = _claims.remove(asked.toolCallId);
+    if (from == null || !_reads) return message;
     final meta = result['_meta'] is Map ? Map<String, Object?>.from(result['_meta'] as Map) : <String, Object?>{};
     meta[answerClaimKey] = {
       'how': said?.how ?? 'person',

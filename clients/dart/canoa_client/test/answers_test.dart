@@ -5,6 +5,16 @@ import 'package:canoa_client/acp/answers.dart';
 import 'package:canoa_client/acp/hub_wire.dart';
 import 'package:test/test.dart';
 
+/// The answer to `initialize` of a host that reads how an answer was given.
+final String _host = jsonEncode({
+  'jsonrpc': '2.0',
+  'id': 0,
+  'result': {
+    'protocolVersion': 1,
+    '_meta': {answersReadKey: true},
+  },
+});
+
 String _ask(Object id, String call) => jsonEncode({
   'jsonrpc': '2.0',
   'id': id,
@@ -32,6 +42,7 @@ Map<String, Object?>? _claimOf(String message) {
 void main() {
   test('an answer says where it was given, and how, and is otherwise as it was', () {
     final wire = HubWire(device: const AnswerDevice('browser', 'Firefox'))
+      ..incoming(_host)
       ..incoming(_ask(7, 'c1'))
       ..incoming(_ask(8, 'c2'));
     wire.claim('c2', how: 'rule', rule: 'ledger');
@@ -42,7 +53,9 @@ void main() {
   });
 
   test('what was done with a refusal goes with it, and a response to anything else is left alone', () {
-    final wire = HubWire(device: const AnswerDevice('phone'))..incoming(_ask('a', 'c1'));
+    final wire = HubWire(device: const AnswerDevice('phone'))
+      ..incoming(_host)
+      ..incoming(_ask('a', 'c1'));
     wire.claim('c1', then: 'stop');
     expect(wire.outgoing(_answer('other')), _answer('other'));
     expect(_claimOf(wire.outgoing(_answer('a'))), {'how': 'person', 'device': 'phone', 'then': 'stop'});
@@ -54,7 +67,17 @@ void main() {
     final held = answerDevice;
     answerDevice = null;
     addTearDown(() => answerDevice = held);
-    final wire = HubWire()..incoming(_ask(1, 'c1'));
+    final wire = HubWire()
+      ..incoming(_host)
+      ..incoming(_ask(1, 'c1'));
+    expect(wire.outgoing(_answer(1)), _answer(1));
+  });
+
+  test('an agent with no host in between is answered with nothing added', () {
+    final wire = HubWire(device: const AnswerDevice('phone'))
+      ..incoming(jsonEncode({'jsonrpc': '2.0', 'id': 0, 'result': {'protocolVersion': 1, '_meta': <String, Object?>{}}}))
+      ..incoming(_ask(1, 'c1'));
+    wire.claim('c1', how: 'rule', rule: 'ledger');
     expect(wire.outgoing(_answer(1)), _answer(1));
   });
 

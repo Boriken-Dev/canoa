@@ -27,7 +27,12 @@ final class _Agent {
         final message = jsonDecode(line) as Map<String, dynamic>;
         sent.add(message);
         if (message['method'] == 'initialize') {
-          reply(message['id'], {'protocolVersion': 1, 'agentCapabilities': <String, Object?>{}});
+          reply(message['id'], {
+            'protocolVersion': 1,
+            'agentCapabilities': <String, Object?>{},
+            // The host that reads who answered, and takes it out before the agent.
+            '_meta': {'dev.boriken.canoa/answers': true},
+          });
         } else if (message['method'] == 'session/new') {
           reply(message['id'], {'sessionId': 's1'});
         } else if (message['id'] != null && message['method'] != null && message['method'] != 'session/prompt') {

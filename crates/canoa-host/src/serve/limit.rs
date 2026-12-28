@@ -1,5 +1,5 @@
-//! A client's channel, with the longest message the host takes named in the answer to `initialize`, so a client that frames
-//! its own messages can open its limit to the host's.
+//! A client's channel, with what the host says of itself in the answer to `initialize`: the longest message it takes, so a
+//! client that frames its own messages can open its limit to the host's, and that it reads who a client says answered.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -63,6 +63,7 @@ impl<C: Channel + ?Sized> Channel for Naming<'_, C> {
             *meta = json!({});
         }
         meta[MAX_MESSAGE_META] = json!(self.limit);
+        meta[crate::answers::READS] = Value::Bool(true);
         match serde_json::to_vec(&value) {
             Ok(bytes) => self.inner.send(&bytes),
             Err(_) => self.inner.send(message),
