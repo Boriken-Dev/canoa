@@ -1377,6 +1377,8 @@ export interface HostTerminalSession {
    * # Errors
    *
    * Never, by default.
+   *
+   * @since 1
    */
   notices?(): unknown;
   /**
@@ -1385,6 +1387,8 @@ export interface HostTerminalSession {
    * # Errors
    *
    * `UNSUPPORTED` when it has none (the source does not offer `break`), `GONE` when the device went away.
+   *
+   * @since 2
    */
   sendBreak?(millis: bigint): void;
   /**
@@ -1393,6 +1397,8 @@ export interface HostTerminalSession {
    * # Errors
    *
    * `UNSUPPORTED` when it is no line (the source does not offer `line`), `GONE` when the device went away.
+   *
+   * @since 2
    */
   line?(): unknown;
   /**
@@ -1402,6 +1408,8 @@ export interface HostTerminalSession {
    * # Errors
    *
    * As `line`, and `BAD_VALUE` for a setting no line has. The line is then as it was.
+   *
+   * @since 2
    */
   setLine?(line: g.Ref): unknown;
   /**
@@ -1413,6 +1421,8 @@ export interface HostTerminalSession {
    * # Errors
    *
    * Never, by default.
+   *
+   * @since 2
    */
   ending?(): unknown;
 }
