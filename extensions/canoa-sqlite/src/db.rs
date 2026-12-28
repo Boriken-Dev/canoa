@@ -131,11 +131,14 @@ pub(crate) fn store_error(error: &coqui_db::Error, busy_ms: u64) -> StoreError {
             why: "another writer holds the database".to_owned(),
             retry_ms: busy_ms.max(1),
         },
-        ErrorKind::InvalidData | ErrorKind::SchemaLacking | ErrorKind::SchemaNewer => {
-            StoreError::Corrupt(text)
-        }
+        ErrorKind::InvalidData
+        | ErrorKind::SchemaLacking
+        | ErrorKind::SchemaNewer
+        | ErrorKind::NoStore => StoreError::Corrupt(text),
         ErrorKind::PermissionDenied => StoreError::ReadOnly(text),
-        ErrorKind::Unreachable | ErrorKind::InvalidLocation => StoreError::Gone(text),
+        ErrorKind::Unreachable | ErrorKind::InvalidLocation | ErrorKind::LogWaiting => {
+            StoreError::Gone(text)
+        }
         _ => StoreError::Internal(text),
     }
 }

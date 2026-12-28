@@ -13,12 +13,12 @@ dependencies = [
 [[package]]
 name = "guatiao"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=60dded531dc11a90329eb705c0d4b59d0886dda8#60dded531dc11a90329eb705c0d4b59d0886dda8"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=ff2fb24a349155f6fb4f9ca7a9012fe189083470#ff2fb24a349155f6fb4f9ca7a9012fe189083470"
 
 [[package]]
 name = "guatiao-intake"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/guatiao?rev=60dded531dc11a90329eb705c0d4b59d0886dda8#60dded531dc11a90329eb705c0d4b59d0886dda8"
+source = "git+https://github.com/Boriken-Dev/guatiao?rev=ff2fb24a349155f6fb4f9ca7a9012fe189083470#ff2fb24a349155f6fb4f9ca7a9012fe189083470"
 dependencies = [
  "guatiao",
 ]
