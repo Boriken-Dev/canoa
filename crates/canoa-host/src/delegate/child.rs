@@ -447,6 +447,8 @@ pub(crate) struct Child {
     unresumed: AtomicBool,
     /// Set when the task failed with no agent ever sent it, so nothing was done.
     never_started: AtomicBool,
+    /// Whether a run's last turn ended with no message after its last tool call.
+    stopped_short: AtomicBool,
     session: Mutex<Option<String>>,
     done: Mutex<bool>,
     ended: Condvar,
@@ -487,6 +489,7 @@ impl Child {
             repeating: AtomicBool::new(false),
             unresumed: AtomicBool::new(false),
             never_started: AtomicBool::new(false),
+            stopped_short: AtomicBool::new(false),
             session: Mutex::new(None),
             done: Mutex::new(false),
             ended: Condvar::new(),
@@ -544,6 +547,10 @@ impl Child {
     /// Whether the task failed before any agent was sent it.
     pub(super) fn never_started(&self) -> bool {
         self.never_started.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn stopped_short(&self) -> bool {
+        self.stopped_short.load(Ordering::SeqCst)
     }
 
     /// The id of the agent's session the task runs in, once the agent opened it.
@@ -1842,11 +1849,24 @@ fn settle(
             if let Some(why) = child.write_replies(store, limit) {
                 said.push(format!("the reply was not kept: {why}"));
             }
-            if text_was_empty {
-                said.push("the agent gave no final message".to_owned());
-            }
+            // A run is asked for a reply: a turn that called a tool and said nothing after it gave none.
+            let short = text_was_empty && session.run().is_some();
+            let state = if short {
+                child.stopped_short.store(true, Ordering::SeqCst);
+                said.insert(
+                    0,
+                    "stopped half way: the agent's turn ended after a tool call, with no final message"
+                        .to_owned(),
+                );
+                TaskState::Failed
+            } else {
+                if text_was_empty {
+                    said.push("the agent gave no final message".to_owned());
+                }
+                TaskState::Completed
+            };
             let message = (!said.is_empty()).then(|| note(&said.join("; ")));
-            store.update_status(task, TaskState::Completed, message)
+            store.update_status(task, state, message)
         }
         Outcome::Failed(why) => {
             let mut said = vec![why];

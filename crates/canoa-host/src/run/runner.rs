@@ -472,6 +472,13 @@ fn not_started(task: &Task) -> bool {
         .is_some_and(|metadata| metadata.contains_key(crate::delegate::run::NOT_STARTED))
 }
 
+/// Whether the agent's last turn gave no reply after its last tool call.
+fn stopped_short(task: &Task) -> bool {
+    task.metadata
+        .as_ref()
+        .is_some_and(|metadata| metadata.contains_key(crate::delegate::run::STOPPED_SHORT))
+}
+
 /// Why a task failed for lack of usage, from its metadata.
 fn ran_out(task: &Task) -> Option<RanOut> {
     let kept = task.metadata.as_ref()?.get(RAN_OUT)?;
@@ -906,6 +913,9 @@ pub(crate) fn drive(
                     } else if not_started(&task) {
                         row.last_kind = Some(super::NOT_STARTED.to_owned());
                         row.why = Some(super::NOT_STARTED_WHY.to_owned());
+                    } else if stopped_short(&task) {
+                        row.last_kind = Some(super::STOPPED_SHORT.to_owned());
+                        row.why = Some(super::STOPPED_SHORT_WHY.to_owned());
                     }
                 }
                 row.task = Some(text);

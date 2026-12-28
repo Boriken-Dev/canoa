@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::run_both_ways::reaches;
-use super::{FULL_ACCESS, Place, claude_entry, claude_login, claude_program, recorded, said};
+use super::used_up::finished;
+use super::{
+    FULL_ACCESS, Place, claude_entry, claude_login, claude_program, example, quoted, recorded, said,
+};
 
 /// A role `r` of one Claude Code member on the stand-in.
 pub(super) fn claude_place() -> Place {
@@ -127,4 +130,29 @@ fn a_run_whose_turns_end_with_nothing_said_or_done_fails_and_says_so() {
     );
     let output = place.run(&["task", &next]);
     assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+}
+
+#[test]
+fn a_run_whose_turn_ends_on_a_tool_call_with_nothing_said_stopped_half_way() {
+    let place = Place::new("");
+    std::fs::write(
+        place.config(),
+        format!(
+            "[host.agents.ana]\nprogram = {}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n\n\
+             [host.roles.r]\nmembers = [{{ agent = \"ana\" }}]\n",
+            quoted(&example("stdio_agent", false).to_string_lossy())
+        ),
+    )
+    .expect("written");
+    // Words, a tool call, and no word after it.
+    let id = place.detached("Narrate I will look first. | ", &["--role", "r"]);
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(13), "{}", said(&output));
+    let why = String::from_utf8_lossy(&output.stderr);
+    assert!(why.contains("stopped half way"), "{why}");
+    let row = place.tasks()[&id].clone();
+    assert_eq!(row["last_kind"], "stopped_half_way", "{row}");
+    let shown = place.run(&["task", &id, "--artifact", "progress"]);
+    let progress = String::from_utf8_lossy(&shown.stdout);
+    assert_eq!(progress.trim(), "I will look first.", "{}", said(&shown));
 }

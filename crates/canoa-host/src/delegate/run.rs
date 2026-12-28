@@ -34,6 +34,8 @@ pub(crate) const LEFT_OUT: &str = "leftOut";
 pub(crate) const OUT_FILE: &str = "out";
 /// The key of a task's metadata that is there when it failed with no agent ever sent it.
 pub(crate) const NOT_STARTED: &str = "notStarted";
+/// Metadata of a task whose last turn ended with no message after its last tool call.
+pub(crate) const STOPPED_SHORT: &str = "stoppedHalfWay";
 pub(crate) use super::child::{PROGRESS, RanOut};
 
 /// The key of a message's metadata that names the question it answers (the id of the status message that asked it).
@@ -257,6 +259,9 @@ impl RunSeat {
             let metadata = task.metadata.get_or_insert_with(Default::default);
             if child.never_started() {
                 metadata.insert(NOT_STARTED.to_owned(), true.into());
+            }
+            if child.stopped_short() {
+                metadata.insert(STOPPED_SHORT.to_owned(), true.into());
             }
             if let Some(served) = child.served() {
                 metadata.insert("source".to_owned(), Value::String(child.source()));

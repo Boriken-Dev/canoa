@@ -57,6 +57,11 @@ pub(crate) const NOT_STARTED: &str = "not_started";
 pub(crate) const NOT_STARTED_WHY: &str = "not started";
 /// A wait could not read the runs for too long to say how they stand.
 pub(crate) const EXIT_UNREADABLE: i32 = 12;
+/// The agent's turn ended after a tool call with no final message.
+pub(crate) const EXIT_STOPPED_SHORT: i32 = 13;
+/// The row's `last_kind` and `why` of such a run.
+pub(crate) const STOPPED_SHORT: &str = "stopped_half_way";
+pub(crate) const STOPPED_SHORT_WHY: &str = "stopped half way";
 /// The `last_kind` of a run that failed for lack of usage.
 pub(crate) const USED_UP: &str = "used_up";
 
@@ -74,7 +79,8 @@ pub(crate) const EXIT_CODES: &str = "Exit status:
   9  --stop: the run was asked to stop and had not ended 30 seconds later (it may still be ending)
   10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)
   11  not started: the agent never took its task, so nothing was done and it may be begun again
-  12  a wait could not read the runs for a minute (the runs go on)";
+  12  a wait could not read the runs for a minute (the runs go on)
+  13  stopped half way: the agent's turn ended after a tool call with no final message, so there is no reply";
 
 /// What [`EXIT_CODES`] says `status` means, from its table.
 pub(crate) fn exit_meaning(status: i32) -> Option<&'static str> {
@@ -151,6 +157,7 @@ pub(crate) mod refusal {
 /// | `failed` | | 1 |
 /// | `failed` | `used_up` | 10 |
 /// | `failed` | `not_started` | 11 |
+/// | `failed` | `stopped_half_way` | 13 |
 /// | `rejected` | `refused`, or none said | 2 |
 /// | `lost` | | 3 |
 /// | `rejected` | `no_room` | 4 |
@@ -163,6 +170,7 @@ pub(crate) fn exit_of(state: &str, last_kind: Option<&str>) -> Option<i32> {
         (state::COMPLETED, _) => Some(EXIT_COMPLETED),
         (state::FAILED, Some(USED_UP)) => Some(EXIT_USED_UP),
         (state::FAILED, Some(NOT_STARTED)) => Some(EXIT_NOT_STARTED),
+        (state::FAILED, Some(STOPPED_SHORT)) => Some(EXIT_STOPPED_SHORT),
         (state::FAILED, _) => Some(EXIT_FAILED),
         (state::LOST, _) => Some(EXIT_LOST),
         (state::INPUT_REQUIRED, _) => Some(EXIT_INPUT),

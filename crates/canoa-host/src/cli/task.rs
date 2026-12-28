@@ -637,6 +637,8 @@ fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
     let reason = task.and_then(runner::status_text);
     let why = match (row.why.as_deref(), &reason) {
         (Some(runs::NOT_STARTED_WHY), Some(reason)) => Some(format!("not started: {reason}")),
+        // The status message begins with the row's words and says what happened.
+        (Some(runs::STOPPED_SHORT_WHY), Some(reason)) => Some(reason.clone()),
         _ => row.why.clone(),
     };
     let said = why
