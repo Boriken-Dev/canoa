@@ -21,7 +21,7 @@ use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
-use super::child::{Asked, AskedKind, Child, Unanswered};
+use super::child::{Arrival, Asked, AskedKind, Child};
 use super::{Engine, Session, Waiting, lock};
 use crate::config::RunLimits;
 use crate::loopback::{self, Answer, Caller, Listener, MAX_HEAD, Reply, Request, Service, Tokens};
@@ -223,11 +223,11 @@ pub(crate) struct Grant {
     under_way: Mutex<Vec<(Value, Arc<AtomicBool>)>>,
 }
 
-/// One call of a task's client: whether the client is done with it, and the answer its result carries.
+/// One call of a task's client: whether the client is done with it, and what follows the words its result carries.
 #[derive(Default)]
 pub(crate) struct Call {
     ended: Arc<AtomicBool>,
-    given: Mutex<Option<(Unanswered, String)>>,
+    carries: Mutex<Option<Arc<Arrival>>>,
 }
 
 /// What the server reads of a message beside what the tools read: which request it is, or which one it cancels.
@@ -310,18 +310,16 @@ impl Service for TaskTools {
         let Some(answer) = answer else {
             return Reply::Answer(Answer::Accepted);
         };
-        let Some((asked, words)) = lock(&call.given).take() else {
+        let Some(arrival) = lock(&call.carries).take() else {
             return Reply::Answer(Answer::Json(answer));
         };
-        // The holder's answer is the agent's once: as this result, or, when nobody reads that, as a prompt.
+        // The holder's words are the agent's once: in this result, or, when nobody reads that, as a prompt.
         let child = Arc::clone(&grant.child);
         let ended = Arc::clone(&call.ended);
         Reply::Noted {
             answer,
             written: Box::new(move |sent| {
-                if !sent || ended.load(Ordering::SeqCst) {
-                    child.undelivered(&asked, &words);
-                }
+                child.written(&arrival, sent && !ended.load(Ordering::SeqCst));
             }),
         }
     }
@@ -438,13 +436,13 @@ pub(crate) fn call_tool(grant: &Grant, call: &ToolCall, held: &Call) -> ToolResu
     let answer = match call.name.as_str() {
         "report" => call
             .arguments::<Report>()
-            .and_then(|args| report(grant, &args)),
+            .and_then(|args| report(grant, &args, held)),
         "ask" => call
             .arguments::<Ask>()
             .and_then(|args| ask(grant, args, held)),
         "attach" => call
             .arguments::<Attach>()
-            .and_then(|args| attach(grant, args)),
+            .and_then(|args| attach(grant, args, held)),
         other => Err(format!("no tool is named {other}")),
     };
     match answer {
@@ -488,7 +486,7 @@ impl Grant {
     }
 }
 
-fn report(grant: &Grant, args: &Report) -> Result<String, String> {
+fn report(grant: &Grant, args: &Report, call: &Call) -> Result<String, String> {
     grant.live()?;
     let most = grant.text_bytes();
     if args.text.trim().is_empty() || args.text.len() > most {
@@ -509,12 +507,14 @@ fn report(grant: &Grant, args: &Report) -> Result<String, String> {
     }
     // While a question waits, the task goes on waiting on it, the report beside it.
     grant.child.report(&grant.session.store, message)?;
-    Ok(with_queued(grant, "reported".to_owned()))
+    Ok(with_queued(grant, "reported".to_owned(), call))
 }
 
 /// `answer`, followed by every message that waited for the agent's turn to end.
-fn with_queued(grant: &Grant, mut answer: String) -> String {
-    for words in grant.child.take_queued() {
+fn with_queued(grant: &Grant, mut answer: String, call: &Call) -> String {
+    let (told, arrival) = grant.child.carry();
+    *lock(&call.carries) = arrival;
+    for words in told {
         answer.push_str("\n\n");
         answer.push_str(TOLD);
         answer.push_str(&words);
@@ -566,13 +566,16 @@ fn ask(grant: &Grant, args: Ask, call: &Call) -> Result<String, String> {
         id: id.clone(),
         kind: AskedKind::Ask {
             question: args.question.clone(),
-            options: options.clone(),
+            options,
         },
         waiting: Arc::clone(&waiting),
         message,
     };
+    // Followed before it is posed, so an answer finds it.
+    grant.child.asking(&id, &args.question, waiting.arrival());
     // The agent can ask again, so a question while another waits is refused in words rather than kept waiting.
     if !grant.child.pose(asked, store) {
+        grant.child.asked_nothing(&id);
         grant.asked.fetch_sub(1, Ordering::SeqCst);
         return Err(
             "another question of this task waits for its answer: ask again once it is answered"
@@ -580,21 +583,20 @@ fn ask(grant: &Grant, args: Ask, call: &Call) -> Result<String, String> {
         );
     }
     let wait = Duration::from_secs(u64::from(grant.limits.ask_minutes).saturating_mul(60));
-    let over = || grant.ended() || call.ended.load(Ordering::SeqCst);
+    // The agent's program may say its call ended while the connection that waits for the answer stays.
+    let over = || grant.ended() || call.ended.load(Ordering::SeqCst) || grant.child.ask_over(&id);
     let waited = waiting.wait(&over, wait);
     // An answer that was taken reaches the agent, even one that came as the wait gave up.
-    match grant.child.settle(&id, &waiting, waited, store) {
-        Some(Value::String(text)) => {
-            let asked = Unanswered {
-                id,
-                question: args.question,
-                options,
-            };
-            *lock(&call.given) = Some((asked, text.clone()));
-            Ok(text)
-        }
-        _ if grant.ended() => Err("the task has ended".to_owned()),
-        Some(_) | None => Ok(NO_ANSWER.to_owned()),
+    let settled = grant.child.settle(&id, &waiting, waited, store);
+    if let Some(Value::String(text)) = settled {
+        *lock(&call.carries) = Some(waiting.arrival());
+        return Ok(text);
+    }
+    grant.child.asked_nothing(&id);
+    if grant.ended() {
+        Err("the task has ended".to_owned())
+    } else {
+        Ok(NO_ANSWER.to_owned())
     }
 }
 
@@ -602,7 +604,7 @@ fn ask(grant: &Grant, args: Ask, call: &Call) -> Result<String, String> {
 /// learns where this host keeps it.
 pub(crate) const ATTACHED_PATH: &str = "path";
 
-fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
+fn attach(grant: &Grant, args: Attach, call: &Call) -> Result<String, String> {
     grant.live()?;
     let most = grant.limits.attach_bytes;
     let mut metadata = Map::new();
@@ -649,7 +651,7 @@ fn attach(grant: &Grant, args: Attach) -> Result<String, String> {
         .store
         .add_artifact(&grant.child.task, artifact, false, true)
         .map_err(|error| format!("the task holds no more: {}", error.message))?;
-    Ok(with_queued(grant, format!("attached as {id}")))
+    Ok(with_queued(grant, format!("attached as {id}"), call))
 }
 
 /// The bytes of the file `path` names inside `folder`, at most `most`, its name and its path under `folder`. The path is followed through its links to

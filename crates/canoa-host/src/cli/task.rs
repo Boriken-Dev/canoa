@@ -372,7 +372,12 @@ pub(super) fn unanswered_of(task: &Task) -> Vec<Question> {
         .into_iter()
         .map(|asked| Question {
             id: asked.id,
-            kind: "ask".to_owned(),
+            kind: if asked.permission {
+                "permission"
+            } else {
+                "ask"
+            }
+            .to_owned(),
             text: asked.question,
             options: asked
                 .options
@@ -1233,6 +1238,12 @@ pub(super) enum Delivered {
         question: String,
         option: Option<Choice>,
     },
+    /// They answer the question with this id and the agent has not been seen to have them; if it goes on without them, they
+    /// are its next prompt.
+    OnItsWay {
+        question: String,
+        option: Option<Choice>,
+    },
     /// They answered a question the agent had gone on without: they are a prompt that quotes it, given as `with_report` says.
     Late {
         question: String,
@@ -1262,6 +1273,9 @@ pub(super) struct Taken<'a> {
     /// The question the words answer after its agent went on: they are queued, not its call's result.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) late: Option<&'a str>,
+    /// The question the words answer while the agent has not been seen to have them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) on_its_way: Option<&'a str>,
 }
 
 impl Delivered {
@@ -1275,6 +1289,16 @@ impl Delivered {
                 queued: None,
                 with_report: None,
                 late: None,
+                on_its_way: None,
+            }),
+            Self::OnItsWay { question, option } => Some(Taken {
+                id,
+                answered: None,
+                option: option.as_ref(),
+                queued: None,
+                with_report: None,
+                late: None,
+                on_its_way: Some(question),
             }),
             Self::Late {
                 question,
@@ -1287,6 +1311,7 @@ impl Delivered {
                 queued: Some(true),
                 with_report: Some(*with_report),
                 late: Some(question),
+                on_its_way: None,
             }),
             Self::Queued { with_report } => Some(Taken {
                 id,
@@ -1295,6 +1320,7 @@ impl Delivered {
                 queued: Some(true),
                 with_report: Some(*with_report),
                 late: None,
+                on_its_way: None,
             }),
             Self::FollowedUp(_) => None,
         }
@@ -1367,6 +1393,10 @@ fn send(
                     }
                 )
             ),
+            Delivered::OnItsWay { question, .. } => format!(
+                "your answer to {} is on its way: the agent has not taken it yet, and if it goes on without it, it is its next prompt",
+                said::shown(question)
+            ),
             Delivered::Late {
                 question,
                 with_report,
@@ -1399,7 +1429,7 @@ fn send(
 /// Gives `sent` to the run `row`, through its runner's pipe while the run's work goes on. Words answer the question the agent
 /// asked through `ask`, else they wait for its next `report` or `attach` call, or its next prompt; an option answers the
 /// question or permission it waits on. Each answer names the question it answers, so the first of two wins and the other is told. Words to a run that
-/// ended are a follow-up.
+/// ended are a follow-up, and so is an answer to a question the run ended without.
 pub(super) fn deliver(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
@@ -1420,16 +1450,32 @@ pub(super) fn deliver(
                 follow_up_when(front, (home, rows), &row, (&text, wait))
                     .map(|begun| Delivered::FollowedUp(Box::new(begun)))
             }
-            Sent::Option(_) => Err(ending(
-                runs::EXIT_USAGE,
-                format!("run {} has ended ({shown}): it asks nothing", row.id),
-            )),
+            Sent::Option(said) => {
+                let left = task_of(&row)
+                    .and_then(|task| runner::listed_unanswered(&task).pop())
+                    .filter(|asked| asked.options.contains(&said));
+                let Some(asked) = left else {
+                    return Err(ending(
+                        runs::EXIT_USAGE,
+                        format!("run {} has ended ({shown}): it asks nothing", row.id),
+                    ));
+                };
+                front.say(&format!(
+                    "run {} ended without an answer to {}: yours starts a follow-up with it",
+                    row.id,
+                    said::shown(&asked.id)
+                ));
+                follow_up_when(front, (home, rows), &row, (&asked.prompt(&said), wait))
+                    .map(|begun| Delivered::FollowedUp(Box::new(begun)))
+            }
         };
     }
     let (row, task) = started_task(home, rows, row)?;
     let waiting = question_of(&task);
-    // The one asked last is the one an answer that came late is for.
-    let left = unanswered_of(&task).pop();
+    // The one asked last is the one an answer that came late is for; words answer no permission.
+    let left = unanswered_of(&task)
+        .into_iter()
+        .rfind(|asked| matches!(sent, Sent::Option(_)) || asked.kind == "ask");
     let answers = match (&sent, &waiting) {
         (Sent::Option(_), Some(question)) => Some(question),
         (Sent::Text(_), Some(question)) if question.kind == "ask" => Some(question),
@@ -1463,16 +1509,19 @@ pub(super) fn deliver(
         (_, sent) => (sent, None),
     };
     let message = message_of(&task, answers, &sent);
-    let reach = reach_of(home, &row)?;
-    let answered = link::dial(&reach.name, (reach.identity, reach.runner), |client| {
-        client.send_message(&coqui_a2a::model::SendMessageRequest::new(message))
-    });
+    let answered = dialled(home, &row, &message)?;
     let refused = match answered {
         Ok(Ok(response)) => {
             return Ok(match answers {
                 Some(question) => {
-                    seen_answered(home, rows, &row.id, &question.id);
                     // The runner says which it was: the call may have ended since the row was read.
+                    if marked(&response, crate::delegate::run::ON_ITS_WAY) {
+                        return Ok(Delivered::OnItsWay {
+                            question: question.id.clone(),
+                            option,
+                        });
+                    }
+                    seen_answered(home, rows, &row.id, &question.id);
                     if marked(&response, crate::delegate::run::LATE) {
                         Delivered::Late {
                             question: question.id.clone(),
@@ -1501,17 +1550,20 @@ pub(super) fn deliver(
     let text = match (&sent, answers) {
         (Sent::Text(text), None) => Some(text.clone()),
         // A late answer is not lost to the run's end: it goes on with the question it answers.
-        (Sent::Text(text), Some(question)) if went_on => Some(
+        (Sent::Text(text) | Sent::Option(text), Some(question)) if went_on => Some(
             crate::delegate::run::Unanswered {
                 id: question.id.clone(),
                 question: question.text.clone(),
                 options: Vec::new(),
+                permission: question.kind == "permission",
             }
             .prompt(text),
         ),
         _ => None,
     };
     if let (Some(text), true) = (&text, ended) {
+        // A refusal as one attempt's work ends is not the run's end: while the row does not end, the runner is asked again, so
+        // the words are never refused for hours by a run that shows as working.
         let row = ended_row(home, rows, &row.id, ENDING_QUIET, &|line| front.say(line))?;
         return follow_up_when(front, (home, rows), &row, (text, wait))
             .map(|begun| Delivered::FollowedUp(Box::new(begun)));
@@ -1530,6 +1582,20 @@ pub(super) fn deliver(
     Err(ending(
         runs::EXIT_USAGE,
         format!("run {} refused it: {}", row.id, said::shown(&refused)),
+    ))
+}
+
+/// What the runner of `row` says to `message`.
+fn dialled(
+    home: &Home,
+    row: &Run,
+    message: &coqui_a2a::model::Message,
+) -> Result<Result<Result<SendMessageResponse, coqui_a2a::ClientError>, link::DialError>, Failed> {
+    let reach = reach_of(home, row)?;
+    Ok(link::dial(
+        &reach.name,
+        (reach.identity, reach.runner),
+        |client| client.send_message(&coqui_a2a::model::SendMessageRequest::new(message.clone())),
     ))
 }
 

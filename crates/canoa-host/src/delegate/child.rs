@@ -230,6 +230,9 @@ impl History {
     }
 }
 
+mod handover;
+pub(crate) use handover::{Arrival, Fate};
+
 /// The most prompts a run's holder may queue behind a turn.
 const MAX_QUEUED: usize = 16;
 /// The key of a question's status message, said again while it waits, that carries the report the agent made meanwhile.
@@ -257,14 +260,17 @@ pub(crate) enum AskedKind {
     },
 }
 
-/// A question the agent asked through `ask` and went on without the answer of: the wait passed, or the call ended first. The
-/// task's metadata lists these, and an answer that comes to one is the agent's next prompt.
+/// A question the agent asked through `ask`, or a permission of its, that it went on without the answer of: the wait passed,
+/// or the call ended first. The task's metadata lists these, and an answer that comes to one is the agent's next prompt.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Unanswered {
     pub(crate) id: String,
     pub(crate) question: String,
     #[serde(default)]
     pub(crate) options: Vec<String>,
+    /// It was a permission, refused when nobody answered it.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub(crate) permission: bool,
 }
 
 impl Unanswered {
@@ -275,19 +281,26 @@ impl Unanswered {
             .lines()
             .map(|line| format!("> {line}"))
             .collect();
+        let what = if self.permission {
+            format!(
+                "Your request {} for permission was refused, as nobody answered it",
+                self.id
+            )
+        } else {
+            format!("You asked {} and went on without its answer", self.id)
+        };
         format!(
-            "You asked {} and went on without its answer:\n{}\nWhat whoever holds this run says to it now:\n{answer}",
-            self.id,
+            "{what}:\n{}\nWhat whoever holds this run says to it now:\n{answer}",
             quoted.join("\n")
         )
     }
 }
 
 /// Where an answer that was taken goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reached {
-    /// To the call that waits for it: it is that call's result.
-    Waiting,
+    /// To the call that waits for it: it is that call's result, or that permission's, and `Arrival` says when the agent has it.
+    Waiting(Arc<Arrival>),
     /// The agent had gone on: it is queued as a prompt, `with_report` as [`Child::queue`] says.
     Prompt { with_report: bool },
 }
@@ -413,6 +426,8 @@ pub(crate) struct Child {
     unanswered: Mutex<Vec<Unanswered>>,
     /// A run's prompts sent while a turn ran, each the agent's next prompt once the turn ends.
     inbox: Mutex<Inbox>,
+    /// The words in tool results the agent has not been seen to take. Locked before `inbox`, after `question`.
+    handovers: Mutex<handover::Handovers>,
     /// The replies of the task's turns, in order, over every attempt. All but the last are the replies to the turns that words
     /// followed.
     turns: Mutex<Vec<Turn>>,
@@ -462,6 +477,7 @@ impl Child {
             asked: core::sync::atomic::AtomicU64::new(0),
             unanswered: Mutex::new(Vec::new()),
             inbox: Mutex::new(Inbox::default()),
+            handovers: Mutex::default(),
             turns: Mutex::new(Vec::new()),
             untooled: AtomicBool::new(false),
             given: Mutex::new(Vec::new()),
@@ -653,22 +669,13 @@ impl Child {
             None
         };
         let answer = waited.or_else(|| waiting.take());
+        // A permission still open when its run is stopped was not left unanswered: its holder stopped the run.
         if answer.is_none()
-            && let Some(Asked {
-                kind:
-                    AskedKind::Ask {
-                        question: words,
-                        options,
-                    },
-                ..
-            }) = held
+            && let Some(asked) = held
+            && !(matches!(asked.kind, AskedKind::Permission { .. }) && self.cancelled())
         {
             // Listed before the status changes, so whoever reads the task that works again reads the question with it.
-            lock(&self.unanswered).push(Unanswered {
-                id: id.to_owned(),
-                question: words,
-                options,
-            });
+            self.went_on_without(asked);
         }
         if question.is_none() {
             let _ = store.update_status(&self.task, TaskState::Working, None);
@@ -683,20 +690,27 @@ impl Child {
         lock(&self.unanswered).clone()
     }
 
-    /// Gives the agent an answer that was taken for a call whose result nobody read: it is a prompt, whatever already waits.
-    pub(crate) fn undelivered(&self, asked: &Unanswered, answer: &str) {
-        let mut inbox = lock(&self.inbox);
-        if inbox.closed {
-            tracing::warn!(
-                task = self.task,
-                question = asked.id,
-                "an answer was taken as the task's work ended, and did not reach its agent"
-            );
-            return;
-        }
-        inbox.prompts.push_back(Queued {
-            prompt: asked.prompt(answer),
-            heading: heading(answer, Some(asked.id.clone())),
+    /// Lists `asked`, taken out of its place unanswered, among those the agent went on without.
+    fn went_on_without(&self, asked: Asked) {
+        let (question, options, permission) = match asked.kind {
+            AskedKind::Ask { question, options } => (question, options, false),
+            AskedKind::Permission { options } => {
+                let title = asked
+                    .message
+                    .parts
+                    .iter()
+                    .filter_map(|part| part.data.as_ref())
+                    .find_map(|data| data.pointer("/toolCall/title")?.as_str())
+                    .unwrap_or("a tool")
+                    .to_owned();
+                (title, options, true)
+            }
+        };
+        lock(&self.unanswered).push(Unanswered {
+            id: asked.id,
+            question,
+            options,
+            permission,
         });
     }
 
@@ -761,11 +775,34 @@ impl Child {
             }
             (AskedKind::Ask { .. }, Answer::Text(text)) => Value::String(text),
         };
-        if let Some(asked) = question.take() {
-            asked.waiting.give(given);
+        let Some(asked) = question.take() else {
+            return Err(format!("{id} has ended"));
+        };
+        let arrival = asked.waiting.arrival();
+        if let (
+            AskedKind::Ask {
+                question: words,
+                options,
+            },
+            Value::String(said),
+        ) = (&asked.kind, &given)
+        {
+            let prompt = Unanswered {
+                id: asked.id.clone(),
+                question: words.clone(),
+                options: options.clone(),
+                permission: false,
+            }
+            .prompt(said);
+            let queued = Queued {
+                prompt,
+                heading: heading(said, Some(asked.id.clone())),
+            };
+            self.answer_given(&asked.id, queued, &arrival);
         }
+        asked.waiting.give(given);
         self.freed.notify_all();
-        Ok(Reached::Waiting)
+        Ok(Reached::Waiting(arrival))
     }
 
     fn answer_unanswered(&self, id: &str, answer: Answer) -> Result<Reached, String> {
@@ -815,15 +852,19 @@ impl Child {
         Ok(!self.untooled.load(Ordering::SeqCst))
     }
 
-    /// Takes every message that waits, for a tool's answer: none of them is a prompt afterwards.
-    pub(super) fn take_queued(&self) -> Vec<String> {
-        let taken: Vec<String> = lock(&self.inbox)
-            .prompts
-            .drain(..)
-            .map(|queued| queued.prompt)
-            .collect();
-        lock(&self.given).extend(taken.iter().cloned());
-        taken
+    /// Every message that waits, taken as a tool's answer takes them.
+    #[cfg(test)]
+    fn take_queued(&self) -> Vec<String> {
+        let (told, arrival) = self.carry();
+        if let Some(arrival) = arrival {
+            self.written(&arrival, true);
+        }
+        told
+    }
+
+    /// Whether the agent has the task tools, so a report's answer can bring it what waits.
+    pub(crate) fn tooled(&self) -> bool {
+        !self.untooled.load(Ordering::SeqCst)
     }
 
     /// The prompt that waits longest, or `None`, after which nothing more is queued: the task's work ends.
@@ -2113,6 +2154,8 @@ struct CallUpdate {
     id: String,
     title: Option<String>,
     status: Option<String>,
+    #[serde(rename = "rawInput")]
+    input: Option<Value>,
 }
 
 /// The host as the ACP client of a task's agent.
@@ -2302,12 +2345,14 @@ impl Work<'_> {
                 stop == "refusal" && (reported || named_limit(said.last(), phrases).is_some())
             };
             if out(&self.said, &stop, limit_meta(&turn).is_some()) {
+                self.child.turn_over(&self.session.store);
                 break (stop, limit_meta(&turn));
             }
             // The turn's program has background work open, or turns of its own to take: the task goes on until they end.
             if let Some(after) = mark.after(self.watch.as_deref()) {
                 let over = self.wait_for_work(&id, (stop, limit_meta(&turn)), heading, after)?;
                 heading = over.heading;
+                self.child.turn_over(&self.session.store);
                 if out(&self.said, &over.stop, over.limit.is_some()) {
                     break (over.stop, over.limit);
                 }
@@ -2322,7 +2367,8 @@ impl Work<'_> {
                 turn = self.prompt(&id, &next.prompt, None)?;
                 continue;
             }
-            // What a run's holder sent while the turn ran is the agent's next prompt.
+            // What a run's holder sent while the turn ran is the agent's next prompt, and so is what it did not take.
+            self.child.turn_over(&self.session.store);
             let Some(next) = self.child.next_prompt() else {
                 break (stop, limit_meta(&turn));
             };
@@ -2582,6 +2628,17 @@ impl Work<'_> {
                 true,
             );
         }
+        // A subagent's `ask` is followed as the agent's own is.
+        if (kind == "tool_call" || kind == "tool_call_update")
+            && let Ok(call) = CallUpdate::deserialize(update)
+        {
+            let failed = match call.status.as_deref() {
+                Some("completed") => Some(false),
+                Some("failed" | "cancelled") => Some(true),
+                _ => None,
+            };
+            self.child.call_seen(&call.id, call.input.as_ref(), failed);
+        }
         // A subagent's words and calls are its own, not the reply's; its chunks count among those a limit names.
         if update
             .get("_meta")
@@ -2688,10 +2745,12 @@ impl Work<'_> {
         } else {
             None
         };
-        send(
+        if send(
             &self.link,
             &json!({"jsonrpc": "2.0", "id": id, "result": chosen(params, answer)}),
-        );
+        ) {
+            waiting.arrival().settle(Fate::Had);
+        }
     }
 
     /// Passes a question of the task's agent to the person on the delegating session's connection. The task reads as waiting on
@@ -2966,6 +3025,66 @@ mod tests {
             assert!(taken.is_ok(), "round {round}: {taken:?}");
             assert!(child.unanswered().is_empty(), "round {round}");
         }
+    }
+
+    #[test]
+    fn words_a_reports_answer_carried_and_nobody_read_are_the_next_prompt() {
+        use super::Child;
+        let store = coqui_a2a::tasks::TaskStore::builder().build();
+        let child = Child::new("task-1".to_owned(), "a task".to_owned(), "ana".to_owned());
+        // Unread, they stand where they stood: ahead of what came after them.
+        child.queue("first".to_owned()).expect("queued");
+        let (told, arrival) = child.carry();
+        assert_eq!(told, ["first"]);
+        child.queue("second".to_owned()).expect("queued");
+        child.written(&arrival.expect("followed"), false);
+        assert_eq!(child.take_queued(), ["first", "second"]);
+        // Read, they are the agent's and no prompt.
+        child.queue("third".to_owned()).expect("queued");
+        let (_, arrival) = child.carry();
+        child.written(&arrival.expect("followed"), true);
+        child.turn_over(&store);
+        assert!(child.take_queued().is_empty());
+        // A turn that ends before the answer was written did not take it.
+        let child = Child::new("task-2".to_owned(), "a task".to_owned(), "ana".to_owned());
+        child.queue("fourth".to_owned()).expect("queued");
+        child.carry();
+        child.turn_over(&store);
+        assert_eq!(child.take_queued(), ["fourth"]);
+    }
+
+    #[test]
+    fn a_shell_call_that_runs_task_ask_is_followed_as_that_ask() {
+        use super::{Answer, Asked, AskedKind, Child, Fate, Reached, Waiting};
+        let store = coqui_a2a::tasks::TaskStore::builder().build();
+        let child = Child::new("task-1".to_owned(), "a task".to_owned(), "ana".to_owned());
+        let waiting = Waiting::new();
+        let command = json!({"command": ["sh", "-c", "canoa task ask 'which?'"]});
+        child.call_seen("call-1", Some(&command), None);
+        child.asking("question-1", "which?", waiting.arrival());
+        assert!(child.pose(
+            Asked {
+                id: "question-1".to_owned(),
+                kind: AskedKind::Ask {
+                    question: "which?".to_owned(),
+                    options: Vec::new(),
+                },
+                waiting: std::sync::Arc::clone(&waiting),
+                message: coqui_a2a::model::Message::default(),
+            },
+            &store
+        ));
+        let Ok(Reached::Waiting(arrival)) =
+            child.answer_to("question-1", Answer::Text("blue".to_owned()))
+        else {
+            panic!("given to the call");
+        };
+        // Written, and the shell's call still runs: not the agent's yet.
+        child.written(&arrival, true);
+        assert_eq!(arrival.wait(core::time::Duration::ZERO), Fate::OnItsWay);
+        child.call_seen("call-1", None, Some(false));
+        assert_eq!(arrival.wait(core::time::Duration::ZERO), Fate::Had);
+        assert!(child.take_queued().is_empty());
     }
 
     #[test]

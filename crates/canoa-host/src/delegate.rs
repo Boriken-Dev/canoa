@@ -744,6 +744,7 @@ impl Session {
 pub(crate) struct Waiting {
     answer: Mutex<Option<Value>>,
     ready: Condvar,
+    arrival: Arc<child::Arrival>,
 }
 
 impl Waiting {
@@ -751,7 +752,13 @@ impl Waiting {
         Arc::new(Self {
             answer: Mutex::new(None),
             ready: Condvar::new(),
+            arrival: child::Arrival::new(),
         })
+    }
+
+    /// Whether the agent has the answer given here.
+    pub(crate) fn arrival(&self) -> Arc<child::Arrival> {
+        Arc::clone(&self.arrival)
     }
 
     /// Hands over the answer and wakes whoever waits for it.

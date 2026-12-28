@@ -27,12 +27,15 @@ use super::{Engine, Session, Who, lock, privilege};
 
 /// The longest title a task is shown by, in characters.
 const TITLE_CHARS: usize = 80;
+/// How long a run's holder is kept while an answer reaches the agent, before it is said to be on its way.
+const ARRIVAL: core::time::Duration = core::time::Duration::from_secs(10);
 
 /// A message to a run's task, from the run's holder (the link it came over proved the home's key): with `metadata.answers`
 /// naming the question it answers (a data part `{"outcome": {"outcome": "selected", "optionId"}}` or `{"optionId"}` names an
 /// option, text answers in words), else its text is queued: the answer of the agent's next `report` or `attach` call carries it,
 /// or else it is the next prompt. The task answered says `withReport` when the agent has those tools, and `late` when the
-/// question answered was one its agent had gone on without, so the answer is queued as such words are.
+/// question answered was one its agent had gone on without, so the answer is queued as such words are; `onItsWay` when the
+/// answer was taken and the agent has not been seen to have it.
 fn run_message(
     most: usize,
     session: &Session,
@@ -92,13 +95,25 @@ fn run_message(
             None
         }
     };
-    if let Some((question, answer)) = answer
-        && let child::Reached::Prompt { with_report } =
-            child.answer_to(question, answer).map_err(refused)?
-    {
-        mark(super::run::LATE);
-        if with_report {
-            mark(super::run::WITH_REPORT);
+    if let Some((question, answer)) = answer {
+        match child.answer_to(question, answer).map_err(refused)? {
+            child::Reached::Prompt { with_report } => {
+                mark(super::run::LATE);
+                if with_report {
+                    mark(super::run::WITH_REPORT);
+                }
+            }
+            // It is answered once the agent has it, which its program says in a moment.
+            child::Reached::Waiting(arrival) => match arrival.wait(ARRIVAL) {
+                child::Fate::Had => {}
+                child::Fate::OnItsWay => mark(super::run::ON_ITS_WAY),
+                child::Fate::WentOn => {
+                    mark(super::run::LATE);
+                    if child.tooled() {
+                        mark(super::run::WITH_REPORT);
+                    }
+                }
+            },
         }
     }
     Ok(task)

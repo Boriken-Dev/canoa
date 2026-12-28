@@ -516,6 +516,145 @@ fn an_answer_given_after_a_long_wait_is_the_calls_result_once() {
     assert_eq!(reply.trim_end(), "still here", "{reply}");
 }
 
+/// The step that asks `question` through a call the agent's program reports, which ends it as `how` says after `millis`.
+fn asked(how: &str, millis: u32, question: &str) -> String {
+    format!("Asked {how} {millis} {question}")
+}
+
+#[test]
+fn a_question_whose_call_the_program_reports_failed_is_gone_on_without_though_its_connection_stays()
+{
+    let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+    let brief = steps(&[
+        asked("left", 1500, "Which colour?"),
+        "Pause 15000".to_owned(),
+    ]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    let row = went_on(&place, &id);
+    assert_eq!(row["state"], "working", "{row}");
+    let output = place.run(&["task", &id, "--send", "the blue one"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let told = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        told.contains("went on without question-1") && !told.contains("answered"),
+        "{told}"
+    );
+    let reply = completed(&place, &id);
+    assert!(
+        reply.contains("heard: You asked question-1") && reply.contains("> Which colour?"),
+        "{reply}"
+    );
+}
+
+#[test]
+fn an_answer_the_program_does_not_take_is_the_agents_next_prompt_and_is_said_so() {
+    // The program says the call failed, or says nothing of its end before its turn does.
+    for how in ["failed", "never"] {
+        let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+        let id = place.detached(&asked(how, 500, "Which colour?"), &["--role", "r"]);
+        reaches(&place, &id, "input_required");
+        let output = place.run(&["task", &id, "--send", "the blue one"]);
+        assert_eq!(output.status.code(), Some(0), "{how}: {}", said(&output));
+        let told = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            told.contains("went on without question-1") && !told.contains("answered"),
+            "{how}: {told}"
+        );
+        let reply = completed(&place, &id);
+        assert_eq!(
+            reply.matches("says to it now:\nthe blue one").count(),
+            1,
+            "{how}: {reply}"
+        );
+    }
+}
+
+#[test]
+fn an_answer_is_said_to_be_answered_only_once_the_agent_has_it() {
+    // How long after the answer the program ends the call, what `--send` says by then, and whether the words come again.
+    for (how, millis, mark, again) in [
+        ("completed", 500, "answered", false),
+        ("completed", 14_000, "on_its_way", false),
+        ("never", 14_000, "on_its_way", true),
+    ] {
+        let place = Place::new(&scripted_with(&["--mcp-http"], ""));
+        let id = place.detached(&asked(how, millis, "Which colour?"), &["--role", "r"]);
+        reaches(&place, &id, "input_required");
+        let output = place.run(&["task", &id, "--send", "the blue one", "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{how}: {}", said(&output));
+        let taken: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+        assert_eq!(taken[mark], "question-1", "{how} {millis}: {taken}");
+        assert_eq!(
+            taken.get("answered").is_some(),
+            mark == "answered",
+            "{how} {millis}: {taken}"
+        );
+        let reply = completed(&place, &id);
+        assert!(reply.contains("the blue one"), "{how} {millis}: {reply}");
+        assert_eq!(
+            reply.contains("heard: You asked question-1"),
+            again,
+            "{how} {millis}: {reply}"
+        );
+    }
+}
+
+#[test]
+fn an_option_for_a_question_the_run_ended_without_starts_a_follow_up_that_quotes_it() {
+    let place = remembering(&["--mcp-http"], "");
+    let ask = format!(
+        "CallLeft 1500 {} ask {}",
+        canoa::brand::TASK_SERVER,
+        serde_json::json!({"question": "Which colour?", "options": ["blue", "red"]})
+    );
+    let id = place.detached(&ask, &["--role", "r"]);
+    reaches(&place, &id, "completed");
+    let output = place.run(&["task", &id, "--answer", "red"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("ended without an answer to question-1"),
+        "{}",
+        said(&output)
+    );
+    let next = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let reply = completed(&place, &next);
+    assert!(
+        reply.contains("> Which colour?") && reply.contains("says to it now:\nred"),
+        "{reply}"
+    );
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "test-clock"),
+    ignore = "needs the test-clock feature (--all-features)"
+)]
+fn a_permission_that_timed_out_takes_a_late_answer_as_the_agents_next_prompt() {
+    let place = Place::new(&scripted());
+    let brief = steps(&["Permission".to_owned(), "Pause 20000".to_owned()]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    reaches(&place, &id, "input_required");
+    place.ahead(15 * 60 + 1);
+    let row = went_on(&place, &id);
+    assert_eq!(
+        row["from_agent"]["unanswered"][0]["kind"], "permission",
+        "{row}"
+    );
+    let output = place.run(&["task", &id, "--answer", "yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("went on without question-1"),
+        "{}",
+        said(&output)
+    );
+    let reply = completed(&place, &id);
+    assert!(
+        reply.contains("heard: Your request question-1 for permission was refused")
+            && reply.contains("says to it now:\nyes"),
+        "{reply}"
+    );
+}
+
 #[test]
 fn attach_takes_a_file_inside_the_folder_and_refuses_a_folder_one_past_the_limit_and_one_outside() {
     let place = Place::new(&scripted_with(&["--mcp-http"], "attach_bytes = 16\n"));

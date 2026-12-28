@@ -44,8 +44,11 @@
 //! the prompt's text too. `--no-mcp` says it takes no MCP server at all (`mcpCapabilities` with `http` and `stdio` false), so a
 //! run gives it the task tools through its shell. `Steps A ;; B ;; ...` runs each of the prompts above in turn and says what each
 //! said, a line each; `Run ["PROGRAM", "ARG", ...]` runs a program with this agent's environment and says its exit code and
-//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `CallLeft MILLIS SERVER TOOL ARGUMENTS` hangs up on a call not answered in that time and says `left`; `CallCancelled` sends `notifications/cancelled` for it then and keeps the connection, saying what the call was answered with; a prompt that starts `You asked` is said back after `heard: `; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER;
+//! what it printed; `Earlier` says what the person said before in this session (`--state=` keeps it across processes); `CallOnQuiet` is `CallOn` saying only `called` when the tool answered; `CallLeft MILLIS SERVER TOOL ARGUMENTS` hangs up on a call not answered in that time and says `left`; `CallCancelled` sends `notifications/cancelled` for it then and keeps the connection, saying what the call was answered with; a prompt that starts `You asked` or `Your request` is said back after `heard: `; `EnvTo NAME PATH` writes what its environment's NAME holds to PATH, and says only `kept`; `Narrate BEFORE | AFTER` says BEFORE, reports a tool call, then says AFTER;
 //! `Leave TITLE` reports a tool call in progress and ends its turn with it still running.
+//! `Asked HOW MILLIS QUESTION` calls `ask` of `canoa-task` and reports the call as a program does, its `rawInput` holding the
+//! question. HOW `completed` or `failed` says the answer and ends the call that way MILLIS later; `never` says the answer and
+//! reports no end; `left` reports the call failed MILLIS after it was made and goes on, the connection that waits still open.
 //! `Together A || B || ...` runs those prompts at once, each on a thread of its own, as an agent that calls tools in parallel;
 //! `Pause MS` waits MS milliseconds and says nothing, and `Until PATH` waits, a minute at most, for that file to be there; `Permission` asks what `McpCall` asks and says `allowed`, `refused` or
 //! `cancelled`; `PermissionLeft` asks and ends its turn without waiting for the answer, as an agent's background work does;
@@ -718,6 +721,52 @@ impl Shared {
         }
     }
 
+    /// `Asked`: the call of `ask` reported as a program's tool call, and ended as `how` says.
+    fn asked(&self, session: &str, how: &str, after: Duration, question: &str) -> String {
+        let id = "asked-1";
+        let arguments = json!({"question": question});
+        let params = json!({"name": "ask", "arguments": arguments});
+        self.update(
+            session,
+            json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": "ask", "kind": "other",
+                "status": "in_progress", "rawInput": arguments}),
+        );
+        let ended = |status: &str| {
+            self.update(
+                session,
+                json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status}),
+            );
+        };
+        let server = canoa::brand::TASK_SERVER;
+        if how == "left" {
+            let Some((url, token)) = lock(&self.servers)
+                .get(session)
+                .and_then(|named| named.get(server))
+                .cloned()
+            else {
+                return format!("this session has no server {server}");
+            };
+            let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params});
+            let tls = self.tls.clone();
+            std::thread::spawn(move || post(&url, &token, &body.to_string(), tls.as_ref()));
+            std::thread::sleep(after);
+            ended("failed");
+            return "left".to_owned();
+        }
+        let said = match self.server_request(session, server, "tools/call", &params) {
+            Ok(answer) => answer["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned(),
+            Err(said) => said,
+        };
+        std::thread::sleep(after);
+        if how != "never" {
+            ended(how);
+        }
+        said
+    }
+
     /// One request to an HTTP server the session was given by name, and what it answered, or why there is no answer.
     fn server_request(
         &self,
@@ -989,7 +1038,15 @@ impl Shared {
                 let after = Duration::from_millis(millis);
                 self.give_up(session, server, &params, after, word == "CallLeft")
             }
+            "Asked" => {
+                let mut words = rest.splitn(3, ' ');
+                let how = words.next().unwrap_or("");
+                let after = words.next().and_then(|word| word.parse().ok()).unwrap_or(0);
+                let question = words.next().unwrap_or("");
+                self.asked(session, how, Duration::from_millis(after), question)
+            }
             "You" if rest.starts_with("asked ") => format!("heard: {text}"),
+            "Your" if rest.starts_with("request ") => format!("heard: {text}"),
             "InstructionsOn" => match self.server_request(
                 session,
                 rest.trim(),

@@ -42,6 +42,8 @@ pub(crate) const ANSWERS: &str = "answers";
 pub(crate) const WITH_REPORT: &str = "withReport";
 /// The metadata key of the task answering a message that says the answer came after its agent went on: it is a prompt.
 pub(crate) const LATE: &str = "late";
+/// The metadata key of a task whose answer was taken and has not been seen to reach its agent.
+pub(crate) const ON_ITS_WAY: &str = "onItsWay";
 /// The metadata key of a task that lists the questions its agent went on without an answer to.
 pub(crate) const UNANSWERED: &str = "unanswered";
 pub(crate) use super::child::Unanswered;

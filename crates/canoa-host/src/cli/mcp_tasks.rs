@@ -881,7 +881,8 @@ fn list() -> ToolList {
              starts a follow-up on the same session, whose run is answered. An option is named by its key (the number the question \
              gives it), its name, or a beginning of its name only one has, and so may text that answers a question. A question its \
              agent went on without (from_agent.unanswered) is answered the same way: the words reach it as a prompt that quotes the \
-             question, and the result says late in place of answered.",
+             question, and the result says late in place of answered. An answer the agent has not been seen to take says on_its_way, and \
+             is its next prompt should it go on without it.",
         ),
         ToolInfo::taking::<Named>(
             "stop",
