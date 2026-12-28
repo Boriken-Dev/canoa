@@ -749,6 +749,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A resumed Claude run is not ended by a turn Claude Code began by itself.** A follow-up could end with an empty answer, or with another turn's words, before Claude Code had read it.
+- **A Bohío node that restarted is dialled again.** The first call that needed its files waited for ever.
+- **A server that fails the TLS handshake is named with its port.** The message named the host alone.
 - **Every keyboard shortcut works in a release build.** Only one of them did, in the web app and the desktop app as built for use.
 - **The entries of a list do not take each other's saved secrets.** Where entries hold secrets and the provider names no field for them, an entry that cannot be told apart from another asks for its secret again.
 - **In the portal, one damaged record closes its own account alone.** A password, code, passkey or certificate record that read and failed its check refused everybody's sign-in, at start and while running; now that account is refused and listed as unreadable, and the others sign in.
