@@ -487,7 +487,8 @@ impl Hosts {
                     };
                     let (stop, name) = (Arc::clone(&stop), name.clone());
                     thread::spawn(move || {
-                        let channel = crate::pipe::PipeChannel::new(stream, 1 << 20);
+                        let channel =
+                            crate::pipe::PipeChannel::new(stream, 1 << 20).expect("a channel");
                         while !stop.load(Ordering::SeqCst) {
                             match channel.receive(Some(Duration::from_millis(50))) {
                                 Ok(Some(message)) => {

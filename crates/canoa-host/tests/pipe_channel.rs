@@ -55,7 +55,7 @@ fn pair(max_message: usize) -> Pair {
     let raw = Stream::connect(&name).expect("the client connects");
     let served = accepting.join().expect("accepted");
     Pair {
-        channel: PipeChannel::new(served, max_message),
+        channel: PipeChannel::new(served, max_message).expect("a channel"),
         raw,
         _directory: Directory(directory),
     }
@@ -200,6 +200,33 @@ fn closing_wakes_a_receive_that_is_waiting() {
 }
 
 #[test]
+fn a_waiting_receive_is_woken_and_the_channel_goes_on() {
+    let pair = pair(1024);
+    let channel = std::sync::Arc::new(pair.channel);
+    assert!(channel.can_wake(), "a reader need not look up to be told");
+    let waiting = {
+        let channel = std::sync::Arc::clone(&channel);
+        thread::spawn(move || {
+            let started = Instant::now();
+            (
+                channel.receive(Some(Duration::from_secs(10))),
+                started.elapsed(),
+            )
+        })
+    };
+    thread::sleep(Duration::from_millis(200));
+    channel.wake();
+    let (answer, waited) = waiting.join().expect("the receive returned");
+    assert_eq!(answer, Err(Failure::Timeout));
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+    (&pair.raw).write_all(&frame(b"after")).expect("written");
+    assert_eq!(
+        channel.receive(Some(Duration::from_secs(5))),
+        Ok(Some(b"after".to_vec()))
+    );
+}
+
+#[test]
 fn what_one_end_sends_the_other_receives_and_a_message_out_of_bounds_is_refused_to_send() {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let number = NEXT.fetch_add(1, Ordering::SeqCst) + 1000;
@@ -223,7 +250,7 @@ fn what_one_end_sends_the_other_receives_and_a_message_out_of_bounds_is_refused_
     let listener = Listener::bind(&name).expect("the pipe binds");
     let accepting = thread::spawn(move || listener.accept().expect("a client"));
     let client = PipeChannel::connect(&name, 64).expect("the client connects");
-    let server = PipeChannel::new(accepting.join().expect("accepted"), 64);
+    let server = PipeChannel::new(accepting.join().expect("accepted"), 64).expect("a channel");
 
     client.send(b"to the host").expect("sent");
     assert_eq!(

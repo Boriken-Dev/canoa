@@ -199,12 +199,19 @@ pub(super) fn accept_pipe_loop(
             Ok(peer) => tracing::debug!(entry = served.name, ?peer, "a connection on a pipe"),
             Err(error) => tracing::debug!(entry = served.name, "no peer identity: {error}"),
         }
-        let channel = Arc::new(pipe::PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE));
+        let channel = match pipe::PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE) {
+            Ok(channel) => Arc::new(channel),
+            Err(error) => {
+                tracing::warn!("a connection was dropped: {error}");
+                continue;
+            }
+        };
         let shared = Arc::clone(shared);
         let served = Arc::clone(served);
         let spawned = thread::Builder::new()
             .name("canoa-peer".to_owned())
             .spawn(move || {
+                stage_session_bound(&channel, &shared.method, shared.max_line);
                 connection(&shared, &served, &channel, entered, None);
                 channel.close();
             });
@@ -220,6 +227,13 @@ pub(super) struct ThroughDoor<'a> {
     pub(super) proof: &'a Proof,
     /// Whether the key is bound to the extension that opened the connection; asked once the key is known.
     pub(super) admit: &'a dyn Fn(&PeerId) -> bool,
+}
+
+/// Holds a pipe's messages after the proof's to the session's bound from before the proof ends.
+pub(super) fn stage_session_bound(channel: &pipe::PipeChannel, proof: &Proof, max_line: usize) {
+    let bound = proof.method().record_length(max_line);
+    // A pipe stages a bound; the proof sets the same one when it ends.
+    let _ = channel.set_max_receive_after(pipe::PROOF_MESSAGES, bound);
 }
 
 /// A connection's proof and what follows it. `door` is given for a connection through the native door.

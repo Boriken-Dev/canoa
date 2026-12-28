@@ -67,7 +67,10 @@ pub(crate) use accounts::{
 pub(crate) use admission::{Admission, NotAdmitted};
 pub use admission::{Local, LocalError};
 pub(crate) use connection::{Reach, plain_listener};
-use connection::{ThroughDoor, accept_loop, accept_pipe_loop, accept_transport_loop, connection};
+use connection::{
+    ThroughDoor, accept_loop, accept_pipe_loop, accept_transport_loop, connection,
+    stage_session_bound,
+};
 pub(crate) use options::{Entered, Gate};
 pub use options::{Listening, ServeError, ServeOptions};
 

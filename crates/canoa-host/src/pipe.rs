@@ -1,55 +1,91 @@
 //! A pipe or Unix socket as a [`Channel`]: coqui-transport-web's length-prefixed stream format, a little-endian `u32` length and
-//! then the body, over a `coqui-transport-pipe` stream. It proves nobody: `auth::prove` runs on it as on any channel.
+//! then the body, over a `coqui-transport-pipe` stream. `coqui-transport`'s `StreamChannel` reads it, so a waiting receive can
+//! be woken; a send is written whole on the caller's thread. It proves nobody: `auth::prove` runs on it as on any channel.
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::io::{self, Read, Write};
 use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
 
-use coqui_transport::{Channel, Failure};
+use coqui_builder::builder::BuildError;
+use coqui_transport::frame::LengthPrefix;
+use coqui_transport::{
+    Channel, Failure, Halves, Interrupt, Split, StreamChannel, StreamChannelBuilder,
+};
 use coqui_transport_pipe::{OsIdentity, ReadTimeout};
 use coqui_transport_web::frame;
 
 pub use coqui_transport_pipe::{Error, Listener, PipeName, Stream};
 
-/// The size of a frame's length prefix.
-const PREFIX: usize = 4;
-/// The most one read asks the system for.
-const READ_CHUNK: usize = 64 * 1024;
+/// What the side that answers a proof receives before its session begins: Noise XX's first message and its third. A channel
+/// that reads ahead stages the session's bound behind them, since a caller sends its first request right behind its last
+/// proof message.
+pub(crate) const PROOF_MESSAGES: usize = 2;
 
-/// What a receive has read of the frame in progress. It never holds bytes of a later frame: a read asks for no more than
-/// the frame still needs.
-#[derive(Debug, Default)]
-struct Reading {
-    buffer: Vec<u8>,
+/// The stream as the channel's reader thread holds it.
+struct Incoming(Arc<Stream>);
+
+impl Read for Incoming {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buffer)
+    }
+}
+
+impl Split for Incoming {
+    type Reader = Self;
+    /// Unused: a send is written on the caller's thread.
+    type Writer = io::Sink;
+
+    fn split(self) -> io::Result<Halves<Self, io::Sink>> {
+        let ending = Arc::clone(&self.0);
+        Ok(
+            Halves::new(self, io::sink()).interrupt(Interrupt::new(move || {
+                let _ = ending.shutdown();
+            })),
+        )
+    }
 }
 
 /// One end of a pipe or Unix socket, speaking whole messages.
 #[derive(Debug)]
 pub struct PipeChannel {
     stream: Arc<Stream>,
-    reading: Mutex<Reading>,
+    /// Reads the stream; nothing is sent through it.
+    reading: StreamChannel,
     writing: Mutex<()>,
-    max_receive: AtomicUsize,
     max_send: AtomicUsize,
-    closed: AtomicBool,
 }
 
 impl PipeChannel {
     /// Wraps a connected stream, taking messages of at most `max_message` bytes each way.
-    #[must_use]
-    pub fn new(stream: Stream, max_message: usize) -> Self {
-        Self {
-            stream: Arc::new(stream),
-            reading: Mutex::new(Reading::default()),
+    ///
+    /// # Errors
+    ///
+    /// When the stream cannot be given to a reader thread.
+    pub fn new(stream: Stream, max_message: usize) -> io::Result<Self> {
+        // The reader waits for as long as the link lives: an idle link wakes nobody.
+        ReadTimeout::set_read_timeout(&stream, None)?;
+        let stream = Arc::new(stream);
+        let reading = StreamChannelBuilder::new()
+            .codec(LengthPrefix::u32_le().refuse_empty())
+            .max_message(max_message)
+            // Nothing more is read until the last message is taken, so a slow reader holds the peer back.
+            .pending(1)
+            .linger(Duration::ZERO)
+            .stream(Incoming(Arc::clone(&stream)))
+            .build()
+            .map_err(|error| match error {
+                BuildError::Failed(error) => error,
+                _ => io::Error::other("the pipe's channel could not be made"),
+            })?;
+        Ok(Self {
+            stream,
+            reading,
             writing: Mutex::new(()),
-            max_receive: AtomicUsize::new(max_message),
             max_send: AtomicUsize::new(max_message),
-            closed: AtomicBool::new(false),
-        }
+        })
     }
 
     /// Connects to the pipe or socket `name`, taking messages of at most `max_message` bytes each way.
@@ -59,7 +95,7 @@ impl PipeChannel {
     /// [`Error::NotListening`] when nothing listens, [`Error::AccessDenied`] when the system refuses this user, and the other
     /// ways a connect fails.
     pub fn connect(name: &PipeName, max_message: usize) -> Result<Self, Error> {
-        Stream::connect(name).map(|stream| Self::new(stream, max_message))
+        Ok(Self::new(Stream::connect(name)?, max_message)?)
     }
 
     /// Who the system says is at the other end of a pipe or socket. Information for a log; the key proof is what admits a peer.
@@ -72,13 +108,6 @@ impl PipeChannel {
     }
 }
 
-fn failure_of(error: &io::Error) -> Failure {
-    match error.kind() {
-        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Failure::Timeout,
-        _ => Failure::PathLost,
-    }
-}
-
 impl Channel for PipeChannel {
     fn send(&self, message: &[u8]) -> Result<(), Failure> {
         let framed = frame::encode(message, self.max_send.load(Ordering::SeqCst))
@@ -87,100 +116,54 @@ impl Channel for PipeChannel {
         (&*self.stream).write_all(&framed).map_err(|error| {
             // A write cut short leaves the stream between two frames' bytes, so nothing more can follow it.
             self.close();
-            if failure_of(&error) == Failure::Timeout {
-                Failure::NoProgress
-            } else {
-                Failure::PathLost
+            match error.kind() {
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Failure::NoProgress,
+                _ => Failure::PathLost,
             }
         })
     }
 
     fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
-        let deadline = timeout.and_then(|limit| Instant::now().checked_add(limit));
-        let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
-        let buffer = &mut reading.buffer;
-        loop {
-            let wanted = if buffer.len() < PREFIX {
-                PREFIX - buffer.len()
-            } else {
-                let mut prefix = [0_u8; PREFIX];
-                prefix.copy_from_slice(&buffer[..PREFIX]);
-                let size = usize::try_from(u32::from_le_bytes(prefix)).unwrap_or(usize::MAX);
-                if size == 0 || size > self.max_receive.load(Ordering::SeqCst) {
-                    buffer.clear();
-                    self.close();
-                    return Err(Failure::Protocol);
-                }
-                let missing = PREFIX + size - buffer.len();
-                if missing == 0 {
-                    let body = buffer.split_off(PREFIX);
-                    buffer.clear();
-                    return Ok(Some(body));
-                }
-                missing
-            };
-            let wait = match deadline {
-                None => None,
-                Some(at) => {
-                    let left = at.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
-                        return Err(Failure::Timeout);
-                    }
-                    Some(left)
-                }
-            };
-            if ReadTimeout::set_read_timeout(&*self.stream, wait).is_err() {
-                self.close();
-                return Err(Failure::PathLost);
-            }
-            let have = buffer.len();
-            buffer.resize(have + wanted.min(READ_CHUNK), 0);
-            match (&*self.stream).read(&mut buffer[have..]) {
-                Ok(0) => {
-                    buffer.truncate(have);
-                    return if have == 0 {
-                        Ok(None)
-                    } else {
-                        // The peer left in the middle of a message.
-                        self.close();
-                        Err(Failure::PathLost)
-                    };
-                }
-                Ok(read) => buffer.truncate(have + read),
-                Err(error) => {
-                    buffer.truncate(have);
-                    match error.kind() {
-                        io::ErrorKind::Interrupted => {}
-                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
-                            return Err(Failure::Timeout);
-                        }
-                        _ => {
-                            self.close();
-                            return Err(Failure::PathLost);
-                        }
-                    }
-                }
-            }
-        }
+        self.reading.receive(timeout)
     }
 
     fn close(&self) {
-        if !self.closed.swap(true, Ordering::SeqCst) {
-            let _ = self.stream.shutdown();
-        }
+        // First, so a send blocked on a peer that reads nothing returns, and closing never waits for that peer.
+        let _ = self.stream.shutdown();
+        self.reading.close();
+    }
+
+    fn wake(&self) {
+        self.reading.wake();
+    }
+
+    fn unwake(&self) {
+        self.reading.unwake();
+    }
+
+    fn can_wake(&self) -> bool {
+        self.reading.can_wake()
     }
 
     fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::SeqCst)
+        self.reading.is_closed()
     }
 
     fn set_max_message(&self, bytes: usize) {
-        self.max_receive.store(bytes, Ordering::SeqCst);
+        self.reading.set_max_receive(bytes);
         self.max_send.store(bytes, Ordering::SeqCst);
     }
 
     fn set_max_receive(&self, bytes: usize) {
-        self.max_receive.store(bytes, Ordering::SeqCst);
+        self.reading.set_max_receive(bytes);
+    }
+
+    fn set_max_receive_after(&self, messages: usize, bytes: usize) -> Result<(), Failure> {
+        self.reading.set_max_receive_after(messages, bytes)
+    }
+
+    fn set_pending(&self, messages: usize) -> Result<(), Failure> {
+        self.reading.set_pending(messages)
     }
 
     fn set_max_send(&self, bytes: usize) {

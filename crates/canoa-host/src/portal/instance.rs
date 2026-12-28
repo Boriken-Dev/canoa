@@ -406,7 +406,7 @@ pub fn with_link<R>(
     match link {
         Link::Socket { dir, maker_uid } => {
             let stream = dial(&target.socket(Path::new(dir)), *maker_uid)?;
-            Ok(on(&PipeChannel::new(stream, max_message), body))
+            Ok(on(&PipeChannel::new(stream, max_message)?, body))
         }
         Link::Tcp { address, port } => {
             let (found, key) = tcp_of(address, *port, secret)?;

@@ -109,6 +109,8 @@ enum Event {
     Oversize,
     /// The provider ended the stream, with its status.
     End(u32),
+    /// Nothing heard: it only ends a blocked wait, which then looks at the link's flags.
+    Look,
 }
 
 /// One peer's connection as a [`Channel`]: what the host sends goes to the provider's channel, and what the provider's sink hears
@@ -120,6 +122,12 @@ pub(crate) struct Link {
     max_send: AtomicUsize,
     closed: Arc<AtomicBool>,
     peer_ended: Arc<AtomicBool>,
+    /// The sink's queue, to end a wait from this side.
+    nudge: SyncSender<Event>,
+    /// A wake no receive has spent.
+    woken: AtomicBool,
+    /// The provider let the sink go, so nothing more is heard.
+    unheard: Arc<AtomicBool>,
 }
 
 struct Heard {
@@ -139,6 +147,15 @@ struct Sink {
     max_receive: Arc<AtomicUsize>,
     closed: Arc<AtomicBool>,
     peer_ended: Arc<AtomicBool>,
+    unheard: Arc<AtomicBool>,
+}
+
+impl Drop for Sink {
+    fn drop(&mut self) {
+        self.unheard.store(true, Ordering::SeqCst);
+        // A full queue has nobody waiting on it.
+        let _ = self.events.try_send(Event::Look);
+    }
 }
 
 impl Sink {
@@ -196,6 +213,7 @@ impl Link {
         let max_receive = Arc::new(AtomicUsize::new(auth::MAX_PROOF_MESSAGE));
         let closed = Arc::new(AtomicBool::new(false));
         let peer_ended = Arc::new(AtomicBool::new(false));
+        let unheard = Arc::new(AtomicBool::new(false));
         let link = Self {
             out,
             heard: Mutex::new(Heard {
@@ -206,6 +224,9 @@ impl Link {
             max_send: AtomicUsize::new(auth::MAX_PROOF_MESSAGE),
             closed: Arc::clone(&closed),
             peer_ended: Arc::clone(&peer_ended),
+            nudge: events.clone(),
+            woken: AtomicBool::new(false),
+            unheard: Arc::clone(&unheard),
         };
         (
             link,
@@ -214,6 +235,7 @@ impl Link {
                 max_receive,
                 closed,
                 peer_ended,
+                unheard,
             },
         )
     }
@@ -245,42 +267,74 @@ impl Channel for Link {
         if let Some(ended) = heard.ended {
             return ended.map(|()| None);
         }
-        let event = match timeout {
-            None => heard
-                .events
-                .recv()
-                .map_err(|_| RecvTimeoutError::Disconnected),
-            Some(limit) => heard.events.recv_timeout(limit),
-        };
-        match event {
-            Ok(Event::Message(message)) => Ok(Some(message)),
-            Ok(Event::Oversize) => {
-                heard.ended = Some(Err(Failure::Protocol));
-                drop(heard);
-                self.close();
-                Err(Failure::Protocol)
-            }
-            Ok(Event::End(status)) => {
-                if status == u32::from(Status::GUATIAO_OK) {
+        let until = timeout.and_then(|limit| Instant::now().checked_add(limit));
+        loop {
+            let event = match heard.events.try_recv() {
+                Ok(event) => event,
+                // What was heard is all read before the flags are looked at.
+                Err(_) if self.unheard.load(Ordering::SeqCst) => {
+                    heard.ended = Some(Err(Failure::PathLost));
+                    return Err(Failure::PathLost);
+                }
+                Err(_) if self.closed.load(Ordering::SeqCst) => return Ok(None),
+                Err(_) if self.woken.swap(false, Ordering::SeqCst) => return Err(Failure::Timeout),
+                Err(_) => {
+                    let waited = match until {
+                        None => heard.events.recv().ok(),
+                        Some(until) => heard
+                            .events
+                            .recv_timeout(until.saturating_duration_since(Instant::now()))
+                            .ok(),
+                    };
+                    // The link holds a sender, so nothing but the time limit ends a wait with no event.
+                    waited.ok_or(Failure::Timeout)?
+                }
+            };
+            match event {
+                Event::Look => {}
+                Event::Message(message) => {
+                    self.woken.store(false, Ordering::SeqCst);
+                    return Ok(Some(message));
+                }
+                Event::Oversize => {
+                    heard.ended = Some(Err(Failure::Protocol));
+                    drop(heard);
+                    self.close();
+                    return Err(Failure::Protocol);
+                }
+                Event::End(status) if status == u32::from(Status::GUATIAO_OK) => {
                     // What follows reads as the same end.
                     heard.ended = Some(Ok(()));
-                    Ok(None)
-                } else {
+                    return Ok(None);
+                }
+                Event::End(_) => {
                     heard.ended = Some(Err(Failure::PathLost));
-                    Err(Failure::PathLost)
+                    return Err(Failure::PathLost);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => Err(Failure::Timeout),
-            Err(RecvTimeoutError::Disconnected) => {
-                heard.ended = Some(Err(Failure::PathLost));
-                Err(Failure::PathLost)
-            }
         }
+    }
+
+    fn wake(&self) {
+        // One look waits in the queue for any number of wakes.
+        if !self.woken.swap(true, Ordering::SeqCst) {
+            let _ = self.nudge.try_send(Event::Look);
+        }
+    }
+
+    fn unwake(&self) {
+        self.woken.store(false, Ordering::SeqCst);
+    }
+
+    fn can_wake(&self) -> bool {
+        true
     }
 
     fn close(&self) {
         if !self.closed.swap(true, Ordering::SeqCst) {
             self.out.close(u32::from(Status::GUATIAO_OK), "");
+            // A provider need not tell the sink of an end it was asked for.
+            let _ = self.nudge.try_send(Event::Look);
         }
     }
 
@@ -436,5 +490,66 @@ impl Listening {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use coqui_transport_pipe::{PipeName, Stream};
+
+    use super::*;
+
+    /// A connection a built-in transport hands over can be woken, so a link of streams on it waits without looking up.
+    #[test]
+    fn a_waiting_receive_is_woken_and_the_connection_goes_on() {
+        let dir = std::env::temp_dir().join(format!("ct-wake-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a directory");
+        let endpoint = if cfg!(windows) {
+            format!("pipe:canoa-transport-wake-{}", std::process::id())
+        } else {
+            format!("unix:{}", dir.join("t.sock").display())
+        };
+        let listening = Listening::start("pipe", None, None, &endpoint).expect("listening");
+        let name: PipeName = endpoint.parse().expect("a pipe name");
+        let client = Stream::connect(&name).expect("connected");
+        let Next::Peer(_, link) = listening.next(Duration::from_secs(5)) else {
+            panic!("no connection was handed over");
+        };
+        assert!(link.can_wake());
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| {
+                let started = Instant::now();
+                let answer = link.receive(Some(Duration::from_secs(10)));
+                (answer, started.elapsed())
+            });
+            thread::sleep(Duration::from_millis(200));
+            link.wake();
+            let (answer, waited) = waiting.join().expect("the receive returned");
+            assert_eq!(answer, Err(Failure::Timeout));
+            assert!(waited < Duration::from_secs(5), "{waited:?}");
+        });
+        // The built-in pipe frames with a big-endian length.
+        (&client)
+            .write_all(&[0, 0, 0, 5, b'a', b'f', b't', b'e', b'r'])
+            .expect("written");
+        assert_eq!(
+            link.receive(Some(Duration::from_secs(5))),
+            Ok(Some(b"after".to_vec()))
+        );
+        // Closed from here, a wait without limit ends.
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| link.receive(None));
+            thread::sleep(Duration::from_millis(200));
+            link.close();
+            let answer = waiting.join().expect("the receive returned");
+            assert!(
+                matches!(answer, Ok(None) | Err(Failure::PathLost)),
+                "{answer:?}"
+            );
+        });
+        listening.close();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

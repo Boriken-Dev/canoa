@@ -31,7 +31,7 @@ use zeroize::Zeroize;
 
 use self::introduction::{HostIndex, Introduction, IntroductionRequest, MAX_ANSWER};
 use crate::config::{Config, ControlConfig, Listen};
-use crate::pipe::PipeChannel;
+use crate::pipe::{PROOF_MESSAGES, PipeChannel};
 use crate::serve::ServeError;
 
 /// The folder of the entries' sockets under the portal's directory.
@@ -554,7 +554,10 @@ const LOCAL_PORTAL: &str = "portal";
 /// One link of the portal on a stream whose peer the system has vouched for, served `services` until it ends.
 pub(crate) fn serve_unproved(stream: Stream, services: &Services, max_message: usize) {
     let limits = link_limits(max_message);
-    let channel = PipeChannel::new(stream, record_length(&limits));
+    let channel = match PipeChannel::new(stream, record_length(&limits)) {
+        Ok(channel) => channel,
+        Err(error) => return tracing::warn!("a link of the portal was dropped: {error}"),
+    };
     let store = MemoryPeers::default();
     let granted = PeerRecord::new(LOCAL_PORTAL)
         .granting(INTRODUCTION_PROTOCOL)
@@ -927,9 +930,6 @@ const PROVING: usize = 32;
 const PROVING_PER_SOURCE: usize = 8;
 /// How long a caller has to finish the whole proof, however it paces its bytes.
 const PROOF_TIME: Duration = Duration::from_secs(5);
-
-/// What the side that answers a Noise XX proof receives: its first message and its third.
-const PROOF_MESSAGES: usize = 2;
 
 /// The connections that are proving that they hold the link's key, in all and by the address each comes from.
 #[derive(Debug, Default)]
@@ -1459,7 +1459,8 @@ mod tests {
                     };
                     let which = which.clone();
                     std::thread::spawn(move || {
-                        let channel = crate::pipe::PipeChannel::new(stream, 1 << 20);
+                        let channel =
+                            crate::pipe::PipeChannel::new(stream, 1 << 20).expect("a channel");
                         while let Ok(Some(said)) = channel.receive(Some(Duration::from_secs(5))) {
                             let mut reply = format!("{which}:").into_bytes();
                             reply.extend(said.to_ascii_uppercase());
@@ -2050,7 +2051,8 @@ mod tests {
         let name = coqui_transport_pipe::PipeName::at(dir.join(super::LINK)).expect("a name");
         let stream = coqui_transport_pipe::Stream::connect(&name).expect("connected");
         let limits = super::link_limits(1 << 20);
-        let channel = crate::pipe::PipeChannel::new(stream, super::record_length(&limits));
+        let channel = crate::pipe::PipeChannel::new(stream, super::record_length(&limits))
+            .expect("a channel");
         let heard =
             cabuya::mux::Mux::run(&channel, cabuya::mux::Side::Dialed, limits, None, |mux| {
                 let Ok(stream) = mux.open_with(super::CONTROL_PROTOCOL, &[]) else {

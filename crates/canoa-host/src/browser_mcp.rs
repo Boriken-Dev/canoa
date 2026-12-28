@@ -191,7 +191,11 @@ impl<W: Write + Send + 'static> Front<W> {
         let mut started = false;
         loop {
             match native::open_entry(home.dir(), "", &entry) {
-                Ok(stream) => return self.attach(PipeChannel::new(stream, MAX_MESSAGE)),
+                Ok(stream) => {
+                    let channel = PipeChannel::new(stream, MAX_MESSAGE)
+                        .map_err(|error| format!("{NAME} could not be reached: {error}."))?;
+                    return self.attach(channel);
+                }
                 Err(Shut::Refused(why)) if why == "no such entry" => {
                     return Err(format!(
                         "The {NAME} that runs on this computer is older than this program and gives no browser's tools: ask the \

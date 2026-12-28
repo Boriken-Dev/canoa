@@ -226,7 +226,8 @@ pub(crate) fn run(
                     );
                     Ok(Some(Box::new(move || {
                         let channel =
-                            crate::pipe::PipeChannel::new(stream, crate::native::MAX_PREAMBLE);
+                            crate::pipe::PipeChannel::new(stream, crate::native::MAX_PREAMBLE)
+                                .map_err(|error| error.to_string())?;
                         let result = crate::native::accept_pairing(&channel)
                             .ok_or_else(|| "a connection did not ask to pair".to_owned())
                             .and_then(|origin| {

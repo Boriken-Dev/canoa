@@ -12,7 +12,7 @@ use cabuya::auth::{self, Proof};
 use coqui_transport::Channel as _;
 use serde_json::{Value, json};
 
-use super::{Entered, Served, Shared, ThroughDoor, connection};
+use super::{Entered, Served, Shared, ThroughDoor, connection, stage_session_bound};
 use crate::native::{self, MAX_PREAMBLE};
 use crate::pipe;
 
@@ -81,7 +81,13 @@ impl Door {
                 );
                 continue;
             };
-            let channel = Arc::new(pipe::PipeChannel::new(stream, MAX_PREAMBLE));
+            let channel = match pipe::PipeChannel::new(stream, MAX_PREAMBLE) {
+                Ok(channel) => Arc::new(channel),
+                Err(error) => {
+                    tracing::warn!("a connection to the native door was dropped: {error}");
+                    continue;
+                }
+            };
             let shared = Arc::clone(shared);
             let hello = self
                 .hello
@@ -174,6 +180,7 @@ fn meet(
         proof: proof.unwrap_or(&shared.method),
         admit: &admit,
     };
+    stage_session_bound(channel, through.proof, shared.max_line);
     connection(shared, target, channel, entered, Some(&through));
 }
 
@@ -225,10 +232,11 @@ fn office_tools_link(shared: &Arc<Shared>, on: bool, channel: &pipe::PipeChannel
         );
         return;
     }
+    // Raised before the answer: the add-in sends its tools as soon as it has it, and the channel reads ahead.
+    channel.set_max_message(crate::client_tools::MAX_MESSAGE);
     if !say(channel, &Opened { opened: true }) {
         return;
     }
-    channel.set_max_message(crate::client_tools::MAX_MESSAGE);
     tracing::debug!("an Office add-in reached the door to offer its tools");
     shared.client_tools.provide_among(
         OFFICE_KEY,
@@ -251,10 +259,11 @@ fn browser_link(shared: &Arc<Shared>, browser: &str, channel: &Arc<pipe::PipeCha
         );
         return;
     }
+    // Raised before the answer, as above.
+    channel.set_max_message(MAX_MESSAGE);
     if !say(channel, &Opened { opened: true }) {
         return;
     }
-    channel.set_max_message(MAX_MESSAGE);
     shared
         .client_tools
         .serve_program(browser, channel, &shared.stopped);

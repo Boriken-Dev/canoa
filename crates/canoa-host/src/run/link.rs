@@ -24,7 +24,7 @@ use coqui_peer_webcrypto::PeerId;
 use coqui_transport::Channel as _;
 
 use crate::delegate::run::{RunSeat, Shared};
-use crate::pipe::{self, PipeChannel, PipeName};
+use crate::pipe::{self, PROOF_MESSAGES, PipeChannel, PipeName};
 
 /// How long a peer has to prove its key.
 const PROOF_LIMIT: Duration = Duration::from_secs(15);
@@ -95,7 +95,13 @@ pub(crate) fn serve(
                 continue;
             }
         };
-        let channel = PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE);
+        let channel = match PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE) {
+            Ok(channel) => channel,
+            Err(error) => {
+                tracing::warn!("a connection to the run was dropped: {error}");
+                continue;
+            }
+        };
         let identity = identity.clone();
         let seat = Arc::clone(seat);
         live.fetch_add(1, Ordering::SeqCst);
@@ -127,12 +133,10 @@ fn answer(channel: &PipeChannel, identity: Identity, own: PeerId, seat: &Arc<Run
         Ok(proof) => proof,
         Err(error) => return tracing::warn!("the run's proof could not be made: {error}"),
     };
-    let established = match auth::prove(
-        &proof,
-        channel,
-        PROOF_LIMIT,
-        proof.method().record_length(MAX_MESSAGE),
-    ) {
+    let bound = proof.method().record_length(MAX_MESSAGE);
+    // The caller's first frame comes right behind its last proof message; a pipe stages the bound for it.
+    let _ = channel.set_max_receive_after(PROOF_MESSAGES, bound);
+    let established = match auth::prove(&proof, channel, PROOF_LIMIT, bound) {
         Ok(established) => established,
         Err(error) => return tracing::info!("a key was refused on the run's pipe: {error}"),
     };

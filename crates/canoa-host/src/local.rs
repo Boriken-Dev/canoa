@@ -31,6 +31,8 @@ struct State {
     messages: VecDeque<Vec<u8>>,
     closed: bool,
     writer_finished: bool,
+    /// A wake no receive has spent.
+    woken: bool,
 }
 
 #[derive(Default)]
@@ -215,6 +217,19 @@ impl Channel for Link {
         Self::close(self);
     }
 
+    fn wake(&self) {
+        self.inbox.lock().woken = true;
+        self.inbox.changed.notify_all();
+    }
+
+    fn unwake(&self) {
+        self.inbox.lock().woken = false;
+    }
+
+    fn can_wake(&self) -> bool {
+        true
+    }
+
     fn is_closed(&self) -> bool {
         let incoming = self.inbox.lock();
         if self.wait_for_host {
@@ -262,6 +277,7 @@ impl Link {
         let mut state = self.inbox.lock();
         loop {
             if let Some(message) = state.messages.pop_front() {
+                state.woken = false;
                 drop(state);
                 self.inbox.changed.notify_all();
                 return Ok(Some(message));
@@ -273,6 +289,9 @@ impl Link {
                 drop(state);
                 self.shut();
                 return Ok(None);
+            }
+            if core::mem::take(&mut state.woken) {
+                return Err(Failure::Timeout);
             }
             let slice = match until {
                 Some(until) => {
@@ -329,6 +348,18 @@ mod tests {
         );
         client.send(b"late").expect("sent");
         assert_eq!(host.receive(None), Ok(Some(b"late".to_vec())));
+    }
+
+    #[test]
+    fn a_woken_read_ends_early_and_the_link_stays_usable() {
+        let (client, host, _) = ends();
+        assert!(host.can_wake());
+        host.wake();
+        assert_eq!(host.receive(None), Err(LinkError::Timeout));
+        host.wake();
+        host.unwake();
+        client.send(b"still").expect("sent");
+        assert_eq!(host.receive(None), Ok(Some(b"still".to_vec())));
     }
 
     #[test]

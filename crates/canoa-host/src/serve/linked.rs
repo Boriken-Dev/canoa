@@ -118,7 +118,13 @@ impl LinkDoor {
             );
             // The system's word for which program this is.
             let process = stream.peer().ok().and_then(|peer| peer.process);
-            let channel = Arc::new(PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE));
+            let channel = match PipeChannel::new(stream, auth::MAX_PROOF_MESSAGE) {
+                Ok(channel) => Arc::new(channel),
+                Err(error) => {
+                    tracing::warn!("a connection to the link pipe was dropped: {error}");
+                    continue;
+                }
+            };
             let held = Arc::downgrade(&channel);
             let spawned = thread::Builder::new()
                 .name("canoa-link".to_owned())

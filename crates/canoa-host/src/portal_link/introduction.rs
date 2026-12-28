@@ -296,7 +296,7 @@ pub fn ask_over_socket(
     within: Duration,
 ) -> io::Result<IntroductionAnswer> {
     let limits = link_limits(MAX_ANSWER);
-    let channel = PipeChannel::new(stream, record_length(&limits));
+    let channel = PipeChannel::new(stream, record_length(&limits))?;
     let outcome = Mux::run(&channel, Side::Dialed, limits, None, |mux| {
         let opened = mux
             .open_with(INTRODUCTION_PROTOCOL, &[])
