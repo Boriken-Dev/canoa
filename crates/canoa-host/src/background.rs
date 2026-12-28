@@ -219,10 +219,11 @@ struct Observed {
     inner: Object<dyn ProcessSpawner>,
 }
 
-impl ProcessSpawner for Observed {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::spawner::ProcessSpawnerSlot) -> bool {
-        self.inner.has_slot(slot)
+impl canoa::environment::spawner::ProcessSpawnerWrapper for Observed {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn ProcessSpawner {
+        &*self.inner
     }
 
     fn describe(&self) -> Result<SpawnerInfo, ProviderError> {
@@ -269,10 +270,11 @@ struct ObservedProcess {
     lines: Mutex<Lines>,
 }
 
-impl SpawnedProcess for ObservedProcess {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::environment::spawner::SpawnedProcessSlot) -> bool {
-        self.inner.has_slot(slot)
+impl canoa::environment::spawner::SpawnedProcessWrapper for ObservedProcess {
+    const KNOWS: u32 = 0;
+
+    fn inner(&self) -> &dyn SpawnedProcess {
+        &*self.inner
     }
 
     fn write(&self, bytes: &[u8]) -> Result<(), ProviderError> {
