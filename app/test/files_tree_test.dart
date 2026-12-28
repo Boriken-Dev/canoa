@@ -90,7 +90,7 @@ Future<void> _show(
   if (around != null) body = around(body);
   await tester.pumpWidget(
     MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
         child: AppWordsScope(words: text, child: ShellWordsScope(words: text.shell, child: child!)),

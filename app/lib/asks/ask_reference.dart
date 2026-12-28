@@ -133,7 +133,7 @@ class _AskReferencesState extends State<AskReferences> {
               child: SingleChildScrollView(
                 child: SelectableText(
                   visibleText(utf8.decode(bytes, allowMalformed: true)),
-                  style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12),
+                  style: const TextStyle(fontFamily: monospaceFont, fontSize: 12),
                 ),
               ),
             ),

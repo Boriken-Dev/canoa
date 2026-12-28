@@ -86,11 +86,11 @@ class ItemWindows extends ChangeNotifier {
     final content = Builder(builder: builder);
     final make = frame;
     if (make != null) return make(context, content);
-    final id = LookId.named(look) ?? LookId.canoa;
+    final drawn = lookNamed(look);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(id, Brightness.light),
-      darkTheme: themeFor(id, Brightness.dark),
+      theme: drawn.theme(Brightness.light),
+      darkTheme: drawn.theme(Brightness.dark),
       builder: (context, child) => WindowNotices(child: child!),
       home: content,
     );

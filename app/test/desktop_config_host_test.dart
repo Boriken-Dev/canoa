@@ -38,16 +38,16 @@ void main() {
     expect(config.sessions.keep, 500, reason: 'a lower layer is read');
     expect(config.lowerLayerOf(['sessions', 'keep']), isNotNull, reason: 'and said to be one');
 
-    await saveDesktopConfig(config.copyWith(brightness: 'light'), tool: tool, files: files);
+    await saveDesktopConfig(config.copyWith(mode: 'light'), tool: tool, files: files);
     final written = own.readAsStringSync();
-    expect(written, contains('brightness = "light"'));
+    expect(written, contains('mode = "light"'));
     expect(written, isNot(contains('keep')), reason: 'a value a lower layer gives is never copied into the own file');
     expect(low.readAsStringSync(), contains('keep = 500'), reason: 'a lower layer is never written');
 
     // The next change sends its own table only: the first one is already there.
     final again = (await loadDesktopConfig(tool: tool, files: files))!;
-    expect(again.brightness, 'light');
+    expect(again.mode, 'light');
     await saveDesktopConfig(again.copyWith(density: ChatDensity.verbose), tool: tool, files: files);
-    expect(own.readAsStringSync(), allOf(contains('brightness = "light"'), contains('verbose')));
+    expect(own.readAsStringSync(), allOf(contains('mode = "light"'), contains('verbose')));
   }, skip: _host == null ? 'CANOA_TEST_HOST names a built canoa' : null);
 }

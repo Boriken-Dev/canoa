@@ -112,7 +112,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(
         body: Selectable(
           child: Column(children: [

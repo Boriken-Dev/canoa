@@ -53,8 +53,8 @@ Future<void> settle(WidgetTester tester) async {
 }
 
 /// A shell's worth of what places a view: the surfaces, the layout, and a button-less page that places each view the store announces.
-Widget shell({required SessionStore store, required WorkSurfaces surfaces, required CanoaLayout layout, Brightness brightness = Brightness.dark, LookId look = LookId.canoa}) => MaterialApp(
-  theme: themeFor(look, brightness),
+Widget shell({required SessionStore store, required WorkSurfaces surfaces, required CanoaLayout layout, Brightness brightness = Brightness.dark, String look = canoaLookId}) => MaterialApp(
+  theme: lookNamed(look).theme(brightness),
   home: Scaffold(
     body: Builder(
       builder: (context) {
@@ -176,7 +176,7 @@ void main() {
       ]}));
       await settle(tester);
       final canoa = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).backgroundColor;
-      await tester.pumpWidget(shell(store: store, surfaces: surfaces, layout: layout, look: LookId.terminal, brightness: Brightness.light));
+      await tester.pumpWidget(shell(store: store, surfaces: surfaces, layout: layout, look: terminalLookId, brightness: Brightness.light));
       await tester.pump(const Duration(seconds: 1));
       expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).backgroundColor, isNot(canoa));
     });

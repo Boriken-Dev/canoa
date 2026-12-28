@@ -154,7 +154,7 @@ void main() {
       reader.setVoiceMode(true);
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(const CanoaConfig().look, Brightness.dark),
+        theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
         home: Scaffold(body: ChildThreadView(store: store, session: session, task: task, reader: reader, renderers: replyRenderers(reader))),
       ));
       await tester.pump();
@@ -176,7 +176,7 @@ void main() {
       // The app redraws the thread as the store changes; the test does it by drawing it again.
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(const CanoaConfig().look, Brightness.dark),
+        theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
         home: Scaffold(body: ChildThreadView(store: store, session: session, task: task, reader: reader, renderers: replyRenderers(reader))),
       ));
       await tester.pump();

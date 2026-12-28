@@ -47,7 +47,7 @@ Future<_Scene> _scene(WidgetTester tester, {int count = 3, bool narrow = false})
   await tester.pumpWidget(
     windows.host(
       MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.light),
+        theme: canoaLook.theme(Brightness.light),
         home: Scaffold(body: Column(children: [HubTabStrip(hub: hub, windowKey: PopoutHub.mainKey), const Expanded(child: SizedBox())])),
       ),
     ),
@@ -376,7 +376,7 @@ void main() {
     }
     await tester.pumpWidget(
       MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.light),
+        theme: canoaLook.theme(Brightness.light),
         home: Scaffold(body: HubTabStrip(hub: hub, windowKey: PopoutHub.mainKey)),
       ),
     );

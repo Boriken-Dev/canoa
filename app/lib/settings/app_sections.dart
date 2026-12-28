@@ -187,17 +187,13 @@ class _GeneralSectionState extends State<GeneralSection> {
   );
 }
 
-/// The families a person can choose: the built-in ones, those the host lists, and the one the config names when the host lists no
-/// such family, so a choice made elsewhere is kept and shown rather than lost.
-List<LookId> _families(LookId chosen) {
-  final families = [...LookId.builtIn];
-  for (final listed in [...vendorLooks.families, chosen]) {
-    if (!families.contains(listed)) families.add(listed);
-  }
-  return families;
-}
+/// The families a person can choose, each by id and name: the built-in ones, those the host lists, and the one the config names
+/// when the host lists no such family, so a choice made elsewhere is kept and shown rather than lost.
+List<(String, String)> _families(String chosen) => [
+  for (final id in {canoaLookId, terminalLookId, ...vendorLooks.families, chosen}) (id, vendorLooks.labelOf(id)),
+];
 
-/// Look, brightness and the detail of the agent's work, with a preview of the choice.
+/// Look, mode and the detail of the agent's work, with a preview of the choice.
 class AppearanceSection extends StatelessWidget {
   const AppearanceSection({super.key, required this.controller});
 
@@ -211,13 +207,13 @@ class AppearanceSection extends StatelessWidget {
       final fallback = vendorLooks.fallbackReason(config.look);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SettingsGroup(title: 'Theme', children: [
-          ChoiceRow<LookId>(
+          ChoiceRow<String>(
             title: 'Family',
             configKey: const ['appearance', 'look'],
-            description: '${Brand.name}\'s own, a terminal\'s lines, or a look an agent this host runs brings; brightness is set apart',
+            description: '${Brand.name}\'s own, a terminal\'s lines, or a look an agent this host runs brings; the mode is set apart',
             fieldKey: const Key('settings-look'),
             value: config.look,
-            choices: [for (final look in _families(config.look)) (look, look.label)],
+            choices: _families(config.look),
             onChanged: (v) => controller.change((c) => c.copyWith(look: v)),
           ),
           if (fallback != null)
@@ -233,13 +229,13 @@ class AppearanceSection extends StatelessWidget {
             onChanged: (v) => controller.change((c) => c.copyWith(followProvider: v)),
           ),
           ChoiceRow<String>(
-            title: 'Brightness',
-            configKey: const ['appearance', 'brightness'],
+            title: 'Mode',
+            configKey: const ['appearance', 'mode'],
             description: 'Follow the system, or stay dark or light',
-            fieldKey: const Key('settings-brightness'),
-            value: config.brightness,
+            fieldKey: const Key('settings-mode'),
+            value: config.mode.isEmpty ? 'dark' : config.mode,
             choices: const [('dark', 'Dark'), ('light', 'Light'), ('system', 'Follow the system')],
-            onChanged: (v) => controller.change((c) => c.copyWith(brightness: v)),
+            onChanged: (v) => controller.change((c) => c.copyWith(mode: v)),
           ),
           ChoiceRow<String>(
             title: context.t('settings.language'),
@@ -312,28 +308,30 @@ class AppearanceSection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
           child: Text('Preview', style: Theme.of(context).textTheme.titleSmall),
         ),
-        AppearancePreview(look: config.look, brightness: config.brightness, density: config.density),
+        AppearancePreview(look: config.look, mode: config.mode, density: config.density),
       ]);
     },
   );
 }
 
-/// A short conversation with a diff, drawn in the look and brightness chosen, whichever the app shows now.
+/// A short conversation with a diff, drawn in the look and mode chosen, whichever the app shows now.
 class AppearancePreview extends StatelessWidget {
-  const AppearancePreview({super.key, required this.look, required this.brightness, required this.density});
+  const AppearancePreview({super.key, required this.look, required this.mode, required this.density});
 
-  final LookId look;
-  final String brightness;
+  final String look;
+
+  /// `[appearance] mode`, empty when none is chosen, which is drawn dark.
+  final String mode;
   final ChatDensity density;
 
   @override
   Widget build(BuildContext context) {
-    final bright = switch (brightness) {
+    final bright = switch (mode) {
       'light' => Brightness.light,
       'system' => MediaQuery.platformBrightnessOf(context),
       _ => Brightness.dark,
     };
-    final theme = themeFor(look, bright, density: density);
+    final theme = lookNamed(look, density: density).theme(bright);
     final chat = theme.extension<ChatLook>()!;
     final tokens = theme.extension<LookTokens>()!;
     final shell = theme.extension<ShellLook>()!;

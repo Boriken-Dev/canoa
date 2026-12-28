@@ -37,7 +37,8 @@ class ConversationFrame {
 
   Widget _app({Widget? main, required String language, required Brightness brightness}) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, brightness),
+    // A look builds its theme once, from the platform of that moment, and a test changes the platform: a new one each time.
+    theme: appLook(id: canoaLook.id, label: canoaLook.label, light: canoaLook.light, dark: canoaLook.dark, chat: canoaChat).theme(brightness),
     builder: (context, child) => AppTextHost(language: language, child: child!),
     home: Builder(
       builder: (context) => CanoaFrame(

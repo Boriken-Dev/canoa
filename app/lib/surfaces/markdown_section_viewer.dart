@@ -257,7 +257,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
                   if (_doc.preamble.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: SelectableText(visibleText(_doc.preamble), key: const ValueKey('markdown preamble'), style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12)),
+                      child: SelectableText(visibleText(_doc.preamble), key: const ValueKey('markdown preamble'), style: const TextStyle(fontFamily: monospaceFont, fontSize: 12)),
                     ),
                   for (final section in _doc.sections) _card(context, section),
                 ]),
@@ -282,7 +282,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: 88, child: Text(visibleText(entry.key), style: muted.copyWith(fontWeight: FontWeight.w600))),
-              Expanded(child: SelectableText(visibleText(entry.value), key: ValueKey('markdown frontmatter ${entry.key}'), style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12))),
+              Expanded(child: SelectableText(visibleText(entry.value), key: ValueKey('markdown frontmatter ${entry.key}'), style: const TextStyle(fontFamily: monospaceFont, fontSize: 12))),
             ]),
           ),
       ]),
@@ -331,7 +331,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
           const Divider(height: 1),
           Padding(
             padding: const EdgeInsets.all(10),
-            child: SelectableText(visibleText(section.body), key: ValueKey('markdown body ${section.slug}'), style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12)),
+            child: SelectableText(visibleText(section.body), key: ValueKey('markdown body ${section.slug}'), style: const TextStyle(fontFamily: monospaceFont, fontSize: 12)),
           ),
         ],
       ]),

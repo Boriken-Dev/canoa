@@ -143,7 +143,7 @@ void railTests() {
     addTearDown(source.dispose);
     final joined = <String>[];
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(body: RelatedRail(
         source: source, store: store, ledger: ledger, running: running,
         onAttach: (session) async => joined.add(session.sessionId),

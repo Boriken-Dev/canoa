@@ -130,7 +130,7 @@ Future<void> _pump(WidgetTester tester, UsageController usage, {Size size = cons
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     home: Scaffold(
       body: Row(children: [
         if (index) SizedBox(width: 260, child: UsageIndex(controller: usage)),
@@ -318,7 +318,7 @@ void main() {
     agent.usage(200, 1000);
     final asked = <String>[];
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(
         body: SessionInspector(
           store: store,

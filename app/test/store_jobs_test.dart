@@ -167,7 +167,7 @@ void main() {
         });
       });
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(
           body: Row(children: [
             SizedBox(width: 56, child: Column(children: [const Spacer(), TasksButton(jobs: jobs)])),

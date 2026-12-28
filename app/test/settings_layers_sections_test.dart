@@ -49,14 +49,14 @@ void main() {
 
   testWidgets('Appearance', (tester) async {
     final config = _layered(
-      own: {'appearance': {'brightness': 'dark'}},
-      system: {'appearance': {'brightness': 'light', 'look': 'terminal'}},
+      own: {'appearance': {'mode': 'dark'}},
+      system: {'appearance': {'mode': 'light', 'look': 'terminal'}},
     );
     final h = await openSettings(tester, config: config, section: 'appearance');
     expect(_from, findsOneWidget, reason: 'the look');
-    expect(_overrides, findsOneWidget, reason: 'the brightness');
+    expect(_overrides, findsOneWidget, reason: 'the mode');
     await _resetOne(tester);
-    expect(h.last.brightness, 'light');
+    expect(h.last.mode, 'light');
   });
 
   testWidgets('Sources', (tester) async {

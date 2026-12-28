@@ -24,7 +24,7 @@ const _unavailable = 'A window cannot be opened here.';
 
 Widget _app(Widget child, {String? language}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: themeFor(LookId.canoa, Brightness.dark),
+  theme: canoaLook.theme(Brightness.dark),
   builder: (context, home) => AppTextHost(language: language, child: WindowNotices(child: home!)),
   home: Scaffold(body: child),
 );
@@ -216,7 +216,7 @@ void main() {
 
 Widget _frameApp(Widget frame, {String? language}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: themeFor(LookId.canoa, Brightness.dark),
+  theme: canoaLook.theme(Brightness.dark),
   builder: (context, home) => AppTextHost(language: language, child: home!),
   home: frame,
 );

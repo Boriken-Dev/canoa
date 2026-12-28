@@ -89,7 +89,7 @@ Future<void> _pump(WidgetTester tester, UsageController usage, {Size size = cons
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     home: Scaffold(
       body: Row(children: [
         if (index) SizedBox(width: 260, child: UsageIndex(controller: usage)),
@@ -229,7 +229,7 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: SettingsPage(key: UniqueKey(), config: const CanoaConfig(), apply: (config) async => config, usageSection: section),
       ));
       await tester.pumpAndSettle();

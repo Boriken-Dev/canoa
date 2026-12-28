@@ -145,7 +145,7 @@ Future<void> _sessionTabs(WidgetTester tester, String scene, {required int count
       windows.host(
         MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: themeFor(LookId.canoa, look),
+          theme: canoaLook.theme(look),
           home: Scaffold(body: Column(children: [HubTabStrip(hub: hub, windowKey: PopoutHub.mainKey), const Expanded(child: SizedBox())])),
         ),
       ),
@@ -209,7 +209,7 @@ void main() {
         ..newTab()
         ..newTab();
       await tester.binding.setSurfaceSize(const Size(420, 300));
-      await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: themeFor(LookId.canoa, look), home: Scaffold(body: TerminalPanel(workspace: workspace))));
+      await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: canoaLook.theme(look), home: Scaffold(body: TerminalPanel(workspace: workspace))));
       await _settle(tester);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile(_name('terminal_section', look)));
       await tester.pumpWidget(const SizedBox());

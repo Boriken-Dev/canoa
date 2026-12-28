@@ -80,7 +80,7 @@ Future<void> _show(WidgetTester tester, Widget child) async {
   // the panel is opened.
   Widget app(Widget panel) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     home: Scaffold(
       body: !_asApp
           ? panel
@@ -325,7 +325,7 @@ void _sectionTests() {
     await tester.binding.setSurfaceSize(const Size(1100, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: CanoaFrame(
         layout: CanoaLayout(),
         railFoot: const RailFoot(),

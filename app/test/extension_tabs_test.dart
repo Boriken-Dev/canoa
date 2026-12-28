@@ -51,7 +51,7 @@ Future<_Rig> _pump(WidgetTester tester, {String? peer, FakeTabBridge? given}) as
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(const CanoaConfig().look, Brightness.dark),
+    theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
     builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(
       body: Align(
@@ -88,7 +88,7 @@ void main() {
     final input = TextEditingController();
     await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-      theme: themeFor(const CanoaConfig().look, Brightness.dark),
+      theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
       home: Scaffold(body: SessionComposer(store: store, session: session, controller: input, kit: const ComposerKit(), onSend: () {})),
     ));
     await _openPlus(tester);

@@ -1,6 +1,7 @@
 import 'desktop/tray_follower.dart';
 import 'brand.dart';
 import 'l10n/app_text.dart';
+import 'package:caney/appearance.dart' show Appearance, AppearanceBuilder;
 import 'listenable.dart';
 import 'setup/setup_controller.dart';
 import 'setup/setup_views.dart';
@@ -156,7 +157,6 @@ import 'settings/extension_settings.dart';
 import 'settings/provider_switches.dart';
 import 'settings/host_sections.dart';
 import 'shell/panel_tabs.dart';
-import 'shell/selected_builder.dart';
 import 'shell/provider_panel_surface.dart';
 import 'settings/shell_settings.dart';
 import 'settings/history_settings.dart';
@@ -582,7 +582,47 @@ class CanoaApp extends StatefulWidget {
 class _CanoaAppState extends State<CanoaApp> {
   late final SessionStore store;
   late final bool ownsStore;
-  late CanoaConfig config;
+  late CanoaConfig _config;
+  CanoaConfig get config => _config;
+  set config(CanoaConfig next) {
+    _config = next;
+    _offerAppearance();
+  }
+
+  /// The looks offered, what the person chose of them and the one in force: where each window's theme and mode come from. A page
+  /// inside the browser's own chrome (the extension's side panel) follows the browser's light or dark while no mode was chosen.
+  late final Appearance _appearance = Appearance(
+    looks: appLooks(_config.density),
+    brand: canoaBrand,
+    words: canoaPack,
+    choice: _config.appearance,
+    defaultMode: _mode.chatOnly ? ThemeMode.system : ThemeMode.dark,
+  )..addListener(_tellWindows);
+
+  /// What the looks offered and the one shown depend on.
+  late final Listenable _lookSources = Listenable.merge([store, _layout, providerCatalog.listenable, vendorLooks]);
+
+  void _offerAppearance() {
+    final looks = appLooks(config.density);
+    if (!listEquals(_appearance.looks, looks)) _appearance.looks = looks;
+    _appearance.choice = config.appearance;
+    final session = store.selected;
+    _appearance.shownLook = shownFamily(
+      follow: config.followProvider,
+      inConversations: _layout.section == CanoaLayout.conversations,
+      provider: session == null ? null : sourceProvider(session.source) ?? session.agent,
+    );
+  }
+
+  /// The windows of this engine are not built by this state, so they are told once this frame is over.
+  void _tellWindows() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) _windowStyle.value++;
+      })
+      ..ensureVisualUpdate();
+  }
+
   // The tray asks between frames, and a frame may not come by itself while the window is hidden.
   void _requestSettings() => scheduleMicrotask(() {
     if (mounted) unawaited(_showSettings());
@@ -1292,29 +1332,24 @@ class _CanoaAppState extends State<CanoaApp> {
   final _windowStyle = ValueNotifier<int>(0);
   Object? _windowStyleShown;
 
-  /// [home] under the main window's own theme and words, as a window of this engine draws it: the same look, brightness, density
+  /// [home] under the main window's own theme and words, as a window of this engine draws it: the same look, mode, density
   /// and language, followed as they change.
   Widget _windowFrame(BuildContext context, Widget home) => ListenableBuilder(
-    listenable: Listenable.merge([_windowStyle, vendorLooks, providerCatalog.listenable]),
-    // The theme follows the family the look is in; the notices of the store and the layout matter only to which that is.
-    builder: (_, _) => SelectedBuilder<LookId>(
-      listenable: Listenable.merge([store, _layout]),
-      select: () => config.followProvider ? _familyShown() : config.look,
-      builder: (_, family) => MaterialApp(
-        title: Brand.name,
-        debugShowCheckedModeBanner: false,
-        builder: (context, child) => UsageWarn(
-          permille: config.warnPermille,
-          child: AppTextHost(
-            language: config.language.isEmpty ? null : config.language,
-            child: InterfaceZoom(factor: config.zoom, child: WindowNotices(child: child ?? const SizedBox.shrink())),
-          ),
+    listenable: Listenable.merge([_windowStyle, providerCatalog.listenable]),
+    builder: (_, _) => MaterialApp(
+      title: Brand.name,
+      debugShowCheckedModeBanner: false,
+      builder: (context, child) => UsageWarn(
+        permille: config.warnPermille,
+        child: AppTextHost(
+          language: config.language.isEmpty ? null : config.language,
+          child: InterfaceZoom(factor: config.zoom, child: WindowNotices(child: child ?? const SizedBox.shrink())),
         ),
-        theme: _theme(family, Brightness.light),
-        darkTheme: _theme(family, Brightness.dark),
-        themeMode: config.themeModeIn(embedded: _mode.chatOnly),
-        home: home,
       ),
+      theme: _appearance.look.theme(Brightness.light),
+      darkTheme: _appearance.look.theme(Brightness.dark),
+      themeMode: _appearance.mode,
+      home: home,
     ),
   );
 
@@ -3956,7 +3991,7 @@ class _CanoaAppState extends State<CanoaApp> {
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(prefetchWhenIdle([settings_page.loadLibrary, store_section.loadLibrary, TerminalSurface.prefetch, prefetchWebWhisper])));
     }
     ownsStore = widget.store == null;
-    config = widget.config;
+    _config = widget.config;
     if (_control case final control? when widget.served == null) _desktopConfig = HostConfigStore.ofDesktop(HostFiles(control), config);
     widget.settingsSignal?.addListener(_requestSettings);
     widget.hostingSignal?.addListener(_requestHosting);
@@ -3964,6 +3999,8 @@ class _CanoaAppState extends State<CanoaApp> {
         SessionStore(recorder: updateRecorderFromEnvironment(), ledger: widget.ledger, rules: widget.rules, defaultMode: config.defaultMode, bypassOnceOnly: config.allowOnceOnly,
             drafts: widget.drafts, embedLimit: config.embedLimit, readFile: _readFile);
     store.queueDelivery = config.sessions.queueDelivery;
+    _offerAppearance();
+    _lookSources.addListener(_offerAppearance);
     scheduleMicrotask(() => unawaited(_decideStartAtLogin()));
     store.starter = _startDraft;
     store.languageOf = _language;
@@ -4127,6 +4164,8 @@ class _CanoaAppState extends State<CanoaApp> {
     _start.dispose();
     _popout.dispose();
     _itemWindows.dispose();
+    _lookSources.removeListener(_offerAppearance);
+    _appearance.dispose();
     _windowStyle.dispose();
     unawaited(_paneRelations?.cancel());
     _pane?.dispose();
@@ -4397,24 +4436,6 @@ class _CanoaAppState extends State<CanoaApp> {
     ]);
   }
 
-  /// The family the shown conversation's agent picks when Appearance follows the provider, else the chosen one.
-  LookId _familyShown() {
-    final session = store.selected;
-    return familyFor(
-      chosen: config.look,
-      follow: config.followProvider,
-      inConversations: _layout.section == CanoaLayout.conversations,
-      provider: session == null ? null : sourceProvider(session.source) ?? session.agent,
-    );
-  }
-
-  final Map<(LookId, Brightness, String, int), ThemeData> _themes = {};
-
-  ThemeData _theme(LookId family, Brightness brightness) => _themes.putIfAbsent(
-    (family, brightness, config.density.name, vendorLooks.revision),
-    () => themeFor(family, brightness, density: config.density),
-  );
-
   Future<void> _loadLooks() => _services.loadLooks();
 
   Future<void> _loadProviders() => _services.loadProviders();
@@ -4424,18 +4445,16 @@ class _CanoaAppState extends State<CanoaApp> {
   @override
   Widget build(BuildContext context) {
     _popout
-      ..look = config.look.name
+      ..look = config.look
       ..density = config.density.name
       ..openInNewWindows = config.openIn == OpenIn.newWindows;
     _itemWindows
-      ..look = config.look.name
+      ..look = config.look
       ..density = config.density.name
       ..openInNewWindows = config.openIn == OpenIn.newWindows;
-    final style = (config.look, config.density, config.language, config.themeModeIn(embedded: _mode.chatOnly), config.followProvider, config.warnPermille, config.zoom);
-    if (_windowStyleShown != null && _windowStyleShown != style) {
-      // The windows are not built by this state, so they are told once this frame is over.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _windowStyle.value++);
-    }
+    // What a window draws that the appearance does not hold.
+    final style = (config.language, config.warnPermille, config.zoom);
+    if (_windowStyleShown != null && _windowStyleShown != style) _tellWindows();
     _windowStyleShown = style;
     final language = _language();
     if (_sectionsLanguage != null && _sectionsLanguage != language) {
@@ -4444,15 +4463,12 @@ class _CanoaAppState extends State<CanoaApp> {
     }
     _sectionsLanguage = language;
     return ListenableBuilder(
-      listenable: Listenable.merge([vendorLooks, providerCatalog.listenable]),
-      builder: (_, _) => config.followProvider
-          // The app is built again for another family, not for each notice of the store or the layout.
-          ? SelectedBuilder<LookId>(listenable: Listenable.merge([store, _layout]), select: _familyShown, builder: (_, family) => _app(family))
-          : _app(config.look),
+      listenable: providerCatalog.listenable,
+      builder: (_, _) => AppearanceBuilder(appearance: _appearance, builder: (_, look) => _app(look.theme, look.darkTheme, look.themeMode)),
     );
   }
 
-  Widget _app(LookId family) {
+  Widget _app(ThemeData theme, ThemeData darkTheme, ThemeMode themeMode) {
     return MaterialApp(
       navigatorKey: _navigator,
       title: Brand.name,
@@ -4468,9 +4484,9 @@ class _CanoaAppState extends State<CanoaApp> {
           ),
         ),
       ),
-      theme: _theme(family, Brightness.light),
-      darkTheme: _theme(family, Brightness.dark),
-      themeMode: config.themeModeIn(embedded: _mode.chatOnly),
+      theme: theme,
+      darkTheme: darkTheme,
+      themeMode: themeMode,
       home: SetupGate(
         controller: _setup,
         onUnlock: _setupUnlock,

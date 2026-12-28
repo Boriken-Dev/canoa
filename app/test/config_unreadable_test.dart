@@ -31,10 +31,10 @@ void main() {
   test('the defaults of an unreadable file carry why, and survive the changes Settings makes', () {
     final config = CanoaConfig.unreadable('line 3: expected a table');
     expect(config.unreadable, 'line 3: expected a table');
-    expect(config.brightness, const CanoaConfig().brightness);
-    expect(config.copyWith(brightness: 'light').unreadable, isNotNull);
+    expect(config.mode, const CanoaConfig().mode);
+    expect(config.copyWith(mode: 'light').unreadable, isNotNull);
     expect(config.withHost(null).unreadable, isNotNull);
-    expect(config.resetKey(['appearance', 'brightness']).unreadable, isNotNull);
+    expect(config.resetKey(['appearance', 'mode']).unreadable, isNotNull);
     expect(config.source.withOwn('host', {'a': 1}).unreadable, isNotNull);
     expect(CanoaConfig.parse('').unreadable, isNull);
   });
@@ -65,7 +65,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settings-nav-appearance')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('settings-brightness')));
+    await tester.tap(find.byKey(const Key('settings-mode')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Light').last);
     await tester.pumpAndSettle();

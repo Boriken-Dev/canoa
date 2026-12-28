@@ -70,7 +70,7 @@ Future<void> _show(WidgetTester tester, List<UpdateCandidate> candidates, {Size 
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     home: Builder(
       builder: (context) => Scaffold(
         body: TextButton(key: const Key('open'), onPressed: () => unawaited(showUpdateAll(context, candidates, review: review)), child: const Text('open')),
@@ -284,7 +284,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: StoreSection(
           config: const CanoaConfig(),
           home: MemoryHome(MemoryOverlays()),
@@ -519,7 +519,7 @@ void main() {
       );
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: CanoaFrame(
           layout: layout,
           railFoot: const RailFoot(),

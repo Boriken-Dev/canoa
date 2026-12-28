@@ -957,7 +957,7 @@ class _FilesPanelState extends State<FilesPanel> {
                     maxLines: null,
                     minLines: null,
                     textAlignVertical: TextAlignVertical.top,
-                    style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12),
+                    style: const TextStyle(fontFamily: monospaceFont, fontSize: 12),
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
                       isDense: true,

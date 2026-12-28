@@ -59,7 +59,7 @@ final class _Scene {
 
   Widget app() => MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, brightness, density: ChatDensity.verbose),
+    theme: builtInLooks(ChatDensity.verbose).first.theme(brightness),
     home: AppWordsScope(
       words: AppText(language: language),
       child: Scaffold(

@@ -18,14 +18,14 @@ A setting that only means something on one machine carries a **This computer** t
 
 ## Appearance
 
-Appearance chooses the **Family** (the look: {{ name }}'s own, a terminal's lines, or the look of the agent in front of you, which **Follow the selected agent** turns on), the **Brightness** (follow the system, or stay dark or light), the language, how much of the agent's work a finished turn shows (**Normal** folds it into one line; **Verbose** shows every step), and whether a click on a conversation, file or terminal **Opens in** this window or a new one. A preview underneath shows the change as you make it.
+Appearance chooses the **Family** (the look: {{ name }}'s own, a terminal's lines, or the look of the agent in front of you, which **Follow the selected agent** turns on), the **Mode** (follow the system, or stay dark or light), the language, how much of the agent's work a finished turn shows (**Normal** folds it into one line; **Verbose** shows every step), and whether a click on a conversation, file or terminal **Opens in** this window or a new one. A preview underneath shows the change as you make it.
 
-![Appearance, with the light brightness chosen](../assets/screens/settings-appearance-light.png#only-light)
-![Appearance, with the dark brightness chosen](../assets/screens/settings-appearance-dark.png#only-dark)
+![Appearance, with the light mode chosen](../assets/screens/settings-appearance-light.png#only-light)
+![Appearance, with the dark mode chosen](../assets/screens/settings-appearance-dark.png#only-dark)
 
 !!! example "Worked example: a lighter window that shows more"
     1. Open **Settings, Appearance**.
-    2. Set **Brightness** to **Light**. The window and the preview change at once.
+    2. Set **Mode** to **Light**. The window and the preview change at once.
     3. Set **Detail of the agent's work** to **Verbose**, start a session, and every step of a turn is shown in the conversation instead of one line.
     4. Set it back to **Normal** whenever you like. Both changes are lines of {{ config_file }}.
 

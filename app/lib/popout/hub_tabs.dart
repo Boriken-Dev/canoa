@@ -97,12 +97,12 @@ class TabbedWindow extends StatelessWidget {
     final body = _Body(hub: hub, windowId: windowId);
     final frame = hub.frame;
     if (frame != null) return Builder(builder: (context) => frame(context, body));
-    final look = LookId.named(hub.look) ?? LookId.canoa;
     final density = chat.ChatDensity.named(hub.density) ?? chat.ChatDensity.normal;
+    final look = lookNamed(hub.look, density: density);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(look, Brightness.light, density: density),
-      darkTheme: themeFor(look, Brightness.dark, density: density),
+      theme: look.theme(Brightness.light),
+      darkTheme: look.theme(Brightness.dark),
       builder: (context, child) => WindowNotices(child: child!),
       home: body,
     );

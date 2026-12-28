@@ -119,7 +119,7 @@ Future<void> _pump(WidgetTester tester, LimitsController controller, {Size size 
   await tester.pumpWidget(AppWordsScope(
     words: AppText(language: language),
     child: MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(
         body: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -298,7 +298,7 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(body: UsagePage(controller: usage, warnPermille: 800, onWarnChanged: (_) {}, limits: limits)),
     ));
     await tester.pumpAndSettle();
@@ -306,7 +306,7 @@ void main() {
     expect(find.byKey(const Key('limits-warn-default')), findsOneWidget);
     // A page with no limits controller (a host that grants none) has no group.
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(body: UsagePage(controller: usage, warnPermille: 800, onWarnChanged: (_) {})),
     ));
     await tester.pumpAndSettle();
@@ -337,7 +337,7 @@ void main() {
       await tester.pumpWidget(AppWordsScope(
         words: AppText.english,
         child: MaterialApp(
-          theme: themeFor(LookId.canoa, Brightness.dark),
+          theme: canoaLook.theme(Brightness.dark),
           home: Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: LimitStopCard(stop: LimitStop.of(meta)!, onContinue: () => continued++, onOpenLimits: () => opened++))),
         ),
       ));

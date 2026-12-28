@@ -26,34 +26,33 @@ void main() {
 
   test('the look takes the accent it is given and keeps its page, text and states', () {
     for (final brightness in Brightness.values) {
-      final shipped = canoaLookWith(brightness, brandColor(brightness == Brightness.dark ? '#D9A066' : '#9A5B1E'));
-      final blue = canoaLookWith(brightness, const Color(0xFF3D6DAF));
+      final shipped = canoaSide(brightness, brandColor(brightness == Brightness.dark ? '#D9A066' : '#9A5B1E'));
+      final blue = canoaSide(brightness, const Color(0xFF3D6DAF));
       expect(blue.tokens.accent, const Color(0xFF3D6DAF));
       expect(blue.tokens.onAccent, onAccentFor(const Color(0xFF3D6DAF)));
-      expect((blue.tokens.bg, blue.shell.rail, blue.tokens.text, blue.tokens.muted), (shipped.tokens.bg, shipped.shell.rail, shipped.tokens.text, shipped.tokens.muted));
+      expect((blue.tokens.bg, blue.shellLook.rail, blue.tokens.text, blue.tokens.muted), (shipped.tokens.bg, shipped.shellLook.rail, shipped.tokens.text, shipped.tokens.muted));
       expect((blue.tokens.success, blue.tokens.warning, blue.tokens.danger), (shipped.tokens.success, shipped.tokens.warning, shipped.tokens.danger));
-      expect(blue.canoa.id, LookId.canoa);
     }
   });
 
   test('the built-in look is drawn in the build\'s accents, light and dark', () {
-    final light = lookFor(LookId.canoa, Brightness.light);
-    final dark = lookFor(LookId.canoa, Brightness.dark);
+    final light = canoaLook.side(Brightness.light);
+    final dark = canoaLook.side(Brightness.dark);
     expect(light.tokens.accent, brandColor(Brand.accentHex));
     expect(dark.tokens.accent, brandColor(Brand.accentOnDarkHex));
     expect(light.tokens.onAccent, onAccentFor(light.tokens.accent));
     expect(dark.tokens.onAccent, onAccentFor(dark.tokens.accent));
-    final theme = themeFor(LookId.canoa, Brightness.light);
+    final theme = canoaLook.theme(Brightness.light);
     expect((theme.colorScheme.primary, theme.colorScheme.onPrimary), (light.tokens.accent, light.tokens.onAccent));
   });
 
   test('the shipped accents keep the shipped text colours', () {
-    expect(canoaLookWith(Brightness.light, brandColor('#9A5B1E')).tokens.onAccent, _white);
-    expect(canoaLookWith(Brightness.dark, brandColor('#D9A066')).tokens.onAccent, _brown);
+    expect(canoaSide(Brightness.light, brandColor('#9A5B1E')).tokens.onAccent, _white);
+    expect(canoaSide(Brightness.dark, brandColor('#D9A066')).tokens.onAccent, _brown);
   });
 
   test('the terminal look keeps its own accent whatever the brand', () {
-    expect(lookFor(LookId.terminal, Brightness.dark).tokens.accent, const Color(0xFF7FD67F));
-    expect(lookFor(LookId.terminal, Brightness.light).tokens.accent, const Color(0xFF1F6B2A));
+    expect(terminalLook.side(Brightness.dark).tokens.accent, const Color(0xFF7FD67F));
+    expect(terminalLook.side(Brightness.light).tokens.accent, const Color(0xFF1F6B2A));
   });
 }

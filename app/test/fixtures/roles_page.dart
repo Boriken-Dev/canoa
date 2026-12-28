@@ -61,7 +61,7 @@ Future<(RolesController, FakeRolesHost)> showRoles(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
-    theme: themeFor(LookId.canoa, brightness),
+    theme: canoaLook.theme(brightness),
     builder: (context, child) => AppTextHost(language: language, child: child!),
     home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: RolesGroup(roles: controller, accounts: accounts))),
   ));

@@ -82,7 +82,7 @@ void main() {
       Future<void> pump(WidgetTester tester, {bool shown = true}) async {
         await tester.pumpWidget(MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: themeFor(LookId.canoa, Brightness.dark),
+          theme: canoaLook.theme(Brightness.dark),
           home: StatefulBuilder(
             builder: (context, setState) => shown
                 ? CanoaFrame(

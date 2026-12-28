@@ -276,7 +276,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(LookId.canoa, sampleBrightness),
+        theme: canoaLook.theme(sampleBrightness),
         home: StoreSection(readAhead: false, config: config, home: MemoryHome(overlays), index: standInIndex(overlays, () => saved.isEmpty ? config : saved.last), onSave: (changed) async {
           saved.add(changed);
           return changed;

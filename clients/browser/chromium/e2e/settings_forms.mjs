@@ -60,7 +60,7 @@ const expect = (condition, why) => {
 
 // ---- the host ------------------------------------------------------------------------------------------------------------------
 
-writeFileSync(configFile, ['[host.control]', 'listen = "127.0.0.1:0"', "[host.web]", 'dir = "site"', 'listen = "127.0.0.1:0"', "office = true", "office_local = true", "", ...(process.env.CANOA_E2E_BRIGHTNESS ? ["[appearance]", `brightness = "${process.env.CANOA_E2E_BRIGHTNESS}"`, ""] : [])].join("\n"));
+writeFileSync(configFile, ['[host.control]', 'listen = "127.0.0.1:0"', "[host.web]", 'dir = "site"', 'listen = "127.0.0.1:0"', "office = true", "office_local = true", "", ...(process.env.CANOA_E2E_BRIGHTNESS ? ["[appearance]", `mode = "${process.env.CANOA_E2E_BRIGHTNESS}"`, ""] : [])].join("\n"));
 const host = spawn(hostProgram, ["serve", "--config", configFile, "--method", "noise", "--until-stdin-closes"], { env, stdio: ["pipe", "pipe", "pipe"] });
 const admitted = [];
 const hostLines = [];

@@ -18,7 +18,7 @@ RoleMember _member(Map<String, Object?> json) => RoleMember.parse(json)!;
 Future<void> _line(WidgetTester tester, ChatSession session, {String? language}) async {
   final roles = RolesController(host: FakeRolesHost());
   await tester.pumpWidget(MaterialApp(
-    theme: themeFor(LookId.canoa, Brightness.light),
+    theme: canoaLook.theme(Brightness.light),
     builder: (context, child) => AppTextHost(language: language, child: child!),
     home: Scaffold(body: SessionServedLine(session: session, roles: roles, sources: const [])),
   ));

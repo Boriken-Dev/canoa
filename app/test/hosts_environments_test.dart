@@ -126,7 +126,7 @@ Future<(HostsController, ScriptedEnvironments, List<EnvironmentRow>)> _show(
   addTearDown(controller.dispose);
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, sampleBrightness),
+    theme: canoaLook.theme(sampleBrightness),
     builder: (context, child) => AppTextHost(language: language, child: WindowNotices(child: child!)),
     home: Scaffold(
       body: Row(children: [

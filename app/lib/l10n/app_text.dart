@@ -85,7 +85,7 @@ class _AppTextHostState extends State<AppTextHost> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final look = context.canoaLook.words;
+    final look = Theme.of(context).extension<LookWords>()?.pack;
     final text = AppText(language: AppText.resolveLanguage(widget.language, look), look: look);
     AppText.current = text;
     // Flutter's own words (a date picker, the menu of a text field) are in the same language where Flutter has it, else English.

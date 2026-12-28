@@ -92,7 +92,7 @@ ChatSession _session(SessionStore store, String? cwd) =>
 Future<void> _show(WidgetTester tester, Widget child, {Size size = const Size(900, 420)}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: themeFor(LookId.canoa, Brightness.dark), home: Scaffold(body: child)));
+  await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: canoaLook.theme(Brightness.dark), home: Scaffold(body: child)));
   await tester.pump(const Duration(milliseconds: 50));
 }
 

@@ -26,8 +26,8 @@ cdn = "local"
 void main() {
   group('a table the app does not read', () {
     test('is read, with the tables the app does own, instead of sending the whole file to defaults', () {
-      final config = CanoaConfig.parse('[appearance]\nbrightness = "light"\n[desktop]\nstart_hidden = true\n$_foreign');
-      expect(config.brightness, 'light');
+      final config = CanoaConfig.parse('[appearance]\nmode = "light"\n[desktop]\nstart_hidden = true\n$_foreign');
+      expect(config.mode, 'light');
       expect(config.startHidden, isTrue);
       expect(config.tables['secrets'], {
         'default': 'form',
@@ -57,12 +57,12 @@ void main() {
         name: 'canoa.yaml',
       );
       for (final read in [toml, json, yaml]) {
-        final saved = read.copyWith(brightness: 'light', connectTimeout: 300);
+        final saved = read.copyWith(mode: 'light', connectTimeout: 300);
         final again = CanoaConfig.parse(saved.encode(), name: read.source.marked ? null : 'canoa.${read.source.format.name}');
         for (final table in ['secrets', 'settings', 'say', 'assets']) {
           expect(again.tables[table], toml.tables[table], reason: '${read.source.format.name}: [$table]');
         }
-        expect(again.brightness, 'light');
+        expect(again.mode, 'light');
         expect(again.connectTimeout, 300);
       }
     });
@@ -70,21 +70,21 @@ void main() {
     test('is not copied into the person\'s file from a lower layer', () {
       final lower = CanoaConfig.parse(_foreign);
       final own = CanoaConfig.parse(
-        '[appearance]\nbrightness = "light"\n',
+        '[appearance]\nmode = "light"\n',
         below: [(origin: ConfigOrigin.system, data: lower.source.own)],
       );
       expect(own.tables['secrets'], lower.tables['secrets'], reason: 'a lower layer\'s table shows through');
-      final saved = CanoaConfig.parse(own.copyWith(brightness: 'dark').encode());
+      final saved = CanoaConfig.parse(own.copyWith(mode: 'dark').encode());
       expect(saved.tables.containsKey('secrets'), isFalse);
     });
 
     test('keeps a value outside every table, before the first header', () {
       final config = CanoaConfig.parse('title = "mine"\n[desktop]\nstart_hidden = true\n');
       expect(config.tables['title'], 'mine');
-      final again = CanoaConfig.parse(config.copyWith(brightness: 'light').encode());
+      final again = CanoaConfig.parse(config.copyWith(mode: 'light').encode());
       expect(again.tables['title'], 'mine');
       expect(again.startHidden, isTrue, reason: 'it is not read as a key of the table before it');
-      expect(again.brightness, 'light');
+      expect(again.mode, 'light');
     });
   });
 
@@ -112,12 +112,12 @@ depth = 2
       expect(config.startHidden, isTrue);
       expect(config.voice.mode, DictationMode.hold);
       expect(config.sessions.keep, 7);
-      final saved = written(config.copyWith(brightness: 'light'));
+      final saved = written(config.copyWith(mode: 'light'));
       expect((saved['desktop'] as Map)['tray_flavor'], 'mint');
       expect((saved['desktop'] as Map)['start_hidden'], true);
       expect((saved['voice'] as Map)['new_engine'], 3);
       expect((saved['sessions'] as Map)['later'], {'depth': 2});
-      expect((saved['appearance'] as Map)['brightness'], 'light');
+      expect((saved['appearance'] as Map)['mode'], 'light');
     });
 
     test('is kept when the app changes a key beside it, and in the other formats', () {
@@ -130,10 +130,10 @@ depth = 2
     test('is not copied into the person\'s file from a lower layer, and is kept where the person wrote it', () {
       final lower = CanoaConfig.parse('[desktop]\ntray_flavor = "mint"\n');
       final below = [(origin: ConfigOrigin.system, data: lower.source.own)];
-      final inherited = CanoaConfig.parse('[appearance]\nbrightness = "light"\n', below: below);
-      expect(written(inherited.copyWith(brightness: 'dark')).containsKey('desktop'), isFalse);
+      final inherited = CanoaConfig.parse('[appearance]\nmode = "light"\n', below: below);
+      expect(written(inherited.copyWith(mode: 'dark')).containsKey('desktop'), isFalse);
       final own = CanoaConfig.parse('[desktop]\ntray_flavor = "lime"\n', below: below);
-      expect(((written(own.copyWith(brightness: 'dark')))['desktop'] as Map)['tray_flavor'], 'lime');
+      expect(((written(own.copyWith(mode: 'dark')))['desktop'] as Map)['tray_flavor'], 'lime');
     });
 
     test('does not change the value of a key the app reads', () {

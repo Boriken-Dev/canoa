@@ -60,7 +60,7 @@ Future<void> _pumpCard(WidgetTester tester, _Host host, {String? Function() time
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
-    theme: themeFor(LookId.canoa, Brightness.light),
+    theme: canoaLook.theme(Brightness.light),
     home: Scaffold(
       body: SingleChildScrollView(
         child: SessionWatchCard(sessionId: 's1', watches: host.watches, timeZone: timeZone),
@@ -165,7 +165,7 @@ void main() {
     final host = _Host();
     Future<void> show() async {
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(
           body: SessionInspector(
             key: UniqueKey(),

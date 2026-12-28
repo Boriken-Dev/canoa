@@ -24,8 +24,8 @@ class HostStartApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: Brand.name,
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.light),
-    darkTheme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.light),
+    darkTheme: canoaLook.theme(Brightness.dark),
     themeMode: ThemeMode.system,
     builder: (context, child) => AppTextHost(language: null, child: child ?? const SizedBox.shrink()),
     home: Scaffold(

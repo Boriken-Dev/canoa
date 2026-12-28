@@ -104,7 +104,7 @@ Future<_Rig> _pump(WidgetTester tester,
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(const CanoaConfig().look, Brightness.dark),
+    theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
     home: Scaffold(
       body: Align(
         alignment: Alignment.bottomCenter,

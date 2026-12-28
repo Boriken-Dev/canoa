@@ -82,7 +82,7 @@ Future<void> _show(WidgetTester tester, Widget child, {Size size = const Size(56
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, brightness),
+      theme: canoaLook.theme(brightness),
       home: Scaffold(body: child),
     ),
   );
@@ -409,7 +409,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(LookId.canoa, brightness),
+        theme: canoaLook.theme(brightness),
         home: Scaffold(body: FilesPanel(files: _Disk(files), root: _Disk.root)),
       ));
       await tester.pumpAndSettle();
@@ -450,7 +450,7 @@ void main() {
       final big = [for (var i = 0; i < 40000; i++) 'let value_$i = $i; // line $i'].join('\n');
       final watch = Stopwatch()..start();
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(body: TextLines(text: big, language: languageForInfo('rust'))),
       ));
       await tester.pumpAndSettle();
@@ -463,7 +463,7 @@ void main() {
       final huge = [for (var i = 0; i < 100000; i++) 'let value_$i = $i; // line $i'].join('\n');
       watch.reset();
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(body: TextLines(text: huge, language: languageForInfo('rust'))),
       ));
       await tester.pumpAndSettle();
@@ -474,7 +474,7 @@ void main() {
     testWidgets('a text past the theme\'s limit is shown plain', (tester) async {
       await tester.binding.setSurfaceSize(const Size(560, 640));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final themed = themeFor(LookId.canoa, Brightness.dark);
+      final themed = canoaLook.theme(Brightness.dark);
       await tester.pumpWidget(MaterialApp(
         theme: themed.copyWith(extensions: [...themed.extensions.values, const SyntaxTheme(maxChars: 20)]),
         home: Scaffold(body: TextLines(text: rust, language: languageForInfo('rust'))),

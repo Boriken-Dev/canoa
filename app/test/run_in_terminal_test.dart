@@ -14,7 +14,7 @@ ToolCall _call(String kind, String title) => ToolCall('t-$kind')..apply({'title'
 
 Future<void> _show(WidgetTester tester, ChatRenderers renderers, ToolCall call) => tester.pumpWidget(
   MaterialApp(
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     home: Scaffold(
       body: ChatScope(renderers: renderers, child: ToolEntry(tool: call)),
     ),

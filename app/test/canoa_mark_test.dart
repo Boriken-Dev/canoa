@@ -35,7 +35,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = SessionStore();
     addTearDown(store.dispose);
-    await tester.pumpWidget(CanoaApp(store: store, config: CanoaConfig(look: LookId.canoa)));
+    await tester.pumpWidget(CanoaApp(store: store, config: CanoaConfig(look: canoaLookId)));
     await tester.pumpAndSettle();
     final rail = find.byWidgetPredicate((widget) => widget is CanoaMark && widget.size == 24);
     final mark = tester.widget<CanoaMark>(rail);

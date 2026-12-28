@@ -107,7 +107,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(
           body: ListenableBuilder(
             listenable: store,
@@ -145,7 +145,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
@@ -182,7 +182,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
@@ -225,7 +225,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(body: SessionPermissionCard(store: store, session: session)),
       ),
     );
@@ -379,7 +379,7 @@ shortcut_help = "Ctrl+/"
     final controller = SettingsController(config: const CanoaConfig(), apply: (c) async => c);
     await tester.pumpWidget(
       MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(body: SingleChildScrollView(child: ShortcutsSection(controller: controller))),
       ),
     );
@@ -409,7 +409,7 @@ shortcut_help = "Ctrl+/"
       );
       await tester.pumpWidget(
         MaterialApp(
-          theme: themeFor(LookId.canoa, Brightness.dark),
+          theme: canoaLook.theme(Brightness.dark),
           home: AppWordsScope(
             words: AppText(language: language),
             child: Scaffold(body: SingleChildScrollView(child: ShortcutsSection(controller: controller))),
@@ -437,7 +437,7 @@ void _wordsTests() {
   ]) {
     testWidgets('the palette speaks the person\'s language ($language)', (tester) async {
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         builder: (context, child) => AppTextHost(language: language, child: child!),
         home: Builder(
           builder: (context) => TextButton(
@@ -461,7 +461,7 @@ void _wordsTests() {
   ]) {
     testWidgets('the app\'s actions in the palette are named in the person\'s language ($language)', (tester) async {
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         builder: (context, child) => AppTextHost(language: language, child: child!),
         home: Builder(
           builder: (context) => TextButton(

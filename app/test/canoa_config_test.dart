@@ -1,11 +1,11 @@
 import 'dart:convert';
 
-import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/config/config_layers.dart' show ConfigOrigin;
+import 'package:caney/appearance.dart' show AppearanceChoice;
+import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/popout/open_in.dart';
 import 'package:canoa/profile/profile.dart' show DirOverlay, GitOverlay;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:toml/toml.dart';
 
 void main() {
@@ -175,33 +175,23 @@ connect_timeout = 12
     });
   });
 
-  test('a page inside the browser follows the browser until a brightness is chosen', () {
-    const unchosen = CanoaConfig();
-    expect(unchosen.themeMode, ThemeMode.dark, reason: 'the default of a window of its own');
-    expect(unchosen.themeModeIn(embedded: false), ThemeMode.dark);
-    expect(unchosen.themeModeIn(embedded: true), ThemeMode.system);
-    expect(CanoaConfig.parse('[desktop]\nstart_hidden = true\n').themeModeIn(embedded: true), ThemeMode.system);
-    for (final chosen in ['dark', 'light', 'system']) {
-      final read = CanoaConfig.parse('[appearance]\nbrightness = "$chosen"\n');
-      expect(read.brightnessChosen, isTrue);
-      expect(read.themeModeIn(embedded: true), read.themeMode, reason: 'a chosen $chosen is kept');
-      expect(read.copyWith(zoom: 1.5).themeModeIn(embedded: true), read.themeMode);
-      expect(read.withHost(null).themeModeIn(embedded: true), read.themeMode);
-    }
-    expect(unchosen.copyWith(brightness: 'dark').themeModeIn(embedded: true), ThemeMode.dark);
-  });
-
-  test('a brightness nobody chose is not written, so a saved file still follows the browser', () {
+  test('a mode is chosen only where the file names one, and a saved file names no other', () {
+    expect(const CanoaConfig().mode, '');
     final unchosen = CanoaConfig.parse('[desktop]\nstart_hidden = true\n');
+    expect(unchosen.appearance.mode, '', reason: 'the app\'s own default, or the browser\'s inside its side panel');
     final saved = unchosen.copyWith(zoom: 1.5).encode();
-    expect(saved, isNot(contains('brightness')));
-    final again = CanoaConfig.parse(saved);
-    expect(again.brightnessChosen, isFalse);
-    expect(again.themeModeIn(embedded: true), ThemeMode.system);
-    expect(CanoaConfig.parse(CanoaConfig.parse(saved).encode()).brightnessChosen, isFalse);
-    final chosen = CanoaConfig.parse('[appearance]\nbrightness = "dark"\n').encode();
-    expect(chosen, contains('brightness = "dark"'));
-    expect(CanoaConfig.parse(chosen).brightnessChosen, isTrue);
+    expect(saved, isNot(contains('mode =')));
+    expect(CanoaConfig.parse(saved).mode, '');
+    for (final chosen in ['dark', 'light', 'system']) {
+      final read = CanoaConfig.parse('[appearance]\nmode = "$chosen"\n');
+      expect(read.mode, chosen);
+      expect(read.copyWith(zoom: 1.5).mode, chosen);
+      expect(read.withHost(null).mode, chosen);
+      expect(read.withProfilesOf(read).mode, chosen);
+      expect(read.encode(), contains('mode = "$chosen"'), reason: 'a chosen mode is written, System too');
+    }
+    expect(CanoaConfig.parse('[appearance]\nlook = "terminal"\nlanguage = "es"\nmode = "system"\n').appearance,
+        const AppearanceChoice(look: 'terminal', mode: 'system', language: 'es'));
   });
 
   test('allow_once_only is read, written and kept by every copy, and off by default', () {
@@ -210,7 +200,7 @@ connect_timeout = 12
     final config = CanoaConfig.parse('[permissions]\nallow_once_only = true\n');
     expect(config.allowOnceOnly, isTrue);
     expect(config.defaultMode, isNull);
-    for (final saved in [config, config.withProfilesOf(config), config.withHost(null), config.copyWith(brightness: 'light')]) {
+    for (final saved in [config, config.withProfilesOf(config), config.withHost(null), config.copyWith(mode: 'light')]) {
       expect(CanoaConfig.parse(saved.encode()).allowOnceOnly, isTrue);
     }
     expect(config.copyWith(allowOnceOnly: false).allowOnceOnly, isFalse);

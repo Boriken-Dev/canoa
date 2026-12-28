@@ -134,7 +134,7 @@ class _TextLinesState extends State<TextLines> {
       _lexed = null;
     }
     final lexed = _lexed ??= HighlightedLines(_lines, widget.language, maxChars: _maxChars);
-    final base = TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12, color: lexed.highlighted ? look.text : null);
+    final base = TextStyle(fontFamily: monospaceFont, fontSize: 12, color: lexed.highlighted ? look.text : null);
     final styles = theme.styles(look, base);
     return ListView.builder(
       key: const ValueKey('files text'),

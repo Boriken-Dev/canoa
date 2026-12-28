@@ -32,7 +32,7 @@ Future<void> _show(WidgetTester tester, WelcomeView view, {double width = 1000})
   await tester.binding.setSurfaceSize(Size(width, 800));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(
-    debugShowCheckedModeBanner: false, theme: themeFor(LookId.canoa, Brightness.dark), home: Scaffold(body: view),
+    debugShowCheckedModeBanner: false, theme: canoaLook.theme(Brightness.dark), home: Scaffold(body: view),
   ));
   await tester.pump();
 }

@@ -89,7 +89,7 @@ Future<(HostsController, List<CanoaConfig>)> _show(
   addTearDown(controller.dispose);
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, sampleBrightness),
+    theme: canoaLook.theme(sampleBrightness),
     home: Scaffold(
       body: overviewOnly
           ? HostsOverview(controller: controller, localDetail: (_) => const Text('Agents this computer hosts'))

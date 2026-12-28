@@ -16,7 +16,7 @@ import 'fixtures/popout_windows.dart';
 /// A window of the app's own over [child], with its notices.
 Widget _window(Widget child, {String language = 'en'}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: themeFor(LookId.canoa, Brightness.dark),
+  theme: canoaLook.theme(Brightness.dark),
   builder: (context, home) => AppTextHost(language: language, child: WindowNotices(child: home!)),
   home: Scaffold(body: child),
 );
@@ -74,7 +74,7 @@ void main() {
     addTearDown(layout.dispose);
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       builder: (context, child) => AppTextHost(language: 'en', child: ShellNoticesScope(notices: notices, child: child!)),
       home: CanoaFrame(
         layout: layout,

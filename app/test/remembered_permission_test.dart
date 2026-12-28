@@ -17,7 +17,7 @@ import 'package:canoa/permissions/host_paths.dart';
 import 'package:canoa/permissions/permission_rules.dart';
 import 'package:canoa/popout/popout_conversation.dart';
 import 'package:canoa/popout/popout_view.dart' show PopoutChat;
-import 'package:canoa/theme/look.dart' show LookId, themeFor;
+import 'package:canoa/theme/look.dart' show canoaLook;
 import 'package:canoa/session_store.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
@@ -183,7 +183,7 @@ Future<(_Shown, LiveConversation)> _windowOf(WidgetTester tester) async {
   final view = LiveConversation(s.store, s.session, clientId: 'window-0');
   addTearDown(view.end);
   await tester.pumpWidget(MaterialApp(
-    theme: themeFor(LookId.canoa, tester.platformDispatcher.platformBrightness),
+    theme: canoaLook.theme(tester.platformDispatcher.platformBrightness),
     builder: (context, home) => AppTextHost(language: null, child: home!),
     home: PopoutChat(conversation: view),
   ));
@@ -551,7 +551,7 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final s = await _shown(tester, config: CanoaConfig(brightness: light ? 'light' : 'dark'));
+        final s = await _shown(tester, config: CanoaConfig(mode: light ? 'light' : 'dark'));
         await tester.binding.setSurfaceSize(size);
         s.agent.run(1, 'npm test -- --run src/calc.test.js');
         await _settle(tester);

@@ -27,7 +27,7 @@ Future<ReplyReader> _transcript(WidgetTester tester, ReplyReader reader, List<Ch
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(const CanoaConfig().look, Brightness.dark),
+    theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
     builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(body: ChatTranscript(entries: entries, renderers: replyRenderers(reader))),
   ));
@@ -129,7 +129,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(const CanoaConfig().look, Brightness.dark),
+        theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
         builder: (context, child) => WindowNotices(child: child!),
         home: Scaffold(
           body: Align(

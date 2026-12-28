@@ -180,7 +180,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1200, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: StoreSection(config: config, home: MemoryHome(overlays), contentsReader: reader, index: standInIndex(overlays, () => config), onSave: (changed) async => changed),
       ));
       await tester.pumpAndSettle();

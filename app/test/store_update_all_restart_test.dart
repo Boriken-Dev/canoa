@@ -181,7 +181,7 @@ void main() {
     });
     await tester.runAsync(app.programs.refresh);
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Builder(
         builder: (context) => Scaffold(
           body: Column(children: [

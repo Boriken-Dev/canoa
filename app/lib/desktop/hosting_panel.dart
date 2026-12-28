@@ -496,7 +496,7 @@ class _HostingPanelState extends State<HostingPanel> {
         children: [
           SelectableText(
             running.pin,
-            style: text.displaySmall?.copyWith(fontFamily: CanoaLook.monospaceFont, letterSpacing: 6),
+            style: text.displaySmall?.copyWith(fontFamily: monospaceFont, letterSpacing: 6),
           ),
           SelectableText(running.native ? 'Type it in the ${Brand.name} extension, in your browser' : 'Dial ${running.url}', style: text.bodySmall),
           const SizedBox(height: 4),
@@ -567,7 +567,7 @@ class _Id extends StatelessWidget {
   final String id;
   @override
   Widget build(BuildContext context) =>
-      SelectableText(id, style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12));
+      SelectableText(id, style: const TextStyle(fontFamily: monospaceFont, fontSize: 12));
 }
 
 class _Status extends StatelessWidget {

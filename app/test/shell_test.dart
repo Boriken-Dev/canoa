@@ -18,7 +18,7 @@ final _divider = find.byType(ResizeDivider);
 
 /// Two sections with an index and one without; the first's main view holds a text field whose text must outlive a visit elsewhere.
 Widget _app(CanoaLayout layout, {String language = 'en', TextDirection? direction}) => MaterialApp(
-  theme: themeFor(LookId.canoa, Brightness.dark),
+  theme: canoaLook.theme(Brightness.dark),
   builder: (context, child) => AppTextHost(
     language: language,
     child: direction == null ? child! : Directionality(textDirection: direction, child: child!),
@@ -352,7 +352,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1100, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: CanoaFrame(layout: CanoaLayout(), railFoot: const SizedBox(), sections: [
         canoaSection(
           id: 'chats',

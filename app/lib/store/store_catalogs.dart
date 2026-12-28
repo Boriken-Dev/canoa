@@ -169,7 +169,7 @@ class _LimitFieldState extends State<_LimitField> {
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       textAlign: TextAlign.end,
-      style: const TextStyle(fontFamily: CanoaLook.monospaceFont),
+      style: const TextStyle(fontFamily: monospaceFont),
       decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
       onChanged: (text) {
         final n = int.tryParse(text);

@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/app_fixture.dart';
 import 'fixtures/vendor_looks_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'package:canoa/theme/vendor_looks.dart';
 
 const _known = ['claude', 'codex', 'antigravity', 'grok', 'opencode', 'pi'];
 
@@ -137,7 +138,7 @@ void main() {
   });
 
   for (final look in allLooks) {
-    testWidgets('the source picker shows each provider\'s mark in the ${look.label} look', (tester) async {
+    testWidgets('the source picker shows each provider\'s mark in the ${vendorLooks.labelOf(look)} look', (tester) async {
       await pumpApp(tester, SessionStore(), config: CanoaConfig(look: look, agents: [scripted]), size: const Size(900, 640));
       await newSession(tester);
       await tester.tap(find.byKey(const Key('new-session-source')));
@@ -147,7 +148,7 @@ void main() {
         expect(find.descendant(of: find.byKey(Key('source $label')), matching: find.byType(CustomPaint)), findsWidgets, reason: label);
       }
       expect(tester.takeException(), isNull);
-      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/agent_marks_picker_${look.name}.png'));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/agent_marks_picker_$look.png'));
     });
   }
 

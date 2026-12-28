@@ -78,7 +78,7 @@ void main() {
         final overlays = world();
         await tester.pumpWidget(MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: themeFor(LookId.canoa, Brightness.dark),
+          theme: canoaLook.theme(Brightness.dark),
           home: StoreSection(
             config: current,
             home: MemoryHome(overlays),

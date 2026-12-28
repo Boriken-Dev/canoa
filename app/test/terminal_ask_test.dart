@@ -116,7 +116,7 @@ Future<_Rig> _rig(WidgetTester tester, _Clip clip, {Size size = const Size(900, 
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(body: TerminalPanel(workspace: workspace, focusOnMount: true)),
   ));
@@ -437,7 +437,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(900, 420));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         builder: (context, child) => AppTextHost(language: 'es', child: WindowNotices(child: child!)),
         home: Scaffold(body: TerminalPanel(workspace: workspace, focusOnMount: true)),
       ));

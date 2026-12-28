@@ -32,7 +32,7 @@ BUILD_CONFIG_MAIN = '"mainJsPath":"main.dart.js"'
 CANVASKIT_SETTING = 'canvasKitBaseUrl: "canvaskit"'
 FALLBACK_SETTING = 'fontFallbackBaseUrl: "assets/fonts/fallback/"'
 # The other files `index.html` names for the start, each renamed for its contents when the build has it.
-PAGE_FILES = ("flutter_bootstrap.js", "caney_bootstrap.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json")
+PAGE_FILES = ("flutter_bootstrap.js", "caney_bootstrap.js", "caney_mode.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json")
 
 # The WebAssembly module of guatiao's forms (app/tool/build_guatiao.py) and the meta tag of `index.html` that tells the app where it is.
 GUATIAO_MODULE = "guatiao/guatiao_intake.wasm"
@@ -225,7 +225,7 @@ def forget_earlier(dist: Path) -> None:
         if re.fullmatch(r"guatiao_intake\.[0-9a-f]{16}\.wasm(\.gz|\.br)?", path.name):
             path.unlink()
     for path in dist.iterdir():
-        if re.fullmatch(r"(main\.dart|flutter_bootstrap|caney_bootstrap|caney_splash|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?|main\.dart\.js_\d+\.[0-9a-f]{16}\.part\.js(\.gz|\.br)?", path.name):
+        if re.fullmatch(r"(main\.dart|flutter_bootstrap|caney_bootstrap|caney_mode|caney_splash|splash|manifest)\.[0-9a-f]{16}\.(js|css|json)(\.gz|\.br)?|main\.dart\.js_\d+\.[0-9a-f]{16}\.part\.js(\.gz|\.br)?", path.name):
             path.unlink()
         elif path.is_dir() and re.fullmatch(r"[0-9a-f]{16}", path.name) and ((path / "canvaskit.wasm").is_file() or (path / "assets" / "FontManifest.json").is_file()):
             shutil.rmtree(path)

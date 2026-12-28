@@ -88,7 +88,7 @@ final class AsksRig {
   /// [body] in the app's theme, read in [language].
   Widget app(Widget body, {String language = 'en', Brightness brightness = Brightness.dark}) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, brightness),
+    theme: canoaLook.theme(brightness),
     builder: (context, child) => AppTextHost(language: language, child: child!),
     home: Scaffold(body: body),
   );

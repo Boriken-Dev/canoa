@@ -138,7 +138,7 @@ Future<void> _showBoth(WidgetTester tester, Widget main, FakeWindows windows) as
 
 Widget _app(Widget child, {String? language}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: themeFor(LookId.canoa, Brightness.dark),
+  theme: canoaLook.theme(Brightness.dark),
   builder: (context, home) => AppTextHost(language: language, child: WindowNotices(child: home!)),
   home: Scaffold(body: child),
 );
@@ -228,7 +228,7 @@ void main() {
       final framed = _scene(
         tester,
         frame: (context, home) => MaterialApp(
-          theme: themeFor(LookId.terminal, Brightness.dark),
+          theme: terminalLook.theme(Brightness.dark),
           builder: (c, h) => AppTextHost(language: 'es', child: h!),
           home: home,
         ),
@@ -237,7 +237,7 @@ void main() {
         key: 'a',
         session: framed.session.id,
         title: 'x',
-        builder: (context) => Text('${context.t('window.open')}|${Theme.of(context).extension<CanoaLook>() != null}'),
+        builder: (context) => Text('${context.t('window.open')}|${Theme.of(context).extension<LookWords>() != null}'),
       );
       await _showBoth(tester, const SizedBox(), framed.windows);
       expect(find.text('Abrir en una ventana nueva|true'), findsOneWidget);
@@ -247,7 +247,7 @@ void main() {
         key: 'a',
         session: plain.session.id,
         title: 'x',
-        builder: (context) => Text('${context.t('window.open')}|${Theme.of(context).extension<CanoaLook>() != null}'),
+        builder: (context) => Text('${context.t('window.open')}|${Theme.of(context).extension<LookWords>() != null}'),
       );
       await _showBoth(tester, const SizedBox(), plain.windows);
       expect(find.text('Open in new window|true'), findsOneWidget);

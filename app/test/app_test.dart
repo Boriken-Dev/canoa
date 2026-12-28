@@ -256,11 +256,11 @@ void _staleDialogs() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settings-nav-appearance')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('settings-brightness')));
+    await tester.tap(find.byKey(const Key('settings-mode')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Light').last);
     await tester.pumpAndSettle();
-    expect(written.last.brightness, 'light');
+    expect(written.last.mode, 'light');
     expect(written.last.hostEntries, isEmpty, reason: 'Settings wrote its own copy of [host] back');
 
     // A look chosen there stays when Hosting adds an agent.
@@ -280,7 +280,7 @@ void _staleDialogs() {
     }
     await tester.pumpAndSettle();
     expect(written.last.hostEntries.map((entry) => entry.name), ['new']);
-    expect(written.last.brightness, 'light', reason: 'Hosting saved its own copy of the look back');
+    expect(written.last.mode, 'light', reason: 'Hosting saved its own copy of the look back');
 
     // One view at a time: Settings from the tray leaves Hosts, and Hosting brings it back.
     settings.value++;

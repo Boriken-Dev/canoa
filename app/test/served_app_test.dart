@@ -157,7 +157,7 @@ void main() {
 
     test('a page that read it whole sends only the table the person changed, not tables the host spells another way', () async {
       final (link, files) = hostWith({
-        'appearance': {'density': 'verbose', 'brightness': 'dark'},
+        'appearance': {'density': 'verbose', 'mode': 'dark'},
         'sessions': {'workspace': r'${documents}/a/${session}'},
       });
       final store = HostConfigStore(files);
@@ -167,7 +167,7 @@ void main() {
       expect(await store.save(config), isFalse);
       expect(link.asked.where((method) => method == 'config/set'), isEmpty);
       final changed = CanoaConfig.parse(
-        jsonEncode({'appearance': {'density': 'verbose', 'brightness': 'light'}, 'sessions': {'workspace': r'${documents}/a/${session}'}}),
+        jsonEncode({'appearance': {'density': 'verbose', 'mode': 'light'}, 'sessions': {'workspace': r'${documents}/a/${session}'}}),
         name: 'canoa.json',
       );
       await store.save(changed);

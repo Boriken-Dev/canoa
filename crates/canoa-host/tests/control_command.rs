@@ -81,17 +81,17 @@ fn a_file_that_is_not_there_is_read_empty_and_made_by_the_first_change() {
     let changed = ask(
         &spec,
         "config/change",
-        json!({"ops": [{"path": ["appearance"], "value": {"brightness": "light"}}]}),
+        json!({"ops": [{"path": ["appearance"], "value": {"mode": "light"}}]}),
     );
     assert!(changed["result"]["revision"].is_string(), "{changed}");
     assert!(
         std::fs::read_to_string(&file)
             .expect("made")
-            .contains("brightness = \"light\"")
+            .contains("mode = \"light\"")
     );
     let again = ask(&spec, "config/layers", json!({}));
     assert_eq!(
-        again["result"]["layers"][0]["document"]["appearance"]["brightness"],
+        again["result"]["layers"][0]["document"]["appearance"]["mode"],
         "light"
     );
     let removed = ask(

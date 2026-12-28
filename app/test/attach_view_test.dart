@@ -22,7 +22,7 @@ Future<ChatSession> _draft(WidgetTester tester, SessionStore store) async {
 }
 
 Widget _around(Widget child) => MaterialApp(
-  theme: themeFor(const CanoaConfig().look, Brightness.dark),
+  theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
   home: Scaffold(body: child),
 );
 

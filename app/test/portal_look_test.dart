@@ -12,10 +12,10 @@ const _file = '../crates/canoa-host/src/portal/brand/look.json';
 String _hex(Color color) => '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
 Map<String, String> _tokens(Brightness brightness) {
-  final look = lookFor(LookId.canoa, brightness);
+  final look = canoaLook.side(brightness);
   return {
     'page': _hex(look.tokens.bg),
-    'card': _hex(look.shell.bar),
+    'card': _hex(look.shellLook.bar),
     'field': _hex(look.tokens.raised),
     'line': _hex(look.tokens.border),
     'text': _hex(look.tokens.text),

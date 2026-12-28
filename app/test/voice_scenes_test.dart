@@ -58,7 +58,7 @@ void main() {
         final narrow = size.width < 600;
         await tester.pumpWidget(MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: themeFor(const CanoaConfig().look, Brightness.dark),
+          theme: lookNamed(const CanoaConfig().look).theme(Brightness.dark),
           home: Scaffold(
             body: Column(children: [
               Expanded(

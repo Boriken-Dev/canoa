@@ -26,7 +26,7 @@ List<String> _kinds(String language, String line, [LexState state = 0]) {
 
 Widget _scene(Widget child, Brightness brightness, {ThemeData? over}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: over ?? themeFor(LookId.canoa, brightness),
+  theme: over ?? canoaLook.theme(brightness),
   home: Scaffold(body: Padding(padding: const EdgeInsets.all(16), child: SingleChildScrollView(child: child))),
 );
 
@@ -148,7 +148,7 @@ void main() {
 
     testWidgets('takes a theme\'s own colours, and is plain past the theme\'s limit', (tester) async {
       const mine = Color(0xFF123456);
-      final themed = themeFor(LookId.canoa, Brightness.dark);
+      final themed = canoaLook.theme(Brightness.dark);
       final replaced = themed.copyWith(extensions: [...themed.extensions.values, const SyntaxTheme(colors: {Tok.keyword: mine})]);
       await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', builders: highlightedMarkdown), Brightness.dark, over: replaced));
       expect(_colorOf(tester, 'fn'), mine);

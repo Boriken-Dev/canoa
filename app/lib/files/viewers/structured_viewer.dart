@@ -271,7 +271,7 @@ class _StructuredTreeState extends State<StructuredTree> {
       );
     }
     final root = _root!;
-    final mono = TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12, color: look.text);
+    final mono = TextStyle(fontFamily: monospaceFont, fontSize: 12, color: look.text);
     final filtering = _filter.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

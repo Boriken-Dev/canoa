@@ -410,7 +410,7 @@ warn_permille = 700
         &control,
         &who,
         "config/set",
-        json!({"section": "appearance", "value": {"brightness": "light"}}),
+        json!({"section": "appearance", "value": {"mode": "light"}}),
     );
     let added = fs::read_to_string(&path).expect("written");
     assert!(
@@ -418,7 +418,7 @@ warn_permille = 700
         "{added}"
     );
     assert!(
-        added.ends_with("[appearance]\nbrightness = \"light\"\n"),
+        added.ends_with("[appearance]\nmode = \"light\"\n"),
         "{added}"
     );
     ask(

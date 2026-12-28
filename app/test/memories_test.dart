@@ -82,7 +82,7 @@ List<Map<String, Object?>> _two() => [
 
 Widget _around(Widget child, {Brightness brightness = Brightness.light}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: themeFor(LookId.canoa, brightness),
+  theme: canoaLook.theme(brightness),
   home: AppTextHost(language: 'en', child: Scaffold(body: child)),
 );
 

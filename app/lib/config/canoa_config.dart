@@ -1,7 +1,7 @@
 import 'dart:convert' show jsonEncode;
 
 import 'package:coqui_aos/coqui_aos.dart' show normalizeName, validOverlayName;
-import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:caney/appearance.dart' show AppearanceChoice;
 import 'package:toml/toml.dart';
 
 import '../accounts/account_models.dart' show AccountEntry;
@@ -46,10 +46,9 @@ final class CanoaConfig {
     this.badProxyTtl = defaultBadProxyTtl,
     this.connectTimeout = 10,
     this.endpoints = const [],
-    this.look = LookId.canoa,
+    this.look = canoaLookId,
     this.followProvider = false,
-    this.brightness = 'dark',
-    this.brightnessChosen = false,
+    this.mode = '',
     this.density = ChatDensity.normal,
     this.openIn = OpenIn.thisWindow,
     this.language = '',
@@ -128,7 +127,8 @@ final class CanoaConfig {
 
   /// [connectTimeout] as a duration.
   Duration get connectTimeoutDuration => Duration(milliseconds: (connectTimeout * 1000).round());
-  final LookId look;
+  /// `[appearance] look`: the id of a look family; one that is not built in is a vendor's, which its host describes.
+  final String look;
 
   /// Whether the shown conversation's agent picks the family (Claude and Codex have one); [look] is the one for any other.
   final bool followProvider;
@@ -178,11 +178,9 @@ final class CanoaConfig {
   /// `[shortcuts]`: per-shortcut key chord overrides by shortcut id (`palette = "Ctrl+Shift+K"`).
   final Map<String, String> shortcuts;
 
-  /// `light`, `dark`, or `system` to follow the machine.
-  final String brightness;
-
-  /// Whether the file (or the person, in Settings) named a brightness; false is the default, which `dark` stands for.
-  final bool brightnessChosen;
+  /// `[appearance] mode`: `light`, `dark`, or `system` to follow the machine; empty when nobody chose, which is dark in the app
+  /// and the browser's own inside its side panel.
+  final String mode;
 
   /// `[appearance] density`: how much of an agent's work a conversation shows, `normal`, `thinking` or `verbose`.
   final ChatDensity density;
@@ -198,19 +196,12 @@ final class CanoaConfig {
   /// `[appearance] zoom`: the factor the whole interface is drawn at; 1 is the size the app was designed for.
   final double zoom;
 
-  ThemeMode get themeMode => switch (brightness) {
-    'light' => ThemeMode.light,
-    'system' => ThemeMode.system,
-    _ => ThemeMode.dark,
-  };
-
-  /// [themeMode], except that a page that sits inside the browser's own chrome (the extension's side panel) follows the browser's
-  /// light or dark while no brightness was chosen.
-  ThemeMode themeModeIn({required bool embedded}) => embedded && !brightnessChosen ? ThemeMode.system : themeMode;
+  /// The look, mode and language as chosen, which the appearance in force is told.
+  AppearanceChoice get appearance => AppearanceChoice(look: look, mode: mode, language: language);
 
   CanoaConfig copyWith({bool? startHidden, bool? closeToTray,
       bool? minimizeToTray, bool? startAtLogin, bool? preferWebTransport, bool? sendSoleCertificate, bool? failover, int? badProxyTtl, num? connectTimeout, List<String>? endpoints,
-      LookId? look, bool? followProvider, String? brightness, ChatDensity? density, OpenIn? openIn, String? language, Map<String, String>? viewers, double? zoom, LedgerSettings? sessions, String? defaultMode, bool clearDefaultMode = false, bool? allowOnceOnly,
+      String? look, bool? followProvider, String? mode, ChatDensity? density, OpenIn? openIn, String? language, Map<String, String>? viewers, double? zoom, LedgerSettings? sessions, String? defaultMode, bool clearDefaultMode = false, bool? allowOnceOnly,
       List<String>? protectedPaths, bool clearProtectedPaths = false, Approvers? approvers,
       VoiceSettings? voice, List<AgentCommand>? agents, Set<String>? hiddenSources, Map<String, String>? shortcuts, int? warnPermille}) =>
       CanoaConfig(
@@ -227,8 +218,7 @@ final class CanoaConfig {
         endpoints: endpoints ?? this.endpoints,
         look: look ?? this.look,
         followProvider: followProvider ?? this.followProvider,
-        brightness: brightness ?? this.brightness,
-        brightnessChosen: brightness != null || brightnessChosen,
+        mode: mode ?? this.mode,
         density: density ?? this.density,
         openIn: openIn ?? this.openIn,
         language: language ?? this.language,
@@ -270,8 +260,7 @@ final class CanoaConfig {
     endpoints: endpoints,
     look: look,
     followProvider: followProvider,
-    brightness: brightness,
-    brightnessChosen: brightnessChosen,
+    mode: mode,
     density: density,
     openIn: openIn,
     language: language,
@@ -1451,8 +1440,7 @@ final class CanoaConfig {
     endpoints: endpoints,
     look: look,
     followProvider: followProvider,
-    brightness: brightness,
-    brightnessChosen: brightnessChosen,
+    mode: mode,
     density: density,
     openIn: openIn,
     language: language,
@@ -1498,7 +1486,7 @@ final class CanoaConfig {
   static const _editedKeys = <String, Set<String>>{
     'desktop': {'start_hidden', 'close_to_tray', 'minimize_to_tray', 'local_host', 'start_at_login'},
     'network': {'prefer_webtransport', 'connect_timeout', 'send_sole_certificate', 'failover', 'bad_proxy_ttl', 'endpoints'},
-    'appearance': {'look', 'follow_provider', 'brightness', 'density', 'open_in', 'language', 'viewers', 'zoom'},
+    'appearance': {'look', 'follow_provider', 'mode', 'density', 'open_in', 'language', 'viewers', 'zoom'},
     'sessions': {'keep', 'workspace', 'while_working', 'queue_delivery'},
     'permissions': {'default_mode', 'full_access', 'allow_once_only', 'protected', 'approvers'},
     'sources': {'hidden'},
@@ -1656,14 +1644,13 @@ final class CanoaConfig {
       throw const FormatException('${Brand.configFile}: network.endpoints must be a list of URLs');
     }
     final endpoints = [for (final each in rawEndpoints) each as String];
-    final lookName = appearance['look'] ?? LookId.canoa.name;
-    final look = lookName is String ? LookId.named(lookName) : null;
-    if (look == null) {
+    final look = appearance['look'] ?? canoaLookId;
+    if (look is! String || !isLookId(look)) {
       throw const FormatException('${Brand.configFile}: appearance.look must be the id of a look family: lower-case letters, digits, hyphens and underscores');
     }
-    final brightness = appearance['brightness'] ?? 'dark';
-    if (brightness is! String || !{'light', 'dark', 'system'}.contains(brightness)) {
-      throw const FormatException('${Brand.configFile}: appearance.brightness must be light, dark or system');
+    final mode = appearance['mode'];
+    if (mode != null && !const {'light', 'dark', 'system'}.contains(mode)) {
+      throw const FormatException('${Brand.configFile}: appearance.mode must be light, dark or system');
     }
     final densityName = appearance['density'] ?? ChatDensity.normal.name;
     final density = densityName is String ? ChatDensity.named(densityName) : null;
@@ -1835,7 +1822,7 @@ final class CanoaConfig {
       },
       agents: agents,
       host: host == null ? null : Map<String, dynamic>.from(host as Map),
-      look: look, followProvider: flag(appearance, 'follow_provider', false), brightness: brightness, brightnessChosen: appearance.containsKey('brightness'), density: density, openIn: openIn, language: languageName, viewers: viewers, zoom: zoom.toDouble(),
+      look: look, followProvider: flag(appearance, 'follow_provider', false), mode: mode as String? ?? '', density: density, openIn: openIn, language: languageName, viewers: viewers, zoom: zoom.toDouble(),
       startHidden: flag(desktop, 'start_hidden', false),
       closeToTray: flag(desktop, 'close_to_tray', true),
       minimizeToTray: flag(desktop, 'minimize_to_tray', false),
@@ -1924,9 +1911,9 @@ prefer_webtransport = $preferWebTransport
 connect_timeout = $connectTimeout${sendSoleCertificate ? '\nsend_sole_certificate = true' : ''}${failover ? '' : '\nfailover = false'}${badProxyTtl == CanoaConfig.defaultBadProxyTtl ? '' : '\nbad_proxy_ttl = $badProxyTtl'}${endpoints.isEmpty ? '' : '\nendpoints = ${jsonEncode(endpoints)}'}
 
 [appearance]
-look = "${look.name}"
+look = "$look"
 follow_provider = $followProvider
-${brightnessChosen || brightness != 'dark' ? 'brightness = "$brightness"\n' : ''}density = "${density.name}"
+${mode.isEmpty ? '' : 'mode = "$mode"\n'}density = "${density.name}"
 ${openIn == OpenIn.thisWindow ? '' : 'open_in = "${openIn.key}"\n'}${language.isEmpty ? '' : 'language = ${jsonEncode(language)}\n'}${zoom == 1 ? '' : 'zoom = $zoom\n'}${viewers.isEmpty ? '' : '\n[appearance.viewers]\n${viewers.entries.map((e) => '${jsonEncode(e.key)} = ${jsonEncode(e.value)}\n').join()}'}
 [sessions]
 keep = ${sessions.keep}

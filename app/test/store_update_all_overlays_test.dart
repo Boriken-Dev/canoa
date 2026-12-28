@@ -111,7 +111,7 @@ void main() {
       );
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: CanoaFrame(
           layout: layout,
           railFoot: RailFoot(tasks: jobs),

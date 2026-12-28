@@ -12,3 +12,13 @@
     --caney-splash-bar: var(--splash-mark-dark);
   }
 }
+
+:root[data-caney-mode="light"] {
+  --caney-splash-mark: var(--splash-mark);
+  --caney-splash-bar: var(--splash-mark);
+}
+
+:root[data-caney-mode="dark"] {
+  --caney-splash-mark: var(--splash-mark-dark);
+  --caney-splash-bar: var(--splash-mark-dark);
+}

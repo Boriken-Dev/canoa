@@ -25,7 +25,7 @@ import 'fixtures/store_fixtures.dart';
 const _config = '''
 [appearance]
 look = "canoa"
-brightness = "dark"
+mode = "dark"
 
 [sessions]
 keep = 200

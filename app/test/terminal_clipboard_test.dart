@@ -134,7 +134,7 @@ Future<_Rig> _rig(WidgetTester tester, TerminalClipboard clip) async {
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(body: TerminalPanel(workspace: workspace, focusOnMount: true)),
   ));

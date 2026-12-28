@@ -52,7 +52,7 @@ Future<_Scene> _scene(WidgetTester tester, {Size size = const Size(1100, 900)}) 
   return _Scene(store, host, session);
 }
 
-ThemeData _theme(Brightness brightness) => themeFor(LookId.canoa, brightness);
+ThemeData _theme(Brightness brightness) => canoaLook.theme(brightness);
 
 Widget _app(Widget home, {Brightness brightness = Brightness.dark, double scale = 1}) => MaterialApp(
   debugShowCheckedModeBanner: false,
@@ -490,9 +490,9 @@ void main() {
   });
 
   group('the colours', () {
-    for (final id in [LookId.canoa, LookId.terminal]) {
+    for (final id in [canoaLookId, terminalLookId]) {
       for (final brightness in Brightness.values) {
-        testWidgets('${id.name} ${brightness.name}: the card\'s edge is the look\'s border, and changed lines read at 4.5 to 1', (tester) async {
+        testWidgets('$id ${brightness.name}: the card\'s edge is the look\'s border, and changed lines read at 4.5 to 1', (tester) async {
           final scene = await _scene(tester);
           scene.host.say({
             'jsonrpc': '2.0', 'id': 10, 'method': 'session/request_permission',
@@ -509,7 +509,7 @@ void main() {
           });
           await _let(tester);
           await tester.pumpWidget(MaterialApp(
-            theme: themeFor(id, brightness),
+            theme: lookNamed(id).theme(brightness),
             builder: (context, child) => AppTextHost(language: null, child: child!),
             home: Scaffold(
               body: ListenableBuilder(

@@ -442,7 +442,7 @@ Future<void> main(List<String> args) async {
     }
     return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     builder: (context, child) => AppTextHost(language: 'en', child: child!),
     home: Builder(builder: (context) => CanoaFrame(
       layout: layout,

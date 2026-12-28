@@ -44,7 +44,7 @@ Finder _key(String name) => find.byKey(ValueKey(name));
 Future<void> _show(WidgetTester tester, Widget child) async {
   await tester.binding.setSurfaceSize(const Size(700, 760));
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  await tester.pumpWidget(MaterialApp(theme: themeFor(LookId.canoa, Brightness.dark), home: Scaffold(body: child)));
+  await tester.pumpWidget(MaterialApp(theme: canoaLook.theme(Brightness.dark), home: Scaffold(body: child)));
   await tester.pumpAndSettle();
 }
 

@@ -1,6 +1,6 @@
 {
   "desktop": {"start_hidden": false, "close_to_tray": true},
-  "appearance": {"look": "canoa", "brightness": "light"},
+  "appearance": {"look": "canoa", "mode": "light"},
   "sessions": {"keep": 50, "while_working": "steer"},
   "usage": {"limit_phrases": ["rate limit"]},
   "host": {"agents": {

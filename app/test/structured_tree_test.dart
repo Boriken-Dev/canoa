@@ -26,7 +26,7 @@ Future<void> _show(WidgetTester tester, FileSample sample, {StructuredFormat for
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(body: StructuredTree(sample: sample, format: format)),
     ),
   );

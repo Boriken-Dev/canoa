@@ -16,8 +16,8 @@ Map<String, Object?> crateLooks() => {
 void listCrateLooks() => vendorLooks.adopt(crateLooks());
 
 /// The families the vendor crates carry, by the ids and labels of their documents.
-const claudeLook = LookId('claude', 'Claude');
-const chatgptLook = LookId('chatgpt', 'ChatGPT');
+const claudeLook = 'claude';
+const chatgptLook = 'chatgpt';
 
 /// Every family a host listing the crates' documents offers: the built-in ones, then the crates'.
-const allLooks = [...LookId.builtIn, claudeLook, chatgptLook];
+const allLooks = [canoaLookId, terminalLookId, claudeLook, chatgptLook];

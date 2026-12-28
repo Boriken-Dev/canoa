@@ -731,7 +731,7 @@ void main() {
 
     Future<void> inspector(WidgetTester tester, SessionStore store, ChatSession session, {ValueChanged<String>? onOpenInFiles, WorkspaceOpener? opener}) async {
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(
           body: SessionInspector(
             store: store,

@@ -474,7 +474,7 @@ final class _Draw {
           width: double.infinity,
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(color: look.raised, border: Border.all(color: look.border), borderRadius: BorderRadius.circular(look.controlRadius)),
-          child: Text(str(p['text'], scope), style: TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12, height: 1.35, color: look.text)),
+          child: Text(str(p['text'], scope), style: TextStyle(fontFamily: monospaceFont, fontSize: 12, height: 1.35, color: look.text)),
         );
       case 'Table':
         return _table(p, scope, depth);

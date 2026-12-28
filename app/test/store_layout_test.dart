@@ -63,7 +63,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1100, 700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: CanoaFrame(
           layout: layout,
           railFoot: const RailFoot(),
@@ -149,7 +149,7 @@ void main() {
       final selection = StoreSelection(layout: shell);
       await tester.pumpWidget(MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: CanoaFrame(
           layout: shell,
           railFoot: const RailFoot(),

@@ -165,7 +165,7 @@ void main() {
       store.a2uiOf(session).outbound = agentMessages.add;
 
       await tester.pumpWidget(MaterialApp(
-        theme: themeFor(LookId.canoa, Brightness.dark),
+        theme: canoaLook.theme(Brightness.dark),
         home: Scaffold(body: workPanel(slot: slot, session: session, surfaces: open, offered: registry.availableFor(session, slot))),
       ));
       await tester.tap(_key('launch surface:summary'));
@@ -230,7 +230,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     Widget panel() => MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(
         body: SurfaceEnvironment(
           store: store,
@@ -318,7 +318,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(
         body: SurfaceEnvironment(
           store: store,
@@ -368,7 +368,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(700, 240));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(body: Builder(builder: (context) => surface.build(context, session, controller))),
     ));
     await tester.pump();
@@ -413,7 +413,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(
         body: SurfaceEnvironment(
           store: store,

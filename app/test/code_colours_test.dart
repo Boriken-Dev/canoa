@@ -12,9 +12,9 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _scene(Widget child, Brightness brightness, [LookId look = LookId.canoa]) => MaterialApp(
+Widget _scene(Widget child, Brightness brightness, [String look = canoaLookId]) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: themeFor(look, brightness),
+  theme: lookNamed(look).theme(brightness),
   home: Scaffold(body: SingleChildScrollView(child: child)),
 );
 
@@ -35,7 +35,7 @@ Color? _colorOf(WidgetTester tester, String text) {
 
 ChatLook _lookOf(WidgetTester tester) => Theme.of(tester.element(find.byType(Scaffold))).extension<ChatLook>()!;
 
-const _looks = [(LookId.canoa, Brightness.light), (LookId.canoa, Brightness.dark), (LookId.terminal, Brightness.light), (LookId.terminal, Brightness.dark)];
+const _looks = [(canoaLookId, Brightness.light), (canoaLookId, Brightness.dark), (terminalLookId, Brightness.light), (terminalLookId, Brightness.dark)];
 
 FileChange _calc(String path) => FileChange(path)
   ..whole = true
@@ -44,7 +44,7 @@ FileChange _calc(String path) => FileChange(path)
 
 void main() {
   for (final (id, brightness) in _looks) {
-    final name = '${id.name} ${brightness.name}';
+    final name = '$id ${brightness.name}';
 
     testWidgets('the Changes pane colours a known language in the $name look', (tester) async {
       await tester.pumpWidget(_scene(

@@ -198,7 +198,7 @@ class _SourcesSectionState extends State<SourcesSection> {
                     if (check?.version case final version?)
                       Text('v${version.replaceFirst(RegExp('^v'), '')}',
                           key: Key('source-version $key'),
-                          style: TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12, color: scheme.onSurfaceVariant)),
+                          style: TextStyle(fontFamily: monospaceFont, fontSize: 12, color: scheme.onSurfaceVariant)),
                     if (check?.updateAvailable ?? false) Icon(Icons.arrow_circle_up, size: 16, color: scheme.primary),
                   ]),
                   if (configKey != null) SettingNote(configKey: configKey),
@@ -220,7 +220,7 @@ class _SourcesSectionState extends State<SourcesSection> {
             padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (command != null)
-                SelectableText(command, style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12)),
+                SelectableText(command, style: const TextStyle(fontFamily: monospaceFont, fontSize: 12)),
               if (_accepts(source) case final accepts?)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
@@ -525,7 +525,7 @@ class _PermissionsSectionState extends State<PermissionsSection> {
               description: 'Every rule made, used or revoked is appended here, and never rewritten',
               machine: true,
               below: SelectableText(rules.log?.location ?? 'No log is kept here', key: const Key('rules-log-location'),
-                  style: const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12)),
+                  style: const TextStyle(fontFamily: monospaceFont, fontSize: 12)),
             ),
         ]),
         if (rules != null) _remembered(context, rules),

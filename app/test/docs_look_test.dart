@@ -11,11 +11,11 @@ const _file = '../docs/assets/look.json';
 String _hex(Color color) => '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
 Map<String, String> _tokens(Brightness brightness) {
-  final look = lookFor(LookId.canoa, brightness);
+  final look = canoaLook.side(brightness);
   return {
     'page': _hex(look.tokens.bg),
-    'rail': _hex(look.shell.rail),
-    'bar': _hex(look.shell.bar),
+    'rail': _hex(look.shellLook.rail),
+    'bar': _hex(look.shellLook.bar),
     'surface': _hex(look.tokens.surface),
     'border': _hex(look.tokens.border),
     'text': _hex(look.tokens.text),

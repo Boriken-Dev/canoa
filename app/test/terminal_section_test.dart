@@ -93,7 +93,7 @@ Future<void> _show(WidgetTester tester, TerminalSectionController controller) as
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, Brightness.dark),
+    theme: canoaLook.theme(Brightness.dark),
     home: Scaffold(
       body: Row(children: [
         SizedBox(width: 300, child: TerminalIndex(controller: controller)),

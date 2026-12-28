@@ -272,7 +272,7 @@ void main() {
       final handle = ConversationHandle();
       await tester.pumpWidget(
         MaterialApp(
-          theme: themeFor(LookId.canoa, Brightness.dark),
+          theme: canoaLook.theme(Brightness.dark),
           home: Scaffold(
             body: ListenableBuilder(
               listenable: store,
@@ -312,7 +312,7 @@ void main() {
       final handle = ConversationHandle();
       await tester.pumpWidget(
         MaterialApp(
-          theme: themeFor(LookId.canoa, Brightness.dark),
+          theme: canoaLook.theme(Brightness.dark),
           home: Scaffold(
             body: ConversationView(
               key: UniqueKey(),

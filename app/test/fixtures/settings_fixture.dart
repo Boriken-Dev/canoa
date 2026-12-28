@@ -83,7 +83,7 @@ Future<SettingsHarness> openSettings(
   final harness = SettingsHarness();
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: theme ?? themeFor(LookId.canoa, sampleBrightness),
+    theme: theme ?? canoaLook.theme(sampleBrightness),
     builder: (context, child) => WindowNotices(child: child!),
     home: _inLanguage(language, _withWindows(windows, SettingsPage(
       config: config,

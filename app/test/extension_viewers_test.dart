@@ -105,7 +105,7 @@ Future<void> _open(WidgetTester tester, Map<String, Uint8List> files, String nam
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       home: Scaffold(body: FilesPanel(files: _Disk(files), root: _Disk.root, viewers: registry)),
     ),
   );

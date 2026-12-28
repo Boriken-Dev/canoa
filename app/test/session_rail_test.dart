@@ -40,7 +40,7 @@ Future<List<String>> _show(WidgetTester tester, SessionStore store,
   final asked = closed ?? <String>[];
   await tester.pumpWidget(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: themeFor(LookId.canoa, brightness),
+    theme: canoaLook.theme(brightness),
     builder: (context, child) => WindowNotices(child: child!),
     home: Scaffold(
       body: SessionRail(

@@ -89,7 +89,7 @@ class _RememberDialogState extends State<RememberDialog> {
     final folder = session.cwd ?? '';
     final source = session.agent;
     final label = Theme.of(context).textTheme.labelMedium;
-    final mono = const TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12);
+    final mono = const TextStyle(fontFamily: monospaceFont, fontSize: 12);
     final fields = <Widget>[
       switch (subject) {
         CommandSubject(:final command) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

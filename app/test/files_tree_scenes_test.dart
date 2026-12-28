@@ -63,7 +63,7 @@ Future<void> _draw(WidgetTester tester, Widget panel, Size size, Brightness brig
   final text = AppText(language: 'en');
   await tester.pumpWidget(
     MaterialApp(
-      theme: themeFor(LookId.canoa, brightness),
+      theme: canoaLook.theme(brightness),
       builder: (context, child) => AppWordsScope(words: text, child: ShellWordsScope(words: text.shell, child: child!)),
       home: Scaffold(body: panel),
     ),

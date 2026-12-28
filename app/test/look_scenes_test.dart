@@ -64,10 +64,10 @@ final class _Workspace implements WorkspaceFiles {
 }
 
 const _looks = [
-  (LookId.canoa, Brightness.dark),
-  (LookId.canoa, Brightness.light),
-  (LookId.terminal, Brightness.dark),
-  (LookId.terminal, Brightness.light),
+  (canoaLookId, Brightness.dark),
+  (canoaLookId, Brightness.light),
+  (terminalLookId, Brightness.dark),
+  (terminalLookId, Brightness.light),
   (claudeLook, Brightness.dark),
   (claudeLook, Brightness.light),
   (chatgptLook, Brightness.dark),
@@ -78,12 +78,12 @@ void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/look_scenes_test.dart')));
 
   for (final (id, brightness) in _looks) {
-    final name = '${id.name}_${brightness.name}';
+    final name = '${id}_${brightness.name}';
     for (final (label, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
       // The phone is drawn in dark canoa and light terminal; the desktop in every family and brightness.
-      if (label == 'phone' && !((id == LookId.canoa && brightness == Brightness.dark) || (id == LookId.terminal && brightness == Brightness.light))) continue;
+      if (label == 'phone' && !((id == canoaLookId && brightness == Brightness.dark) || (id == terminalLookId && brightness == Brightness.light))) continue;
       group('$name at $label width', () {
-        final theme = themeFor(id, brightness);
+        final theme = lookNamed(id).theme(brightness);
 
         Future<void> golden(WidgetTester tester, String surface) async {
           expect(tester.takeException(), isNull);
@@ -93,7 +93,7 @@ void main() {
         testWidgets('Settings, Appearance', (tester) async {
           await openSettings(
             tester,
-            config: CanoaConfig.parse('[appearance]\nlook = "${id.name}"\nbrightness = "${brightness.name}"\n'),
+            config: CanoaConfig.parse('[appearance]\nlook = "$id"\nmode = "${brightness.name}"\n'),
             size: size,
             section: 'appearance',
             theme: theme,

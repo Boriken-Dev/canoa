@@ -96,7 +96,7 @@ class DiffViewer extends FileViewer {
         final language = languages[at];
         if (language != null && (row == DiffRow.added || row == DiffRow.removed || row == DiffRow.context) && line.isNotEmpty) {
           // The sign stays where it is; the code after it is lexed alone, so a comment over several lines is coloured by line.
-          final base = TextStyle(fontFamily: CanoaLook.monospaceFont, fontSize: 12, color: look.text);
+          final base = TextStyle(fontFamily: monospaceFont, fontSize: 12, color: look.text);
           final code = visibleText(line.substring(1));
           return Container(
             key: ValueKey('diff ${row.name} $at'),
@@ -121,7 +121,7 @@ class DiffViewer extends FileViewer {
           _ => null,
         };
         final style = TextStyle(
-          fontFamily: CanoaLook.monospaceFont,
+          fontFamily: monospaceFont,
           fontSize: 12,
           color: switch (row) {
             DiffRow.hunk => look.accent,

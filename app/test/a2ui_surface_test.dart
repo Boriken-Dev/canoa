@@ -20,8 +20,8 @@ Map<String, Object?> components(String id, List<Object?> list) => msg('updateCom
 
 Map<String, Object?> data(String id, String path, Object? value) => msg('updateDataModel', {'surfaceId': id, 'path': path, 'value': value});
 
-Widget app(Widget child, {LookId look = LookId.canoa, Brightness brightness = Brightness.dark}) => MaterialApp(
-  theme: themeFor(look, brightness),
+Widget app(Widget child, {String look = canoaLookId, Brightness brightness = Brightness.dark}) => MaterialApp(
+  theme: lookNamed(look).theme(brightness),
   home: Scaffold(body: SizedBox(width: 600, height: 700, child: child)),
 );
 
@@ -452,17 +452,17 @@ void main() {
         ]),
       ]);
 
-    for (final (look, brightness) in [(LookId.canoa, Brightness.dark), (LookId.canoa, Brightness.light), (LookId.terminal, Brightness.dark)]) {
-      testWidgets('${look.name} ${brightness.name}: states, the bar and the card come from the look, not the surface', (tester) async {
+    for (final (look, brightness) in [(canoaLookId, Brightness.dark), (canoaLookId, Brightness.light), (terminalLookId, Brightness.dark)]) {
+      testWidgets('$look ${brightness.name}: states, the bar and the card come from the look, not the surface', (tester) async {
         await tester.pumpWidget(app(A2uiSurfaceView(surface: surface.surfaces['s']!), look: look, brightness: brightness));
-        final tokens = themeFor(look, brightness).extension<LookTokens>()!;
+        final tokens = lookNamed(look).theme(brightness).extension<LookTokens>()!;
         Color? colourOf(String text) => tester.widget<Text>(find.text(text)).style?.color;
         expect(colourOf('Fine'), tokens.success);
         expect(colourOf('Broken'), tokens.danger);
         final bar = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
         expect((bar.color, bar.backgroundColor), (tokens.accent, tokens.border));
         final code = tester.widget<Text>(find.text('let x = 1;'));
-        expect((code.style?.fontFamily, code.style?.color), (CanoaLook.monospaceFont, tokens.text));
+        expect((code.style?.fontFamily, code.style?.color), (monospaceFont, tokens.text));
         final card = tester.widget<Card>(find.byType(Card));
         expect(card.color, isNull, reason: 'the card takes the theme\'s own colour');
         expect(Theme.of(tester.element(find.byType(Card))).cardTheme.color ?? tokens.surface, isNotNull);
@@ -470,9 +470,9 @@ void main() {
     }
 
     testWidgets('the two looks draw the same surface in different colours', (tester) async {
-      await tester.pumpWidget(app(A2uiSurfaceView(surface: surface.surfaces['s']!), look: LookId.canoa, brightness: Brightness.dark));
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: surface.surfaces['s']!), look: canoaLookId, brightness: Brightness.dark));
       final canoa = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).backgroundColor;
-      await tester.pumpWidget(app(A2uiSurfaceView(surface: surface.surfaces['s']!), look: LookId.terminal, brightness: Brightness.light));
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: surface.surfaces['s']!), look: terminalLookId, brightness: Brightness.light));
       await tester.pump(const Duration(seconds: 1));
       expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).backgroundColor, isNot(canoa));
     });

@@ -64,7 +64,7 @@ Future<ChatSession> _session(WidgetTester tester, SessionStore store, OptionsAge
 }
 
 Widget _around(Widget child) => MaterialApp(
-  theme: themeFor(LookId.canoa, Brightness.light),
+  theme: canoaLook.theme(Brightness.light),
   home: AppTextHost(language: 'en', child: Scaffold(body: child)),
 );
 

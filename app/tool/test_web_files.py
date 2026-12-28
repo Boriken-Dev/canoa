@@ -15,7 +15,7 @@ BOOTSTRAP = (
     'const config = { fontFallbackBaseUrl: "assets/fonts/fallback/", canvasKitBaseUrl: "canvaskit" };\n'
 )
 INDEX = (
-    '<html><head><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="caney_splash.css">'
+    '<html><head><script src="caney_mode.js"></script><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="caney_splash.css">'
     '<link rel="stylesheet" href="splash.css">'
     '<link rel="preload" href="assets/FontManifest.json" as="fetch">'
     '<link rel="preload" href="assets/fonts/MaterialIcons-Regular.otf" as="fetch"></head>'
@@ -36,6 +36,7 @@ def site(root: Path, bootstrap: str = BOOTSTRAP, rebuild: bool = False, parts: i
     (root / "assets" / "fonts").mkdir(parents=True, exist_ok=True)
     (root / "assets" / "FontManifest.json").write_text('[{"family":"Roboto"}]', encoding="utf-8")
     (root / "assets" / "fonts" / "MaterialIcons-Regular.otf").write_bytes(b"icons")
+    (root / "caney_mode.js").write_text("// mode\n", encoding="utf-8")
     (root / "caney_splash.js").write_text("// splash\n", encoding="utf-8")
     (root / "caney_splash.css").write_text("/* caney's splash */\n", encoding="utf-8")
     (root / "caney_bootstrap.js").write_text("// start\n", encoding="utf-8")
@@ -65,7 +66,7 @@ class VersionFilesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dist = site(Path(tmp))
             renamed = web_files.version_files(dist)
-            for name in ("caney_bootstrap.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json"):
+            for name in ("caney_bootstrap.js", "caney_mode.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json"):
                 self.assertRegex(renamed[name], r"^\w+\.[0-9a-f]{16}\.\w+$")
                 self.assertTrue((dist / renamed[name]).is_file(), name)
                 self.assertFalse((dist / name).exists(), name)
@@ -337,7 +338,7 @@ class CaneyFilesTests(unittest.TestCase):
 
     def test_the_page_loads_caneys_splash_and_bootstrap_before_its_own(self):
         page = (WEB / "index.html").read_text(encoding="utf-8")
-        order = [page.index(each) for each in ('href="caney_splash.css"', 'href="splash.css"', 'src="caney_splash.js"', 'src="caney_bootstrap.js"', 'src="flutter_bootstrap.js"')]
+        order = [page.index(each) for each in ('src="caney_mode.js"', 'href="caney_splash.css"', 'href="splash.css"', 'src="caney_splash.js"', 'src="caney_bootstrap.js"', 'src="flutter_bootstrap.js"')]
         self.assertEqual(order, sorted(order))
         self.assertFalse((WEB / "splash.js").exists())
 

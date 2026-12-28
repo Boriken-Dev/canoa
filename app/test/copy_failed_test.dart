@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 Future<void> _app(WidgetTester tester, {String? language, required String text, String? done, required void Function(bool) got}) =>
     tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: themeFor(LookId.canoa, Brightness.dark),
+      theme: canoaLook.theme(Brightness.dark),
       builder: (context, home) => AppTextHost(language: language, child: WindowNotices(child: home!)),
       home: Scaffold(
         body: Builder(builder: (context) => TextButton(onPressed: () async => got(await copyWithNotice(context, text, done: done)), child: const Text('copy'))),

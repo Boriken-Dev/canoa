@@ -25,6 +25,7 @@ import 'fixtures/app_fixture.dart';
 import 'fixtures/providers_fixture.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/look_of.dart';
 
 final digest = 'sha256:${'b' * 64}';
 
@@ -57,7 +58,7 @@ program = "piper"
 
 [appearance]
 look = "terminal"
-brightness = "system"
+mode = "system"
 density = "verbose"
 open_in = "new_windows"
 
@@ -493,13 +494,13 @@ void main() {
     testWidgets('round-trips, and previews the choice before the app shows it', (tester) async {
       final h = await openSettings(tester, config: every, section: 'appearance');
       final preview = find.byKey(const Key('appearance-preview'));
-      expect(Theme.of(tester.element(preview)).extension<CanoaLook>()!.id, LookId.terminal, reason: 'the preview is in the look chosen');
+      expect(lookOf(Theme.of(tester.element(preview))), terminalLookId, reason: 'the preview is in the look chosen');
       await choose(tester, 'settings-look', 'Canoa');
-      expect(h.last.look.name, 'canoa');
-      expect(Theme.of(tester.element(preview)).extension<CanoaLook>()!.id, LookId.canoa, reason: 'and follows the choice');
-      await choose(tester, 'settings-brightness', 'Light');
+      expect(h.last.look, 'canoa');
+      expect(lookOf(Theme.of(tester.element(preview))), canoaLookId, reason: 'and follows the choice');
+      await choose(tester, 'settings-mode', 'Light');
       await choose(tester, 'settings-density', 'Normal');
-      expect(h.last.brightness, 'light');
+      expect(h.last.mode, 'light');
       expect(h.last.density.name, 'normal');
       expect(h.last.openIn, OpenIn.newWindows, reason: 'the cfg chose new windows and the page shows it');
       await choose(tester, 'settings-open-in', 'This window');

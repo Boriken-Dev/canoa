@@ -11,7 +11,7 @@ String _digest() => 'sha256:${'0' * 64}';
 
 Map<String, dynamic> _rich() => {
   'desktop': {'start_hidden': true, 'close_to_tray': true},
-  'appearance': {'look': 'canoa', 'brightness': 'dark'},
+  'appearance': {'look': 'canoa', 'mode': 'dark'},
   'sessions': {'keep': 200},
   'notifications': {'finished': ['desktop']},
   'permissions': {'default_mode': 'manual'},
@@ -43,7 +43,7 @@ CanoaConfig _sessions(CanoaConfig c, int keep) => c.copyWith(
 
 final _changes = <String, ({CanoaConfig Function(CanoaConfig) change, bool Function(CanoaConfig) shown})>{
   'desktop': (change: (c) => c.copyWith(startHidden: false), shown: (c) => !c.startHidden),
-  'appearance': (change: (c) => c.copyWith(brightness: 'light'), shown: (c) => c.brightness == 'light'),
+  'appearance': (change: (c) => c.copyWith(mode: 'light'), shown: (c) => c.mode == 'light'),
   'sessions': (change: (c) => _sessions(c, 7), shown: (c) => c.sessions.keep == 7),
   'permissions': (change: (c) => c.copyWith(defaultMode: 'plan'), shown: (c) => c.defaultMode == 'plan'),
   'sources': (change: (c) => c.copyWith(hiddenSources: {'Gemini', 'Grok'}), shown: (c) => c.hiddenSources.contains('Grok')),
@@ -162,13 +162,13 @@ void main() {
       expect(read.source.format, ConfigFormat.json);
       expect(read.startHidden, isFalse, reason: 'the system file, over the installed one');
       expect(read.closeToTray, isTrue);
-      expect(read.brightness, 'light', reason: 'the person\'s own');
+      expect(read.mode, 'light', reason: 'the person\'s own');
       expect(read.sessions.keep, 50);
       expect(read.lowerLayerOf(['desktop', 'start_hidden']), 'the system file');
       expect(read.lowerLayerOf(['desktop', 'close_to_tray']), 'the installed file');
-      expect(read.lowerLayerOf(['appearance', 'brightness']), isNull);
+      expect(read.lowerLayerOf(['appearance', 'mode']), isNull);
       expect(read.lowerLayerOf(['appearance', 'look']), 'the installed file');
-      expect(read.overridesLowerLayer(['appearance', 'brightness']), isTrue);
+      expect(read.overridesLowerLayer(['appearance', 'mode']), isTrue);
     });
 
     test('a save writes the person\'s own file only, never a lower layer\'s value', () {
@@ -182,7 +182,7 @@ void main() {
       final own = decodeConfig(saved).data;
       expect((own['desktop'] as Map)['close_to_tray'], isFalse);
       expect((own['desktop'] as Map).containsKey('start_hidden'), isFalse, reason: 'a system value is not copied');
-      expect((own['appearance'] as Map)['brightness'], 'light');
+      expect((own['appearance'] as Map)['mode'], 'light');
       expect((own['appearance'] as Map).containsKey('look'), isFalse, reason: 'an installed value is not copied');
       expect((own['sessions'] as Map)['keep'], 50);
       expect((own['sessions'] as Map).containsKey('while_working'), isFalse);
@@ -201,7 +201,7 @@ void main() {
       expect(reset.sessions.keep, 500, reason: 'the system file\'s');
       expect(reset.lowerLayerOf(['sessions', 'keep']), 'the system file');
       expect(decodeConfig(reset.encode()).data['sessions'], isNull);
-      expect(reset.resetKey(['appearance', 'brightness']).brightness, 'dark');
+      expect(reset.resetKey(['appearance', 'mode']).mode, 'dark');
     });
   });
 
@@ -216,7 +216,7 @@ void main() {
       for (final read in [yaml, json]) {
         expect(read.startHidden, isFalse);
         expect(read.closeToTray, isTrue);
-        expect(read.brightness, 'dark');
+        expect(read.mode, 'dark');
         expect(read.sessions.keep, 200);
         expect(read.limitPhrases, ['RESOURCE_EXHAUSTED', 'Error 429']);
         expect(read.hostEntries.map((entry) => entry.name), ['claude']);

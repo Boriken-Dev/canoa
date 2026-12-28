@@ -24,7 +24,7 @@ fn edited(text: &str, edit: impl FnOnce(&mut DocumentMut) -> Result<(), String>)
 const PERSON: &str = "\
 # my canoa.cfg
 [appearance]
-brightness = \"dark\"   # night owl
+mode = \"dark\"   # night owl
 look = \"canoa\"
 
 # who may connect
@@ -42,12 +42,12 @@ fn a_replaced_table_changes_its_keys_and_leaves_every_other_byte() {
         replace(
             document,
             &["appearance"],
-            &table("brightness = \"light\"\nlook = \"canoa\"\n"),
+            &table("mode = \"light\"\nlook = \"canoa\"\n"),
         )
     });
     assert_eq!(
         out,
-        PERSON.replace("brightness = \"dark\"   #", "brightness = \"light\"   #")
+        PERSON.replace("mode = \"dark\"   #", "mode = \"light\"   #")
     );
 }
 
@@ -60,7 +60,7 @@ fn a_key_the_new_table_lacks_goes_and_one_it_has_is_added_where_the_table_is() {
             &table("look = \"canoa\"\ndensity = \"verbose\"\n"),
         )
     });
-    assert!(!out.contains("brightness"), "{out}");
+    assert!(!out.contains("mode"), "{out}");
     assert!(out.contains("density = \"verbose\""), "{out}");
     assert!(out.contains("# my canoa.cfg"), "{out}");
     assert!(
@@ -173,7 +173,7 @@ fn removing_a_table_takes_the_blank_line_before_it_and_nothing_else() {
     });
     assert_eq!(
         out,
-        "# my canoa.cfg\n[appearance]\nbrightness = \"dark\"   # night owl\nlook = \"canoa\"\n\n[usage]\nwarn_permille = 800\n"
+        "# my canoa.cfg\n[appearance]\nmode = \"dark\"   # night owl\nlook = \"canoa\"\n\n[usage]\nwarn_permille = 800\n"
     );
     let mut document = parse(PERSON).expect("TOML");
     assert!(!remove(&mut document, &["host", "agents", "none"]).expect("a path"));

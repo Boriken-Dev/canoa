@@ -45,7 +45,7 @@ final class _Host {
 
 Widget _around(Widget child) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: themeFor(LookId.canoa, Brightness.light),
+  theme: canoaLook.theme(Brightness.light),
   home: AppTextHost(language: 'en', child: Scaffold(body: SingleChildScrollView(child: child))),
 );
 

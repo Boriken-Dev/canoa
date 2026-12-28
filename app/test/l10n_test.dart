@@ -163,17 +163,17 @@ void main() {
   group('a look from the host', () {
     test('carries its text, which the look hands the widgets', () {
       vendorLooks.adopt({'looks': [_document()]});
-      final look = lookFor(LookId.named('stage')!, Brightness.dark);
-      expect(look.canoa.words, isNotNull);
-      expect(look.canoa.words!.symbols.keys, containsAll(['conversations', 'store']));
-      expect(lookFor(LookId.canoa, Brightness.dark).canoa.words, isNull);
+      final look = lookNamed('stage');
+      expect(look.words, isNotNull);
+      expect(look.words!.symbols.keys, containsAll(['conversations', 'store']));
+      expect(canoaLook.words, isNull);
     });
 
     testWidgets('the selector draws the look\'s symbol and its names, in the language the config chose', (tester) async {
       vendorLooks.adopt({'looks': [_document()]});
-      final id = LookId.named('stage')!;
-      Widget app(String? language, LookId look) => MaterialApp(
-        theme: themeFor(look, Brightness.dark),
+      final id = 'stage';
+      Widget app(String? language, String look) => MaterialApp(
+        theme: lookNamed(look).theme(Brightness.dark),
         builder: (context, child) => AppTextHost(language: language, child: child!),
         home: Scaffold(
           body: Builder(builder: (context) => SectionRail(
@@ -199,7 +199,7 @@ void main() {
       expect(find.bySemanticsLabel('Scènes'), findsOneWidget);
 
       // The same sections under a look that sets no words draw the base: an icon, and the English names.
-      await tester.pumpWidget(app('es', LookId.canoa));
+      await tester.pumpWidget(app('es', canoaLookId));
       await tester.pumpAndSettle();
       expect(find.text('>'), findsNothing);
       expect(find.byIcon(baseSymbols['conversations']!), findsOneWidget);

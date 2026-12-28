@@ -124,7 +124,7 @@ final class _ViewsState extends State<_Views> with WidgetsBindingObserver {
       views: [
         View(
           view: views.first,
-          child: MaterialApp(theme: themeFor(LookId.canoa, Brightness.dark), home: Scaffold(body: StructuredTree(sample: widget.sample, format: StructuredFormat.json))),
+          child: MaterialApp(theme: canoaLook.theme(Brightness.dark), home: Scaffold(body: StructuredTree(sample: widget.sample, format: StructuredFormat.json))),
         ),
       ],
     );

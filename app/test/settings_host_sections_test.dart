@@ -300,7 +300,7 @@ void main() {
     expect(find.text('Impostor two'), findsNothing);
     expect(find.text('Appearance'), findsWidgets);
     expect(find.byKey(const Key('settings-host-appearance')), findsNothing, reason: 'the page is the app\'s own widget, not the extension\'s form');
-    expect(find.byKey(const Key('settings-brightness')), findsOneWidget);
+    expect(find.byKey(const Key('settings-mode')), findsOneWidget);
   });
 
   testForm('a host that cannot be reached, or refuses, leaves Settings with the app\'s own pages; a key that reads no configuration sees only those', (tester) async {
