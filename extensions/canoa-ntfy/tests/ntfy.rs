@@ -85,6 +85,59 @@ fn a_notice_is_posted_to_the_topic_with_its_words_and_priority() {
 }
 
 #[test]
+fn a_notice_about_something_on_the_web_page_opens_it_there_and_has_no_button() {
+    let server = Standin::start();
+    let mut about = notice();
+    about.event = "ask".to_owned();
+    about.body = "Claude left 3 things for you".to_owned();
+    about.open = Some("ask=a12".to_owned());
+    for (page, link) in [
+        ("https://canoa.example", "https://canoa.example/?ask=a12"),
+        (
+            "http://10.0.0.5:7000/u/ana/",
+            "http://10.0.0.5:7000/u/ana/?ask=a12",
+        ),
+        (
+            "https://canoa.example/?view=full",
+            "https://canoa.example/?view=full&ask=a12",
+        ),
+    ] {
+        let with = json!({"server": server.url(), "topic": "boat", "page": page});
+        Ntfy.send(
+            SendRequest::new(with.to_string(), about.clone()),
+            &canoa::reach::NoReach,
+        )
+        .expect("sent");
+        let published = server.published().pop().expect("a notice");
+        assert_eq!(published.body["click"], link);
+        assert!(
+            published.body.get("actions").is_none(),
+            "{}",
+            published.body
+        );
+    }
+    // No page set up, or nothing on it to bring up: the notice has nothing to open.
+    for (with, notice) in [
+        (
+            json!({"server": server.url(), "topic": "boat"}),
+            about.clone(),
+        ),
+        (
+            json!({"server": server.url(), "topic": "boat", "page": "https://canoa.example"}),
+            notice(),
+        ),
+    ] {
+        Ntfy.send(
+            SendRequest::new(with.to_string(), notice),
+            &canoa::reach::NoReach,
+        )
+        .expect("sent");
+        let published = server.published().pop().expect("a notice");
+        assert!(published.body.get("click").is_none(), "{}", published.body);
+    }
+}
+
+#[test]
 fn redact_sends_the_brand_and_the_event_and_nothing_of_the_session() {
     let server = Standin::start();
     let with = json!({"server": server.url(), "topic": "boat", "redact": true});
@@ -108,6 +161,14 @@ fn settings_that_do_not_fit_are_refused_before_anything_is_sent() {
         (
             json!({"server": "http://u:p@host", "topic": "boat"}),
             "server",
+        ),
+        (
+            json!({"server": server.url(), "topic": "boat", "page": "file:///x"}),
+            "page",
+        ),
+        (
+            json!({"server": server.url(), "topic": "boat", "page": "https://u:p@canoa.example"}),
+            "page",
         ),
         (
             json!({"server": server.url(), "topic": "boat", "timeout_seconds": 0}),

@@ -28,6 +28,11 @@ pub fn texts() -> Texts {
                 "The access token the server asks for, sent as `Authorization: Bearer`; none posts without one.",
                 "El token de acceso que pide el servidor, enviado como `Authorization: Bearer`; sin token se publica sin él.",
             ),
+            ("Web page", "Página web"),
+            (
+                "The address of the host's web page as the phone reaches it: a notice about something on that page opens it there when tapped. The address passes through the server.",
+                "La dirección de la página web del servidor tal como la alcanza el teléfono: al tocar un aviso sobre algo de esa página, se abre allí. La dirección pasa por el servidor.",
+            ),
             ("Redact", "Ocultar detalles"),
             (
                 "Send only the event's name and no session title or agent: the notice passes through the server.",

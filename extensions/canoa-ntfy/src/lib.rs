@@ -68,6 +68,10 @@ struct NtfySettings {
     #[schema(section = "ntfy", title = "Token")]
     #[form(widget = "password")]
     token: Option<Secret<String>>,
+    /// The address of the host's web page as the phone reaches it: a notice about something on that page opens it there when tapped.
+    /// The address passes through the server.
+    #[schema(section = "ntfy", title = "Web page")]
+    page: Option<String>,
     /// Send only the event's name and no session title or agent: the notice passes through the server.
     #[schema(section = "ntfy", title = "Redact", default = Some(false))]
     redact: Option<bool>,
@@ -88,6 +92,7 @@ struct Settings {
     topic: String,
     token: Option<String>,
     redact: bool,
+    page: Option<url::Url>,
     timeout: Duration,
 }
 
@@ -134,6 +139,9 @@ impl Settings {
         {
             return Err(bad("token holds a space or a control character"));
         }
+        let page = said(given.page.as_deref())
+            .map(|page| web_page(&page))
+            .transpose()?;
         let seconds = u64::from(
             given
                 .timeout_seconds
@@ -144,8 +152,17 @@ impl Settings {
             topic,
             token,
             redact: given.redact.unwrap_or(false),
+            page,
             timeout: Duration::from_secs(seconds),
         })
+    }
+
+    /// The web page's address with `query` added, for a notice that brings something up on it.
+    fn link(&self, query: &str) -> Option<String> {
+        let mut page = self.page.clone()?;
+        page.query_pairs_mut()
+            .extend_pairs(url::form_urlencoded::parse(query.as_bytes()));
+        Some(page.into())
     }
 
     /// The address of `topic` on the server.
@@ -171,6 +188,18 @@ impl Settings {
             None => request,
         }
     }
+}
+
+/// The web page's address a notice opens: http or https, with a host and no login, which a notice would hand to the server.
+fn web_page(text: &str) -> Result<url::Url, ProviderError> {
+    let url = url::Url::parse(text).map_err(|_| bad("page is not an address"))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(bad("page is not an http or https address"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(bad("page holds a login"));
+    }
+    Ok(url)
 }
 
 fn topic_is_word(topic: &str) -> bool {
@@ -298,6 +327,10 @@ impl Notifier for Ntfy {
         });
         if let Some(asking) = &asking {
             body["actions"] = Value::Array(asking.actions.clone());
+        }
+        // Tapping the notice opens what it is about. The address is ntfy's `click`.
+        if let Some(link) = notice.open.as_deref().and_then(|open| settings.link(open)) {
+            body["click"] = Value::from(link);
         }
         let url = settings.server.clone();
         let agent = settings.agent(settings.timeout)?;
