@@ -1281,9 +1281,10 @@ impl Control {
         self.files.layered_section("store")
     }
 
-    /// A key that does not hold `hosting` may not write a `[store]` that names a catalog generator it did not find
-    /// there: `command` runs a program as the person and an extension's generator is code the host loaded, so choosing one is the
-    /// same trust as naming a library.
+    /// A key that does not hold `hosting` may not write a section that names code the file did not: a `[notifications]`
+    /// notifier's library or script, an `[overlays]` folder, or a `[store]` catalog generator, since `command` runs a program
+    /// as the person and an extension's generator is code the host loaded, so choosing one is the same trust as naming a
+    /// library.
     fn guard_sources(&self, caller: &Caller, params: &Value) -> Result<(), (i32, String)> {
         if caller.may(Grant::Hosting) {
             return Ok(());
@@ -1307,6 +1308,22 @@ impl Control {
                         DENIED,
                         "an overlay read from a folder runs what the folder holds: a new or changed dir, or its pin \
                          changed or removed, takes the hosting grant"
+                            .to_owned(),
+                    ));
+                }
+                Ok(())
+            }
+            Some("notifications") => {
+                let held = self.files.section_value("notifications").ok().flatten();
+                let held = held.as_ref().and_then(|section| section.get("notifiers"));
+                let wanted = wanted.get("notifiers").and_then(Value::as_object);
+                if wanted.into_iter().flatten().any(|(name, table)| {
+                    let held = held.and_then(|all| all.get(name));
+                    crate::speech_scripts::names_new_origin(held, table)
+                }) {
+                    return Err((
+                        DENIED,
+                        "a notifier loaded from a library or a script takes the hosting grant"
                             .to_owned(),
                     ));
                 }

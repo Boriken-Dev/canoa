@@ -29,6 +29,15 @@ struct NoSettings {}
 /// The keys of a table that name where its provider comes from: the host's, never settings of the provider.
 pub(crate) const ORIGIN_KEYS: [&str; 4] = ["library", "source", "source_settings", "import_search"];
 
+/// Whether the table `wanted`, written over `held`, says where a provider's code comes from in a way `held` did not.
+pub(crate) fn names_new_origin(held: Option<&Value>, wanted: &Value) -> bool {
+    let named = |key: &&str| wanted.get(*key).is_some_and(|value| !value.is_null());
+    ORIGIN_KEYS.iter().any(named)
+        && ORIGIN_KEYS
+            .iter()
+            .any(|key| held.and_then(|table| table.get(*key)) != wanted.get(*key))
+}
+
 /// The script providers that ship in the host, with the SDK modules they import.
 static BUNDLE: Bundle = Bundle {
     name: "speech",

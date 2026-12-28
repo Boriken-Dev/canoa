@@ -300,6 +300,51 @@ fn a_host_write_made_from_a_table_the_file_no_longer_holds_is_refused() {
 }
 
 #[test]
+fn a_notifier_loaded_from_a_library_or_a_script_takes_the_hosting_grant() {
+    let (path, control) =
+        editing("[notifications.notifiers.mine]\nprovider = \"ntfy\"\nlibrary = \"mine.dll\"\n");
+    let before = fs::read_to_string(&path).expect("canoa.cfg");
+    let writer = key(&[Grant::ConfigRead, Grant::ConfigWrite]);
+    let write = |who: &Caller, method: &str, notifiers: Value| {
+        let value = json!({"notifiers": notifiers});
+        ask(
+            &control,
+            who,
+            method,
+            json!({"section": "notifications", "value": value}),
+        )
+    };
+    let mine = json!({"provider": "ntfy", "library": "mine.dll"});
+    for new in [
+        json!({"provider": "ntfy", "library": "other.dll"}),
+        json!({"provider": "ntfy", "source": "other.py"}),
+        json!({"provider": "ntfy", "source": "other.py", "source_settings": {"paths": ["a"]}}),
+    ] {
+        for method in ["config/check", "config/set"] {
+            for notifiers in [json!({"mine": new}), json!({"mine": mine, "added": new})] {
+                let refused = write(&writer, method, notifiers);
+                assert_eq!(refused["error"]["code"], DENIED, "{method}: {refused}");
+            }
+        }
+    }
+    assert_eq!(fs::read_to_string(&path).expect("canoa.cfg"), before);
+    // What the file already names stays writable beside the rest of the section, and can be taken out.
+    let phone = json!({"provider": "ntfy", "settings": {"topic": "alerts"}});
+    let kept = write(&writer, "config/set", json!({"mine": mine, "phone": phone}));
+    assert!(kept["result"].is_object(), "{kept}");
+    let removed = write(&writer, "config/set", json!({"phone": phone}));
+    assert!(removed["result"].is_object(), "{removed}");
+    assert!(
+        !fs::read_to_string(&path)
+            .expect("canoa.cfg")
+            .contains("mine.dll")
+    );
+    let hosting = key(&[Grant::ConfigWrite, Grant::Hosting]);
+    let added = write(&hosting, "config/set", json!({"mine": mine}));
+    assert!(added["result"].is_object(), "{added}");
+}
+
+#[test]
 fn the_app_the_host_runs_in_writes_the_tables_no_key_edits() {
     let (path, control) =
         editing("[desktop]\nstart_hidden = true\n\n[sessions]\nqueue_delivery = \"now\"\n");

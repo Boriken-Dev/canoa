@@ -1513,7 +1513,8 @@ the secret `notifiers/NAME/MEMBER`, never in {{ config_file }}. A notice is buil
 phrase in the app's language, and never names a command, a path or anything an agent sent. A window reports the session it shows while it
 is focused, and the host tells nobody, through any notifier, of an event of that session. The `mail` notifier sends from one of the accounts of
 `[host.services.mail.accounts]` to the addresses it lists, any addresses; the `canoa-mail` tools an agent is given never send. Settings,
-Notifications edits all of this, and its Test button sends a notice of the words "Test" to one notifier.
+Notifications edits all of this, and its Test button sends a notice of the words "Test" to one notifier. Adding or changing a
+notifier's `library` or `source` from a paired key takes the `hosting` grant, as everything that loads code does.
 
 ### The Files panel
 
