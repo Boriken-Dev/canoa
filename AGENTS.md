@@ -189,6 +189,9 @@ cargo build -p canoa-ffi --lib
 # the web app's windows in a real browser: a session, a file and a terminal each in a browser window that is a child of the page, a message sent and a command run from them, a terminal window closed with its shell still running, and `[appearance] open_in` changing what a click on a session or a file does
 (cd app && flutter build web --release --no-web-resources-cdn -t tool/windows_page.dart -o <dir>)
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PAGE=<dir> [CANOA_E2E_SHOT=<dir for pictures>] node e2e/web_windows.mjs)
+# the app's shortcut table in a release build, in a real browser: each of several chords does its own action
+(cd app && flutter build web --release --no-web-resources-cdn -t tool/shortcuts_page.dart -o <dir>)
+(cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PAGE=<dir> node e2e/shortcuts.mjs)
 # the settings forms in a real browser (the guatiao module fetched after the first frame, a form filled in through the accessibility tree, what the host wrote read back from canoa.cfg, the module blocked and then answering); CANOA_E2E_BRIGHTNESS=light draws the pictures in the light theme
 (cd clients/browser/chromium && CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> CANOA_E2E_WEB=../../../app/build/web [CANOA_E2E_SHOT=<dir>] node e2e/settings_forms.mjs)
 # the same run in Firefox, headless and muted, over WebDriver BiDi (caney's tool/browser_test/bidi.mjs): CANOA_E2E_FIREFOX and CANOA_E2E_BIDI in place of CANOA_E2E_BROWSER

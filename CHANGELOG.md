@@ -744,6 +744,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Every keyboard shortcut works in a release build.** Only one of them did, in the web app and the desktop app as built for use.
 - **The entries of a list do not take each other's saved secrets.** Where entries hold secrets and the provider names no field for them, an entry that cannot be told apart from another asks for its secret again.
 - **In the portal, one damaged record closes its own account alone.** A password, code, passkey or certificate record that read and failed its check refused everybody's sign-in, at start and while running; now that account is refused and listed as unreadable, and the others sign in.
 - **The portal's log says what is wrong with a record it cannot use**, where the provider says: a damaged hash, or an id another record has.
