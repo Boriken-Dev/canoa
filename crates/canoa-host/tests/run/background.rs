@@ -230,13 +230,22 @@ fn an_agent_that_says_it_waits_is_waited_for_and_asked_no_more() {
 fn a_limit_in_the_turn_the_work_brought_sends_the_task_to_the_next_member() {
     let place = both("claude", "codex");
     release(&place);
-    let output = kept_run_with(
+    let begun = kept_run_with(
         &place,
         "background limit",
         &[],
         &[("STANDIN_LIMIT_IN", "claude-home")],
     );
-    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // The next member asks a permission, which the wait allows.
+    let id = place.tasks().into_keys().next().expect("the run");
+    let output = finished(&place, &id);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        said(&begun),
+        said(&output)
+    );
     let reply = String::from_utf8_lossy(&output.stdout);
     assert!(
         reply.contains("Done: background limit") && !reply.contains("usage limit reached"),
