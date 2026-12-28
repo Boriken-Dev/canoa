@@ -71,6 +71,8 @@ Three steps reach beyond the deps branch, none of them Google's or pub.dev's: th
 
 The same image is the portal's and every person's host in it; `compose.yaml` and `kubernetes.yaml` beside the Containerfile run it on Docker, Podman or Kubernetes (see [the portal](portal.md#in-containers)).
 
+The host checks a server's certificate against the system's certificate store, so an image of your own that runs `{{ program }}` needs `ca-certificates` (or your distribution's equivalent) for `https`; the Containerfile installs it.
+
 ## Tests
 
 ```sh
