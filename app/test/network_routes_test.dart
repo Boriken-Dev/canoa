@@ -37,6 +37,7 @@ final class ScriptedRoutes {
   /// The routes that ask to be unlocked, and the ones this connection has unlocked.
   final asking = <String>{};
   final unlocked = <String>{};
+  final leftOut = <Map<String, Object?>>[];
 
   static final _manual = {
     'type': 'object',
@@ -53,6 +54,7 @@ final class ScriptedRoutes {
         return {
           'default': defaultRoute,
           'link': 7,
+          'left_out': leftOut,
           'routes': [
             for (final name in ['system', 'direct', ...made.keys])
               {
@@ -145,6 +147,19 @@ void main() {
     expect(find.byKey(const Key('route-edit system')), findsNothing);
     expect(find.byKey(const Key('route-remove direct')), findsNothing);
     expect(find.byKey(const Key('route-edit corp')), findsOneWidget);
+  });
+
+  testWidgets('a route a provider found that the host does not offer is listed with the reason', (tester) async {
+    final scripted = ScriptedRoutes()
+      ..leftOut.addAll([
+        {'name': 'corp', 'provider': 'finder', 'why': '[network.routes] has a route of this name, which is the one used'},
+        {'provider': 'other', 'why': 'it could not say what it finds: no access'},
+      ]);
+    await open(tester, scripted: scripted);
+    expect(find.descendant(of: find.byKey(const Key('route-left-out 0')), matching: find.text('corp')), findsOneWidget);
+    expect(find.text('Not used. Found by finder: [network.routes] has a route of this name, which is the one used'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('route-left-out 1')), matching: find.text('other')), findsOneWidget);
+    expect(find.text('Not used. Found by other: it could not say what it finds: no access'), findsOneWidget);
   });
 
   testWidgets('a route that asks for an unlock is answered in place, the answer is cleared once the host has it, and it can be locked again', (tester) async {

@@ -386,6 +386,28 @@ fn routes_a_provider_finds_are_listed_with_the_configured_ones_and_show_an_id_a_
             .is_some_and(|why| why.contains("defines")),
         "{missing}"
     );
+    // What a provider found and the host does not list is said, with why.
+    let left: Vec<(&str, &str)> = listed["left_out"]
+        .as_array()
+        .expect("what is left out")
+        .iter()
+        .filter_map(|each| Some((each["name"].as_str()?, each["why"].as_str()?)))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            ("system", "every host has a route of this name"),
+            (
+                "lan-proxy",
+                "a route of this name was already found, and that one is used"
+            ),
+            (
+                "corp",
+                "[network.routes] has a route of this name, which is the one used"
+            ),
+        ],
+        "{listed}"
+    );
     // The settings a provider gave to open a found route are in no listing.
     assert!(!listed.to_string().contains(HIDDEN), "{listed}");
     // The two every host has stay first, then the configured, then the found.

@@ -111,6 +111,78 @@ fn what_a_provider_finds_is_listed_once_with_the_names_no_route_may_take_left_ou
     assert_eq!(ids, [FOUND, FOUND_AND_CONFIGURED], "{ids:?}");
 }
 
+/// A stand-in whose provider cannot say what it finds.
+mod mute {
+    use canoa::network_route::{
+        Checked, FoundRoutes, LeaseStatus, NetworkRoute, OpenRequest, Reach, RouteInfo, RouteLease,
+    };
+    use coqui_acp_api::guatiao::library::{Object, ProviderError};
+    use coqui_acp_api::guatiao::{Provider, Status};
+
+    use super::super::direct::DirectSettings;
+    use super::super::shared::Lease;
+
+    #[derive(Provider)]
+    #[provider(NetworkRoute, id = "mute", config = DirectSettings, crate = ::coqui_acp_api::guatiao)]
+    struct Mute {
+        _settings: DirectSettings,
+    }
+
+    impl From<DirectSettings> for Mute {
+        fn from(_settings: DirectSettings) -> Self {
+            Self { _settings }
+        }
+    }
+
+    impl NetworkRoute for Mute {
+        fn describe(&self) -> Result<RouteInfo, ProviderError> {
+            Ok(RouteInfo::new("Mute"))
+        }
+
+        fn check(&self, _request: OpenRequest) -> Result<Checked, ProviderError> {
+            Ok(Checked::ok())
+        }
+
+        fn open(&self, _request: OpenRequest) -> Result<Object<dyn RouteLease>, ProviderError> {
+            Ok(Lease::new(Reach::direct, LeaseStatus::new("mute"), ()).into_object())
+        }
+
+        fn discover(&self) -> Result<FoundRoutes, ProviderError> {
+            Err(ProviderError::new(Status::GUATIAO_ERR_GONE, "no access"))
+        }
+    }
+
+    coqui_acp_api::guatiao::local_providers!(
+        id = "canoa-standin-mute",
+        version = "0",
+        providers = [Mute]
+    );
+}
+
+#[test]
+fn a_provider_that_cannot_say_what_it_finds_is_left_out_with_why() {
+    let mut registry = Registry::new("canoa", "0");
+    let loading = registry
+        .register_local("mute", mute::library)
+        .expect("registers");
+    assert!(loading.loaded().is_some());
+    let catalog = RouteCatalog::from_arcs(&[("test".to_owned(), Arc::new(registry))]);
+    let (found, left_out) = catalog.found();
+    assert!(found.iter().all(|route| route.provider != "mute"));
+    let mine: Vec<(&Option<String>, &str)> = left_out
+        .iter()
+        .filter(|each| each.provider == "mute")
+        .map(|each| (&each.name, each.why.as_str()))
+        .collect();
+    let [(None, why)] = mine[..] else {
+        panic!("one entry with no name: {mine:?}");
+    };
+    assert!(
+        why.starts_with("it could not say what it finds") && why.contains("no access"),
+        "{why}"
+    );
+}
+
 #[test]
 fn a_route_no_table_defines_is_opened_from_what_a_provider_found_and_a_table_of_the_same_name_wins()
 {

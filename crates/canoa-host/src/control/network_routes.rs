@@ -20,6 +20,7 @@ use super::params::{Refusal, read, reply};
 use super::typed_wire::Settings;
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
 use crate::config::{Config, DIRECT_ROUTE, RouteConfig, SYSTEM_ROUTE};
+use crate::network::routes::catalog::LeftOut;
 use crate::network::routes::{self, RouteCatalog};
 
 /// Whether `name` is a route of `config`'s host.
@@ -171,6 +172,9 @@ struct RouteRow {
 #[derive(Debug, Serialize)]
 pub(super) struct RouteList {
     routes: Vec<RouteRow>,
+    /// The routes providers found that are not among `routes`, each with why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    left_out: Vec<LeftOut>,
     default: String,
     /// The link this request came on, which a session names in `initialize` to reach the routes it unlocked.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -271,7 +275,7 @@ fn uses_of(config: &Config, name: &str) -> Uses {
 /// `routes/list` `{}`: the routes of this host, `system` and `direct` first, each with its provider, whether it is the host's, where
 /// it is used, how many leases are open and what is wrong with it; then the routes providers find on this computer (an entry of
 /// `[network.routes]` of the same name wins), and the names that are referred to and defined nowhere. A discovered or unresolved row
-/// carries no settings.
+/// carries no settings. A found route that is not listed is in `left_out`, with why.
 pub(super) fn list(config: &Config) -> Value {
     reply(&list_with(config, &RouteCatalog::of(config), &|_| false))
 }
@@ -322,8 +326,14 @@ pub(super) fn list_with(
                 }
             })
             .collect();
-    for found in catalog.discovered() {
+    let (discovered, mut left_out) = catalog.found();
+    for found in discovered {
         if rows.iter().any(|row| row.name == found.id) {
+            left_out.push(LeftOut::new(
+                Some(&found.id),
+                &found.provider,
+                "[network.routes] has a route of this name, which is the one used",
+            ));
             continue;
         }
         let listed = providers.iter().find(|each| each.id == found.provider);
@@ -375,6 +385,7 @@ pub(super) fn list_with(
     }
     RouteList {
         routes: rows,
+        left_out,
         default: config.network.default_route().to_owned(),
         link: None,
     }

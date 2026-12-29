@@ -431,16 +431,49 @@ pub(crate) fn fitting(
     account: &AccountConfig,
     info: &AccountKindInfo,
 ) -> Vec<String> {
+    judged(catalogs, account, info).fits
+}
+
+/// Which harnesses can run a session on an account, and why others a person would expect to cannot.
+pub(crate) struct Judged {
+    /// As [`fitting`] gives them.
+    pub(crate) fits: Vec<String>,
+    /// A harness and why: each that takes one of the account's types and still cannot run it, or every harness when none can.
+    pub(crate) unfit: Vec<(String, String)>,
+}
+
+/// [`fits`] asked of every harness for `account`, of the kind `info`.
+pub(crate) fn judged(
+    catalogs: &Catalogs<'_>,
+    account: &AccountConfig,
+    info: &AccountKindInfo,
+) -> Judged {
     let makers = catalogs.makers();
-    catalogs
-        .harnesses()
-        .into_iter()
-        .filter(|harness| {
-            catalogs
-                .of(harness)
-                .is_some_and(|catalog| fits(&makers, &catalog, harness, account, info).is_ok())
-        })
-        .collect()
+    let mut found = Vec::new();
+    let mut takers = Vec::new();
+    let mut refusals = Vec::new();
+    for harness in catalogs.harnesses() {
+        let Some(catalog) = catalogs.of(&harness) else {
+            continue;
+        };
+        match fits(&makers, &catalog, &harness, account, info) {
+            Ok(()) => found.push(harness),
+            Err(why) => {
+                if catalog
+                    .accepts
+                    .iter()
+                    .any(|accepted| info.provides.contains(&accepted.standard))
+                {
+                    takers.push((harness.clone(), why.clone()));
+                }
+                refusals.push((harness, why));
+            }
+        }
+    }
+    Judged {
+        unfit: if found.is_empty() { refusals } else { takers },
+        fits: found,
+    }
 }
 
 /// The setting of an account that names the address of the API it is a key for: what a harness's slot moves to its own endpoint

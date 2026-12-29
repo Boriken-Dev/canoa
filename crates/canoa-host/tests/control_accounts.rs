@@ -542,6 +542,37 @@ fn the_login_each_harness_has_is_listed_as_its_local_account_and_cannot_be_remov
 }
 
 #[test]
+fn an_account_that_cannot_run_is_listed_with_why() {
+    let host = host();
+    let link = host.local.open("@control").expect("a link");
+    let text = format!(
+        "{}\n[host.accounts.odd]\nkind = \"no-such-kind\"\nid = \"id-odd\"\n",
+        config_text(&host)
+    );
+    std::fs::write(host.scratch.0.join("canoa.cfg"), text).expect("written");
+    let listed = plain_call(&link, 1, "accounts/list", json!({})).expect("listed");
+    let rows = listed["accounts"].as_array().expect("a list");
+    let odd = rows
+        .iter()
+        .find(|row| row["name"] == "odd")
+        .expect("listed");
+    assert_eq!(odd["fits"], json!([]), "{odd}");
+    assert_eq!(
+        odd["unfit"],
+        json!([{"why": "no account provider of this host makes accounts of kind no-such-kind"}]),
+        "{odd}"
+    );
+    // An account that runs where it is expected to says nothing.
+    assert!(
+        rows.iter()
+            .filter(|row| row["automatic"] == true)
+            .all(|row| row.get("unfit").is_none()),
+        "{listed}"
+    );
+    host.stop();
+}
+
+#[test]
 fn the_local_account_of_a_harness_is_read_through_its_account_provider_for_the_harness_asked() {
     let host = host();
     let link = host.local.open("@control").expect("a link");

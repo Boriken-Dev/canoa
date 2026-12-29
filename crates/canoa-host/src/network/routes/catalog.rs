@@ -50,6 +50,33 @@ pub(crate) struct Discovered {
     pub(crate) settings: Value,
 }
 
+/// A route a provider found that the host does not offer, or a provider that could not say what it finds.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct LeftOut {
+    /// What the provider calls the route; `None` when it could not be asked at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) name: Option<String>,
+    pub(crate) provider: String,
+    /// Why, in words for the person; it holds nothing of the route's settings.
+    pub(crate) why: String,
+}
+
+impl LeftOut {
+    pub(crate) fn new(name: Option<&str>, provider: &str, why: impl Into<String>) -> Self {
+        let why = why.into();
+        tracing::warn!(
+            provider,
+            route = name,
+            "a discovered route is left out: {why}"
+        );
+        Self {
+            name: name.map(str::to_owned),
+            provider: provider.to_owned(),
+            why,
+        }
+    }
+}
+
 /// The providers of the `network_route` kind this host offers.
 #[derive(Clone)]
 pub(crate) struct RouteCatalog {
@@ -200,10 +227,17 @@ impl RouteCatalog {
             .collect()
     }
 
-    /// The routes the providers find on this computer, asked now. A provider that cannot be asked, an id that is empty, taken by
-    /// `system` or `direct`, or found twice (the first provider's wins) is left out and logged.
+    /// The routes the providers find on this computer, asked now: [`RouteCatalog::found`] without what it leaves out.
     pub(crate) fn discovered(&self) -> Vec<Discovered> {
+        self.found().0
+    }
+
+    /// The routes the providers find on this computer, asked now, and what is left out with why: a provider that cannot be asked,
+    /// a name no route may have, one taken by `system` or `direct` or found twice (the first provider's wins), and settings
+    /// that cannot be read. Each is logged too.
+    pub(crate) fn found(&self) -> (Vec<Discovered>, Vec<LeftOut>) {
         let mut found: Vec<Discovered> = Vec::new();
+        let mut left_out: Vec<LeftOut> = Vec::new();
         for offered in &self.offered {
             let asked = instantiate(
                 &offered.registry,
@@ -214,30 +248,29 @@ impl RouteCatalog {
             let routes = match asked {
                 Ok(routes) => routes,
                 Err(why) => {
-                    tracing::warn!(
-                        provider = offered.id,
-                        "a network route provider could not say what it finds: {why}"
-                    );
+                    left_out.push(LeftOut::new(
+                        None,
+                        &offered.id,
+                        format!("it could not say what it finds: {why}"),
+                    ));
                     continue;
                 }
             };
             for route in routes.found {
-                if let Some(why) = canoa::config_store::id_problem(&route.id) {
-                    tracing::warn!(
-                        provider = offered.id,
-                        "a discovered route is left out: {why}"
-                    );
+                let mut leave =
+                    |why: &str| left_out.push(LeftOut::new(Some(&route.id), &offered.id, why));
+                if canoa::config_store::id_problem(&route.id).is_some() {
+                    leave("its name is not 1 to 64 letters, digits, -, _, . and :");
                     continue;
                 }
                 if route.id == crate::config::SYSTEM_ROUTE
                     || route.id == crate::config::DIRECT_ROUTE
-                    || found.iter().any(|each| each.id == route.id)
                 {
-                    tracing::warn!(
-                        provider = offered.id,
-                        id = route.id,
-                        "a discovered route is left out: its id is taken"
-                    );
+                    leave("every host has a route of this name");
+                    continue;
+                }
+                if found.iter().any(|each| each.id == route.id) {
+                    leave("a route of this name was already found, and that one is used");
                     continue;
                 }
                 let settings = match route.settings {
@@ -245,11 +278,7 @@ impl RouteCatalog {
                     Some(settings) => match guatiao_serde::adapt::from_value::<Value>(&settings) {
                         Ok(settings) => settings,
                         Err(_) => {
-                            tracing::warn!(
-                                provider = offered.id,
-                                id = route.id,
-                                "a discovered route is left out: its settings cannot be read"
-                            );
+                            leave("its settings cannot be read");
                             continue;
                         }
                     },
@@ -263,7 +292,7 @@ impl RouteCatalog {
                 });
             }
         }
-        found
+        (found, left_out)
     }
 
     /// The route the provider `id` makes of `settings`.

@@ -254,6 +254,7 @@ class _AccountsSectionState extends State<AccountsSection> {
           below:
               account.types.isEmpty &&
                   account.fits.isEmpty &&
+                  account.unfit.isEmpty &&
                   !open &&
                   account.warnings.isEmpty
               ? null
@@ -292,6 +293,17 @@ class _AccountsSectionState extends State<AccountsSection> {
                       Text(
                         'Agents: ${account.fits.map(harnessTitle).join(', ')}',
                         key: Key('account-agents $tag'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    for (var i = 0; i < account.unfit.length; i++)
+                      Text(
+                        switch (account.unfit[i].agent) {
+                          final agent? => 'Not for ${harnessTitle(agent)}: ${account.unfit[i].why}',
+                          null => 'No agent can use it: ${account.unfit[i].why}',
+                        },
+                        key: Key('account-unfit $tag $i'),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),

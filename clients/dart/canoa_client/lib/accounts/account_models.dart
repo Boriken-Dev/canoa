@@ -453,6 +453,9 @@ final class AccountEntry {
   final bool open;
 }
 
+/// Why an agent does not run on an account, in the host's words: [agent] is its id, or null when the reason holds for them all.
+typedef AccountUnfit = ({String? agent, String why});
+
 /// One account the host lists, with what it says of its credential: canoa.cfg's `[host.accounts]`, and the [automatic] ones.
 final class AccountInfo {
   const AccountInfo({
@@ -462,6 +465,7 @@ final class AccountInfo {
     required this.id,
     this.agent,
     this.fits = const [],
+    this.unfit = const [],
     this.status = AccountStatus.signedIn,
     this.stateText = '',
     this.revision = 0,
@@ -486,6 +490,11 @@ final class AccountInfo {
       provider: provider,
       agent: map['agent'] as String?,
       fits: _texts(map['fits']),
+      unfit: [
+        if (map['unfit'] case final List<Object?> each)
+          for (final one in each)
+            if (_map(one)['why'] case final String why) (agent: _map(one)['agent'] as String?, why: why),
+      ],
       kind: kind,
       id: id,
       status: switch (state) {
@@ -516,6 +525,9 @@ final class AccountInfo {
 
   /// The agents that can run a session on the account, by id, as the host works them out from its types.
   final List<String> fits;
+
+  /// Why the agents one might expect are not among [fits]: all of them when no agent runs on the account.
+  final List<AccountUnfit> unfit;
 
   /// What the host tells the person of its settings, such as an address that is plain http beyond this computer. Never a refusal.
   final List<String> warnings;

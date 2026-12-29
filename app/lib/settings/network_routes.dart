@@ -121,6 +121,23 @@ final class RouteOffer {
   final Map<String, Object?> form;
 }
 
+/// A route a provider found, or could not look for, that the host does not offer, and why.
+final class LeftOutRoute {
+  const LeftOutRoute({required this.name, required this.provider, required this.why});
+
+  static LeftOutRoute? read(Object? raw) {
+    final map = _map(raw);
+    final (provider, why) = (map['provider'], map['why']);
+    if (provider is! String || why is! String) return null;
+    return LeftOutRoute(name: map['name'] is String ? map['name'] as String : null, provider: provider, why: why);
+  }
+
+  /// Null when the provider could not say what it finds.
+  final String? name;
+  final String provider;
+  final String why;
+}
+
 /// The host's routes, read and changed over the control channel.
 class NetworkRoutes extends ChangeNotifier {
   NetworkRoutes(this._call);
@@ -128,6 +145,7 @@ class NetworkRoutes extends ChangeNotifier {
   final RoutesCall _call;
   List<RouteRow> routes = const [];
   List<RouteOffer> offers = const [];
+  List<LeftOutRoute> leftOut = const [];
   bool loaded = false;
 
   /// The control link these requests travel on, as the host numbers it; null before the host has said.
@@ -150,6 +168,7 @@ class NetworkRoutes extends ChangeNotifier {
       link = list['link'] is int ? list['link'] as int : null;
       routes = [for (final each in list['routes'] as List<Object?>? ?? const []) ?RouteRow.read(each)];
       offers = [for (final each in offered['offers'] as List<Object?>? ?? const []) ?RouteOffer.read(each)];
+      leftOut = [for (final each in list['left_out'] as List<Object?>? ?? const []) ?LeftOutRoute.read(each)];
       problem = null;
     } on Object catch (error) {
       problem = hostWords(error);
@@ -341,6 +360,13 @@ class _NetworkSectionState extends State<NetworkSection> {
             if (_routes.problem != null) Padding(padding: const EdgeInsets.all(8), child: Text(_routes.problem!, key: const Key('routes-problem'), style: TextStyle(color: scheme.error))),
             if (!_routes.loaded) const Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator()),
             for (final route in _routes.routes) _row(context, route),
+            for (final (index, each) in _routes.leftOut.indexed)
+              SettingsRow(
+                key: Key('route-left-out $index'),
+                title: each.name ?? each.provider,
+                leading: const Icon(Icons.block, size: 24),
+                description: text('network.left_out', {'provider': each.provider, 'why': each.why}),
+              ),
           ],
         ),
         SettingsGroup(key: const Key('network-connection'), title: text('network.connection'), children: [

@@ -219,6 +219,15 @@ fn state_of(
     }
 }
 
+/// Why a harness cannot run a session on an account.
+#[derive(serde::Serialize)]
+pub(crate) struct Unfit {
+    /// The harness; `None` when the reason holds for every one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) agent: Option<String>,
+    pub(crate) why: String,
+}
+
 /// One account as `list` shows it.
 #[derive(serde::Serialize)]
 pub(crate) struct Row {
@@ -236,6 +245,10 @@ pub(crate) struct Row {
     pub(crate) types: Vec<String>,
     /// The harnesses that can run a session on the account: those that take one of its types, by the rule a session is started with.
     pub(crate) fits: Vec<String>,
+    /// Why others are not in `fits`: the harnesses that take one of its types and still cannot, every harness when none can, or
+    /// the one reason no harness is asked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unfit: Vec<Unfit>,
     /// Whether the host makes the account itself (the `local` of a harness that has a login of its own) and no canoa.cfg names
     /// it, so it can be neither removed nor signed in again.
     pub(crate) automatic: bool,
@@ -329,6 +342,29 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                     .find(|(_, kinds)| kinds.contains(&account.kind))
                     .map(|(provider, _)| provider.clone())
             });
+            let disabled = disabled.flatten();
+            let (fits, unfit) = match &kind {
+                Some(info) => {
+                    let judged = super::matching::judged(&catalogs, account, info);
+                    let unfit = judged.unfit.into_iter().map(|(agent, why)| Unfit {
+                        agent: Some(agent),
+                        why,
+                    });
+                    (judged.fits, unfit.collect())
+                }
+                // A provider the person turned off is said by `disabled`.
+                None if disabled.is_some() => (Vec::new(), Vec::new()),
+                None => (
+                    Vec::new(),
+                    vec![Unfit {
+                        agent: None,
+                        why: format!(
+                            "no account provider of this host makes accounts of kind {}",
+                            account.kind
+                        ),
+                    }],
+                ),
+            };
             Row {
                 name: name.clone(),
                 agent,
@@ -342,10 +378,8 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                     .as_ref()
                     .map(|info| info.provides.clone())
                     .unwrap_or_default(),
-                fits: kind
-                    .as_ref()
-                    .map(|info| super::matching::fitting(&catalogs, account, info))
-                    .unwrap_or_default(),
+                fits,
+                unfit,
                 warnings: kind
                     .as_ref()
                     .map(|info| {
@@ -358,7 +392,7 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                     })
                     .unwrap_or_default(),
                 automatic: false,
-                disabled: disabled.flatten(),
+                disabled,
                 via: None,
                 note: None,
                 route: account.route.clone(),
@@ -381,6 +415,7 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
             provider: catalogs.provider_id_of(&harness).unwrap_or_default(),
             agent: Some(harness.clone()),
             fits: vec![harness],
+            unfit: Vec::new(),
             state,
             revision,
             expires_at,

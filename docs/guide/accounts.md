@@ -23,7 +23,7 @@ Open **Settings, Accounts**. Each provider (Claude, Codex, OpenCode and the othe
     3. Start a new session. The picker beside the agent's name lists the accounts that agent offers: choose one before the first message. Once the session has started the picker only says which account it runs on, and the other account stays signed in for other sessions.
     4. When one of them runs out of its weekly limit, its row in **Settings, Accounts** shows it, and you can start the next session on the other.
 
-An account's row has a menu with the other actions, including removing it.
+An account's row has a menu with the other actions, including removing it. It names the agents that can run on the account. An agent that takes one of the account's types and still cannot run it is listed with the reason, and an account that no agent can run gives the reason for each.
 
 Accounts are also where a local model (Foundry Local) or a LiteLLM proxy is added; the [host's page](../host.md#accounts) lists the account kinds and their settings.
 

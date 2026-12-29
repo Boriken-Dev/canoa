@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use super::matching::{Catalogs, fitting};
+use coqui_acp_api::AccountKindInfo;
+
+use super::matching::{Catalogs, fitting, judged};
 use super::providers;
 use crate::config::{AccountConfig, Config, Settings};
 
@@ -202,6 +204,45 @@ fn a_litellm_account_has_no_agent_and_fits_the_agents_that_can_move_the_endpoint
         fits.iter().all(|each| each != "grok"),
         "Grok takes the Anthropic and OpenAI APIs only at its vendor's own address: {fits:?}"
     );
+    // Pi takes one of its types at its vendor's own address only, so why it cannot run it is said.
+    let judged = judged(&catalogs, &account, &info);
+    assert_eq!(judged.fits, fits);
+    let (_, why) = judged
+        .unfit
+        .iter()
+        .find(|(harness, _)| harness == "pi")
+        .expect("a reason for Pi");
+    assert!(why.contains("its vendor's own address"), "{why}");
+    assert!(
+        judged
+            .unfit
+            .iter()
+            .all(|(harness, _)| !fits.contains(harness)),
+        "{:?}",
+        judged.unfit
+    );
+}
+
+#[test]
+fn an_account_no_agent_can_run_has_a_reason_from_each_and_an_agents_own_login_has_none() {
+    let config = config("");
+    let catalogs = Catalogs::new(&config);
+    let odd = AccountKindInfo::new("odd", "Odd").provides(["nothing-takes-this"]);
+    let none = judged(&catalogs, &account("odd", None), &odd);
+    assert!(none.fits.is_empty(), "{:?}", none.fits);
+    assert!(
+        none.unfit.iter().any(|(harness, why)| harness == "claude"
+            && why.starts_with("it provides nothing-takes-this and claude accepts ")),
+        "{:?}",
+        none.unfit
+    );
+    assert!(none.unfit.iter().any(|(harness, _)| harness == "codex"));
+    // An agent that takes none of an account's types is not expected to run it, so nothing is said of it.
+    let login = account("claude-login", None);
+    let info = catalogs.kind(&login).expect("its kind");
+    let own = judged(&catalogs, &login, &info);
+    assert_eq!(own.fits, ["claude"]);
+    assert!(own.unfit.is_empty(), "{:?}", own.unfit);
 }
 
 #[test]

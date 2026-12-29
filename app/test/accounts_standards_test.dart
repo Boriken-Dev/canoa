@@ -82,6 +82,21 @@ void main() {
     expect(find.descendant(of: find.byKey(const Key('account metered')), matching: find.byIcon(Icons.warning_amber_rounded)), findsNothing);
   });
 
+  testWidgets('Settings says why an account does not run on an agent', (tester) async {
+    final read = AccountInfo.parse({
+      'name': 'lan', 'provider': 'claude_accounts', 'agent': 'claude', 'kind': 'gateway', 'id': 'i1', 'state': 'signed in',
+      'unfit': [
+        {'agent': 'codex', 'why': 'codex cannot be given a gateway'},
+        {'why': 'no account provider of this host makes accounts of kind gateway'},
+        {'agent': 'pi'},
+      ],
+    })!;
+    expect(read.unfit, hasLength(2), reason: 'one with no reason says nothing');
+    await _show(tester, AccountsSection(controller: _controller(FakeAccountsHost(accounts: [read]))));
+    expect(find.descendant(of: find.byKey(const Key('account lan')), matching: find.text('Not for Codex: codex cannot be given a gateway')), findsOneWidget);
+    expect(find.text('No agent can use it: no account provider of this host makes accounts of kind gateway'), findsOneWidget);
+  });
+
   testWidgets('Add account says what each way to sign in makes, by its standard', (tester) async {
     await _show(tester, AccountsSection(controller: _controller(FakeAccountsHost())));
     await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
