@@ -54,7 +54,7 @@ void main() {
     }
   });
 
-  testWidgets('a person who reads Spanish sees the Spanish the host says for the section and its form, and the host is asked for it', (tester) async {
+  testForm('a person who reads Spanish sees the Spanish the host says for the section and its form, and the host is asked for it', (tester) async {
     final host = FakeMailService(accounts: [mailAccount('work', user: r'EXAMPLE\ana')]);
     // The app asks the host for the sections in the language it shows, and the host words them.
     final sections = host.sections(language: () => 'es');

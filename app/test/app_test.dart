@@ -21,6 +21,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/fake_host.dart';
+import 'fixtures/guatiao_fixture.dart';
 
 final class _FakeProvider implements AcpPage {
   @override
@@ -210,7 +211,7 @@ void main() {
 }
 
 void _staleDialogs() {
-  testWidgets('a dialog left open never saves back what another one changed meanwhile', (tester) async {
+  testForm('a dialog left open never saves back what another one changed meanwhile', (tester) async {
     final dir = Directory.systemTemp.createTempSync('canoa-stale');
     addTearDown(() async {
       // Something of the dialogs' background work may still hold a file in it (errno 32 on Windows): the delete is repeated.

@@ -325,7 +325,7 @@ void main() {
     expect(entry.containsKey('source_settings'), isFalse);
   });
 
-  testWidgets('with no way to ask the host for a source file\'s settings, naming one draws no settings form', (tester) async {
+  testForm('with no way to ask the host for a source file\'s settings, naming one draws no settings form', (tester) async {
     final host = _Harness();
     await host.show(tester);
     await nameSource(tester, 's.dll');
@@ -388,7 +388,7 @@ void main() {
     expect(entry['working_roots'], [r'\\fileserver\projects\app']);
   });
 
-  testWidgets('what canoa finds wrong with a change is shown, and nothing is listed as hosted', (tester) async {
+  testForm('what canoa finds wrong with a change is shown, and nothing is listed as hosted', (tester) async {
     final host = _Harness()..refuseWith = 'host entry mine: program not found';
     await host.show(tester);
     await addDialog(tester, {'name': 'mine', 'program': 'nothing-here'});
