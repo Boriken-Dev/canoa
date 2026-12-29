@@ -710,6 +710,11 @@ fn who_answered_reaches_the_history_through_the_clients_scope() {
     );
     recording.receive(None).expect("read");
     answer(json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":ID}}));
+    // The agent's own word on who answered is not the client's to see.
+    answer(
+        json!({"jsonrpc":"2.0","method":crate::answers::NOTICE,"params":{"sessionId":ID,"toolCallId":"call-1"}}),
+    );
+    assert_eq!(told(&client), None, "an agent said who answered");
     answer(
         json!({"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{
             "sessionId": ID,

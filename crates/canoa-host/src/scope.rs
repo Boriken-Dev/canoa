@@ -801,9 +801,9 @@ pub(crate) fn unmarked(message: &[u8]) -> Cow<'_, [u8]> {
 /// Screens an agent's `message` before it goes to the client.
 ///
 /// A lone surrogate escape is repaired to U+FFFD, as an agent that cuts a string in the middle of a pair writes it. What this host's
-/// reader still cannot read is dropped, and a request or notification of the host's own is too: its method, whose method starts with
-/// `_canoa/` or is one of the secret extension's (`_coqui_acp/secret_`), is the parsed one after the repair, so an escape (`\/`,
-/// `\u005f`) spells nothing the bytes do not. The host asks its client those, so one an agent sends is never passed on, or the
+/// reader still cannot read is dropped, and so is a request or notification of the host's own: one whose method starts with
+/// `_canoa/`, is one of the secret extension's (`_coqui_acp/secret_`) or says who answered a permission request. The method is
+/// the parsed one after the repair, so an escape (`\/`, `\u005f`) spells nothing the bytes do not. The host asks its client those, so one an agent sends is never passed on, or the
 /// client could be made to show the host's questions, or a value in the host's name, for it. The agent's own report of a profile
 /// (`REPORT_META`) and its own mark of a turn of the host's (`TURN_META`) are removed wherever they sit, since the app acts on both
 /// as the host's.
@@ -832,7 +832,9 @@ pub(crate) fn screen(message: &[u8]) -> Screened {
         .get("method")
         .and_then(Value::as_str)
         .is_some_and(|method| {
-            method.starts_with("_canoa/") || method.starts_with("_coqui_acp/secret_")
+            method.starts_with("_canoa/")
+                || method.starts_with("_coqui_acp/secret_")
+                || method == crate::answers::NOTICE
         })
     {
         return Screened::Drop(Dropped::HostOnly, None);

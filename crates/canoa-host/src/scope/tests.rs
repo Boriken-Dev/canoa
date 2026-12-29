@@ -513,6 +513,13 @@ fn what_the_host_itself_sends_in_its_namespace_passes_and_only_while_it_is_sendi
 }
 
 #[test]
+fn a_permission_answer_record_comes_only_from_the_host() {
+    let notice = json!({"jsonrpc": "2.0", "method": crate::answers::NOTICE}).to_string();
+    assert!(is_host_only(notice.as_bytes()));
+    assert!(!super::host_own(|| is_host_only(notice.as_bytes())));
+}
+
+#[test]
 fn scope_keeps_only_the_stamped_answer_record_on_a_permission_response() {
     let scope = Scope::new(vec![PathBuf::from("/work")]);
     let response = json!({

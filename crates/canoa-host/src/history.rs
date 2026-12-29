@@ -1100,7 +1100,7 @@ impl<'a, C: Channel + ?Sized> Recording<'a, C> {
                 core::mem::take(&mut log.tell)
             };
             for notice in tell {
-                if let Err(error) = self.inner.send(&notice) {
+                if let Err(error) = crate::scope::host_own(|| self.inner.send(&notice)) {
                     tracing::debug!("a client was not told who answered: {error}");
                 }
             }
