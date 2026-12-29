@@ -10,6 +10,7 @@ import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/accounts/accounts_section.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
+import 'package:canoa/l10n/app_text.dart' show AppTextHost;
 import 'package:canoa/profile/profile_items.dart';
 import 'package:canoa/profile/report.dart' show linkMeta;
 import 'package:canoa/settings/network_routes.dart';
@@ -28,6 +29,9 @@ final class ScriptedRoutes {
   String? refuse;
   final calls = <(String, Map<String, Object?>)>[];
   String defaultRoute = 'system';
+
+  /// The default the host started with: it does not move while it runs.
+  final inForce = 'system';
   final shared = <String, List<String>>{};
   final accountRoutes = <String, String>{};
   final made = <String, Map<String, Object?>>{
@@ -62,6 +66,7 @@ final class ScriptedRoutes {
                 'provider': made.containsKey(name) ? 'manual' : name,
                 'title': made.containsKey(name) ? 'Manual proxy' : (name == 'system' ? 'System' : 'Direct'),
                 'default': name == defaultRoute,
+                'in_force': name == inForce,
                 'builtin': !made.containsKey(name),
                 'settings': made[name],
                 'share_with': shared[name] ?? [],
@@ -220,6 +225,33 @@ void main() {
     expect(find.byKey(const Key('route-default socks')), findsOneWidget);
   });
 
+  testWidgets('a new default is told from the one in force until the host restarts, in both languages', (tester) async {
+    final host = await open(tester);
+    await tester.tap(find.byKey(const Key('route-make-default corp')));
+    await tester.pumpAndSettle();
+    expect(host.called('routes/default').single, {'name': 'corp'});
+    Finder inRoute(String name, String words) => find.descendant(of: find.byKey(Key('route $name')), matching: find.textContaining(words));
+    expect(inRoute('corp', 'Default after a restart'), findsOneWidget);
+    expect(inRoute('corp', 'The host'), findsNothing, reason: 'the host does not leave by it yet');
+    expect(inRoute('system', 'In use until a restart'), findsOneWidget);
+    expect(inRoute('system', 'The host'), findsOneWidget);
+    expect(find.byKey(const Key('route-make-default system')), findsOneWidget, reason: 'the change can be taken back');
+
+    for (final language in const ['en', 'es']) {
+      final routes = NetworkRoutes(host.call);
+      await routes.refresh();
+      await tester.pumpWidget(MaterialApp(
+        home: AppTextHost(key: ValueKey(language), language: language, child: AccountRouteDialog(account: 'work', current: null, routes: routes)),
+      ));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('account-route-pick default'));
+      final spanish = language == 'es';
+      expect(find.descendant(of: row, matching: find.text(spanish ? 'Usar la predeterminada (system)' : 'Use the default (system)')), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text(spanish ? 'corp cuando el anfitrión se reinicie' : 'corp once the host restarts')), findsOneWidget);
+      expect(find.textContaining(spanish ? 'sin reiniciar' : 'with no restart'), findsOneWidget, reason: 'an account moves at its next request');
+    }
+  });
+
   testWidgets('the scopes a route is shared with are written as a list, and cleared by emptying the field', (tester) async {
     final host = await open(tester);
     await tester.tap(find.byKey(const Key('route-edit corp')));
@@ -340,8 +372,8 @@ void main() {
     expect(choices.choices, isEmpty, reason: 'nothing asked yet');
     choices.adopt({
       'routes': [
-        {'name': 'system', 'title': 'System', 'default': true},
-        {'name': 'corp', 'title': 'Manual proxy', 'default': false},
+        {'name': 'system', 'title': 'System', 'default': false, 'in_force': true},
+        {'name': 'corp', 'title': 'Manual proxy', 'default': true, 'in_force': false},
       ],
     });
     expect([for (final each in choices.choices) each.value], ['system', 'corp']);

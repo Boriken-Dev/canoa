@@ -210,7 +210,7 @@ final class NetworkRouteChoices extends ChangeNotifier {
               label: each['name']! as String,
               detail: [
                 if (each['title'] is String) each['title']! as String,
-                if (each['default'] == true) 'the host\'s route',
+                if ((each['in_force'] ?? each['default']) == true) 'the host\'s route',
               ].join(' · '),
             ),
     ];

@@ -154,7 +154,10 @@ struct RouteRow {
     capabilities: Vec<String>,
     provider: String,
     title: Option<String>,
+    /// Whether canoa.cfg makes it the host's route, from the host's next start.
     default: bool,
+    /// Whether it is the route the running host leaves by.
+    in_force: bool,
     builtin: bool,
     sharing: Option<String>,
     /// What it asks of the person before it opens, when it asks.
@@ -287,6 +290,7 @@ pub(super) fn list_with(
     unlocked: &dyn Fn(&str) -> bool,
 ) -> RouteList {
     let providers = catalog.list();
+    let in_force = routes::host_route_name();
     let mut rows: Vec<RouteRow> =
         routes::names(config)
             .into_iter()
@@ -305,6 +309,7 @@ pub(super) fn list_with(
                     capabilities: Vec::new(),
                     title: listed.map(|each| each.info.title.clone()),
                     default: config.network.default_route() == name,
+                    in_force: in_force == name,
                     builtin: name == SYSTEM_ROUTE || name == DIRECT_ROUTE,
                     sharing: listed.map(|each| format!("{:?}", each.info.sharing)),
                     unlock: listed.and_then(|each| UnlockRow::of(&each.info, unlocked, &name)),
@@ -345,6 +350,7 @@ pub(super) fn list_with(
                 .title
                 .or_else(|| listed.map(|each| each.info.title.clone())),
             default: config.network.default_route() == found.id,
+            in_force: in_force == found.id,
             builtin: false,
             sharing: listed.map(|each| format!("{:?}", each.info.sharing)),
             unlock: listed.and_then(|each| UnlockRow::of(&each.info, unlocked, &found.id)),
@@ -368,6 +374,7 @@ pub(super) fn list_with(
             capabilities: Vec::new(),
             title: None,
             default: config.network.default_route() == name,
+            in_force: in_force == name,
             builtin: false,
             sharing: None,
             unlock: None,
@@ -516,7 +523,7 @@ pub(super) fn set(
             name: name.to_owned(),
             provider: provider.to_owned(),
         },
-        restart: name == config.network.default_route(),
+        restart: name == config.network.default_route() || name == routes::host_route_name(),
     }))
 }
 

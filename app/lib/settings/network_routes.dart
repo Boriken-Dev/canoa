@@ -41,7 +41,8 @@ final class RouteRow {
     this.unlockTitle,
     this.unlockDetail,
     this.unlocked = false,
-  });
+    bool? inForce,
+  }) : inForce = inForce ?? isDefault;
 
   static RouteRow? read(Object? raw) {
     final map = _map(raw);
@@ -57,6 +58,7 @@ final class RouteRow {
       provider: '${map['provider'] ?? name}',
       title: map['title'] is String ? map['title'] as String : '${map['provider'] ?? name}',
       isDefault: map['default'] == true,
+      inForce: map['in_force'] is bool ? map['in_force'] as bool : null,
       builtin: map['builtin'] == true,
       settings: _map(map['settings']),
       shareWith: _names(map['share_with']),
@@ -71,7 +73,12 @@ final class RouteRow {
   final String name;
   final String provider;
   final String title;
+
+  /// Whether canoa.cfg names it as the default, which the host takes when it starts.
   final bool isDefault;
+
+  /// Whether the running host leaves by it: the default it started with.
+  final bool inForce;
   final bool builtin;
   final Map<String, Object?> settings;
 
@@ -215,13 +222,11 @@ class NetworkRoutes extends ChangeNotifier {
     await refresh();
   }
 
-  /// The route the host leaves by, which an account with none follows; null before the host has answered.
-  String? get defaultRoute {
-    for (final route in routes) {
-      if (route.isDefault) return route.name;
-    }
-    return null;
-  }
+  /// The route the running host leaves by, which an account with none follows; null before the host has answered.
+  String? get defaultRoute => routes.where((route) => route.inForce).firstOrNull?.name;
+
+  /// The default the host takes when it starts again, when that is another than [defaultRoute].
+  String? get nextDefault => routes.where((route) => route.isDefault && !route.inForce).firstOrNull?.name;
 
   /// How the route reaches [url]: the host's answer.
   Future<Map<String, Object?>> test(String name, String? url) async =>
@@ -425,7 +430,7 @@ class _NetworkSectionState extends State<NetworkSection> {
     final text = AppText.of(context);
     final scheme = Theme.of(context).colorScheme;
     final used = [
-      if (route.isDefault) text('network.used_by_host'),
+      if (route.inForce) text('network.used_by_host'),
       if (route.accounts.isNotEmpty) text('network.used_by_accounts', {'names': route.accounts.join(', ')}),
       if (route.profiles.isNotEmpty) text('network.used_by_profiles', {'names': route.profiles.join(', ')}),
     ];
@@ -440,7 +445,7 @@ class _NetworkSectionState extends State<NetworkSection> {
     return SettingsRow(
       key: Key('route ${route.name}'),
       title: route.name,
-      leading: Icon(route.isDefault ? Icons.alt_route : Icons.call_split, size: 24),
+      leading: Icon(route.inForce ? Icons.alt_route : Icons.call_split, size: 24),
       description: words,
       below: (route.problems.isEmpty && tried == null)
           ? null
@@ -450,8 +455,10 @@ class _NetworkSectionState extends State<NetworkSection> {
             ]),
       control: Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         if (route.isDefault)
-          Chip(key: Key('route-default ${route.name}'), label: Text(text('network.default_badge')))
-        else
+          Chip(key: Key('route-default ${route.name}'), label: Text(text(route.inForce ? 'network.default_badge' : 'network.default_after_restart')))
+        else if (route.inForce)
+          Chip(key: Key('route-in-force ${route.name}'), label: Text(text('network.default_until_restart'))),
+        if (!route.isDefault)
           TextButton(key: Key('route-make-default ${route.name}'), onPressed: () => unawaited(_default(route)), child: Text(text('network.make_default'))),
         if (route.asksUnlock)
           route.unlocked
@@ -717,7 +724,10 @@ class AccountRouteDialog extends StatelessWidget {
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(text('network.account_route_help'))),
-            row('default', text('network.account_route_default', {'name': routes.defaultRoute ?? 'system'}), null, current == null, ''),
+            row('default', text('network.account_route_default', {'name': routes.defaultRoute ?? 'system'}), switch (routes.nextDefault) {
+              final next? => text('network.account_route_default_next', {'name': next}),
+              null => null,
+            }, current == null, ''),
             for (final route in routes.routes) row(route.name, route.name, route.title, current == route.name, route.name),
           ]),
         ),

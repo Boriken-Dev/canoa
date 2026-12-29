@@ -129,6 +129,15 @@ fn a_route_is_made_judged_made_the_default_and_removed_only_when_nothing_uses_it
     let listed = list(&config);
     assert_eq!(row(&listed, "corp")["uses"]["accounts"], json!(["work"]));
     assert_eq!(row(&listed, "corp")["uses"]["host"], true);
+    // The running host still leaves by the route it started with.
+    for (name, default, in_force) in [("corp", true, false), ("system", false, true)] {
+        let row = row(&listed, name);
+        assert_eq!(
+            (&row["default"], &row["in_force"]),
+            (&json!(default), &json!(in_force)),
+            "{name}"
+        );
+    }
     let (_, why) = remove(&home.store(), &config, &json!({"name": "corp"})).expect_err("in use");
     assert!(why.contains("default"), "{why}");
     make_default(&home.store(), &config, &json!({"name": "system"})).expect("default");
@@ -206,6 +215,7 @@ fn the_answers_keep_their_members() {
             "builtin",
             "capabilities",
             "default",
+            "in_force",
             "kind",
             "leases",
             "name",
