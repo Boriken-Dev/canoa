@@ -897,3 +897,35 @@ mod roles {
         assert!(session.served_of("other").is_none());
     }
 }
+
+mod cut_off {
+    use core::time::Duration;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    use cabuya::mux::{Frame, Limits, Mux, Side};
+    use coqui_transport::Channel as _;
+
+    const WAIT: Duration = Duration::from_secs(20);
+
+    /// What another host answers reaches this one over a link of streams: a reply cut off part way is the stream's failure,
+    /// never the reply.
+    #[test]
+    fn a_message_the_other_side_finishes_in_the_middle_of_is_never_handed_over() {
+        let (near, far) = crate::local::pair(1 << 16, Arc::new(AtomicBool::new(false)));
+        Mux::run(&near, Side::Dialed, Limits::default(), None, |mux| {
+            let asked = mux.open("a2a/1").expect("a stream");
+            let Some(Frame::Open { stream, .. }) =
+                Frame::decode(&far.receive(Some(WAIT)).expect("the link").expect("a frame"))
+            else {
+                panic!("the first frame opens the stream");
+            };
+            let part = b"half of ".to_vec();
+            for frame in [Frame::More { stream, body: part }, Frame::Finish { stream }] {
+                far.send(&frame.encode()).expect("sent");
+            }
+            let got = asked.receive(Some(WAIT));
+            assert!(got.is_err(), "{got:?}");
+        });
+    }
+}
