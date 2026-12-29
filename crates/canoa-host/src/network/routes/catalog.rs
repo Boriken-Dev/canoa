@@ -53,11 +53,12 @@ pub(crate) struct Discovered {
 /// A route a provider found that the host does not offer, or a provider that could not say what it finds.
 #[derive(Debug, Clone, serde::Serialize)]
 pub(crate) struct LeftOut {
-    /// What the provider calls the route; `None` when it could not be asked at all.
+    /// What the provider calls the route; `None` when it could not be asked at all, or gave a name no route may have, which
+    /// may be anything (an address with its password, say) and is told to nobody.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
     pub(crate) provider: String,
-    /// Why, in words for the person; it holds nothing of the route's settings.
+    /// Why, in the host's own words: nothing of the route's settings and nothing the provider said.
     pub(crate) why: String,
 }
 
@@ -244,25 +245,39 @@ impl RouteCatalog {
                 &offered.key,
                 &Value::Object(serde_json::Map::new()),
             )
-            .and_then(|route| route.discover().map_err(|error| error.to_string()));
-            let routes = match asked {
-                Ok(routes) => routes,
-                Err(why) => {
+            .ok()
+            .and_then(|route| {
+                route
+                    .discover()
+                    .inspect_err(|error| {
+                        // Its words may hold what it was reading: a proxy's address with a password in it.
+                        tracing::warn!(
+                            provider = offered.id,
+                            "discovery ended with {:?}",
+                            error.status
+                        );
+                    })
+                    .ok()
+            });
+            let Some(routes) = asked else {
+                left_out.push(LeftOut::new(
+                    None,
+                    &offered.id,
+                    "it could not say what it finds",
+                ));
+                continue;
+            };
+            for route in routes.found {
+                if canoa::config_store::id_problem(&route.id).is_some() {
                     left_out.push(LeftOut::new(
                         None,
                         &offered.id,
-                        format!("it could not say what it finds: {why}"),
+                        "it found a route whose name is not 1 to 64 letters, digits, -, _, . and :",
                     ));
                     continue;
                 }
-            };
-            for route in routes.found {
                 let mut leave =
                     |why: &str| left_out.push(LeftOut::new(Some(&route.id), &offered.id, why));
-                if canoa::config_store::id_problem(&route.id).is_some() {
-                    leave("its name is not 1 to 64 letters, digits, -, _, . and :");
-                    continue;
-                }
                 if route.id == crate::config::SYSTEM_ROUTE
                     || route.id == crate::config::DIRECT_ROUTE
                 {

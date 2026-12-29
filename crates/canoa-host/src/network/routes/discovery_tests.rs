@@ -26,6 +26,9 @@ const FOUND_AND_CONFIGURED: &str = "corp";
 /// A value in a found route's settings that no listing may show.
 pub(crate) const HIDDEN: &str = "zq9-not-a-real-setting-7f3a";
 
+/// A name no route may have, which holds what no listing may show either.
+const ADDRESS: &str = "http://ana:zq9-not-a-real-password@proxy.test:3128";
+
 #[derive(Provider)]
 #[provider(NetworkRoute, id = "finder", config = DirectSettings, crate = ::coqui_acp_api::guatiao)]
 struct Finder {
@@ -69,6 +72,7 @@ impl NetworkRoute for Finder {
             lan,
             twin,
             FoundRoute::new("system"),
+            FoundRoute::new(ADDRESS),
             FoundRoute::new(FOUND),
         ]))
     }
@@ -148,7 +152,7 @@ mod mute {
         }
 
         fn discover(&self) -> Result<FoundRoutes, ProviderError> {
-            Err(ProviderError::new(Status::GUATIAO_ERR_GONE, "no access"))
+            Err(ProviderError::new(Status::GUATIAO_ERR_GONE, super::ADDRESS))
         }
     }
 
@@ -160,27 +164,34 @@ mod mute {
 }
 
 #[test]
-fn a_provider_that_cannot_say_what_it_finds_is_left_out_with_why() {
+fn what_a_provider_says_of_a_failed_discovery_or_a_name_no_route_may_have_is_not_repeated() {
     let mut registry = Registry::new("canoa", "0");
     let loading = registry
         .register_local("mute", mute::library)
         .expect("registers");
     assert!(loading.loaded().is_some());
-    let catalog = RouteCatalog::from_arcs(&[("test".to_owned(), Arc::new(registry))]);
+    let catalog = RouteCatalog::from_arcs(&[
+        ("test".to_owned(), Arc::new(registry)),
+        ("found".to_owned(), finder_registry()),
+    ]);
     let (found, left_out) = catalog.found();
     assert!(found.iter().all(|route| route.provider != "mute"));
-    let mine: Vec<(&Option<String>, &str)> = left_out
-        .iter()
-        .filter(|each| each.provider == "mute")
-        .map(|each| (&each.name, each.why.as_str()))
-        .collect();
-    let [(None, why)] = mine[..] else {
-        panic!("one entry with no name: {mine:?}");
+    let whys = |provider: &str| -> Vec<(Option<&str>, &str)> {
+        left_out
+            .iter()
+            .filter(|each| each.provider == provider)
+            .map(|each| (each.name.as_deref(), each.why.as_str()))
+            .collect()
     };
+    assert_eq!(whys("mute"), [(None, "it could not say what it finds")]);
     assert!(
-        why.starts_with("it could not say what it finds") && why.contains("no access"),
-        "{why}"
+        whys("finder")
+            .iter()
+            .any(|(name, why)| name.is_none() && why.contains("1 to 64 letters")),
+        "{left_out:?}"
     );
+    let told = serde_json::to_string(&left_out).expect("written");
+    assert!(!told.contains("zq9") && !told.contains("ana"), "{told}");
 }
 
 #[test]
@@ -199,7 +210,7 @@ fn a_route_no_table_defines_is_opened_from_what_a_provider_found_and_a_table_of_
         provider, "direct",
         "an explicit entry wins over a found one"
     );
-    let account = account_network_in(&state, "id-1").expect("opens");
+    let account = network_of_account(&state, "id-1").expect("opens");
     assert!(account.is_some(), "the account's route is the found one");
 }
 
@@ -212,7 +223,7 @@ fn a_route_nothing_defines_fails_where_it_is_used_naming_the_route_and_who_named
         "[network]\nroute = \"ghost\"\n[host.accounts.work]\nkind = \"k\"\nid = \"id-1\"\nroute = \"phantom\"\n",
     );
     assert_eq!(state.default, "ghost", "the reference is kept as written");
-    let account = account_network_in(&state, "id-1")
+    let account = network_of_account(&state, "id-1")
         .map(|_| ())
         .expect_err("nothing defines it");
     assert_eq!(account.kind, FailureKind::Settings);
@@ -265,7 +276,7 @@ fn a_route_a_provider_an_extension_brings_finds_is_resolved_once_it_is_installed
         definition(&following, FOUND, "host").expect("the route the new provider finds");
     assert_eq!(provider, "finder");
     assert!(
-        account_network_in(&following, "id-1").is_ok_and(|network| network.is_some()),
+        network_of_account(&following, "id-1").is_ok_and(|network| network.is_some()),
         "an account that names it opens it"
     );
     assert!(
