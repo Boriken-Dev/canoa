@@ -1153,6 +1153,7 @@ Store, Secret providers lists Bitwarden's command line (`bw`), which it installs
 [secrets.providers.home]
 provider = "guacara-file"
 path = "/home/ana/personal.sealed"
+create = true                           # make the file if it is not there: Unlock asks for its new password, twice
 unlock_with = "system:personal-vault"   # or type its password under Unlock
 
 [secrets.providers.app]
@@ -1162,17 +1163,23 @@ provider = "guacara-remote"             # with no address: the vaults shared on 
 github_token = "home"                   # answered by the item github_token of that vault
 ```
 
-A name is an item of the vault, and `item#field` is one field of it (`mail#pin`). Choose the vault as the `store`, or set a secret there from the Secrets section, and {{ name }} keeps it as an item of its own. With no `address`, `guacara-remote` asks whoever the variable `GUACARA_SOCK` names, or else the usual place; when the variable is set and nobody answers there, nothing else is tried. The program that shares the vault asks you about {{ name }} the first time and decides what it may read. 
+A name is an item of the vault, and `item#field` is one field of it (`mail#pin`). Choose the vault as the `store`, or set a secret there from the Secrets section, and {{ name }} keeps it as an item of its own. With no `address`, `guacara-remote` asks whoever the variable `GUACARA_SOCK` names, or else the usual place; when the variable is set and nobody answers there, nothing else is tried. The program that shares the vault asks you about {{ name }} the first time and decides what it may read.
+
+A vault that an entry of `names`, the `default` or the `store` points at is asked for whatever name an agent asks for, your own items among them: point the `default` or the `store` at a vault only when agents may ask for anything in it, and give single names a line of `names` otherwise.
+
+`guacara-bitwarden` signs in with your e-mail address and master password only where the account asks for nothing more. An account with two-step sign-in, or a server that wants a new device confirmed, needs a personal API key: set `client_id`, and give `client_secret` from another vault. The master password still opens the vault.
+
+A vault on another machine (`address = "tcp://…"` and its `peer`) answers only a program it is paired with. {{ name }} is known to it by the key in `guacara-identity.pem` of its home, made the first time such a vault is asked; an entry with `identity = "/path/to/key.pem"` uses that key in its place, such as the one `guacara peers pair` made. Whoever can read that file can pass for {{ name }} there.
 
 Three things are held back until the vault's entry lets them; each is `false` when it is left out, a switch in Secrets, and named by the message when it stops something:
 
 | Setting | With `true` |
 | --- | --- |
-| `use_sessions` | items of kind `session`, such as a browser's sign-in, and items that do not say what they are, are used like any other secret; an agent still asks you for each |
+| `use_sessions` | items of kind `session`, such as a browser's sign-in, and items that do not say what they are, are used like any other secret: what an agent does with one is asked as its permissions say, and with full access nothing is asked |
 | `change_others` | items {{ name }} did not make are replaced and removed from here too, and `item#field` changes one field |
-| `ask_for_agents` | (`guacara-remote`) a command of {{ name }}'s that an agent started asks for the vault as well: programs an agent starts can then ask it, and the question the other program puts to you, where it puts one, is what stands between |
+| `ask_for_agents` | (`guacara-remote`) a command such as `{{ program }} accounts` that an agent started asks for the vault as well (what the running host reads is not held back by this): programs an agent starts can then ask it, and the question the other program puts to you, where it puts one, is what stands between |
 
-Leaving `ask_for_agents` out is no protection against a program that means harm: it can hide that an agent started it. The other program's question is what stops that one.
+Leaving `ask_for_agents` out is no protection against a program that means harm: it can hide that an agent started it. What the other program lets {{ name }} read, and whether it asks you each time, is what limits that one.
 
 A library with a provider of Guácara's kind, added as an extension, is offered the same way under `guacara-` and its id.
 
@@ -1191,6 +1198,8 @@ unlock_with = "work:keyring-password"   # the secret keyring-password that the e
 - with the secret another vault holds, when the entry's `unlock_with` names it as `entry:name` (above, the Bitwarden entry `work`);
 - with the password you typed the last time, kept as the form keeps any secret: this once, for the session, until {{ name }} closes or for a time. A store that stays unlocked after one unlock needs no more than this once;
 - by asking you for the password, in the form only the app and the host can read.
+
+A vault that is not made yet, such as a sealed file with `create`, is shown as locked, and the first password makes it: the form asks for it twice. Only your own Unlock makes one, never a request for a secret. A vault that does not answer within 10 seconds is said not to, with the reason where it gave one, and does not hold up the others.
 
 A request for some other secret opens a locked vault the first two ways and never by asking, so an agent never makes a question appear for a password; a wrong password is refused in the store's words and kept nowhere. On Linux the password reaches `gnome-keyring` through `gnome-keyring-daemon --unlock`, which reads it on its standard input (the Secret Service's own `Unlock` has no place for a password, only a prompt the daemon shows itself); a daemon with a window of its own for it (KeePassXC, KWallet) is waited for instead and is given no password. The password is never written to a log or to {{ config_file }}.
 
