@@ -482,3 +482,22 @@ fn an_accounts_service_hosts_are_those_its_kind_names_or_not_known() {
     ];
     assert_eq!(service_hosts(&silent, None, &[]), None);
 }
+
+/// Claude Code renews a login itself, at a host that is neither its model API nor the page of the sign-in.
+#[test]
+fn the_service_hosts_of_a_claude_login_have_the_one_that_renews_it() {
+    use super::lent::service_hosts;
+
+    let catalog = coqui_acp_claude::accounts::catalog();
+    let login = catalog
+        .kind(coqui_acp_claude::accounts::LOGIN)
+        .expect("the login");
+    let mut own = Map::new();
+    own.set("base_url", Value::from("https://gateway.example"));
+    for settings in [None, Some(&own)] {
+        let hosts = service_hosts(login, settings, &[]).expect("all are known");
+        for host in ["platform.claude.com", "api.anthropic.com"] {
+            assert!(hosts.iter().any(|each| each == host), "{host}: {hosts:?}");
+        }
+    }
+}
