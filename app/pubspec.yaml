@@ -14,53 +14,53 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: db49d1e161f5fb391f61cb33668ed2dce21250ae
+      ref: 1ca2ef2b7518c2a347c195bdb3c139977a953ae9
   # The chat's model and widgets, from the same commit as coqui_acp, which they depend on by path.
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: db49d1e161f5fb391f61cb33668ed2dce21250ae
+      ref: 1ca2ef2b7518c2a347c195bdb3c139977a953ae9
   coqui_acp_chat_ui:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat_ui
-      ref: db49d1e161f5fb391f61cb33668ed2dce21250ae
+      ref: 1ca2ef2b7518c2a347c195bdb3c139977a953ae9
   # Agent overlays: reading, validating, digests, composition and the environment, shared with the other consumers.
   coqui_aos:
     git:
       url: https://github.com/Boriken-Dev/coqui-aos.git
       path: dart
-      ref: c27ded664a5dbbc4b9c04dcd11b487a6846f9139
+      ref: 482b83bf0d73f4f2b6315626dc00fda1a94f33b8
   coqui_transport_web:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
       path: bindings/dart/coqui_transport_web
-      ref: 3658e278d9772bcff522e51a1cf9a2bbd005c614
+      ref: 796ef0bba925861dd892b2920183240efb863c48
   # The app's windows: native ones on the desktop, browser windows that are views of the running app on the web; the files
   # and links of any of them, files dropped and pasted in any of them, notices, the page's start and whether the person is at
   # the app.
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 769dddf26dad133d05719ebed7247cc8a8752220
+      ref: 152207eda00fb9018b0b1a562d711e2f39b31f35
   # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
   # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
   guatiao:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: f5324a9ae436f891579abd9020674fe809598fc2
+      ref: 2a46d9bf58be1a592510c432d629303ddfe3eb9d
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: f5324a9ae436f891579abd9020674fe809598fc2
+      ref: 2a46d9bf58be1a592510c432d629303ddfe3eb9d
   guatiao_flutter:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_flutter
-      ref: f5324a9ae436f891579abd9020674fe809598fc2
+      ref: 2a46d9bf58be1a592510c432d629303ddfe3eb9d
   # What the app shares with a program without Flutter: the control channel, the ACP client, the words.
   canoa_client:
     path: ../clients/dart/canoa_client
@@ -107,12 +107,12 @@ dependency_overrides:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao
-      ref: f5324a9ae436f891579abd9020674fe809598fc2
+      ref: 2a46d9bf58be1a592510c432d629303ddfe3eb9d
   guatiao_intake:
     git:
       url: https://github.com/Boriken-Dev/guatiao.git
       path: bindings/dart/guatiao_intake
-      ref: f5324a9ae436f891579abd9020674fe809598fc2
+      ref: 2a46d9bf58be1a592510c432d629303ddfe3eb9d
   speech_to_text_windows:
     path: third_party/speech_to_text_windows
 
