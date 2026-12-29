@@ -1554,6 +1554,22 @@ fn a_permission_of_a_run_that_asks_nobody_is_refused_at_once_and_the_agent_told_
     assert_eq!(calls.len(), 1, "{row}");
 }
 
+/// The words go to the agent as a prompt once: one that asks again while answering them, as this stand-in does on every
+/// prompt, is only refused, and the run ends.
+#[test]
+fn an_agent_that_asks_again_after_being_told_nobody_is_asked_is_refused_and_its_run_ends() {
+    let place = super::silent::claude_place();
+    let config = std::fs::read_to_string(place.config()).expect("read");
+    let config = config.replace("approvals = \"ask\"", "approvals = \"never\"");
+    std::fs::write(place.config(), config).expect("written");
+    let id = place.detached("Say hello", &["--role", "r"]);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = String::from_utf8_lossy(&output.stdout);
+    let told = reply.matches("--- reply to: Your request for").count();
+    assert_eq!(told, 1, "{reply}");
+}
+
 /// A question's options are answered by their number or their whole name, in any case; a number that is an option's whole
 /// name means that option. Any other words are the answer themselves, never an option they begin.
 #[test]

@@ -750,7 +750,11 @@ fn claude_entry(name: &str, program: &Path, folder: &Path, usage: &str) -> Strin
     )
 }
 
-const FULL_ACCESS: &str = "[host.profiles.full-access]\naccess = { sandbox = \"none\", network = true, approvals = \"never\" }\n\n";
+/// No sandbox, the network, and a question before each write: the stand-ins ask it, and the tests answer.
+const FULL_ACCESS: &str = "[host.profiles.full-access]\naccess = { sandbox = \"none\", network = true, approvals = \"ask\" }\n\n";
+
+/// [`FULL_ACCESS`] asking nothing: the agent is put in its mode that asks none, and what it asks all the same is refused.
+const NEVER_ASKS: &str = "[host.profiles.full-access]\naccess = { sandbox = \"none\", network = true, approvals = \"never\" }\n\n";
 
 /// The stand-in copied in as Claude Code's program.
 fn claude_program(place: &Place) -> PathBuf {
@@ -899,7 +903,7 @@ fn a_run_on_an_entry_with_a_login_dir_runs_there_with_full_access_and_no_key_of_
         "fixture-ana",
     );
     let config = format!(
-        "{FULL_ACCESS}{}",
+        "{NEVER_ASKS}{}",
         claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9")
     );
     std::fs::write(place.config(), config).expect("written");
@@ -961,7 +965,7 @@ fn a_run_keeps_the_profile_its_entry_names_beside_a_default_profile() {
         "fixture-ana",
     );
     let config = format!(
-        "[profile]\ncontext = {{ text = \"Mine.\" }}\n\n{FULL_ACCESS}{}",
+        "[profile]\ncontext = {{ text = \"Mine.\" }}\n\n{NEVER_ASKS}{}",
         claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9")
     );
     std::fs::write(place.config(), config).expect("written");
@@ -1843,7 +1847,7 @@ fn a_run_of_an_agent_started_with_full_access_keeps_the_mode_it_opened_in() {
         )
     };
     let place = Place::new(&format!(
-        "{FULL_ACCESS}[host.profiles.held]\naccess = {{ approvals = \"never\" }}\nenv.OPENCODE_PERMISSION = {{ value = \"{{}}\" }}\n\n\
+        "{NEVER_ASKS}[host.profiles.held]\naccess = {{ approvals = \"never\" }}\nenv.OPENCODE_PERMISSION = {{ value = \"{{}}\" }}\n\n\
          {}{}\
          [host.roles.agy]\nmembers = [{{ agent = \"Antigravity\", profile = \"full-access\" }}]\n\
          [host.roles.open]\nmembers = [{{ agent = \"OpenCode\", profile = \"full-access\" }}]\n\
