@@ -12,9 +12,9 @@ use coqui_aos::OverlayTree;
 /// The interpreters found, by AOS name, for one `PATH` and `PATHEXT`.
 type Found = BTreeMap<&'static str, PathBuf>;
 
-type Searched = HashMap<(String, Option<String>), Found>;
+type Searched = HashMap<(String, Option<String>, Vec<PathBuf>), Found>;
 
-/// Process-wide cache of runnable interpreter binaries found per `(PATH, PATHEXT)` key.
+/// Process-wide cache of runnable interpreter binaries found per `(PATH, PATHEXT, Store folders)` key.
 static INTERPRETERS: Mutex<Option<Searched>> = Mutex::new(None);
 
 /// The interpreters for `path` and `extensions`: those an earlier walk of the same values found, while each is still a
@@ -22,12 +22,13 @@ static INTERPRETERS: Mutex<Option<Searched>> = Mutex::new(None);
 pub(super) fn interpreters(
     path: Option<String>,
     extensions: Option<String>,
+    store: &[PathBuf],
     walk: impl FnOnce() -> Found,
 ) -> Found {
     let Some(path) = path else {
         return walk();
     };
-    let key = (path, extensions);
+    let key = (path, extensions, store.to_vec());
     let kept = INTERPRETERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

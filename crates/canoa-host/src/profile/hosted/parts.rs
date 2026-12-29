@@ -371,7 +371,7 @@ pub(in crate::profile::hosted) fn program_of(
     for directory in std::env::split_paths(&path).filter(|directory| directory.is_absolute()) {
         for extension in &extensions {
             let candidate = directory.join(format!("{command}{extension}"));
-            if runnable(&candidate) {
+            if runnable(&candidate) && !crate::profile::needs::placeholder(&candidate) {
                 return Ok(candidate.to_string_lossy().into_owned());
             }
         }

@@ -2075,3 +2075,50 @@ fn the_sweep_of_what_a_killed_host_left_is_started_once() {
 }
 
 mod approvers;
+
+#[test]
+fn a_hook_s_interpreter_is_the_store_s_before_the_path_s() {
+    let temp = Temp::new();
+    let shelf = crate::store::shelf::Shelf::unchecked(temp.0.join("programs"));
+    let program = shelf.program("python").expect("a name");
+    let locked = program.lock().expect("locked");
+    let staging = locked.stage("3.13.0").expect("staged");
+    let file = if cfg!(windows) {
+        "python.cmd"
+    } else {
+        "python3"
+    };
+    std::fs::write(staging.join(file), "stored").expect("written");
+    let elsewhere = temp.0.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("a directory");
+    std::fs::write(elsewhere.join(file), "own").expect("written");
+    #[cfg(unix)]
+    for dir in [&staging, &elsewhere] {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.join(file), std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+    }
+    let mut files = Vec::new();
+    crate::store::shelf::record_tree(&staging, &mut files).expect("recorded");
+    locked
+        .commit(
+            &staging,
+            "3.13.0",
+            &canoa::store::Launch::new(staging.join(file).to_string_lossy().into_owned()),
+            files,
+            crate::store::shelf::MadeBy {
+                provider: "python_store".to_owned(),
+                version: "0".to_owned(),
+            },
+        )
+        .expect("committed");
+    drop(locked);
+    let store = crate::sources::program_dirs_in(&shelf, true);
+    assert_eq!(store.len(), 1, "{store:?}");
+
+    for path in [String::new(), elsewhere.to_string_lossy().into_owned()] {
+        let found = found_interpreters(&store, &on_path(path));
+        let python = found.get("python").expect("python is found");
+        assert!(python.starts_with(&store[0]), "{python:?}");
+    }
+}

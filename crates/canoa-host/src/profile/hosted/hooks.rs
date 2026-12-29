@@ -67,6 +67,27 @@ fn programs_of(interpreter: &str) -> &'static [&'static str] {
     }
 }
 
+/// The program of each interpreter there is, by AOS name: looked for in `store`, the folders of the programs the Store
+/// installed, then on `PATH`.
+fn found_interpreters(
+    store: &[PathBuf],
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> BTreeMap<&'static str, PathBuf> {
+    super::cache::interpreters(lookup("PATH"), lookup("PATHEXT"), store, || {
+        let first: Vec<(PathBuf, bool)> = store.iter().map(|dir| (dir.clone(), false)).collect();
+        let mut found = BTreeMap::new();
+        for name in aos::INTERPRETERS {
+            for program in programs_of(name) {
+                if let Ok(path) = program_of(program, None, &first, lookup) {
+                    found.insert(name, PathBuf::from(path));
+                    break;
+                }
+            }
+        }
+        found
+    })
+}
+
 /// The arguments that run `script` as `interpreter` does, the event last: a list, never a shell's parsing.
 fn arguments(interpreter: &str, script: &Path, event: HookEvent) -> Vec<OsString> {
     let mut args = launch(interpreter, script);
@@ -154,7 +175,8 @@ fn without_program(identity: &str, all: &HookPlan, here: Option<&HookPlan>) -> B
             let programs = programs_of(hook.interpreter.as_deref()?).join(" or ");
             let path = hook.path.as_deref()?;
             Some(format!(
-                "{layer}: {path} needs {programs}, which is not on the PATH"
+                "{layer}: {path} needs {programs}, which is not on the PATH nor in {}'s Store",
+                canoa::brand::NAME
             ))
         })
         .collect()
@@ -171,7 +193,7 @@ pub(super) fn remove_stale(dir: &Path) {
 pub(super) struct Hooks {
     overlays: Vec<OverlayHooks>,
     settings: Settings,
-    /// The interpreters found on the host's `PATH` when the connection started, by AOS name.
+    /// The interpreters found in the Store and on the host's `PATH` when the connection started, by AOS name.
     interpreters: BTreeMap<&'static str, PathBuf>,
     /// Each allowed hook no program here runs, in words.
     unrunnable: Vec<String>,
@@ -208,20 +230,10 @@ impl Hooks {
         host: &HostProfile,
         layers: &[AosLayer],
         overlays: &[ReadOverlay],
+        store: &[PathBuf],
         lookup: &dyn Fn(&str) -> Option<String>,
     ) -> Self {
-        let interpreters = super::cache::interpreters(lookup("PATH"), lookup("PATHEXT"), || {
-            let mut found = BTreeMap::new();
-            for name in aos::INTERPRETERS {
-                for program in programs_of(name) {
-                    if let Ok(path) = program_of(program, None, &[], lookup) {
-                        found.insert(name, PathBuf::from(path));
-                        break;
-                    }
-                }
-            }
-            found
-        });
+        let interpreters = found_interpreters(store, lookup);
         // A Windows search for a program never starts at the folder the hook runs in, which is the session's.
         let base: Vec<(String, String)> = std::env::vars()
             .chain(cfg!(windows).then(|| {

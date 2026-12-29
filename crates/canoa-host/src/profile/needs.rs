@@ -85,9 +85,17 @@ impl Finder {
         }
     }
 
-    /// The first runnable file called `name`.
+    /// The first runnable file called `name` that is not the [`placeholder`].
     pub(crate) fn find(&self, name: &str) -> Option<PathBuf> {
-        which_in(&self.path, &self.pathext, name)
+        let found = which_in(&self.path, &self.pathext, name)?;
+        if !placeholder(&found) {
+            return Some(found);
+        }
+        let rest = std::env::join_paths(
+            std::env::split_paths(&self.path).filter(|dir| Some(dir.as_path()) != found.parent()),
+        )
+        .ok()?;
+        which_in(&rest, &self.pathext, name)
     }
 
     #[cfg(test)]
@@ -135,32 +143,57 @@ pub(crate) fn version_in(answer: &str) -> Option<String> {
 
 type Stamp = (u64, Option<SystemTime>);
 
-/// Process-wide cache of binary `--version` probe answers keyed by executable path, file size, and mtime.
-static VERSIONS: Mutex<BTreeMap<PathBuf, (Stamp, Option<String>)>> = Mutex::new(BTreeMap::new());
+/// What asking a program for its version came to: nothing when it did not start or did not end in time, else the version
+/// it said, if it said one.
+type Answer = Option<Option<String>>;
 
-/// The version `program` says of itself, asked once for as long as the file stays as it is. A program that does not answer in
-/// [`VERSION_TIME`] (a stub that opens a store page) is ended and has none.
+/// Process-wide cache of binary `--version` probe answers keyed by executable path, file size, and mtime.
+static VERSIONS: Mutex<BTreeMap<PathBuf, (Stamp, Answer)>> = Mutex::new(BTreeMap::new());
+
+/// Whether `program` is the Python that Windows keeps in `Microsoft\WindowsApps` where none is installed: it ends and says
+/// no version. One that does not end in time is not taken for it, so a busy computer keeps its Python.
+pub(crate) fn placeholder(program: &Path) -> bool {
+    let python = program.file_stem().is_some_and(|stem| {
+        ["python", "python3"]
+            .iter()
+            .any(|name| stem.eq_ignore_ascii_case(name))
+    });
+    let apps = program.parent().is_some_and(|dir| {
+        dir.to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with("microsoft\\windowsapps")
+    });
+    cfg!(windows) && python && apps && answer_of(program) == Some(None)
+}
+
+/// The version `program` says of itself. A program that does not answer in [`VERSION_TIME`] (a stub that opens a store page)
+/// is ended and has none.
 fn version_of(program: &Path) -> Option<String> {
+    answer_of(program).flatten()
+}
+
+/// What `program` answers to `--version`, asked once for as long as the file stays as it is.
+fn answer_of(program: &Path) -> Answer {
     let stamp = std::fs::metadata(program)
         .ok()
         .map(|meta| (meta.len(), meta.modified().ok()))?;
-    if let Some((held, version)) = VERSIONS
+    if let Some((held, answer)) = VERSIONS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(program)
         && *held == stamp
     {
-        return version.clone();
+        return answer.clone();
     }
-    let version = ask_version(program);
+    let answer = ask_version(program);
     VERSIONS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(program.to_path_buf(), (stamp, version.clone()));
-    version
+        .insert(program.to_path_buf(), (stamp, answer.clone()));
+    answer
 }
 
-fn ask_version(program: &Path) -> Option<String> {
+fn ask_version(program: &Path) -> Answer {
     let mut child = Command::new(program)
         .arg("--version")
         .stdin(Stdio::Null)
@@ -200,9 +233,10 @@ fn ask_version(program: &Path) -> Option<String> {
         err.join().unwrap_or_default(),
     );
     // Python 2 answers on standard error.
-    ended
-        .filter(|ok| *ok)
-        .and_then(|_| version_in(&out).or_else(|| version_in(&err)))
+    ended.map(|ok| {
+        ok.then(|| version_in(&out).or_else(|| version_in(&err)))
+            .flatten()
+    })
 }
 
 /// Looks for `interpreter`'s program, and for one of at least `minimum` when it is given: the first that is new enough, else

@@ -1520,6 +1520,45 @@ fn a_run_is_refused_when_an_overlay_changed_since_its_hooks_were_allowed() {
     }
 }
 
+/// Where no Python is installed, Windows still answers for `python` with a program that only says so: it runs no hook.
+#[cfg(windows)]
+#[test]
+fn windows_placeholder_for_python_is_no_program_for_a_hook() {
+    let place = Place::new("");
+    let folder = folder_overlay(&place, "");
+    written(&folder.join("hook.py"), "print()\n");
+    let apps = place.scratch.0.join("Microsoft").join("WindowsApps");
+    for name in ["python.cmd", "python3.cmd"] {
+        written(&apps.join(name), "@exit /b 9009\r\n");
+    }
+    let brief = place.scratch.0.join("hello.txt");
+    written(&brief, "Say hello");
+    let config = folder_config(&place, &folder, "allow_hooks = { engineering = true }");
+    std::fs::write(place.config(), config).expect("written");
+    let output = place
+        .command(&[
+            "run",
+            "--agent",
+            "claude-ana",
+            "--cwd",
+            place.work().to_str().expect("text"),
+            "--brief",
+            brief.to_str().expect("text"),
+        ])
+        .env("PATH", &apps)
+        .env("LOCALAPPDATA", place.scratch.0.join("none"))
+        .output()
+        .expect("the command runs");
+
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("overlay:engineering: hook.py needs python"),
+        "{}",
+        said(&output)
+    );
+}
+
 /// An allowed hook whose program is not on the PATH would never run, so the run is refused, naming the program: a hook the
 /// manifest declares, failing closed or not, and a `hook.<ext>` alone. Hooks that were never allowed do not.
 #[test]
@@ -1553,6 +1592,9 @@ fn a_run_is_refused_when_no_program_here_runs_an_allowed_hook() {
                     brief.to_str().expect("text"),
                 ])
                 .env("PATH", &nowhere)
+                // No Store of this computer's either.
+                .env("LOCALAPPDATA", &nowhere)
+                .env("XDG_DATA_HOME", &nowhere)
                 .output()
                 .expect("the command runs")
         };

@@ -742,7 +742,8 @@ impl Connection {
                 .map(|(_, value)| value.clone())
                 .or_else(|| lookup(name))
         };
-        let pre_finder = needs::Finder::new(&pre_lookup, &crate::sources::program_dirs());
+        let store = crate::sources::program_dirs();
+        let pre_finder = needs::Finder::new(&pre_lookup, &store);
         let python = needs::program_for(&pre_finder, "python", None)
             .ok()
             .map(|path| path.to_string_lossy().into_owned());
@@ -765,7 +766,7 @@ impl Connection {
         let (mut hooks, pre_env, scripts, mut env, session_network) = {
             let seen = session.lookup(lookup);
             let lookup: &dyn Fn(&str) -> Option<String> = &seen;
-            let mut hooks = Hooks::new(&host, &effective.aos, &overlays, lookup);
+            let mut hooks = Hooks::new(&host, &effective.aos, &overlays, &store, lookup);
             if starting_with.task && !hooks.unrunnable().is_empty() {
                 return Err(format!(
                     "a hook allow_hooks allows has no program to run it, so this run does not start: {}",
@@ -798,7 +799,7 @@ impl Connection {
             notes.extend(resolved.hook_reports.iter().map(hooks::report_item));
             notes.extend(pre_env.reported.iter().cloned());
             notes.extend(scripts.items.iter().cloned());
-            let finder = needs::Finder::new(lookup, &crate::sources::program_dirs());
+            let finder = needs::Finder::new(lookup, &store);
             let command_dirs = overlay_items(
                 &effective.aos,
                 &super::prepare::Home::new(host.directory.join("overlays")),
