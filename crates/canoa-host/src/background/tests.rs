@@ -51,6 +51,21 @@ fn background_work_is_open_until_the_list_drops_it_and_its_turn_is_the_programs_
 }
 
 #[test]
+fn a_turn_of_the_programs_own_that_took_a_message_in_answers_it() {
+    let watched = watch("background-tests-3");
+    for uuids in [r#"["u1"]"#, "[]", "null"] {
+        say(
+            "background-tests-3",
+            &format!(
+                r#"{{"type":"result","subtype":"success","is_error":false,"origin":{{"kind":"task-notification"}},"user_message_uuids":{uuids},"session_id":"SESSION"}}"#
+            ),
+        );
+    }
+    let own: Vec<bool> = watched.seen().ended.iter().map(|ended| ended.own).collect();
+    assert_eq!(own, [false, true, true]);
+}
+
+#[test]
 fn a_message_alone_and_another_sessions_lines_change_nothing() {
     let watched = watch("background-tests-2");
     say(

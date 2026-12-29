@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use coqui_acp_api::LimitHit;
 use serde_json::Value;
 
-use super::{Outcome, POLL, Said, Turn, Work, limit_meta, lock, named_limit};
+use super::{Outcome, POLL, Said, Turn, Work, keep_progress, limit_meta, lock, named_limit};
 use crate::background::{Open, Seen, Watch};
 use crate::local::LinkError;
 use crate::run::runner::Heading;
@@ -20,6 +20,9 @@ const SETTLE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(500);
 /// The longest that is waited for such quiet, where something never stops talking.
 const DRAIN: Duration = Duration::from_secs(3);
+/// The longest the program is given to begin the turn of a message it answered with one of its own, unless the work it
+/// waits for is asked about sooner.
+const UNTAKEN: Duration = Duration::from_secs(30);
 /// The word an agent begins its answer with to say it still waits.
 const WAITING: &str = "waiting";
 /// The most characters of the finished work's names a reply's heading keeps.
@@ -184,6 +187,7 @@ impl Work<'_> {
             });
         };
         let ask_after = Duration::from_secs(self.engine.config.background_ask_seconds);
+        let patience = ask_after.clamp(SETTLE, UNTAKEN);
         let mut owed = after.owed.then(|| heading.clone());
         let mut held = Held {
             said: core::mem::take(&mut self.said),
@@ -258,7 +262,16 @@ impl Work<'_> {
                 continue;
             }
             if seen.open.is_empty() {
-                if quiet >= SETTLE {
+                // A message answered by a turn of the program's own has its turn still to come, and without it no turn
+                // acted on the message.
+                let untaken = owed.as_ref().is_some_and(|heading| !heading.asked);
+                if quiet >= if untaken { patience } else { SETTLE } {
+                    if untaken {
+                        let (reply, _, all) = held.said.take();
+                        let wrote = all.unwrap_or(reply);
+                        keep_progress(&self.session.store, &self.child.task, wrote);
+                        return Err(Outcome::Silent);
+                    }
                     break;
                 }
             } else if quiet >= ask_after && seen.open.iter().any(|work| !asked.contains(&work.id)) {

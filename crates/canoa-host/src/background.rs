@@ -50,7 +50,7 @@ pub(crate) struct Open {
 /// The end of one turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Ended {
-    /// The program began the turn by itself, as it does when background work ends.
+    /// The program began the turn by itself, as it does when background work ends, and no message was taken into it.
     pub(crate) own: bool,
     /// The turn ended in an error.
     pub(crate) failed: bool,
@@ -127,6 +127,9 @@ struct Line {
     tasks: Option<Vec<Open>>,
     #[serde(default)]
     origin: Option<Origin>,
+    /// The messages a result's turn answered, by the ids the program gave them.
+    #[serde(default)]
+    user_message_uuids: Option<Vec<serde::de::IgnoredAny>>,
     #[serde(default)]
     is_error: bool,
 }
@@ -174,8 +177,10 @@ fn hear(line: &[u8]) {
         seen.running = true;
     } else {
         seen.running = false;
+        // A turn the program began by itself that took a message in is that message's answer too.
+        let took = line.user_message_uuids.is_some_and(|ids| !ids.is_empty());
         seen.ended.push(Ended {
-            own: line.origin.is_some_and(|origin| origin.kind != "human"),
+            own: !took && line.origin.is_some_and(|origin| origin.kind != "human"),
             failed: line.is_error,
         });
     }

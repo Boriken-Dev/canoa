@@ -35,7 +35,8 @@
 //! many milliseconds late, and the record has a line `{"initialized_at_ms": T}` for the moment it did. With `STANDIN_RECORD_VERSION` set,
 //! each `--version` the program is asked is a record line `{"version_asked": true}`; unset, the record's first line is a start.
 //! `STANDIN_PHANTOM` names a file: a resumed Claude Code answers a prompt with a bare `result`, taking nothing, while it is there;
-//! it is removed by the first such turn unless it says `always`.
+//! it is removed by the first such turn unless it says `always`. When it says `notice` the turn is one the program began by
+//! itself, with words, and the message is taken after it; when it says `notice only`, it never is, and the file stays.
 //! With `STANDIN_OWN_FIRST` set, a resumed Claude Code reports delivery (`msg_lifecycle_v1`) and ends a turn of its own, on a
 //! notice from an earlier run, before it starts the first prompt.
 //! With `STANDIN_SILENT_STARTS=N` set, the first N Claude Code processes asked to start a session never answer `initialize`; each
@@ -248,20 +249,16 @@ impl Kept {
     }
 }
 
-/// Whether this turn is one of the `STANDIN_PHANTOM` ones; the file that says `once` is removed by the first. It records that
-/// it is.
-fn phantom() -> bool {
-    let Ok(marker) = std::env::var("STANDIN_PHANTOM") else {
-        return false;
-    };
-    let Ok(times) = std::fs::read_to_string(&marker) else {
-        return false;
-    };
-    if times != "always" {
+/// What the file of `STANDIN_PHANTOM` says, when this turn is one of those; the first removes a file that says neither
+/// `always` nor `notice only`. It records that it is.
+fn phantom() -> Option<String> {
+    let marker = std::env::var("STANDIN_PHANTOM").ok()?;
+    let times = std::fs::read_to_string(&marker).ok()?;
+    if times != "always" && times != "notice only" {
         let _ = std::fs::remove_file(&marker);
     }
     record(&json!({"phantom": true}));
-    true
+    Some(times)
 }
 
 /// Whether a `limit` prompt ends this process's turn in the limit: always, unless `STANDIN_LIMIT_IN` names a part of the Claude Code
@@ -615,7 +612,17 @@ fn claude(args: &[String]) {
                     "user",
                     &json!({"role": "user", "content": message["message"]["content"]}),
                 );
-                if flag(args, "resume").is_some() && phantom() {
+                if flag(args, "resume").is_some()
+                    && let Some(kind) = phantom()
+                {
+                    if kind.starts_with("notice") {
+                        // A turn the program began by itself, on what its earlier run left open.
+                        own_turn(&session, "The background command did not finish.");
+                        if kind == "notice" {
+                            turn_of(&session, &format!("Heard: {text}"), None, false);
+                        }
+                        continue;
+                    }
                     // A turn of the program's own ends, and the message is never taken.
                     send(
                         &json!({"type": "result", "subtype": "success", "is_error": false, "result": "",

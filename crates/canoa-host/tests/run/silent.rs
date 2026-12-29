@@ -134,6 +134,42 @@ fn a_follow_up_is_not_completed_by_a_turn_that_never_took_its_message() {
     }
 }
 
+/// Ends a run of [`claude_place`] and follows it up with a program that begins a turn of its own, with words, as it is resumed.
+fn follow_up_past_a_notice(phantom: &str) -> (Place, String) {
+    let place = claude_place();
+    // What bounds the wait for the message's turn, short so that a message never taken is soon known.
+    let config = std::fs::read_to_string(place.config()).expect("read");
+    std::fs::write(
+        place.config(),
+        format!("{config}\n[host.delegate]\nbackground_ask_seconds = 5\n"),
+    )
+    .expect("written");
+    let id = place.detached("Say hello", &["--role", "r"]);
+    reaches(&place, &id, "input_required");
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    reaches(&place, &id, "canceled");
+    let (next, _) = follow_up(&place, &id, "and now this", phantom);
+    (place, next)
+}
+
+#[test]
+fn a_follow_up_takes_its_message_after_a_turn_the_resumed_program_began_by_itself() {
+    let (place, next) = follow_up_past_a_notice("notice");
+    let output = finished(&place, &next);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(shown.contains("Heard: and now this"), "{shown}");
+}
+
+#[test]
+fn a_follow_up_whose_message_never_gets_a_turn_is_not_completed_by_the_programs_own() {
+    let (place, next) = follow_up_past_a_notice("notice only");
+    let row = reaches(&place, &next, "failed");
+    let output = place.run(&["task", &next]);
+    assert_eq!(output.status.code(), Some(1), "{row}\n{}", said(&output));
+}
+
 #[test]
 fn a_run_whose_turns_end_with_nothing_said_or_done_fails_and_says_so() {
     let place = claude_place();
