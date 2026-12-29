@@ -540,6 +540,39 @@ class OfficeJsTests(unittest.TestCase):
             find.assert_not_called()
 
 
+class SplashBuildTests(unittest.TestCase):
+    @patch("build.shared_build.deps_checkout", return_value=Path("deps"))
+    @patch("build.shared_build.fonts_check")
+    @patch("build.shared_build.fonts_install")
+    @patch("build.flutter_program", return_value="sdk/bin/flutter")
+    def test_the_opening_page_embeds_the_builds_own_icon(self, *_):
+        import base64
+        import re
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            source = build.APP / "web" / "index.html"
+            original = source.read_bytes()
+            page = dist / source.name
+            page.write_bytes(original)
+            default = build.brand_file.load(build.brand_file.DEFAULT_FILE)
+            with patch("build.BRAND", default):
+                build.finish_web(dist, serve=False)
+            self.assertEqual(page.read_bytes(), original)
+
+            other = build.brand_file.load(build.ROOT / "crates/canoa/tests/brands/agentui/brand.json")
+            icon = dist / "distinct.svg"
+            icon.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="24"/></svg>', encoding="utf-8")
+            other = dataclasses.replace(other, icon=icon)
+            with patch("build.BRAND", other):
+                build.finish_web(dist, serve=False)
+            rendered = page.read_text(encoding="utf-8")
+            image = re.search(r'class="caney-splash-mark"[\s\S]*?href="data:image/svg\+xml;base64,([^"]+)"', rendered)
+            self.assertIsNotNone(image, "the splash carries its icon")
+            self.assertEqual(base64.b64decode(image[1]), other.icon.read_bytes())
+            self.assertNotIn('id="splash-carved"', rendered)
+
+
 class OfficeSiteTests(unittest.TestCase):
     def test_the_static_pane_uses_its_builds_name_and_asks_for_its_hosts_list(self):
         with tempfile.TemporaryDirectory() as tmp:

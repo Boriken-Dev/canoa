@@ -15,6 +15,7 @@ Both run on the build's output folder after Flutter and write nothing but there;
 """
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
 import html
@@ -101,6 +102,32 @@ def brand_text(text: str, name: str, written: Mapping[str, str], brand: Mapping[
         return text
     matches = re.compile("|".join(map(re.escape, substitutions)))
     return matches.sub(lambda match: substitutions[match[0]], text)
+
+
+def brand_splash(dist: Path, written: Path, icon: Path) -> None:
+    """Draw the icon's silhouette in the splash's light or dark accent."""
+    if written == icon:
+        return
+    drawing = icon.read_bytes()
+    if drawing == written.read_bytes():
+        return
+    page = dist / "index.html"
+    text = page.read_bytes().decode("utf-8")
+    slot = re.compile(r'(<div class="caney-splash-mark" aria-hidden="true">\s*)<svg\b.*?</svg>', re.DOTALL)
+    if len(slot.findall(text)) != 1:
+        raise RuntimeError("index.html must have one SVG in the splash mark")
+    # Loading SVG as an image keeps its own shapes and transparent cuts. The mask uses only its alpha.
+    image = base64.b64encode(drawing).decode("ascii")
+    mark = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n'
+        '          <mask id="splash-icon" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">\n'
+        f'            <image width="64" height="64" href="data:image/svg+xml;base64,{image}"/>\n'
+        '          </mask>\n'
+        '          <rect width="64" height="64" mask="url(#splash-icon)"/>\n'
+        '        </svg>'
+    )
+    text = slot.sub(lambda match: match[1] + mark, text)
+    page.write_text(text, encoding="utf-8", newline="")
 
 
 def text_on_accent(accent: str) -> str:

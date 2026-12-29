@@ -86,6 +86,8 @@ a build whose brand file names no accent keeps the shipped amber ones. The web a
 --base-href /path/` or the brand file's `base_href` says otherwise (the extension's page stays at `/ui/`, the Office pane's at
 `/office/app/`). The web page's own files say the brand too: `build.py` writes the brand's name and short name into `index.html` (title, description, the mark's label, the loading line) and `manifest.json`, the accents into the mark's fill on the loading screen (`accent`, and `accent_on_dark` on the dark scheme) and the configuration file's name into the page's `host-index`, which the loading script asks the host for. The host's own words in other languages say the build's name, program and configuration file where they name the product. `--portable` and the Office add-in's identifiers still name Canoa; the launcher's and the add-in's other names and messages, the tool servers an agent sees, the speech providers' variables, the flag a built application takes to run as the host's own command and the app's own words follow the brand.
 
+The opening page draws the silhouette of the brand's `icon` in `accent` or `accent_on_dark`. The SVG supplies the shape, including transparent cutouts, and the splash style supplies the color.
+
 For an Office deployment, pass the same brand file to the app build and to `clients/office/render.mjs` with `--brand FILE`. A host compiled with that `BRAND_FILE` embeds the branded pane and serves its host list at `/<config_file>`. For Chromium, a custom-brand build goes under `build/chromium/` and uses the brand's light and dark accents on the extension's own pages. With `--debug` the debugger-enabled copy goes under `build/chromium-debug/`.
 
 ## The documentation follows the brand
