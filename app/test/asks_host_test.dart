@@ -8,6 +8,7 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -78,6 +79,7 @@ peers = [${jsonEncode(browserId)}]
       config: config,
       method: method.id,
       environment: {
+        'CANOA_CONFIG': config.path,
         'CLAUDE_CONFIG_DIR': '$root/host/claude',
         'CODEX_HOME': '$root/host/codex',
         'PI_CODING_AGENT_DIR': '$root/host/pi',
@@ -205,5 +207,71 @@ peers = [${jsonEncode(browserId)}]
     final reopened = await later.reopen(entry, again);
     await _until(() => reopened.messages.any((message) => message.text == turn.text), 'the history to be replayed');
     expect(later.askTurns.refsOf(turn.text), [ask.id]);
+
+    // A CLI process sharing the home writes directly to the store. Both lists are already open.
+    final added = await host.command([
+      'asks', 'add', 'Keep the old index?', '--cwd', '$root/work', '--session', 'external', '--json',
+    ]);
+    expect(added.exitCode, 0, reason: '${added.stderr}');
+    final external = jsonDecode(added.stdout as String)['ask']['id'] as String;
+    await _until(() => windows.every((window) => window[external]?.title == 'Keep the old index?'), 'the external ask in both lists');
+    windows.first.write(external, 'Keep it until Friday');
+    expect(await windows.first.answer(external), isTrue);
+    final waited = await host.command([
+      'asks', 'waiting', '--cwd', '$root/work', '--session', 'external', '--json',
+    ]);
+    expect(waited.exitCode, 0, reason: '${waited.stderr}');
+    final response = (jsonDecode(waited.stdout as String)['from_the_person'] as List).single;
+    expect((response['id'], response['text']), (external, 'Keep it until Friday'));
+
+    // A real stdio MCP client (`canoa mcp-asks`) sharing the home leaves an ask while both lists are open,
+    // and receives the person's answer once on its next tool call.
+    final mcp = await Process.start(
+      _hostBinary!,
+      ['mcp-asks', '--cwd', '$root/work', '--session', 'external-mcp'],
+      environment: {
+        'HOME': host.home,
+        'USERPROFILE': host.home,
+        'AGENTIC_PEER_HOME': host.state,
+        'CANOA_CONFIG': config.path,
+      },
+    );
+    final replies = StreamIterator(mcp.stdout.transform(utf8.decoder).transform(const LineSplitter()));
+    var nextId = 0;
+    Future<Map<String, dynamic>> mcpCall(String method, Map<String, Object?> params) async {
+      final id = ++nextId;
+      mcp.stdin.writeln(jsonEncode({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params}));
+      await mcp.stdin.flush();
+      expect(await replies.moveNext(), isTrue);
+      final reply = jsonDecode(replies.current) as Map<String, dynamic>;
+      expect(reply['id'], id);
+      expect(reply['error'], isNull, reason: '$reply');
+      return reply['result'] as Map<String, dynamic>;
+    }
+    Future<Map<String, dynamic>> mcpTool(String name, Map<String, Object?> args) async {
+      final result = await mcpCall('tools/call', {'name': name, 'arguments': args});
+      final content = (result['content'] as List).first as Map<String, dynamic>;
+      return jsonDecode(content['text'] as String) as Map<String, dynamic>;
+    }
+    try {
+      final init = await mcpCall('initialize', {'protocolVersion': '2025-03-26', 'capabilities': <String, Object?>{}});
+      expect((init['serverInfo'] as Map)['name'], 'canoa-asks');
+      mcp.stdin.writeln(jsonEncode({'jsonrpc': '2.0', 'method': 'notifications/initialized'}));
+      await mcp.stdin.flush();
+      final mcpAdded = await mcpTool('ask_add', {'title': 'Keep the audit log?'});
+      final mcpAskId = (mcpAdded['ask'] as Map)['id'] as String;
+      await _until(() => windows.every((window) => window[mcpAskId]?.title == 'Keep the audit log?'), 'the MCP ask in both lists');
+      windows.last.write(mcpAskId, 'Keep it for 90 days');
+      expect(await windows.last.answer(mcpAskId), isTrue);
+      final delivered = await mcpTool('ask_list', {'state': 'all'});
+      final fromPerson = (delivered['from_the_person'] as List).single as Map<String, dynamic>;
+      expect((fromPerson['id'], fromPerson['text']), (mcpAskId, 'Keep it for 90 days'));
+      final second = await mcpTool('ask_list', {'state': 'all'});
+      expect((second['from_the_person'] as List?) ?? const [], isEmpty);
+    } finally {
+      await mcp.stdin.close();
+      await replies.cancel();
+      expect(await mcp.exitCode.timeout(const Duration(seconds: 15)), 0);
+    }
   });
 }
