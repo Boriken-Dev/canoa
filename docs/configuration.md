@@ -1518,7 +1518,8 @@ is focused, and the host tells nobody, through any notifier, of an event of that
 `notice_seconds` (`[host.services.asks]`, 30) after the latest of them, whichever comes first; it has no answer buttons. A `ntfy`
 entry with `page`, the address of the host's web page as the phone reaches it
 (`settings = { topic = "...", page = "https://host.example:8787/" }`), opens the ask on that page when the notice is tapped; the
-browser there has to be one the host accepts. What a `ntfy`-style server learns from an `ask` notice is the topic, priority and
+browser there has to be one the host accepts, and one that may see your asks: one of your own devices, or a key given the
+`asks` grant. What a `ntfy`-style server learns from an `ask` notice is the topic, priority and
 timing; without `redact`, the conversation's title (or "A conversation"), the agent's name and how many asks were left; with
 `redact = true`, only {{ name }}'s name and the word `ask`; and when `page` is set, the `click` address carries that page address
 and `?ask=a<n>` even when `redact = true`. The server never receives an ask's title, details, choices, what the agent does
