@@ -1016,6 +1016,11 @@ impl Held {
         &self.owner
     }
 
+    /// The id the account's credentials and route go by.
+    pub(crate) fn id(&self) -> &str {
+        &self.grant.id
+    }
+
     /// What tells one state of the account from another for what it lists: its id, kind, maker, how many times its credentials were
     /// stored, and a digest of its settings and of how a harness is given it. No credential is in it.
     pub(crate) fn stamp(&self) -> String {

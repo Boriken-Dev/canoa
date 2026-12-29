@@ -75,7 +75,9 @@ fn config_of(config: Option<&str>, front: &dyn Front) -> Result<Config, Failed> 
         format: Format::Text,
     };
     let layers = layers_of(&args, front, true)?;
-    Config::load_layers(&layers).map_err(Failed::usage)
+    let config = Config::load_layers(&layers).map_err(Failed::usage)?;
+    crate::network::stand_alone(&config, &layers);
+    Ok(config)
 }
 
 /// Which of the two lists.

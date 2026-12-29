@@ -249,7 +249,7 @@ fn the_answers_keep_their_members() {
     .expect("takes it back");
     assert_eq!(
         routed,
-        json!({"account": "work", "route": null, "restart": true})
+        json!({"account": "work", "route": null, "restart": false})
     );
     assert_eq!(
         make_default(&home.store(), &config, &json!({"name": "direct"})).expect("default"),

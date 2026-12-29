@@ -52,8 +52,8 @@ pub(crate) fn program_endpoints() -> Vec<String> {
         .clone()
 }
 
-/// Makes `config`'s default route the process's network, over the route providers of the generation in force; see
-/// [`routes::install_following`].
+/// Makes `config`'s default route the process's network, over the route providers of the generation in force, and follows
+/// `store`, where `config` was read from; see [`routes::install_following`].
 ///
 /// # Errors
 ///
@@ -61,8 +61,15 @@ pub(crate) fn program_endpoints() -> Vec<String> {
 pub(crate) fn install(
     config: &Config,
     generations: &Arc<crate::generation::Generations>,
+    store: Option<Arc<dyn canoa::config_store::ConfigStore>>,
 ) -> Result<(), ConfigError> {
-    routes::install_following(config, generations)
+    routes::install_following(config, generations, store)
+}
+
+/// Gives a command that runs no host the routes of `config`, read again from `layers`; see [`routes::stand_alone`].
+pub(crate) fn stand_alone(config: &Config, layers: &crate::config::Layers) {
+    let store = Arc::new(crate::config_store::LayeredStore::of(layers));
+    routes::stand_alone(config, store);
 }
 
 /// Records what the process's network was made from, and that it was made again.

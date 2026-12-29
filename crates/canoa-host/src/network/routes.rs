@@ -4,8 +4,9 @@
 //! The host opens one lease for every user whose route, settings and variables are equal, as the provider's [`Sharing`] allows: a
 //! `Shared` lease serves them all and ends with the last (or `[network] idle_seconds` after it), and a `PerSession` one is a session's
 //! own and ends with it. The host's own route and the routes of accounts are held while the host's routes are installed (a route's
-//! settings changing replaces them; what was started with the old lease keeps it). Nothing here names a route but the two every host
-//! has, `system` and `direct`.
+//! settings changing replaces them; what was started with the old lease keeps it). The route tables and the accounts' routes are
+//! read again when canoa.cfg changes; the host's own route is the one it started with. A route asked for and not known is an
+//! error, never another route. Nothing here names a route but the two every host has, `system` and `direct`.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -14,9 +15,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
+use canoa::config_store::ConfigStore;
 use canoa::network::{Network, NetworkSettings};
 use canoa::network_route::{
     HostVariable, LeaseStatus, OpenRequest, RouteInfo, RouteLease, Sharing,
@@ -31,6 +33,7 @@ use zeroize::Zeroizing;
 pub(crate) mod catalog;
 mod command;
 mod direct;
+mod follow;
 mod manual;
 mod pac;
 mod shared;
@@ -114,8 +117,13 @@ struct State {
     names_of_ids: BTreeMap<String, String>,
     /// How long a shared lease no user holds is kept for the next user.
     idle: Duration,
-    /// The leases of the host's own use and of its accounts: held as long as these routes are the host's.
-    pinned: Mutex<Vec<Arc<Held>>>,
+    /// The leases of the host's own use and of its accounts: held as long as these routes are the host's, and by the ones read
+    /// again from canoa.cfg after them.
+    pinned: Arc<Mutex<Vec<Arc<Held>>>>,
+    /// The lease the process's network was made from; none in a process whose network these routes did not make.
+    host: Arc<OnceLock<Arc<Held>>>,
+    /// Whether this is a command that runs no host: no default route is installed, so an account with none takes `default`.
+    standalone: bool,
 }
 
 /// Where a [`State`] finds the providers of its routes.
@@ -134,6 +142,29 @@ impl State {
             Providers::Following(following) => following.get(),
         }
     }
+
+    /// The `[network]` settings every route's lease is made with.
+    fn options_text(&self) -> String {
+        format!(
+            "{:?}",
+            (
+                self.send_sole_certificate,
+                self.failover,
+                self.bad_proxy_ttl,
+                &self.base_dir
+            )
+        )
+    }
+
+    /// What canoa.cfg says the lease of the route `name` is made of.
+    fn definition_text(&self, name: &str) -> String {
+        let table = self.routes.get(name);
+        format!(
+            "{:?} {}",
+            table.map(|route| (&route.provider, &route.settings)),
+            self.options_text()
+        )
+    }
 }
 
 /// An open lease and what is made from it.
@@ -143,6 +174,9 @@ struct Held {
     status: LeaseStatus,
     provider: String,
     sharing: Sharing,
+    /// The route it was opened for, and that route's [`State::definition_text`] then.
+    route: String,
+    definition: String,
     _lease: Object<dyn RouteLease>,
 }
 
@@ -287,6 +321,8 @@ fn held_with(
     let mut request = request_of(state, scope, &info, &settings);
     request.unlock = unlock.map(|answer| Secret::new(String::clone(answer)));
     let mut key = lease_key(&provider, &settings, &request.variables);
+    key.push('\n');
+    key.push_str(&state.options_text());
     // A lease that is a session's own, or that one connection unlocked, is found only by its own scope.
     if info.sharing == Sharing::PerSession || asks {
         key.push('\n');
@@ -358,6 +394,8 @@ fn held_with(
         } else {
             info.sharing
         },
+        route: name.to_owned(),
+        definition: state.definition_text(name),
         _lease: lease,
     });
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -454,7 +492,8 @@ pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
     install_state(config, State::of(config))
 }
 
-/// As [`install`], with the route providers of the libraries of the generation in force whenever a route is looked up.
+/// As [`install`], with the route providers of the libraries of the generation in force whenever a route is looked up, and,
+/// given where `config` was read from, the route tables and the accounts' routes read again from there when it changes.
 ///
 /// # Errors
 ///
@@ -462,19 +501,38 @@ pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
 pub(crate) fn install_following(
     config: &Config,
     generations: &Arc<Generations>,
+    store: Option<Arc<dyn ConfigStore>>,
 ) -> Result<(), ConfigError> {
-    install_state(config, State::following(config, Arc::clone(generations)))
+    install_state(config, State::following(config, Arc::clone(generations)))?;
+    follow::follow(store, Some(Arc::clone(generations)));
+    Ok(())
+}
+
+/// The routes of a command that runs no host: what it asks of an account leaves by the route that account names, else by
+/// `[network] route`, each opened at its first use. `store` holds the configuration `config` was read from. A process that has
+/// routes already keeps them.
+pub(crate) fn stand_alone(config: &Config, store: Arc<dyn ConfigStore>) {
+    if state().is_some() {
+        return;
+    }
+    super::reader::install();
+    let mut state = State::of(config);
+    state.standalone = true;
+    *STATE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(state));
+    follow::follow(Some(store), None);
 }
 
 fn install_state(config: &Config, state: State) -> Result<(), ConfigError> {
     let network = &config.network;
     let state = Arc::new(state);
+    follow::follow(None, None);
     *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;
     *STATE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&state));
     let host = held(&state, &state.default, "host").map_err(|error| ConfigError::Invalid {
         entry: None,
         what: format!("network: {error}"),
     })?;
+    let _ = state.host.set(Arc::clone(&host));
     let mut settings = host.settings.clone();
     settings.endpoints.clone_from(&network.endpoints);
     let installed = Network::new(&settings).map_err(|error| ConfigError::Invalid {
@@ -516,7 +574,9 @@ impl State {
             providers,
             base_dir: config.network.base_dir.clone(),
             idle: Duration::from_secs(network.idle_seconds.unwrap_or(0)),
-            pinned: Mutex::new(Vec::new()),
+            pinned: Arc::default(),
+            host: Arc::default(),
+            standalone: false,
             open_seconds: network.open_seconds.unwrap_or(OPEN_SECONDS),
             max_leases: network.max_leases,
             send_sole_certificate: network.send_sole_certificate.unwrap_or(false),
@@ -541,18 +601,44 @@ impl State {
     }
 }
 
+/// The routes that answer for the route `name`, which was asked for.
+fn asked(name: &str) -> Result<Arc<State>, RouteFailure> {
+    follow::latest()
+        .map_err(|why| failure(name, FailureKind::Settings, why))?
+        .ok_or_else(|| failure(name, FailureKind::Settings, "the host has no routes"))
+}
+
+/// The routes as last read, for what only describes them: a call that opens a network refuses a canoa.cfg that cannot be read.
+fn known() -> Option<Arc<State>> {
+    follow::latest().unwrap_or_else(|_| state())
+}
+
 /// The network of the route `route`, or the host's when `None`.
 ///
 /// # Errors
 ///
 /// The host has no such route, or it does not open.
 pub(crate) fn network(route: Option<&str>) -> Result<Arc<Network>, RouteFailure> {
-    let Some(state) = state() else {
-        return Ok(Network::current());
-    };
     match route {
         None => Ok(Network::current()),
-        Some(name) => Ok(Arc::clone(&held(&state, name, "host")?.network)),
+        Some(name) => {
+            let state = asked(name)?;
+            Ok(Arc::clone(&held(&state, name, "host")?.network))
+        }
+    }
+}
+
+/// Opens routes by name for as long as it lives: the installed ones, or `config`'s in a process that installed none.
+pub(crate) fn opener(
+    config: &Config,
+) -> impl Fn(&str) -> Result<Arc<Network>, RouteFailure> + use<> {
+    let state =
+        follow::latest().map(|latest| latest.unwrap_or_else(|| Arc::new(State::of(config))));
+    move |name| {
+        let state = state
+            .as_ref()
+            .map_err(|why| failure(name, FailureKind::Settings, why.clone()))?;
+        Ok(Arc::clone(&held(state, name, "host")?.network))
     }
 }
 
@@ -572,7 +658,7 @@ pub(crate) fn resolve(
             super::installed_settings(),
         ));
     };
-    let state = state().ok_or_else(|| format!("route {name}: the host has no routes"))?;
+    let state = asked(name).map_err(|error| error.to_string())?;
     resolve_in(&state, name, scope)
 }
 
@@ -613,7 +699,7 @@ pub(crate) fn resolve_owned(
     let Some(name) = route else {
         return resolve(None, scope);
     };
-    let state = state().ok_or_else(|| format!("route {name}: the host has no routes"))?;
+    let state = asked(name).map_err(|error| error.to_string())?;
     resolve_owned_in(&state, name, scope, owner)
 }
 
@@ -640,31 +726,45 @@ fn asks_unlock_in(state: &State, name: &str) -> bool {
 }
 
 /// The route the account called `name` names, when it names one.
-pub(crate) fn account_route(name: &str) -> Option<String> {
-    state()?.account_names.get(name).cloned()
+///
+/// # Errors
+///
+/// canoa.cfg has changed and cannot be read.
+pub(crate) fn account_route(name: &str) -> Result<Option<String>, String> {
+    Ok(follow::latest()?.and_then(|state| state.account_names.get(name).cloned()))
 }
 
-/// The name of the route the host leaves by.
+/// The name of the route the host leaves by. It does not change while the process runs, and it is not read again here: reading
+/// canoa.cfg asks for it.
 pub(crate) fn host_route_name() -> String {
     state().map_or_else(|| SYSTEM_ROUTE.to_owned(), |state| state.default.clone())
 }
 
 /// The name of the route the account whose id is `id` leaves by: the one it names, else the host's.
 pub(crate) fn account_route_id(id: &str) -> String {
-    state()
+    known()
         .and_then(|state| state.accounts.get(id).cloned())
         .unwrap_or_else(host_route_name)
 }
 
 /// Whether the account identified by `id` names a route of its own.
 pub(crate) fn account_has_route(id: &str) -> bool {
-    state().is_some_and(|state| state.accounts.contains_key(id))
+    known().is_some_and(|state| state.accounts.contains_key(id))
+}
+
+/// What the account's requests leave by and what that is made of, for a cache of what was read through it.
+pub(crate) fn account_route_mark(id: &str) -> String {
+    known().map_or_else(String::new, |state| {
+        let name = state.accounts.get(id).unwrap_or(&state.default);
+        format!("{name} {}", state.definition_text(name))
+    })
 }
 
 /// Whether the person lets calls made for `scope` (`host`, `account:NAME`, `session:ID`) ask for the route `name` as an egress: it is a
 /// table of `[network.routes]` whose `share_with` names the scope. `system` and `direct` have no table, so they are never shared.
 pub(crate) fn shared_with(name: &str, scope: &str) -> bool {
-    state().is_some_and(|state| {
+    // A canoa.cfg that cannot be read shares nothing: it may be taking the share back.
+    follow::latest().ok().flatten().is_some_and(|state| {
         let Some(route) = state.routes.get(name) else {
             return false;
         };
@@ -679,22 +779,38 @@ pub(crate) fn shared_with(name: &str, scope: &str) -> bool {
 
 /// What the provider of the route `name` is, for a sentence that says where requests leave by.
 pub(crate) fn provider_of(name: &str) -> Option<String> {
-    let state = state()?;
+    let state = known()?;
     definition(&state, name, "host")
         .ok()
         .map(|(provider, _)| provider)
 }
 
-/// The network of the route the account whose id is `id` names, when it names one.
+/// The network of the route the account whose id is `id` leaves by, when that is not this process's own: the route it names,
+/// or, in a command that runs no host, `[network] route`.
 ///
 /// # Errors
 ///
-/// The account's route is not one the host has, or does not open.
+/// The account's route is not one the host has, or does not open, or canoa.cfg has changed and cannot be read.
 pub(crate) fn account_network(id: &str) -> Result<Option<Arc<Network>>, RouteFailure> {
-    let Some(state) = state() else {
+    let latest = follow::latest()
+        .map_err(|why| failure(&account_route_id(id), FailureKind::Settings, why))?;
+    let Some(state) = latest else {
         return Ok(None);
     };
     account_network_in(&state, id)
+}
+
+/// Runs `call` as the account `id` leaves the host: what it asks of the network on this thread, and the programs it starts,
+/// take the account's route.
+///
+/// # Errors
+///
+/// As [`account_network`]; `call` is then not run.
+pub(crate) fn on_account<T>(id: &str, call: impl FnOnce() -> T) -> Result<T, RouteFailure> {
+    Ok(match account_network(id)? {
+        Some(network) => Network::within(network, call),
+        None => call(),
+    })
 }
 
 /// Opens the named account route for one sign-in, using the sign-in's configuration when no host is serving.
@@ -705,16 +821,17 @@ pub(crate) fn sign_in_route(
 ) -> Result<super::session::Resolved, String> {
     super::reader::install();
     let scope = format!("account:{account}");
-    if let Some(state) = state() {
-        resolve_in(&state, route, &scope)
-    } else {
-        resolve_in(&State::of(config), route, &scope)
+    match follow::latest().map_err(|why| format!("route {route}: {why}"))? {
+        Some(state) => resolve_in(&state, route, &scope),
+        None => resolve_in(&State::of(config), route, &scope),
     }
 }
 
 fn account_network_in(state: &State, id: &str) -> Result<Option<Arc<Network>>, RouteFailure> {
-    let Some(route) = state.accounts.get(id) else {
-        return Ok(None);
+    let route = match state.accounts.get(id) {
+        Some(route) => route,
+        None if state.standalone && state.default != SYSTEM_ROUTE => &state.default,
+        None => return Ok(None),
     };
     Ok(Some(Arc::clone(
         &held(state, route, &format!("account:{id}"))?.network,

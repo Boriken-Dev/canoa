@@ -543,7 +543,7 @@ impl Connection {
         env: &mut Vec<(String, Secret)>,
         notes: &mut Vec<Item>,
     ) -> Result<Option<crate::network::session::SessionNetwork>, String> {
-        let extra = crate::network::session::account_rule(account.0, account.1);
+        let extra = crate::network::session::account_rule(account.0, account.1)?;
         let asked_item = items::network_of(applied);
         if asked_item.is_none() && extra.is_empty() {
             return Ok(None);

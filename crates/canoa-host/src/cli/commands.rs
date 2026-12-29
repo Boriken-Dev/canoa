@@ -645,6 +645,7 @@ fn account_env<'a>(args: &ConfigArgs, front: &'a dyn Front) -> Result<AccountsEn
         }
         loaded => loaded.map_err(Failed::usage)?,
     };
+    crate::network::stand_alone(&config, &layers);
     Ok(AccountsEnv {
         front,
         config_path,
@@ -951,6 +952,7 @@ pub(super) fn options(args: &OptionsArgs, front: &dyn Front) -> Result<(), Faile
             ..crate::options::Asking::default()
         };
         if let Some(account) = &args.account {
+            crate::network::stand_alone(&config, &layers_of(&args.config, front, false)?);
             let home = home_of(front)?;
             let store = crate::accounts::Accounts::open(&config, home.dir())
                 .map_err(|error| Failed::run(error.to_string()))?;

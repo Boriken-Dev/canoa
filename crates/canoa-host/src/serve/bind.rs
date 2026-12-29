@@ -375,6 +375,15 @@ struct BindState<'a> {
     services: Arc<crate::services::Services>,
 }
 
+/// Where the host's canoa.cfg is read again from; none for a host given its configuration alone.
+fn config_store_of(options: &ServeOptions) -> Option<Arc<dyn canoa::config_store::ConfigStore>> {
+    match (&options.account_layers, &options.config_file) {
+        (Some(layers), _) => Some(Arc::new(crate::config_store::LayeredStore::of(layers))),
+        (None, Some(file)) => Some(Arc::new(crate::config_store::FileStore::at(file))),
+        (None, None) => None,
+    }
+}
+
 /// What tells the person of events: it follows canoa.cfg through the host's configuration store, or what the host started with when
 /// it has none. A start that finds the last run in the same home with the same version says the host restarted, another version that
 /// it was updated, and a home with no record is a first run and says nothing.
@@ -386,13 +395,7 @@ fn bind_notices(
     generations: &Arc<crate::generation::Generations>,
     state_db: &Arc<crate::host_db::HostDb>,
 ) -> (Arc<crate::notify::Hub>, Option<crate::notify::run::Record>) {
-    let store: Option<Arc<dyn canoa::config_store::ConfigStore>> =
-        match (&options.account_layers, &options.config_file) {
-            (Some(layers), _) => Some(Arc::new(crate::config_store::LayeredStore::of(layers))),
-            (None, Some(file)) => Some(Arc::new(crate::config_store::FileStore::at(file))),
-            (None, None) => None,
-        };
-    let source = match store {
+    let source = match config_store_of(options) {
         Some(store) => {
             crate::notify::watching(store, options.state_dir.clone(), Arc::clone(generations))
         }
@@ -1377,9 +1380,11 @@ impl Serving {
         canoa::policy::install(Arc::clone(&config.policy));
         // What the host serves of its libraries is one numbered generation, which an installed extension makes the next of.
         let generations = crate::generation::Generations::new(config);
-        crate::network::install(config, &generations).map_err(|error| ServeError::Network {
-            what: error.to_string(),
-        })?;
+        crate::network::install(config, &generations, config_store_of(options)).map_err(
+            |error| ServeError::Network {
+                what: error.to_string(),
+            },
+        )?;
         crate::reach::install_secret_access(config);
         // The agents the harness starts in this process are found on this process's PATH and in the Store's runtimes.
         crate::sources::set_verify_copies(config.store.verify_copies.unwrap_or(false));

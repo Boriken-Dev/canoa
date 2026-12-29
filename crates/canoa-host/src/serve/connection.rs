@@ -1041,46 +1041,52 @@ pub(super) fn give_agent_flow<C: Channel>(
         Vec::new()
     };
     if offer.is_none() {
-        let extra = crate::network::session::account_rule(who.account, &account_env);
-        if !extra.is_empty() {
-            let private = crate::profile::hosted::Private::new("canoa-profile");
-            let ensure = || private.ensure();
-            let services = crate::network::session::Services {
-                private: None,
-                ensure_private: Some(&ensure),
-            };
-            match crate::network::session::start(
-                &canoa::profile_item::RouteEffect::new(),
-                &extra,
-                &services,
-                route_owner.as_ref(),
-            ) {
-                Ok(started) => {
-                    for (name, value) in &started.variables {
-                        if !identity
-                            .iter()
-                            .any(|(each, _)| each.eq_ignore_ascii_case(name))
-                        {
-                            identity.push((name.clone(), value.clone()));
-                        }
-                    }
-                    _account_network = Some((started, private));
+        let private = crate::profile::hosted::Private::new("canoa-profile");
+        let ensure = || private.ensure();
+        let started =
+            crate::network::session::account_rule(who.account, &account_env).and_then(|extra| {
+                if extra.is_empty() {
+                    return Ok(None);
                 }
-                Err(why) => {
-                    if let Some(answer) = error_answer(
-                        first,
-                        -32603,
-                        &format!("the account's network cannot be started: {why}"),
-                    ) {
-                        let _ = channel.send(&answer);
+                let services = crate::network::session::Services {
+                    private: None,
+                    ensure_private: Some(&ensure),
+                };
+                crate::network::session::start(
+                    &canoa::profile_item::RouteEffect::new(),
+                    &extra,
+                    &services,
+                    route_owner.as_ref(),
+                )
+                .map(Some)
+            });
+        match started {
+            Ok(Some(started)) => {
+                for (name, value) in &started.variables {
+                    if !identity
+                        .iter()
+                        .any(|(each, _)| each.eq_ignore_ascii_case(name))
+                    {
+                        identity.push((name.clone(), value.clone()));
                     }
-                    tracing::info!(
-                        entry = served.name,
-                        %peer,
-                        "the account's network could not start, so no agent started: {why}"
-                    );
-                    return;
                 }
+                _account_network = Some((started, private));
+            }
+            Ok(None) => {}
+            Err(why) => {
+                if let Some(answer) = error_answer(
+                    first,
+                    -32603,
+                    &format!("the account's network cannot be started: {why}"),
+                ) {
+                    let _ = channel.send(&answer);
+                }
+                tracing::info!(
+                    entry = served.name,
+                    %peer,
+                    "the account's network could not start, so no agent started: {why}"
+                );
+                return;
             }
         }
     }

@@ -123,11 +123,10 @@ pub(super) fn test(
     params: &Value,
 ) -> Result<Value, Refusal> {
     let owner = owner_of(caller).ok();
+    let open = routes::opener(config);
     super::network_routes::test_over(config, params, &|name| match &owner {
+        _ if !routes::asks_unlock(catalog, config, name) => open(name),
         Some(owner) => routes::network_for(catalog, config, name, owner),
-        None if routes::asks_unlock(catalog, config, name) => {
-            Err(routes::locked_without_a_connection(name))
-        }
-        None => routes::network(Some(name)),
+        None => Err(routes::locked_without_a_connection(name)),
     })
 }

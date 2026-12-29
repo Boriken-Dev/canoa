@@ -440,7 +440,8 @@ pub(super) fn check_named(config: &Config, params: &Value) -> Result<(), Refusal
 }
 
 /// `routes/set` `{"name", "provider", "settings"?}`: makes the route `name`, or changes it. The provider judges the settings first, and
-/// a route it finds wrong is refused with its words. The host reads its routes when it starts.
+/// a route it finds wrong is refused with its words. A running host takes the change at the route's next use, but its own
+/// route is the one it started with.
 pub(super) fn set(
     store: &dyn ConfigStore,
     config: &Config,
@@ -504,7 +505,7 @@ pub(super) fn set(
             name: name.to_owned(),
             provider: provider.to_owned(),
         },
-        restart: true,
+        restart: name == config.network.default_route(),
     }))
 }
 
@@ -538,7 +539,7 @@ pub(super) fn remove(
     write(store, vec![Op::remove(["network", "routes", name])])?;
     Ok(reply(&Removed {
         removed: true,
-        restart: true,
+        restart: false,
     }))
 }
 
@@ -586,14 +587,14 @@ pub(super) fn set_account_route(
     Ok(reply(&AccountRouted {
         account,
         route,
-        restart: true,
+        restart: false,
     }))
 }
 
 /// `routes/test` `{"name", "url"?}`: opens the route and says how it would reach `url` (the first of `[network] endpoints` when
 /// absent): the proxy chosen, the time, and the failure in words.
 pub(super) fn test(config: &Config, params: &Value) -> Result<Value, Refusal> {
-    test_over(config, params, &|name| routes::network(Some(name)))
+    test_over(config, params, &routes::opener(config))
 }
 
 /// [`test`] with the network of the route `name` opened by `open`, which a connection that unlocked the route supplies its own lease

@@ -71,7 +71,13 @@ pub(super) fn call(
         account.usage_id(),
         records_tokens(&account.kind, kind.as_ref()),
     ));
-    let key = format!("{}\0{}", accounts.home_dir().display(), account.usage_id());
+    // A figure read by another route than the account has now is not answered from the cache.
+    let key = format!(
+        "{}\0{}\0{}",
+        accounts.home_dir().display(),
+        account.usage_id(),
+        crate::network::routes::account_route_mark(&account.id)
+    );
     // A refresh asked for drops what is held, so a read that then fails is not followed by an answer from the old one.
     let held = if refresh == Some(true) {
         if let Ok(mut held) = cache.0.lock() {

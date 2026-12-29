@@ -33,6 +33,8 @@ The session picker calls a CLI's own login **This machine's login**. For Claude 
 
 Set `route` on an account to use that route's proxy and TLS settings. A linked or loaded {{ name }} account provider uses this route for host HTTP requests such as usage checks, model listings and repeat sign-ins. Requests and redirects must stay within the HTTP or HTTPS origins declared for the account. An origin includes the scheme, hostname and port. If {{ name }} cannot open the selected route, the request fails with its name.
 
+A route is read from {{ config_file }} when it is used, so one you give an account while {{ name }} runs applies from the account's next request, with no restart; work already under way keeps the route it began with. Nothing is sent another way when a route cannot be resolved: a name that nothing defines, or a {{ config_file }} that no longer reads, refuses the request with the reason. The commands that need no running host (`accounts`, `roles`, `options`) use the account's route too.
+
 ## Roles
 
 A role is a pool named by the work: a planner, an executor, a reviewer, or any you define. It lists, in order, the agents, accounts and models that can do that work, and the first one with usage left serves it.

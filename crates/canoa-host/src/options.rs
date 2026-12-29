@@ -563,15 +563,16 @@ fn digest(text: &str) -> u64 {
 }
 
 /// What a listing the account `held` gave stands under: the account (its id, kind, maker, settings and how many times its
-/// credentials were stored, never a credential), the entry's provider, canoa.cfg's entries and accounts as the host read them, and
-/// how many times the host's accounts and files were said to have moved (a sign-in, a sign-out, a change of an account or of
-/// canoa.cfg). A listing of another state is another key, so it is asked again.
+/// credentials were stored, never a credential), the entry's provider, canoa.cfg's entries and accounts as the host read them, the
+/// route the account leaves by, and how many times the host's accounts and files were said to have moved (a sign-in, a sign-out,
+/// a change of an account or of canoa.cfg). A listing of another state is another key, so it is asked again.
 fn listing_key(built: &kind::Harness, held: &Held) -> String {
     let config = built.config().map_or(0, |config| {
         digest(&format!("{:?}", (&config.entries, &config.accounts)))
     });
+    let route = digest(&crate::network::routes::account_route_mark(held.id()));
     format!(
-        "{}\0{}\0{config:x}\0{}",
+        "{}\0{}\0{config:x}\0{route:x}\0{}",
         built.id(),
         held.stamp(),
         crate::setup::generation()
@@ -995,21 +996,28 @@ fn usage_report_in(
     )?;
     let listed = crate::serve::offered_accounts(config, harness, &[name.to_owned()], &built)?;
     let built = built.offering(store, listed, Vec::new());
-    let report = limits::read(&built, name, account)?;
-    if report.supported {
-        return Ok(UsageRead {
-            report,
-            account: None,
-            keep: true,
-        });
-    }
-    Ok(
-        usage_via_reader(&registry, harness, (&configured, &own), account).unwrap_or(UsageRead {
-            report,
-            account: None,
-            keep: true,
-        }),
-    )
+    // Every way of reading asks as the account leaves the host: its provider, a reader of the stored login, and a program
+    // started to be read.
+    crate::network::routes::on_account(&account.id, || {
+        let report = limits::read(&built, name, account)?;
+        if report.supported {
+            return Ok(UsageRead {
+                report,
+                account: None,
+                keep: true,
+            });
+        }
+        Ok(
+            usage_via_reader(&registry, harness, (&configured, &own), account).unwrap_or(
+                UsageRead {
+                    report,
+                    account: None,
+                    keep: true,
+                },
+            ),
+        )
+    })
+    .map_err(|failure| failure.to_string())?
 }
 
 /// The account's figures from the harness's usage reader, with no session open: read from what the agent stores when the reader

@@ -32,7 +32,9 @@ enum KeySource {
     Account {
         layers: Layers,
         home: PathBuf,
+        /// The account's name, and the id its route and credentials go by.
         name: String,
+        id: String,
         credential: String,
     },
 }
@@ -101,6 +103,7 @@ impl SdkBackend {
                 home,
                 name,
                 credential,
+                ..
             } => {
                 let config = Config::load_layers(layers)
                     .map_err(|error| Failure::new(format!("{CONFIG_FILE}: {error}")))?;
@@ -119,20 +122,19 @@ impl SdkBackend {
         network: &Arc<Network>,
         timeout: Duration,
     ) -> Result<coqui_acp_api::guatiao::library::Object<dyn canoa::sdk::Sdk>, Failure> {
-        let key = self.key()?;
-        let http = HostHttp::new(
-            &self.address,
-            self.info.auth.clone(),
-            key,
-            Arc::clone(network),
-            timeout,
-        );
-        let request = OpenRequest::new(&self.address, &self.settings);
         // An account's key is the account's: its calls leave by the route the account names.
-        let reach = match &self.key {
-            KeySource::Account { name, .. } => crate::reach::account(name),
-            _ => crate::reach::host(),
+        let (network, reach) = match &self.key {
+            KeySource::Account { id, .. } => (
+                crate::network::routes::account_network(id)
+                    .map_err(|why| Failure::new(why.to_string()))?
+                    .unwrap_or_else(|| Arc::clone(network)),
+                crate::reach::account(id),
+            ),
+            _ => (Arc::clone(network), crate::reach::host()),
         };
+        let key = self.key()?;
+        let http = HostHttp::new(&self.address, self.info.auth.clone(), key, network, timeout);
+        let request = OpenRequest::new(&self.address, &self.settings);
         self.with_provider(|provider| provider.open(request, http.into_object(), &reach))?
             .map_err(failure)
     }
@@ -354,6 +356,7 @@ pub(crate) fn backends_of(
                         layers: layers.clone(),
                         home: home.to_path_buf(),
                         name: name.clone(),
+                        id: account.id.clone(),
                         credential: info.credential.clone(),
                     },
                     settings: "{}".to_owned(),

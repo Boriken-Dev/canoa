@@ -161,9 +161,20 @@ pub(crate) struct Extra {
 /// The rule the account a session runs on adds, when its route is named: that route carries the addresses the account sets for the
 /// agent (the endpoints among `variables`), which are its own and which its profile's patterns do not name. No rule when the account
 /// names no route or sets no address.
-pub(crate) fn account_rule(account: Option<&str>, variables: &[(String, String)]) -> Vec<Extra> {
-    let Some(route) = account.and_then(super::routes::account_route) else {
-        return Vec::new();
+///
+/// # Errors
+///
+/// canoa.cfg has changed and cannot be read, so whether the account names a route is not known.
+pub(crate) fn account_rule(
+    account: Option<&str>,
+    variables: &[(String, String)],
+) -> Result<Vec<Extra>, String> {
+    let route = account
+        .map(super::routes::account_route)
+        .transpose()?
+        .flatten();
+    let Some(route) = route else {
+        return Ok(Vec::new());
     };
     let mut hosts: Vec<String> = Vec::new();
     for (_, value) in variables {
@@ -184,11 +195,11 @@ pub(crate) fn account_rule(account: Option<&str>, variables: &[(String, String)]
             hosts.push(host.to_owned());
         }
     }
-    if hosts.is_empty() {
+    Ok(if hosts.is_empty() {
         Vec::new()
     } else {
         vec![Extra { hosts, route }]
-    }
+    })
 }
 
 /// One rule of the table a session's destinations are chosen by: who it is for and the network that carries them.
