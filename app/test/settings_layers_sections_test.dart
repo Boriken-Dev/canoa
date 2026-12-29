@@ -180,14 +180,17 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: HostingPanel(
-          supervisor: HostSupervisor(tool),
-          config: config,
-          onSave: (changed) async {
-            saved.add(changed);
-            return null;
-          },
-          freePort: () async => 7811,
+        // The app shows it in a page that scrolls.
+        body: SingleChildScrollView(
+          child: HostingPanel(
+            supervisor: HostSupervisor(tool),
+            config: config,
+            onSave: (changed) async {
+              saved.add(changed);
+              return null;
+            },
+            freePort: () async => 7811,
+          ),
         ),
       ),
     ));
