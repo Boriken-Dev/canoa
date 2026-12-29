@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/embedded_host.dart';
 import 'fixtures/examples.dart';
+import 'fixtures/own_environment.dart' show ownPrograms;
 import 'fixtures/own_folder.dart';
 
 const _history = '{"format":"coqui-acp-history","version":1,"id":"0f8fad5b-d9cb-469f-a165-70867728950e","origin":{"harness":"claude"}}\n'
@@ -75,8 +76,12 @@ void main() {
       ownFolderMissing('CLAUDE_CONFIG_DIR') ??
       ownFolderMissing('CODEX_HOME');
   test('a session of Claude moves to Codex and shows what was said and what did not carry', () async {
+    // The stand-ins are given logins of their own in the folders the test is pointed at.
+    File('${Platform.environment['CLAUDE_CONFIG_DIR']}/.credentials.json').writeAsStringSync('{"fixture":true}');
+    File('${Platform.environment['CODEX_HOME']}/auth.json').writeAsStringSync('{"OPENAI_API_KEY":"fixture"}');
     final dir = Directory.systemTemp.createTempSync('canoa-move-');
     addTearDown(() => dir.deleteSync(recursive: true));
+    ownPrograms('${dir.path}/person');
     final bin = Directory('${dir.path}/bin')..createSync();
     final work = Directory('${dir.path}/work')..createSync();
     String standin(String name) {
@@ -94,6 +99,8 @@ void main() {
     final control = await supervisedHostControl(host.supervisor).ready();
     final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
     final claude = await host.agent('Claude', decider: (_, _) async => const AcpAllow());
+    // A link left open keeps the session's program running after the host is told to stop, and its folder with it.
+    addTearDown(claude.close);
     final opened = await claude.openSession(cwd: work.path);
     final first = store.addProviderSession(
         title: 'Fix it', agent: 'Claude', peerId: claude.peerId, remoteSessionId: opened.id, cwd: work.path);

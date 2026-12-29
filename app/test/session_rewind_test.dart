@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/embedded_host.dart';
 import 'fixtures/examples.dart';
+import 'fixtures/own_environment.dart' show ownPrograms;
 import 'fixtures/own_folder.dart';
 
 void main() {
@@ -32,6 +33,7 @@ void main() {
       File('$home/.credentials.json').writeAsStringSync('{"fixture":true}');
       final dir = Directory.systemTemp.createTempSync('canoa-rewind-');
       addTearDown(() => dir.deleteSync(recursive: true));
+      ownPrograms('${dir.path}/person');
       final bin = Directory('${dir.path}/bin')..createSync();
       final work = Directory('${dir.path}/work')..createSync();
       final program = '${bin.path}/claude${Platform.isWindows ? '.exe' : ''}';
@@ -49,6 +51,8 @@ void main() {
         'Claude',
         decider: (_, _) async => const AcpAllow(),
       );
+      // A link left open keeps the session's program running after the host is told to stop, and its folder with it.
+      addTearDown(claude.close);
       final opened = await claude.openSession(cwd: work.path);
       final first = store.addProviderSession(
         title: 'Fix it',

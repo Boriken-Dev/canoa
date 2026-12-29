@@ -15,6 +15,22 @@ void ownEnvironment() {
   _set('CANOA_CREDENTIAL_STORE', 'memory');
 }
 
+/// Gives this process, and so a host run in it, homes under [folder] and a `PATH` of the system's folders alone. A host
+/// offers the agents it finds installed and asks each for its models: it is to find none of the person's.
+void ownPrograms(String folder) {
+  for (final (name, path) in [
+    ('HOME', folder),
+    ('USERPROFILE', folder),
+    ('APPDATA', '$folder/AppData/Roaming'),
+    ('LOCALAPPDATA', '$folder/AppData/Local'),
+  ]) {
+    Directory(path).createSync(recursive: true);
+    _set(name, path);
+  }
+  final windows = Platform.environment['SystemRoot'];
+  _set('PATH', Platform.isWindows ? '$windows\\System32;$windows' : '/usr/bin:/bin');
+}
+
 /// This process's variables as the system holds them now, which is what a host run in the process reads.
 Map<String, String> ownVariables() => Map.fromEntries([
   for (final entry in Platform.isWindows ? _windowsEntries() : _posixEntries())
