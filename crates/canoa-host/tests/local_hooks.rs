@@ -548,6 +548,17 @@ fn a_pre_tool_allow_answers_the_question_the_person_would_have_been_asked_with_a
         ran(&seen),
         "the allow did not answer the question: {seen:?}"
     );
+    let recorded = seen
+        .iter()
+        .find(|message| message["method"] == "_dev.boriken.canoa/answered")
+        .unwrap_or_else(|| panic!("the hook's answer was not recorded: {seen:?}"));
+    let params = &recorded["params"];
+    assert_eq!(params["toolCallId"], "rename");
+    assert_eq!(params["answered"]["how"], "profile");
+    assert_eq!(params["answered"]["via"], "host");
+    assert_eq!(params["answered"]["name"], "team");
+    assert_eq!(params["answered"]["kind"], "allow_once");
+    assert!(params["at"].is_string(), "{params:?}");
     // Never the option that remembers: the agent asks about the next call of that kind as well.
     let (turn, seen) = setup.turn(4, &session, "Hello", "no");
     turn.expect("the turn ends");

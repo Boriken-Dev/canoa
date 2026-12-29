@@ -645,6 +645,12 @@ fn launch_agent_program<C: Channel>(
                 .agent(agent.pid())
                 .given(given.clone())
                 .notices(Arc::clone(&shared.notices));
+            let recording = Recording::new(
+                &hosted,
+                &shared.history,
+                &served.name,
+                identity_of.unwrap_or("stdio"),
+            );
             let end = coqui_acp_bridge::relay::relay(
                 &LimitNotice::new(
                     &NoMcp::new(
@@ -656,7 +662,7 @@ fn launch_agent_program<C: Channel>(
                                             &ToolsLayer::new(
                                                 &StoreLayer::new(
                                                     &Layer::new(
-                                                        &Delegating::new(&hosted, conn),
+                                                        &Delegating::new(&recording, conn),
                                                         link,
                                                     ),
                                                     store,
@@ -681,6 +687,7 @@ fn launch_agent_program<C: Channel>(
                 ),
                 &agent,
             );
+            drop(recording);
             drop(hosted);
             end
         }
@@ -692,6 +699,12 @@ fn launch_agent_program<C: Channel>(
                     .agent(agent.pid())
                     .launching(plain_launch_line(identity))
             };
+            let recording = Recording::new(
+                &scoped,
+                &shared.history,
+                &served.name,
+                identity_of.unwrap_or("stdio"),
+            );
             coqui_acp_bridge::relay::relay(
                 &LimitNotice::new(
                     &NoMcp::new(
@@ -703,7 +716,7 @@ fn launch_agent_program<C: Channel>(
                                             &ToolsLayer::new(
                                                 &StoreLayer::new(
                                                     &Layer::new(
-                                                        &Delegating::new(&scoped, conn),
+                                                        &Delegating::new(&recording, conn),
                                                         link,
                                                     ),
                                                     store,
