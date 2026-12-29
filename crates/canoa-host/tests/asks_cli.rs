@@ -743,3 +743,111 @@ fn canoa_run_gets_canoa_asks_and_leaves_an_ask_in_the_homes_store() {
     assert_eq!(listed_json["asks"][0]["title"], "From canoa run");
     assert_eq!(listed_json["asks"][0]["state"], "open");
 }
+
+#[test]
+fn generic_service_command_refuses_agent_marked_and_host_descendant_calls() {
+    let dir = scratch("service-check");
+    let home = dir.join("home");
+    let workspace = dir.join("work");
+    std::fs::create_dir_all(&home).expect("home");
+    std::fs::create_dir_all(&workspace).expect("workspace");
+    let cwd_str = workspace.to_string_lossy().into_owned();
+
+    let added = run_cli(
+        &home,
+        &[
+            "asks",
+            "add",
+            "Check generic service?",
+            "--cwd",
+            &cwd_str,
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+    let id = serde_json::from_slice::<Value>(&added.stdout).unwrap()["ask"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let params = json!({"id": id, "revision": 1, "text": "spoofed"}).to_string();
+
+    // Without a running host, CANOA_AGENT_STARTED must block `canoa service asks answer` just like `canoa asks answer`.
+    let marked = run_cli(
+        &home,
+        &["service", "asks", "answer", "--params", &params],
+        &[(canoa::brand::AGENT_STARTED, "1")],
+    );
+    assert!(
+        !marked.status.success(),
+        "agent-marked `canoa service` must be refused: {marked:?}"
+    );
+    let shown = run_cli(&home, &["asks", "show", &id, "--json"], &[]);
+    let shown_json: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(shown_json["ask"]["state"], "open", "{shown_json}");
+
+    // What reads, and every other service, is as it was: only the person's word on an ask is theirs alone.
+    for (service, method) in [("asks", "list"), ("memory", "list")] {
+        let read = run_cli(
+            &home,
+            &["service", service, method],
+            &[(canoa::brand::AGENT_STARTED, "1")],
+        );
+        assert!(
+            read.status.success(),
+            "`canoa service {service} {method}`: {}",
+            String::from_utf8_lossy(&read.stderr)
+        );
+    }
+
+    // As the person (no mark, no host rejecting ancestry), `canoa service asks answer` succeeds.
+    let ok = run_cli(
+        &home,
+        &["service", "asks", "answer", "--params", &params],
+        &[],
+    );
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+
+    // With a running host in this process, a descendant without CANOA_AGENT_STARTED is refused by ancestry.
+    let hosted = Hosted::start("[host.services.asks]\ntick_ms = 3600000\n");
+    let host_home = hosted.scratch.0.join("home");
+    let added2 = run_cli(
+        &host_home,
+        &["asks", "add", "Hosted check?", "--cwd", &cwd_str, "--json"],
+        &[],
+    );
+    assert!(
+        added2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added2.stderr)
+    );
+    let id2 = serde_json::from_slice::<Value>(&added2.stdout).unwrap()["ask"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let params2 = json!({"id": id2, "revision": 1, "text": "spoofed"}).to_string();
+    let below = run_cli(
+        &host_home,
+        &["service", "asks", "answer", "--params", &params2],
+        &[],
+    );
+    assert!(
+        !below.status.success(),
+        "descendant `canoa service` must be refused: {below:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&below.stderr).contains("what an agent starts does not answer"),
+        "{below:?}"
+    );
+
+    hosted.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -28,17 +28,29 @@ pub fn step(host: &dyn ServiceHost, asks: &Asks, config: &Config, now_ms: i64) -
     let Ok(waiting) = asks.to_send() else {
         return Vec::new();
     };
-    let mut by_session: BTreeMap<String, Vec<Ask>> = BTreeMap::new();
+    let mut by_owner: BTreeMap<(Option<String>, String), Vec<Ask>> = BTreeMap::new();
     for ask in waiting {
-        by_session.entry(ask.session.clone()).or_default().push(ask);
+        by_owner
+            .entry((ask.agent.clone(), ask.session.clone()))
+            .or_default()
+            .push(ask);
     }
     let words = Words::new(config.spanish());
     let moved = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for (session, group) in &by_session {
+        for ((agent, session), group) in &by_owner {
             let (words, moved) = (&words, &moved);
             scope.spawn(move || {
-                let done = session_step(host, asks, config, words, session, group, now_ms);
+                let done = session_step(
+                    host,
+                    asks,
+                    config,
+                    words,
+                    agent.as_deref(),
+                    session,
+                    group,
+                    now_ms,
+                );
                 moved
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -51,11 +63,13 @@ pub fn step(host: &dyn ServiceHost, asks: &Asks, config: &Config, now_ms: i64) -
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn session_step(
     host: &dyn ServiceHost,
     asks: &Asks,
     config: &Config,
     words: &Words,
+    agent: Option<&str>,
     session: &str,
     group: &[Ask],
     now_ms: i64,
@@ -70,14 +84,14 @@ fn session_step(
     if now_ms.saturating_sub(newest) < config.together_ms() {
         return Vec::new();
     }
-    let hold = |why: &str| changes(asks.hold(session, now_ms, why, None));
+    let hold = |why: &str| changes(asks.hold(agent, session, now_ms, why, None));
     if !config.continues() {
         return hold(words.off);
     }
-    let Some(agent) = group.iter().rev().find_map(|ask| ask.agent.clone()) else {
+    let Some(agent) = agent else {
         return hold(words.no_agent);
     };
-    let status = host.session_status(Some(&agent), session);
+    let status = host.session_status(Some(agent), session);
     match status.seat {
         Seat::Unkept => return hold(words.unkept),
         Seat::Closed => return hold(words.closed),
@@ -93,10 +107,10 @@ fn session_step(
     if status.queued > 0 {
         return hold(words.queued);
     }
-    send(host, asks, config, words, &agent, session, now_ms)
+    send(host, asks, config, words, agent, session, now_ms)
 }
 
-/// Claims what waits for `session`, hands over the turn and records what became of it.
+/// Claims what waits for `(agent, session)`, hands over the turn and records what became of it.
 pub fn send(
     host: &dyn ServiceHost,
     asks: &Asks,
@@ -106,7 +120,7 @@ pub fn send(
     session: &str,
     now_ms: i64,
 ) -> Vec<Changed> {
-    let (claim, claimed) = match asks.claim(session, now_ms) {
+    let (claim, claimed) = match asks.claim(Some(agent), session, now_ms) {
         Ok((claim, claimed)) if !claimed.is_empty() => (claim, claimed),
         Ok(_) | Err(_) => return Vec::new(),
     };
@@ -118,8 +132,8 @@ pub fn send(
     );
     let outcome = host.start_turn(Some(agent), session, &turn);
     let after = match outcome.result {
-        TurnResult::Accepted => asks.confirm(session, claim, now_ms),
-        TurnResult::Busy => asks.release(session, claim, now_ms, None),
+        TurnResult::Accepted => asks.confirm(Some(agent), session, claim, now_ms),
+        TurnResult::Busy => asks.release(Some(agent), session, claim, now_ms, None),
         TurnResult::Refused => {
             let why = outcome.why.unwrap_or_else(|| words.refused.to_owned());
             // A limit says when it ends; a turn tried before then would only be refused again, in the person's view.
@@ -127,9 +141,15 @@ pub fn send(
                 .retry_at_ms
                 .filter(|at| *at > now_ms)
                 .unwrap_or_else(|| now_ms.saturating_add(config.retry_ms()));
-            asks.release(session, claim, now_ms, Some((&why, Some(until))))
+            asks.release(
+                Some(agent),
+                session,
+                claim,
+                now_ms,
+                Some((&why, Some(until))),
+            )
         }
-        TurnResult::Unknown => asks.unconfirm(session, claim, now_ms),
+        TurnResult::Unknown => asks.unconfirm(Some(agent), session, claim, now_ms),
     };
     moved.extend(changes(after));
     moved

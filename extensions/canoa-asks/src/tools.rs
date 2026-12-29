@@ -61,10 +61,14 @@ pub struct Who {
 }
 
 impl Who {
+    /// Whether this caller owns `ask` directly (same agent and same session id).
+    fn same_owner(&self, ask: &Ask) -> bool {
+        ask.agent == self.agent && ask.session == self.session
+    }
+
     /// Whether the ask is one this caller may read and change: the session's own, or one of its workspace.
     fn reaches(&self, ask: &Ask) -> bool {
-        ask.session == self.session
-            || (!self.workspace.is_empty() && ask.workspace == self.workspace)
+        self.same_owner(ask) || (!self.workspace.is_empty() && ask.workspace == self.workspace)
     }
 }
 
@@ -197,23 +201,25 @@ fn finish<R: ToValue>(
     outcome: Result<R, Refusal>,
     mut moved: Vec<Changed>,
 ) -> Done {
-    let (told, receipt) = match asks.take_told_as(&who.session, source, now_ms) {
-        Ok((claim, taken)) => {
-            moved.extend(taken.iter().map(|ask| Changed {
-                id: ask.id(),
-                revision: ask.revision,
-                state: ask.state,
-                by: Author::Agent,
-            }));
-            let receipt = (!taken.is_empty()).then(|| receipt(claim, &who.session));
-            (taken.iter().map(told_of).collect::<Vec<Told>>(), receipt)
-        }
-        Err(Fail::Refused(_)) => (Vec::new(), None),
-        Err(Fail::Db(why)) => {
-            tracing::warn!("the asks waiting for a session could not be read: {why}");
-            (Vec::new(), None)
-        }
-    };
+    let (told, receipt) =
+        match asks.take_told_as(who.agent.as_deref(), &who.session, source, now_ms) {
+            Ok((claim, taken)) => {
+                moved.extend(taken.iter().map(|ask| Changed {
+                    id: ask.id(),
+                    revision: ask.revision,
+                    state: ask.state,
+                    by: Author::Agent,
+                }));
+                let receipt =
+                    (!taken.is_empty()).then(|| receipt(claim, who.agent.as_deref(), &who.session));
+                (taken.iter().map(told_of).collect::<Vec<Told>>(), receipt)
+            }
+            Err(Fail::Refused(_)) => (Vec::new(), None),
+            Err(Fail::Db(why)) => {
+                tracing::warn!("the asks waiting for a session could not be read: {why}");
+                (Vec::new(), None)
+            }
+        };
     let note = (!told.is_empty()).then_some(NOTE);
     let result = match outcome {
         Ok(reply) => written(&Sent {
@@ -241,10 +247,11 @@ fn finish<R: ToValue>(
     }
 }
 
-/// The receipt of the sending `claim` of `session`, which the host gives back once it has written the result.
-fn receipt(claim: i64, session: &str) -> String {
+/// The receipt of the sending `claim` of `(agent, session)`, which the host gives back once it has written the result.
+fn receipt(claim: i64, agent: Option<&str>, session: &str) -> String {
     let encoded = Receipt {
         claim,
+        agent: agent.map(str::to_owned),
         session: session.to_owned(),
     };
     typed::to_json(&encoded).unwrap_or_else(|_| format!("{claim}:{session}"))
@@ -262,25 +269,22 @@ pub fn written_to_agent(
     written: bool,
     now_ms: i64,
 ) -> Result<Vec<Changed>, String> {
-    let decoded = match typed::from_json::<Receipt>(receipt) {
-        Ok(decoded) => decoded,
-        Err(_) => {
-            let Some((claim, session)) = receipt.split_once(':') else {
-                return Err("the delivery receipt is malformed".to_owned());
-            };
-            let claim = claim
-                .parse()
-                .map_err(|_| "the delivery receipt claim id is malformed".to_owned())?;
-            Receipt {
-                claim,
-                session: session.to_owned(),
-            }
-        }
-    };
+    let decoded = typed::from_json::<Receipt>(receipt)
+        .map_err(|_| "the delivery receipt is malformed".to_owned())?;
     let marked = if written {
-        asks.confirm(&decoded.session, decoded.claim, now_ms)
+        asks.confirm(
+            decoded.agent.as_deref(),
+            &decoded.session,
+            decoded.claim,
+            now_ms,
+        )
     } else {
-        asks.unconfirm(&decoded.session, decoded.claim, now_ms)
+        asks.unconfirm(
+            decoded.agent.as_deref(),
+            &decoded.session,
+            decoded.claim,
+            now_ms,
+        )
     };
     marked
         .map(|marked| {
@@ -542,7 +546,7 @@ fn list(asks: &Asks, config: &Config, who: &Who, call: &ToolCall) -> Result<List
     };
     let found = match scope {
         Scope::Workspace => asks.of_workspace(&who.workspace),
-        Scope::Session => asks.of_session(&who.session),
+        Scope::Session => asks.of_session(who.agent.as_deref(), &who.session),
     }
     .map_err(|why| Refusal::new(Code::Failed, format!("the asks could not be read: {why}")))?;
     let terms: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
@@ -721,9 +725,7 @@ fn update(
             }
             // Whoever changes it takes it over: the answer is given to the conversation that is working on it now.
             next.session.clone_from(&who.session);
-            if who.agent.is_some() {
-                next.agent.clone_from(&who.agent);
-            }
+            next.agent.clone_from(&who.agent);
             if !who.workspace.is_empty() {
                 next.workspace.clone_from(&who.workspace);
             }
@@ -770,9 +772,7 @@ fn withdraw(
             next.state = State::Withdrawn;
             next.reason = Some(args.reason.trim().to_owned());
             next.session.clone_from(&who.session);
-            if who.agent.is_some() {
-                next.agent.clone_from(&who.agent);
-            }
+            next.agent.clone_from(&who.agent);
             next.revision += 1;
             next.updated_ms = now_ms;
             Ok(next)

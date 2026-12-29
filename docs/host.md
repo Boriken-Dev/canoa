@@ -1494,7 +1494,7 @@ When its input closes the server ends: its waits and subscriptions end with it, 
 {{ program }} asks waiting [--cwd DIR] [--session ID] [--peek] [--stop-hook]
 ```
 
-Every command takes `--json`, which prints the structured record. `list`, `show`, `answer` and `dismiss` are yours: with a host running they go through it, and its windows are told at once; with none they read and write the store themselves. `answer` and `dismiss` are refused in a command an agent's process started. `add`, `update`, `withdraw` and `waiting` are what an agent does: they write the store, and a running host finds what changed within `[host.services.asks] tick_ms` (one second), tells its windows and, for a new ask, tells you.
+Every command takes `--json`, which prints the structured record. `list`, `show`, `answer` and `dismiss` are yours: with a host running they go through it, and its windows are told at once; with none they read and write the store themselves. `answer` and `dismiss` are refused in a command an agent's process started, and so is every `{{ program }} service asks` method but `list` and `read`. `add`, `update`, `withdraw` and `waiting` are what an agent does: they write the store, and a running host finds what changed within `[host.services.asks] tick_ms` (one second), tells its windows and, for a new ask, tells you.
 
 `{{ program }} mcp-asks [--cwd DIR] [--session ID]` is an MCP server on standard input and output with the same five tools a session of {{ name }}'s gets (`ask_add`, `ask_list`, `ask_read`, `ask_update`, `ask_withdraw`), for Claude Code, Codex, Antigravity or any other MCP client you start yourself:
 

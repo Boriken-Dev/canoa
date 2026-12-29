@@ -333,7 +333,7 @@ pub(super) fn external_session(workspace: &str) -> String {
 }
 
 /// What trying to reach a running host on `home` produced.
-enum HostCall<R> {
+pub(super) enum HostCall<R> {
     /// The running host answered.
     Answered(Result<R, Failed>),
     /// No host is listening on this home; fall back to the store on disk.
@@ -342,14 +342,13 @@ enum HostCall<R> {
     Refused(String),
 }
 
-/// Sends one typed control call `method` with `params` to the running host on `home`, if one listens.
-fn call_host<P: ToValue, R: FromValue>(
+/// Sends one control call `method` with JSON-encoded `encoded` parameters to the running host on `home`, if one listens.
+pub(super) fn call_host_encoded(
     home: &Home,
     method: &str,
-    params: &P,
-) -> Result<HostCall<R>, Failed> {
-    let encoded = typed::to_json(params).map_err(Failed::run)?;
-    let carried = serde_json::from_str::<Carried>(&encoded).map_err(Failed::run)?;
+    encoded: &str,
+) -> Result<HostCall<String>, Failed> {
+    let carried = serde_json::from_str::<Carried>(encoded).map_err(Failed::run)?;
     let request = Request::new(RpcId::Number(1), method, Some(carried));
     let wire = serde_json::to_vec(&request).map_err(Failed::run)?;
     let dialed = linked::dial(home, |sealed| {
@@ -403,8 +402,7 @@ fn call_host<P: ToValue, R: FromValue>(
                 }
                 RpcOutcome::Result(value) => {
                     let text = serde_json::to_string(&value).map_err(Failed::run)?;
-                    let decoded: R = typed::from_json(&text).map_err(Failed::run)?;
-                    Ok(HostCall::Answered(Ok(decoded)))
+                    Ok(HostCall::Answered(Ok(text)))
                 }
             }
         }
@@ -415,6 +413,24 @@ fn call_host<P: ToValue, R: FromValue>(
             tracing::debug!("running host could not be reached for {method}: {why}");
             Ok(HostCall::NotRunning)
         }
+    }
+}
+
+/// Sends one typed control call `method` with `params` to the running host on `home`, if one listens.
+fn call_host<P: ToValue, R: FromValue>(
+    home: &Home,
+    method: &str,
+    params: &P,
+) -> Result<HostCall<R>, Failed> {
+    let encoded = typed::to_json(params).map_err(Failed::run)?;
+    match call_host_encoded(home, method, &encoded)? {
+        HostCall::Answered(Ok(text)) => {
+            let decoded: R = typed::from_json(&text).map_err(Failed::run)?;
+            Ok(HostCall::Answered(Ok(decoded)))
+        }
+        HostCall::Answered(Err(failed)) => Ok(HostCall::Answered(Err(failed))),
+        HostCall::NotRunning => Ok(HostCall::NotRunning),
+        HostCall::Refused(why) => Ok(HostCall::Refused(why)),
     }
 }
 
@@ -752,7 +768,7 @@ fn run_waiting(
     let (claim, taken) = match &asks {
         None => (None, Vec::new()),
         Some(asks) if peek => {
-            let rows = asks.of_session(session).map_err(Failed::run)?;
+            let rows = asks.of_session(None, session).map_err(Failed::run)?;
             let waiting = rows
                 .into_iter()
                 .filter(|ask| ask.waiting() && ask.sending == canoa_asks::model::Sending::Idle)
@@ -761,7 +777,7 @@ fn run_waiting(
         }
         Some(asks) => {
             let (claim, taken) = asks
-                .take_told(session, now_ms())
+                .take_told(None, session, now_ms())
                 .map_err(|fail| Failed::run(format!("{fail:?}")))?;
             (Some(claim), taken)
         }
@@ -786,9 +802,9 @@ fn run_waiting(
         && !taken.is_empty()
     {
         let moved = if printed.is_ok() {
-            asks.confirm(session, claim, now_ms())
+            asks.confirm(None, session, claim, now_ms())
         } else {
-            asks.unconfirm(session, claim, now_ms())
+            asks.unconfirm(None, session, claim, now_ms())
         };
         if let Err(why) = moved {
             tracing::warn!("what waited could not be marked: {why:?}");

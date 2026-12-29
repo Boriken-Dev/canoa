@@ -85,6 +85,8 @@ pub struct ClaimItem {
 pub struct ClaimRecord {
     /// Unique across processes (assigned by the database).
     pub id: i64,
+    /// The host's agent name, or `None` for an outside session.
+    pub agent: Option<String>,
     /// The session this claim delivers to.
     pub session: String,
     /// When the claim was taken, in milliseconds since the Unix epoch.
@@ -106,6 +108,8 @@ pub struct ClaimRecord {
 pub struct Receipt {
     /// The claim id assigned in the transaction.
     pub claim: i64,
+    /// The host's agent name, or `None` for an outside session.
+    pub agent: Option<String>,
     /// The session the claim belongs to.
     pub session: String,
 }

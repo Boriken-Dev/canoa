@@ -26,7 +26,7 @@ pub const FILE: &str = "asks.sqlite3";
 /// The schema's name, where its version is kept.
 const SCHEMA: &str = "canoa_asks";
 /// The newest version of the schema.
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 /// How long a fresh external claim is left alone during recovery while its writer may still be flushing output.
 pub const EXTERNAL_CLAIM_STALE_MS: i64 = 30_000;
 
@@ -100,6 +100,7 @@ impl Asks {
             .assigned_key_field("n")
             .index(&["session"])
             .index(&["workspace"])
+            .index(&["agent", "session"])
     }
 
     fn claims_table() -> Table<ClaimRecord> {
@@ -149,6 +150,8 @@ impl Asks {
             .table(&table)
             .table(&claims)
             .step(2, Step::add_table("claims"))
+            .step(3, Step::add_column("claims", "agent"))
+            .step(3, Step::add_index("asks", &["agent", "session"]))
             .build()
             .map_err(|why| why.to_string())?;
         let database = Database::builder(location)
@@ -227,13 +230,17 @@ impl Asks {
         self.find(&Filter::eq("workspace", workspace))
     }
 
-    /// The asks that `session` last made or changed, newest change first.
+    /// The asks that `(agent, session)` last made or changed, newest change first.
     ///
     /// # Errors
     ///
     /// The database's failure.
-    pub fn of_session(&self, session: &str) -> Result<Vec<Ask>, coqui_db::Error> {
-        self.find(&Filter::eq("session", session))
+    pub fn of_session(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+    ) -> Result<Vec<Ask>, coqui_db::Error> {
+        self.find(&owner_filter(agent, session))
     }
 
     fn find(&self, filter: &Filter) -> Result<Vec<Ask>, coqui_db::Error> {
@@ -272,15 +279,20 @@ impl Asks {
         })
     }
 
-    /// Claims, for an outside caller (`canoa asks waiting`, `canoa mcp-asks`), what the person said that `session` has not been
-    /// given: every ask it last made or changed whose person's word is newer than the agent's last, not being sent already. They are
-    /// "being sent" until [`Self::confirm`] or [`Self::unconfirm`] is told the claim; two calls at once cannot both take one.
+    /// Claims, for an outside caller (`canoa asks waiting`, `canoa mcp-asks`), what the person said that `(agent, session)` has not
+    /// been given: every ask it last made or changed whose person's word is newer than the agent's last, not being sent already. They
+    /// are "being sent" until [`Self::confirm`] or [`Self::unconfirm`] is told the claim; two calls at once cannot both take one.
     ///
     /// # Errors
     ///
     /// The database's failure.
-    pub fn take_told(&self, session: &str, now_ms: i64) -> Result<(i64, Vec<Ask>), Fail> {
-        self.claim_as(session, ClaimSource::External, now_ms)
+    pub fn take_told(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        now_ms: i64,
+    ) -> Result<(i64, Vec<Ask>), Fail> {
+        self.claim_as(agent, session, ClaimSource::External, now_ms)
     }
 
     /// [`Self::take_told`] recording `source` as the claimer.
@@ -290,11 +302,12 @@ impl Asks {
     /// The database's failure.
     pub fn take_told_as(
         &self,
+        agent: Option<&str>,
         session: &str,
         source: ClaimSource,
         now_ms: i64,
     ) -> Result<(i64, Vec<Ask>), Fail> {
-        self.claim_as(session, source, now_ms)
+        self.claim_as(agent, session, source, now_ms)
     }
 
     /// The asks of every session that a turn of the host's could carry: waiting for the agent, not being sent, not held back for a
@@ -315,24 +328,30 @@ impl Asks {
         })
     }
 
-    /// Marks as being sent by the standing host, in one transaction, the waiting asks of `session` that are not being sent, and
-    /// answers the unique claim id assigned by the database with them as they were claimed.
+    /// Marks as being sent by the standing host, in one transaction, the waiting asks of `(agent, session)` that are not being sent,
+    /// and answers the unique claim id assigned by the database with them as they were claimed.
     ///
     /// # Errors
     ///
     /// The database's failure.
-    pub fn claim(&self, session: &str, now_ms: i64) -> Result<(i64, Vec<Ask>), Fail> {
-        self.claim_as(session, ClaimSource::Host, now_ms)
+    pub fn claim(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        now_ms: i64,
+    ) -> Result<(i64, Vec<Ask>), Fail> {
+        self.claim_as(agent, session, ClaimSource::Host, now_ms)
     }
 
-    /// Marks as being sent by `source`, in one transaction, the waiting asks of `session` that are not being sent, allocating a
-    /// globally unique claim record with the exact asks and person revisions taken.
+    /// Marks as being sent by `source`, in one transaction, the waiting asks of `(agent, session)` that are not being sent,
+    /// allocating a globally unique claim record with the exact asks and person revisions taken.
     ///
     /// # Errors
     ///
     /// The database's failure.
     pub fn claim_as(
         &self,
+        agent: Option<&str>,
         session: &str,
         source: ClaimSource,
         now_ms: i64,
@@ -340,7 +359,7 @@ impl Asks {
         self.records.write(|tx| {
             let rows = tx.find(
                 &self.table,
-                &Filter::eq("session", session),
+                &owner_filter(agent, session),
                 &Order::asc("n"),
                 usize::MAX,
             )?;
@@ -360,6 +379,7 @@ impl Asks {
                 .collect();
             let record = ClaimRecord {
                 id: 0,
+                agent: agent.map(str::to_owned),
                 session: session.to_owned(),
                 claimed_ms: now_ms,
                 pid: u64::from(std::process::id()),
@@ -391,14 +411,20 @@ impl Asks {
         })
     }
 
-    /// What `claim` carried arrived: each exact ask and revision recorded in `claim` is marked given, and an answered one is
-    /// delivered unless the person has changed it since (it then still waits, for the newer word).
+    /// What `claim` carried arrived: each exact ask and revision recorded in `claim` for `(agent, session)` is marked given, and an
+    /// answered one is delivered unless the person has changed it since (it then still waits, for the newer word).
     ///
     /// # Errors
     ///
     /// The database's failure.
-    pub fn confirm(&self, session: &str, claim: i64, now_ms: i64) -> Result<Vec<Ask>, Fail> {
-        self.settle_claim(session, claim, now_ms, |ask| {
+    pub fn confirm(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        claim: i64,
+        now_ms: i64,
+    ) -> Result<Vec<Ask>, Fail> {
+        self.settle_claim(agent, session, claim, now_ms, |ask| {
             ask.told_rev = ask.sending_rev;
             ask.told_ms = Some(now_ms);
             ask.told_thread = ask.sending_thread;
@@ -416,31 +442,33 @@ impl Asks {
     /// The database's failure.
     pub fn release(
         &self,
+        agent: Option<&str>,
         session: &str,
         claim: i64,
         now_ms: i64,
         held: Option<(&str, Option<i64>)>,
     ) -> Result<Vec<Ask>, Fail> {
-        self.settle_claim(session, claim, now_ms, |ask| {
+        self.settle_claim(agent, session, claim, now_ms, |ask| {
             ask.sending = Sending::Idle;
             ask.held = held.map(|(why, _)| why.to_owned());
             ask.held_until_ms = held.and_then(|(_, until)| until);
         })
     }
 
-    /// Records why the waiting asks of `session` are not being sent now, without claiming them.
+    /// Records why the waiting asks of `(agent, session)` are not being sent now, without claiming them.
     ///
     /// # Errors
     ///
     /// The database's failure.
     pub fn hold(
         &self,
+        agent: Option<&str>,
         session: &str,
         now_ms: i64,
         why: &str,
         until_ms: Option<i64>,
     ) -> Result<Vec<Ask>, Fail> {
-        self.mark(session, now_ms, |ask| {
+        self.mark(agent, session, now_ms, |ask| {
             if !(ask.waiting() && ask.sending == Sending::Idle)
                 || (ask.held.as_deref() == Some(why) && ask.held_until_ms == until_ms)
             {
@@ -457,8 +485,14 @@ impl Asks {
     /// # Errors
     ///
     /// The database's failure.
-    pub fn unconfirm(&self, session: &str, claim: i64, now_ms: i64) -> Result<Vec<Ask>, Fail> {
-        self.settle_claim(session, claim, now_ms, |ask| {
+    pub fn unconfirm(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        claim: i64,
+        now_ms: i64,
+    ) -> Result<Vec<Ask>, Fail> {
+        self.settle_claim(agent, session, claim, now_ms, |ask| {
             ask.sending = Sending::NotConfirmed;
         })
     }
@@ -564,10 +598,11 @@ impl Asks {
         })
     }
 
-    /// Applies `edit` to the asks and revisions recorded in `claim` (when owned by `session`) that it still carries, one
+    /// Applies `edit` to the asks and revisions recorded in `claim` (when owned by `(agent, session)`) that it still carries, one
     /// taken over by another conversation since included, then retires `claim`.
     fn settle_claim(
         &self,
+        agent: Option<&str>,
         session: &str,
         claim: i64,
         now_ms: i64,
@@ -578,7 +613,7 @@ impl Asks {
             let Some(held) = tx.get(&self.claims, &claim_key)? else {
                 return Ok(Vec::new());
             };
-            if held.row.session != session {
+            if held.row.agent.as_deref() != agent || held.row.session != session {
                 return Ok(Vec::new());
             }
             let mut changed = Vec::new();
@@ -605,9 +640,10 @@ impl Asks {
         })
     }
 
-    /// Applies `edit` to each ask of `session`, writing the ones it changed; answers those.
+    /// Applies `edit` to each ask of `(agent, session)`, writing the ones it changed; answers those.
     fn mark(
         &self,
+        agent: Option<&str>,
         session: &str,
         now_ms: i64,
         mut edit: impl FnMut(&mut Ask) -> bool,
@@ -615,7 +651,7 @@ impl Asks {
         self.records.write(|tx| {
             let rows = tx.find(
                 &self.table,
-                &Filter::eq("session", session),
+                &owner_filter(agent, session),
                 &Order::asc("n"),
                 usize::MAX,
             )?;
@@ -638,6 +674,15 @@ impl Asks {
             Ok::<_, Fail>(changed)
         })
     }
+}
+
+/// Filter matching asks owned by `(agent, session)`.
+fn owner_filter(agent: Option<&str>, session: &str) -> Filter {
+    let by_agent = match agent {
+        Some(agent) => Filter::eq("agent", agent),
+        None => Filter::is_null("agent"),
+    };
+    by_agent.and(Filter::eq("session", session))
 }
 
 /// Whether `pid` is known not to be alive on this host without unsafe OS calls.

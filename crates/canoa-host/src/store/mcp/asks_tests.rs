@@ -184,3 +184,68 @@ fn the_folder_a_session_was_opened_with_is_its_workspace_and_another_folder_sees
     assert!(said(&call(&url_one, &token_one, "ask_list", &json!({})))["from_the_person"].is_null());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn two_agents_returning_the_same_session_id_in_different_folders_do_not_cross_boundaries() {
+    let dir = home("same-session-id");
+    let work_a = dir.join("repo_a");
+    let work_b = dir.join("repo_b");
+    std::fs::create_dir_all(&work_a).unwrap();
+    std::fs::create_dir_all(&work_b).unwrap();
+    let services = kept_over(dir.clone(), "", &[]);
+    let hub = hub_over(&services);
+
+    let open_for = |agent: &str, cwd: &std::path::Path| {
+        let link = hub
+            .for_agent(Some(&[Grant::Services].into()), false, Some(agent), false)
+            .expect("a link");
+        opened(&link, false, &http_capabilities());
+        let request = link.client_said(session_in(2, &cwd.to_string_lossy()));
+        let server = servers(&request)
+            .into_iter()
+            .find(|server| server["name"] == ASKS)
+            .expect("the asks server");
+        let token = server["headers"][0]["value"]
+            .as_str()
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .expect("a bearer")
+            .to_owned();
+        let url = server["url"].as_str().expect("a url").to_owned();
+        link.agent_said(&answer(
+            2,
+            &json!({"sessionId": "s1", "modes": mode_list()}),
+        ));
+        (link, url, token)
+    };
+
+    let (_link_a, url_a, token_a) = open_for("claude", &work_a);
+    let (_link_b, url_b, token_b) = open_for("codex", &work_b);
+
+    let added = text_of(&call(
+        &url_a,
+        &token_a,
+        "ask_add",
+        &json!({"title": "Claude only", "meanwhile": "Going on"}),
+    ));
+    let id = added["ask"]["id"].as_str().expect("id").to_owned();
+
+    // Codex with the same sessionId in another folder sees nothing and cannot read Claude's ask.
+    let list_b = text_of(&call(&url_b, &token_b, "ask_list", &json!({})));
+    assert_eq!(list_b["total"], 0, "{list_b}");
+    let read_b = text_of(&call(&url_b, &token_b, "ask_read", &json!({"id": id})));
+    assert_eq!(read_b["error"], "not_found", "{read_b}");
+
+    // Answering Claude's ask is delivered to Claude, never stolen by Codex.
+    services
+        .control(
+            "asks/answer",
+            &json!({"id": id, "revision": 1, "text": "Only for Claude"}),
+        )
+        .expect("answered");
+    let poll_b = text_of(&call(&url_b, &token_b, "ask_list", &json!({})));
+    assert!(poll_b["from_the_person"].is_null(), "{poll_b}");
+    let poll_a = text_of(&call(&url_a, &token_a, "ask_list", &json!({})));
+    assert_eq!(poll_a["from_the_person"][0]["text"], "Only for Claude");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

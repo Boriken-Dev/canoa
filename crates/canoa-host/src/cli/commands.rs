@@ -719,6 +719,21 @@ pub(super) fn service(args: ServiceArgs, front: &dyn Front) -> Result<(), Failed
     } else {
         serde_json::from_str(&text).map_err(|_| Failed::usage("the parameters are not JSON"))?
     };
+    let full = format!("{id}/{method}");
+    // The person's word on an ask is checked here as `canoa asks answer` checks it: the mark, then the running host.
+    if id == canoa_asks::SERVICE && !canoa_asks::control::reads(&method) {
+        if crate::agent_mark::carried() {
+            return Err(Failed::run(format!(
+                "only the person answers or dismisses an ask: {} is set here",
+                crate::agent_mark::NAME
+            )));
+        }
+        match super::asks::call_host_encoded(&env.home, &full, &params.to_string())? {
+            super::asks::HostCall::Answered(answer) => return print(front, &answer?),
+            super::asks::HostCall::Refused(why) => return Err(Failed::run(why)),
+            super::asks::HostCall::NotRunning => {}
+        }
+    }
     let layers = layers_of(&config, front, false)?;
     let host = Arc::new(crate::services::HostServices::new(
         &env.config,
@@ -728,7 +743,7 @@ pub(super) fn service(args: ServiceArgs, front: &dyn Front) -> Result<(), Failed
     let state = crate::host_db::HostDb::kept(Some(env.home.dir()));
     let services = crate::services::Services::new_in(host, state);
     let answer = services
-        .control(&format!("{id}/{method}"), &params)
+        .control(&full, &params)
         .map_err(|(why, message)| match why {
             crate::services::Failure::NoMethod | crate::services::Failure::BadParams => {
                 Failed::usage(message)

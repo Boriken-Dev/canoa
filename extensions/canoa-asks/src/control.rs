@@ -65,6 +65,12 @@ fn bad(reply: ControlReply) -> Handled {
     Handled { reply, moved: None }
 }
 
+/// Whether `method` only reads: every other one writes the person's word or acts on it.
+#[must_use]
+pub fn reads(method: &str) -> bool {
+    matches!(method, "list" | "read")
+}
+
 /// Answers the control method `call` (without its namespace).
 pub fn run(asks: &Asks, call: &ControlCall, now_ms: i64) -> Handled {
     match call.method.as_str() {

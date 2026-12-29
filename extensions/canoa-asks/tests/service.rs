@@ -176,7 +176,18 @@ impl Rig {
     }
 
     fn tool(&self, session: &str, folder: Option<&str>, tool: &str, arguments: &str) -> Reply {
-        let (reply, receipt) = self.unwritten(session, folder, tool, arguments);
+        self.tool_as(Some("agent"), session, folder, tool, arguments)
+    }
+
+    fn tool_as(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        folder: Option<&str>,
+        tool: &str,
+        arguments: &str,
+    ) -> Reply {
+        let (reply, receipt) = self.unwritten_as(agent, session, folder, tool, arguments);
         if let Some(receipt) = receipt {
             self.written(receipt, true);
         }
@@ -191,10 +202,21 @@ impl Rig {
         tool: &str,
         arguments: &str,
     ) -> (Reply, Option<String>) {
+        self.unwritten_as(Some("agent"), session, folder, tool, arguments)
+    }
+
+    fn unwritten_as(
+        &self,
+        agent: Option<&str>,
+        session: &str,
+        folder: Option<&str>,
+        tool: &str,
+        arguments: &str,
+    ) -> (Reply, Option<String>) {
         let call = ToolCall::new(tool, arguments)
             .in_session(Some(session.to_owned()), Vec::new())
             .in_folder(folder.map(str::to_owned))
-            .in_agent(Some("agent".to_owned()));
+            .in_agent(agent.map(str::to_owned));
         let outcome = AsksService
             .call(self.context.clone(), call, &NoReach)
             .unwrap();
@@ -1566,7 +1588,7 @@ fn confirm_touches_only_the_exact_rows_and_revisions_its_claim_took() {
     rig.answer(&id1);
 
     let asks = Asks::open(&rig.host.state_dir("asks").unwrap()).unwrap();
-    let (claim1, claimed) = asks.claim("s1", 10_000).unwrap();
+    let (claim1, claimed) = asks.claim(Some("agent"), "s1", 10_000).unwrap();
     assert_eq!(claimed.len(), 1);
     assert_eq!(claimed[0].id(), id1);
 
@@ -1582,8 +1604,16 @@ fn confirm_touches_only_the_exact_rows_and_revisions_its_claim_took() {
     })
     .unwrap();
 
+    // Confirming with the wrong agent touches nothing.
+    assert!(
+        asks.confirm(Some("other"), "s1", claim1, 10_004)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(rig.ask_now(&id1)["delivery"], "sending");
+
     // Confirming claim1 must only touch id1, never id2.
-    asks.confirm("s1", claim1, 10_005).unwrap();
+    asks.confirm(Some("agent"), "s1", claim1, 10_005).unwrap();
     assert_eq!(rig.ask_now(&id1)["state"], "delivered");
     assert_eq!(rig.ask_now(&id2)["state"], "answered");
     assert_eq!(rig.ask_now(&id2)["delivery"], "sending");
@@ -1643,7 +1673,7 @@ fn starting_host_leaves_a_fresh_external_claim_alone() {
     let id = added.added.expect("added id");
     rig.answer(&id);
 
-    let (claim, claimed) = asks.take_told("ext:live", now).unwrap();
+    let (claim, claimed) = asks.take_told(None, "ext:live", now).unwrap();
     assert_eq!(claimed.len(), 1);
 
     // Standing host starts immediately afterward: it must leave the fresh external claim in flight.
@@ -1651,7 +1681,7 @@ fn starting_host_leaves_a_fresh_external_claim_alone() {
     assert_eq!(rig.ask_now(&id)["delivery"], "sending");
 
     // The live outside process finishes writing and confirms.
-    let confirmed = asks.confirm("ext:live", claim, now + 5).unwrap();
+    let confirmed = asks.confirm(None, "ext:live", claim, now + 5).unwrap();
     assert_eq!(confirmed.len(), 1);
     assert_eq!(rig.ask_now(&id)["delivery"], "given");
     assert_eq!(rig.ask_now(&id)["state"], "delivered");
@@ -1709,19 +1739,19 @@ fn claims_at_the_same_millisecond_get_distinct_database_ids() {
     let id2 = rig.tool("s1", Some(&work), "ask_add", ADD).id();
     rig.answer(&id1);
     let asks = Asks::open(&rig.host.state_dir("asks").unwrap()).unwrap();
-    let (claim1, taken1) = asks.claim("s1", 50_000).unwrap();
+    let (claim1, taken1) = asks.claim(Some("agent"), "s1", 50_000).unwrap();
     assert_eq!(taken1.len(), 1);
     rig.answer(&id2);
-    let (claim2, taken2) = asks.claim("s1", 50_000).unwrap();
+    let (claim2, taken2) = asks.claim(Some("agent"), "s1", 50_000).unwrap();
     assert_eq!(taken2.len(), 1);
     assert_ne!(claim1, claim2);
     assert!(claim2 > claim1);
     // Confirming claim1 does not touch claim2's ask.
-    asks.confirm("s1", claim1, 50_001).unwrap();
+    asks.confirm(Some("agent"), "s1", claim1, 50_001).unwrap();
     assert_eq!(rig.ask_now(&id1)["state"], "delivered");
     assert_eq!(rig.ask_now(&id2)["delivery"], "sending");
     // Unconfirming claim2 leaves id2 not_confirmed, never waiting.
-    asks.unconfirm("s1", claim2, 50_002).unwrap();
+    asks.unconfirm(Some("agent"), "s1", claim2, 50_002).unwrap();
     assert_eq!(rig.ask_now(&id2)["delivery"], "not_confirmed");
 }
 
@@ -1739,7 +1769,7 @@ fn stale_external_claim_is_recovered_to_not_confirmed_and_never_auto_resent() {
     let id = added.added.expect("id");
     rig.answer(&id);
 
-    let (claim, claimed) = asks.take_told("ext:stale", 1_000).unwrap();
+    let (claim, claimed) = asks.take_told(None, "ext:stale", 1_000).unwrap();
     assert_eq!(claimed.len(), 1);
 
     // Before the grace window passes, recovery leaves the external claim alone.
@@ -1754,7 +1784,11 @@ fn stale_external_claim_is_recovered_to_not_confirmed_and_never_auto_resent() {
     assert_eq!(expired, 1);
     assert_eq!(rig.ask_now(&id)["delivery"], "not_confirmed");
     // A late confirmation for the retired claim touches nothing.
-    assert!(asks.confirm("ext:stale", claim, 99_000).unwrap().is_empty());
+    assert!(
+        asks.confirm(None, "ext:stale", claim, 99_000)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(rig.ask_now(&id)["delivery"], "not_confirmed");
 }
 
@@ -1870,15 +1904,114 @@ fn migration_from_schema_v1_preserves_asks_and_recovers_legacy_in_flight() {
     assert_eq!(a3.sending, Sending::NotConfirmed);
 
     // New asks continue the assigned key sequence and new claims work on migrated rows.
-    let (claim, claimed) = asks.claim("s1", 600).unwrap();
+    let (claim, claimed) = asks.claim(Some("claude"), "s1", 600).unwrap();
     assert!(claim > 0);
     assert_eq!(claimed.len(), 1);
     assert_eq!(claimed[0].id(), "a2");
-    asks.confirm("s1", claim, 601).unwrap();
+    asks.confirm(Some("claude"), "s1", claim, 601).unwrap();
     assert_eq!(asks.get("a2").unwrap().unwrap().state, State::Delivered);
 
     drop(asks);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn two_agents_with_the_same_session_id_in_different_workspaces_stay_separate() {
+    let rig = Rig::new();
+    let work_a = rig.folder("work_a");
+    let work_b = rig.folder("work_b");
+
+    let id_a = rig
+        .tool_as(Some("claude"), "s1", Some(&work_a), "ask_add", ADD)
+        .id();
+
+    // Another agent with the exact same session id in a different folder sees nothing and cannot read or change it.
+    let list_b = rig.tool_as(Some("codex"), "s1", Some(&work_b), "ask_list", "{}");
+    assert_eq!(
+        list_b.body["total"], 0,
+        "must not list another agent's ask: {}",
+        list_b.body
+    );
+    let read_b = rig.tool_as(
+        Some("codex"),
+        "s1",
+        Some(&work_b),
+        "ask_read",
+        &format!(r#"{{"id":"{id_a}"}}"#),
+    );
+    assert!(
+        read_b.error && read_b.body["error"] == "not_found",
+        "{}",
+        read_b.body
+    );
+    let update_b = rig.tool_as(
+        Some("codex"),
+        "s1",
+        Some(&work_b),
+        "ask_update",
+        &format!(r#"{{"id":"{id_a}","revision":1,"title":"Hijacked"}}"#),
+    );
+    assert!(
+        update_b.error && update_b.body["error"] == "not_found",
+        "{}",
+        update_b.body
+    );
+
+    // Answering claude's ask must not be claimed or consumed by codex with the same session id.
+    rig.answer(&id_a);
+    let poll_b = rig.tool_as(Some("codex"), "s1", Some(&work_b), "ask_list", "{}");
+    assert!(
+        poll_b.told().is_empty(),
+        "codex must not consume claude's answer: {}",
+        poll_b.body
+    );
+    let poll_a = rig.tool_as(Some("claude"), "s1", Some(&work_a), "ask_list", "{}");
+    assert_eq!(poll_a.told().len(), 1);
+    assert_eq!(poll_a.told()[0]["id"], id_a);
+
+    // Delivery separates turns by (agent, session), never merging two agents' asks into one turn.
+    let id_a2 = rig
+        .tool_as(Some("claude"), "s1", Some(&work_a), "ask_add", ADD)
+        .id();
+    let id_b2 = rig
+        .tool_as(Some("codex"), "s1", Some(&work_b), "ask_add", ADD)
+        .id();
+    rig.answer(&id_a2);
+    rig.answer(&id_b2);
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    rig.step("{}", later());
+    let turns = rig.turns();
+    assert_eq!(turns.len(), 2, "each agent gets its own turn: {turns:?}");
+    let by_agent: BTreeMap<String, Vec<String>> = turns
+        .into_iter()
+        .map(|(agent, _, turn)| (agent, turn.refs))
+        .collect();
+    assert_eq!(by_agent.get("claude"), Some(&vec![id_a2]));
+    assert_eq!(by_agent.get("codex"), Some(&vec![id_b2]));
+
+    // Another session of the SAME workspace can still take over an open ask and receive its answer.
+    let id_take = rig
+        .tool_as(Some("claude"), "s1", Some(&work_a), "ask_add", ADD)
+        .id();
+    let taken = rig.tool_as(
+        None,
+        "ext:work_a",
+        Some(&work_a),
+        "ask_update",
+        &format!(r#"{{"id":"{id_take}","revision":1,"say":"Taking over"}}"#),
+    );
+    assert!(!taken.error, "{}", taken.body);
+    assert!(taken.body["ask"]["agent"].is_null());
+    assert_eq!(taken.body["ask"]["session"], "ext:work_a");
+    rig.answer(&id_take);
+    assert!(
+        rig.tool_as(Some("claude"), "s1", Some(&work_a), "ask_list", "{}")
+            .told()
+            .is_empty()
+    );
+    let got = rig.tool_as(None, "ext:work_a", Some(&work_a), "ask_list", "{}");
+    assert_eq!(got.told().len(), 1);
+    assert_eq!(got.told()[0]["id"], id_take);
 }
 
 #[test]
