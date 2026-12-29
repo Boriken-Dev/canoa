@@ -533,6 +533,15 @@ fn claude(args: &[String]) {
     let mut background: Option<Background> = None;
     let reports_delivery =
         flag(args, "resume").is_some() && std::env::var_os("STANDIN_OWN_FIRST").is_some();
+    let init = || {
+        let mut init = json!({"type": "system", "subtype": "init", "cwd": cwd, "session_id": session,
+            "claude_code_version": version(), "tools": ["Write"], "mcp_servers": [], "model": "standin-small",
+            "permissionMode": "default"});
+        if reports_delivery {
+            init["capabilities"] = json!(["msg_lifecycle_v1"]);
+        }
+        send(&init);
+    };
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
@@ -581,13 +590,7 @@ fn claude(args: &[String]) {
                 send(&json!({"type": "control_response",
                     "response": {"subtype": "success", "request_id": id, "response": response}}));
                 if subtype == "initialize" {
-                    let mut init = json!({"type": "system", "subtype": "init", "cwd": cwd, "session_id": session,
-                        "claude_code_version": version(), "tools": ["Write"], "mcp_servers": [], "model": "standin-small",
-                        "permissionMode": "default"});
-                    if reports_delivery {
-                        init["capabilities"] = json!(["msg_lifecycle_v1"]);
-                    }
-                    send(&init);
+                    init();
                 }
             }
             Some("user") => {
@@ -600,9 +603,13 @@ fn claude(args: &[String]) {
                     std::process::exit(3);
                 }
                 if reports_delivery {
+                    // Each turn begins with one, as the program's own do; a host that listens only since the session
+                    // was opened missed the first.
+                    init();
                     if turn == 1 {
                         let notice = Some(json!({"kind": "task-notification"}));
                         turn_of(&session, "An earlier task ended.", notice, false);
+                        init();
                     }
                     send(
                         &json!({"type": "command_lifecycle", "command_uuid": message["uuid"],
