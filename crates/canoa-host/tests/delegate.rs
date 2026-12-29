@@ -596,8 +596,17 @@ fn a_key_delegates_only_to_entries_that_list_it_and_inside_its_working_roots() {
         let task: Value =
             serde_json::from_str(&say(rpc, &session, "Delegate open Say fine")).expect("a task");
         let id = task["taskId"].as_str().expect("an id");
-        let done: Value = serde_json::from_str(&say(rpc, &session, &format!("Status {id} 20000")))
-            .expect("a status");
+        // The wait ends when the state changes, which it does as the task begins too.
+        let limit = Instant::now() + WAIT;
+        let done = loop {
+            let status: Value =
+                serde_json::from_str(&say(rpc, &session, &format!("Status {id} 20000")))
+                    .expect("a status");
+            if !["submitted", "working"].contains(&status["state"].as_str().unwrap_or("")) {
+                break status;
+            }
+            assert!(Instant::now() < limit, "the task did not end: {status}");
+        };
         // The session's folder is inside the roots, a link in it that leads out is not.
         let behind = session_in(rpc, &roots.join("door"));
         let outside = say(rpc, &behind, "Delegate open hi");
