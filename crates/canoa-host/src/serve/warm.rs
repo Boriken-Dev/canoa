@@ -322,7 +322,7 @@ mod tests {
             serde_json::Value::String(executable.to_string_lossy().into_owned()),
         );
         map.insert("warm_ahead".to_owned(), serde_json::json!(1));
-        let registry = Arc::new(kind::registry(None).expect("a registry"));
+        let registry = kind::registry(None).expect("a registry");
         Harness::new(
             &registry,
             "claude",

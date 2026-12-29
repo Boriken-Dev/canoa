@@ -299,15 +299,10 @@ pub(crate) fn libraries(config: &Config) -> LoadedRegistries {
             let checked = match config
                 .extensions
                 .iter()
-                .find(|each| &each.origin == origin && each.check.is_some())
-                .or_else(|| {
-                    config
-                        .extensions
-                        .iter()
-                        .find(|each| !entry && each.name == name)
-                }) {
+                .find(|each| !entry && each.name == name && each.check.is_some())
+            {
                 Some(extension) => Checked::extension(extension),
-                None => Checked::named(origin),
+                None => Checked::configured(origin, &config.extensions),
             };
             // A library is opened once per process, so a later reader gets the registry the first one made.
             match crate::generation::open(&checked) {
@@ -343,7 +338,7 @@ pub(crate) fn extension_digest(extension: &crate::config::Extension) -> String {
 }
 
 /// Has each of `registries` answer, to the libraries it loaded, for the others too, its own providers first: a script provider's
-/// `host.providers(kind)`, `get` and `bind` then find a provider of any of them (and, since `provider::open` makes the libraries this
+/// `host.providers(kind)`, `get` and `bind` then find a provider of any of them (and, since `generation::open` makes the libraries this
 /// program carries every registry's peer, of those). The registries stay apart, each under its origin's name, and only what a host
 /// answers is joined.
 pub(crate) fn join(registries: &[Arc<Registry>]) {

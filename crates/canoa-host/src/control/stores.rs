@@ -60,12 +60,20 @@ pub(crate) struct Stores {
 
 /// Checks the bytes of an extension the Store installed against the digest it recorded, before any of it is loaded, so a file that
 /// changed since is not run. An extension named by hand has no digest to check.
+#[cfg(test)]
 pub(crate) fn verify_extension(extension: &crate::config::Extension) -> Result<(), String> {
+    checked_extension(extension).map(|_| ())
+}
+
+/// The verified member digests, when the extension records a whole tree.
+pub(crate) fn checked_extension(
+    extension: &crate::config::Extension,
+) -> Result<Option<coqui_aos::TreeDigest>, String> {
     use sha2::Digest as _;
 
     use crate::config::{ExtensionCheck, Origin};
     let Some(check) = &extension.check else {
-        return Ok(());
+        return Ok(None);
     };
     match (check, &extension.origin) {
         (ExtensionCheck::File { sha256 }, Origin::Library(path)) => {
@@ -73,7 +81,7 @@ pub(crate) fn verify_extension(extension: &crate::config::Extension) -> Result<(
                 .map_err(|error| format!("{} cannot be read: {error}", path.display()))?;
             let got = data_encoding::HEXLOWER.encode(&sha2::Sha256::digest(&bytes));
             if got.eq_ignore_ascii_case(sha256) {
-                Ok(())
+                Ok(None)
             } else {
                 Err("the library no longer has the SHA-256 the Store recorded for it".to_owned())
             }
@@ -95,7 +103,7 @@ pub(crate) fn verify_extension(extension: &crate::config::Extension) -> Result<(
             )
             .map_err(|error| format!("{} cannot be read: {error}", root.display()))?;
             if found.digest == wanted {
-                Ok(())
+                Ok(Some(found))
             } else {
                 Err("the folder no longer has the tree digest the Store recorded for it".to_owned())
             }

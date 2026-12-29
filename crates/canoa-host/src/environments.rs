@@ -86,6 +86,7 @@ fn to_guatiao(settings: &Map<String, Value>) -> Result<coqui_acp_api::guatiao::V
 /// is wanted and kept, so that what an instance holds (a link, a proof) is held once.
 pub(crate) struct Environments {
     configured: IndexMap<String, EnvironmentConfig>,
+    extensions: Vec<crate::config::Extension>,
     /// Where the providers come from. Libraries are loaded when the first environment that needs one is made: loading a library
     /// costs, so a host that names no environment never does.
     base: Base,
@@ -131,6 +132,7 @@ impl Environments {
     fn over(config: &Config, base: Base) -> Arc<Self> {
         Arc::new(Self {
             configured: config.environments.clone(),
+            extensions: config.extensions.clone(),
             base,
             found_in: Mutex::new(None),
             built_in: Mutex::new(None),
@@ -150,6 +152,7 @@ impl Environments {
     ) -> Arc<Self> {
         Arc::new(Self {
             configured,
+            extensions: Vec::new(),
             base: Base::Registries(
                 registries
                     .into_iter()
@@ -190,7 +193,8 @@ impl Environments {
             let Some(origin) = &environment.origin else {
                 continue;
             };
-            match crate::generation::open(&crate::generation::Checked::named(origin)) {
+            let checked = crate::generation::Checked::configured(origin, &self.extensions);
+            match crate::generation::open(&checked) {
                 Ok(registry) => registries.push((name.clone(), registry)),
                 Err(why) => {
                     tracing::warn!(environment = name, "its provider is not loaded: {why}");

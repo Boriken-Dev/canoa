@@ -26,11 +26,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use canoa::connection_layer::ConnectionLayer;
 use canoa::session_service::SessionService;
 use canoa::store::extension::StoreExtension;
-use coqui_acp_api::guatiao::library::Registry;
+use coqui_acp_api::guatiao::library::{ImportSearch, LoadError, Registry};
 use coqui_acp_api::guatiao::{List, TryAsRef, Value};
 
-use crate::config::{Config, Origin};
+use crate::config::{Config, Extension, ExtensionCheck, Origin};
 use crate::control::providers::LoadedRegistries;
+use crate::provider::ProviderError;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -47,7 +48,7 @@ struct Key {
 }
 
 /// One library's place in the cache: filled by the first caller to open it, awaited by the others.
-type Slot = Arc<OnceLock<Result<Arc<Registry>, String>>>;
+type Slot = Arc<OnceLock<Result<Arc<Registry>, OpenError>>>;
 
 /// Every library this process opened, in the order they were. Append-only: a native image cannot be unmapped safely, and its
 /// first registry owns the host it keeps.
@@ -81,13 +82,15 @@ pub(crate) enum OpenError {
     Tampered(Tampered),
     /// The loader's words.
     Load(String),
+    /// The source's words.
+    Source(String),
 }
 
 impl core::fmt::Display for OpenError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Tampered(tampered) => tampered.fmt(f),
-            Self::Load(why) => f.write_str(why),
+            Self::Load(why) | Self::Source(why) => f.write_str(why),
         }
     }
 }
@@ -95,6 +98,18 @@ impl core::fmt::Display for OpenError {
 impl From<OpenError> for String {
     fn from(error: OpenError) -> Self {
         error.to_string()
+    }
+}
+
+impl From<OpenError> for ProviderError {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Tampered(Tampered { name, library, why }) => {
+                Self::Tampered { name, library, why }
+            }
+            OpenError::Load(why) => Self::Load(why),
+            OpenError::Source(why) => Self::Source(why),
+        }
     }
 }
 
@@ -109,6 +124,43 @@ pub(crate) struct Checked {
 }
 
 impl Checked {
+    /// An entry that names a library of an installed extension uses that extension's check,
+    /// including when two paths name the same file or the recorded tree holds several libraries.
+    pub(crate) fn configured(origin: &Origin, extensions: &[Extension]) -> Self {
+        let recorded = extensions
+            .iter()
+            .filter(|each| each.check.is_some())
+            .find(|each| {
+                &each.origin == origin
+                    || matches!((&each.origin, origin), (Origin::Library(a), Origin::Library(b))
+                        if same_file::is_same_file(a, b).unwrap_or(false))
+            });
+        if let Some(recorded) = recorded {
+            return Self::extension(recorded);
+        }
+        if let Origin::Library(path) = origin {
+            for extension in extensions {
+                let Some(ExtensionCheck::Tree { root, .. }) = &extension.check else {
+                    continue;
+                };
+                if let Some(path) = in_tree(path, root) {
+                    let mut member = extension.clone();
+                    member.origin = Origin::Library(path);
+                    return Self::extension(&member);
+                }
+            }
+        }
+        Self::named(origin)
+    }
+
+    pub(crate) fn origin(&self) -> &Origin {
+        &self.origin
+    }
+
+    pub(crate) fn installed(&self) -> Option<&Extension> {
+        self.extension.as_ref()
+    }
+
     /// The library of `extension`, to be checked against what the host recorded for it.
     pub(crate) fn extension(extension: &crate::config::Extension) -> Self {
         Self {
@@ -126,18 +178,33 @@ impl Checked {
     }
 
     /// Checks the bytes against the recorded digest, if there is one.
-    fn verify(&self) -> Result<(), Tampered> {
+    fn verify(&self) -> Result<Option<coqui_aos::TreeDigest>, Tampered> {
         let Some(extension) = &self.extension else {
-            return Ok(());
+            return Ok(None);
         };
-        crate::control::stores::verify_extension(extension).map_err(|why| Tampered {
+        let tree = crate::control::stores::checked_extension(extension)
+            .map_err(|why| Self::refused(extension, why))?;
+        if let (Some(ExtensionCheck::Tree { root, .. }), Some(tree), Origin::Library(path)) =
+            (&extension.check, &tree, &extension.origin)
+            && tree_member(path, root).is_none_or(|member| !tree.files.contains_key(&member))
+        {
+            return Err(Self::refused(
+                extension,
+                "the library is not a member of the recorded tree".to_owned(),
+            ));
+        }
+        Ok(tree)
+    }
+
+    fn refused(extension: &Extension, why: String) -> Tampered {
+        Tampered {
             name: extension.name.clone(),
             library: match &extension.origin {
                 Origin::Library(path) => path.display().to_string(),
                 Origin::Source { file, .. } => file.display().to_string(),
             },
             why,
-        })
+        }
     }
 
     fn digest(&self) -> String {
@@ -146,6 +213,21 @@ impl Checked {
             .map(crate::control::providers::extension_digest)
             .unwrap_or_default()
     }
+}
+
+/// The member path under the installed root, including when the entry names it through an alias
+/// to that directory.
+fn in_tree(path: &Path, root: &Path) -> Option<std::path::PathBuf> {
+    if path.starts_with(root)
+        && !path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+    {
+        return Some(path.to_path_buf());
+    }
+    let resolved = path.canonicalize().ok()?;
+    let canonical_root = root.canonicalize().ok()?;
+    Some(root.join(resolved.strip_prefix(canonical_root).ok()?))
 }
 
 /// The registry of the library or source `checked` names, opened the first time it is asked for and kept for the process. What
@@ -157,7 +239,7 @@ impl Checked {
 /// [`OpenError::Tampered`] when the bytes are not the recorded ones, else the loader's words. A failure is not kept: the next call
 /// tries again.
 pub(crate) fn open(checked: &Checked) -> Result<Arc<Registry>, OpenError> {
-    checked.verify().map_err(OpenError::Tampered)?;
+    let tree = checked.verify().map_err(OpenError::Tampered)?;
     let origin = &checked.origin;
     let key = Key {
         origin: Some(origin.clone()),
@@ -166,11 +248,108 @@ pub(crate) fn open(checked: &Checked) -> Result<Arc<Registry>, OpenError> {
     };
     cached(key, || {
         let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
-        crate::provider::open(&mut registry, origin).map_err(|error| error.to_string())?;
+        if let Some(bundled) = crate::vendors::bundled_providers_arc() {
+            registry.add_peer(&bundled);
+        }
+        match origin {
+            Origin::Library(path) => load_library(&mut registry, path, checked, tree)?,
+            Origin::Source { .. } => crate::provider::add_source(&mut registry, origin, true)
+                .map_err(|error| match error {
+                    ProviderError::Source(why) => OpenError::Source(why),
+                    error => OpenError::Source(error.to_string()),
+                })?,
+        }
         crate::vendors::note(&registry);
         Ok(registry)
     })
-    .map_err(OpenError::Load)
+}
+
+fn load_library(
+    registry: &mut Registry,
+    path: &Path,
+    checked: &Checked,
+    tree: Option<coqui_aos::TreeDigest>,
+) -> Result<(), OpenError> {
+    registry.set_import_search(ImportSearch::Library);
+    // Held loading keeps native imports beside their library on Windows and Linux. On other
+    // platforms guatiao's held placement is unavailable and a copy can break relative imports.
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(extension) = &checked.extension {
+        use coqui_acp_api::guatiao::library::{Checked as File, Placement, Role, Verify};
+
+        let check = match (&extension.check, tree) {
+            (Some(ExtensionCheck::File { sha256 }), _) => {
+                let sha256 =
+                    coqui_aos::Digest::parse(&format!("sha256:{sha256}")).map_err(|error| {
+                        OpenError::Tampered(Checked::refused(extension, error.to_string()))
+                    })?;
+                Some(Verify::new(Placement::Held, move |file: &File<'_>| {
+                    if file.role == Role::Library && file.sha256 != sha256.bytes() {
+                        return Err(
+                            "the library no longer has the SHA-256 the Store recorded for it"
+                                .to_owned(),
+                        );
+                    }
+                    Ok(())
+                }))
+            }
+            (Some(ExtensionCheck::Tree { root, .. }), Some(tree)) => {
+                let root = root.clone();
+                let member = tree_member(path, &root)
+                    .and_then(|member| tree.files.get(&member).copied())
+                    .ok_or_else(|| {
+                        OpenError::Tampered(Checked::refused(
+                            extension,
+                            "the library is not a member of the recorded tree".to_owned(),
+                        ))
+                    })?;
+                Some(Verify::new(Placement::Held, move |file: &File<'_>| {
+                    let wanted = if file.role == Role::Library {
+                        Some(&member)
+                    } else if file.path.starts_with(&root) {
+                        let name = tree_member(file.path, &root)
+                            .ok_or("the import has no tree member path")?;
+                        Some(
+                            tree.files
+                                .get(&name)
+                                .ok_or("the import is not a member of the recorded tree")?,
+                        )
+                    } else {
+                        None
+                    };
+                    if wanted.is_some_and(|wanted| file.sha256 != wanted.bytes()) {
+                        return Err(format!(
+                            "{} changed after the tree check",
+                            file.path.display()
+                        ));
+                    }
+                    Ok(())
+                }))
+            }
+            _ => None,
+        };
+        if let Some(check) = check {
+            registry
+                .set_verify(Some(check))
+                .map_err(|error| OpenError::Load(error.to_string()))?;
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = tree;
+    let loaded = registry.load_file(path).map(|_| ());
+    let _ = registry.set_verify(None);
+    loaded.map_err(|error| match (&checked.extension, error) {
+        (Some(extension), LoadError::Refused { reason, .. }) => {
+            OpenError::Tampered(Checked::refused(extension, reason))
+        }
+        (_, error) => OpenError::Load(error.to_string()),
+    })
+}
+
+fn tree_member(path: &Path, root: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?;
+    let parts: Option<Vec<&str>> = relative.iter().map(|part| part.to_str()).collect();
+    Some(parts?.join("/"))
 }
 
 /// The registry of the package `id` (an overlay's script package) at `digest`, made by `make` the first time.
@@ -189,14 +368,15 @@ pub(crate) fn open_package(
             id: id.to_owned(),
             stamp: digest.to_owned(),
         },
-        make,
+        || make().map_err(OpenError::Load),
     )
+    .map_err(String::from)
 }
 
 fn cached(
     key: Key,
-    make: impl FnOnce() -> Result<Registry, String>,
-) -> Result<Arc<Registry>, String> {
+    make: impl FnOnce() -> Result<Registry, OpenError>,
+) -> Result<Arc<Registry>, OpenError> {
     let slot = {
         let mut held = lock(&LIBRARIES);
         if let Some((_, slot)) = held.iter().find(|(each, _)| *each == key) {

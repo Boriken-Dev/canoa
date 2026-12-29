@@ -199,11 +199,22 @@ pub(crate) fn origin_of(table: &Value, base: &Path) -> Result<Option<Origin>, St
 /// # Errors
 ///
 /// Why the origin cannot be read, or cannot be loaded.
-pub(crate) fn registry_of(table: &Value, base: &Path) -> Result<Option<Arc<Registry>>, String> {
+pub(crate) fn registry_of(
+    table: &Value,
+    base: &Path,
+    store: Option<&dyn canoa::config_store::ConfigStore>,
+) -> Result<Option<Arc<Registry>>, String> {
     let Some(origin) = origin_of(table, base)? else {
         return Ok(None);
     };
-    crate::generation::open(&crate::generation::Checked::named(&origin))
+    let config = store
+        .map(crate::Config::from_store)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let extensions = config
+        .as_ref()
+        .map_or(&[][..], |config| config.extensions.as_slice());
+    crate::generation::open(&crate::generation::Checked::configured(&origin, extensions))
         .map(Some)
         .map_err(String::from)
 }

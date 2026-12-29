@@ -17,7 +17,7 @@ use coqui_acp_provider::{AcpFacade, AgentProvider, Settings as FacadeSettings};
 use guatiao_bridge::manifest::ManifestFormat;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Origin, Settings};
+use crate::config::{Extension, ExtensionCheck, Origin, Settings};
 
 /// What [`serve_stdio`] loads and how it serves it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +33,7 @@ pub struct ProviderOptions {
     pub working_roots: Vec<PathBuf>,
     /// Sessions the connection may hold.
     pub max_sessions: usize,
+    pub(crate) extension: Option<ExtensionProof>,
 }
 
 impl ProviderOptions {
@@ -46,6 +47,7 @@ impl ProviderOptions {
             settings: None,
             working_roots: Vec::new(),
             max_sessions: FacadeSettings::default().max_sessions,
+            extension: None,
         }
     }
 }
@@ -61,6 +63,14 @@ pub struct HostLine {
     pub settings: Option<Settings>,
     /// What the process sends first on the socket it serves ACP on, proving it is the process the host started.
     pub token: Option<String>,
+    pub(crate) extension: Option<ExtensionProof>,
+}
+
+/// The installed extension's recorded check, carried to the process that loads its library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ExtensionProof {
+    pub(crate) name: String,
+    pub(crate) check: ExtensionCheck,
 }
 
 impl fmt::Debug for HostLine {
@@ -83,6 +93,8 @@ struct Line {
     settings: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default)]
     token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    extension: Option<ExtensionProof>,
 }
 
 /// What [`Line::canoa_host`] holds: a client's ACP message never has the field, so one is never read as settings.
@@ -97,6 +109,7 @@ impl HostLine {
             source_settings: self.source_settings.as_ref().map(Settings::to_json),
             settings: self.settings.as_ref().map(Settings::to_json),
             token: self.token.clone(),
+            extension: self.extension.clone(),
         };
         serde_json::to_vec(&line).unwrap_or_default()
     }
@@ -138,6 +151,7 @@ impl HostLine {
             source_settings: held(line.source_settings)?,
             settings: held(line.settings)?,
             token: line.token,
+            extension: line.extension,
         })
     }
 }
@@ -146,6 +160,15 @@ impl HostLine {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProviderError {
+    /// The library failed the integrity check recorded for its extension.
+    Tampered {
+        /// The extension's name.
+        name: String,
+        /// The library the extension names.
+        library: String,
+        /// What the integrity check found.
+        why: String,
+    },
     /// The library could not be loaded; the loader's words.
     Load(String),
     /// The source could not be added, or refused its settings; its words or the loader's.
@@ -174,6 +197,10 @@ pub enum ProviderError {
 impl fmt::Display for ProviderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Tampered { name, library, why } => write!(
+                f,
+                "the extension {name} ({library}) changed after it was installed, so it is not loaded: {why}"
+            ),
             Self::Load(why) => write!(f, "the library did not load: {why}"),
             Self::Source(why) => write!(f, "the source was not added: {why}"),
             Self::Missing => f.write_str("nothing loaded offers a provider by that id"),
@@ -376,40 +403,27 @@ fn add_js(registry: &mut Registry, config: &Map, strip_types: bool) -> Result<()
     Ok(())
 }
 
-/// Loads the library or adds the source `origin` names to `registry`, whose providers it then offers. The libraries this program
-/// carries answer for the registry's hosts too (`Registry::add_peer`), after the registry's own.
-///
-/// # Errors
-///
-/// [`ProviderError::Load`] or [`ProviderError::Source`] with the loader's words.
-pub(crate) fn open(registry: &mut Registry, origin: &Origin) -> Result<(), ProviderError> {
-    open_origin(registry, origin, true)
-}
-
 /// Loads a pinned script package directly from the files the registry checks.
 pub(crate) fn open_script_package(
     registry: &mut Registry,
     origin: &Origin,
 ) -> Result<(), ProviderError> {
-    open_origin(registry, origin, false)
+    if let Some(bundled) = crate::vendors::bundled_providers_arc() {
+        registry.add_peer(&bundled);
+    }
+    add_source(registry, origin, false)
 }
 
-fn open_origin(
+pub(crate) fn add_source(
     registry: &mut Registry,
     origin: &Origin,
     strip_types: bool,
 ) -> Result<(), ProviderError> {
-    // What a library of the origin asks its host for is answered from the libraries this program carries too, after its own.
-    if let Some(bundled) = crate::vendors::bundled_providers_arc() {
-        registry.add_peer(&bundled);
-    }
     match origin {
-        Origin::Library(library) => {
-            // The search is the registry's, not the file's: a library gets the safe one whatever was set before.
-            registry.set_import_search(ImportSearch::Library);
-            registry
-                .load_file(library)
-                .map_err(|error| ProviderError::Load(error.to_string()))?;
+        Origin::Library(_) => {
+            return Err(ProviderError::Source(
+                "a source file is required".to_owned(),
+            ));
         }
         Origin::Source {
             file,
@@ -517,9 +531,26 @@ fn with_kinds(settings: &Settings) -> Settings {
     Settings::new(map)
 }
 
-fn load(options: &ProviderOptions) -> Result<(Registry, Arc<dyn AgentProvider>), ProviderError> {
-    let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
-    open(&mut registry, &options.origin)?;
+#[cfg(test)]
+pub(crate) fn check_load(options: &ProviderOptions) -> Result<(), ProviderError> {
+    load(options).map(|_| ())
+}
+
+fn load(
+    options: &ProviderOptions,
+) -> Result<(Arc<Registry>, Arc<dyn AgentProvider>), ProviderError> {
+    let checked = options.extension.as_ref().map_or_else(
+        || crate::generation::Checked::named(&options.origin),
+        |proof| {
+            crate::generation::Checked::extension(&Extension {
+                name: proof.name.clone(),
+                origin: options.origin.clone(),
+                provider: options.provider.clone(),
+                check: Some(proof.check.clone()),
+            })
+        },
+    );
+    let registry = crate::generation::open(&checked)?;
     let offer = registry
         .offer::<dyn AgentProvider>(&options.provider)
         .ok_or(ProviderError::Missing)?
@@ -563,6 +594,12 @@ mod tests {
             source_settings: Some(settings(serde_json::json!({"dirs": ["a\nb"], "paths": []}))),
             settings: Some(settings(serde_json::json!({"key": "x\ry"}))),
             token: Some("00ff".to_owned()),
+            extension: Some(ExtensionProof {
+                name: "sample".to_owned(),
+                check: ExtensionCheck::File {
+                    sha256: "00".repeat(32),
+                },
+            }),
         };
         let bytes = line.to_line();
         assert!(!bytes.iter().any(|byte| matches!(byte, b'\n' | b'\r')));
@@ -642,20 +679,9 @@ mod tests {
                 source_settings: None,
                 settings: Some(settings(serde_json::json!({"token": "sk-SECRET"}))),
                 token: Some("TOKEN-SECRET".to_owned()),
+                extension: None,
             }
         );
         assert!(!shown.contains("SECRET"), "{shown}");
-    }
-
-    #[test]
-    fn a_library_is_opened_with_the_safe_search_whatever_a_source_set_before() {
-        let mut registry = Registry::new("test", "1");
-        registry.set_import_search(ImportSearch::Path);
-        // The file is not there; the search was chosen before the load tried it.
-        let _ = open(
-            &mut registry,
-            &Origin::Library(PathBuf::from("no-such-library")),
-        );
-        assert!(matches!(registry.import_search(), ImportSearch::Library));
     }
 }

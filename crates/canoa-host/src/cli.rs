@@ -383,6 +383,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
             };
             let mut options = ProviderOptions::new(origin, provider);
             options.settings = line.settings;
+            options.extension = line.extension;
             options.working_roots = working_roots;
             options.max_sessions = max_sessions;
             match (connect, line.token) {

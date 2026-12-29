@@ -152,6 +152,7 @@ fn bind_listen(
     origins: &[String],
     shared: Option<&PortalSockets>,
     policy: &canoa::policy::Policy,
+    extensions: &[crate::config::Extension],
 ) -> Result<(Bound, String), ServeError> {
     match listen {
         Listen::Address(address) => {
@@ -195,9 +196,13 @@ fn bind_listen(
         }
         Listen::Transport(spec) => {
             let with_origins = settings_with_origins(spec, origins, name, table);
+            let checked = spec
+                .origin
+                .as_ref()
+                .map(|origin| crate::generation::Checked::configured(origin, extensions));
             let listening = transport::Listening::start(
                 &spec.id,
-                spec.origin.as_ref(),
+                checked.as_ref(),
                 with_origins.as_ref().or(spec.settings.as_ref()),
                 &spec.endpoint,
             )
@@ -544,7 +549,8 @@ fn bind_harness_entry(
         what,
     };
     // Each entry has a registry of its own: an id resolves from that entry's file, never another's.
-    let registry = Arc::new(kind::registry(origin).map_err(|error| refused(error.to_string()))?);
+    let checked = state.config.checked_origin(origin);
+    let registry = kind::registry(checked.as_ref()).map_err(|error| refused(error.to_string()))?;
     let configured = with_warm(
         &registry,
         harness,
@@ -709,6 +715,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             &state.config.origins,
             portal_of(state.options),
             &state.config.policy,
+            &state.config.extensions,
         )?;
         (Some(bound), url)
     };
@@ -813,6 +820,13 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             let mut line = HostLine::default();
             line.settings.clone_from(settings);
             say_origin(entry, origin, &state.config.policy)?;
+            let checked = crate::generation::Checked::configured(origin, &state.config.extensions);
+            line.extension = checked.installed().and_then(|extension| {
+                Some(crate::provider::ExtensionProof {
+                    name: extension.name.clone(),
+                    check: extension.check.clone()?,
+                })
+            });
             if let Origin::Source { settings, .. } = origin {
                 line.source_settings = Some(settings.clone());
             }
@@ -823,7 +837,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                     args: provider_args(
                         &state.options.program_args,
                         entry,
-                        origin,
+                        checked.origin(),
                         provider,
                         directory,
                         *max_sessions,
@@ -1001,6 +1015,7 @@ fn bind_control_entry(state: &mut BindState<'_>) -> Result<(), ServeError> {
         &state.config.origins,
         portal_of(state.options),
         &state.config.policy,
+        &state.config.extensions,
     )?;
     let id = ServiceId::new(control::NAME.to_owned());
     state.registry.register(
@@ -2133,7 +2148,7 @@ mod policy_tests {
             coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
         );
         let listen = Listen::Address("0.0.0.0:0".parse().expect("address"));
-        let bound = bind_listen("wide", "agents", &listen, &[], None, &refusing).map(|_| ());
+        let bound = bind_listen("wide", "agents", &listen, &[], None, &refusing, &[]).map(|_| ());
         assert!(matches!(bound, Err(ServeError::Policy { .. })), "{bound:?}");
     }
 
@@ -2166,6 +2181,6 @@ mod policy_tests {
             coqui_builder::Rule::new(coqui_builder::Expect::Equal("false".into())).refusing(),
         );
         let listen = Listen::Address("127.0.0.1:0".parse().expect("address"));
-        bind_listen("near", "agents", &listen, &[], None, &refusing).expect("loopback");
+        bind_listen("near", "agents", &listen, &[], None, &refusing, &[]).expect("loopback");
     }
 }

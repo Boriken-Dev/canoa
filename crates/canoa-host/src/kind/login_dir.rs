@@ -241,6 +241,7 @@ mod tests {
         let ana = crate::options::harness_of(
             config.entry("ana").expect("ana"),
             alloc::sync::Arc::clone(&makers),
+            &config.extensions,
         )
         .expect("built");
         assert_eq!(
@@ -253,9 +254,13 @@ mod tests {
             Some(directory.join("logins/ana"))
         );
         // Pi names its folder by no variable, so no folder of its own can be given it.
-        let person = crate::options::harness_of(config.entry("person").expect("person"), makers)
-            .err()
-            .unwrap_or_default();
+        let person = crate::options::harness_of(
+            config.entry("person").expect("person"),
+            makers,
+            &config.extensions,
+        )
+        .err()
+        .unwrap_or_default();
         assert!(person.contains("login_dir needs"), "{person}");
     }
 

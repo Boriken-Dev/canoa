@@ -235,7 +235,7 @@ fn one_account_of_two_standards_runs_both_harnesses_sits_in_both_pools_and_one_r
     let mut built = Vec::new();
     for (entry, pool) in [("Claude", "any-anthropic-api"), ("Codex", "any-openai-api")] {
         let entry = config.entry(entry).expect("an entry");
-        let harness = harness_of(entry, Arc::default()).expect("a provider");
+        let harness = harness_of(entry, Arc::default(), &[]).expect("a provider");
         let harness = offering(&config, entry, harness, &store, true).expect("offered");
         let (_, account, info) = harness
             .account_named("shared", false)
@@ -313,7 +313,7 @@ fn an_account_of_two_standards_is_listed_once_for_every_harness_that_runs_it() {
     let config = Config::from_str_in(CONFIG, std::path::Path::new("")).expect("parses");
     for entry in ["Claude", "Codex"] {
         let entry = config.entry(entry).expect("an entry");
-        let harness = harness_of(entry, Arc::default()).expect("a provider");
+        let harness = harness_of(entry, Arc::default(), &[]).expect("a provider");
         let harness = offering(&config, entry, harness, &store, true).expect("offered");
         let listed = crate::options::as_account(&config, &harness, "shared", false);
         assert!(listed.known, "{:?}", listed.unknown_because);

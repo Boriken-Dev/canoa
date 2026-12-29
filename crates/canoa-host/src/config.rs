@@ -130,6 +130,13 @@ struct Subsystems {
 }
 
 impl Config {
+    pub(crate) fn checked_origin(
+        &self,
+        origin: Option<&Origin>,
+    ) -> Option<crate::generation::Checked> {
+        origin.map(|origin| crate::generation::Checked::configured(origin, &self.extensions))
+    }
+
     /// Reads the one file `path`, in the format its name or first line gives. Relative `library` and `source` paths are
     /// taken from the file's directory, where a provider runs.
     ///
@@ -926,18 +933,25 @@ fn build_entries_and_extensions(
     pools: &IndexMap<String, PoolConfig>,
     remote_agents: &[RemoteAgent],
 ) -> Result<(Vec<Entry>, Vec<Extension>), ConfigError> {
+    let mut extensions = Vec::new();
+    for (name, extension) in core::mem::take(&mut host.extensions) {
+        extensions.push(build_extension(name, extension, base, directory)?);
+    }
     let mut entries = Vec::new();
     for (name, agent) in core::mem::take(&mut host.agents) {
         entries.push(build_agent_entry(
-            name, agent, base, directory, profiles, accounts, pools,
+            name,
+            agent,
+            base,
+            directory,
+            profiles,
+            accounts,
+            pools,
+            &extensions,
         )?);
     }
     for (name, provider) in core::mem::take(&mut host.providers) {
         entries.push(build_provider_entry(name, provider, base, directory)?);
-    }
-    let mut extensions = Vec::new();
-    for (name, extension) in core::mem::take(&mut host.extensions) {
-        extensions.push(build_extension(name, extension, base, directory)?);
     }
     for (name, table) in core::mem::take(&mut host.tools) {
         check_name(&name)?;
@@ -1114,6 +1128,7 @@ fn telemetry_of(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_agent_entry(
     name: String,
     agent: RawAgent,
@@ -1122,6 +1137,7 @@ fn build_agent_entry(
     profiles: &IndexMap<String, HostProfile>,
     accounts: &IndexMap<String, AccountConfig>,
     pools: &IndexMap<String, PoolConfig>,
+    extensions: &[Extension],
 ) -> Result<Entry, ConfigError> {
     check_name(&name)?;
     let offered = agent.profiles.unwrap_or_default();
@@ -1274,6 +1290,7 @@ fn build_agent_entry(
                 account_settings: agent.account_settings,
                 login_dir: agent.login_dir,
                 asks: &asks,
+                extensions,
                 cache_lifetime,
                 profiles: offered,
                 accounts: offered_accounts,
@@ -1398,6 +1415,7 @@ struct HarnessRaw<'a> {
     account_settings: Option<Map>,
     login_dir: Option<String>,
     asks: &'a RawAsks,
+    extensions: &'a [Extension],
     cache_lifetime: Option<coqui_acp_api::CacheLifetime>,
     profiles: Vec<String>,
     accounts: Vec<String>,
@@ -1478,7 +1496,17 @@ fn build_harness_kind(
                 ));
             }
         }
-        harness_options(name, &harness, origin.as_ref(), raw.asks, settings.as_ref())?
+        let checked = origin
+            .as_ref()
+            .filter(|_| raw.asks.setting_sources.is_some())
+            .map(|origin| crate::generation::Checked::configured(origin, raw.extensions));
+        harness_options(
+            name,
+            &harness,
+            checked.as_ref(),
+            raw.asks,
+            settings.as_ref(),
+        )?
     };
     if raw.login_dir.as_deref() == Some("") {
         return Err(invalid(name, "login_dir is empty"));

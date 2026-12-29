@@ -29,10 +29,11 @@ use coqui_acp_api::{
 
 use crate::accounts::matching::Runs;
 use crate::accounts::{ACCOUNT_META, Accounts, Held, Watcher};
-use crate::config::{AccountConfig, Config, Origin, Settings, cache_lifetime_named};
+use crate::config::{AccountConfig, Config, Settings, cache_lifetime_named};
 use crate::environments::lookup::Program;
+use crate::generation::{self, Checked};
 use crate::makers::Makers;
-use crate::provider::{ProviderError, open};
+use crate::provider::ProviderError;
 use coqui_acp_pool::accounts::EntryPool;
 
 pub(crate) mod launch_args;
@@ -117,18 +118,14 @@ const CLIENT_PLUGINS: &str = "allow_client_plugins";
 /// # Errors
 ///
 /// [`ProviderError::Load`] or [`ProviderError::Source`] for the built-in providers or an origin that does not load.
-pub(crate) fn registry(origin: Option<&Origin>) -> Result<Registry, ProviderError> {
+pub(crate) fn registry(origin: Option<&Checked>) -> Result<Arc<Registry>, ProviderError> {
     crate::isolated();
-    let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
-    match origin {
-        Some(origin) => {
-            open(&mut registry, origin)?;
-            crate::vendors::note(&registry);
-        }
-        None => crate::bundled::register(&mut registry, crate::bundled::ALL)
-            .map_err(ProviderError::Load)?,
+    if let Some(origin) = origin {
+        return generation::open(origin).map_err(ProviderError::from);
     }
-    Ok(registry)
+    let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
+    crate::bundled::register(&mut registry, crate::bundled::ALL).map_err(ProviderError::Load)?;
+    Ok(Arc::new(registry))
 }
 
 /// One setting of an instance that differs from the provider's default, for the log: its key, value and default.

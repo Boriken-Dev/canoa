@@ -236,8 +236,10 @@ fn linked_and_loaded_account_http_use_the_declared_origins_selected_route_and_tr
         ),
         Path::new(env!("CARGO_MANIFEST_DIR")),
     ).expect("account configuration");
-    let registry = crate::kind::registry(Some(&config.extensions[0].origin))
-        .expect("loaded JavaScript source");
+    let registry = crate::kind::registry(Some(&crate::generation::Checked::extension(
+        &config.extensions[0],
+    )))
+    .expect("loaded JavaScript source");
     let loaded = super::offered::offer(&registry, "loopback_gateway_accounts")
         .expect("script provider")
         .expect("account provider kind")

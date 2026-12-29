@@ -523,6 +523,207 @@ fn extension_of(config: &Config, name: &str) -> crate::config::Extension {
         .unwrap_or_else(|| panic!("{name} is named"))
 }
 
+fn changed_entry_config() -> (PathBuf, Config) {
+    let root = folder("checked_entry");
+    std::fs::write(root.join("sample.dll"), b"changed").expect("an inert file");
+    let digest = "00".repeat(32);
+    let config = Config::from_str_in(
+        &format!(
+            r#"
+[host.extensions.installed]
+library = "sample.dll"
+provider = "sample_extension"
+sha256 = "{digest}"
+
+[host.agents.sample]
+harness = "sample_harness"
+library = "sample.dll"
+transport = "sample_transport"
+transport_library = "sample.dll"
+listen = "sample"
+"#
+        ),
+        &root,
+    )
+    .expect("the config");
+    (root, config)
+}
+
+#[test]
+fn a_changed_entry_agent_library_is_refused_before_loading() {
+    let (root, config) = changed_entry_config();
+    let crate::config::EntryKind::Harness { origin, .. } = &config.entries[0].kind else {
+        panic!("a harness entry");
+    };
+    let checked = config.checked_origin(origin.as_ref());
+    let result = crate::kind::registry(checked.as_ref());
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+    assert!(matches!(
+        result,
+        Err(crate::ProviderError::Tampered { name, library, .. })
+            if name == "installed" && library.ends_with("sample.dll")
+    ));
+}
+
+#[test]
+fn a_changed_entry_transport_library_is_refused_before_loading() {
+    let (root, config) = changed_entry_config();
+    let crate::config::Listen::Transport(spec) = &config.entries[0].listen else {
+        panic!("a transport entry");
+    };
+    let checked = config.checked_origin(spec.origin.as_ref());
+    let result = crate::transport::Listening::start(
+        &spec.id,
+        checked.as_ref(),
+        spec.settings.as_ref(),
+        &spec.endpoint,
+    );
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+    assert!(matches!(
+        result,
+        Err(error) if error.contains("extension installed") && error.contains("sample.dll")
+    ));
+}
+
+#[test]
+fn a_changed_entry_library_is_refused_when_reading_setting_sources() {
+    let (root, _) = changed_entry_config();
+    let digest = "00".repeat(32);
+    let result = Config::from_str_in(
+        &format!(
+            r#"
+[host.extensions.installed]
+library = "sample.dll"
+provider = "sample_extension"
+sha256 = "{digest}"
+
+[host.agents.sample]
+harness = "sample_harness"
+library = "sample.dll"
+setting_sources = ["project"]
+"#
+        ),
+        &root,
+    );
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+    assert!(matches!(
+        result,
+        Err(error) if error.to_string().contains("extension installed")
+            && error.to_string().contains("sample.dll")
+    ));
+}
+
+#[test]
+fn a_changed_entry_library_in_the_installed_tree_uses_the_tree_check() {
+    let root = folder("checked_tree_member");
+    let installed = root.join("installed");
+    std::fs::create_dir(&installed).expect("an installed tree");
+    std::fs::write(installed.join("entry.dll"), b"recorded").expect("an inert library");
+    std::fs::write(installed.join("transport.dll"), b"recorded").expect("an inert transport");
+    let pin = pin_of(&installed);
+    std::fs::write(installed.join("transport.dll"), b"changed").expect("changed");
+    let config = Config::from_str_in(
+        &format!(
+            r#"
+[host.extensions.installed]
+library = "installed/entry.dll"
+provider = "sample_extension"
+root = "installed"
+pin = "{pin}"
+
+[host.agents.sample]
+harness = "sample_harness"
+library = "installed/transport.dll"
+"#
+        ),
+        &root,
+    )
+    .expect("the config");
+    let crate::config::EntryKind::Harness { origin, .. } = &config.entries[0].kind else {
+        panic!("a harness entry");
+    };
+    let checked = config.checked_origin(origin.as_ref());
+    let result = crate::kind::registry(checked.as_ref());
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+    assert!(matches!(
+        result,
+        Err(crate::ProviderError::Tampered { name, library, .. })
+            if name == "installed" && library.ends_with("transport.dll")
+    ));
+}
+
+#[test]
+fn a_changed_speech_table_library_is_refused_before_loading() {
+    let root = folder("checked_speech");
+    std::fs::write(root.join("sample.dll"), b"changed").expect("an inert file");
+    let digest = "00".repeat(32);
+    let cfg = root.join("canoa.cfg");
+    std::fs::write(
+        &cfg,
+        format!(
+            r#"
+[host.extensions.installed]
+library = "sample.dll"
+provider = "sample_extension"
+sha256 = "{digest}"
+"#
+        ),
+    )
+    .expect("the config");
+    let store = crate::config_store::FileStore::at(&cfg);
+    let table = serde_json::json!({"provider": "sample_speech", "library": "sample.dll"});
+    let result = crate::speech_scripts::registry_of(&table, &root, Some(&store));
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+    assert!(matches!(
+        result,
+        Err(why) if why.contains("extension installed") && why.contains("sample.dll")
+    ));
+}
+
+#[test]
+fn a_changed_provider_entry_library_is_refused_before_loading() {
+    let root = folder("checked_provider");
+    std::fs::write(root.join("sample.dll"), b"changed").expect("an inert file");
+    let digest = "00".repeat(32);
+    let config = Config::from_str_in(
+        &format!(
+            r#"
+[host.extensions.installed]
+library = "sample.dll"
+provider = "sample_extension"
+sha256 = "{digest}"
+
+[host.providers.sample]
+library = "sample.dll"
+provider = "sample_provider"
+"#
+        ),
+        &root,
+    )
+    .expect("the config");
+    let crate::config::EntryKind::Provider {
+        origin, provider, ..
+    } = &config.entries[0].kind
+    else {
+        panic!("a provider entry");
+    };
+    let checked = super::Checked::configured(origin, &config.extensions);
+    let mut options = crate::ProviderOptions::new(checked.origin().clone(), provider.clone());
+    options.extension = checked.installed().and_then(|extension| {
+        Some(crate::provider::ExtensionProof {
+            name: extension.name.clone(),
+            check: extension.check.clone()?,
+        })
+    });
+    let result = crate::provider::check_load(&options);
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+    assert!(matches!(
+        result,
+        Err(crate::ProviderError::Tampered { name, library, .. })
+            if name == "installed" && library.ends_with("sample.dll")
+    ));
+}
+
 #[test]
 fn a_library_that_changed_after_it_was_installed_is_refused_with_a_typed_error_whatever_the_cache_holds()
  {

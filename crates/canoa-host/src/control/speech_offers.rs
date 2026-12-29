@@ -165,6 +165,11 @@ pub(super) struct Lend<'a> {
 }
 
 impl<'a> Lend<'a> {
+    pub(super) fn config_store(&self) -> Option<crate::config_store::FileStore> {
+        self.accounts
+            .map(|(layers, _)| crate::config_store::FileStore::of(layers))
+    }
+
     /// What this host has: `accounts` is the host's accounts, when it keeps any, and `stores` its Store.
     pub(super) fn new(accounts: Option<&'a HostAccounts>, stores: Option<&'a Stores>) -> Self {
         Self {

@@ -269,7 +269,7 @@ pub fn preset(harness: &str, executable: Option<&OsStr>) -> Choices {
         );
     }
     let registry = match kind::registry(None) {
-        Ok(registry) => Arc::new(registry),
+        Ok(registry) => registry,
         Err(error) => return Choices::failed(error.to_string()),
     };
     match kind::Harness::new(
@@ -310,10 +310,11 @@ pub fn entry_with(config: &Config, name: &str, asking: &Asking) -> Option<Choice
     let entry = config.entry(name)?;
     Some(match &entry.kind {
         EntryKind::Harness { options, .. } => {
-            let mut built = match harness_of(entry, crate::makers::Makers::of(config)) {
-                Ok(built) => built,
-                Err(why) => return Some(Choices::failed(why)),
-            };
+            let mut built =
+                match harness_of(entry, crate::makers::Makers::of(config), &config.extensions) {
+                    Ok(built) => built,
+                    Err(why) => return Some(Choices::failed(why)),
+                };
             let mut choices = match &asking.account {
                 Some((account, store)) => {
                     built = match offering(config, entry, built, store, asking.any_account) {
@@ -358,6 +359,7 @@ pub fn entry_with(config: &Config, name: &str, asking: &Asking) -> Option<Choice
 pub(crate) fn harness_of(
     entry: &crate::config::Entry,
     makers: Arc<crate::makers::Makers>,
+    extensions: &[crate::config::Extension],
 ) -> Result<kind::Harness, String> {
     let EntryKind::Harness {
         harness,
@@ -371,7 +373,10 @@ pub(crate) fn harness_of(
     else {
         return Err(format!("{} runs no harness", entry.name));
     };
-    let registry = Arc::new(kind::registry(origin.as_ref()).map_err(|error| error.to_string())?);
+    let checked = origin
+        .as_ref()
+        .map(|origin| crate::generation::Checked::configured(origin, extensions));
+    let registry = kind::registry(checked.as_ref()).map_err(|error| error.to_string())?;
     let configured = crate::serve::harness_settings(
         &registry,
         entry,
@@ -963,8 +968,8 @@ fn usage_report_in(
                 ..
             },
         )) => {
-            let registry =
-                Arc::new(kind::registry(origin.as_ref()).map_err(|error| error.to_string())?);
+            let checked = config.checked_origin(origin.as_ref());
+            let registry = kind::registry(checked.as_ref()).map_err(|error| error.to_string())?;
             let configured = crate::serve::harness_settings(
                 &registry,
                 entry,
@@ -981,7 +986,7 @@ fn usage_report_in(
         }
         _ => {
             // No entry runs it: the built-in provider as the host runs it, with the Store's copy of its program when it has one.
-            let registry = Arc::new(kind::registry(None).map_err(|error| error.to_string())?);
+            let registry = kind::registry(None).map_err(|error| error.to_string())?;
             let configured =
                 crate::serve::builtin_provider_settings(&registry, harness, None, None);
             (registry, configured, Map::new())

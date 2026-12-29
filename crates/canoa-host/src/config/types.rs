@@ -280,7 +280,7 @@ pub struct Extension {
 }
 
 /// What an installed extension's bytes must have, as the Store recorded when it checked them against its catalog.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[non_exhaustive]
 pub enum ExtensionCheck {
     /// The tree digest (`sha256:` and 64 hexadecimal digits) of the folder `root`, which holds the library.

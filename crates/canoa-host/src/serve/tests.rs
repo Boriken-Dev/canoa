@@ -325,10 +325,22 @@ executable = \"opencode\"
 
 #[test]
 fn a_setting_is_declared_by_the_provider_that_takes_it_and_by_no_other() {
-    assert!(crate::vendors::declares(None, "claude", "setting_sources"));
-    assert!(!crate::vendors::declares(None, "codex", "setting_sources"));
-    assert!(!crate::vendors::declares(None, "opencode", "modes"));
-    assert!(!crate::vendors::declares(None, "nobody", "modes"));
+    assert!(matches!(
+        crate::vendors::declares(None, "claude", "setting_sources"),
+        Ok(true)
+    ));
+    assert!(matches!(
+        crate::vendors::declares(None, "codex", "setting_sources"),
+        Ok(false)
+    ));
+    assert!(matches!(
+        crate::vendors::declares(None, "opencode", "modes"),
+        Ok(false)
+    ));
+    assert!(matches!(
+        crate::vendors::declares(None, "nobody", "modes"),
+        Ok(false)
+    ));
 }
 
 #[test]

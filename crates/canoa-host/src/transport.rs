@@ -32,8 +32,9 @@ use coqui_transport_guatiao::{
     TransportListener,
 };
 
-use crate::config::{Origin, Settings};
-use crate::provider::{ProviderError, open};
+use crate::config::Settings;
+use crate::generation::{self, Checked};
+use crate::provider::ProviderError;
 
 /// The transports compiled into this binary: what an entry names with no library or source.
 pub const BUILT_IN_TRANSPORTS: &[&str] = &["pipe", "websocket"];
@@ -53,18 +54,16 @@ const POLL: Duration = Duration::from_millis(20);
 /// # Errors
 ///
 /// [`ProviderError::Load`] or [`ProviderError::Source`] for the built-in transports or an origin that does not load.
-fn registry(origin: Option<&Origin>) -> Result<Registry, ProviderError> {
-    let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
-    match origin {
-        Some(origin) => open(&mut registry, origin)?,
-        None => {
-            coqui_transport_guatiao::pipe::register(&mut registry)
-                .map_err(|error| ProviderError::Load(error.to_string()))?;
-            coqui_transport_guatiao::websocket::register(&mut registry)
-                .map_err(|error| ProviderError::Load(error.to_string()))?;
-        }
+fn registry(origin: Option<&Checked>) -> Result<Arc<Registry>, ProviderError> {
+    if let Some(origin) = origin {
+        return generation::open(origin).map_err(ProviderError::from);
     }
-    Ok(registry)
+    let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));
+    coqui_transport_guatiao::pipe::register(&mut registry)
+        .map_err(|error| ProviderError::Load(error.to_string()))?;
+    coqui_transport_guatiao::websocket::register(&mut registry)
+        .map_err(|error| ProviderError::Load(error.to_string()))?;
+    Ok(Arc::new(registry))
 }
 
 /// An instance of transport `id`, from the entry's `settings`, which the provider checks against its schema.
@@ -394,7 +393,7 @@ pub(crate) struct Listening {
     non_defaults: Vec<(String, String, String)>,
     /// Dropped after what it loaded.
     _transport: Arc<dyn Transport>,
-    _registry: Registry,
+    _registry: Arc<Registry>,
 }
 
 impl fmt::Debug for Listening {
@@ -422,7 +421,7 @@ impl Listening {
     /// Why the transport cannot be loaded, found, configured or started on `endpoint`, in words that quote no setting's value.
     pub(crate) fn start(
         id: &str,
-        origin: Option<&Origin>,
+        origin: Option<&Checked>,
         settings: Option<&Settings>,
         endpoint: &str,
     ) -> Result<Self, String> {

@@ -100,7 +100,8 @@ pub(crate) fn provider_for(config: &Config, harness: &str) -> Result<kind::Harne
                 ..
             },
         )) => {
-            let registry = kind::registry(origin.as_ref()).map_err(Failed::run)?;
+            let checked = config.checked_origin(origin.as_ref());
+            let registry = kind::registry(checked.as_ref()).map_err(Failed::run)?;
             let settings = serve::harness_settings(
                 &registry,
                 entry,
@@ -127,7 +128,7 @@ pub(crate) fn provider_for(config: &Config, harness: &str) -> Result<kind::Harne
         }
     };
     kind::Harness::new(
-        &Arc::new(registry),
+        &registry,
         harness,
         (&settings, &account_settings),
         false,

@@ -306,16 +306,23 @@ pub(crate) fn bundled_providers_arc() -> Option<Arc<Registry>> {
 }
 
 /// Whether the harness provider `harness` in `origin` (`None` for the bundled providers) declares a setting called `key`
-/// in its settings schema. False when the registry cannot be opened or has no such provider; true when the provider publishes
+/// in its settings schema. False when the registry has no such provider; true when the provider publishes
 /// no schema, whose keys are not known.
-pub(crate) fn declares(origin: Option<&crate::config::Origin>, harness: &str, key: &str) -> bool {
-    match origin {
+pub(crate) fn declares(
+    origin: Option<&crate::generation::Checked>,
+    harness: &str,
+    key: &str,
+) -> Result<bool, crate::provider::ProviderError> {
+    Ok(match origin {
         None => bundled_providers()
             .is_some_and(|registry| crate::kind::declares_setting(registry, harness, key)),
-        Some(_) => crate::kind::registry(origin)
-            .ok()
-            .is_some_and(|registry| crate::kind::declares_setting(&registry, harness, key)),
-    }
+        // A library that does not load declares nothing; one that changed since it was installed is refused as that.
+        Some(_) => match crate::kind::registry(origin) {
+            Ok(registry) => crate::kind::declares_setting(&registry, harness, key),
+            Err(changed @ crate::provider::ProviderError::Tampered { .. }) => return Err(changed),
+            Err(_) => false,
+        },
+    })
 }
 
 /// Runs `f` on the `agent_vendor` provider of `agent` (bundled or noted from a loaded library or extension), which is what

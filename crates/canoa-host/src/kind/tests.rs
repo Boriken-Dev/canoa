@@ -16,7 +16,7 @@ use crate::config::Settings;
 use crate::provider::ProviderError;
 
 fn built_in() -> Arc<Registry> {
-    Arc::new(registry(None).expect("the built-in providers"))
+    registry(None).expect("the built-in providers")
 }
 
 fn settings(value: serde_json::Value) -> Settings {

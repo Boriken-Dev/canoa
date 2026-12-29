@@ -411,7 +411,7 @@ impl<'a> Gather<'a> {
         let Some(entry) = self.config.entry(&seat.agent) else {
             return Standing::new().unavailable(format!("no agent called {}", seat.agent));
         };
-        let built = match harness_of(entry, Makers::of(self.config)) {
+        let built = match harness_of(entry, Makers::of(self.config), &self.config.extensions) {
             Ok(built) => built,
             // An agent that is no harness has no account, model list or history to move: it serves a new session, with its usage
             // as the host infers it.

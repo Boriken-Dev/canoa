@@ -163,10 +163,10 @@ pub(crate) struct Refused {
 /// A command line the provider does not take (an id nothing offers, a setting it does not declare), or the connection failing.
 pub(crate) fn serve_stdio(run: &AgentRun) -> Result<(), Refused> {
     let usage = |why: String| Refused { why, usage: true };
-    let registry = std::sync::Arc::new(kind::registry(None).map_err(|error| Refused {
+    let registry = kind::registry(None).map_err(|error| Refused {
         why: error.to_string(),
         usage: false,
-    })?);
+    })?;
     let settings = run.provider_settings(&registry).map_err(usage)?;
     let roots = run
         .roots

@@ -322,7 +322,7 @@ fn agent_takes_a_cache_lifetime_for_any_agent() {
 
 /// Whether the provider of `run` takes the settings `canoa agent` would give it.
 fn provider_takes(run: &crate::harness::AgentRun) -> Result<(), String> {
-    let registry = std::sync::Arc::new(crate::kind::registry(None).map_err(|e| e.to_string())?);
+    let registry = crate::kind::registry(None).map_err(|e| e.to_string())?;
     let settings = run.provider_settings(&registry)?;
     crate::kind::Harness::new(
         &registry,

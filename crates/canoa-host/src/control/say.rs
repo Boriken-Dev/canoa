@@ -279,7 +279,7 @@ fn resolve_table(
         .get("provider")
         .and_then(Value::as_str)
         .ok_or("it names no provider")?;
-    let origin = speech_scripts::registry_of(table, base_of(files))?;
+    let origin = speech_scripts::registry_of(table, base_of(files), files.config_store())?;
     resolve(id, origin.as_ref()).map(|resolved| (resolved, origin))
 }
 
@@ -299,7 +299,11 @@ pub(super) fn lent(
         .get("provider")
         .and_then(Value::as_str)
         .ok_or("it names no provider")?;
-    let origin = speech_scripts::registry_of(table, base)?;
+    let store = lend.config_store();
+    let store = store
+        .as_ref()
+        .map(|store| store as &dyn canoa::config_store::ConfigStore);
+    let origin = speech_scripts::registry_of(table, base, store)?;
     let resolved = resolve(id, origin.as_ref())?;
     let settings = settings_of(table, lend, true)?;
     let (provider, code) = resolved.build(&settings)?;
@@ -1023,8 +1027,8 @@ impl Say {
             .filter(|table| table.get("provider").and_then(Value::as_str) == Some(id))
             .cloned()
             .unwrap_or(Value::Null);
-        let origin =
-            speech_scripts::registry_of(&existing, base_of(files)).map_err(|why| (REFUSED, why))?;
+        let origin = speech_scripts::registry_of(&existing, base_of(files), files.config_store())
+            .map_err(|why| (REFUSED, why))?;
         let kind = resolve(id, origin.as_ref()).map_err(|why| (NOT_FOUND, why))?;
         let settings = Settings::given(params.settings.as_ref())?;
         let members = kind.schema.members();

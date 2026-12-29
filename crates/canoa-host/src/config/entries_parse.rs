@@ -185,12 +185,13 @@ pub(super) fn built_in_settings(
 pub(super) fn harness_options(
     name: &str,
     harness: &str,
-    origin: Option<&Origin>,
+    origin: Option<&crate::generation::Checked>,
     agent: &RawAsks,
     settings: Option<&Settings>,
 ) -> Result<HarnessOptions, ConfigError> {
     if agent.setting_sources.is_some()
         && !crate::vendors::declares(origin, harness, "setting_sources")
+            .map_err(|why| invalid(name, &why.to_string()))?
     {
         return Err(invalid(
             name,
