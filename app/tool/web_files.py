@@ -49,32 +49,17 @@ SKIPPED_NAMES = {"index.html"}
 
 def _escaped(kind: str, text: str) -> str:
     """`text` as it is written inside the markup (`html`) or the string (`json`) of a page file."""
-    if kind == "html":
+    if kind in ("html", "xml"):
         return html.escape(text, quote=True)
-    if kind == "json":
-        return json.dumps(text, ensure_ascii=False)[1:-1]
+    if kind in ("json", "js"):
+        quoted = json.dumps(text, ensure_ascii=False)[1:-1]
+        return quoted.replace("'", r"\u0027") if kind == "js" else quoted
     return text
 
 
 # What a file of the page says of the brand, as the sources of `app/web` write it: the text with `{}` where the value goes, and
 # which value of the brand it is.
-BRANDED = {
-    "index.html": [
-        ("html", "<title>{}</title>", "name"),
-        ("html", 'content="{} multi-session agent chat."', "name"),
-        ("html", ">Loading {}\u2026</p>", "name"),
-        ("html", 'data-es-text="Cargando {}\u2026"', "name"),
-        ("html", '<meta name="host-index" content="{}">', "config_file"),
-    ],
-    "manifest.json": [
-        ("json", '"name": "{}"', "name"),
-        ("json", '"short_name": "{}"', "short_name"),
-    ],
-    "splash.css": [
-        ("css", "--splash-mark: {};", "accent"),
-        ("css", "--splash-mark-dark: {};", "accent_on_dark"),
-    ],
-}
+BRANDED = json.loads(Path(__file__).with_name("branded.json").read_text(encoding="utf-8"))
 
 
 def brand_pages(dist: Path, written: Mapping[str, str], brand: Mapping[str, str]) -> list[str]:
@@ -90,24 +75,44 @@ def brand_pages(dist: Path, written: Mapping[str, str], brand: Mapping[str, str]
     under the default brand's names.
     """
     changed: list[str] = []
-    for name, rules in BRANDED.items():
+    for name in BRANDED:
         path = dist / name
-        if not path.is_file():
+        if "/" in name or not path.is_file():
             continue
-        text = path.read_text(encoding="utf-8")
-        before = text
-        for kind, pattern, key in rules:
-            old, new = written[key], brand[key]
-            if old == new:
-                continue
-            was = pattern.replace("{}", _escaped(kind, old))
-            if was not in text:
-                raise RuntimeError(f"{name} does not hold {was!r}, which the brand's {key} replaces")
-            text = text.replace(was, pattern.replace("{}", _escaped(kind, new)))
+        before = path.read_bytes().decode("utf-8")
+        text = brand_text(before, name, written, brand)
         if text != before:
             path.write_text(text, encoding="utf-8", newline="")
             changed.append(name)
     return changed
+
+
+def brand_text(text: str, name: str, written: Mapping[str, str], brand: Mapping[str, str]) -> str:
+    """Apply the rules for one source, checking them against its original text."""
+    substitutions = {}
+    for kind, pattern, key in BRANDED.get(name, ()):
+        was = pattern.replace("{}", _escaped(kind, written[key]))
+        if was not in text:
+            raise RuntimeError(f"{name} does not hold {was!r}, which the brand's {key} replaces")
+        new = pattern.replace("{}", _escaped(kind, brand[key]))
+        if was != new:
+            substitutions[was] = new
+    if not substitutions:
+        return text
+    matches = re.compile("|".join(map(re.escape, substitutions)))
+    return matches.sub(lambda match: substitutions[match[0]], text)
+
+
+def text_on_accent(accent: str) -> str:
+    """White or the app's dark brown, whichever has greater contrast with the accent."""
+    def luminance(color: str) -> float:
+        channels = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        return sum(weight * (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+                   for weight, c in zip((0.2126, 0.7152, 0.0722), channels))
+
+    dark = "#241707"
+    background = luminance(accent) + 0.05
+    return "#FFFFFF" if 1.05 / background >= background / (luminance(dark) + 0.05) else dark
 
 
 def digest(path: Path) -> str:

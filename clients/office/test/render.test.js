@@ -20,6 +20,21 @@ function balanced(xml) {
 
 const origin = 'https://canoa.example';
 
+test('both manifests use the name of the build, including the Outlook ribbon labels', () => {
+  const brandFile = new URL('../../../crates/canoa/tests/brands/agentui/brand.json', import.meta.url);
+  for (const kind of ['outlook', 'documents']) {
+    const xml = render(kind, { origin, brandFile });
+    assert.ok(xml.includes('<DisplayName DefaultValue="AgentUI"/>'));
+    if (kind === 'outlook') {
+      assert.ok(xml.includes('id="ButtonLabel" DefaultValue="AgentUI"'));
+      assert.ok(xml.includes('id="ButtonTip" DefaultValue="Open AgentUI for this conversation."'));
+      assert.ok(!xml.includes('DefaultValue="Canoa"'));
+    }
+  }
+  const standard = render('documents', { origin });
+  assert.throws(() => render('documents', { origin, template: standard.replace('DisplayName', 'Renamed') }), /does not hold/);
+});
+
 test('the nesting check sees a broken one', () => {
   assert.ok(balanced('<a><b/></a>'));
   assert.ok(!balanced('<a><b></a></b>'));

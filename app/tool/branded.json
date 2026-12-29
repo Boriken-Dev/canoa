@@ -1,0 +1,102 @@
+{
+  "index.html": [
+    ["html", "<title>{}</title>", "name"],
+    ["html", "content=\"{} multi-session agent chat.\"", "name"],
+    ["html", ">Loading {}…</p>", "name"],
+    ["html", "data-es-text=\"Cargando {}…\"", "name"],
+    ["html", "<meta name=\"host-index\" content=\"{}\">", "config_file"]
+  ],
+  "manifest.json": [
+    ["json", "\"name\": \"{}\"", "name"],
+    ["json", "\"short_name\": \"{}\"", "short_name"]
+  ],
+  "splash.css": [
+    ["css", "--splash-mark: {};", "accent"],
+    ["css", "--splash-mark-dark: {};", "accent_on_dark"]
+  ],
+  "office/taskpane/taskpane.html": [
+    ["html", "<title>{}</title>", "name"],
+    ["html", ">Loading {}</span>", "name"],
+    ["html", ">Start {}</button>", "name"],
+    ["html", "id=\"canoa\" title=\"{}\"", "name"]
+  ],
+  "office/taskpane/launch.html": [
+    ["html", "<title>{}</title>", "name"],
+    ["html", ">{} is not running on this computer.</p>", "name"],
+    ["html", ">Start {}</button>", "name"]
+  ],
+  "office/taskpane/dialog.html": [
+    ["html", "<title>{} sign-in</title>", "name"]
+  ],
+  "office/taskpane/launch.js": [
+    ["js", "HOST_INDEX = '/{}';", "config_file"],
+    ["js", "'{} was not started'", "name"],
+    ["js", "'{} is running'", "name"],
+    ["js", "'{} was asked to start and has not answered yet'", "name"]
+  ],
+  "office/taskpane/launch-page.js": [
+    ["js", "'Starting {}'", "name"]
+  ],
+  "office/taskpane/taskpane.js": [
+    ["js", "'Sign in to use {} here'", "name"],
+    ["js", "'{} is not running on this computer.'", "name"],
+    ["js", "'{} is not running on this computer. ", "name"],
+    ["js", "Start the {} app, or run ", "name"],
+    ["js", "\"{} serve --web\"", "program"],
+    ["js", "'Starting {}'", "name"],
+    ["js", "'{} is not running here, and ", "name"],
+    ["js", "the {} browser extension is not enabled", "name"]
+  ],
+  "office/taskpane/tools.js": [
+    ["js", "'a program paired with {} on this computer'", "name"],
+    ["js", "'the {} app on this computer'", "name"]
+  ],
+  "office/outlook/manifest.xml.in": [
+    ["xml", "<DisplayName DefaultValue=\"{}\"/>", "name"],
+    ["xml", "id=\"GroupLabel\" DefaultValue=\"{}\"", "name"],
+    ["xml", "id=\"ButtonLabel\" DefaultValue=\"{}\"", "name"],
+    ["xml", "id=\"ButtonTip\" DefaultValue=\"Open {} for this conversation.\"", "name"]
+  ],
+  "office/documents/manifest.xml.in": [
+    ["xml", "<DisplayName DefaultValue=\"{}\"/>", "name"]
+  ],
+  "chromium/pages.css": [
+    ["css", "--accent: {};", "accent"],
+    ["css", "--accent: {};", "accent_on_dark"],
+    ["css", "--on-accent: {};", "on_accent"],
+    ["css", "--on-accent: {};", "on_accent_on_dark"]
+  ],
+  "chromium/manifest.json": [
+    ["json", "\"name\": \"{}\"", "name"],
+    ["json", "\"default_title\": \"{}\"", "name"]
+  ],
+  "chromium/manifest.debug.json": [
+    ["json", "\"name\": \"{}\"", "name"],
+    ["json", "\"default_title\": \"{}\"", "name"],
+    ["json", "\"description\": \"{} browser debugging build with CDP access.\"", "name"]
+  ],
+  "chromium/acp-request.html": [
+    ["html", "<title>{} — Agents</title>", "name"]
+  ],
+  "chromium/welcome.html": [
+    ["html", "<title>{} — Before you start</title>", "name"],
+    ["html", "<p>{} lets an agent", "name"],
+    ["html", "What {} does about it", "name"],
+    ["html", "{}'s toolbar button", "name"],
+    ["html", ">{} browser permissions</a>", "name"]
+  ],
+  "chromium/permissions.html": [
+    ["html", "<title>{} — Browser permissions</title>", "name"],
+    ["html", "<h1>{} browser permissions</h1>", "name"],
+    ["html", "<h2>{} on this computer</h2>", "name"],
+    ["html", ">Start {}</button>", "name"],
+    ["html", "the {} there runs", "name"],
+    ["html", "paired with that {},", "name"],
+    ["html", "{}'s toolbar button", "name"],
+    ["html", "Pair one under {} agents", "name"],
+    ["html", "{}'s chat", "name"],
+    ["html", "{} cannot tell which program asks", "name"],
+    ["html", "<code>{} pair --native</code>", "program"],
+    ["html", "<code>{} serve --program --mcp-offers</code>", "program"]
+  ]
+}

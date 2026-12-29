@@ -243,6 +243,11 @@ impl Config {
 
     /// Marks the folders of `names` as not taken: only the person's own files may name an overlay by folder.
     fn refuse_folders(&mut self, names: &BTreeSet<String>) {
+        static REASON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            format!(
+                "only your own {CONFIG_FILE} may name an overlay by folder, not the installed copy, the system's file or an extension"
+            )
+        });
         let folders = core::iter::once(&mut self.local_profiles.overlay_folders).chain(
             self.profiles
                 .values_mut()
@@ -251,9 +256,7 @@ impl Config {
         for folders in folders {
             for (name, folder) in folders.iter_mut() {
                 if names.contains(name) {
-                    folder.refused = Some(
-                        "only your own canoa.cfg may name an overlay by folder, not the installed copy, the system's file or an extension",
-                    );
+                    folder.refused = Some(&REASON);
                 }
             }
         }

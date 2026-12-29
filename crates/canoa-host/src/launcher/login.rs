@@ -317,8 +317,9 @@ fn exec_line(command: &[String]) -> String {
 
 fn desktop(command: &[String]) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Canoa Office launcher\nComment=Offers to start Canoa when an Office task pane opens and Canoa is not running\nExec={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
-        exec_line(command)
+        "[Desktop Entry]\nType=Application\nName={brand} Office launcher\nComment=Offers to start {brand} when an Office task pane opens and {brand} is not running\nExec={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        exec_line(command),
+        brand = canoa::brand::NAME,
     )
 }
 

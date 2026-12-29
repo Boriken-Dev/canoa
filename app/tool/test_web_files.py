@@ -258,6 +258,24 @@ def sources(root: Path) -> Path:
 
 
 class BrandPagesTests(unittest.TestCase):
+    def test_chromium_uses_the_brands_accents_and_visible_static_labels(self):
+        root = WEB.parent.parent / "clients" / "browser" / "chromium"
+        written = {**DEFAULT.page_names(), "program": DEFAULT.program, "on_accent": "#FFFFFF", "on_accent_on_dark": "#241707"}
+        brand = {**ANOTHER, "program": "agents", "on_accent": "#FFFFFF", "on_accent_on_dark": "#241707"}
+        for name in ("manifest.json", "manifest.debug.json", "acp-request.html", "welcome.html", "permissions.html", "pages.css"):
+            text = (root / name).read_text(encoding="utf-8")
+            rendered = web_files.brand_text(text, f"chromium/{name}", written, brand)
+            self.assertNotIn("Canoa", rendered, name)
+            if name == "pages.css":
+                self.assertIn("--accent: #112233;", rendered)
+                self.assertIn("--accent: #AABBCC;", rendered)
+            else:
+                self.assertIn("Agents", rendered, name)
+            if name == "permissions.html":
+                self.assertNotIn("canoa", rendered)
+                self.assertIn("<code>agents pair --native</code>", rendered)
+                self.assertIn("<code>agents serve --program --mcp-offers</code>", rendered)
+
     def test_a_build_of_the_default_brand_changes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist = sources(Path(tmp))

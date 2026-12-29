@@ -4,9 +4,19 @@
 //! `CANOA_WEB_DIST` names, and refuses to build without one. Builds in Office.js and the files it loads from the deps mirror,
 //! unless `CANOA_OFFICE_JS=cdn` has the add-in's pages name Microsoft's CDN instead. Nothing here runs a program.
 
+extern crate alloc;
+
 use core::fmt::Write as _;
 use sha2::{Digest as _, Sha256};
 use std::path::{Path, PathBuf};
+
+#[path = "../canoa/build/names.rs"]
+#[allow(
+    dead_code,
+    reason = "the Office pages need the names but not the icon path"
+)]
+mod names;
+mod office_pages;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -23,6 +33,7 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_WEB").is_some() {
         build_in_site();
     }
+    office_pages::build();
     build_in_office_js();
 }
 

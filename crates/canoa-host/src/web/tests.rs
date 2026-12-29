@@ -1298,8 +1298,7 @@ fn office_js_address() -> &'static str {
     }
 }
 
-/// The add-in's own file `name` under `clients/office/taskpane`, as the repository holds it, with the place of Office.js in a page
-/// of HTML filled in as this build does.
+/// The add-in's own file `name`, with build-time branding and the HTML script address filled in where needed.
 fn taskpane_file(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -1308,6 +1307,11 @@ fn taskpane_file(name: &str) -> Vec<u8> {
         .join("office")
         .join("taskpane")
         .join(name);
+    let path = match name {
+        "taskpane.html" | "taskpane.js" | "dialog.html" | "launch.html" | "launch.js"
+        | "launch-page.js" | "tools.js" => Path::new(env!("OUT_DIR")).join(name),
+        _ => path,
+    };
     let bytes = std::fs::read(path).expect("a file of the add-in");
     if name.ends_with(".html") {
         return String::from_utf8(bytes)
@@ -1329,6 +1333,32 @@ fn office_site(name: &str, on: bool, frames: &[&str]) -> (Outside, SocketAddr) {
     config.office_frames = frames.iter().map(|source| (*source).to_owned()).collect();
     let address = running(&config, &[]);
     (outside, address)
+}
+
+#[test]
+fn the_office_probe_names_the_list_this_host_serves() {
+    let (_site, address) = office_site("office-brand", true, &[]);
+    let script = get(address, "/office/launch.js");
+    assert_eq!(script.status, 200);
+    let script = String::from_utf8(script.body).expect("a script");
+    let path = script
+        .lines()
+        .find_map(|line| line.strip_prefix("export const HOST_INDEX = '/"))
+        .and_then(|line| line.strip_suffix("';"))
+        .expect("the script names the index")
+        .replace("\\u0027", "'");
+    assert_eq!(path, canoa::brand::CONFIG_FILE);
+    let url =
+        percent_encoding::utf8_percent_encode(path.as_str(), percent_encoding::NON_ALPHANUMERIC);
+    let response = get(address, &format!("/{url}"));
+    assert_eq!(response.status, 200);
+    assert_eq!(
+        response.headers["content-type"],
+        "text/plain; charset=utf-8"
+    );
+    assert_eq!(listed(&response.body).peer, PEER);
+    let pane = String::from_utf8(get(address, "/office/taskpane.html").body).expect("HTML");
+    assert!(pane.contains(&format!("<title>{}</title>", canoa::brand::NAME)));
 }
 
 #[test]

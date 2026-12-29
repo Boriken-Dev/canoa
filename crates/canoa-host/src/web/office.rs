@@ -93,12 +93,12 @@ pub(crate) enum Kind {
 const PAGES: &[Page] = &[
     Page {
         name: "taskpane.html",
-        body: include_bytes!("../../../../clients/office/taskpane/taskpane.html"),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/taskpane.html")),
         kind: Kind::Pane,
     },
     Page {
         name: "taskpane.js",
-        body: include_bytes!("../../../../clients/office/taskpane/taskpane.js"),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/taskpane.js")),
         kind: Kind::Script,
     },
     Page {
@@ -108,7 +108,7 @@ const PAGES: &[Page] = &[
     },
     Page {
         name: "dialog.html",
-        body: include_bytes!("../../../../clients/office/taskpane/dialog.html"),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/dialog.html")),
         kind: Kind::Dialog,
     },
     Page {
@@ -118,22 +118,22 @@ const PAGES: &[Page] = &[
     },
     Page {
         name: "launch.html",
-        body: include_bytes!("../../../../clients/office/taskpane/launch.html"),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/launch.html")),
         kind: Kind::Pane,
     },
     Page {
         name: "launch.js",
-        body: include_bytes!("../../../../clients/office/taskpane/launch.js"),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/launch.js")),
         kind: Kind::Script,
     },
     Page {
         name: "launch-page.js",
-        body: include_bytes!("../../../../clients/office/taskpane/launch-page.js"),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/launch-page.js")),
         kind: Kind::Script,
     },
     Page {
         name: "tools.js",
-        body: include_bytes!("../../../../clients/office/taskpane/tools.js"),
+        body: include_bytes!(concat!(env!("OUT_DIR"), "/tools.js")),
         kind: Kind::Script,
     },
     Page {

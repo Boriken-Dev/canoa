@@ -447,6 +447,10 @@ def office_js_folder() -> Path:
     return Path(found) / "cdn" / "office-js"
 
 
+def office_page_names(brand: brand_file.Brand) -> dict[str, str]:
+    return {**brand.page_names(), "program": brand.program}
+
+
 def package_office(web: Path, target: Path, mirror: Path, taskpane: Path | None = None, listing: Path = OFFICE_JS_LIST) -> Path:
     """The add-in's pages as a static site: what a host serves under /office/, in one folder to publish at any origin.
 
@@ -464,12 +468,20 @@ def package_office(web: Path, target: Path, mirror: Path, taskpane: Path | None 
         shutil.rmtree(target)
     office = target / "office"
     shutil.copytree(web, office / "app", ignore=shutil.ignore_patterns("*.map"))
+    written = office_page_names(brand_file.load(brand_file.DEFAULT_FILE))
+    names = office_page_names(BRAND)
+    for name in web_files.BRANDED:
+        if name.startswith("office/taskpane/") and not (taskpane / Path(name).name).is_file():
+            raise RuntimeError(f"{name} is missing from the Office pane")
     for page in sorted(taskpane.iterdir()):
         if not page.is_file():
             continue
-        if page.suffix == ".html":
-            html = page.read_text(encoding="utf-8").replace("@OFFICE_JS@", "js/office.js")
-            (office / page.name).write_text(html, encoding="utf-8", newline="")
+        name = f"office/taskpane/{page.name}"
+        if page.suffix == ".html" or name in web_files.BRANDED:
+            text = web_files.brand_text(page.read_bytes().decode("utf-8"), name, written, names)
+            if page.suffix == ".html":
+                text = text.replace("@OFFICE_JS@", "js/office.js")
+            (office / page.name).write_text(text, encoding="utf-8", newline="")
         else:
             shutil.copyfile(page, office / page.name)
     for name in pinned["carried"]:
@@ -498,7 +510,7 @@ def build_office(online: bool = False) -> Path:
         prepare_packages(offline)
         subprocess.run(
             [flutter_program(), "build", "web", "--release", "--csp", "--no-web-resources-cdn", "--base-href", "/office/app/",
-             *no_pub(offline)],
+             *BRAND.defines(), *no_pub(offline)],
             check=True, cwd=APP,
         )
         dist = APP / "build" / "web"
@@ -536,6 +548,38 @@ def package_ui(source: Path, target: Path) -> None:
         raise ValueError("Flutter index.html has no head element")
     html = html.replace("<head>", '<head>\n    <script src="../bridge.js"></script>\n    <script src="../acp-page.js"></script>\n    <script src="../acp-content.js"></script>', 1)
     index.write_text(html, encoding="utf-8")
+
+
+def extension_page_names(brand: brand_file.Brand) -> dict[str, str]:
+    return {
+        **brand.page_names(),
+        "program": brand.program,
+        "on_accent": web_files.text_on_accent(brand.accent),
+        "on_accent_on_dark": web_files.text_on_accent(brand.dark_accent),
+    }
+
+
+def branded_extension_pages(source: Path) -> dict[str, str]:
+    written = extension_page_names(brand_file.load(brand_file.DEFAULT_FILE))
+    names = extension_page_names(BRAND)
+    pages = {}
+    for name in web_files.BRANDED:
+        if name.startswith("chromium/"):
+            file = Path(name).name
+            text = (source / file).read_bytes().decode("utf-8")
+            pages[file] = web_files.brand_text(text, name, written, names)
+    return pages
+
+
+def package_chromium(source: Path, target: Path, web: Path) -> None:
+    """Stage the branded extension beside the build, keeping its source files untouched."""
+    pages = branded_extension_pages(source)
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("ui", "*.test.mjs", "node_modules", "e2e"))
+    for file, text in pages.items():
+        (target / file).write_text(text, encoding="utf-8", newline="")
+    package_ui(web, target / "ui")
 
 
 def package_debug_extension(source: Path, destination: Path) -> None:
@@ -638,16 +682,18 @@ def main() -> None:
     except (RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(f"build.py: {error}")
     if opts.kind == "chromium":
-        package_ui(
-            APP / "build" / "web",
-            ROOT / "clients" / "browser" / "chromium" / "ui",
-        )
-        print("Packaged Flutter UI into clients/browser/chromium/ui")
+        source = ROOT / "clients" / "browser" / "chromium"
+        dist = APP / "build" / "web"
+        if BRAND.source == brand_file.DEFAULT_FILE.resolve():
+            extension = source
+            branded_extension_pages(source)
+            package_ui(dist, extension / "ui")
+        else:
+            extension = ROOT / "build" / "chromium"
+            package_chromium(source, extension, dist)
+        print(f"Packaged Chromium extension in {extension}")
         if opts.debug:
-            package_debug_extension(
-                ROOT / "clients" / "browser" / "chromium",
-                ROOT / "build" / "chromium-debug",
-            )
+            package_debug_extension(extension, ROOT / "build" / "chromium-debug")
             print("Elevated debugger extension in build/chromium-debug")
             if opts.install:
                 first = install_extension.stamped(opts.install.expanduser()) is None

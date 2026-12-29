@@ -541,6 +541,29 @@ class OfficeJsTests(unittest.TestCase):
 
 
 class OfficeSiteTests(unittest.TestCase):
+    def test_the_static_pane_uses_its_builds_name_and_asks_for_its_hosts_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            web, _, mirror, listing = self.make(root)
+            brand = build.brand_file.load(build.ROOT / "crates/canoa/tests/brands/agentui/brand.json")
+            with patch("build.BRAND", brand):
+                target = build.package_office(web, root / "out", mirror, listing=listing)
+            office = target / "office"
+            probe = (office / "launch.js").read_text(encoding="utf-8")
+            self.assertIn(f"HOST_INDEX = '/{brand.config_file}';", probe)
+            self.assertIn(f"<title>{brand.name}</title>", (office / "taskpane.html").read_text(encoding="utf-8"))
+            self.assertIn(f"<title>{brand.name} sign-in</title>", (office / "dialog.html").read_text(encoding="utf-8"))
+            self.assertIn(f"Start {brand.name}", (office / "launch.html").read_text(encoding="utf-8"))
+
+    def test_a_pane_rule_that_no_longer_matches_stops_packaging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            web, pane, mirror, listing = self.make(root)
+            launch = pane / "launch.js"
+            launch.write_text(launch.read_text(encoding="utf-8").replace("HOST_INDEX =", "HOST_INDEX="), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "launch.js does not hold"):
+                build.package_office(web, root / "out", mirror, pane, listing)
+
     def make(self, root: Path, body: bytes = b"office"):
         import hashlib
         import json
@@ -551,9 +574,7 @@ class OfficeSiteTests(unittest.TestCase):
         (web / "main.dart.js.map").write_text("map")
         (web / "icons" / "Icon-192.png").write_bytes(b"png")
         pane = root / "taskpane"
-        pane.mkdir()
-        (pane / "taskpane.html").write_text('<script src="@OFFICE_JS@"></script>\n')
-        (pane / "taskpane.js").write_text("export {};\n")
+        build.shutil.copytree(build.ROOT / "clients" / "office" / "taskpane", pane)
         mirror = root / "mirror"
         (mirror / "dist").mkdir(parents=True)
         (mirror / "dist" / "office.js").write_bytes(body)
@@ -580,7 +601,7 @@ class OfficeSiteTests(unittest.TestCase):
             web, pane, mirror, listing = self.make(root)
             target = build.package_office(web, root / "out", mirror, pane, listing)
             office = target / "office"
-            self.assertEqual((office / "taskpane.html").read_text(), '<script src="js/office.js"></script>\n')
+            self.assertIn('<script src="js/office.js"></script>', (office / "taskpane.html").read_text(encoding="utf-8"))
             self.assertTrue((office / "taskpane.js").is_file())
             self.assertTrue((office / "app" / "index.html").is_file())
             self.assertFalse((office / "app" / "main.dart.js.map").exists())

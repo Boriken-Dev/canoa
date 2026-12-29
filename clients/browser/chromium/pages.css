@@ -8,7 +8,7 @@
   --muted: #6A6358;
   --accent: #9A5B1E;
   --on-accent: #FFFFFF;
-  --link: #9A5B1E;
+  --link: var(--accent);
   --warn: #9A4A00;
   --quiet: #6A6358;
   font: 15px system-ui;
@@ -25,7 +25,7 @@
     --muted: #B3AEA5;
     --accent: #D9A066;
     --on-accent: #241707;
-    --link: #D9A066;
+    --link: var(--accent);
     --warn: #F3BE86;
     --quiet: #504E4A;
   }

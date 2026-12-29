@@ -27,6 +27,7 @@ use crate::config::WebConfig;
 use crate::home::{Home, LockError};
 use crate::native::Launch;
 use crate::web::{Launcher, Secret, WebError, WebServer};
+use canoa::brand::NAME;
 
 pub(crate) mod login;
 
@@ -103,7 +104,7 @@ pub(crate) fn run(
             Err(error) => return Err(error.to_string()),
         };
         say(&format!(
-            "no Canoa runs: offering to start it at {}",
+            "no {NAME} runs: offering to start it at {}",
             server.url()
         ));
         let stopper = server.stopper();
@@ -128,7 +129,7 @@ pub(crate) fn run(
         quiet = 0;
         if asked_to_start {
             match start() {
-                Ok(id) => say(&format!("started Canoa (process {id})")),
+                Ok(id) => say(&format!("started {NAME} (process {id})")),
                 Err(why) => say(&why),
             }
             let until = Instant::now() + pace.start_wait;

@@ -135,11 +135,18 @@ fn the_crate_header_and_the_root_header_name_every_one() {
 
 /// Files of this crate that read a file of another folder of the repository on purpose, with the part of the path that
 /// says which and why.
-const OUTSIDE_THE_CRATE: [(&str, &str, &str); 1] = [(
-    "src/web/office.rs",
-    "clients/office/taskpane/",
-    "the task pane's pages are the add-in's own and the host serves them from the binary",
-)];
+const OUTSIDE_THE_CRATE: [(&str, &str, &str); 2] = [
+    (
+        "src/web/office.rs",
+        "clients/office/taskpane/",
+        "the task pane's pages are the add-in's own and the host serves them from the binary",
+    ),
+    (
+        "build.rs",
+        "../canoa/build/names.rs",
+        "the embedded pages resolve the same brand and defaults as the host",
+    ),
+];
 
 /// The string literal that follows each `include_str!`, `include_bytes!`, `include!` and `#[path =` in `text`, whatever
 /// whitespace rustfmt put before it.

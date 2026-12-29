@@ -1,10 +1,11 @@
-// Renders an add-in manifest for one origin: `node render.mjs outlook|documents --origin https://HOST [--hosts A,B] [--secret HEX | --secret-file FILE] [--out FILE]`.
-// The origin is the person's own Canoa host, so a manifest is made for it and not kept in the repository.
+// Renders an add-in manifest for one origin and brand.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const defaultBrand = new URL('../../app/brand.json', import.meta.url);
+const rules = JSON.parse(readFileSync(new URL('../../app/tool/branded.json', import.meta.url), 'utf8'));
 
 /** The add-in ids: fixed per kind, so a person who renders again for another origin replaces the add-in, not adds a second. */
 export const IDS = {
@@ -60,7 +61,7 @@ function escapeXml(text) {
 /**
  * The manifest of `kind` for `origin`.
  * @param {'outlook'|'documents'} kind
- * @param {{origin: string, hosts?: string[], secret?: string, template?: string}} options  `hosts`: which of `Document`, `Workbook`
+ * @param {{origin: string, hosts?: string[], secret?: string, brandFile?: string, template?: string}} options  `hosts`: which of `Document`, `Workbook`
  *   and `Presentation` a documents manifest names, all three by default; `secret`: the 64 hexadecimal digits the host keeps in its home
  *   when `[host.web] office_secret` is on, which the pane's address then carries; `template` is for tests.
  * @returns {string}
@@ -78,12 +79,23 @@ export function render(kind, options) {
     }
     hostsXml = [...new Set(hosts)].map((host) => `    <Host Name="${host}"/>`).join('\n');
   }
-  return template
+  const standard = JSON.parse(readFileSync(defaultBrand, 'utf8'));
+  const brandFile = options.brandFile || process.env.BRAND_FILE;
+  const brand = brandFile ? JSON.parse(readFileSync(brandFile, 'utf8')) : standard;
+  if (typeof brand.name !== 'string' || !brand.name.trim()) throw new Error('the brand file needs a name');
+  let xml = template
     .replaceAll('{{KEY}}', key)
     .replaceAll('{{ORIGIN}}', escapeXml(origin))
     .replaceAll('{{ID}}', IDS[kind])
     .replaceAll('{{VERSION}}', VERSION)
     .replaceAll('{{HOSTS}}', hostsXml);
+  for (const [format, pattern, key] of rules[`office/${kind}/manifest.xml.in`]) {
+    if (format !== 'xml' || key !== 'name') throw new Error(`unknown manifest rule: ${format}/${key}`);
+    const old = pattern.replace('{}', () => escapeXml(standard[key]));
+    if (!xml.includes(old)) throw new Error(`${kind}/manifest.xml.in does not hold ${old}`);
+    xml = xml.replaceAll(old, () => pattern.replace('{}', () => escapeXml(brand[key])));
+  }
+  return xml;
 }
 
 /** Reads the command line: the kind first, then `--origin`, `--hosts` and `--out`, each with a value. */
@@ -93,7 +105,7 @@ export function parseArguments(argv) {
   for (let at = 0; at < rest.length; at += 2) {
     const name = rest[at];
     const value = rest[at + 1];
-    if (!['--origin', '--hosts', '--out', '--secret', '--secret-file'].includes(name) || value === undefined) throw new Error(`unexpected argument: ${name}`);
+    if (!['--origin', '--hosts', '--out', '--secret', '--secret-file', '--brand'].includes(name) || value === undefined) throw new Error(`unexpected argument: ${name}`);
     options[name.slice(2)] = value;
   }
   if (options.secret !== undefined && options['secret-file'] !== undefined) throw new Error('give --secret or --secret-file, not both');
@@ -104,17 +116,18 @@ export function parseArguments(argv) {
     out: options.out,
     secret: options.secret,
     secretFile: options['secret-file'],
+    ...(options.brand === undefined ? {} : { brandFile: options.brand }),
   };
 }
 
 function main() {
-  const usage = 'usage: node render.mjs outlook|documents --origin https://HOST [--hosts Document,Workbook,Presentation] [--secret HEX | --secret-file FILE] [--out FILE]';
+  const usage = 'usage: node render.mjs outlook|documents --origin https://HOST [--brand FILE] [--hosts Document,Workbook,Presentation] [--secret HEX | --secret-file FILE] [--out FILE]';
   let parsed;
   try {
     parsed = parseArguments(process.argv.slice(2));
     if (!parsed.origin) throw new Error('--origin is required');
     const secret = parsed.secretFile === undefined ? parsed.secret : readFileSync(parsed.secretFile, 'utf8');
-    const manifest = render(parsed.kind, { origin: parsed.origin, hosts: parsed.hosts, secret });
+    const manifest = render(parsed.kind, { ...parsed, secret });
     if (parsed.out) writeFileSync(parsed.out, manifest);
     else process.stdout.write(manifest);
   } catch (error) {

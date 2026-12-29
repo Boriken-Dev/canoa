@@ -124,8 +124,7 @@ pub(super) fn answer(
         return launcher_page(shared, target, head);
     }
     // The add-in's app page is at `/office/app/`, and the app asks for the list beside the page it was loaded from.
-    let asked = target.split(['?', '#']).next();
-    if asked == Some(HOST_INDEX) || (shared.office.is_some() && asked == Some(office::APP_INDEX)) {
+    if asks_for_index(target, shared.office.is_some()) {
         let found = Answer {
             status: 200,
             headers: vec![
@@ -404,11 +403,17 @@ fn tools(
     json_answer(status, &answer, false)
 }
 
+fn asks_for_index(target: &str, office: bool) -> bool {
+    let path = target.split(['?', '#']).next().unwrap_or_default();
+    percent_encoding::percent_decode_str(path)
+        .decode_utf8()
+        .is_ok_and(|path| path == HOST_INDEX || (office && path == office::APP_INDEX))
+}
+
 /// What a server that only offers to start a host answers a `GET`: the add-in's page as the offer, its script and the icon, and
 /// the list's path, which says where to ask. Anything else is not here.
 fn launcher_page(shared: &Shared, target: &str, head: bool) -> (Answer, bool) {
-    let asked = target.split(['?', '#']).next();
-    if asked == Some(HOST_INDEX) || asked == Some(office::APP_INDEX) {
+    if asks_for_index(target, true) {
         let body = LauncherIndex {
             launcher: LAUNCH_PATH.to_owned(),
         }

@@ -21,6 +21,8 @@ Nothing here is published to a marketplace. You render a manifest for your own h
 | `e2e/static.mjs` | The static site `build.py office` makes, served from a folder in a real Chromium: Office.js and the chat-only app load with every request to the site's own origin |
 | `test/` | `npm test` runs `node --test` over `relation.js`, `launch.js`, `tools.js` and the tool modules (against stand-ins for Office.js), `render.mjs` and `sideload.ps1` (the last on a scratch registry key, skipped without PowerShell on Windows) |
 
+For a custom build, pass the same brand file to `build.py office --brand FILE` and `render.mjs --brand FILE` after the manifest kind and origin. Both also read `BRAND_FILE`. Set `BRAND_FILE` when compiling a host that serves the pane. The pane and launcher then ask for that build's configuration file.
+
 The pages are compiled into `canoa-host` and answered under `/office/` only when the configuration says so; the manifests are not
 served by it. The app they frame is the web app the host already serves, under `/office/app/`. Both the standalone host
 (`canoa serve --web`) and the portal (`canoa portal`) serve them.

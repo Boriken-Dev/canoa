@@ -1405,7 +1405,10 @@ fn only_the_persons_own_files_name_an_overlay_folder() {
             // The person's own entry replaces the lower one whole, and is theirs.
             assert_eq!(folders["mine"].refused, None, "{below}");
             let why = folders["theirs"].refused.expect("refused");
-            assert!(why.contains("only your own canoa.cfg"), "{why}");
+            assert!(
+                why.contains(&format!("only your own {CONFIG_FILE}")),
+                "{why}"
+            );
         }
     }
     // A file listed below the person's own is one they chose, as it is.

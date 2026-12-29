@@ -2,11 +2,11 @@
 // it takes `fetch` and the clock as arguments and imports nothing from Office.js, so it runs under `node --test`.
 //
 // A page cannot start a program. What it can do is ask the small launcher that holds this address while no host runs
-// (`canoa office-launcher`), which answers the host's list (`/canoa.cfg`) with `launcher = "/office/launch"` and starts the host the
+// (the office-launcher command), which answers the host's list with `launcher = "/office/launch"` and starts the host the
 // page asks it to. A host that runs answers the same path with its entries. The list is a document in the configuration file's
 // format, which `parseIndex` reads.
 
-/** Where a host lists itself: `/` and the default brand's configuration file's name. */
+/** Where a host lists itself: `/` and this build's configuration file name. */
 export const HOST_INDEX = '/canoa.cfg';
 
 /** Where the launcher is asked to start a host. The launcher's own index names it; this is the only value taken. */
@@ -164,7 +164,7 @@ export function indexKind(index) {
  */
 export async function whatAnswers(fetchImpl = fetch) {
   try {
-    const response = await fetchImpl(HOST_INDEX, { cache: 'no-store' });
+    const response = await fetchImpl('/' + encodeURIComponent(HOST_INDEX.slice(1)), { cache: 'no-store' });
     return response.ok ? indexKind(parseIndex(await response.text())) : 'unknown';
   } catch {
     return 'unknown';

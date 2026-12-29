@@ -107,15 +107,15 @@ fn detach_ends_at_once_and_the_launcher_it_started_holds_the_address_and_logs() 
     }
     // The address can answer before the line saying so is written: wait for the line too.
     let mut logged = std::fs::read_to_string(&log).unwrap_or_default();
-    while holds && !logged.contains("no Canoa runs: offering to start it") && Instant::now() < until
-    {
+    let offered = format!("no {} runs: offering to start it", canoa::brand::NAME);
+    while holds && !logged.contains(&offered) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
         logged = std::fs::read_to_string(&log).unwrap_or_default();
     }
     stop(id);
     assert!(holds, "the launcher holds {address}: {logged}");
     assert!(
-        logged.contains("no Canoa runs: offering to start it"),
+        logged.contains(&offered),
         "its lines reach the log: {logged}"
     );
     let _ = std::fs::remove_dir_all(&dir);
