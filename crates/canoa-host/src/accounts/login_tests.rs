@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{
     AccountOffer, AccountProvider, AccountProviderInfo, AccountRef, Credentials, LoginAnswer,
@@ -18,7 +19,7 @@ use super::{Interaction, sign_in};
 use crate::accounts::Accounts;
 use crate::accounts::commands::Signing;
 use crate::accounts::store::FileStore;
-use crate::config::{AccountConfig, Config};
+use crate::config::{AccountConfig, Config, Settings};
 use crate::makers::Makers;
 use crate::network::tests::Dir;
 
@@ -92,12 +93,14 @@ impl AccountProvider for Printing {
 
     fn login(
         &self,
-        _: LoginRequest,
+        request: LoginRequest,
         spawner: Object<dyn ProcessSpawner>,
         _: Object<dyn LoginPrompter>,
     ) -> Result<LoginOutcome, ProviderError> {
         let Some(spec) = self.0.clone() else {
-            return Ok(LoginOutcome::new("stand-in", Credentials::new()));
+            let mut outcome = LoginOutcome::new("stand-in", Credentials::new());
+            outcome.settings = request.settings;
+            return Ok(outcome);
         };
         let printed = std::thread::scope(|scope| {
             scope
@@ -261,4 +264,41 @@ fn a_route_with_a_client_certificate_refuses_the_program_and_not_a_sign_in_witho
     );
     signed_in(&config, &account(Some("mutual")), None)
         .expect("a provider that starts no program presents the certificate itself");
+}
+
+#[test]
+fn a_repeat_sign_in_hands_the_provider_the_accounts_own_settings() {
+    let settings = serde_json::json!({ "address": "https://models.example.test" });
+    let dir = Dir::new("login-settings");
+    let config = Config::from_str_in("", &dir.0).expect("parses");
+    let mut stored = account(None);
+    stored.settings =
+        Some(Settings::from_json(settings.as_object().expect("an object")).expect("settings"));
+    let accounts = Accounts::with_store(
+        dir.0.join("accounts"),
+        Box::new(FileStore::new(dir.0.join("accounts"))),
+    )
+    .expect("opens");
+    let makers = Makers::default();
+    let given = |account: Option<(&Config, &AccountConfig)>| {
+        sign_in(
+            &accounts,
+            &Signing {
+                provider: &Printing(None),
+                makers: &makers,
+                account,
+            },
+            "stand-in",
+            &serde_json::Map::new(),
+            Arc::new(Mute),
+            None,
+        )
+        .expect("signs in")
+        .settings
+    };
+    let again = given(Some((&config, &stored)));
+    let expected = Value::from(stored.settings.as_ref().expect("settings").as_map().clone());
+    assert_eq!(again, expected);
+    let first = given(None);
+    assert_ne!(first, expected, "a first sign-in has no settings yet");
 }

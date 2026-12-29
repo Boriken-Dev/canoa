@@ -259,7 +259,7 @@ pub(crate) fn sign_in(
 }
 
 thread_local! {
-    /// The stored account for a repeat sign-in. The provider's login request carries only the method and its inputs.
+    /// The stored account for a repeat sign-in: the provider's login request carries its settings, and neither its id nor its route.
     static ACCOUNT: RefCell<Option<(AccountGrant, Option<String>)>> = const { RefCell::new(None) };
 }
 
@@ -290,6 +290,9 @@ fn run(
             .map_err(SignInError::local)?
             .into_map(),
     ));
+    if let Some((stored, _)) = account() {
+        request = request.settings(stored.settings);
+    }
     if let Some(ms) = timeout_ms {
         request = request.timeout_ms(ms);
     }

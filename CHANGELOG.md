@@ -759,6 +759,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **An empty model list no longer replaces a good one.** A service or program that answers with no models, or with entries that have no id, is taken as a failed reading: the list you had stays, and the reason is shown.
+- **Signing an account in again keeps its settings.** The provider is given the account's own settings, such as the address of its server, so it need not ask for them again.
 - **An overlay's env script or hook that prints only `{}` is no longer counted as failed.** It was refused as if its output were not what the specification says, so a guard (`on_failure = "refuse"`) that had nothing to say blocked the prompt or the tool call.
 - **The Office pane finds the host of a custom build.** The pane and its launcher ask for the build's configuration file and display its name. Rendered Office manifests can use the same brand file, and the Chromium extension's own pages use its light and dark accents, with its menus, windows and messages saying the build's name and program.
 - **The web opening page draws the build's own icon.** Custom brands see their icon in the splash, in their light or dark accent.

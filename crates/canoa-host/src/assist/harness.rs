@@ -774,11 +774,12 @@ impl Backend for HarnessBackend {
                 self.table.account.as_deref(),
             )
             .ok_or_else(|| Failure::new(format!("{} lists no models", self.table.source)))?;
-        let models = listed
+        let rows = listed
             .get("models")
             .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
+            .map_or(&[][..], Vec::as_slice);
+        let models = rows
+            .iter()
             .filter_map(|model| {
                 let id = model.get("id").and_then(Value::as_str)?;
                 Some(
@@ -787,7 +788,11 @@ impl Backend for HarnessBackend {
                 )
             })
             .collect();
-        Ok(ModelListing::of(models))
+        Ok(ModelListing::read(
+            &format!("the model list of {}", self.table.source),
+            rows.len(),
+            models,
+        ))
     }
 
     fn reap(&self) {
