@@ -2,6 +2,12 @@
 // CANOA_TEST_HOST a built canoa, which stands for what runs the host's own commands, since this test's process is not the app
 // and has no entry for them. Without CANOA_TEST_LIBRARY these tests are skipped. It also holds the C ABI's one table of
 // statuses to the Rust one, which needs nothing built.
+//
+// Every wait here is for something that happens, and a test runs many programs, each slow to start on a busy machine: the
+// limits only end what never comes.
+@Timeout(Duration(minutes: 20))
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -33,8 +39,10 @@ final String? _host = switch (Platform.environment['CANOA_TEST_HOST']) {
   _ => null,
 };
 
+const _wait = Duration(minutes: 3);
+
 Future<void> _until(bool Function() done, String what) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  final deadline = DateTime.now().add(_wait);
   while (!done()) {
     if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
     await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -136,7 +144,7 @@ void main() {
       ], environment: environment);
       final said = standalone.stdout.transform(utf8.decoder).transform(const LineSplitter()).asBroadcastStream();
       standalone.stderr.listen((_) {});
-      await said.firstWhere((line) => line.contains('"ready"')).timeout(const Duration(seconds: 30));
+      await said.firstWhere((line) => line.contains('"ready"')).timeout(_wait);
       await supervisor.restart();
       await _until(() => supervisor.phase == HostPhase.held, 'this host to refuse');
       expect(supervisor.problem, contains('canoa (process ${standalone.pid})'));
@@ -174,7 +182,7 @@ void main() {
       final second = supervisor.openLink('fixture');
       final ended = second.messages.drain<void>();
       await supervisor.stop();
-      await ended.timeout(const Duration(seconds: 30));
+      await ended.timeout(_wait);
       await expectLater(second.send('{}'), throwsStateError);
     });
 
@@ -203,7 +211,7 @@ void main() {
             'params': {'protocolVersion': 1},
           }),
         );
-        await done.future.timeout(const Duration(seconds: 30));
+        await done.future.timeout(_wait);
         return clock.elapsed;
       }
 
