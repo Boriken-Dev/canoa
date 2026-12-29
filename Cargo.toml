@@ -259,3 +259,31 @@ opt-level = 1
 
 [profile.dev.package.gemm-f16]
 opt-level = 1
+
+# The sealed links' ciphers, unoptimized, are slow enough to decide how long a test over a link takes.
+[profile.dev.package.coqui-peer-noise]
+opt-level = 3
+
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.aes-gcm]
+opt-level = 3
+
+[profile.dev.package.cipher]
+opt-level = 3
+
+[profile.dev.package.ctr]
+opt-level = 3
+
+[profile.dev.package.ghash]
+opt-level = 3
+
+[profile.dev.package.hybrid-array]
+opt-level = 3
+
+[profile.dev.package.polyval]
+opt-level = 3
+
+[profile.dev.package.universal-hash]
+opt-level = 3
