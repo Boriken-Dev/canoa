@@ -311,8 +311,9 @@ impl Telemetry {
         }
     }
 
-    /// Ends export: what waits is delivered once and the exporters are asked to finish, for as long as `stop_wait_seconds` allows.
-    pub(crate) fn stop(&self) {
+    /// Ends export: what waits is delivered once and the exporters are asked to finish, for as long as `stop_wait_seconds` allows
+    /// and no later than `by`.
+    pub(crate) fn stop(&self, by: std::time::Instant) {
         let held = self
             .running
             .lock()
@@ -320,7 +321,7 @@ impl Telemetry {
             .take();
         if let Some((hub, wait)) = held {
             hub.emit(Signal::HostStopped { at: now_ns() });
-            hub.stop(wait);
+            hub.stop(wait.min(by.saturating_duration_since(std::time::Instant::now())));
         }
     }
 

@@ -80,6 +80,12 @@ impl InProcess {
         self.wait();
     }
 
+    /// [`InProcess::stop`], waiting no later than `by`.
+    pub(crate) fn stop_by(&self, by: Instant) {
+        self.signal();
+        self.wait_for(STOP_WAIT.min(by.saturating_duration_since(Instant::now())));
+    }
+
     /// Whether this connection is ending and its account can be taken once cleanup finishes.
     pub(crate) fn is_ending(&self) -> bool {
         self.stopping()
@@ -92,10 +98,14 @@ impl InProcess {
 
     /// Waits for the connection's cleanup without asking a running connection to end.
     pub(crate) fn wait(&self) {
+        self.wait_for(STOP_WAIT);
+    }
+
+    fn wait_for(&self, longest: Duration) {
         let done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = self
             .ended
-            .wait_timeout_while(done, STOP_WAIT, |done| !*done)
+            .wait_timeout_while(done, longest, |done| !*done)
             .unwrap_or_else(PoisonError::into_inner);
     }
 

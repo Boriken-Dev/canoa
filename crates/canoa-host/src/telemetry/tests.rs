@@ -426,7 +426,7 @@ fn the_file_exporter_writes_what_the_hub_hands_it_once_the_list_is_accepted() {
         super::status_answer(&telemetry, &accepted)["state"],
         "running"
     );
-    telemetry.stop();
+    telemetry.stop(Instant::now() + Duration::from_secs(10));
     assert!(telemetry.hub().is_none());
     let mut lines = Vec::new();
     for entry in std::fs::read_dir(&folder).expect("the folder") {
@@ -482,7 +482,7 @@ fn the_default_folder_is_inside_the_hosts_home_and_a_folder_is_private_to_this_u
         "[host.telemetry]\nenabled = true\nacknowledged = \"{}\"\n[host.telemetry.exporters.local]\nprovider = \"file\"\n",
         catalog::digest()
     ));
-    Telemetry::start(&accepted, Some(&home)).stop();
+    Telemetry::start(&accepted, Some(&home)).stop(Instant::now() + Duration::from_secs(10));
     let folder = home.join("telemetry");
     assert!(folder.is_dir(), "the exporter made telemetry/ in the home");
     #[cfg(unix)]

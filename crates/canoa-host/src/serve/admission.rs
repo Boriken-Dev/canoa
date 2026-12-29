@@ -195,10 +195,11 @@ impl core::error::Error for LocalError {}
 /// opens nothing.
 #[derive(Clone)]
 pub struct Local {
-    /// Not owned: the host is its [`super::Serving`]'s, so that a `Local` the application or a part of the host itself keeps
-    /// holds none of the host's files open.
+    /// Not owned, and its entries are the host's: a `Local` the application or a part of the host itself keeps holds none of
+    /// the host's files open.
     pub(super) shared: Weak<Shared>,
-    pub(super) served: Vec<Arc<Served>>,
+    /// The names of its entries, in the configuration's order.
+    pub(super) names: Arc<[String]>,
 }
 
 impl fmt::Debug for Local {
@@ -216,10 +217,16 @@ impl Local {
     /// The names of the entries it reaches, in the configuration's order.
     #[must_use]
     pub fn entries(&self) -> Vec<&str> {
-        self.served
+        self.names.iter().map(String::as_str).collect()
+    }
+
+    /// The entry called `name`, while the host is there.
+    fn entry(&self, name: &str) -> Option<Arc<Served>> {
+        self.host()?
+            .entries()
             .iter()
-            .map(|served| served.name.as_str())
-            .collect()
+            .find(|served| served.name == name)
+            .map(Arc::clone)
     }
 
     /// Opens a connection to `entry`: the client's end of it, whose first message starts the entry's agent as a peer's would.
@@ -240,10 +247,7 @@ impl Local {
 
     /// Whether `entry`'s sessions outlive their connections (`shared = true`); `None` when the host serves no such entry.
     pub(crate) fn keeps(&self, entry: &str) -> Option<bool> {
-        self.served
-            .iter()
-            .find(|served| served.name == entry)
-            .map(|served| served.keep.is_some())
+        self.entry(entry).map(|served| served.keep.is_some())
     }
 
     /// Why `entry` cannot be started held to `requirements` (the harness says so, or the entry is no harness's), for the person;
@@ -254,9 +258,7 @@ impl Local {
         requirements: &[coqui_acp_api::Requirement],
     ) -> Result<(), String> {
         let served = self
-            .served
-            .iter()
-            .find(|served| served.name == entry)
+            .entry(entry)
             .ok_or_else(|| format!("no entry called {entry}"))?;
         served.hold_refusal(requirements).map_or(Ok(()), Err)
     }
@@ -270,12 +272,14 @@ impl Local {
     /// Whether the log of the shared session `session` of `entry` is kept (`shared_keep_log`), so that the first client to load it
     /// starts its agent again; `false` for an entry that is not shared.
     pub(crate) fn logged(&self, entry: &str, session: &str) -> bool {
-        self.served
-            .iter()
-            .find(|served| served.name == entry)
-            .and_then(|served| served.keep.as_ref())
+        self.entry(entry)
             .zip(self.host())
-            .is_some_and(|(keep, host)| host.hosted.logged(entry, session, keep))
+            .is_some_and(|(served, host)| {
+                served
+                    .keep
+                    .as_ref()
+                    .is_some_and(|keep| host.hosted.logged(entry, session, keep))
+            })
     }
 
     /// Makes the session never go idle: the host does not end it for want of a client, and does not take its log for old.
@@ -324,12 +328,11 @@ impl Local {
                 Err(LocalError::NoEntry)
             };
         }
-        let served = self
-            .served
-            .iter()
-            .find(|served| served.name == entry)
-            .ok_or(LocalError::NoEntry)?;
+        if !self.names.iter().any(|name| name == entry) {
+            return Err(LocalError::NoEntry);
+        }
         let shared = self.serving_host()?;
+        let served = self.entry(entry).ok_or(LocalError::Stopped)?;
         let (client, host) = local::pair(shared.max_line, Arc::clone(&shared.stopped));
         let client = if context.is_none()
             && matches!(
@@ -343,7 +346,6 @@ impl Local {
         } else {
             client
         };
-        let served = Arc::clone(served);
         thread::Builder::new()
             .name("canoa-local".to_owned())
             .spawn(move || {
@@ -423,12 +425,7 @@ pub(super) struct DelegationHost {
 impl DelegationHost {
     /// The entry called `name`, while the host is there.
     fn entry(&self, name: &str) -> Option<Arc<Served>> {
-        let way_in = self.way_in.upgrade()?;
-        way_in
-            .served
-            .iter()
-            .find(|served| served.name == name)
-            .map(Arc::clone)
+        self.way_in.upgrade()?.entry(name)
     }
 
     /// Why a role's member is left out for `who`: its agent is not one this host serves, or `who` may not use it.

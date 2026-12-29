@@ -102,14 +102,17 @@ pub(super) fn accept_loop(
             );
             continue;
         };
-        let shared = Arc::clone(shared);
-        let served = Arc::clone(served);
+        // A handshake is waited for with the host let go: nothing closes a connection that is not one yet.
+        let shared = Arc::downgrade(shared);
+        let served = Arc::downgrade(served);
         let spawned = thread::Builder::new()
             .name("canoa-peer".to_owned())
             .spawn(move || match pending.handshake() {
                 Ok(channel) => {
                     let channel = Arc::new(channel);
-                    connection(&shared, &served, &channel, entered, None);
+                    if let (Some(shared), Some(served)) = (shared.upgrade(), served.upgrade()) {
+                        connection(&shared, &served, &channel, entered, None);
+                    }
                     channel.close();
                 }
                 Err(failure) => tracing::debug!("a handshake failed: {failure}"),
@@ -244,6 +247,8 @@ pub(super) fn connection<C: Channel + 'static>(
     unproven: Entered,
     door: Option<&ThroughDoor<'_>>,
 ) {
+    // Until it is served, a stop closes it rather than wait for it.
+    let open = shared.closing.add(Arc::clone(channel) as Arc<dyn Channel>);
     let proof = door.map_or(&shared.method, |door| door.proof);
     let established = match auth::prove(
         proof,
@@ -299,6 +304,8 @@ pub(super) fn connection<C: Channel + 'static>(
         Reach::Remote
     };
     let carrier: Arc<dyn Channel> = channel.clone();
+    // A served connection ends by itself, and says why, when the host stops.
+    drop(open);
     serve_proven(shared, served, &sealed, &peer, None, (reach, &carrier));
     sealed.close();
 }

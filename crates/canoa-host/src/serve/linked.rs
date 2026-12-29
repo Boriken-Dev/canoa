@@ -126,9 +126,12 @@ impl LinkDoor {
                 }
             };
             let held = Arc::downgrade(&channel);
+            let closing = Arc::clone(&shared.closing);
             let spawned = thread::Builder::new()
                 .name("canoa-link".to_owned())
                 .spawn(move || {
+                    // Until it is served, a stop closes it rather than wait for it.
+                    let open = closing.add(Arc::clone(&channel) as Arc<dyn Channel>);
                     let proof = match Proof::builder(identity)
                         .initiators(Trust::pinned([client]))
                         .build()
@@ -153,6 +156,8 @@ impl LinkDoor {
                             let _ = sealed.receive(Some(PROOF_LIMIT));
                         }
                     } else if sealed.send(WELCOME).is_ok() {
+                        // A link that is served is told why it ends.
+                        drop(open);
                         serve(&sealed, &local);
                     }
                     sealed.close();
@@ -164,7 +169,7 @@ impl LinkDoor {
             }
             connections.retain(|(_, handle)| !handle.is_finished());
         }
-        let until = Instant::now() + LINK_CLOSE_LIMIT;
+        let until = (Instant::now() + LINK_CLOSE_LIMIT).min(shared.ends_by());
         while connections.iter().any(|(_, handle)| !handle.is_finished()) && Instant::now() < until
         {
             thread::sleep(Duration::from_millis(10));

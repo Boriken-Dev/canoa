@@ -128,6 +128,10 @@ fn meet(
     channel: &Arc<pipe::PipeChannel>,
     entered: Entered,
 ) {
+    // A stop closes it rather than wait for what it has yet to say.
+    let open = shared
+        .closing
+        .add(Arc::clone(channel) as Arc<dyn coqui_transport::Channel>);
     let Ok(Some(first)) = channel.receive(Some(PREAMBLE_WAIT)) else {
         return;
     };
@@ -138,6 +142,8 @@ fn meet(
     if let Some(browser) = wanted.open.strip_prefix(native::BROWSER) {
         // It proves nothing and stays as long as its program: it is no longer one of the connections still to prove a key.
         drop(entered);
+        // It watches for the stop itself.
+        drop(open);
         browser_link(shared, browser, channel);
         return;
     }
@@ -164,6 +170,8 @@ fn meet(
         return;
     }
     channel.set_max_message(auth::MAX_PROOF_MESSAGE);
+    // The connection registers itself for as long as it has not proven.
+    drop(open);
     tracing::debug!(
         entry = target.name,
         origin = wanted.origin,

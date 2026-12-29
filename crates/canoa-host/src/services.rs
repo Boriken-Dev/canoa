@@ -754,6 +754,11 @@ impl Services {
         self.exposures.add(session, sources);
     }
 
+    /// Says when the host's end is to be over, which each service waiting for work of its own at that end is told.
+    pub(crate) fn end_by(&self, by: std::time::Instant) {
+        self.registration.end_by(by);
+    }
+
     /// The host's state database, where the turns it made for these services are recorded.
     pub(crate) fn db(&self) -> &HostDb {
         &self.exposures.db

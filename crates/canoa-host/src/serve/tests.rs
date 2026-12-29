@@ -363,7 +363,7 @@ fn stopping_the_host_ends_an_agent_started_for_a_reading_and_refuses_the_next() 
         agent.try_status().expect("status").is_none(),
         "it is running"
     );
-    super::end_all(&agents);
+    super::end_all(&agents, None);
     let until = std::time::Instant::now() + core::time::Duration::from_secs(10);
     while agent.try_status().expect("status").is_none() && std::time::Instant::now() < until {
         std::thread::sleep(core::time::Duration::from_millis(50));
@@ -557,6 +557,147 @@ fn a_turn_of_a_harness_counts_while_it_waits_for_its_answer() {
 
 /// An application's own host is stopped by its stopper and waited for, with no process that ends around it: a linked program
 /// that reads nothing of an answer larger than a stream's window holds up neither.
+/// A serving host with the echo agent on a loopback port, in a folder of its own.
+fn echo_host(name: &str) -> (std::path::PathBuf, crate::Serving) {
+    use cabuya::auth::{Identity, Method};
+
+    crate::isolated();
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("work")).expect("a folder");
+    let agent = built_example("stdio_agent");
+    let config = Config::from_str_in(
+        &format!(
+            "[host.agents.echo]\nprogram = '{}'\nlisten = \"127.0.0.1:0\"\n",
+            agent.display()
+        ),
+        &dir,
+    )
+    .expect("a configuration");
+    let identity = Identity::generate(Method::Noise).expect("a key");
+    let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+    let options = crate::ServeOptions::new(&agent).with_state_dir(&dir);
+    let serving = crate::Serving::bind(&config, identity, store, &options).expect("bound");
+    (dir, serving)
+}
+
+/// Stops `serving` and says how long [`crate::Serving::run`] took to return.
+fn stop_time(serving: crate::Serving, before: impl FnOnce()) -> core::time::Duration {
+    let stopper = serving.stopper();
+    let (ran, returned) = std::sync::mpsc::channel();
+    let running = std::thread::spawn(move || {
+        serving.run();
+        let _ = ran.send(());
+    });
+    before();
+    let asked = std::time::Instant::now();
+    stopper.stop();
+    returned
+        .recv_timeout(core::time::Duration::from_secs(60))
+        .expect("`run` returns");
+    let took = asked.elapsed();
+    running.join().expect("the serving thread");
+    took
+}
+
+/// What a stop with nothing busy stays under, well below what it gives a part of the host that does not end.
+const IDLE_STOP: core::time::Duration = core::time::Duration::from_secs(4);
+
+/// The way in that an application, or a part of the host, keeps holds none of the host's files.
+#[test]
+fn a_way_in_that_is_kept_holds_none_of_the_hosts_files() {
+    let (dir, serving) = echo_host("canoa-kept-local");
+    let local = serving.local();
+    let took = stop_time(serving, || {});
+    assert!(took < IDLE_STOP, "an idle host took {took:?} to stop");
+    assert_eq!(local.entries(), ["echo"]);
+    assert_eq!(local.open("echo").err(), Some(super::LocalError::Stopped));
+    std::fs::remove_dir_all(&dir).expect("nothing of the folder is held");
+}
+
+/// A client that says nothing, before its handshake or after it, holds up no stop.
+#[test]
+fn a_stop_does_not_wait_for_a_client_that_says_nothing() {
+    use std::io::{Read as _, Write as _};
+
+    let (dir, serving) = echo_host("canoa-silent-client");
+    let address = serving.listening()[0]
+        .url
+        .strip_prefix("ws://")
+        .expect("an address")
+        .to_owned();
+    let mut silent = Vec::new();
+    let took = stop_time(serving, || {
+        let unshaken = std::net::TcpStream::connect(&address).expect("connected");
+        let mut unproven = std::net::TcpStream::connect(&address).expect("connected");
+        unproven
+            .write_all(
+                format!(
+                    "GET / HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+                     Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .expect("sent");
+        let mut answer = [0_u8; 12];
+        unproven.read_exact(&mut answer).expect("answered");
+        assert_eq!(&answer, b"HTTP/1.1 101");
+        // Both are taken: one in its handshake, one in its proof.
+        std::thread::sleep(core::time::Duration::from_millis(300));
+        silent.extend([unshaken, unproven]);
+    });
+    assert!(
+        took < IDLE_STOP,
+        "a silent client held the stop for {took:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("nothing of the folder is held");
+    drop(silent);
+}
+
+/// The longest an application waits for a host it closes.
+const HOST_LEAVING: core::time::Duration = core::time::Duration::from_secs(8);
+
+/// An agent in this process that never says it has ended takes no more than the stop's own limit.
+#[test]
+fn a_stop_waits_no_longer_than_its_limit_for_an_agent_that_never_ends() {
+    let (dir, serving) = echo_host("canoa-stuck-agent");
+    serving
+        .shared
+        .agents
+        .lock()
+        .expect("the agents")
+        .running
+        .insert(
+            u64::MAX,
+            super::Process::Translator(crate::inproc::InProcess::new()),
+        );
+    let took = stop_time(serving, || {});
+    assert!(took < HOST_LEAVING, "the stop took {took:?}");
+    std::fs::remove_dir_all(&dir).expect("nothing of the folder is held");
+}
+
+/// A part of the end with no limit of its own still has the stop answered in time.
+#[test]
+fn a_stop_is_answered_in_time_whatever_is_busy() {
+    let (_dir, serving) = echo_host("canoa-busy-stop");
+    let shared = Arc::clone(&serving.shared);
+    let stopper = serving.stopper();
+    let (ran, returned) = std::sync::mpsc::channel();
+    let running = std::thread::spawn(move || {
+        serving.run();
+        let _ = ran.send(());
+    });
+    // Held as a thread ending agents would hold it.
+    let busy = shared.ending.lock().expect("no panic");
+    let stopping = std::thread::spawn(move || stopper.stop());
+    returned
+        .recv_timeout(HOST_LEAVING)
+        .expect("`run` returns within the time an application waits");
+    drop(busy);
+    stopping.join().expect("the stopping thread");
+    running.join().expect("the serving thread");
+}
+
 #[test]
 fn a_stop_returns_while_a_linked_program_reads_nothing_of_an_answer() {
     let (returned, _) = stopped_with_a_link_behind("canoa-unread", false);

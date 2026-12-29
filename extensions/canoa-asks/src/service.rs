@@ -159,9 +159,16 @@ fn ensure_worker(context: &Context) {
     match spawned {
         Ok(_) => {
             workers.insert(handle);
-            canoa::session_service::when_gone(context, move || {
+            canoa::session_service::when_gone(context, move |by| {
                 drop(end);
-                let _ = done.recv_timeout(ENDING);
+                let left = by.map_or(ENDING, |by| {
+                    ENDING.min(by.saturating_duration_since(std::time::Instant::now()))
+                });
+                if done.recv_timeout(left) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    tracing::warn!(
+                        "the asks' worker was still busy when the host ended: its database may stay open"
+                    );
+                }
             });
         }
         Err(why) => tracing::warn!("the asks' worker was not started: {why}"),
@@ -235,12 +242,7 @@ fn host_ended(ended: &std::sync::mpsc::Receiver<()>, tick: u64) -> bool {
         != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
 }
 
-fn work(
-    context: &Context,
-    since: i64,
-    mut recovered: bool,
-    ended: &std::sync::mpsc::Receiver<()>,
-) {
+fn work(context: &Context, since: i64, mut recovered: bool, ended: &std::sync::mpsc::Receiver<()>) {
     let mut looks: Vec<std::thread::JoinHandle<()>> = Vec::new();
     loop {
         let Some(host) = canoa::session_service::host(context) else {

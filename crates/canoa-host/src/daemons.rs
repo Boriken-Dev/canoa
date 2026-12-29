@@ -121,11 +121,20 @@ struct Shared {
     /// account that is signed in.
     held: Box<dyn Fn(&Need) -> bool + Send + Sync>,
     stopping: AtomicBool,
+    /// When a stop with a limit is over: no daemon is given past it to end.
+    ends_by: std::sync::OnceLock<Instant>,
     /// Where the host logs, which each of its threads logs to as well.
     dispatch: tracing::Dispatch,
 }
 
 impl Shared {
+    /// How long of `within` a daemon still has to end.
+    fn left(&self, within: Duration) -> Duration {
+        self.ends_by.get().map_or(within, |by| {
+            within.min(by.saturating_duration_since(Instant::now()))
+        })
+    }
+
     fn set(&self, key: &str, state: State) {
         let mut states = self.states.lock().unwrap_or_else(PoisonError::into_inner);
         let mut moved = false;
@@ -206,6 +215,7 @@ impl Supervisor {
             book,
             held,
             stopping: AtomicBool::new(false),
+            ends_by: Default::default(),
             dispatch: tracing::dispatcher::get_default(Clone::clone),
         });
         let mut runners = BTreeMap::new();
@@ -243,6 +253,7 @@ impl Supervisor {
                 book,
                 held: Box::new(move |need| ground.held(need)),
                 stopping: AtomicBool::new(false),
+                ends_by: Default::default(),
                 dispatch: tracing::dispatcher::get_default(Clone::clone),
             }),
             tick: Mutex::new(None),
@@ -308,6 +319,12 @@ impl Supervisor {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
+    }
+
+    /// [`Supervisor::stop`], with every daemon's tree killed at `by` at the latest.
+    pub(crate) fn stop_by(&self, by: Instant) {
+        let _ = self.shared.ends_by.set(by);
+        self.stop();
     }
 
     /// Ends every daemon: each has its plan's `stop_seconds` to end before its whole tree is killed. Returns once none is left.
@@ -993,7 +1010,7 @@ fn cycle(shared: &Shared, spec: &DaemonSpec, stop: &AtomicBool) -> Cycle {
     let port = match ready(&mut running, &plan, stop) {
         Ok(port) => port,
         Err(why) => {
-            running.end(stop_after);
+            running.end(shared.left(stop_after));
             if stop.load(Ordering::SeqCst) {
                 return Cycle::Stop;
             }
@@ -1014,7 +1031,7 @@ fn cycle(shared: &Shared, spec: &DaemonSpec, stop: &AtomicBool) -> Cycle {
         }
     };
     shared.publish(&key, None);
-    running.end(stop_after);
+    running.end(shared.left(stop_after));
     match outcome {
         None => Cycle::Stop,
         Some(why) => ended(why, up.elapsed(), plan.restart),

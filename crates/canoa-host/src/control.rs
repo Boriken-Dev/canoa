@@ -1259,8 +1259,11 @@ impl Drop for Connected<'_> {
 impl Control {
     /// Starts the thread that, every `[host.store] refresh_every` while a link is being served, asks again what the Store keeps
     /// that is past its time: the publishers' newest versions, the overlays' looks, the catalogs' index, the models of each type and the catalogs read through a source. Nothing is asked that was never asked
-    /// before, and nothing while no client is connected. The thread ends with the host. Zero starts none.
-    pub(crate) fn keep_fresh(self: &Arc<Self>) -> Option<std::thread::JoinHandle<()>> {
+    /// before, and nothing while no client is connected. The thread ends once the host is `stopped`. Zero starts none.
+    pub(crate) fn keep_fresh(
+        self: &Arc<Self>,
+        stopped: Arc<AtomicBool>,
+    ) -> Option<std::thread::JoinHandle<()>> {
         let every = self.caches.refresh_every;
         if every.is_zero() {
             return None;
@@ -1276,11 +1279,8 @@ impl Control {
                     let Some(control) = weak.upgrade() else {
                         return;
                     };
-                    if control
-                        .stop
-                        .as_ref()
-                        .is_some_and(|stop| stop.load(Ordering::SeqCst))
-                    {
+                    // The host's end waits for this thread, whether or not a key may ask it to stop.
+                    if stopped.load(Ordering::SeqCst) {
                         return;
                     }
                     if last.elapsed() < every {

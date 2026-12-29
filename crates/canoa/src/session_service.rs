@@ -1060,8 +1060,13 @@ impl dyn ServiceHost + '_ {
 /// A registered host, and what runs when it goes.
 struct Known {
     host: Arc<dyn ServiceHost>,
-    when_gone: alloc::vec::Vec<alloc::boxed::Box<dyn FnOnce() + Send>>,
+    when_gone: alloc::vec::Vec<Gone>,
+    /// When the host's end is to be over, once it has said.
+    by: Option<std::time::Instant>,
 }
+
+/// What [`when_gone`] keeps.
+type Gone = alloc::boxed::Box<dyn FnOnce(Option<std::time::Instant>) + Send>;
 
 type Hosts = std::sync::Mutex<alloc::collections::BTreeMap<String, Known>>;
 
@@ -1085,14 +1090,23 @@ impl Registration {
     pub fn context(&self) -> Context {
         Context::new(self.handle.clone())
     }
+
+    /// Says when the host's end is to be over, which what [`when_gone`] runs is told: none of it waits past that.
+    pub fn end_by(&self, by: std::time::Instant) {
+        if let Some(known) = hosts().get_mut(&self.handle) {
+            known.by = Some(by);
+        }
+    }
 }
 
 impl Drop for Registration {
     fn drop(&mut self) {
         let known = hosts().remove(&self.handle);
         // With the lock let go: what waits here may ask for this host while it ends.
-        for then in known.into_iter().flat_map(|known| known.when_gone) {
-            then();
+        if let Some(known) = known {
+            for then in known.when_gone {
+                then(known.by);
+            }
         }
     }
 }
@@ -1108,6 +1122,7 @@ pub fn register(host: Arc<dyn ServiceHost>) -> Registration {
     let known = Known {
         host,
         when_gone: alloc::vec::Vec::new(),
+        by: None,
     };
     hosts().insert(handle.clone(), known);
     Registration { handle }
@@ -1122,9 +1137,13 @@ pub fn host(context: &Context) -> Option<Arc<dyn ServiceHost>> {
 }
 
 /// Has `then` run, on the thread that drops its [`Registration`], when the host `context` names goes: for a provider to end
-/// what it keeps running for that host before the host's end is over, its database among it. `then` must not wait long.
+/// what it keeps running for that host before the host's end is over, its database among it. `then` is given when that end is
+/// to be over, when the host said ([`Registration::end_by`]), and must not wait past it, nor long with none.
 /// `false` when the host is gone already, and `then` is dropped unrun.
-pub fn when_gone(context: &Context, then: impl FnOnce() + Send + 'static) -> bool {
+pub fn when_gone(
+    context: &Context,
+    then: impl FnOnce(Option<std::time::Instant>) + Send + 'static,
+) -> bool {
     hosts()
         .get_mut(&context.host)
         .map(|known| known.when_gone.push(alloc::boxed::Box::new(then)))

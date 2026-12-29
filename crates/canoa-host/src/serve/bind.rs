@@ -1708,6 +1708,9 @@ impl Serving {
                 daemon_wait: core::time::Duration::from_secs(config.daemon_wait_seconds),
                 roles: Arc::clone(&state.roles),
                 way_in: Default::default(),
+                entries: Default::default(),
+                closing: Default::default(),
+                ends_by: Default::default(),
                 services: Arc::clone(&services),
                 telemetry,
                 history: recorded,
@@ -1810,8 +1813,12 @@ impl Serving {
             .shared
             .store_tools
             .serve_extras_from(Arc::new(move || followed.extras()));
-        // It ends by itself when the host drops its control.
-        serving.threads.extend(serving.shared.control.keep_fresh());
+        serving.threads.extend(
+            serving
+                .shared
+                .control
+                .keep_fresh(Arc::clone(&serving.shared.stopped)),
+        );
         // A book given to this serving is its giver's to renew.
         if options.seats.is_none()
             && let Some(seats) = &serving.shared.seats
@@ -1942,7 +1949,7 @@ impl Serving {
             }
         };
         crate::native::note_door(&self.shared.state_db, None);
-        let served = self.local().served;
+        let served = self.entries();
         let entries: Vec<super::door::HelloEntry<'_>> = self
             .listening
             .iter()
@@ -2010,7 +2017,7 @@ impl Serving {
             listener,
             proof.map(Arc::new),
             hello,
-            self.local().served,
+            self.entries(),
             (control, tools),
             config
                 .web
@@ -2019,20 +2026,20 @@ impl Serving {
         ))
     }
 
-    /// Gives the delegation the agents this host serves and the way to open one for a task.
     /// The host's way in as what outlives a caller holds it: weakly, so that it ends with the host. Taken once every entry is
     /// bound.
     fn way_in(&self) -> alloc::sync::Weak<super::Local> {
         Arc::downgrade(self.shared.way_in.get_or_init(|| Arc::new(self.local())))
     }
 
+    /// Gives the delegation the agents this host serves and the way to open one for a task.
     fn attach_delegation(
         &self,
         config: &Config,
         identity: Identity,
         usage: Option<Arc<crate::usage_log::UsageLog>>,
     ) {
-        let served = self.local().served;
+        let served = self.entries();
         let mut agents: Vec<delegate::Source> = self
             .listening
             .iter()

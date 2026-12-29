@@ -11,8 +11,9 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
+use std::time::Instant;
 
 use cabuya::auth::{Method, Proof};
 use canoa::{Capability, ClientId, Registry, ServiceId};
@@ -47,6 +48,7 @@ mod admission;
 mod bind;
 pub(crate) use bind::with_page_control;
 mod caller;
+mod closing;
 mod connection;
 mod door;
 mod kept;
@@ -66,6 +68,7 @@ pub(crate) use accounts::{
 };
 pub(crate) use admission::{Admission, NotAdmitted};
 pub use admission::{Local, LocalError};
+use closing::Closing;
 pub(crate) use connection::{Reach, plain_listener};
 use connection::{
     ThroughDoor, accept_loop, accept_pipe_loop, accept_transport_loop, connection,
@@ -240,6 +243,12 @@ struct Shared {
     roles: Arc<crate::roles::Hub>,
     /// The way into the entries for what outlives its caller, which holds it weakly so that it ends with the host.
     way_in: std::sync::OnceLock<Arc<Local>>,
+    /// Every entry, held here alone: what a [`Local`] reaches. Set by the first of them.
+    entries: std::sync::OnceLock<Vec<Arc<Served>>>,
+    /// The connections a stop closes: those that have not proven themselves, and those nothing else tells of it.
+    closing: Arc<Closing>,
+    /// When the stop that began is over, at the latest.
+    ends_by: Arc<std::sync::OnceLock<Instant>>,
     /// The session services the loaded libraries offer.
     services: Arc<crate::services::Services>,
     /// What this host exports of its sessions, when the person turned that on.
@@ -471,14 +480,17 @@ enum Process {
 }
 
 impl Process {
-    /// Ends it and what it started.
-    fn stop(&self) {
+    /// Ends it and what it started. An agent in this process is waited for until `by`, or its own limit with none.
+    fn stop(&self, by: Option<Instant>) {
         match self {
             Self::Agent(agent) => {
                 let _ = agent.stop();
             }
             Self::Provider(running) => running.stop(),
-            Self::Translator(agent) => agent.stop(),
+            Self::Translator(agent) => match by {
+                Some(by) => agent.stop_by(by),
+                None => agent.stop(),
+            },
         }
     }
 
@@ -666,17 +678,23 @@ fn private_starter(agents: &Arc<Mutex<Agents>>, max_line: usize) -> Starter {
 /// How long a stop waits for linked programs to be told that the host is stopping: one that reads nothing is left.
 const LINK_CLOSE_LIMIT: Duration = Duration::from_secs(2);
 
-/// How long a host that has ended waits for its own threads before it returns with what they still hold.
-const RELEASE_LIMIT: Duration = Duration::from_secs(5);
+/// The longest a stop takes, below the 8 seconds an application waits for a host it closes. Each part of it gets what is left.
+const STOP_LIMIT: Duration = Duration::from_secs(6);
+/// What of [`STOP_LIMIT`] is kept for closing the host's files once everything else has had its time.
+const RELEASE_RESERVE: Duration = Duration::from_secs(1);
+/// The least the closing of the files is given, should the rest have overrun.
+const RELEASE_LEAST: Duration = Duration::from_millis(200);
+/// How long past [`STOP_LIMIT`] [`Serving::run`] waits before it returns with the end still going on.
+const STOP_GRACE: Duration = Duration::from_millis(500);
 /// How long a stop that withdrew a role's question waits for the links to say so before they end.
 const TOLD_WAIT: Duration = Duration::from_millis(150);
 
 /// Closes what the ended host holds, its databases among it, on this thread: once this returns their files can be removed.
-/// `threads` are the host's own that hold a part of it and not the whole.
-fn release(shared: Arc<Shared>, threads: Vec<thread::JoinHandle<()>>) {
-    let until = std::time::Instant::now() + RELEASE_LIMIT;
+/// `threads` are the host's own that hold a part of it and not the whole. It gives up at `by`.
+fn release(shared: Arc<Shared>, threads: Vec<thread::JoinHandle<()>>, by: Instant) {
+    let until = by.max(Instant::now() + RELEASE_LEAST);
     let wait_while = |held: &dyn Fn() -> bool| {
-        while held() && std::time::Instant::now() < until {
+        while held() && Instant::now() < until {
             thread::sleep(Duration::from_millis(10));
         }
         !held()
@@ -688,12 +706,28 @@ fn release(shared: Arc<Shared>, threads: Vec<thread::JoinHandle<()>>) {
     });
     let state = Arc::downgrade(&shared.state_db);
     let history = Arc::downgrade(&shared.history);
+    let runs = shared.seats.as_ref().map(Arc::downgrade);
     drop(shared);
-    let closed = wait_while(&|| state.strong_count() > 0 || history.strong_count() > 0);
-    if !(alone && closed) {
+    let still = |held: usize, what: &'static str| (held > 0).then_some(what);
+    wait_while(&|| {
+        state.strong_count() > 0
+            || history.strong_count() > 0
+            || runs.as_ref().is_some_and(|runs| runs.strong_count() > 0)
+    });
+    let held: Vec<&str> = [
+        (!alone).then_some("work of its own"),
+        still(state.strong_count(), "its state"),
+        still(history.strong_count(), "its history"),
+        runs.as_ref()
+            .and_then(|runs| still(runs.strong_count(), "its runs")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !held.is_empty() {
         tracing::warn!(
-            "the host ended while something of it was still in use after {} seconds: its files may stay open",
-            RELEASE_LIMIT.as_secs()
+            "the host ended with {} still in use: what that holds may stay open",
+            held.join(", ")
         );
     }
 }
@@ -710,8 +744,8 @@ impl fmt::Debug for Stopper {
 }
 
 impl Stopper {
-    /// Ends every listener, link and agent: [`Serving::run`] returns with the addresses free, and each link still in its
-    /// proof ends by [`PROOF_LIMIT`] at the latest.
+    /// Ends every listener, link and agent, and closes each connection that has not proven itself: [`Serving::run`] returns with
+    /// the addresses free, within a few seconds whatever is busy. A role's move waiting for the person's yes is given up.
     pub fn stop(&self) {
         if let Some(shared) = self.0.upgrade() {
             shared.stop();
@@ -723,44 +757,63 @@ impl Stopper {
     /// free them, or use [`Stopper::stop`].
     pub fn stop_agents(&self) {
         if let Some(shared) = self.0.upgrade() {
-            shared.stop_agents();
+            shared.stop_agents(None);
         }
     }
 }
 
 impl Shared {
+    /// Every entry; none until the first [`Local`] is made.
+    fn entries(&self) -> &[Arc<Served>] {
+        self.entries.get().map_or(&[], Vec::as_slice)
+    }
+
+    /// When the stop is over at the latest, [`STOP_LIMIT`] from the first time this is asked.
+    fn ends_by(&self) -> Instant {
+        *self.ends_by.get_or_init(|| {
+            let by = Instant::now() + STOP_LIMIT;
+            self.services.end_by(by);
+            by
+        })
+    }
+
     /// [`Stopper::stop`].
     fn stop(&self) {
+        let by = self.ends_by();
+        // What is waited for below ends early enough for the files to be closed within the limit.
+        let parts = by.checked_sub(RELEASE_RESERVE).unwrap_or(by);
         // A move waiting for the person is given up, and the links that would hear of it are told while they are open.
         if self.roles.stop() {
             thread::sleep(TOLD_WAIT);
         }
         self.stopped.store(true, Ordering::SeqCst);
         crate::network::routes::stop_retrying();
+        self.closing.close();
         self.assist.close();
         if let Some(delegation) = &self.delegation {
             delegation.stop();
         }
-        self.stop_agents();
-        let until = std::time::Instant::now() + LINK_CLOSE_LIMIT;
-        while self.linking.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < until {
+        self.stop_agents(Some(parts));
+        let until = parts.min(Instant::now() + LINK_CLOSE_LIMIT);
+        while self.linking.load(Ordering::SeqCst) > 0 && Instant::now() < until {
             thread::sleep(Duration::from_millis(10));
         }
         // The daemons go last: an agent that was using what they publish has ended.
-        self.daemons.stop();
+        self.daemons.stop_by(parts);
     }
 
-    /// [`Stopper::stop_agents`].
-    fn stop_agents(&self) {
+    /// [`Stopper::stop_agents`]; `by` bounds the wait for agents that run in this process.
+    fn stop_agents(&self, by: Option<Instant>) {
         let _ending = self.ending.lock().unwrap_or_else(PoisonError::into_inner);
-        end_all(&self.agents);
+        end_all(&self.agents, by);
         // The processes kept ahead of a session belong to no connection, so ending the connections leaves them.
         coqui_acp_harness::drop_all();
     }
 }
 
-/// Marks the host as stopping, so no agent starts after, and ends every agent recorded, all signalled before any is stopped.
-fn end_all(agents: &Mutex<Agents>) {
+/// Marks the host as stopping, so no agent starts after, and ends every agent recorded: all signalled, then the programs
+/// ended, then the agents in this process waited for, no longer than `by` when it is given.
+fn end_all(agents: &Mutex<Agents>, by: Option<Instant>) {
     let running = {
         let mut agents = agents.lock().unwrap_or_else(PoisonError::into_inner);
         agents.stopping = true;
@@ -769,8 +822,11 @@ fn end_all(agents: &Mutex<Agents>) {
     for process in running.values() {
         process.signal();
     }
-    for process in running.values() {
-        process.stop();
+    let (in_process, programs): (Vec<_>, Vec<_>) = running
+        .values()
+        .partition(|process| matches!(process, Process::Translator(_)));
+    for process in programs.into_iter().chain(in_process) {
+        process.stop(by);
     }
 }
 
@@ -909,13 +965,26 @@ impl Serving {
     pub fn local(&self) -> Local {
         Local {
             shared: Arc::downgrade(&self.shared),
-            served: self
-                .listeners
+            names: self
+                .entries()
                 .iter()
-                .map(|(served, _)| Arc::clone(served))
-                .chain(self.local_only.iter().map(Arc::clone))
+                .map(|served| served.name.clone())
                 .collect(),
         }
+    }
+
+    /// Every entry, in the configuration's order, as the host holds them. Asked once every entry is bound.
+    fn entries(&self) -> Vec<Arc<Served>> {
+        self.shared
+            .entries
+            .get_or_init(|| {
+                self.listeners
+                    .iter()
+                    .map(|(served, _)| Arc::clone(served))
+                    .chain(self.local_only.iter().map(Arc::clone))
+                    .collect()
+            })
+            .clone()
     }
 
     /// Starts the host's scheduled tasks (`[schedules.ID]`): from here the host runs each at its time, whether or not any
@@ -1004,8 +1073,46 @@ impl Serving {
 
     /// Takes connections on every entry until [`Stopper::stop`] or the process ends. Each handshake and proof runs on a
     /// thread of its own, so a slow peer holds up nobody. It returns with every listener closed, every agent ended and the
-    /// host's databases closed, unless one of its threads is still busy five seconds after.
+    /// host's databases closed. Whatever is busy, it returns within seven seconds of the stop, and then says what it left.
     pub fn run(self) {
+        let ends_by = Arc::clone(&self.shared.ends_by);
+        // The host runs on a thread of its own, so that an end that takes too long is still answered in time.
+        let held = Arc::new(Mutex::new(Some(self)));
+        let handed = Arc::clone(&held);
+        let take =
+            |held: &Mutex<Option<Self>>| held.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let (done, ended) = mpsc::channel::<()>();
+        let spawned = thread::Builder::new()
+            .name("canoa-serve".to_owned())
+            .spawn(move || {
+                // Dropped when this thread ends, however it ends.
+                let _done = done;
+                if let Some(serving) = take(&handed) {
+                    serving.serve();
+                }
+            });
+        let Ok(serving) = spawned else {
+            if let Some(serving) = take(&held) {
+                serving.serve();
+            }
+            return;
+        };
+        while ended.recv_timeout(STOP_POLL) == Err(mpsc::RecvTimeoutError::Timeout) {
+            if ends_by
+                .get()
+                .is_some_and(|by| Instant::now() >= *by + STOP_GRACE)
+            {
+                tracing::warn!("the host did not end in time: what it holds may stay open");
+                return;
+            }
+        }
+        if let Err(panicked) = serving.join() {
+            std::panic::resume_unwind(panicked);
+        }
+    }
+
+    /// [`Serving::run`], on its own thread.
+    fn serve(self) {
         self.start_setup_watcher(None);
         let late = self.shared.daemons.wait_required(self.shared.daemon_wait);
         if !late.is_empty() {
@@ -1064,11 +1171,13 @@ impl Serving {
             let _ = link.join();
         }
         // The stop that ended the listeners may still be ending agents on its own thread.
-        self.shared.stop_agents();
-        self.shared.telemetry.stop();
+        let by = self.shared.ends_by();
+        let parts = by.checked_sub(RELEASE_RESERVE).unwrap_or(by);
+        self.shared.stop_agents(Some(parts));
+        self.shared.telemetry.stop(parts);
         // An entry's scope leads to the databases, as the host itself does.
         drop(self.local_only);
-        release(self.shared, self.threads);
+        release(self.shared, self.threads, by);
     }
 }
 

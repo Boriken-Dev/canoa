@@ -20,6 +20,9 @@ mod common;
 
 /// How long a host may take to say what is waited for: it starts programs, which a loaded machine runs slowly.
 const WAIT: Duration = Duration::from_secs(300);
+/// How long a host with nothing busy may take to stop. Well above what ending its two agents needs, and below the six
+/// seconds a stop gives a part of itself that does not end.
+const IDLE_STOP: Duration = Duration::from_secs(4);
 
 fn start(request: &Value) -> u64 {
     let text = request.to_string();
@@ -106,6 +109,22 @@ impl Wire {
             for message in read["messages"].as_array().into_iter().flatten() {
                 let message: Value =
                     serde_json::from_str(message.as_str().expect("text")).expect("ACP");
+                if message["method"] == "session/request_permission" {
+                    // The harness stand-in asks one for each turn: the first answer that allows.
+                    let option = message["params"]["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|option| {
+                            option["kind"]
+                                .as_str()
+                                .is_some_and(|kind| kind.starts_with("allow"))
+                        })
+                        .expect("an option that allows");
+                    self.send(&json!({"jsonrpc": "2.0", "id": message["id"], "result":
+                        {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}}));
+                    continue;
+                }
                 if message.get("method").is_none() && message["id"] == id {
                     return match message.get("error") {
                         Some(error) => Err(error.clone()),
@@ -149,6 +168,27 @@ fn held(dir: &Path, found: &mut Vec<String>) {
     }
 }
 
+/// A link to `entry` with a session in `work` that has had one turn.
+fn used(job: u64, entry: &str, work: &Path) -> Wire {
+    let mut agent = Wire::open(job, entry);
+    agent
+        .request(
+            "initialize",
+            json!({"protocolVersion": 1, "clientCapabilities": {}}),
+        )
+        .expect("initialize");
+    let session = agent
+        .request("session/new", json!({"cwd": work, "mcpServers": []}))
+        .expect("session/new");
+    agent
+        .request(
+            "session/prompt",
+            json!({"sessionId": session["sessionId"], "prompt": [{"type": "text", "text": "Say hello"}]}),
+        )
+        .expect("session/prompt");
+    agent
+}
+
 /// One host on a home in `dir`, used enough that it opens its stores and starts an agent, then stopped with its links and
 /// its session still open. `dir` is gone when this returns.
 fn hosted_and_stopped(dir: &Path) {
@@ -157,12 +197,18 @@ fn hosted_and_stopped(dir: &Path) {
     let config = dir.join("canoa.cfg");
     let agent = example("stdio_agent");
     let state = dir.join("agent-state.json");
+    // A harness entry runs its agent from inside the host's process, so a copy of the stand-in lies in the folder:
+    // Windows refuses to remove it while it runs.
+    let claude = dir.join(format!("claude{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(example("harness_standin"), &claude).expect("the stand-in is copied");
     std::fs::write(
         &config,
         format!(
-            "[host.agents.Scripted]\nprogram = {}\nargs = [\"--scripted\", \"--state={}\"]\nlisten = \"127.0.0.1:0\"\n",
+            "[host.agents.Scripted]\nprogram = {}\nargs = [\"--scripted\", \"--state={}\"]\nlisten = \"127.0.0.1:0\"\n\
+             [host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\nlisten = \"127.0.0.1:0\"\n",
             serde_json::to_string(&agent.to_string_lossy()).expect("quoted"),
             state.to_string_lossy().replace('\\', "/"),
+            serde_json::to_string(&claude.to_string_lossy()).expect("quoted"),
         ),
     )
     .expect("written");
@@ -195,26 +241,25 @@ fn hosted_and_stopped(dir: &Path) {
         let answered = control.request(method, json!({}));
         println!("{method}: {answered:?}");
     }
-    let mut agent = Wire::open(job, "Scripted");
-    agent
-        .request(
-            "initialize",
-            json!({"protocolVersion": 1, "clientCapabilities": {}}),
-        )
-        .expect("initialize");
-    let session = agent
-        .request("session/new", json!({"cwd": work, "mcpServers": []}))
-        .expect("session/new");
-    agent
-        .request(
-            "session/prompt",
-            json!({"sessionId": session["sessionId"], "prompt": [{"type": "text", "text": "Say hello"}]}),
-        )
-        .expect("session/prompt");
+    // Both stay open while the host stops.
+    let _program = used(job, "Scripted", &work);
+    let _harness = used(job, "Claude", &work);
 
+    let asked = Instant::now();
     assert_eq!(canoa_ffi_job_stop(job), STATUS_OK);
     wait_for(job, &mut log, |said| said["exit"].is_i64());
+    let took = asked.elapsed();
+    println!("the host stopped in {took:?}");
     assert_eq!(canoa_ffi_job_free(job), STATUS_OK);
+    assert!(
+        !log.iter()
+            .any(|line| line.contains("still in use") || line.contains("did not end in time")),
+        "the host gave up waiting for a part of itself: {log:#?}"
+    );
+    assert!(
+        took < IDLE_STOP,
+        "an idle host took {took:?} to stop: {log:#?}"
+    );
 
     // At once: what `exit` promises, not what a moment later would allow.
     if let Err(error) = std::fs::remove_dir_all(dir) {
@@ -227,10 +272,20 @@ fn hosted_and_stopped(dir: &Path) {
 #[test]
 fn a_stopped_host_holds_nothing_of_its_home_and_another_starts_after_it() {
     common::memory_credentials();
+    // A job takes the process's standard error for its log, where a failure's words would be lost.
+    std::panic::set_hook(Box::new(|failure| println!("{failure}")));
     let dir = std::env::temp_dir().join(format!("canoa-ffi-stop-{}", std::process::id()));
+    let (claude, codex) = (dir.join("claude-home"), dir.join("codex-home"));
+    // SAFETY: the one test of this binary, before it starts a thread of its own.
+    unsafe {
+        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
+        std::env::set_var("CODEX_HOME", &codex);
+    }
     for _ in 0..2 {
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("a directory");
+        std::fs::create_dir_all(&claude).expect("a directory");
+        std::fs::create_dir_all(&codex).expect("a directory");
+        std::fs::write(claude.join(".credentials.json"), r#"{"fixture":true}"#).expect("a login");
         hosted_and_stopped(&dir);
     }
 }

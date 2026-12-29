@@ -266,7 +266,7 @@ fn the_timer_asks_again_with_no_request_while_a_client_is_connected_and_not_othe
         &dir,
         caches(Duration::from_millis(60), Duration::from_millis(80)),
     );
-    let timer = control.keep_fresh().expect("a timer");
+    let timer = control.keep_fresh(Arc::default()).expect("a timer");
     assert_eq!(latest(&control, false)["version"], "1.0.0");
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(asked(), 1, "no client is connected, so nothing is renewed");
@@ -305,7 +305,7 @@ fn the_timer_asks_again_with_no_request_while_a_client_is_connected_and_not_othe
 fn a_timer_of_zero_starts_none() {
     let dir = folder("off");
     let control = control_over(&dir, caches(Duration::from_secs(1), Duration::ZERO));
-    assert!(control.keep_fresh().is_none());
+    assert!(control.keep_fresh(Arc::default()).is_none());
     let _ = fs::remove_dir_all(&dir);
 }
 
