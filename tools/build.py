@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# From Boriken-Dev/agent-overlays, overlays/release/repo/tools/build.py, at commit f605eac25193afa580cc6d9bda651e260df9bcbb.
+# From Boriken-Dev/agent-overlays, overlays/release/repo/tools/build.py, at commit 84b62e4a59328ee0365e2505a38d3622afb3be8d.
 # Copyright (c) 2026 Jose A.
 """One build tool for a repository: vendored crates, scans, SDK lock, offline and release builds.
 
@@ -28,6 +28,7 @@ import base64
 import collections
 import contextlib
 import fnmatch
+import functools
 import gzip
 import hashlib
 import http.server
@@ -1457,7 +1458,7 @@ SCHEMA["deps"] = Key(
                 "bin": Key("str", "", "The binary an `item` installs; empty: the row's name."),
             },
         ),
-        "checkout": Key("str", "", "Where the deps branch is checked out; the environment variables of checkout_env and BUILD_DEPS win. Empty: a detached worktree beside the repository, named REPO-deps."),
+        "checkout": Key("str", "", "Where the deps branch is checked out; the environment variables of checkout_env and BUILD_DEPS win. Empty: a worktree on the deps branch, named REPO-deps beside the main checkout."),
         "checkout_env": Key("strs", [], "Environment variables read, in order, before BUILD_DEPS: the first one that is set names the deps checkout (for a repository whose scripts already use another name)."),
         "allow": Key("strs", [], "Files a scan lets through, as GLOB:KIND (for example cdn/www.gstatic.com/flutter-canvaskit/*:wasm)."),
         "jobs": Key("int", 8, "Packages fetched at once."),
@@ -1487,11 +1488,54 @@ def short(commit: str) -> str:
     return commit[:8]
 
 
+def main_checkout(root: Path) -> Path:
+    """The main checkout of the repository when `root` is a linked worktree of it, else `root`."""
+    if not git_ok("rev-parse", "--git-dir", cwd=root):
+        return root
+    own, common, top = run_git("rev-parse", "--git-dir", "--git-common-dir", "--show-toplevel", cwd=root).splitlines()
+    own_dir, common_dir = (root / own).resolve(), (root / common).resolve()
+    # A common directory not named .git (a submodule, a bare repository) has no main checkout to go by.
+    if own_dir == common_dir or common_dir.name != ".git" or Path(top).resolve() != root.resolve():
+        return root
+    return common_dir.parent
+
+
+def default_deps(root: Path) -> Path:
+    main = main_checkout(root)
+    return main.with_name(main.name + "-deps")
+
+
+def branch_worktree(root: Path, branch: str) -> Path | None:
+    """The worktree that has `branch` checked out."""
+    path = None
+    for line in run_git("worktree", "list", "--porcelain", cwd=root).splitlines():
+        if line.startswith("worktree "):
+            path = Path(line.removeprefix("worktree "))
+        elif line == f"branch refs/heads/{branch}" and path and path.is_dir():
+            return path
+    return None
+
+
+def track_branch(root: Path, branch: str) -> None:
+    """A local `branch` tracking origin's: made or fast-forwarded, and left as it is when it has commits of its own."""
+    remote = f"refs/remotes/origin/{branch}"
+    if not git_ok("rev-parse", "--verify", "-q", remote, cwd=root):
+        return
+    if not git_ok("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=root):
+        run_git("branch", "--no-track", branch, remote, cwd=root)
+    elif git_ok("merge-base", "--is-ancestor", f"refs/heads/{branch}", remote, cwd=root):
+        run_git("branch", "-f", branch, remote, cwd=root)
+    if not git_ok("config", "--get", f"branch.{branch}.merge", cwd=root):
+        # A clone whose refspec does not cover the branch cannot track it; the branch serves without.
+        git_ok("branch", f"--set-upstream-to=origin/{branch}", branch, cwd=root)
+
+
 def find_deps(ctx: Ctx, given: Path | None = None) -> Path:
     """The deps checkout: --deps, the `[deps] checkout_env` variables, $BUILD_DEPS, `[deps] checkout`, else a worktree beside the repository.
 
-    The worktree is added detached at origin/deps (or deps) when missing, and moved to that
-    branch's tip when it is detached; one on a branch is its owner's and is left alone.
+    That worktree is REPO-deps beside the main checkout. When it is missing, the worktree that has
+    the deps branch is used, else REPO-deps is added on a local deps branch. A checkout on that branch
+    is fast-forwarded to origin's; a detached one is moved to origin/deps (or deps).
     """
     if given is not None:
         return given.resolve()
@@ -1505,12 +1549,19 @@ def find_deps(ctx: Ctx, given: Path | None = None) -> Path:
     ref = next((r for r in (f"origin/{cfg.branch}", cfg.branch) if git_ok("rev-parse", "--verify", "-q", r, cwd=ctx.root)), None)
     if ref is None:
         raise Problem(f"no deps checkout: pass --deps, set BUILD_DEPS or [deps] checkout, or fetch the branch (git fetch origin {cfg.branch})")
-    path = ctx.root.with_name(ctx.root.name + "-deps")
-    if path.is_dir():
-        if not git_ok("symbolic-ref", "-q", "HEAD", cwd=path):
-            run_git("checkout", "-q", "--detach", ref, cwd=path)
-    else:
-        run_git("worktree", "add", "--detach", str(path), ref, cwd=ctx.root)
+    path = default_deps(ctx.root)
+    if not path.is_dir():
+        held = branch_worktree(ctx.root, cfg.branch)
+        if held is None:
+            track_branch(ctx.root, cfg.branch)
+            run_git("worktree", "add", str(path), cfg.branch, cwd=ctx.root)
+            return path
+        path = held
+    if not git_ok("symbolic-ref", "-q", "HEAD", cwd=path):
+        run_git("checkout", "-q", "--detach", ref, cwd=path)
+    elif run_git("symbolic-ref", "HEAD", cwd=path) == f"refs/heads/{cfg.branch}":
+        # git keeps local commits and changes: a merge that would lose them does not happen.
+        git_ok("merge", "-q", "--ff-only", f"refs/remotes/origin/{cfg.branch}", cwd=path)
     return path
 
 
@@ -1546,27 +1597,85 @@ class DirView:
 
 
 class RefView:
-    """A commit of the repository, for the same checks."""
+    """A commit of the repository, for the same checks: one git lists it and one answers every read, because a
+    process per file costs minutes on a branch of thousands. A context manager; closing it ends the reader."""
 
     def __init__(self, root: Path, commit: str) -> None:
         self.root, self.commit = root, commit
         self.label = f"deps at {commit[:12]}"
+        self._reader: subprocess.Popen[bytes] | None = None
+
+    def __enter__(self) -> RefView:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        reader, self._reader = self._reader, None
+        if reader:
+            reader.kill()
+            reader.wait()
+            reader.stdin.close()
+            reader.stdout.close()
+
+    @functools.cached_property
+    def _entries(self) -> dict[str, tuple[str, str]]:
+        """{path: (kind, object id)} of the commit's folders and files."""
+        done = subprocess.run(
+            ["git", "-C", str(self.root), "ls-tree", "-r", "-t", "-z", "--full-tree", self.commit], capture_output=True
+        )
+        if done.returncode != 0:
+            raise Problem(f"commit {self.commit} is not in {self.root}")
+        entries = {}
+        for entry in done.stdout.split(b"\0"):
+            if entry:
+                meta, _, raw = entry.partition(b"\t")
+                _, kind, sha = meta.decode().split()
+                entries[raw.decode("utf-8", "surrogateescape")] = (kind, sha)
+        return entries
+
+    def _pieces(self, rel: str) -> Iterator[bytes] | None:
+        """A file's bytes in pieces, to be read to the end before the next file; None when it is not there."""
+        kind, sha = self._entries.get(rel.rstrip("/"), ("", ""))
+        if kind != "blob":
+            return None
+        if self._reader is None:
+            self._reader = subprocess.Popen(
+                ["git", "-C", str(self.root), "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+            )
+        self._reader.stdin.write(sha.encode() + b"\n")
+        self._reader.stdin.flush()
+        header = self._reader.stdout.readline().split()
+        if len(header) != 3:
+            raise Problem(f"{rel}: object {sha} of commit {self.commit} is not in {self.root}")
+        return self._body(self._reader, rel, int(header[2]))
+
+    def _body(self, reader: subprocess.Popen[bytes], rel: str, left: int) -> Iterator[bytes]:
+        while left:
+            piece = reader.stdout.read(min(left, 1 << 20))
+            if not piece:
+                raise Problem(f"{rel}: git stopped while reading it from commit {self.commit}")
+            left -= len(piece)
+            yield piece
+        reader.stdout.read(1)
 
     def exists(self, rel: str) -> bool:
-        return git_ok("cat-file", "-e", f"{self.commit}:{rel}", cwd=self.root)
+        return self._entries.get(rel.rstrip("/"), ("", ""))[0] in ("blob", "tree")
 
     def read(self, rel: str) -> bytes | None:
-        done = subprocess.run(["git", "-C", str(self.root), "show", f"{self.commit}:{rel}"], capture_output=True)
-        return done.stdout if done.returncode == 0 else None
+        pieces = self._pieces(rel)
+        return None if pieces is None else b"".join(pieces)
 
     def digest(self, rel: str) -> str | None:
-        body = self.read(rel)
-        return None if body is None else sha256(body)
+        pieces = self._pieces(rel)
+        if pieces is None:
+            return None
+        whole = hashlib.sha256()
+        for piece in pieces:
+            whole.update(piece)
+        return whole.hexdigest()
 
     def files(self, rel: str) -> list[str]:
-        done = subprocess.run(["git", "-C", str(self.root), "ls-tree", "-r", "--name-only", "-z", self.commit, "--", rel], capture_output=True)
-        names = done.stdout.decode("utf-8", "surrogateescape").split("\0") if done.returncode == 0 else []
-        return sorted(n.removeprefix(rel.rstrip("/") + "/") for n in names if n)
+        base = rel.rstrip("/") + "/"
+        return sorted(n.removeprefix(base) for n, (kind, _) in self._entries.items() if kind != "tree" and n.startswith(base))
 
 
 # Extra coverage checks and sync steps, added by the sections below (pub, CDN).
@@ -1897,19 +2006,19 @@ def ref_coverage(
     if scan is None:
         return [f"deps at {commit[:12]} is not here: git fetch --depth 1 origin {commit}"], [], {}
     label = f"deps at {commit[:12]}"
-    view = RefView(ctx.root, commit)
     notes: list[str] = []
-    covered, locks = vendor_problems(ctx, view, lambda folder: scan.trees[folder], overrides, True, vendors, notes)
-    found = [f"{label}: {line}" for line in covered]
-    found += [f"{label}: {line}; the branch holds no such file" for line in scan.flagged]
-    more, more_notes = manifest_problems(view.read(MANIFEST), ctx, locks, vendors)
-    found += [f"{label}: {line}" for line in more]
-    notes += more_notes
-    primary = locks[vendors[0].folder][0] if vendors[0].folder in locks else Lock([], {}, {})
-    for check in DEPS_CHECKS:
-        extra, extra_notes = check(ctx, view, primary)
-        found += [f"{label}: {line}" for line in extra]
-        notes += extra_notes
+    with RefView(ctx.root, commit) as view:
+        covered, locks = vendor_problems(ctx, view, lambda folder: scan.trees[folder], overrides, True, vendors, notes)
+        found = [f"{label}: {line}" for line in covered]
+        found += [f"{label}: {line}; the branch holds no such file" for line in scan.flagged]
+        more, more_notes = manifest_problems(view.read(MANIFEST), ctx, locks, vendors)
+        found += [f"{label}: {line}" for line in more]
+        notes += more_notes
+        primary = locks[vendors[0].folder][0] if vendors[0].folder in locks else Lock([], {}, {})
+        for check in DEPS_CHECKS:
+            extra, extra_notes = check(ctx, view, primary)
+            found += [f"{label}: {line}" for line in extra]
+            notes += extra_notes
     return found, notes, locks
 
 
@@ -2058,7 +2167,8 @@ def deps_refresh(ctx: Ctx, args: argparse.Namespace) -> int:
     for change in changes:
         print(change)
     source = run_git("rev-parse", "--short=8", "HEAD", cwd=ctx.root)
-    run_git("add", "-A", "--", *[g for g in generated if (deps / g).exists()], cwd=deps)
+    # -f: a vendored crate's own .gitignore must not leave out a file its checksums list.
+    run_git("add", "-A", "-f", "--", *[g for g in generated if (deps / g).exists()], cwd=deps)
     committed = bool(run_git("diff", "--cached", "--name-only", cwd=deps))
     if committed:
         body = "\n".join(changes) if len(changes) <= 40 else f"{len(changes)} files changed."
@@ -2070,7 +2180,8 @@ def deps_refresh(ctx: Ctx, args: argparse.Namespace) -> int:
         pinned = pin_row(text, cfg.pin.item)[2]
         scan = scan_ref(ctx.root, pinned, Allow(cfg.allow), folders) if has_commit(ctx.root, pinned) else None
         if not committed and scan is not None and not scan.flagged:
-            held, _ = vendor_problems(ctx, RefView(ctx.root, pinned), lambda folder: scan.trees[folder], overrides, True, vendors, [])
+            with RefView(ctx.root, pinned) as view:
+                held, _ = vendor_problems(ctx, view, lambda folder: scan.trees[folder], overrides, True, vendors, [])
             if not held:
                 print(f"current: deps {pinned} covers {covers}")
                 return 0
@@ -2122,7 +2233,7 @@ as text.
 
 def deps_init(ctx: Ctx, args: argparse.Namespace) -> int:
     cfg = ctx.cfg.deps
-    path = (args.path or ctx.root.with_name(ctx.root.name + "-deps")).resolve()
+    path = (args.path or default_deps(ctx.root)).resolve()
     if path.exists() and any(path.iterdir()):
         raise Problem(f"{path} exists and is not empty")
     if any(git_ok("rev-parse", "--verify", "-q", f"{prefix}{cfg.branch}", cwd=ctx.root) for prefix in ("", "origin/")):
@@ -2167,6 +2278,31 @@ def report_scan(found: dict[str, list[tuple[str, int, str]]], scanned: int, note
     return 1 if flagged else 0
 
 
+def paths_by_blob(root: Path) -> dict[str, set[str]]:
+    """Every path each object has had in any ref's history.
+
+    `rev-list --objects` lists an object once, under one of its paths, which would hide a blob that
+    `deps.allow` permits there and that also lies elsewhere; the commits' own changes name them all.
+    """
+    names: dict[str, set[str]] = collections.defaultdict(set)
+    for line in run_git("rev-list", "--objects", "--all", cwd=root, binary=True).decode("utf-8", "replace").splitlines():
+        sha, _, path = line.partition(" ")
+        if path:
+            names[sha].add(path)
+    log = run_git(
+        *("-c", "core.quotePath=off", "-c", "log.showRoot=true", "log", "--all"),
+        *("--raw", "-c", "--no-renames", "--no-abbrev", "--format="),
+        cwd=root,
+        binary=True,
+    )
+    for line in log.decode("utf-8", "replace").splitlines():
+        if line.startswith(":"):
+            meta, _, path = line.partition("\t")
+            parents = len(meta) - len(meta.lstrip(":"))
+            names[meta.lstrip(":").split(" ")[2 * parents + 1]].add(path.strip('"'))
+    return names
+
+
 def scan_command(ctx: Ctx, args: argparse.Namespace) -> int:
     """`blob_scan.py`'s contract: what is flagged, then `PASS|FAIL: N flagged, M paths scanned`."""
     allow = Allow(ctx.cfg.deps.allow)
@@ -2198,12 +2334,7 @@ def scan_command(ctx: Ctx, args: argparse.Namespace) -> int:
                     notes.append((sha256(body), len(body), rel))
         return report_scan(found, scanned, notes)
     if args.all_refs:
-        names: dict[str, set[str]] = collections.defaultdict(set)
-        listing = run_git("rev-list", "--objects", "--all", cwd=ctx.root, binary=True).decode("utf-8", "replace")
-        for line in listing.splitlines():
-            sha, _, path = line.partition(" ")
-            if path:
-                names[sha].add(path)
+        names = paths_by_blob(ctx.root)
         shas = list(names)
         kinds = {}
         if shas:
@@ -2273,14 +2404,14 @@ def add_deps(sub: argparse._SubParsersAction) -> None:
     use.set_defaults(run=deps_use)
     refresh = commands.add_parser("refresh", parents=[common, pub_cache], help="sync, commit on the deps branch, repin, then pin the commit on main")
     refresh.set_defaults(run=deps_refresh)
-    where = commands.add_parser("path", parents=[common], help="print the deps checkout, adding the worktree when it is missing")
+    where = commands.add_parser("path", parents=[common], help="print the deps checkout; when missing, reuse or add a worktree on the deps branch")
     where.set_defaults(run=deps_path)
     pinning = commands.add_parser("tree-pin", help="point a [[deps.tree]] pin file at a commit: fetch it and write its commit and every file's SHA-256")
     pinning.add_argument("name", help="the [[deps.tree]] name")
     pinning.add_argument("commit", help="a 40-hex commit of the tree's repository (a branch would float)")
     pinning.set_defaults(run=deps_tree_pin)
     init = commands.add_parser("init", help="make the orphan deps branch in a new worktree")
-    init.add_argument("--path", type=Path, metavar="DIR", help="the worktree (default: REPO-deps beside the repository)")
+    init.add_argument("--path", type=Path, metavar="DIR", help="the worktree (default: REPO-deps beside the main checkout)")
     init.set_defaults(run=deps_init)
 
 
