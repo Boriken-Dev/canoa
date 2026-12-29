@@ -379,8 +379,7 @@ mod tests {
             .with_nothing_to_serve(true)
             .with_state_dir(&dir);
         let identity = Identity::generate(Method::Noise).expect("a key");
-        let store =
-            TrustStore::open(Folder::at(dir.join("peers").join("peers"))).expect("a trust store");
+        let store = TrustStore::open(Folder::at(dir.join("peers").join("peers")));
         let mut serving = Serving::bind(&config, identity, store, &options).expect("bound");
         let mut door = serving.link.take().expect("the link pipe");
         door.user = door.user.wrapping_add(1);

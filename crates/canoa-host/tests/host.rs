@@ -241,7 +241,7 @@ fn removing_a_key_a_device_replaced_takes_the_new_one_with_its_link_and_its_mark
     .expect("the old key was paired when it connected");
 
     assert!(!store.is_accepted(&old.peer_id()) && !store.is_accepted(&new.peer_id()));
-    let own = canoa_host::own::OwnKeys::at(host.home()).list();
+    let own = canoa_host::own::OwnKeys::at(&host.home()).list();
     assert!(!own.contains(&new_id), "{own:?}");
 }
 
