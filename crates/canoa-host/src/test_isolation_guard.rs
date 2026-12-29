@@ -12,7 +12,9 @@ use coqui_acp_api::{Environment, SignedInQuery, SignedInState};
 
 use crate::config::Settings;
 use crate::kind::{account_instance, registry};
-use crate::test_isolation::{FOLDERS, OF_A_RUN, REMOVED, real_home, root, says_a_session};
+use crate::test_isolation::{
+    FOLDERS, HELD, OF_A_RUN, PREFIX, REMOVED, forget_left_folders, real_home, root, says_a_session,
+};
 
 fn inside(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
@@ -97,6 +99,12 @@ fn a_harness_with_nothing_configured_is_not_signed_in_and_the_environment_is_the
         std::env::var("CANOA_CREDENTIAL_STORE").as_deref(),
         Ok("memory")
     );
+    let temp = std::env::temp_dir();
+    assert!(
+        inside(&temp, root),
+        "temporary files go to {}",
+        temp.display()
+    );
     let modules =
         std::env::var_os("PSModuleAnalysisCachePath").expect("PowerShell's cache is named");
     assert!(inside(Path::new(&modules), root), "{modules:?}");
@@ -119,4 +127,20 @@ fn the_proxy_variables_name_a_refusing_proxy_on_loopback_and_loopback_is_exempt(
             "{host} is not exempt: {exempt}"
         );
     }
+}
+
+#[test]
+fn a_folder_is_removed_once_the_process_that_holds_it_is_gone() {
+    crate::test_isolation::ensure();
+    let temp = std::env::temp_dir().join("forget");
+    let folder = temp.join(format!("{PREFIX}held"));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let held = std::fs::File::create(folder.join(HELD)).expect("its lock");
+    held.lock().expect("held");
+    forget_left_folders(&temp);
+    assert!(folder.is_dir(), "removed while it was held");
+    drop(held);
+    forget_left_folders(&temp);
+    assert!(!folder.exists(), "kept after its holder let go");
+    std::fs::remove_dir_all(&temp).expect("removed");
 }

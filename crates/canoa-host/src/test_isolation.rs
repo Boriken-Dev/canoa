@@ -20,6 +20,9 @@
 //! first: a network does not read these variables. A client that ignores them and does not use a `Network` (a raw socket, a client
 //! built with its own proxy setting) is not covered; see that module.
 //!
+//! The process's temporary folder is one of its own inside that fresh folder, so what its tests and their programs leave there
+//! goes with it: a later run removes the folders of processes that are gone, since a run cannot remove its own at its end.
+//!
 //! This file is also compiled into the integration tests' support module, so it names nothing of the crate.
 //!
 //! On Windows the same call puts the test process in a job object that ends whatever is in it when the process goes, however it
@@ -36,6 +39,7 @@
     reason = "a test process's one write to its own environment, shared by the unit and the integration tests"
 )]
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -91,7 +95,13 @@ pub fn says_a_session(name: &str) -> bool {
 struct Isolated {
     root: PathBuf,
     real_home: Option<PathBuf>,
+    /// The lock that says `root` is in use, let go by the system when this process ends.
+    _held: Option<File>,
 }
+
+/// What the name of a test process's folder starts with, and the file in it that the process holds locked.
+pub const PREFIX: &str = "ct-isolated-";
+pub const HELD: &str = "held";
 
 /// The folder this process's tests were given, made once before any of them reads the environment.
 static STATE: OnceLock<Isolated> = OnceLock::new();
@@ -102,13 +112,14 @@ fn state() -> &'static Isolated {
         // macOS's temporary folder (`/var/folders/xx/.../T`) is so long that a socket a test makes inside it is over the 104 bytes
         // a socket address holds.
         #[cfg(target_os = "macos")]
-        // SAFETY: see the module's header.
-        unsafe {
-            std::env::set_var("TMPDIR", "/tmp");
+        if !std::env::temp_dir().starts_with("/tmp") {
+            // SAFETY: see the module's header.
+            unsafe { std::env::set_var("TMPDIR", "/tmp") };
         }
-        let root = std::env::temp_dir().join(format!("ct-isolated-{}", std::process::id()));
         let temp = std::env::temp_dir();
-        forget_old_folders(&temp);
+        forget_left_folders(&temp);
+        let root = temp.join(format!("{PREFIX}{}", std::process::id()));
+        let held = hold(&root);
         for name in FOLDERS {
             // A variable a test already pointed into its own temporary folder stays where the test put it.
             if std::env::var_os(name).is_some_and(|value| Path::new(&value).starts_with(&temp)) {
@@ -131,6 +142,13 @@ fn state() -> &'static Isolated {
             // SAFETY: as above.
             unsafe { std::env::remove_var(name) };
         }
+        // A short name: a socket a test makes under its temporary folder has about 100 bytes for its whole path.
+        let own = root.join("t");
+        std::fs::create_dir_all(&own).expect("a temporary folder for the isolated environment");
+        for name in ["TMPDIR", "TMP", "TEMP"] {
+            // SAFETY: as above.
+            unsafe { std::env::set_var(name, &own) };
+        }
         // SAFETY: as above.
         unsafe { std::env::set_var("CANOA_CREDENTIAL_STORE", "memory") };
         // Windows names no local application data folder for a `USERPROFILE` that holds none, and PowerShell then writes its
@@ -152,7 +170,11 @@ fn state() -> &'static Isolated {
         unsafe { std::env::set_var("PYTHON_MANAGER_AUTOMATIC_INSTALL", "0") };
         #[cfg(windows)]
         end_with_this_process();
-        Isolated { root, real_home }
+        Isolated {
+            root,
+            real_home,
+            _held: held,
+        }
     })
 }
 
@@ -189,25 +211,38 @@ pub fn real_home() -> Option<&'static Path> {
     state().real_home.as_deref()
 }
 
-/// Removes the folders earlier runs made here that nothing has touched for a day, since a run cannot remove its own at its end.
-fn forget_old_folders(temp: &Path) {
+/// Marks `root` as this process's for as long as it lives. The file is locked before it has its name, so no other run finds it
+/// there unlocked while its process lives.
+fn hold(root: &Path) -> Option<File> {
+    std::fs::create_dir_all(root).ok()?;
+    let new = root.join("held.new");
+    let file = File::create(&new).ok()?;
+    file.lock().ok()?;
+    std::fs::rename(&new, root.join(HELD)).ok()?;
+    Some(file)
+}
+
+/// Removes from `temp` the folders of test processes that are gone: one whose lock nobody holds, and one with no lock that
+/// nothing has touched for a day.
+pub fn forget_left_folders(temp: &Path) {
     let day = std::time::Duration::from_secs(24 * 60 * 60);
     let Ok(entries) = std::fs::read_dir(temp) else {
         return;
     };
     for entry in entries.flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|time| time.elapsed().ok())
-            .is_some_and(|age| age > day);
-        if old
-            && entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("ct-isolated-")
-        {
+        if !entry.file_name().to_string_lossy().starts_with(PREFIX) {
+            continue;
+        }
+        let gone = match File::open(entry.path().join(HELD)) {
+            Ok(file) => file.try_lock().is_ok(),
+            Err(_) => entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.elapsed().ok())
+                .is_some_and(|age| age > day),
+        };
+        if gone {
             drop(std::fs::remove_dir_all(entry.path()));
         }
     }
