@@ -766,6 +766,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **An overlay's env script or hook that prints only `{}` is no longer counted as failed.** It was refused as if its output were not what the specification says, so a guard (`on_failure = "refuse"`) that had nothing to say blocked the prompt or the tool call.
 - **The Office pane finds the host of a custom build.** The pane and its launcher ask for the build's configuration file and display its name. Rendered Office manifests can use the same brand file, and the Chromium extension's own pages use its light and dark accents, with its menus, windows and messages saying the build's name and program.
 - **The web opening page draws the build's own icon.** Custom brands see their icon in the splash, in their light or dark accent.
+- **The refusal of an account with no credentials names the program to sign in with.** It read `{PROGRAM} accounts login`, the placeholder as written.
 - **Up and down move the caret in every field again.** In a field of several lines in a dialog or a section, the two keys did nothing; the message field was not affected.
 - **A host run inside the application closes its databases when it is stopped.** Its history, runs and state files stayed open for as long as the application ran, so on Windows its folder could not be removed.
 - **Installing extensions from Git reads the package files together.** The host no longer starts separate Git processes for each file in a package.

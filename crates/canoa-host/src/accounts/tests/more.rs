@@ -417,7 +417,13 @@ fn a_store_failure_is_not_told_to_a_client() {
         !told.contains("someone") && !told.contains("os error"),
         "{told}"
     );
-    assert!(Refusal::NoCredentials.client_reason().contains("sign in"));
+    assert_eq!(
+        Refusal::NoCredentials.client_reason(),
+        format!(
+            "this account has no credentials: sign in with `{} accounts login`",
+            canoa::brand::PROGRAM
+        )
+    );
 }
 
 #[test]

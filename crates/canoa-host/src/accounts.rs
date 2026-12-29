@@ -146,8 +146,10 @@ impl fmt::Display for Refusal {
                 f,
                 "this account rotates its credentials, so one connection may hold it at a time, and {holder} holds it"
             ),
-            Self::NoCredentials => f.write_str(
-                "this account has no credentials: sign in with `{PROGRAM} accounts login`",
+            Self::NoCredentials => write!(
+                f,
+                "this account has no credentials: sign in with `{} accounts login`",
+                canoa::brand::PROGRAM
             ),
             Self::Store(why) => write!(f, "the account store failed: {why}"),
             Self::Gateway(why) => f.write_str(why),
