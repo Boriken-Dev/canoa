@@ -105,6 +105,7 @@ impl AgentVendor for CodexVendor {
         info.endpoints = vec![
             "https://api.openai.com/".to_owned(),
             "https://chatgpt.com/".to_owned(),
+            "https://auth.openai.com/".to_owned(),
         ];
         info.mark = Some(MARK.to_owned());
         info.look = Some(LOOK.to_owned());
