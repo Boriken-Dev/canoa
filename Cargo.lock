@@ -259,6 +259,7 @@ source = "git+https://github.com/jose-pr/anycfg-rs?rev=8e4475ad25d6224e6f3ef8a75
 dependencies = [
  "serde",
  "serde_path_to_error",
+ "toml_edit",
 ]
 
 [[package]]
@@ -1537,7 +1538,6 @@ dependencies = [
  "time",
  "tokio",
  "toml",
- "toml_edit",
  "tracing",
  "tracing-subscriber",
  "tungstenite",

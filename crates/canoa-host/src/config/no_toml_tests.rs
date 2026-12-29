@@ -1,9 +1,9 @@
-//! canoa.cfg is read as a guatiao value, by guatiao-serde's codecs, and never through the `toml` crate: only what edits the file in
-//! place (`cfg_edit.rs`), the web page's index and the extension catalog name that crate's types.
+//! canoa.cfg is read as a guatiao value, by guatiao-serde's codecs, and edited in place by anycfg, never through the `toml`
+//! crate: only the web page's index and the extension catalog, which are other files, name that crate.
 
 use std::path::{Path, PathBuf};
 
-const EDITS_TOML: [&str; 3] = ["cfg_edit.rs", "web/index.rs", "store/extension_catalog.rs"];
+const NAMES_TOML: [&str; 2] = ["web/index.rs", "store/extension_catalog.rs"];
 
 fn sources(directory: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(directory).expect("a source folder") {
@@ -25,7 +25,7 @@ fn is_test_file(relative: &str) -> bool {
 }
 
 #[test]
-fn canoa_cfg_names_toml_only_where_it_edits_it() {
+fn canoa_cfg_is_never_read_or_edited_through_the_toml_crate() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     sources(&root, &mut files);
@@ -37,7 +37,7 @@ fn canoa_cfg_names_toml_only_where_it_edits_it() {
             .expect("under src")
             .to_string_lossy()
             .replace('\\', "/");
-        if is_test_file(&relative) || EDITS_TOML.contains(&relative.as_str()) {
+        if is_test_file(&relative) || NAMES_TOML.contains(&relative.as_str()) {
             continue;
         }
         let text = std::fs::read_to_string(&file).expect("a source file");
@@ -63,6 +63,6 @@ fn canoa_cfg_names_toml_only_where_it_edits_it() {
     }
     assert!(
         named.is_empty(),
-        "these files name the toml crate and are not where canoa.cfg is edited: {named:?}"
+        "these files name the toml crate: {named:?}"
     );
 }

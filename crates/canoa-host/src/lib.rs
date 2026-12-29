@@ -15,7 +15,6 @@ mod awake;
 mod background;
 mod browser_mcp;
 mod bundled;
-mod cfg_edit;
 mod child;
 pub mod cli;
 mod client_tools;

@@ -48,8 +48,7 @@ impl<'a> From<&'a Listed> for Signing<'a> {
 #[cfg(test)]
 pub(crate) use cfg::append_table;
 pub(crate) use cfg::{
-    Change, check_cfg, config_writes, edit_cfg, read_cfg, remove_table, set_offered, set_pool,
-    set_table,
+    Change, check_cfg, edit_cfg, read_cfg, remove_table, set_offered, set_pool, set_table,
 };
 use cfg::{append_account, append_login_dir, remove_account};
 #[cfg(test)]

@@ -37,7 +37,6 @@ const ALLOWED: &[(&str, &str)] = &[
     // Every library this process opened: a native image is mapped once, with the host of the registry that loaded it first
     ("generation.rs", "static LIBRARIES:"),
     // Config serialization lock across file reads/rewrites
-    ("accounts/commands/cfg.rs", "static CONFIG_WRITES:"),
     // Process-wide OS keyring serialization lock & mock/platform store handles
     ("accounts/store.rs", "static TURN:"),
     ("accounts/store.rs", "static ONCE:"),

@@ -8,10 +8,10 @@
 use canoa::brand::CONFIG_FILE;
 use std::fs;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
 
 use canoa::config_store::{Changes, ConfigStore, Key, Op};
 use guatiao::{List, Map, TryAsMut, Value};
+use guatiao_serde::{Bytes, Presentation, Walked};
 
 use crate::format::{is_table, unset};
 
@@ -128,51 +128,32 @@ pub(super) fn append_login_dir(
 
 /// One change to canoa.cfg, made in whatever format the file is in.
 pub(crate) enum Change<'a> {
-    /// The table at the path holds exactly this one.
-    Replace(&'a [&'a str], &'a Map),
-    /// These keys are set in the table at the path, which is made when there is none; its other keys stay.
-    Merge(&'a [&'a str], &'a Map),
-    /// The table at the path is gone.
-    RemoveTable(&'a [&'a str]),
-    /// The key is gone from the table at the path.
-    RemoveKey(&'a [&'a str], &'a str),
+    /// The value at the path is this one, a table holding exactly its keys; the tables on the way are made.
+    Set(&'a [&'a str], &'a Value),
+    /// The key or the table at the path is gone.
+    Remove(&'a [&'a str]),
 }
 
-/// `text` with `changes` made, in its own format, and whether every removal found what it removes. A file in TOML is edited in
-/// place: its comments, its order and the way its person spelled each name stay. A file in YAML or JSON, which has no layout of its
-/// own to keep, is read as a document and written whole.
-pub(crate) fn edit_cfg(
-    path: &Path,
-    text: &str,
-    changes: &[Change<'_>],
-) -> Result<(String, bool), Failed> {
+/// `text` with `change` made, in its own format. A file in TOML is edited in place: its comments, its order and the way its
+/// person spelled each name stay. A file in YAML or JSON, which has no layout of its own to keep, is read as a document and
+/// written whole.
+pub(crate) fn edit_cfg(path: &Path, text: &str, change: &Change<'_>) -> Result<String, Failed> {
     let format = format_of(path, text)?;
-    let mut found = true;
     if format != "toml" {
-        let edited = edit_document(path, text, &format, |table| {
-            for change in changes {
-                found &= change_tree(table, change)?;
-            }
-            Ok(())
-        })?;
-        return Ok((edited, found));
+        return edit_document(path, text, &format, |table| change_tree(table, change));
     }
-    let refused = |error: String| Failed::run(format!("{}: {error}", path.display()));
-    let mut document = crate::cfg_edit::parse(text).map_err(refused)?;
-    for change in changes {
-        found &= match change {
-            Change::Replace(at, table) => {
-                crate::cfg_edit::replace(&mut document, at, table).map(|()| true)
-            }
-            Change::Merge(at, table) => {
-                crate::cfg_edit::merge(&mut document, at, table).map(|()| true)
-            }
-            Change::RemoveTable(at) => crate::cfg_edit::remove(&mut document, at),
-            Change::RemoveKey(at, key) => crate::cfg_edit::remove_key(&mut document, at, key),
-        }
-        .map_err(refused)?;
+    let refused = |error: anycfg::Error| Failed::run(format!("{}: {error}", path.display()));
+    let mut document = anycfg::Document::parse(text).map_err(refused)?;
+    match change {
+        // Bytes have no place in a file a person writes by hand.
+        Change::Set(at, value) => document.set(
+            at,
+            &Walked::new(*value, Presentation::new().bytes(Bytes::Refuse)),
+        ),
+        Change::Remove(at) => document.remove(at).map(|_| ()),
     }
-    Ok((document.to_string(), found))
+    .map_err(refused)?;
+    document.to_text().map_err(refused)
 }
 
 /// The table at `path` in a document, made when `make` is set.
@@ -197,37 +178,25 @@ fn tree_at<'a>(
     Ok(Some(at))
 }
 
-/// `change` made in a document; whether a removal found what it removes.
-fn change_tree(root: &mut Map, change: &Change<'_>) -> Result<bool, Failed> {
-    Ok(match change {
-        Change::Replace(path, table) => {
-            let (last, parents) = path
-                .split_last()
-                .ok_or_else(|| Failed::run("no table is named".to_owned()))?;
+/// `change` made in a document read as a value.
+fn change_tree(root: &mut Map, change: &Change<'_>) -> Result<(), Failed> {
+    let (Change::Set(path, _) | Change::Remove(path)) = change;
+    let (last, parents) = path
+        .split_last()
+        .ok_or_else(|| Failed::run("no key is named".to_owned()))?;
+    match change {
+        Change::Set(_, value) => {
             if let Some(at) = tree_at(root, parents, true)? {
-                at.set(last, (*table).clone());
+                at.set(last, (*value).clone());
             }
-            true
         }
-        Change::Merge(path, table) => {
-            if let Some(at) = tree_at(root, path, true)? {
-                for entry in *table {
-                    at.set(entry.key(), entry.value().clone());
-                }
+        Change::Remove(_) => {
+            if let Some(at) = tree_at(root, parents, false)? {
+                at.discard(last);
             }
-            true
         }
-        Change::RemoveTable(path) => {
-            let (last, parents) = path
-                .split_last()
-                .ok_or_else(|| Failed::run("no table is named".to_owned()))?;
-            tree_at(root, parents, false)?
-                .is_some_and(|at| at.get(last).is_some_and(is_table) && at.discard(last))
-        }
-        Change::RemoveKey(path, key) => {
-            tree_at(root, path, false)?.is_some_and(|at| at.discard(key))
-        }
-    })
+    }
+    Ok(())
 }
 
 /// Adds the table `[section.NAME]` to the configuration.
@@ -271,15 +240,6 @@ fn apply(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Failed> {
         .change(Changes::of(ops), &crate::reach::host())
         .map(|_| ())
         .map_err(|error| Failed::usage(error.to_string()))
-}
-
-/// Held while canoa.cfg is read, changed and written back, so that an offer, an account added or removed and a setting saved never
-/// undo one another: each reads the file the one before it wrote.
-static CONFIG_WRITES: Mutex<()> = Mutex::new(());
-
-/// Takes the right to change canoa.cfg, waiting for whoever has it.
-pub(crate) fn config_writes() -> std::sync::MutexGuard<'static, ()> {
-    CONFIG_WRITES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) fn set_offered(
@@ -401,6 +361,9 @@ pub(crate) fn remove_entry(store: &dyn ConfigStore, name: &str) -> Result<(), Fa
     }
     apply(store, vec![Op::remove(at)])
 }
+
+#[cfg(test)]
+mod edit_tests;
 
 #[cfg(all(feature = "yaml", feature = "json"))]
 #[cfg(test)]

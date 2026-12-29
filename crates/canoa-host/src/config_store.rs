@@ -24,11 +24,20 @@ use coqui_acp_api::guatiao::library::ProviderError;
 use guatiao::{Map, TryAsRef, Value};
 use sha2::{Digest as _, Sha256};
 
-use crate::accounts::commands::{Change, check_cfg, config_writes, edit_cfg, read_cfg};
+use crate::accounts::commands::{Change, check_cfg, edit_cfg, read_cfg};
 use crate::cli::Failed;
 use crate::config::Layers;
 use crate::contributions::{Collected, ExtLayer};
 use crate::format::{is_table, unset};
+
+/// Why a change was not made: the refusal to answer with, whether it is the change's own or the file's lock.
+struct Stopped(ProviderError);
+
+impl From<anycfg::Error> for Stopped {
+    fn from(error: anycfg::Error) -> Self {
+        Self(internal(error.to_string()))
+    }
+}
 
 struct FileLayer {
     id: String,
@@ -172,6 +181,82 @@ impl FileStore {
         })
     }
 
+    /// `changes` made in the person's own file; the caller holds its lock.
+    fn apply(&self, changes: &Changes) -> Result<Changed, ProviderError> {
+        let path = &self.own().path;
+        let mut texts = self.texts()?;
+        if let Some(expected) = &changes.expect_revision
+            && *expected != self.revision_of(&texts)
+        {
+            return Err(changed(format!("{CONFIG_FILE} changed since it was read")));
+        }
+        let mut text = texts[self.own].clone();
+        let was = text.clone();
+        for op in &changes.ops {
+            if let Some(problem) = path_problem(&op.path) {
+                return Err(bad_value(problem));
+            }
+            let keys: Vec<&str> = op.path.iter().map(String::as_str).collect();
+            let before = Self::table_of(path, &text)?;
+            // A name on the way that holds a value is no table to put anything in.
+            let mut at = &before;
+            for (depth, key) in op.path.iter().enumerate().take(op.path.len() - 1) {
+                match at
+                    .get(key)
+                    .map(|next| (next, TryAsRef::<Map>::try_as_ref(next)))
+                {
+                    None => break,
+                    Some((_, Some(next))) => at = next,
+                    Some((_, None)) => {
+                        return Err(bad_value(format!(
+                            "{} is a value, not a table",
+                            op.path[..=depth].join(".")
+                        )));
+                    }
+                }
+            }
+            let value;
+            let change = match &op.value {
+                Some(given) => {
+                    value = unset(given).ok_or_else(|| bad_value("a null is no setting"))?;
+                    if keys.len() == 1 && !is_table(&value) {
+                        return Err(bad_value(format!(
+                            "a top-level key of {CONFIG_FILE} is a table"
+                        )));
+                    }
+                    Change::Set(&keys, &value)
+                }
+                None => {
+                    if find(&before, &op.path).is_none() {
+                        if let Some(layer) = self.layers[..self.own].iter().rev().find(|layer| {
+                            Self::table(&layer.path)
+                                .ok()
+                                .is_some_and(|table| find(&table, &op.path).is_some())
+                        }) {
+                            return Err(bad_value(format!(
+                                "{} is in {}: remove it there",
+                                op.path.join("."),
+                                layer.label
+                            )));
+                        }
+                        continue;
+                    }
+                    Change::Remove(&keys)
+                }
+            };
+            text = edit_cfg(path, &text, &change).map_err(|failed| why(&failed))?;
+        }
+        check_cfg(path, &text).map_err(|failed| why(&failed))?;
+        let document = Value::from(Self::table_of(path, &text)?);
+        if !changes.check_only && text != was {
+            crate::replace::write_file(path, text.as_bytes(), 0o600)
+                .map_err(|error| internal(format!("{}: {error}", path.display())))?;
+            crate::setup::changed();
+            texts[self.own] = text;
+        }
+        Ok(Changed::new(self.revision_of(&texts), document))
+    }
+
     /// The revision of the files when they hold `texts`.
     fn revision_of(&self, texts: &[String]) -> String {
         let mut hash = Sha256::new();
@@ -246,97 +331,19 @@ impl ConfigStore for FileStore {
     }
 
     fn change(&self, changes: Changes, _reach: &dyn HostReach) -> Result<Changed, ProviderError> {
-        let _one = config_writes();
-        let path = &self.own().path;
-        let mut texts = self.texts()?;
-        if let Some(expected) = &changes.expect_revision
-            && *expected != self.revision_of(&texts)
-        {
-            return Err(changed(format!("{CONFIG_FILE} changed since it was read")));
-        }
-        let mut text = texts[self.own].clone();
-        let was = text.clone();
-        for op in &changes.ops {
-            if let Some(problem) = path_problem(&op.path) {
-                return Err(bad_value(problem));
-            }
-            let keys: Vec<&str> = op.path.iter().map(String::as_str).collect();
-            let before = Self::table_of(path, &text)?;
-            // A name on the way that holds a value is no table to put anything in.
-            let mut at = &before;
-            for (depth, key) in op.path.iter().enumerate().take(op.path.len() - 1) {
-                match at
-                    .get(key)
-                    .map(|next| (next, TryAsRef::<Map>::try_as_ref(next)))
-                {
-                    None => break,
-                    Some((_, Some(next))) => at = next,
-                    Some((_, None)) => {
-                        return Err(bad_value(format!(
-                            "{} is a value, not a table",
-                            op.path[..=depth].join(".")
-                        )));
-                    }
-                }
-            }
-            match &op.value {
-                Some(value) => {
-                    let value = unset(value).ok_or_else(|| bad_value("a null is no setting"))?;
-                    let (last, parents) = keys.split_last().ok_or_else(|| bad_value("no path"))?;
-                    text = match TryAsRef::<Map>::try_as_ref(&value) {
-                        Some(table) => edit_cfg(path, &text, &[Change::Replace(&keys, table)]),
-                        None if parents.is_empty() => {
-                            return Err(bad_value(format!(
-                                "a top-level key of {CONFIG_FILE} is a table"
-                            )));
-                        }
-                        None => {
-                            let mut table = Map::new();
-                            table.set(last, value);
-                            edit_cfg(path, &text, &[Change::Merge(parents, &table)])
-                        }
-                    }
-                    .map_err(|failed| why(&failed))?
-                    .0;
-                }
-                None => {
-                    let held = find(&before, &op.path);
-                    if held.is_none() {
-                        if let Some(layer) = self.layers[..self.own].iter().rev().find(|layer| {
-                            Self::table(&layer.path)
-                                .ok()
-                                .is_some_and(|table| find(&table, &op.path).is_some())
-                        }) {
-                            return Err(bad_value(format!(
-                                "{} is in {}: remove it there",
-                                op.path.join("."),
-                                layer.label
-                            )));
-                        }
-                        continue;
-                    }
-                    let change = if held.is_some_and(is_table) {
-                        Change::RemoveTable(&keys)
-                    } else {
-                        let (last, parents) =
-                            keys.split_last().ok_or_else(|| bad_value("no path"))?;
-                        Change::RemoveKey(parents, last)
-                    };
-                    text = edit_cfg(path, &text, &[change])
-                        .map_err(|failed| why(&failed))?
-                        .0;
-                }
-            }
-        }
-        check_cfg(path, &text).map_err(|failed| why(&failed))?;
-        let document = Value::from(Self::table_of(path, &text)?);
-        if !changes.check_only && text != was {
-            crate::replace::write_file(path, text.as_bytes(), 0o600)
-                .map_err(|error| internal(format!("{}: {error}", path.display())))?;
-            crate::setup::changed();
-            texts[self.own] = text;
-        }
-        Ok(Changed::new(self.revision_of(&texts), document))
+        let update = anycfg::FileUpdate::new(&self.own().path);
+        // A check writes nothing, so it leaves no lock file and no folder behind.
+        let update = if changes.check_only {
+            update.without_lock()
+        } else {
+            update
+        };
+        // anycfg's lock is held while the files are read, changed and written, so that no other change, of this process or of
+        // another, is undone. The write is `crate::replace`'s, which keeps the file's access list and makes a new file
+        // private, so the bytes anycfg hands over are left as they are.
+        update
+            .run(|_| self.apply(&changes).map_err(Stopped))
+            .map_err(|Stopped(error)| error)
     }
 
     fn revision(&self, _reach: &dyn HostReach) -> Result<String, ProviderError> {
@@ -635,16 +642,75 @@ mod tests {
             !text.contains("contract"),
             "the contract cleaned up: {text:?}"
         );
-        // A host over a brand's file reads and writes that file and leaves nothing else beside it.
-        let beside: Vec<_> = std::fs::read_dir(&dir)
+        // A host over a brand's file reads and writes that file and leaves beside it only the lock of its changes.
+        let mut beside: Vec<_> = std::fs::read_dir(&dir)
             .expect("list")
             .map(|entry| entry.expect("entry").file_name())
             .collect();
-        assert_eq!(beside, [std::ffi::OsString::from(CONFIG_FILE)]);
+        beside.sort();
+        let lock = format!(".{CONFIG_FILE}.lock");
+        assert_eq!(beside, [lock.as_str(), CONFIG_FILE]);
         let label = FileStore::at(&file).describe().expect("describe").layers[0]
             .label
             .clone();
         assert!(label.starts_with(CONFIG_FILE), "{label}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Names the file that the second process of the test below changes.
+    const WRITER: &str = "CANOA_TEST_CONFIG_WRITER";
+    const CHANGES: i64 = 40;
+
+    /// `CHANGES` settings of `who` in `[ext.who]`, one change each, started when `other` is ready to make its own.
+    fn write_beside(file: &Path, who: &str, other: &str) {
+        let store = FileStore::at(file);
+        let ready = |name: &str| file.with_file_name(format!("{name}.ready"));
+        std::fs::write(ready(who), "").expect("ready");
+        let began = std::time::Instant::now();
+        while !ready(other).exists() {
+            assert!(began.elapsed().as_secs() < 60, "{other} never came");
+            std::thread::sleep(core::time::Duration::from_millis(1));
+        }
+        for number in 0..CHANGES {
+            let key = format!("k{number}");
+            let op = Op::set(["ext", who, key.as_str()], guatiao::Value::from(number));
+            store
+                .change(Changes::of(vec![op]), &crate::reach::host())
+                .expect("changed");
+        }
+    }
+
+    /// A host and a command are two processes: each change of one is made on the file the other last wrote.
+    #[test]
+    fn changes_of_two_processes_do_not_undo_one_another() {
+        if let Some(file) = std::env::var_os(WRITER) {
+            return write_beside(Path::new(&file), "command", "host");
+        }
+        let dir = dir("two-processes");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("directory");
+        let file = dir.join(CONFIG_FILE);
+        std::fs::write(&file, "# mine\n[desktop]\nstart_hidden = true\n").expect("write");
+        let mut command = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "config_store::tests::changes_of_two_processes_do_not_undo_one_another",
+            ])
+            .env(WRITER, &file)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("the second process");
+        write_beside(&file, "host", "command");
+        assert!(command.wait().expect("it ends").success());
+        let text = std::fs::read_to_string(&file).expect("read");
+        assert!(text.starts_with("# mine\n"), "{text}");
+        for who in ["host", "command"] {
+            let held = FileStore::at(&file)
+                .get(Key::new(["ext", who]), &crate::reach::host())
+                .expect("get");
+            let table = held.value.as_ref().and_then(TryAsRef::<Map>::try_as_ref);
+            assert_eq!(table.map(|table| table.iter().count()), Some(40), "{text}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

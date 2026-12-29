@@ -25,9 +25,8 @@ clap = { version = "4", default-features = false, features = ["std", "derive", "
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "display", "preserve_order"] }
 # canoa.cfg in TOML edited in place: one table changed, and the person's comments, order and spelling of the rest kept.
-toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 # canoa.cfg in any format its first line names: found, layered and read through anycfg, which is not published yet.
-anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840" }
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840", features = ["edit"] }
 serde-saphyr = { version = "2", default-features = false, features = ["serialize", "deserialize"] }
 indexmap = { version = "2", default-features = false, features = ["std", "serde"] }
 # ACP messages a client sends, read to keep a program launch from reaching the agent.

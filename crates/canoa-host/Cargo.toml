@@ -153,7 +153,6 @@ rpassword.workspace = true
 sha2.workspace = true
 toml.workspace = true
 # canoa.cfg edited in place by the accounts, pools and settings writers.
-toml_edit.workspace = true
 anycfg.workspace = true
 tracing.workspace = true
 ureq.workspace = true
