@@ -72,6 +72,7 @@ Each starts a headless, muted browser on a profile of its own and deletes it at 
 CANOA_E2E_BROWSER=<Edge> [CANOA_E2E_BUILD=plain] node e2e/drive.mjs [name ...]              # every tool on a local site; `plain` is the build without the debugger
 CANOA_E2E_BROWSER=<Edge> CANOA_E2E_PYTHON=<python> node e2e/self_update.mjs                 # the install command and the reload
 CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> node e2e/browser_mcp.mjs                    # `mcp-config --browser`, the host, the native host and the extension
+CANOA_E2E_BROWSER=<Edge> CANOA_E2E_HOST=<canoa> CANOA_E2E_WEB=<app/build/web> node e2e/asks_panel.mjs   # "For you" in the panel, the `?ask=` link
 ```
 
 The last registers the native host `dev.boriken.canoa.e2e` for this user while it runs, never the name the released extension looks for, and removes it.
