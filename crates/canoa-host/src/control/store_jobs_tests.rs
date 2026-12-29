@@ -176,22 +176,21 @@ fn a_running_job_is_asked_to_stop_and_ends_cancelled_and_the_next_one_runs() {
 #[test]
 fn a_job_that_fails_says_why_and_tells_the_person() {
     let jobs = Arc::new(Jobs::default());
-    let told = Arc::new(AtomicUsize::new(0));
-    {
-        let told = Arc::clone(&told);
-        jobs.tell_failures(move || {
-            Arc::new(move || {
-                told.fetch_add(1, Ordering::SeqCst);
-            })
-        });
-    }
+    let (tell, told) = std::sync::mpsc::channel();
+    jobs.tell_failures(move || {
+        let tell = tell.clone();
+        Arc::new(move || tell.send(()).expect("the test listens"))
+    });
     let failing: Run =
         Box::new(|_, _| Err::<Applied, (i32, String)>((REFUSED, "no disk".to_owned())));
     let one = id(&jobs.submit(spec("one"), failing, None));
     until(&jobs, &one, "failed");
     let row = wire(&jobs.rows().remove(0));
     assert_eq!(row["error"]["message"], "no disk", "{row}");
-    assert_eq!(told.load(Ordering::SeqCst), 1);
+    // The row says failed before the person is told.
+    told.recv_timeout(std::time::Duration::from_secs(300))
+        .expect("the person is told");
+    assert!(told.try_recv().is_err(), "told once");
 }
 
 fn form(secret: bool) -> coqui_acp_api::LoginForm {
