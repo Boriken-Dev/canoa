@@ -41,7 +41,7 @@ class Consumers(unittest.TestCase):
             root = Path(d)
             copy_consumers(root)
             containerfile = root / "packaging/container/Containerfile"
-            containerfile.write_text(containerfile.read_text() + "ARG FLUTTER_STORAGE_BASE_URL=https://example.test\n")
+            containerfile.write_text(containerfile.read_text() + "ENV CI=true FLUTTER_STORAGE_BASE_URL=https://example.test\n")
             workflow = root / ".github/workflows/flutter.yml"
             workflow.write_text(workflow.read_text() + f"      - uses: subosito/flutter-action@v2\n        with:\n          flutter-version: {PIN['FLUTTER_UPSTREAM']}\n")
             docs = root / "docs/getting-started.md"

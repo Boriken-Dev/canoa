@@ -211,19 +211,41 @@ def choose_pub(online: bool) -> Offline | None:
     return Offline(deps, Path(plan["cache"]), Path(plan["cargo_home"]) if plan.get("cargo_home") else None, env)
 
 
+SDK_INSTALL_HINT = "Install it from the mirror with: python tools/build.py sdk install --groups app --prefix DIR"
+
+
+def require_web_sdk(sdk: Path) -> None:
+    """Stop unless the SDK's cache holds the web SDK the SDK itself names in bin/internal/flutter_web_sdk.version.
+
+    With another one there, Flutter deletes it and downloads that address, which a build with the network off cannot do.
+    An SDK that names none takes the engine's.
+    """
+    named = sdk / "bin" / "internal" / "flutter_web_sdk.version"
+    if not named.is_file():
+        return
+    wanted = named.read_text(encoding="utf-8").strip()
+    stamp = sdk / "bin" / "cache" / "flutter_web_sdk.stamp"
+    held = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
+    if held != wanted:
+        raise RuntimeError(
+            f"the Flutter SDK's cache lacks its web SDK: bin/internal/flutter_web_sdk.version names {wanted}, and "
+            f"bin/cache/flutter_web_sdk is {f'from {held}' if held else 'of no recorded address'}\n{SDK_INSTALL_HINT}")
+
+
 def require_pinned_sdk(platform: str) -> None:
     """Stop unless the Flutter on PATH is tools/flutter.pin's and holds what a `platform` build reads.
 
-    Flutter downloads whatever its cache lacks from FLUTTER_STORAGE_BASE_URL while it builds; the SDK comes from the mirror
-    (Boriken-Dev/flutter, with its engine-<hash> release) already precached, and a build never asks for more.
+    Flutter downloads whatever its cache lacks while it builds; the SDK comes from the mirror (Boriken-Dev/flutter, its
+    cache from the image of that commit) already precached, and a build never asks for more.
     """
     sdk = Path(flutter_program()).resolve().parents[1]
     try:
         shared_build.precache_check(sdk, platform)
     except RuntimeError as error:
         raise RuntimeError(
-            f"the Flutter SDK is not the one tools/sdk.lock names, precached for this build:\n  {error}"
-            "\nInstall it from the mirror with: python tools/build.py sdk install --groups app --prefix DIR") from error
+            f"the Flutter SDK is not the one tools/sdk.lock names, precached for this build:\n  {error}\n{SDK_INSTALL_HINT}") from error
+    if platform == "web":
+        require_web_sdk(sdk)
 
 
 @contextlib.contextmanager
@@ -410,6 +432,7 @@ def build_desktop(platform: str, debug: bool, run: bool, portable: bool = False,
             engine_runner(platform)
             env = None
             if portable:
+                require_pinned_sdk("web")
                 # The built library carries the web app, which the plugin builds in when CANOA_WEB_DIST names it.
                 env = dict(os.environ, CANOA_WEB_DIST=str(build_web_for_host(offline)))
             if platform != "macos" and clear_stale_build(platform):

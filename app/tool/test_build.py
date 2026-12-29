@@ -392,6 +392,25 @@ class PinnedSdkTests(unittest.TestCase):
                 build.require_pinned_sdk("linux")
         self.assertEqual(check.call_args.args[1], "linux", "the platform's engine files are checked, not only the web's")
 
+    @patch("build.shared_build.precache_check")
+    def test_a_web_build_needs_the_web_sdk_the_sdk_itself_names(self, _):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp).resolve()
+            (sdk / "bin" / "internal").mkdir(parents=True)
+            (sdk / "bin" / "cache").mkdir()
+            with patch("build.flutter_program", return_value=str(sdk / "bin" / "flutter")):
+                build.require_pinned_sdk("web")  # an SDK that names none takes the engine's
+                (sdk / "bin" / "internal" / "flutter_web_sdk.version").write_text("https://example.test/web-sdk-2.zip\n", encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "web-sdk-2.zip, and bin/cache/flutter_web_sdk is of no recorded address"):
+                    build.require_pinned_sdk("web")
+                stamp = sdk / "bin" / "cache" / "flutter_web_sdk.stamp"
+                stamp.write_text("https://example.test/web-sdk-1.zip", encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, r"(?s)web-sdk-2\.zip.*from https://example\.test/web-sdk-1\.zip.*sdk install"):
+                    build.require_pinned_sdk("web")
+                build.require_pinned_sdk("windows")  # a desktop build reads no web SDK
+                stamp.write_text("https://example.test/web-sdk-2.zip", encoding="utf-8")
+                build.require_pinned_sdk("web")
+
     def test_an_offline_build_runs_under_the_variables_the_shared_tool_printed(self):
         self.assertEqual(build.network_off(None), {})
         offline = build.Offline(Path("/d"), Path("/c"), None, {"PUB_CACHE": "/c", "FLUTTER_STORAGE_BASE_URL": "http://127.0.0.1:9"})

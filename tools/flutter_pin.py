@@ -48,7 +48,7 @@ def consumer_problems(root: Path, pin: dict[str, str]) -> list[str]:
     if not re.search(r"^FROM ghcr\.io/boriken-dev/flutter-web:\$\{FLUTTER_IMAGE_TAG\} AS flutter", containerfile, re.M):
         problems.append("Containerfile: the flutter stage is not FROM the flutter-web image of the pin")
     for name in ("FLUTTER_VERSION_TAG", "FLUTTER_STORAGE_BASE_URL"):
-        if re.search(rf"^ARG {name}\b", containerfile, re.M):
+        if re.search(rf"^(?:ARG|ENV)\b.*\b{name}\b", containerfile, re.M):
             problems.append(f"Containerfile: still has {name}")
     action = (root / ".github/actions/flutter/action.yml").read_text(encoding="utf-8")
     if "tools/build.py" not in action:
