@@ -176,7 +176,7 @@ void main() {
         'beta': {'program': 'beta-program', 'listen': '127.0.0.1:7802'},
       }}},
     );
-    await tester.binding.setSurfaceSize(const Size(900, 1400));
+    await tester.binding.setSurfaceSize(const Size(900, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
