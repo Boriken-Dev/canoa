@@ -181,7 +181,10 @@ impl LinkDoor {
 
 /// Serves the links opened on `channel` as [`Local`] opens them, until the channel ends or the host stops.
 fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
-    let shared = &local.shared;
+    let Some(shared) = local.host() else {
+        return;
+    };
+    let shared = &shared;
     let mut limits = Limits::default();
     limits.max_message = shared.max_line;
     shared.linking.fetch_add(1, Ordering::SeqCst);

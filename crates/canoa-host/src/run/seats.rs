@@ -411,22 +411,34 @@ impl SeatBook {
         self.renew_now();
     }
 
-    /// Renews this book's seats from a thread of its own for as long as the book is kept: a host's, whose sessions and tasks come
-    /// and go while it serves.
-    pub(crate) fn renew_in_background(self: &Arc<Self>) {
+    /// Renews this book's seats from a thread of its own until `stopped` is raised or the book is let go, and answers the
+    /// thread: a host's, whose sessions and tasks come and go while it serves.
+    pub(crate) fn renew_in_background(
+        self: &Arc<Self>,
+        stopped: Arc<core::sync::atomic::AtomicBool>,
+    ) -> Option<std::thread::JoinHandle<()>> {
         let book = Arc::downgrade(self);
         let started = std::thread::Builder::new()
             .name("canoa-seats".to_owned())
             .spawn(move || {
-                while let Some(book) = book.upgrade() {
-                    book.renew_due();
-                    drop(book);
-                    std::thread::sleep(Duration::from_secs(1));
+                // Looked at often, so that the host's end waits for no sleep.
+                let mut looked = Instant::now();
+                while !stopped.load(core::sync::atomic::Ordering::SeqCst) {
+                    if looked.elapsed() >= Duration::from_secs(1) {
+                        let Some(book) = book.upgrade() else { break };
+                        book.renew_due();
+                        looked = Instant::now();
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
                 }
             });
-        if let Err(error) = started {
-            tracing::warn!("the seats are not renewed, and lapse while their runs go on: {error}");
-        }
+        started
+            .inspect_err(|error| {
+                tracing::warn!(
+                    "the seats are not renewed, and lapse while their runs go on: {error}"
+                );
+            })
+            .ok()
     }
 
     /// Renews every seat this process holds now.

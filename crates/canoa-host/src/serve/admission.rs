@@ -2,7 +2,7 @@
 
 use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::Ordering;
@@ -58,7 +58,7 @@ pub(crate) struct Admission {
     store: Arc<TrustStore>,
     admitted: Arc<Mutex<BTreeSet<PeerId>>>,
     /// The database the admitted keys are kept in, and whether a secret was asked for when they were admitted.
-    record: Option<(Arc<HostDb>, bool)>,
+    record: Option<(Weak<HostDb>, bool)>,
 }
 
 impl Admission {
@@ -76,8 +76,9 @@ impl Admission {
 
     /// Keeps the keys it admits in `db`, a row for each, so that a host that starts again holds them as it did. `secret` is whether
     /// a request has to carry the add-in's secret: keys admitted without one are not held again once it is asked for.
-    pub(crate) fn remembering(mut self, db: Arc<HostDb>, secret: bool) -> Self {
-        self.record = Some((db, secret));
+    pub(crate) fn remembering(mut self, db: &Arc<HostDb>, secret: bool) -> Self {
+        // Not owned: the web server outlives the host it serves by a moment, and the database is the host's to close.
+        self.record = Some((Arc::downgrade(db), secret));
         self
     }
 
@@ -107,7 +108,8 @@ impl Admission {
             .insert(*id);
         tracing::info!(%id, "the page this host serves was admitted: its key is accepted");
         if let Some((db, secret)) = &self.record
-            && let Err(error) = write_admitted(db, *secret, id)
+            && let Some(db) = db.upgrade()
+            && let Err(error) = write_admitted(&db, *secret, id)
         {
             // The key is held for this run; after a restart the page asks again.
             tracing::warn!("the admitted keys could not be kept: {error}");
@@ -189,10 +191,13 @@ impl core::error::Error for LocalError {}
 /// A way into every entry of a [`super::Serving`] from inside its own process. A link opened here is served as a paired key's
 /// connection is, with the entry's agent, scope, worktrees and `max_peers`, but without a proof or the trust store: whoever
 /// holds a `Local` is this process, and no peer on a network can obtain one. It ignores an entry's `peers` list for that
-/// reason, and ends with [`super::Stopper::stop`] like any connection.
+/// reason, and ends with [`super::Stopper::stop`] like any connection. It does not keep the host: once the host is gone it
+/// opens nothing.
 #[derive(Clone)]
 pub struct Local {
-    pub(super) shared: Arc<Shared>,
+    /// Not owned: the host is its [`super::Serving`]'s, so that a `Local` the application or a part of the host itself keeps
+    /// holds none of the host's files open.
+    pub(super) shared: Weak<Shared>,
     pub(super) served: Vec<Arc<Served>>,
 }
 
@@ -203,6 +208,11 @@ impl fmt::Debug for Local {
 }
 
 impl Local {
+    /// The host, while it is there.
+    pub(super) fn host(&self) -> Option<Arc<Shared>> {
+        self.shared.upgrade()
+    }
+
     /// The names of the entries it reaches, in the configuration's order.
     #[must_use]
     pub fn entries(&self) -> Vec<&str> {
@@ -253,7 +263,8 @@ impl Local {
 
     /// Whether the shared session `session` of `entry` is running now.
     pub(crate) fn running(&self, entry: &str, session: &str) -> bool {
-        self.shared.hosted.running(entry, session)
+        self.host()
+            .is_some_and(|host| host.hosted.running(entry, session))
     }
 
     /// Whether the log of the shared session `session` of `entry` is kept (`shared_keep_log`), so that the first client to load it
@@ -263,12 +274,15 @@ impl Local {
             .iter()
             .find(|served| served.name == entry)
             .and_then(|served| served.keep.as_ref())
-            .is_some_and(|keep| self.shared.hosted.logged(entry, session, keep))
+            .zip(self.host())
+            .is_some_and(|(keep, host)| host.hosted.logged(entry, session, keep))
     }
 
     /// Makes the session never go idle: the host does not end it for want of a client, and does not take its log for old.
     pub(crate) fn hold(&self, entry: &str, session: &str) {
-        self.shared.hosted.hold(entry, session);
+        if let Some(host) = self.host() {
+            host.hosted.hold(entry, session);
+        }
     }
 
     /// The secret this host shares with an application in its process, for the secret prompts of the connections [`Local::open`]
@@ -276,7 +290,7 @@ impl Local {
     /// its half of the binding from it (`coqui_acp::secret::LinkKey`); `None` when the system has no randomness to mint one from.
     #[must_use]
     pub fn link_secret(&self) -> Option<zeroize::Zeroizing<[u8; 32]>> {
-        self.shared.secrets.link_secret()
+        self.host()?.secrets.link_secret()
     }
 
     /// [`Local::open`], for a task of the delegation when `context` is given: what the task's connection is bounded by.
@@ -315,10 +329,8 @@ impl Local {
             .iter()
             .find(|served| served.name == entry)
             .ok_or(LocalError::NoEntry)?;
-        if self.shared.stopped.load(Ordering::SeqCst) {
-            return Err(LocalError::Stopped);
-        }
-        let (client, host) = local::pair(self.shared.max_line, Arc::clone(&self.shared.stopped));
+        let shared = self.serving_host()?;
+        let (client, host) = local::pair(shared.max_line, Arc::clone(&shared.stopped));
         let client = if context.is_none()
             && matches!(
                 served.run,
@@ -331,7 +343,6 @@ impl Local {
         } else {
             client
         };
-        let shared = Arc::clone(&self.shared);
         let served = Arc::clone(served);
         thread::Builder::new()
             .name("canoa-local".to_owned())
@@ -353,14 +364,17 @@ impl Local {
         Ok(client)
     }
 
+    /// The host, unless it is stopping or gone.
+    fn serving_host(&self) -> Result<Arc<Shared>, LocalError> {
+        self.host()
+            .filter(|host| !host.stopped.load(Ordering::SeqCst))
+            .ok_or(LocalError::Stopped)
+    }
+
     /// `@tools`, as this process: it offers its tools to the host's sessions.
     fn open_tools(&self) -> Result<Link, LocalError> {
-        if self.shared.stopped.load(Ordering::SeqCst) {
-            return Err(LocalError::Stopped);
-        }
-        let (client, host) =
-            local::pair(client_tools::MAX_MESSAGE, Arc::clone(&self.shared.stopped));
-        let shared = Arc::clone(&self.shared);
+        let shared = self.serving_host()?;
+        let (client, host) = local::pair(client_tools::MAX_MESSAGE, Arc::clone(&shared.stopped));
         thread::Builder::new()
             .name("canoa-tools".to_owned())
             .spawn(move || {
@@ -376,15 +390,13 @@ impl Local {
 
     /// The control channel, as its owner.
     fn open_control(&self) -> Result<Link, LocalError> {
-        if self.shared.stopped.load(Ordering::SeqCst) {
-            return Err(LocalError::Stopped);
-        }
-        let (client, host) = local::pair(control::MAX_REQUEST, Arc::clone(&self.shared.stopped));
-        let control = Arc::clone(&self.shared.control);
+        let shared = self.serving_host()?;
+        let (client, host) = local::pair(control::MAX_REQUEST, Arc::clone(&shared.stopped));
         thread::Builder::new()
             .name("canoa-control".to_owned())
             .spawn(move || {
-                control::serve(&control, &control::Caller::Owner, &host);
+                // The whole host, so that its end waits for this thread.
+                control::serve(&shared.control, &control::Caller::Owner, &host);
                 host.close();
             })
             .map_err(|_| LocalError::Thread)?;
@@ -401,16 +413,27 @@ pub(super) fn reaches_control(entry: &str, context: Option<&delegate::ChildConte
 /// The host as the delegation sees it: the agents it serves, who may use them, and a way to open one in process.
 pub(super) struct DelegationHost {
     pub(super) shared: alloc::sync::Weak<Shared>,
-    pub(super) served: Vec<Arc<Served>>,
+    /// The entries, through the host's way in. Not owned: the roles hub keeps this host, and each entry's scope keeps the hub.
+    pub(super) way_in: alloc::sync::Weak<Local>,
     pub(super) agents: Vec<delegate::Source>,
     pub(super) identity: cabuya::auth::Identity,
     pub(super) usage: Option<Arc<crate::usage_log::UsageLog>>,
 }
 
 impl DelegationHost {
+    /// The entry called `name`, while the host is there.
+    fn entry(&self, name: &str) -> Option<Arc<Served>> {
+        let way_in = self.way_in.upgrade()?;
+        way_in
+            .served
+            .iter()
+            .find(|served| served.name == name)
+            .map(Arc::clone)
+    }
+
     /// Why a role's member is left out for `who`: its agent is not one this host serves, or `who` may not use it.
     fn barred(&self, who: &Principal, member: &crate::config::RoleMember) -> Option<String> {
-        if !self.served.iter().any(|served| served.name == member.agent) {
+        if self.entry(&member.agent).is_none() {
             return Some(format!("no agent called {}", member.agent));
         }
         (!delegate::Host::may_use(self, who, &member.agent))
@@ -435,18 +458,18 @@ impl delegate::Host for DelegationHost {
         let Some(shared) = self.shared.upgrade() else {
             return false;
         };
-        let Some(served) = self.served.iter().find(|served| served.name == source) else {
+        let Some(served) = self.entry(source) else {
             return false;
         };
         match who {
             Principal::Owner => true,
-            Principal::Key(peer) => shared.allows(peer, served),
-            Principal::Remote(peer) => shared.lists(peer, served),
+            Principal::Key(peer) => shared.allows(peer, &served),
+            Principal::Remote(peer) => shared.lists(peer, &served),
         }
     }
 
     fn kind(&self, source: &str) -> Option<String> {
-        let served = self.served.iter().find(|served| served.name == source)?;
+        let served = self.entry(source)?;
         let entries = &self.agents;
         match &served.run {
             Run::Agent {
@@ -466,7 +489,7 @@ impl delegate::Host for DelegationHost {
     }
 
     fn usage_of(&self, source: &str, session: &str) -> Option<serde_json::Value> {
-        let served = self.served.iter().find(|served| served.name == source)?;
+        let served = self.entry(source)?;
         let Run::Agent { scope, .. } = &served.run else {
             return None;
         };
@@ -574,12 +597,10 @@ impl delegate::Host for DelegationHost {
     }
 
     fn open(&self, source: &str, context: delegate::ChildContext) -> Result<Link, LocalError> {
-        let shared = self.shared.upgrade().ok_or(LocalError::Stopped)?;
-        Local {
-            shared,
-            served: self.served.clone(),
-        }
-        .open_with(source, Some(context))
+        self.way_in
+            .upgrade()
+            .ok_or(LocalError::Stopped)?
+            .open_with(source, Some(context))
     }
 }
 

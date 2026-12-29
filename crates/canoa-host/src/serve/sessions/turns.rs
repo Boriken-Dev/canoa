@@ -437,27 +437,23 @@ fn answer_of(message: &Said) -> TurnOutcome {
 
 /// What the services reach of the shared sessions a host holds.
 pub(crate) struct Port {
-    pub(crate) shared: alloc::sync::Weak<crate::serve::Shared>,
-    pub(crate) served: Vec<Arc<crate::serve::Served>>,
+    /// Nothing here is owned: a port outlives its host, in what the process reads stored secrets through, and the entries and
+    /// the log both lead to the host's databases.
+    pub(crate) local: alloc::sync::Weak<Local>,
     /// Where the host's limits are read, when it keeps a usage log.
-    pub(crate) usage: Option<Arc<crate::usage_log::UsageLog>>,
-}
-
-impl Port {
-    fn local(&self) -> Option<Local> {
-        Some(Local {
-            shared: self.shared.upgrade()?,
-            served: self.served.clone(),
-        })
-    }
+    pub(crate) usage: Option<alloc::sync::Weak<crate::usage_log::UsageLog>>,
 }
 
 impl SessionPort for Port {
     fn status(&self, agent: Option<&str>, session: &str) -> SessionStatus {
-        let Some(local) = self.local() else {
+        let way_in = self.local.upgrade();
+        let Some((local, host)) = way_in
+            .as_deref()
+            .and_then(|local| Some((local, local.host()?)))
+        else {
             return SessionStatus::at(Seat::Unkept);
         };
-        if let Some(open) = local.shared.hosted.find_open(agent, session) {
+        if let Some(open) = host.hosted.find_open(agent, session) {
             return open.status();
         }
         let kept = match agent {
@@ -468,22 +464,28 @@ impl SessionPort for Port {
     }
 
     fn start_turn(&self, agent: Option<&str>, session: &str, turn: &Turn) -> TurnOutcome {
-        let Some(local) = self.local() else {
+        let Some(host) = self.local.upgrade().and_then(|local| local.host()) else {
             return TurnOutcome::refused("the host is stopping");
         };
-        let Some(open) = local.shared.hosted.find_open(agent, session) else {
+        let Some(open) = host.hosted.find_open(agent, session) else {
             return TurnOutcome::refused("the session is not open");
         };
-        if let Some(rules) = self.usage.as_ref().and_then(|log| log.rules())
+        if let Some(rules) = self
+            .usage
+            .as_ref()
+            .and_then(alloc::sync::Weak::upgrade)
+            .and_then(|log| log.rules())
             && let Some((why, until)) = rules.holds_next_turn(session)
         {
             return TurnOutcome::refused(why).not_before(until.map(|at| at.saturating_mul(1000)));
         }
-        open.hand_turn(&local.shared.hosted.owner_client(&turn.service), turn)
+        open.hand_turn(&host.hosted.owner_client(&turn.service), turn)
     }
 
     fn open(&self, agent: &str, session: &str, folder: Option<&str>) -> Result<(), String> {
-        let local = self.local().ok_or("the host is stopping")?;
+        let Some(local) = self.local.upgrade().filter(|local| local.host().is_some()) else {
+            return Err("the host is stopping".to_owned());
+        };
         if local.keeps(agent) != Some(true) {
             return Err(format!(
                 "{agent} does not keep its sessions, so this one cannot be opened again by the host"

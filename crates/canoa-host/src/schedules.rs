@@ -255,18 +255,24 @@ impl Schedules {
         })
     }
 
-    /// Starts the runner, which looks for a task that has come due until `stopped` is raised.
-    pub(crate) fn start(self: &Arc<Self>, local: Local, stopped: Arc<AtomicBool>) {
+    /// Starts the runner, which looks for a task that has come due until `stopped` is raised, and answers its thread.
+    pub(crate) fn start(
+        self: &Arc<Self>,
+        local: Local,
+        stopped: Arc<AtomicBool>,
+    ) -> Option<thread::JoinHandle<()>> {
         lock(&self.inner).ready = Some((local, Arc::clone(&stopped)));
         let this = Arc::clone(self);
         let spawned = thread::Builder::new()
             .name("canoa-schedules".to_owned())
             .spawn(move || this.watch(&stopped));
-        if let Err(error) = spawned {
-            tracing::warn!(
-                "the scheduled tasks cannot run: a thread could not be started: {error}"
-            );
-        }
+        spawned
+            .inspect_err(|error| {
+                tracing::warn!(
+                    "the scheduled tasks cannot run: a thread could not be started: {error}"
+                );
+            })
+            .ok()
     }
 
     fn tasks(&self) -> Result<Config, String> {

@@ -2,7 +2,7 @@
 //! so that the first session of an entry finds one running as the later ones do.
 
 use alloc::string::String;
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 use core::time::Duration;
@@ -74,8 +74,9 @@ impl Serving {
             self.shared.memory_short.store(true, Ordering::SeqCst);
         }
         let shared = Arc::downgrade(&self.shared);
-        let hub = Arc::clone(&self.shared.env_tools);
-        let entries = entries.to_vec();
+        // The watcher sleeps between reads and may outlast the host: it holds nothing of an entry or of the host.
+        let entries: Vec<Weak<Served>> = entries.iter().map(Arc::downgrade).collect();
+        let hub = Arc::downgrade(&self.shared.env_tools);
         let started = thread::Builder::new()
             .name("canoa-warm-memory".to_owned())
             .spawn(move || {
@@ -106,8 +107,10 @@ impl Serving {
                                 tracing::info!(
                                     "the computer has memory again: processes are kept ahead of sessions"
                                 );
-                                for served in &entries {
-                                    warm(&hub, served);
+                                if let Some(hub) = hub.upgrade() {
+                                    for served in entries.iter().filter_map(Weak::upgrade) {
+                                        warm(&hub, &served);
+                                    }
                                 }
                             }
                             Step::Wait => {}

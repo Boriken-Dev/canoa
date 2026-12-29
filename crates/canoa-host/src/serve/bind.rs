@@ -1131,10 +1131,7 @@ fn seats_of(options: &ServeOptions) -> Option<Arc<crate::run::seats::SeatBook>> 
     }
     let home = options.state_dir.as_deref()?;
     match crate::run::seats::SeatBook::open(&crate::run::dir(home), "host", None) {
-        Ok(seats) => {
-            seats.renew_in_background();
-            Some(seats)
-        }
+        Ok(seats) => Some(seats),
         Err(error) => {
             tracing::warn!(
                 "the runs' database cannot be opened, so a role's max_concurrent counts only this host's own runs: {error}"
@@ -1672,6 +1669,7 @@ impl Serving {
                 setup,
                 daemon_wait: core::time::Duration::from_secs(config.daemon_wait_seconds),
                 roles: Arc::clone(&state.roles),
+                way_in: Default::default(),
                 services: Arc::clone(&services),
                 telemetry,
                 history: recorded,
@@ -1760,6 +1758,7 @@ impl Serving {
             door: None,
             link: None,
             portal_link: None,
+            threads: Vec::new(),
         };
         serving
             .shared
@@ -1774,7 +1773,14 @@ impl Serving {
             .store_tools
             .serve_extras_from(Arc::new(move || followed.extras()));
         // It ends by itself when the host drops its control.
-        let _ = serving.shared.control.keep_fresh();
+        serving.threads.extend(serving.shared.control.keep_fresh());
+        // A book given to this serving is its giver's to renew.
+        if options.seats.is_none()
+            && let Some(seats) = &serving.shared.seats
+        {
+            let renewing = seats.renew_in_background(Arc::clone(&serving.shared.stopped));
+            serving.threads.extend(renewing);
+        }
         serving.shared.control.look_at_overlays();
         serving.door = serving.open_door(config, options);
         if door_only && serving.door.is_none() {
@@ -1782,9 +1788,8 @@ impl Serving {
         }
         // What a service hands a session, and opens one, goes through the host's own way in.
         host_services.hold_sessions(Arc::new(super::sessions::Port {
-            shared: Arc::downgrade(&serving.shared),
-            served: serving.local().served,
-            usage: usage_log.clone(),
+            local: serving.way_in(),
+            usage: usage_log.as_ref().map(Arc::downgrade),
         }));
         serving.link = serving.open_link(options);
         serving.attach_delegation(config, dialer, usage_log);
@@ -1977,6 +1982,12 @@ impl Serving {
     }
 
     /// Gives the delegation the agents this host serves and the way to open one for a task.
+    /// The host's way in as what outlives a caller holds it: weakly, so that it ends with the host. Taken once every entry is
+    /// bound.
+    fn way_in(&self) -> alloc::sync::Weak<super::Local> {
+        Arc::downgrade(self.shared.way_in.get_or_init(|| Arc::new(self.local())))
+    }
+
     fn attach_delegation(
         &self,
         config: &Config,
@@ -2040,7 +2051,7 @@ impl Serving {
         }));
         let host = Arc::new(DelegationHost {
             shared: Arc::downgrade(&self.shared),
-            served,
+            way_in: self.way_in(),
             agents,
             identity,
             usage,

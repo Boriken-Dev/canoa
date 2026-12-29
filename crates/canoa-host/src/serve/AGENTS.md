@@ -33,8 +33,8 @@ pub fn Serving::bind(config: &Config, identity: cabuya::auth::Identity, store: T
 pub fn Serving::method(&self) -> cabuya::auth::Method   // the identity's: every entry proves by it
 pub fn Serving::peer(&self) -> PeerId          // the identity's id, which a client pins
 pub fn Serving::listening(&self) -> &[Listening]
-pub fn Serving::stopper(&self) -> Stopper      // Clone, Send: for another thread
-pub fn Serving::local(&self) -> Local          // Clone, Send: the way into every entry from inside this process; outlives run(self)
+pub fn Serving::stopper(&self) -> Stopper      // Clone, Send: for another thread; it does not keep the host, so once the host is gone it does nothing
+pub fn Serving::local(&self) -> Local          // Clone, Send: the way into every entry from inside this process; outlives run(self), does not keep the host (`open` is then `Stopped`)
 pub fn Local::entries(&self) -> Vec<&str>      // the entries it reaches, in the configuration's order
 pub fn Local::open(&self, entry: &str) -> Result<Link, LocalError>   // a connection inside this process: no proof, no trust store; the entry's agent starts on the first message. `@control` is the control channel; `@tools` offers this process's tools to the host's sessions
 pub fn Local::link_secret(&self) -> Option<Zeroizing<[u8; 32]>>   // the secret this host shares with the application in this process, for secret prompts (link-hmac-sha256); never over a wire or to an agent
@@ -43,7 +43,7 @@ pub fn Link::send(&self, message: &[u8]) -> Result<(), LinkError>    // waits up
 pub fn Link::receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, LinkError>   // None: the other end closed and all was read
 pub fn Link::close(&self)                      // ends both ends; for a served harness link, waits for the host's connection to finish. Dropping a Link requests its end
 #[non_exhaustive] pub enum LinkError { TooLong { limit: usize }, Timeout, Ended }   // TooLong: over `[host] max_message_bytes`; ends nothing
-pub fn Serving::run(self)                      // takes connections until Stopper::stop or the process ends; returns with every listener closed and every agent ended
+pub fn Serving::run(self)                      // takes connections until Stopper::stop or the process ends; returns with every listener closed, every agent ended and the host's databases closed (their files can be removed), waiting up to 5 s for threads of its own still busy
 pub fn Stopper::stop(&self)                    // ends every listener, link and agent
 pub fn Stopper::stop_agents(&self)             // ends every agent process running, and each later one before it serves; the listeners stay; returns once all have ended, whichever thread ends them
 #[non_exhaustive] pub struct Listening { pub name: String, pub kind: &'static str, pub url: String, pub harness: Option<String>, pub transport: Option<String>, pub title: Option<String>, pub local: bool, pub missing: Vec<String> }   // local: no address (url is empty); missing: programs an agent entry needs that the host did not find, also carried in the host's list when nonempty; url: ws://ADDRESS, or pipe:NAME / unix:PATH for an entry on a pipe, or the endpoint the provider says a peer dials for an entry on a transport (transport: its id)

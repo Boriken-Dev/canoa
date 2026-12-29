@@ -3,7 +3,7 @@
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use canoa::brand::CONFIG_FILE;
 use core::fmt;
@@ -236,6 +236,8 @@ struct Shared {
     method: Proof,
     /// The sessions roles serve, moved to the next member when a turn of one ends out of usage.
     roles: Arc<crate::roles::Hub>,
+    /// The way into the entries for what outlives its caller, which holds it weakly so that it ends with the host.
+    way_in: std::sync::OnceLock<Arc<Local>>,
     /// The session services the loaded libraries offer.
     services: Arc<crate::services::Services>,
     /// What this host exports of its sessions, when the person turned that on.
@@ -662,9 +664,40 @@ fn private_starter(agents: &Arc<Mutex<Agents>>, max_line: usize) -> Starter {
 /// How long a stop waits for linked programs to be told that the host is stopping: one that reads nothing is left.
 const LINK_CLOSE_LIMIT: Duration = Duration::from_secs(2);
 
-/// Stops what a [`Serving`] runs, from another thread.
+/// How long a host that has ended waits for its own threads before it returns with what they still hold.
+const RELEASE_LIMIT: Duration = Duration::from_secs(5);
+
+/// Closes what the ended host holds, its databases among it, on this thread: once this returns their files can be removed.
+/// `threads` are the host's own that hold a part of it and not the whole.
+fn release(shared: Arc<Shared>, threads: Vec<thread::JoinHandle<()>>) {
+    let until = std::time::Instant::now() + RELEASE_LIMIT;
+    let wait_while = |held: &dyn Fn() -> bool| {
+        while held() && std::time::Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        !held()
+    };
+    // A connection's thread may still be ending its agent. Whoever drops the last handle closes what it holds, so the last one
+    // is to be this thread's.
+    let alone = wait_while(&|| {
+        !threads.iter().all(thread::JoinHandle::is_finished) || Arc::strong_count(&shared) > 1
+    });
+    let state = Arc::downgrade(&shared.state_db);
+    let history = Arc::downgrade(&shared.history);
+    drop(shared);
+    let closed = wait_while(&|| state.strong_count() > 0 || history.strong_count() > 0);
+    if !(alone && closed) {
+        tracing::warn!(
+            "the host ended while something of it was still in use after {} seconds: its files may stay open",
+            RELEASE_LIMIT.as_secs()
+        );
+    }
+}
+
+/// Stops what a [`Serving`] runs, from another thread. It does not keep the host: once the host is gone there is nothing
+/// left to stop.
 #[derive(Clone)]
-pub struct Stopper(Arc<Shared>);
+pub struct Stopper(Weak<Shared>);
 
 impl fmt::Debug for Stopper {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -676,26 +709,42 @@ impl Stopper {
     /// Ends every listener, link and agent: [`Serving::run`] returns with the addresses free, and each link still in its
     /// proof ends by [`PROOF_LIMIT`] at the latest.
     pub fn stop(&self) {
-        self.0.stopped.store(true, Ordering::SeqCst);
-        self.0.assist.close();
-        if let Some(delegation) = &self.0.delegation {
-            delegation.stop();
+        if let Some(shared) = self.0.upgrade() {
+            shared.stop();
         }
-        self.stop_agents();
-        let until = std::time::Instant::now() + LINK_CLOSE_LIMIT;
-        while self.0.linking.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < until {
-            thread::sleep(Duration::from_millis(10));
-        }
-        // The daemons go last: an agent that was using what they publish has ended.
-        self.0.daemons.stop();
     }
 
     /// Ends every agent process running, with what each started, the processes kept warm ahead of a session among them, and every
     /// later connection before its agent starts. It returns once they have ended, also when another thread is ending them. The listeners stay bound: end the process to
     /// free them, or use [`Stopper::stop`].
     pub fn stop_agents(&self) {
-        let _ending = self.0.ending.lock().unwrap_or_else(PoisonError::into_inner);
-        end_all(&self.0.agents);
+        if let Some(shared) = self.0.upgrade() {
+            shared.stop_agents();
+        }
+    }
+}
+
+impl Shared {
+    /// [`Stopper::stop`].
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        self.assist.close();
+        if let Some(delegation) = &self.delegation {
+            delegation.stop();
+        }
+        self.stop_agents();
+        let until = std::time::Instant::now() + LINK_CLOSE_LIMIT;
+        while self.linking.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        // The daemons go last: an agent that was using what they publish has ended.
+        self.daemons.stop();
+    }
+
+    /// [`Stopper::stop_agents`].
+    fn stop_agents(&self) {
+        let _ending = self.ending.lock().unwrap_or_else(PoisonError::into_inner);
+        end_all(&self.agents);
         // The processes kept ahead of a session belong to no connection, so ending the connections leaves them.
         coqui_acp_harness::drop_all();
     }
@@ -730,6 +779,8 @@ pub struct Serving {
     link: Option<linked::LinkDoor>,
     /// The address a portal's link listens on, when the host runs for a portal with one.
     portal_link: Option<core::net::SocketAddr>,
+    /// The host's own threads that hold a part of it, which its end waits for.
+    threads: Vec<thread::JoinHandle<()>>,
 }
 
 /// What an entry listens on.
@@ -780,7 +831,7 @@ impl Serving {
             Arc::clone(&self.shared.admitted),
         );
         match &self.shared.office_dir {
-            Some(_) => admission.remembering(Arc::clone(&self.shared.state_db), secret),
+            Some(_) => admission.remembering(&self.shared.state_db, secret),
             None => admission,
         }
     }
@@ -833,7 +884,7 @@ impl Serving {
     #[must_use]
     pub fn local(&self) -> Local {
         Local {
-            shared: Arc::clone(&self.shared),
+            shared: Arc::downgrade(&self.shared),
             served: self
                 .listeners
                 .iter()
@@ -845,18 +896,22 @@ impl Serving {
 
     /// Starts the host's scheduled tasks (`[schedules.ID]`): from here the host runs each at its time, whether or not any
     /// application is connected, until it stops. A host with no home or no canoa.cfg has none.
-    pub(crate) fn start_schedules(&self) {
+    pub(crate) fn start_schedules(&mut self) {
         if let Some(schedules) = self.shared.control.schedules() {
-            schedules.start(self.local(), Arc::clone(&self.shared.stopped));
+            let watching = schedules.start(self.local(), Arc::clone(&self.shared.stopped));
+            self.threads.extend(watching);
         }
         if let Some(assistant) = self.shared.control.assistant() {
             assistant.start(self.local());
             let control = Arc::clone(&self.shared.control);
-            let resumed = std::thread::Builder::new()
+            match std::thread::Builder::new()
                 .name("canoa-assistant".to_owned())
-                .spawn(move || control.assistant_resume());
-            if let Err(error) = resumed {
-                tracing::warn!("the assistant's session could not be brought back: {error}");
+                .spawn(move || control.assistant_resume())
+            {
+                Ok(resuming) => self.threads.push(resuming),
+                Err(error) => {
+                    tracing::warn!("the assistant's session could not be brought back: {error}");
+                }
             }
         }
     }
@@ -864,7 +919,7 @@ impl Serving {
     /// What stops this and ends its agents, for a thread other than the one in [`Serving::run`].
     #[must_use]
     pub fn stopper(&self) -> Stopper {
-        Stopper(Arc::clone(&self.shared))
+        Stopper(Arc::downgrade(&self.shared))
     }
 
     /// Ends the host, as [`Stopper::stop`] does, once nothing has held it up for `after`: no turn, terminal, program, kept session,
@@ -879,7 +934,7 @@ impl Serving {
                     std::thread::sleep(core::time::Duration::from_millis(200));
                     if shared.activity.idle_for() >= after {
                         tracing::info!("nothing has held this host for {after:?}: it ends");
-                        Stopper(Arc::clone(&shared)).stop();
+                        shared.stop();
                         break;
                     }
                 }
@@ -907,7 +962,7 @@ impl Serving {
                     std::thread::sleep(core::time::Duration::from_millis(200));
                     if shared.activity.unused_for() >= after {
                         tracing::info!("nothing has used this host for {after:?}: it ends");
-                        Stopper(Arc::clone(&shared)).stop();
+                        shared.stop();
                         break;
                     }
                 }
@@ -924,9 +979,9 @@ impl Serving {
     }
 
     /// Takes connections on every entry until [`Stopper::stop`] or the process ends. Each handshake and proof runs on a
-    /// thread of its own, so a slow peer holds up nobody. It returns with every listener closed and every agent ended.
+    /// thread of its own, so a slow peer holds up nobody. It returns with every listener closed, every agent ended and the
+    /// host's databases closed, unless one of its threads is still busy five seconds after.
     pub fn run(self) {
-        let stopper = self.stopper();
         let late = self.shared.daemons.wait_required(self.shared.daemon_wait);
         if !late.is_empty() {
             tracing::warn!(
@@ -984,8 +1039,11 @@ impl Serving {
             let _ = link.join();
         }
         // The stop that ended the listeners may still be ending agents on its own thread.
-        stopper.stop_agents();
+        self.shared.stop_agents();
         self.shared.telemetry.stop();
+        // An entry's scope leads to the databases, as the host itself does.
+        drop(self.local_only);
+        release(self.shared, self.threads);
     }
 }
 
