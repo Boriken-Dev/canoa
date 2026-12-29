@@ -144,7 +144,7 @@ class _SecretsPageState extends State<SecretsPage> {
 
   /// Whether the vault can be read now, and for one that is locked a way to unlock it.
   Widget _lock(SecretEntry entry, SecretLock lock, ThemeData theme, ColorScheme scheme) {
-    final word = lock.unavailable ? 'unavailable' : (lock.locked ? 'locked' : 'unlocked');
+    final word = lock.unavailable ? 'unavailable' : (lock.makesStore ? 'not_made' : (lock.locked ? 'locked' : 'unlocked'));
     final unlockWith = lock.unlockWith?.split(':');
     return Padding(
       key: Key('secrets-lock ${entry.name}'),
@@ -155,7 +155,7 @@ class _SecretsPageState extends State<SecretsPage> {
           const SizedBox(width: 8),
           Text(context.t('secrets.lock.$word'), key: Key('secrets-lock-state ${entry.name} $word'), style: theme.textTheme.bodyMedium),
         ]),
-        if (lock.locked) Text(context.t('secrets.lock.locked_note'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+        if (lock.locked) Text(context.t(lock.makesStore ? 'secrets.lock.make_note' : 'secrets.lock.locked_note'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
         if (!lock.locked && lock.why != null) Text(lock.why!, key: Key('secrets-lock-why ${entry.name}'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
         if (unlockWith != null && unlockWith.length > 1)
           Text(context.t('secrets.lock.unlock_with', {'entry': unlockWith.first, 'name': unlockWith.skip(1).join(':')}), style: theme.textTheme.bodySmall),
@@ -166,7 +166,7 @@ class _SecretsPageState extends State<SecretsPage> {
               key: Key('secret-unlock ${entry.name}'),
               onPressed: () => unawaited(_unlock(entry)),
               icon: const Icon(Icons.lock_open, size: 18),
-              label: Text(context.t('secrets.lock.unlock')),
+              label: Text(context.t(lock.makesStore ? 'secrets.lock.make' : 'secrets.lock.unlock')),
             ),
           ),
       ]),
@@ -202,8 +202,19 @@ class _SecretsPageState extends State<SecretsPage> {
         const SizedBox(height: 12),
         if (chosen != null) _vault(chosen, theme, scheme),
         if (_secrets.problem case final problem?) Padding(padding: const EdgeInsets.only(bottom: 8), child: SelectableText(problem, key: const Key('secrets-problem'), style: TextStyle(color: scheme.error))),
+        for (final MapEntry(key: name, value: why) in _secrets.visibleUnread.entries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.info_outline, size: 18, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SelectableText(context.t('secrets.unread', {'name': name, 'why': why}), key: Key('secrets-unread $name'), style: theme.textTheme.bodySmall),
+              ),
+            ]),
+          ),
         if (_secrets.loading && rows.isEmpty) const LinearProgressIndicator(),
-        if (!_secrets.loading && rows.isEmpty && _secrets.problem == null)
+        if (!_secrets.loading && rows.isEmpty && _secrets.problem == null && _secrets.visibleUnread.isEmpty)
           Text(
             chosen == null ? 'Nothing is kept. A secret an agent asks you for and you choose to keep appears here.' : 'Nothing is kept in this vault.',
             key: const Key('secrets-empty'),

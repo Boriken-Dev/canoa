@@ -15,6 +15,9 @@ class SecretsController extends ChangeNotifier {
 
   List<SecretRow> rows = const [];
   List<SecretKeep> keeps = const [];
+
+  /// The vaults whose names could not be read, and why.
+  Map<String, String> unread = const {};
   List<SecretEntry> entries = const [];
   List<SecretProviderInfo> providers = const [];
 
@@ -42,6 +45,7 @@ class SecretsController extends ChangeNotifier {
       shares = await host.shares();
       rows = listing.rows;
       keeps = listing.keeps;
+      unread = listing.unread;
       this.entries = entries;
       if (vault != null && !entries.any((entry) => entry.name == vault)) vault = null;
       problem = null;
@@ -68,6 +72,12 @@ class SecretsController extends ChangeNotifier {
 
   /// The secrets of the vault the page shows, or every secret.
   List<SecretRow> get visible => vault == null ? rows : [for (final row in rows) if (row.provider == vault) row];
+
+  /// The vaults the page shows that could not be read, and why. A locked one says so where its lock is shown.
+  Map<String, String> get visibleUnread => {
+    for (final MapEntry(:key, :value) in unread.entries)
+      if (vault == null || (vault == key && !(chosen?.lock?.locked ?? false))) key: value,
+  };
 
   /// How many secrets the vault [name] holds.
   int countIn(String name) => rows.where((row) => row.provider == name).length;

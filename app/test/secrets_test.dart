@@ -25,12 +25,13 @@ class _FakeSecrets implements SecretsHost {
   final configured = <({String name, String provider, Map<String, Object?> settings, Map<String, SecretSource> from})>[];
   final removed = <String>[];
   Object? failWith;
+  Map<String, String> unread = const {};
   String? configureFails;
 
   @override
   Future<SecretsListing> list() async {
     if (failWith case final error?) throw error;
-    return SecretsListing(rows: List.of(rows), keeps: const [SecretKeep('session', 'This session')]);
+    return SecretsListing(rows: List.of(rows), keeps: const [SecretKeep('session', 'This session')], unread: unread);
   }
 
   @override
@@ -519,6 +520,29 @@ void main() {
     expect((other.copy, SecretRow.parse({'provider': 'work', 'name': 'a', 'kept': 'stored', 'copy': true})!.copy), (false, true));
   });
 
+  testWidgets('a vault that could not be read says why, among all of them and on its own page, and is not called empty', (tester) async {
+    final (controller, host) = await _page(tester, const []);
+    host.unread = const {'system': 'the vault cannot be reached: nobody answers there'};
+    await controller.refresh();
+    await tester.pump();
+    const said = 'system could not be read: the vault cannot be reached: nobody answers there';
+    expect(find.text(said), findsOneWidget);
+    expect(find.byKey(const Key('secrets-empty')), findsNothing);
+    await tester.tap(find.byKey(const Key('secrets-index vault system')));
+    await tester.pump();
+    expect(find.text(said), findsOneWidget);
+    await tester.tap(find.byKey(const Key('secrets-index vault form')));
+    await tester.pump();
+    expect(find.byKey(const Key('secrets-unread system')), findsNothing);
+    expect(find.byKey(const Key('secrets-empty')), findsOneWidget);
+    // One that is locked says it once, where its lock is.
+    host.lock = const SecretLock(state: 'locked', takesSecret: true);
+    await controller.refresh();
+    controller.select('system');
+    await tester.pump();
+    expect(find.byKey(const Key('secrets-unread system')), findsNothing);
+  });
+
   group('a vault that can be locked', () {
     const locked = SecretLock(state: 'locked', why: 'the operating system\'s credential store is locked: unlock it first', takesSecret: true);
 
@@ -578,6 +602,23 @@ void main() {
       expect(find.byKey(const Key('secret-unlock-dialog')), findsNothing);
       expect(find.byKey(const Key('secrets-lock-state system unlocked')), findsOneWidget);
       expect(find.byKey(const Key('secret-unlock system')), findsNothing);
+    });
+
+    testWidgets('one that is not made yet says so and is made by choosing its password', (tester) async {
+      const notMade = SecretLock(state: 'locked', why: 'there is no vault here yet', takesSecret: true, makesStore: true);
+      final (_, host) = await _page(tester, const [], lock: notMade);
+      expect(find.descendant(of: find.byKey(const Key('secrets-index vault system')), matching: find.textContaining('Not made yet')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      expect(find.byKey(const Key('secrets-lock-state system not_made')), findsOneWidget);
+      expect(find.text('Choose its password'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secret-unlock system')));
+      await tester.pump();
+      expect(find.text('Make the vault system'), findsOneWidget);
+      expect(host.unlocks.single.provider, 'system');
+      await tester.tap(find.byKey(const Key('secret-unlock-cancel')));
+      await tester.pumpAndSettle();
+      expect(SecretLock.parse({'state': 'locked', 'takes_secret': true, 'makes_store': true})!.makesStore, isTrue);
     });
 
     testWidgets('a password the host refuses is shown in the host\'s words and the vault stays locked', (tester) async {

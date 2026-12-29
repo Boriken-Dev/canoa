@@ -106,7 +106,7 @@ final class SecretProviderInfo {
 /// Whether a provider entry can be read now, as the host says it: `unlocked`, `locked` (it will answer once unlocked) or `unavailable`
 /// (it cannot answer on this host).
 final class SecretLock {
-  const SecretLock({required this.state, this.why, this.takesSecret = false, this.unlockWith});
+  const SecretLock({required this.state, this.why, this.takesSecret = false, this.makesStore = false, this.unlockWith});
 
   final String state;
 
@@ -115,6 +115,9 @@ final class SecretLock {
 
   /// Whether the host can give it a password: otherwise it asks the person in a prompt of its own.
   final bool takesSecret;
+
+  /// Whether there is no vault yet and the password it is unlocked with makes it.
+  final bool makesStore;
 
   /// The secret another entry gives that unlocks it without asking, written `entry:name`.
   final String? unlockWith;
@@ -128,6 +131,7 @@ final class SecretLock {
       state: json['state']! as String,
       why: json['why'] is String ? json['why']! as String : null,
       takesSecret: json['takes_secret'] == true,
+      makesStore: json['makes_store'] == true,
       unlockWith: json['unlock_with'] is String ? json['unlock_with']! as String : null,
     );
   }
@@ -169,10 +173,13 @@ final class SecretEntry {
 }
 
 final class SecretsListing {
-  const SecretsListing({required this.rows, required this.keeps});
+  const SecretsListing({required this.rows, required this.keeps, this.unread = const {}});
 
   final List<SecretRow> rows;
   final List<SecretKeep> keeps;
+
+  /// The entries whose names could not be read, and why, in the host's words.
+  final Map<String, String> unread;
 }
 
 /// A secret being set: the host asks for the value in a form sealed to this app's key, and says how it ended.
@@ -302,6 +309,11 @@ final class ControlSecretsHost implements SecretsHost {
           for (final each in keeps)
             if (each is Map && each['id'] is String && each['label'] is String) SecretKeep(each['id']! as String, each['label']! as String),
       ],
+      unread: {
+        if (map['unread'] case final List<Object?> unread)
+          for (final each in unread)
+            if (each is Map && each['provider'] is String && each['why'] is String) each['provider']! as String: each['why']! as String,
+      },
     );
   }
 

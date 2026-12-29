@@ -46,7 +46,7 @@ class _UnlockDialogState extends State<UnlockDialog> {
     final scheme = Theme.of(context).colorScheme;
     return AlertDialog(
       key: const Key('secret-unlock-dialog'),
-      title: Text(context.t('secrets.lock.title', {'name': widget.entry.name})),
+      title: Text(context.t((widget.entry.lock?.makesStore ?? false) ? 'secrets.lock.make_title' : 'secrets.lock.title', {'name': widget.entry.name})),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
