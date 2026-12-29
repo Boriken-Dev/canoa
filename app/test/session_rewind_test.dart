@@ -51,8 +51,6 @@ void main() {
         'Claude',
         decider: (_, _) async => const AcpAllow(),
       );
-      // A link left open keeps the session's program running after the host is told to stop, and its folder with it.
-      addTearDown(claude.close);
       final opened = await claude.openSession(cwd: work.path);
       final first = store.addProviderSession(
         title: 'Fix it',

@@ -99,8 +99,6 @@ void main() {
     final control = await supervisedHostControl(host.supervisor).ready();
     final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
     final claude = await host.agent('Claude', decider: (_, _) async => const AcpAllow());
-    // A link left open keeps the session's program running after the host is told to stop, and its folder with it.
-    addTearDown(claude.close);
     final opened = await claude.openSession(cwd: work.path);
     final first = store.addProviderSession(
         title: 'Fix it', agent: 'Claude', peerId: claude.peerId, remoteSessionId: opened.id, cwd: work.path);

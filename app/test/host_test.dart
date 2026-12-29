@@ -541,11 +541,13 @@ executable = ${jsonEncode(standin)}
       expect(exitCode, 0, reason: await err);
       final pid = int.parse((await out).trim().split('\n').last.trim());
       // Waited for as long as a loaded machine takes; a host that ends sooner is seen at once.
-      final deadline = DateTime.now().add(const Duration(minutes: 3));
-      while (await _running(pid) && DateTime.now().isBefore(deadline)) {
+      final since = Stopwatch()..start();
+      while (await _running(pid) && since.elapsed < const Duration(minutes: 3)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       final alive = await _running(pid);
+      // ignore: avoid_print
+      print('the host ${alive ? 'was still running' : 'had ended'} ${since.elapsedMilliseconds} ms after its app');
       if (alive) Process.killPid(pid, ProcessSignal.sigkill);
       expect(alive, isFalse, reason: 'the host outlived the app that started it');
     }, skip: skip, timeout: const Timeout(Duration(minutes: 10)));

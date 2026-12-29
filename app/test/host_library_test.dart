@@ -82,6 +82,14 @@ void main() {
     late String cfg;
     late CanoaNative native;
     late LibraryHostTool tool;
+    final supervisors = <HostSupervisor>[];
+
+    /// A supervisor of this test's host, which the test fails for if it gave up on one.
+    HostSupervisor supervised() {
+      final made = HostSupervisor(tool);
+      supervisors.add(made);
+      return made;
+    }
 
     setUp(() async {
       dir = await Directory.systemTemp.createTemp('canoa-library');
@@ -96,10 +104,13 @@ void main() {
       } on FileSystemException {
         // Windows may still hold a file a moment after a stop.
       }
+      final gaveUp = [for (final each in supervisors) each.gaveUp];
+      supervisors.clear();
+      expect(gaveUp, everyElement(0), reason: 'a host did not stop in time and was given up on');
     });
 
     test('with nothing to host it runs, says who it is, and stops', () async {
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'the host to be up');
       expect(supervisor.peerId, isNotNull);
@@ -109,10 +120,10 @@ void main() {
     });
 
     test('a second on the same home says who holds it and waits for a person', () async {
-      final first = HostSupervisor(tool);
+      final first = supervised();
       await first.apply(configPath: cfg);
       await _until(() => first.phase == HostPhase.idle, 'the first to be up');
-      final second = HostSupervisor(tool);
+      final second = supervised();
       await second.apply(configPath: cfg);
       await _until(() => second.phase == HostPhase.held, 'the second to refuse');
       expect(second.problem, contains('CanoaUI'));
@@ -125,7 +136,7 @@ void main() {
     });
 
     test('a standalone canoa serve and this host never fight over a home, whichever came first', () async {
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'this host to be up');
       final environment = {'AGENTIC_PEER_HOME': '${dir.path}/home'};
@@ -161,7 +172,7 @@ void main() {
       final agent = exampleBinary('stdio_agent');
       if (agent == null) fail(exampleMissing('stdio_agent')!);
       await File(cfg).writeAsString('[host.agents.fixture]\nprogram = ${jsonEncode(agent)}\nlisten = "127.0.0.1:0"\n');
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.running, 'the host to run');
       expect(() => supervisor.openLink('other'), throwsA(isA<HostCommandFailed>()));
@@ -190,7 +201,7 @@ void main() {
       final agent = exampleBinary('stdio_agent');
       if (agent == null) fail(exampleMissing('stdio_agent')!);
       await File(cfg).writeAsString('[host.agents.fixture]\nprogram = ${jsonEncode(agent)}\nlisten = "127.0.0.1:0"\n');
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.running, 'the host to run');
       expect(native.canNotify, isTrue, reason: 'a link that cannot be told falls back to polling, which this test is not for');
@@ -231,7 +242,7 @@ void main() {
       final agent = exampleBinary('stdio_agent');
       if (agent == null) fail(exampleMissing('stdio_agent')!);
       await File(cfg).writeAsString('[host.agents.Scripted]\nprogram = ${jsonEncode(agent)}\nargs = ["--scripted", "--mcp-http", "--modes=default,bypassPermissions"]\nlisten = "127.0.0.1:0"\n');
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.running, 'the host to run');
       final link = supervisor.openLink('Scripted');
@@ -289,7 +300,7 @@ void main() {
     });
 
     test('the session list is kept by the host over its control channel, and is there when the host starts again', () async {
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'the host to be up');
       final backend = HostLedgerBackend(supervisor);
@@ -311,7 +322,7 @@ void main() {
 
       // The host ending takes its link; the list is its own, in its home, for the next one to read.
       await supervisor.stop();
-      final again = HostSupervisor(tool);
+      final again = supervised();
       await again.apply(configPath: cfg);
       await _until(() => again.phase == HostPhase.idle, 'the host to be up again');
       final reopened = HostLedgerBackend(again);
@@ -330,7 +341,7 @@ void main() {
 
       run(['init', '-q']);
       run(['commit', '-q', '--allow-empty', '-m', 'first']);
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'the host to be up');
       final worktrees = controlWorktrees(supervisedHostControl(supervisor));
@@ -365,7 +376,7 @@ void main() {
         idle.kill();
         await idle.exitCode;
       });
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'the host to be up');
       final worktrees = controlWorktrees(supervisedHostControl(supervisor));
@@ -394,7 +405,7 @@ void main() {
         bystander.kill();
         await bystander.exitCode;
       });
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.running, 'the host to run');
       final link = supervisor.openLink('group');
@@ -411,7 +422,7 @@ void main() {
     }, skip: Platform.isWindows ? 'process groups are Unix\'s' : null);
 
     test('its other commands run too: keys, check, and pairing given up', () async {
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       expect(await supervisor.keys(), isEmpty);
       expect(await supervisor.check(cfg), isNull);
       await File(cfg).writeAsString('[host.agents.x]\nprogram = 1\n');
@@ -425,7 +436,7 @@ void main() {
 
     test('a wrong canoa.cfg is a failed start, in its words', () async {
       await File(cfg).writeAsString('[host.agents.x]\nprogram = 1\n');
-      final supervisor = HostSupervisor(tool);
+      final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.failed, 'the host to refuse it');
       expect(supervisor.problem, isNotNull);

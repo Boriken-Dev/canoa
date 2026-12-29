@@ -210,6 +210,11 @@ class HostSupervisor extends ChangeNotifier {
 
   /// Whether it gave up on a host that did not end in time, which in this process may still hold the home.
   bool _gaveUpOnOne = false;
+
+  /// How many hosts it gave up on in all, for a test to fail on: a host that stops as it should is never one.
+  @visibleForTesting
+  int get gaveUp => _gaveUp;
+  int _gaveUp = 0;
   Timer? _retry;
   DateTime? _startedAt;
   int _generation = 0;
@@ -387,6 +392,7 @@ class HostSupervisor extends ChangeNotifier {
       hostLeaving,
       onTimeout: () {
         _gaveUpOnOne = true;
+        _gaveUp++;
         child.kill();
         return child.exitCode;
       },
