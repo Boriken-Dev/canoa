@@ -83,7 +83,7 @@ ChatRenderers filePathRenderers({
   String? root,
   ReplySpeaker? reader,
 }) {
-  final inlineSyntaxes = onOpenFile == null ? const <md.InlineSyntax>[] : <md.InlineSyntax>[_InlineCodePathSyntax()];
+  final inlineSyntaxes = onOpenFile == null ? const <md.InlineSyntax>[] : <md.InlineSyntax>[_pathSyntax];
 
   void handleLink(BuildContext context, String href) {
     final open = onOpenFile;
@@ -149,6 +149,9 @@ ChatRenderers filePathRenderers({
     ],
   );
 }
+
+/// One object for every build: a growing answer is read from its last block on only while its syntaxes stay the same ones.
+final md.InlineSyntax _pathSyntax = _InlineCodePathSyntax();
 
 class _InlineCodePathSyntax extends md.InlineSyntax {
   _InlineCodePathSyntax() : super(r'`([^`\s\r\n]+)`', startCharacter: 0x60);

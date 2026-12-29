@@ -101,4 +101,18 @@ void main() {
     await tester.pump();
     expect(opened.length, 4);
   });
+
+  testWidgets('a reply is drawn with the same path syntax at every build, so a growing one is read from its last block on', (tester) async {
+    final entries = [ChatEntry(MessageRole.agent, 'See `lib/helper.dart`.', at: DateTime(2026, 11, 22, 10, 0))];
+    Future<List<Object>> drawn() async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: ChatTranscript(entries: entries, renderers: filePathRenderers(onOpenFile: (_) {}, root: '/repo'))),
+      ));
+      return [...tester.widget<AgentMarkdown>(find.byType(AgentMarkdown)).inlineSyntaxes];
+    }
+
+    final first = await drawn();
+    expect(first, hasLength(1));
+    expect(await drawn(), first);
+  });
 }
