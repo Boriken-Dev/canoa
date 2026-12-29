@@ -173,6 +173,36 @@ impl Other {
     }
 }
 
+/// Which vault the names of a listing that begin with `prefix` are of, so that a host shows a vault two entries reach once.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct VaultMark {
+    /// How those names begin; empty for every name.
+    #[map(default)]
+    pub prefix: String,
+    /// What stays the same for this vault wherever it is kept and whoever reaches it, opaque.
+    pub id: String,
+    /// Which content it holds, opaque: the same `id` with another one is a copy that differs.
+    pub revision: String,
+}
+
+impl VaultMark {
+    /// The vault `id` with the content `revision`, which the names that begin with `prefix` are of.
+    #[must_use]
+    pub fn new(
+        prefix: impl Into<String>,
+        id: impl Into<String>,
+        revision: impl Into<String>,
+    ) -> Self {
+        Self {
+            prefix: prefix.into(),
+            id: id.into(),
+            revision: revision.into(),
+        }
+    }
+}
+
 /// The names a provider holds.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
 #[map(deny_unknown_fields)]
@@ -184,6 +214,10 @@ pub struct Names {
     /// `names`. Absent for a provider that holds only what it keeps.
     #[map(default)]
     pub others: Vec<Other>,
+    /// The vaults the names are of, as far as the provider is sure. It joins rows for showing alone: a secret is read and written
+    /// only through the entry the person chose.
+    #[map(default)]
+    pub vaults: Vec<VaultMark>,
 }
 
 impl Names {
@@ -193,7 +227,15 @@ impl Names {
         Self {
             names,
             others: Vec::new(),
+            vaults: Vec::new(),
         }
+    }
+
+    /// These names, which are of these vaults.
+    #[must_use]
+    pub fn of_vaults(mut self, vaults: Vec<VaultMark>) -> Self {
+        self.vaults = vaults;
+        self
     }
 
     /// These names, and these entries of the store that another program wrote.

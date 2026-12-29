@@ -244,6 +244,12 @@ class _SecretsPageState extends State<SecretsPage> {
             key: Key('secret-foreign ${row.key}'),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
+        if (row.copy)
+          Text(
+            context.t('secrets.copy'),
+            key: Key('secret-copy ${row.key}'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
         if (_secrets.shareableId(row) case final id? when (_secrets.shares[id] ?? const <String>[]).isNotEmpty)
           Text(
             context.t('secrets.share.shown', {'scopes': _secrets.shares[id]!.join(', ')}),

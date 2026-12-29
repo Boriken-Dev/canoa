@@ -82,6 +82,8 @@ pub(crate) struct Row {
     /// Whether forgetting it reaches where it is kept. False for what a provider that lists and cannot store holds: forgetting it
     /// only drops what the host cached of it, and the provider's own copy stays.
     pub(crate) can_forget: bool,
+    /// Whether another entry holds the same vault with another content: the two are copies that differ.
+    pub(crate) copy: bool,
 }
 
 impl Row {
@@ -95,6 +97,7 @@ impl Row {
             "provider": self.provider, "name": self.name, "kept": scope,
             "session": session, "expires_in": self.expires_in,
             "foreign": self.foreign, "summary": self.summary, "can_forget": self.can_forget,
+            "copy": self.copy,
         })
     }
 }
@@ -112,6 +115,8 @@ pub(crate) struct Vault {
     spawners: Mutex<Spawners>,
     /// The host's home, where an entry of sealed files with no folder of its own keeps them.
     home: Mutex<Option<PathBuf>>,
+    /// Whether an agent started this program, so that no other program is asked for its vaults: it would ask the person.
+    for_agent: bool,
 }
 
 /// Where the vault finds the providers its entries name.
@@ -157,17 +162,32 @@ impl Vault {
             clock,
             spawners: Mutex::new(Arc::new(super::spawner::spawner)),
             home: Mutex::new(None),
+            for_agent: false,
         })
     }
 
     /// A vault of the host's `catalog` that reads `[secrets]` from `section` (as it was when asked for), with the host's `home`: what a
     /// kind that keeps its secrets here, and runs outside the host's serving, holds.
     pub(crate) fn standalone(catalog: Catalog, section: Option<Value>, home: &Path) -> Arc<Self> {
-        let vault = Self::with_clock(
+        Self::standalone_in(catalog, section, home, crate::agent_mark::carried())
+    }
+
+    /// As [`Self::standalone`], in a program an agent started or in one it did not.
+    // typed-boundary: free-form the `[secrets]` table, each entry its provider's own settings
+    pub(super) fn standalone_in(
+        catalog: Catalog,
+        section: Option<Value>,
+        home: &Path,
+        for_agent: bool,
+    ) -> Arc<Self> {
+        let mut vault = Self::with_clock(
             catalog,
             Arc::new(move || Ok(section.clone())),
             system_clock(),
         );
+        if let Some(vault) = Arc::get_mut(&mut vault) {
+            vault.for_agent = for_agent;
+        }
         vault.set_home(home);
         vault
     }
@@ -382,6 +402,15 @@ impl Vault {
                 "service".to_owned(),
                 Value::String(crate::accounts::store::service_for(home)),
             );
+        }
+        if self.for_agent && catalog.closed_to_agents(&entry.provider, &config) {
+            return Some(Arc::new(super::closed::Closed));
+        }
+        if let Some(home) = lock(&self.home).as_ref()
+            && let Some((setting, value)) = catalog.settled(&entry.provider, home)
+            && !config.contains_key(&setting)
+        {
+            config.insert(setting, Value::String(value));
         }
         let allowed = catalog.secret_sourced_settings(&entry.provider);
         for (setting, taken) in &entry.from {
@@ -757,11 +786,16 @@ impl Vault {
                 foreign: false,
                 summary: None,
                 can_forget: true,
+                copy: false,
             })
             .collect();
         let settings = self.settings();
         let catalog = self.catalog();
-        for (entry_name, entry) in &settings.entries {
+        let mut seen = ways::Ways::default();
+        // A vault this program opens itself is shown before one another program shares.
+        let mut entries: Vec<_> = settings.entries.iter().collect();
+        entries.sort_by_key(|(_, entry)| catalog.reaches_out(&entry.provider));
+        for (entry_name, entry) in entries {
             let Some(info) = catalog.info(&entry.provider) else {
                 continue;
             };
@@ -776,7 +810,11 @@ impl Vault {
             let Ok(names) = provider.names(self.spawner(), &crate::reach::host()) else {
                 continue;
             };
+            let way = seen.way(entry_name, names.vaults);
             for name in names.names {
+                if seen.is_shown(&way, &name) {
+                    continue;
+                }
                 // A secret the host read from a provider that keeps nothing is one secret, in the cache and in the provider.
                 if !writable
                     && rows
@@ -793,10 +831,11 @@ impl Vault {
                     foreign: false,
                     summary: None,
                     can_forget: writable,
+                    copy: false,
                 });
             }
             for other in names.others {
-                if name_problem(&other.name).is_some() {
+                if name_problem(&other.name).is_some() || seen.is_shown(&way, &other.name) {
                     continue;
                 }
                 rows.push(Row {
@@ -807,8 +846,12 @@ impl Vault {
                     foreign: true,
                     summary: other.summary,
                     can_forget: writable,
+                    copy: false,
                 });
             }
+        }
+        for row in rows.iter_mut().filter(|row| row.kept == Kept::Stored) {
+            row.copy = seen.is_copy(&row.provider, &row.name);
         }
         rows.sort_by(|a, b| (&a.provider, &a.name).cmp(&(&b.provider, &b.name)));
         rows
@@ -948,6 +991,7 @@ impl core::fmt::Debug for Vault {
 }
 
 mod unlock;
+mod ways;
 
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/canoa", "crates/canoa-ffi", "crates/canoa-host", "crates/canoa-launch", "extensions/canoa-agentic-host", "extensions/canoa-antigravity", "extensions/canoa-asks", "extensions/canoa-bitwarden", "extensions/canoa-candle", "extensions/canoa-claude", "extensions/canoa-codex", "extensions/canoa-containers", "extensions/canoa-forge", "extensions/canoa-foundry", "extensions/canoa-git-bash", "extensions/canoa-grok", "extensions/canoa-huggingface", "extensions/canoa-kb", "extensions/canoa-mail", "extensions/canoa-memory", "extensions/canoa-microsoft-mail", "extensions/canoa-node", "extensions/canoa-ntfy", "extensions/canoa-office", "extensions/canoa-openai", "extensions/canoa-opencode", "extensions/canoa-pi", "extensions/canoa-piper", "extensions/canoa-powershell", "extensions/canoa-proxy", "extensions/canoa-python", "extensions/canoa-rust", "extensions/canoa-secrets", "extensions/canoa-sqlite", "extensions/canoa-whisper", "extensions/canoa-whispercpp"]
+members = ["crates/canoa", "crates/canoa-ffi", "crates/canoa-host", "crates/canoa-launch", "extensions/canoa-agentic-host", "extensions/canoa-antigravity", "extensions/canoa-asks", "extensions/canoa-bitwarden", "extensions/canoa-candle", "extensions/canoa-claude", "extensions/canoa-codex", "extensions/canoa-containers", "extensions/canoa-forge", "extensions/canoa-foundry", "extensions/canoa-git-bash", "extensions/canoa-grok", "extensions/canoa-guacara", "extensions/canoa-huggingface", "extensions/canoa-kb", "extensions/canoa-mail", "extensions/canoa-memory", "extensions/canoa-microsoft-mail", "extensions/canoa-node", "extensions/canoa-ntfy", "extensions/canoa-office", "extensions/canoa-openai", "extensions/canoa-opencode", "extensions/canoa-pi", "extensions/canoa-piper", "extensions/canoa-powershell", "extensions/canoa-proxy", "extensions/canoa-python", "extensions/canoa-rust", "extensions/canoa-secrets", "extensions/canoa-sqlite", "extensions/canoa-whisper", "extensions/canoa-whispercpp"]
 
 [workspace.package]
 version = "0.0.0-alpha.0"
@@ -139,6 +139,9 @@ tungstenite = { version = "0.30", default-features = false }
 getrandom = "0.4"
 url = "2.5"
 data-encoding = { version = "2", default-features = false, features = ["std"] }
+# Guácara's library and the kinds of vault it has.
+guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "076876bf5acec6dd39956cf93565a10ac753057e", features = ["http"] }
+guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "076876bf5acec6dd39956cf93565a10ac753057e", features = ["file", "system", "bitwarden", "remote"] }
 keyring-core = "1"
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "getrandom", "zeroize"] }
 zeroize = "1"
@@ -223,6 +226,7 @@ canoa-foundry = { path = "extensions/canoa-foundry" }
 canoa-codex = { path = "extensions/canoa-codex" }
 canoa-git-bash = { path = "extensions/canoa-git-bash" }
 canoa-grok = { path = "extensions/canoa-grok" }
+canoa-guacara = { path = "extensions/canoa-guacara" }
 canoa-huggingface = { path = "extensions/canoa-huggingface" }
 canoa-kb = { path = "extensions/canoa-kb" }
 canoa-node = { path = "extensions/canoa-node" }

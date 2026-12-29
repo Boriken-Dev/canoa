@@ -18,6 +18,9 @@ pub(crate) mod ask;
 pub(crate) mod builtin;
 mod bundled;
 pub(crate) mod catalog;
+mod closed;
+#[cfg(test)]
+mod guacara_tests;
 pub(crate) mod handle;
 pub(crate) mod prompt;
 #[cfg(test)]

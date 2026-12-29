@@ -88,7 +88,7 @@ use canoa::reach::{
     PlaceInfo, ReachExchangeVtable, ReachScope, ServiceOffer, WriteModel,
 };
 use canoa::secret_provider::{
-    Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProviderVtable, Unlocking,
+    Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProviderVtable, Unlocking, VaultMark,
 };
 use canoa::settings_section::{SectionInfo, SettingsSectionVtable, Stored};
 use canoa::setup::{Need, NeedKind};
@@ -366,6 +366,7 @@ fn the_committed_secret_schemas_are_what_this_build_describes() {
             ("Keeping", schema_of::<Keeping>()),
             ("Held", schema_of::<Held>()),
             ("Names", schema_of::<Names>()),
+            ("VaultMark", schema_of::<VaultMark>()),
             ("Lock", schema_of::<Lock>()),
             ("Unlocking", schema_of::<Unlocking>()),
         ]),

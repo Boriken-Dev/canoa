@@ -62,6 +62,7 @@ canoa-asks.workspace = true
 canoa-memory.workspace = true
 canoa-microsoft-mail.workspace = true
 canoa-grok.workspace = true
+canoa-guacara.workspace = true
 canoa-node.workspace = true
 canoa-containers.workspace = true
 canoa-forge.workspace = true

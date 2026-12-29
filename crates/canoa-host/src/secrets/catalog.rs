@@ -26,11 +26,31 @@ type Library = fn(
     coqui_acp_api::guatiao::library::Host,
 ) -> Option<coqui_acp_api::guatiao::library::kind::LibraryParts>;
 
+/// What makes instances of a provider.
+enum Maker {
+    /// The registry that has it as a `secret_provider`, and its key there.
+    Own(Arc<Registry>, String),
+    /// Guácara's kind, behind the same trait.
+    Guacara(canoa_guacara::Offered),
+}
+
+impl Maker {
+    // typed-boundary: free-form the provider names its settings
+    fn instance(&self, config: &Map<String, Value>) -> Result<Arc<dyn SecretProvider>, String> {
+        match self {
+            Self::Own(registry, key) => instantiate(registry, key, config),
+            Self::Guacara(offered) => {
+                let settings = to_guatiao(&Value::Object(config.clone()))?;
+                Ok(Arc::new(offered.open(&settings)?))
+            }
+        }
+    }
+}
+
 /// One provider a registry offers.
 struct Offered {
     origin: String,
-    registry: Arc<Registry>,
-    key: String,
+    maker: Maker,
     id: String,
     info: ProviderInfo,
     schema: Option<Doc>,
@@ -149,7 +169,7 @@ impl Catalog {
         }
         found.extend(registries.iter().cloned());
         let mut offered: Vec<Offered> = Vec::new();
-        for (origin, registry) in found {
+        for (origin, registry) in &found {
             let keys: Vec<String> = registry
                 .offers::<dyn SecretProvider>()
                 .filter(|offer| !crate::disabled::off::<dyn SecretProvider>(offer.id()))
@@ -165,7 +185,7 @@ impl Catalog {
                     .meta()
                     .and_then(|meta| meta.get("form"))
                     .map(|form| Form::new(form.clone()));
-                let described = instantiate(&registry, &key, &Map::new())
+                let described = instantiate(registry, &key, &Map::new())
                     .and_then(|provider| provider.describe().map_err(|error| error.to_string()));
                 let info = match described {
                     Ok(info) => info,
@@ -196,12 +216,35 @@ impl Catalog {
                 }
                 offered.push(Offered {
                     origin: origin.clone(),
-                    registry: Arc::clone(&registry),
-                    key,
+                    maker: Maker::Own(Arc::clone(registry), key),
                     id,
                     info,
                     schema,
                     form,
+                });
+            }
+        }
+        for (origin, registry) in &found {
+            for vaults in canoa_guacara::offered(registry) {
+                let id = vaults.id();
+                if crate::disabled::off::<dyn SecretProvider>(&id) {
+                    continue;
+                }
+                if offered.iter().any(|each| each.id == id) {
+                    tracing::warn!(
+                        origin,
+                        provider = id,
+                        "the secret provider {id} is already offered"
+                    );
+                    continue;
+                }
+                offered.push(Offered {
+                    origin: origin.clone(),
+                    info: vaults.info().clone(),
+                    schema: vaults.schema().map(|schema| Doc::new(schema.clone())),
+                    form: None,
+                    id,
+                    maker: Maker::Guacara(vaults),
                 });
             }
         }
@@ -211,7 +254,7 @@ impl Catalog {
     /// The built-in providers, the script providers that ship in the host (kept in `home`, when the host has one) and those the
     /// libraries of `config`'s entries and extensions add.
     pub(crate) fn of(config: &Config, home: Option<&std::path::Path>) -> Self {
-        let mut found = Self::bundled_scripts(home);
+        let mut found = Self::carried(home);
         found.extend(crate::control::providers::loaded(config).iter().cloned());
         Self::from_arcs(&found)
     }
@@ -222,12 +265,22 @@ impl Catalog {
         generations: Arc<Generations>,
         home: Option<&std::path::Path>,
     ) -> Following<Self> {
-        let bundled = Self::bundled_scripts(home);
+        let bundled = Self::carried(home);
         Following::new(generations, move |generation| {
             let mut found = bundled.clone();
             found.extend(generation.libraries().iter().cloned());
             Arc::new(Self::from_arcs(&found))
         })
+    }
+
+    /// What ships in the host beside its own library: the script providers, and those of Guácara's kind.
+    fn carried(home: Option<&std::path::Path>) -> Vec<(String, Arc<Registry>)> {
+        let mut found = Self::bundled_scripts(home);
+        match canoa_guacara::built_in() {
+            Ok(registry) => found.push((BUILT_IN.to_owned(), registry)),
+            Err(why) => tracing::warn!("Guácara's secret providers are not offered: {why}"),
+        }
+        found
     }
 
     /// The script providers that ship in the host, as built-in ones.
@@ -250,6 +303,12 @@ impl Catalog {
     #[cfg(test)]
     pub(crate) fn built_in_in(home: &std::path::Path) -> Self {
         Self::from_arcs(&Self::bundled_scripts(Some(home)))
+    }
+
+    /// What ships in the host, with `home` as for [`Self::of`].
+    #[cfg(test)]
+    pub(crate) fn carried_in(home: Option<&std::path::Path>) -> Self {
+        Self::from_arcs(&Self::carried(home))
     }
 
     /// The providers offered, in the order they were found.
@@ -276,13 +335,14 @@ impl Catalog {
         reach: &dyn canoa::reach::HostReach,
     ) -> Vec<Discovered> {
         let mut found: Vec<Discovered> = Vec::new();
-        for offered in &self.offered {
-            let asked =
-                instantiate(&offered.registry, &offered.key, &Map::new()).and_then(|provider| {
-                    provider
-                        .discover(spawner(), reach)
-                        .map_err(|error| error.message().to_owned())
-                });
+        // Guácara's say what they find in no other way than by their items.
+        let own = |offered: &&Offered| matches!(offered.maker, Maker::Own(..));
+        for offered in self.offered.iter().filter(own) {
+            let asked = offered.maker.instance(&Map::new()).and_then(|provider| {
+                provider
+                    .discover(spawner(), reach)
+                    .map_err(|error| error.message().to_owned())
+            });
             let instances = match asked {
                 Ok(instances) => instances,
                 Err(why) => {
@@ -358,7 +418,38 @@ impl Catalog {
             .iter()
             .find(|offered| offered.id == id)
             .ok_or_else(|| format!("this host has no secret provider {id}"))?;
-        instantiate(&offered.registry, &offered.key, config)
+        offered.maker.instance(config)
+    }
+
+    fn guacara(&self, id: &str) -> Option<&canoa_guacara::Offered> {
+        let offered = self.offered.iter().find(|offered| offered.id == id)?;
+        match &offered.maker {
+            Maker::Guacara(vaults) => Some(vaults),
+            Maker::Own(..) => None,
+        }
+    }
+
+    /// Whether provider `id` reads what another program or machine shares, which may ask a person about this one.
+    pub(crate) fn reaches_out(&self, id: &str) -> bool {
+        self.guacara(id)
+            .is_some_and(canoa_guacara::Offered::reaches_out)
+    }
+
+    /// Whether a program an agent started leaves the entry of provider `id` with the settings `config` closed: what it reads is another
+    /// program's, and the entry does not say `ask_for_agents`.
+    // typed-boundary: free-form the provider names its settings
+    pub(crate) fn closed_to_agents(&self, id: &str, config: &Map<String, Value>) -> bool {
+        self.guacara(id).is_some_and(|offered| {
+            let config = Value::Object(config.clone());
+            let config = guatiao_serde::adapt::to_value_in(&config, Alloc::rust());
+            offered.reaches_out() && !config.is_ok_and(|config| offered.asks_for_agents(&config))
+        })
+    }
+
+    /// A setting of provider `id` that its entry leaves to the host, and its value in `home`.
+    pub(crate) fn settled(&self, id: &str, home: &std::path::Path) -> Option<(String, String)> {
+        let (setting, value) = self.guacara(id)?.settled(home)?;
+        Some((setting.to_owned(), value))
     }
 }
 

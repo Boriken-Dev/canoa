@@ -1,0 +1,33 @@
+[package]
+name = "canoa-guacara"
+description = "Guácara for Canoa: every provider of Guácara's kind as a secret provider"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["canoa", "guacara", "secrets", "vault"]
+categories = ["development-tools"]
+exclude = [".*", "*.local.*"]
+# Canoa itself is not published yet.
+publish = false
+
+[dependencies]
+canoa = { workspace = true, features = ["secret"] }
+coqui-acp-api.workspace = true
+guatiao.workspace = true
+guacara.workspace = true
+guacara-providers.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Every network a test makes leaves through the guard that refuses all but loopback.
+canoa = { workspace = true, features = ["test-guard"] }
+coqui-acp-harness.workspace = true
+guatiao-serde.workspace = true
+serde_json.workspace = true
+# The vault the tests read: it is in memory, never the person's own.
+guacara-providers = { workspace = true, features = ["memory"] }

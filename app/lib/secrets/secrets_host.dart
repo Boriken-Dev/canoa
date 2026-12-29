@@ -11,7 +11,7 @@ import '../forms/form_types.dart' show SecretSource;
 
 /// One secret the host holds or keeps, as the table shows it: where it is kept, what it is called and how long it has left. Never its value.
 final class SecretRow {
-  const SecretRow({required this.provider, required this.name, required this.kept, this.session, this.expiresIn, this.foreign = false, this.summary, this.canForget = true});
+  const SecretRow({required this.provider, required this.name, required this.kept, this.session, this.expiresIn, this.foreign = false, this.summary, this.canForget = true, this.copy = false});
 
   /// The host's provider entry that holds it (`form` for what the person typed, `system` for the operating system's store).
   final String provider;
@@ -36,6 +36,9 @@ final class SecretRow {
   /// there is nothing here to forget it from.
   final bool canForget;
 
+  /// Whether another entry holds the same vault with another content: the two are copies that differ.
+  final bool copy;
+
   String get key => '$provider/$name';
 
   static SecretRow? parse(Object? json) {
@@ -51,6 +54,7 @@ final class SecretRow {
       foreign: json['foreign'] == true,
       summary: json['summary'] is String ? json['summary'] as String : null,
       canForget: json['can_forget'] != false,
+      copy: json['copy'] == true,
     );
   }
 }

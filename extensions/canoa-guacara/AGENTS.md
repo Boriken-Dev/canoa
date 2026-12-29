@@ -1,0 +1,47 @@
+# `canoa-guacara` — API header
+
+Header-file-style reference for `canoa-guacara`: every provider of Guácara's kind `guacara_secrets` as a `secret_provider`, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
+
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `secret`), `coqui-acp-api`, `guatiao`, `guacara` (feature `http`) and `guacara-providers` (`file`, `system`, `bitwarden`, `remote`).
+
+## Exports
+
+```rust
+pub const PREFIX: &str = "guacara-";         // before a provider's own id, in canoa.cfg: guacara-file, guacara-remote
+pub const SPANISH: &[(&str, &str)];          // the Spanish words of its settings, descriptions and refusals
+
+pub const SWITCHES: [Switch; 3];              // use_sessions, change_others, ask_for_agents: false when left out; last one only where `reaches_out`
+pub struct Switch { pub name, pub title, pub description: &'static str }     // non_exhaustive
+
+pub fn built_in() -> Result<Arc<Registry>, String>;           // the providers linked here; one registry for the program
+pub fn offered(registry: &Arc<Registry>) -> Vec<Offered>;     // the kind's providers in any registry, those that can run here
+
+pub struct Offered;                          // Clone, Debug
+impl Offered {
+    pub fn id(&self) -> String;
+    pub fn info(&self) -> &ProviderInfo;     // asked of one with no settings; one that needs some is taken to do everything
+    pub fn schema(&self) -> Option<&Value>;  // its settings, references inlined; a secret is marked `x-from-secret`; without the one `settled` names
+    pub fn reaches_out(&self) -> bool;       // it reads what another program or machine shares, which may ask a person
+    pub fn asks_for_agents(&self, settings: &Value) -> bool;          // the entry lets a program an agent started ask: the host's to look at
+    pub fn settled(&self, home: &Path) -> Option<(&str, String)>;     // the setting an entry leaves to the host: the file of the key it is known by
+    pub fn open(&self, settings: &Value) -> Result<GuacaraSecrets, String>;   // refused settings say why, never their value
+}
+pub struct GuacaraSecrets;                   // the `secret_provider`; Clone, Debug
+```
+
+## Behaviour
+
+- **What is held back is the entry's to let**: `SWITCHES` are in the schema of every provider, are taken out before its own settings reach it, and are named by the refusal each one ends. One a provider has a setting called the same for is that provider's.
+- **No provider is known by name here.** What a host must know comes from the provider: its schema, `ProviderInfo`, and the `SettingUse` of a setting.
+- **A name** is an item's id, or `item#field`; without a field it is the item's main one. In an id `#` is written `%23`, and `%23` and `%25` as `%2523` and `%2525`, as `names` lists them; any other `%` is itself.
+- **`get`**: an item that is not there is `Held::none`; a field that is not there, one that holds bytes, a name several items have, an item of kind `session` (good on the computer that made it alone) and one with no kind, without `use_sessions`, are `BAD_VALUE`; a vault that is locked or unreachable is `GONE`. No message holds a value.
+- **`names`**: the items the host made are `names`; every other is in `others`, with its title and public user name. Sessions and items with no kind are left out without `use_sessions`. Never a value.
+- **`put`** makes an item of kind `token` with the secret in the field `token` and a public field called after the program (`canoa`), which says the item is the host's; it replaces the value of such an item. An item without that mark is refused by `put` and `forget`, as is a `put` to one field; with `change_others` they are changed, in the item's main field when none is named, and removed. A field alone is never forgotten. A vault that only reads is `UNSUPPORTED`. A change by somebody else between the look and the write is `BUSY`.
+- **Nobody is asked.** A call never opens a prompt or a window; the program or machine at the other end of `guacara-remote` may ask its own person. `unlock` with a secret gives it to the vault (`BAD_VALUE` when it is not the one); without one, for a vault the system unlocks in a window of its own, it shows that window and waits at most 120 s.
+- **What is unlocked stays so for the program**, not for the instance: one library for each registry and settings, the last 32 of them. Guácara's cache is off: how long a value is kept is the entry's to say.
+- A value another program gives for one call alone comes with an end of 1 s, since a host takes 0 for one that has ended.
+
+## Gotchas
+
+- The tests use the memory provider, a dev-dependency feature of `guacara-providers`. Never open `guacara-system` or a `guacara-remote` with no address in one: those are the person's own.
+- `guacara.cfg` is the Guácara app's and is not read.

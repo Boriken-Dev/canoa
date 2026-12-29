@@ -475,6 +475,18 @@ void main() {
     expect(host.forgotten, isEmpty);
   });
 
+  testWidgets('a name of a vault that another entry has with other content is marked as a copy', (tester) async {
+    await _page(tester, const [
+      SecretRow(provider: 'work', name: 'home/mail', kept: 'stored', copy: true),
+      SecretRow(provider: 'work', name: 'office/mail', kept: 'stored'),
+    ]);
+    await tester.tap(find.byKey(const Key('secrets-index vault work')));
+    await tester.pump();
+    expect(find.text('A copy: another vault here has it with other content'), findsOneWidget);
+    expect(find.byKey(const Key('secret-copy work/home/mail')), findsOneWidget);
+    expect(find.byKey(const Key('secret-copy work/office/mail')), findsNothing);
+  });
+
   testWidgets("a secret set under the name of another program's credential asks first, and goes on only after a yes", (tester) async {
     final (_, host) = await _page(tester, const [SecretRow(provider: 'system', name: 'Wifi', kept: 'stored', foreign: true)]);
     await tester.tap(find.byKey(const Key('secrets-index vault system')));
@@ -504,6 +516,7 @@ void main() {
     expect((other.foreign, other.summary), (true, 'alice'));
     expect(other.canForget, isTrue, reason: 'a row says nothing of it unless the host does');
     expect(SecretRow.parse({'provider': 'work', 'name': 'a', 'kept': 'stored', 'can_forget': false})!.canForget, isFalse);
+    expect((other.copy, SecretRow.parse({'provider': 'work', 'name': 'a', 'kept': 'stored', 'copy': true})!.copy), (false, true));
   });
 
   group('a vault that can be locked', () {
