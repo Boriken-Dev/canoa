@@ -1,8 +1,9 @@
 {
   "source": "https://github.com/Boriken-Dev/cabuya",
-  "commit": "40123baab01440c0522a27baa7321a31892b3735",
+  "commit": "f4ed5d981644f96dcca03a896f8ebab29f660b82",
   "path": "bindings/js/src",
   "files": {
-    "mux.mjs": "84d9cc08cac6577a80cb663c15c0cafe77f31617"
+    "mux.mjs": "a6c6202ffa7c9faca9c2bced7b081ad659b00242",
+    "deflate.mjs": "88c950a9acbaa1277b40be349ba1fe77ff7a6753"
   }
 }

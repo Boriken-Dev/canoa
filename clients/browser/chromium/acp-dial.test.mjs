@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MAX_MESSAGE_META, createDeframer, dialAgent, frame, hostLimit, maxRecord } from "./acp-dial.js";
-import { createMux } from "./vendor/cabuya/mux.mjs";
+import { createMux, encodeFrame } from "./vendor/cabuya/mux.mjs";
 import { createResponder, generateIdentity } from "./vendor/coqui-peer-webcrypto.mjs";
 
 const text = (buffer) => new TextDecoder().decode(buffer);
@@ -124,6 +124,16 @@ test("a heartbeat, when asked for, goes out as the mux's own ping", async () => 
   // The ping crosses the real proof's async sealing, so how long it takes depends on load: wait for it.
   for (let turn = 0; turn < 400 && !heard.frames.includes(4); turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(heard.frames.includes(4), JSON.stringify(heard.frames));
+});
+
+test("a message the peer finishes in the middle of is an error, never a short answer", async () => {
+  let take;
+  const link = { send: async () => {}, onMessage: (listener) => (take = listener), onClose: () => {} };
+  const mux = createMux(link, { side: "dialed" });
+  const stream = await mux.open("acp/1");
+  take(encodeFrame({ kind: "more", stream: stream.id, body: new TextEncoder().encode("half of ") }));
+  take(encodeFrame({ kind: "finish", stream: stream.id }));
+  await assert.rejects(stream.receive(), { name: "StreamEnded", reason: "broken" });
 });
 
 test("the host's limit is read from its answer to initialize, and from nothing else", () => {
