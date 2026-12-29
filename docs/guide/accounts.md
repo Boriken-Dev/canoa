@@ -31,9 +31,9 @@ The session picker calls a CLI's own login **This machine's login**. For Claude 
 
 ## Account routes
 
-Set `route` on an account to use that route's proxy and TLS settings. A linked or loaded {{ name }} account provider uses this route for host HTTP requests such as usage checks, model listings and repeat sign-ins. Requests and redirects must stay within the HTTP or HTTPS origins declared for the account. An origin includes the scheme, hostname and port. If {{ name }} cannot open the selected route, the request fails with its name.
+Set `route` on an account to use that route's proxy and TLS settings. A session on the account reaches the account's service by it, whatever its profile says of the same hosts. A linked or loaded {{ name }} account provider uses this route for host HTTP requests such as usage checks, model listings and repeat sign-ins. Requests and redirects must stay within the HTTP or HTTPS origins declared for the account. An origin includes the scheme, hostname and port. If {{ name }} cannot open the selected route, the request fails with its name.
 
-A route is read from {{ config_file }} when it is used, so one you give an account while {{ name }} runs applies from the account's next request, with no restart; work already under way keeps the route it began with. Nothing is sent another way when a route cannot be resolved: a name that nothing defines, or a {{ config_file }} that no longer reads, refuses the request with the reason. The commands that need no running host (`accounts`, `roles`, `options`) use the account's route too.
+A route is read from {{ config_file }} when it is used, so one you give an account while {{ name }} runs applies from the account's next request, with no restart; work already under way keeps the route it began with. Nothing is sent another way when a route cannot be resolved: a name that nothing defines, or a {{ config_file }} that no longer reads, refuses the request with the reason. The commands that need no running host (`accounts`, `roles`, `options`, `run`, `task`) use the account's route too, and `[network] route` for an account with none.
 
 ## Roles
 
