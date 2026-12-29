@@ -948,6 +948,11 @@ pub trait ServiceHost: Send + Sync {
         false
     }
 
+    /// Whether this host owns the home's state (a standing host), rather than a run borrowing another host's store.
+    fn owns_state(&self) -> bool {
+        true
+    }
+
     /// A reach of the host's own scope (`host`), for the calls a service makes of the providers it loads itself (the mail service's
     /// backends), which are lent one as every provider is. The default reaches nothing ([`NoReach`](crate::reach::NoReach)); the
     /// host answers its own.

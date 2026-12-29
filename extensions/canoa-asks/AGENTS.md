@@ -13,11 +13,12 @@ pub struct AsksService;                                 // #[provider(SessionSer
 pub const SERVER_NAME: &str;                            // "canoa-asks" (the brand's program name, then "-asks")
 pub const SERVICE: &str = "asks";                       // the table's key and the methods' namespace
 pub fn workspace::key(folder: &str) -> String;          // the one spelling of a folder
-pub struct store::Asks;                                 // the table; open(dir), add, get, all, of_workspace, of_session, change, take_told, to_send, claim, confirm, release, hold, unconfirm, recover
+pub struct store::Asks;                                 // the tables; open(dir), add, get, all, of_workspace, of_session, change, take_told, to_send, claim, claim_as, confirm, release, hold, unconfirm, recover, recover_stale_external
 pub fn tools::run(&Asks, &Config, &Who, &ToolCall, now_ms) -> Done;       // Done { result, moved, added, receipt }
+pub fn tools::run_as(&Asks, &Config, &Who, ClaimSource, &ToolCall, now_ms) -> Done;
 pub fn tools::told_of(&Ask) -> Told;   pub const tools::NOTE: &str;       // the person's word as an agent is given it
 pub fn Config::from_table(Option<&str>) -> Result<Config, String>;        // [host.services.asks] as a host holds it
-pub fn tools::written_to_agent(&Asks, receipt, written, now_ms) -> Vec<Changed>;
+pub fn tools::written_to_agent(&Asks, receipt, written, now_ms) -> Result<Vec<Changed>, String>;
 pub fn delivery::step(&dyn ServiceHost, &Asks, &Config, now_ms) -> Vec<Changed>;   // one look: who is handed a turn
 pub fn delivery::send(&dyn ServiceHost, &Asks, &Config, &Words, agent, session, now_ms) -> Vec<Changed>;
 pub fn control::run(&Asks, &ControlCall, now_ms) -> Handled;
@@ -90,7 +91,7 @@ An answer is **sent once** and is delivered when it is known to have arrived. Ea
 - **While a turn runs**, nothing is handed: the answer goes with the agent's next tool result, and if the turn ends first, in a turn then.
 - **A session that is closed** (`shared`, not open) holds the answer until it is opened, or `asks/continue`. **A session of an agent that is not `shared`** ends with its connection and can be handed no turn: the answer goes only with its next tool call, and `held` says so.
 - **A session of an agent outside Canoa** (`canoa mcp-asks` or `canoa asks add`, `agent = None`) cannot be handed a turn, since Canoa does not run that program: its answers wait as `held_code = "no_agent"` and reach it with its next tool call or through `canoa asks waiting` in a hook of its own.
-- **`not_confirmed` is never sent again by itself**, a restart included (a sending under way when the host stopped is made `not_confirmed` when the service is next first used). `asks/send_again` sends it; a new word of the person's on the ask is sent as any other.
+- **`not_confirmed` is never sent again by itself**, a restart included (a prior host's sending under way is made `not_confirmed` when the host serves again; a fresh claim held by a live outside process is left alone until it finishes or ages out, and the worker retries after a startup storage error). `asks/send_again` sends it; a new word of the person's on the ask is sent as any other.
 - The worker that looks starts when the host that keeps the home's state says it serves (`SessionService::serving`); a run's serving and a command (`canoa service asks`, `canoa asks`, `canoa mcp-asks`) start none, so they neither hand turns nor take a sending under way for one a stopped host left.
 - **What another program wrote** (`mcp-asks`, the command line, a run) is found by that worker within `tick_ms`: the windows are pushed `asks/changed`, an ask that is new and open is told as a session's is, and one no longer open is taken back.
 
@@ -109,7 +110,7 @@ Answered to a key holding the host's `asks` grant (or `services.setup`). Each re
 - `asks/later {id, revision, until_ms?}`: an open ask's time to be shown again; left out takes it away. The agent is told nothing of it.
 - `asks/dismiss {id, revision, text?}`: an open or answered ask; state `dismissed`, and the agent is told "decide for yourself" with the person's word if there is one.
 - `asks/send_again {id, revision}`: an ask that is `not_confirmed` waits again and is sent.
-- `asks/continue {id}`: opens the ask's session if it is closed and hands it what waits now, held or not; `{ask}` as it is after.
+- `asks/continue {id}`: requires a waiting, idle answer on the ask, then opens its session if closed and hands it what waits now; `{ask}` as it is after.
 - `asks/reopen {id, revision}`: an answered, dismissed or withdrawn ask is open again, its undelivered answer or dismissal taken back so the agent is never given a word that no longer stands.
 
 **The push `asks/changed`** `{id, revision, state, by: agent | person}` goes, after each change, to every window that subscribed to notices with a key holding `services.setup` or `asks`, and to every link that asked for the asks alone (`asks/watch`, which needs only `asks` or `services.setup` and brings no desktop notice): it says what moved, never the data, and the client reads `asks/list` or `asks/read`. A host with no window to tell says so and the change is made all the same.

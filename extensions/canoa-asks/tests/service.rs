@@ -30,6 +30,8 @@ struct TestHost {
     config: Mutex<String>,
     pushed: Mutex<Vec<(String, String)>>,
     windows: bool,
+    /// When set, `state_dir` fails with this message to test storage errors.
+    fail_state_dir: Mutex<Option<String>>,
     /// Where each session is, by its id; one not named is unkept.
     sessions: Mutex<BTreeMap<String, SessionStatus>>,
     /// What a turn handed over comes to.
@@ -69,6 +71,9 @@ impl ServiceHost for TestHost {
         Vec::new()
     }
     fn state_dir(&self, service: &str) -> Result<PathBuf, String> {
+        if let Some(why) = locked(&self.fail_state_dir).clone() {
+            return Err(why);
+        }
         Ok(self.dir.join(service))
     }
     fn publish(&self, method: &str, params: &str) -> Result<(), String> {
@@ -147,6 +152,7 @@ impl Rig {
             config: Mutex::new(QUIET.to_owned()),
             pushed: Mutex::new(Vec::new()),
             windows,
+            fail_state_dir: Mutex::new(None),
             sessions: Mutex::new(BTreeMap::new()),
             outcome: Mutex::new(TurnOutcome::accepted()),
             turns: Mutex::new(Vec::new()),
@@ -1548,5 +1554,386 @@ fn a_new_ask_is_reported_as_waiting_and_taken_back_once_it_no_longer_does() {
             ("ask".to_owned(), "a2".to_owned()),
             ("ask".to_owned(), "a1".to_owned())
         ]
+    );
+}
+
+#[test]
+fn confirm_touches_only_the_exact_rows_and_revisions_its_claim_took() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let id1 = rig.tool("s1", Some(&work), "ask_add", ADD).id();
+    let id2 = rig.tool("s1", Some(&work), "ask_add", ADD).id();
+    rig.answer(&id1);
+
+    let asks = Asks::open(&rig.host.state_dir("asks").unwrap()).unwrap();
+    let (claim1, claimed) = asks.claim("s1", 10_000).unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].id(), id1);
+
+    // Simulate a second process computing the same claim number for a second ask in the same session.
+    rig.answer(&id2);
+    asks.change(&id2, |ask| {
+        let mut next = ask.clone();
+        next.sending = canoa_asks::model::Sending::InFlight;
+        next.sending_rev = ask.person_rev;
+        next.claim = claim1;
+        next.revision += 1;
+        Ok(next)
+    })
+    .unwrap();
+
+    // Confirming claim1 must only touch id1, never id2.
+    asks.confirm("s1", claim1, 10_005).unwrap();
+    assert_eq!(rig.ask_now(&id1)["state"], "delivered");
+    assert_eq!(rig.ask_now(&id2)["state"], "answered");
+    assert_eq!(rig.ask_now(&id2)["delivery"], "sending");
+}
+
+#[test]
+fn asks_continue_opens_a_session_only_when_there_is_an_answer_to_deliver() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let id = rig.tool("s1", Some(&work), "ask_add", ADD).id();
+    rig.seat("s1", SessionStatus::at(Seat::Closed));
+
+    // Unanswered open ask: continue must refuse without opening the session.
+    assert!(
+        rig.person("continue", &format!(r#"{{"id":"{id}"}}"#))
+            .is_err()
+    );
+    assert!(
+        locked(&rig.host.opened).is_empty(),
+        "open ask must not open closed session"
+    );
+
+    // Deliver the answer, then close the session again: settled ask must not reopen it.
+    rig.answer(&id);
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    rig.step("{}", later());
+    assert_eq!(rig.ask_now(&id)["state"], "delivered");
+    rig.seat("s1", SessionStatus::at(Seat::Closed));
+    locked(&rig.host.opened).clear();
+    assert!(
+        rig.person("continue", &format!(r#"{{"id":"{id}"}}"#))
+            .is_err()
+    );
+    assert!(
+        locked(&rig.host.opened).is_empty(),
+        "settled ask must not open closed session"
+    );
+}
+
+#[test]
+fn starting_host_leaves_a_fresh_external_claim_alone() {
+    let rig = Rig::new();
+    let asks = Asks::open(&rig.host.state_dir("asks").unwrap()).unwrap();
+    // External ask (no host agent), answered and just claimed by a live outside process.
+    let call = ToolCall::new("ask_add", ADD).in_session(Some("ext:live".to_owned()), Vec::new());
+    let who = canoa_asks::tools::Who {
+        session: "ext:live".to_owned(),
+        workspace: String::new(),
+        agent: None,
+    };
+    let config = Config::default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let added = canoa_asks::tools::run(&asks, &config, &who, &call, now);
+    let id = added.added.expect("added id");
+    rig.answer(&id);
+
+    let (claim, claimed) = asks.take_told("ext:live", now).unwrap();
+    assert_eq!(claimed.len(), 1);
+
+    // Standing host starts immediately afterward: it must leave the fresh external claim in flight.
+    AsksService.serving(rig.context.clone(), &NoReach).unwrap();
+    assert_eq!(rig.ask_now(&id)["delivery"], "sending");
+
+    // The live outside process finishes writing and confirms.
+    let confirmed = asks.confirm("ext:live", claim, now + 5).unwrap();
+    assert_eq!(confirmed.len(), 1);
+    assert_eq!(rig.ask_now(&id)["delivery"], "given");
+    assert_eq!(rig.ask_now(&id)["state"], "delivered");
+}
+
+#[test]
+fn worker_retries_after_a_storage_error_at_startup() {
+    let rig = Rig::new();
+    *locked(&rig.host.config) = r#"{"tick_ms":20,"together_seconds":0}"#.to_owned();
+    let dir = rig.host.state_dir("asks").unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join(canoa_asks::store::FILE);
+    std::fs::write(&db_path, b"not a sqlite database").unwrap();
+
+    // Startup sees a broken store file; worker must still start and retry later.
+    AsksService.serving(rig.context.clone(), &NoReach).unwrap();
+
+    // Replace the broken file with a valid store holding an answered ask for an open session.
+    std::fs::remove_file(&db_path).unwrap();
+    rig.seat("s1", SessionStatus::at(Seat::Open));
+    let id = rig.answered("s1");
+
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while rig.ask_now(&id)["delivery"] != "given" {
+        assert!(
+            std::time::Instant::now() < end,
+            "worker never retried after startup storage error: {}",
+            rig.ask_now(&id)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn written_surfaces_a_storage_error_when_receipt_cannot_be_recorded() {
+    let rig = Rig::new();
+    let id = rig.answered("s1");
+    let (_, receipt) = rig.unwritten("s1", None, "ask_list", "{}");
+    let receipt = receipt.expect("receipt");
+    assert_eq!(rig.ask_now(&id)["delivery"], "sending");
+
+    *locked(&rig.host.fail_state_dir) = Some("disk full".to_owned());
+    let err = AsksService.written(rig.context.clone(), receipt, true, &NoReach);
+    assert!(
+        err.is_err(),
+        "storage failure recording receipt must not be swallowed"
+    );
+}
+
+#[test]
+fn claims_at_the_same_millisecond_get_distinct_database_ids() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let id1 = rig.tool("s1", Some(&work), "ask_add", ADD).id();
+    let id2 = rig.tool("s1", Some(&work), "ask_add", ADD).id();
+    rig.answer(&id1);
+    let asks = Asks::open(&rig.host.state_dir("asks").unwrap()).unwrap();
+    let (claim1, taken1) = asks.claim("s1", 50_000).unwrap();
+    assert_eq!(taken1.len(), 1);
+    rig.answer(&id2);
+    let (claim2, taken2) = asks.claim("s1", 50_000).unwrap();
+    assert_eq!(taken2.len(), 1);
+    assert_ne!(claim1, claim2);
+    assert!(claim2 > claim1);
+    // Confirming claim1 does not touch claim2's ask.
+    asks.confirm("s1", claim1, 50_001).unwrap();
+    assert_eq!(rig.ask_now(&id1)["state"], "delivered");
+    assert_eq!(rig.ask_now(&id2)["delivery"], "sending");
+    // Unconfirming claim2 leaves id2 not_confirmed, never waiting.
+    asks.unconfirm("s1", claim2, 50_002).unwrap();
+    assert_eq!(rig.ask_now(&id2)["delivery"], "not_confirmed");
+}
+
+#[test]
+fn stale_external_claim_is_recovered_to_not_confirmed_and_never_auto_resent() {
+    let rig = Rig::new();
+    let asks = Asks::open(&rig.host.state_dir("asks").unwrap()).unwrap();
+    let call = ToolCall::new("ask_add", ADD).in_session(Some("ext:stale".to_owned()), Vec::new());
+    let who = canoa_asks::tools::Who {
+        session: "ext:stale".to_owned(),
+        workspace: String::new(),
+        agent: None,
+    };
+    let added = canoa_asks::tools::run(&asks, &Config::default(), &who, &call, 1_000);
+    let id = added.added.expect("id");
+    rig.answer(&id);
+
+    let (claim, claimed) = asks.take_told("ext:stale", 1_000).unwrap();
+    assert_eq!(claimed.len(), 1);
+
+    // Before the grace window passes, recovery leaves the external claim alone.
+    let almost = 1_000 + canoa_asks::store::EXTERNAL_CLAIM_STALE_MS - 1;
+    let before = asks.recover(almost, almost).unwrap();
+    assert_eq!(before, 0);
+    assert_eq!(rig.ask_now(&id)["delivery"], "sending");
+
+    // Once stale, recovery marks it not_confirmed (never waiting) and retires the claim.
+    let stale = 1_000 + canoa_asks::store::EXTERNAL_CLAIM_STALE_MS;
+    let expired = asks.recover(stale, stale).unwrap();
+    assert_eq!(expired, 1);
+    assert_eq!(rig.ask_now(&id)["delivery"], "not_confirmed");
+    // A late confirmation for the retired claim touches nothing.
+    assert!(asks.confirm("ext:stale", claim, 99_000).unwrap().is_empty());
+    assert_eq!(rig.ask_now(&id)["delivery"], "not_confirmed");
+}
+
+#[test]
+fn migration_from_schema_v1_preserves_asks_and_recovers_legacy_in_flight() {
+    use canoa_asks::model::{Ask, Author, Choice, Followup, Kind, Pick, Sending, State};
+    use coqui_db::records::{RecordSchema, Store as Records, Table};
+    use coqui_db::{Database, Location};
+
+    let dir = std::env::temp_dir().join(format!(
+        "canoa-asks-v1-mig-{}-{}",
+        std::process::id(),
+        FOLDERS.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Create a genuine schema-v1 database matching the original single-table layout.
+    let v1_table = Table::new::<Ask>("asks")
+        .assigned_key_field("n")
+        .index(&["session"])
+        .index(&["workspace"]);
+    let v1_schema = RecordSchema::builder("canoa_asks", 1)
+        .table(&v1_table)
+        .build()
+        .unwrap();
+    let db = Database::builder(Location::file(&dir.join(canoa_asks::store::FILE)))
+        .open()
+        .unwrap();
+    let records = Records::with_database(db, &v1_schema).unwrap();
+    let make_ask = |title: &str, state: State, sending: Sending| Ask {
+        n: 0,
+        title: title.to_owned(),
+        details: "Keep these details.".to_owned(),
+        kind: Kind::Question,
+        choices: vec![Choice {
+            id: "1".to_owned(),
+            label: "Yes".to_owned(),
+            detail: None,
+            recommended: true,
+        }],
+        multiple: false,
+        meanwhile: Some("Proceeding".to_owned()),
+        needed_by: Some("release".to_owned()),
+        references: vec!["src/lib.rs".to_owned()],
+        session: "s1".to_owned(),
+        workspace: "/work".to_owned(),
+        state,
+        later_until_ms: None,
+        created_ms: 100,
+        updated_ms: 200,
+        revision: 2,
+        answer: (state == State::Answered).then(|| Pick {
+            at_ms: 150,
+            choices: vec!["1".to_owned()],
+            text: Some("Approved".to_owned()),
+        }),
+        thread: vec![Followup {
+            at_ms: 180,
+            by: Author::Person,
+            text: "Follow up line".to_owned(),
+        }],
+        reason: None,
+        person_rev: if state == State::Answered { 2 } else { 0 },
+        told_rev: 0,
+        told_ms: None,
+        told_thread: 0,
+        agent: Some("claude".to_owned()),
+        person_ms: 150,
+        sending,
+        sending_rev: if sending == Sending::InFlight { 2 } else { 0 },
+        sending_thread: 0,
+        claim: if sending == Sending::InFlight {
+            1700000001
+        } else {
+            0
+        },
+        held: None,
+        held_until_ms: None,
+    };
+    records
+        .write(|tx| {
+            tx.insert_assigned(&v1_table, &make_ask("Open one", State::Open, Sending::Idle))?;
+            tx.insert_assigned(
+                &v1_table,
+                &make_ask("Answered one", State::Answered, Sending::Idle),
+            )?;
+            tx.insert_assigned(
+                &v1_table,
+                &make_ask("Legacy in flight", State::Answered, Sending::InFlight),
+            )?;
+            Ok::<_, coqui_db::Error>(())
+        })
+        .unwrap();
+    drop(records);
+
+    // Reopen through the current store: upgrades cleanly and keeps every row and thread line.
+    let asks = Asks::open(&dir).unwrap();
+    let all = asks.all().unwrap();
+    assert_eq!(all.len(), 3);
+    let a2 = asks.get("a2").unwrap().expect("a2 preserved");
+    assert_eq!(a2.title, "Answered one");
+    assert_eq!(
+        a2.answer.as_ref().unwrap().text.as_deref(),
+        Some("Approved")
+    );
+    assert_eq!(a2.thread.len(), 1);
+    assert_eq!(a2.thread[0].text, "Follow up line");
+
+    // Startup recovery marks the legacy v1 in-flight ask not_confirmed without losing it.
+    assert_eq!(asks.recover(500, 500).unwrap(), 1);
+    let a3 = asks.get("a3").unwrap().expect("a3 preserved");
+    assert_eq!(a3.sending, Sending::NotConfirmed);
+
+    // New asks continue the assigned key sequence and new claims work on migrated rows.
+    let (claim, claimed) = asks.claim("s1", 600).unwrap();
+    assert!(claim > 0);
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].id(), "a2");
+    asks.confirm("s1", claim, 601).unwrap();
+    assert_eq!(asks.get("a2").unwrap().unwrap().state, State::Delivered);
+
+    drop(asks);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_late_startup_recovery_leaves_what_this_host_is_sending() {
+    let rig = Rig::new();
+    *locked(&rig.host.config) = r#"{"tick_ms":500,"continue":false}"#.to_owned();
+    let dir = rig.host.state_dir("asks").unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join(canoa_asks::store::FILE);
+    std::fs::write(&db_path, b"not a sqlite database").unwrap();
+    AsksService.serving(rig.context.clone(), &NoReach).unwrap();
+    // Long enough for the worker's first try to have failed, short of its next.
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    std::fs::remove_file(&db_path).unwrap();
+
+    // This host sends an answer before the worker's next try at its start.
+    let id = rig.answered("s1");
+    let (_, receipt) = rig.unwritten("s1", None, "ask_list", "{}");
+    assert_eq!(rig.ask_now(&id)["delivery"], "sending");
+
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert_eq!(rig.ask_now(&id)["delivery"], "sending");
+    rig.written(receipt.expect("receipt"), true);
+    assert_eq!(rig.ask_now(&id)["delivery"], "given");
+}
+
+#[test]
+fn an_ask_taken_over_while_its_answer_is_on_the_way_is_given_once() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let id = rig.tool("s1", Some(&work), "ask_add", ADD).id();
+    rig.person(
+        "reply",
+        &format!(r#"{{"id":"{id}","revision":1,"text":"Which one?"}}"#),
+    )
+    .unwrap();
+    let (first, receipt) = rig.unwritten("s1", Some(&work), "ask_list", "{}");
+    assert_eq!(first.told().len(), 1);
+
+    // Another conversation of the folder takes the ask over before the result is written.
+    let revision = rig.ask_now(&id)["revision"].clone();
+    let taken = rig.tool(
+        "s2",
+        Some(&work),
+        "ask_update",
+        &format!(r#"{{"id":"{id}","revision":{revision},"say":"Mine now"}}"#),
+    );
+    assert!(!taken.error, "{}", taken.body);
+    assert!(taken.told().is_empty(), "{}", taken.body);
+
+    rig.written(receipt.expect("receipt"), true);
+    assert_eq!(rig.ask_now(&id)["delivery"], "given");
+    assert!(
+        rig.tool("s2", Some(&work), "ask_list", "{}")
+            .told()
+            .is_empty()
     );
 }

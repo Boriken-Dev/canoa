@@ -315,6 +315,10 @@ impl ServiceHost for HostServices {
         crate::disabled::is_off(kind, id)
     }
 
+    fn owns_state(&self) -> bool {
+        self.home.is_some()
+    }
+
     fn reach(&self) -> Box<dyn canoa::reach::HostReach> {
         Box::new(crate::reach::host())
     }
@@ -1011,7 +1015,7 @@ impl ServiceExtra {
                     )
                 });
                 if let Err(why) = told {
-                    tracing::debug!("a service was not told whether its answer was written: {why}");
+                    tracing::warn!("a service was not told whether its answer was written: {why}");
                 }
             }) as crate::loopback::Written
         });

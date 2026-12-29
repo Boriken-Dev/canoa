@@ -331,7 +331,10 @@ fn run_command(args: &[String], front: &JobFront) -> i32 {
     match cli::run(parsed, front) {
         Ok(()) => 0,
         Err(failed) => {
-            front.say(&format!("{PROGRAM}: {}", failed.why));
+            // A command that has already said its words leaves none here.
+            if !failed.why.is_empty() {
+                front.say(&format!("{PROGRAM}: {}", failed.why));
+            }
             i32::from(failed.status)
         }
     }
@@ -394,6 +397,12 @@ impl Front for ChildFront {
 
     fn say(&self, line: &str) {
         eprintln!("{line}");
+    }
+
+    fn write_err(&self, line: &str) -> std::io::Result<()> {
+        use std::io::Write as _;
+        let mut err = std::io::stderr().lock();
+        writeln!(err, "{line}").and_then(|()| err.flush())
     }
 
     fn when_input_closes(
@@ -463,7 +472,9 @@ pub(crate) fn child_main() -> i32 {
     match cli::run(parsed, &ChildFront) {
         Ok(()) => 0,
         Err(failed) => {
-            eprintln!("{PROGRAM}: {}", failed.why);
+            if !failed.why.is_empty() {
+                eprintln!("{PROGRAM}: {}", failed.why);
+            }
             i32::from(failed.status)
         }
     }

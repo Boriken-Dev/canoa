@@ -28,6 +28,11 @@ impl Front for Standard {
         eprintln!("{line}");
     }
 
+    fn write_err(&self, line: &str) -> std::io::Result<()> {
+        let mut err = std::io::stderr().lock();
+        writeln!(err, "{line}").and_then(|()| err.flush())
+    }
+
     /// Ends this process when standard input closes, logging nothing first: a parent that died can leave standard error a
     /// pipe nobody reads, and on Windows a write to it then never returns.
     fn when_input_closes(&self, status: u8, then: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {

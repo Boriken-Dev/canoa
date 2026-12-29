@@ -136,9 +136,13 @@ pub fn send(
 }
 
 fn changes(result: Result<Vec<Ask>, Fail>) -> Vec<Changed> {
-    result
-        .map(|asks| asks.iter().map(moved_by_host).collect())
-        .unwrap_or_default()
+    match result {
+        Ok(asks) => asks.iter().map(moved_by_host).collect(),
+        Err(why) => {
+            tracing::warn!("the asks delivery state could not be recorded: {why:?}");
+            Vec::new()
+        }
+    }
 }
 
 fn moved_by_host(ask: &Ask) -> Changed {

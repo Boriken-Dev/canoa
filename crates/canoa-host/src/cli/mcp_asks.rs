@@ -234,8 +234,10 @@ impl Server {
             .result
             .unwrap_or_else(|| ToolResult::refused("the service gave no answer"));
         let written = self.answer(id, &result);
-        if let Some(receipt) = &done.receipt {
-            tools::written_to_agent(&self.asks, receipt, written, now_ms());
+        if let Some(receipt) = &done.receipt
+            && let Err(why) = tools::written_to_agent(&self.asks, receipt, written, now_ms())
+        {
+            tracing::warn!("{why}");
         }
     }
 }

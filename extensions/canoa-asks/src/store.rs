@@ -9,23 +9,26 @@
     reason = "files and locks are std's"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use canoa::owned_files;
-use coqui_db::records::{Filter, Order, RecordSchema, Store as Records, Table};
+use coqui_db::records::{Filter, Order, RecordSchema, Step, Store as Records, Table};
 use coqui_db::{Database, Location, Value};
 
-use crate::model::{Ask, AskView, Code, Sending, State, number_of};
+use crate::model::{
+    Ask, AskView, ClaimItem, ClaimRecord, ClaimSource, Code, Sending, State, number_of,
+};
 
 /// The file, in the service's folder.
 pub const FILE: &str = "asks.sqlite3";
 /// The schema's name, where its version is kept.
 const SCHEMA: &str = "canoa_asks";
 /// The newest version of the schema.
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
+/// How long a fresh external claim is left alone during recovery while its writer may still be flushing output.
+pub const EXTERNAL_CLAIM_STALE_MS: i64 = 30_000;
 
 /// Why a change was not made.
 #[derive(Debug)]
@@ -83,6 +86,7 @@ impl Refusal {
 pub struct Asks {
     records: Records,
     table: Table<Ask>,
+    claims: Table<ClaimRecord>,
 }
 
 type Open = Mutex<BTreeMap<PathBuf, Weak<Asks>>>;
@@ -96,6 +100,10 @@ impl Asks {
             .assigned_key_field("n")
             .index(&["session"])
             .index(&["workspace"])
+    }
+
+    fn claims_table() -> Table<ClaimRecord> {
+        Table::new::<ClaimRecord>("claims").assigned_key_field("id")
     }
 
     /// The asks kept in `dir`, made when absent. Calls that overlap share the one database.
@@ -136,8 +144,11 @@ impl Asks {
                 })?;
         }
         let table = Self::table();
+        let claims = Self::claims_table();
         let schema = RecordSchema::builder(SCHEMA, VERSION)
             .table(&table)
+            .table(&claims)
+            .step(2, Step::add_table("claims"))
             .build()
             .map_err(|why| why.to_string())?;
         let database = Database::builder(location)
@@ -146,7 +157,11 @@ impl Asks {
             .map_err(|why| format!("the asks cannot be opened: {why}"))?;
         let records = Records::with_database(database, &schema)
             .map_err(|why| format!("the asks cannot be opened: {why}"))?;
-        Ok(Self { records, table })
+        Ok(Self {
+            records,
+            table,
+            claims,
+        })
     }
 
     /// Adds `ask` (its `n` left 0) and answers it with the number the database gave it, unless the workspace already holds
@@ -257,15 +272,29 @@ impl Asks {
         })
     }
 
-    /// Claims, for the result of a tool's call, what the person said that `session` has not been given: every ask it last made or
-    /// changed whose person's word is newer than the agent's last, not being sent already. They are "being sent" until
-    /// [`Self::confirm`] or [`Self::unconfirm`] is told the claim; two calls at once cannot both take one.
+    /// Claims, for an outside caller (`canoa asks waiting`, `canoa mcp-asks`), what the person said that `session` has not been
+    /// given: every ask it last made or changed whose person's word is newer than the agent's last, not being sent already. They are
+    /// "being sent" until [`Self::confirm`] or [`Self::unconfirm`] is told the claim; two calls at once cannot both take one.
     ///
     /// # Errors
     ///
     /// The database's failure.
     pub fn take_told(&self, session: &str, now_ms: i64) -> Result<(i64, Vec<Ask>), Fail> {
-        self.claim(session, now_ms)
+        self.claim_as(session, ClaimSource::External, now_ms)
+    }
+
+    /// [`Self::take_told`] recording `source` as the claimer.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn take_told_as(
+        &self,
+        session: &str,
+        source: ClaimSource,
+        now_ms: i64,
+    ) -> Result<(i64, Vec<Ask>), Fail> {
+        self.claim_as(session, source, now_ms)
     }
 
     /// The asks of every session that a turn of the host's could carry: waiting for the agent, not being sent, not held back for a
@@ -286,41 +315,90 @@ impl Asks {
         })
     }
 
-    /// Marks as being sent, in one transaction, the waiting asks of `session` that are not being sent, and answers the claim's
-    /// number with them as they were claimed. A second claim of the same asks finds nothing: they are sent once.
+    /// Marks as being sent by the standing host, in one transaction, the waiting asks of `session` that are not being sent, and
+    /// answers the unique claim id assigned by the database with them as they were claimed.
     ///
     /// # Errors
     ///
     /// The database's failure.
     pub fn claim(&self, session: &str, now_ms: i64) -> Result<(i64, Vec<Ask>), Fail> {
-        let claim = next_claim(now_ms);
-        let claimed = self.mark(session, now_ms, |ask| {
-            if ask.waiting() && ask.sending == Sending::Idle {
-                ask.sending = Sending::InFlight;
-                ask.sending_rev = ask.person_rev;
-                ask.sending_thread = i64::try_from(ask.thread.len()).unwrap_or(i64::MAX);
-                ask.claim = claim;
-                ask.held = None;
-                ask.held_until_ms = None;
-                true
-            } else {
-                false
-            }
-        })?;
-        Ok((claim, claimed))
+        self.claim_as(session, ClaimSource::Host, now_ms)
     }
 
-    /// What `claim` carried arrived: each of its asks is given at the revision it carried, and an answered one is delivered unless
-    /// the person has changed it since (it then still waits, for the newer word).
+    /// Marks as being sent by `source`, in one transaction, the waiting asks of `session` that are not being sent, allocating a
+    /// globally unique claim record with the exact asks and person revisions taken.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn claim_as(
+        &self,
+        session: &str,
+        source: ClaimSource,
+        now_ms: i64,
+    ) -> Result<(i64, Vec<Ask>), Fail> {
+        self.records.write(|tx| {
+            let rows = tx.find(
+                &self.table,
+                &Filter::eq("session", session),
+                &Order::asc("n"),
+                usize::MAX,
+            )?;
+            let eligible: Vec<_> = rows
+                .into_iter()
+                .filter(|stored| stored.row.waiting() && stored.row.sending == Sending::Idle)
+                .collect();
+            if eligible.is_empty() {
+                return Ok((0, Vec::new()));
+            }
+            let items: Vec<ClaimItem> = eligible
+                .iter()
+                .map(|stored| ClaimItem {
+                    n: stored.row.n,
+                    sending_rev: stored.row.person_rev,
+                })
+                .collect();
+            let record = ClaimRecord {
+                id: 0,
+                session: session.to_owned(),
+                claimed_ms: now_ms,
+                pid: u64::from(std::process::id()),
+                source,
+                items,
+            };
+            let assigned = tx.insert_assigned(&self.claims, &record)?;
+            let claim_id = assigned.key;
+            let mut claimed = Vec::with_capacity(eligible.len());
+            for stored in eligible {
+                let mut after = stored.row;
+                after.sending = Sending::InFlight;
+                after.sending_rev = after.person_rev;
+                after.sending_thread = i64::try_from(after.thread.len()).unwrap_or(i64::MAX);
+                after.claim = claim_id;
+                after.held = None;
+                after.held_until_ms = None;
+                after.revision += 1;
+                after.updated_ms = now_ms;
+                tx.update_if(
+                    &self.table,
+                    &[Value::from(after.n)],
+                    stored.revision,
+                    &after,
+                )?;
+                claimed.push(after);
+            }
+            Ok((claim_id, claimed))
+        })
+    }
+
+    /// What `claim` carried arrived: each exact ask and revision recorded in `claim` is marked given, and an answered one is
+    /// delivered unless the person has changed it since (it then still waits, for the newer word).
     ///
     /// # Errors
     ///
     /// The database's failure.
     pub fn confirm(&self, session: &str, claim: i64, now_ms: i64) -> Result<Vec<Ask>, Fail> {
-        self.mark(session, now_ms, |ask| {
-            if !claimed_by(ask, claim) {
-                return false;
-            }
+        self.settle_claim(session, claim, now_ms, |ask| {
             ask.told_rev = ask.sending_rev;
             ask.told_ms = Some(now_ms);
             ask.told_thread = ask.sending_thread;
@@ -328,7 +406,6 @@ impl Asks {
             if ask.state == State::Answered && ask.person_rev == ask.sending_rev {
                 ask.state = State::Delivered;
             }
-            true
         })
     }
 
@@ -344,14 +421,10 @@ impl Asks {
         now_ms: i64,
         held: Option<(&str, Option<i64>)>,
     ) -> Result<Vec<Ask>, Fail> {
-        self.mark(session, now_ms, |ask| {
-            if !claimed_by(ask, claim) {
-                return false;
-            }
+        self.settle_claim(session, claim, now_ms, |ask| {
             ask.sending = Sending::Idle;
             ask.held = held.map(|(why, _)| why.to_owned());
             ask.held_until_ms = held.and_then(|(_, until)| until);
-            true
         })
     }
 
@@ -385,32 +458,151 @@ impl Asks {
     ///
     /// The database's failure.
     pub fn unconfirm(&self, session: &str, claim: i64, now_ms: i64) -> Result<Vec<Ask>, Fail> {
-        self.mark(session, now_ms, |ask| {
-            if !claimed_by(ask, claim) {
-                return false;
-            }
+        self.settle_claim(session, claim, now_ms, |ask| {
             ask.sending = Sending::NotConfirmed;
-            true
         })
     }
 
-    /// Every ask that was being sent when the host stopped is "not confirmed": a restart never sends it again.
+    /// Marks every abandoned in-flight sending as "not confirmed" on host startup: the claims a host took before `since_ms` (when
+    /// this one started serving), rows in flight with no claim record, and stale or dead external claims. This host's own claims and
+    /// fresh claims held by a live outside process are left alone.
     ///
     /// # Errors
     ///
     /// The database's failure.
-    pub fn recover(&self, now_ms: i64) -> Result<usize, Fail> {
-        let sent: Vec<(String, i64)> = self
-            .all()?
-            .into_iter()
-            .filter(|ask| ask.sending == Sending::InFlight)
-            .map(|ask| (ask.session, ask.claim))
-            .collect();
-        let mut count = 0;
-        for (session, claim) in sent {
-            count += self.unconfirm(&session, claim, now_ms)?.len();
-        }
-        Ok(count)
+    pub fn recover(&self, since_ms: i64, now_ms: i64) -> Result<usize, Fail> {
+        self.records.write(|tx| {
+            let claims = tx.find(&self.claims, &Filter::all(), &Order::asc("id"), usize::MAX)?;
+            let mut live = BTreeSet::new();
+            let mut count = 0usize;
+            for stored in claims {
+                let record = stored.row;
+                let under_way = match record.source {
+                    ClaimSource::Host => record.claimed_ms >= since_ms,
+                    ClaimSource::External => !external_is_stale(&record, now_ms),
+                };
+                if under_way {
+                    live.insert(record.id);
+                    continue;
+                }
+                for item in &record.items {
+                    let key = [Value::from(item.n)];
+                    if let Some(ask_row) = tx.get(&self.table, &key)?
+                        && ask_row.row.sending == Sending::InFlight
+                        && ask_row.row.claim == record.id
+                    {
+                        let mut after = ask_row.row;
+                        after.sending = Sending::NotConfirmed;
+                        after.revision += 1;
+                        after.updated_ms = now_ms;
+                        tx.update_if(&self.table, &key, ask_row.revision, &after)?;
+                        count += 1;
+                    }
+                }
+                tx.delete(&self.claims, &[Value::from(record.id)])?;
+            }
+            // Any in-flight ask no claim under way backs (for example, a row left in flight by a schema-v1 crash).
+            let stray = tx.find(
+                &self.table,
+                &Filter::eq("sending", "in_flight"),
+                &Order::asc("n"),
+                usize::MAX,
+            )?;
+            for stored in stray {
+                if live.contains(&stored.row.claim) {
+                    continue;
+                }
+                let key = [Value::from(stored.row.n)];
+                let mut after = stored.row;
+                after.sending = Sending::NotConfirmed;
+                after.revision += 1;
+                after.updated_ms = now_ms;
+                tx.update_if(&self.table, &key, stored.revision, &after)?;
+                count += 1;
+            }
+            Ok(count)
+        })
+    }
+
+    /// Moves expired or dead external claims to "not confirmed" without touching live host claims. Uncertain deliveries are never
+    /// reset to waiting.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn recover_stale_external(&self, now_ms: i64) -> Result<Vec<Ask>, Fail> {
+        self.records.write(|tx| {
+            let claims = tx.find(
+                &self.claims,
+                &Filter::eq("source", "external"),
+                &Order::asc("id"),
+                usize::MAX,
+            )?;
+            let mut changed = Vec::new();
+            for stored in claims {
+                let record = stored.row;
+                if !external_is_stale(&record, now_ms) {
+                    continue;
+                }
+                for item in &record.items {
+                    let key = [Value::from(item.n)];
+                    if let Some(ask_row) = tx.get(&self.table, &key)?
+                        && ask_row.row.sending == Sending::InFlight
+                        && ask_row.row.claim == record.id
+                    {
+                        let mut after = ask_row.row;
+                        after.sending = Sending::NotConfirmed;
+                        after.revision += 1;
+                        after.updated_ms = now_ms;
+                        tx.update_if(&self.table, &key, ask_row.revision, &after)?;
+                        changed.push(after);
+                    }
+                }
+                tx.delete(&self.claims, &[Value::from(record.id)])?;
+            }
+            Ok(changed)
+        })
+    }
+
+    /// Applies `edit` to the asks and revisions recorded in `claim` (when owned by `session`) that it still carries, one
+    /// taken over by another conversation since included, then retires `claim`.
+    fn settle_claim(
+        &self,
+        session: &str,
+        claim: i64,
+        now_ms: i64,
+        mut edit: impl FnMut(&mut Ask),
+    ) -> Result<Vec<Ask>, Fail> {
+        self.records.write(|tx| {
+            let claim_key = [Value::from(claim)];
+            let Some(held) = tx.get(&self.claims, &claim_key)? else {
+                return Ok(Vec::new());
+            };
+            if held.row.session != session {
+                return Ok(Vec::new());
+            }
+            let mut changed = Vec::new();
+            for item in &held.row.items {
+                let ask_key = [Value::from(item.n)];
+                let Some(stored) = tx.get(&self.table, &ask_key)? else {
+                    continue;
+                };
+                if stored.row.sending != Sending::InFlight
+                    || stored.row.claim != claim
+                    || stored.row.sending_rev != item.sending_rev
+                {
+                    continue;
+                }
+                let mut after = stored.row;
+                edit(&mut after);
+                after.revision += 1;
+                after.updated_ms = now_ms;
+                tx.update_if(&self.table, &ask_key, stored.revision, &after)?;
+                changed.push(after);
+            }
+            tx.delete(&self.claims, &claim_key)?;
+            Ok(changed)
+        })
     }
 
     /// Applies `edit` to each ask of `session`, writing the ones it changed; answers those.
@@ -448,16 +640,24 @@ impl Asks {
     }
 }
 
-/// Whether the sending numbered `claim` is what carries `ask`.
-fn claimed_by(ask: &Ask, claim: i64) -> bool {
-    ask.sending == Sending::InFlight && ask.claim == claim
+/// Whether `pid` is known not to be alive on this host without unsafe OS calls.
+fn process_known_dead(pid: u64) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let proc_root = Path::new("/proc");
+        if proc_root.is_dir() {
+            return !proc_root.join(pid.to_string()).exists();
+        }
+    }
+    false
 }
 
-/// A number no other sending has: the time in microseconds, or one more than the last given.
-fn next_claim(now_ms: i64) -> i64 {
-    static LAST: AtomicI64 = AtomicI64::new(0);
-    LAST.fetch_max(now_ms.saturating_mul(1000), Ordering::SeqCst);
-    LAST.fetch_add(1, Ordering::SeqCst).saturating_add(1)
+fn external_is_stale(record: &ClaimRecord, now_ms: i64) -> bool {
+    now_ms.saturating_sub(record.claimed_ms) >= EXTERNAL_CLAIM_STALE_MS
+        || process_known_dead(record.pid)
 }
 
 fn not_found(id: &str) -> Fail {

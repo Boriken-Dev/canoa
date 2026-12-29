@@ -59,6 +59,16 @@ pub trait Front: Send + Sync {
     /// Says one line of diagnostics, standard error for the `canoa` program.
     fn say(&self, line: &str);
 
+    /// Writes one line to standard error and flushes it, reporting whether the write reached the stream.
+    ///
+    /// # Errors
+    ///
+    /// The line could not be written or flushed.
+    fn write_err(&self, line: &str) -> std::io::Result<()> {
+        self.say(line);
+        Ok(())
+    }
+
     /// Runs `then` when the command's input closes, for `--until-stdin-closes`. A front that ends its process afterwards
     /// ends it with `status`.
     ///

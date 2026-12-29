@@ -430,3 +430,153 @@ fn the_command_line_parses_from_a_thread_with_a_small_stack() {
         .expect("the parse does not overflow");
     assert!(parsed);
 }
+
+#[test]
+fn stop_hook_writes_before_confirming_and_prints_once() {
+    use std::sync::Mutex;
+
+    struct HookFront {
+        home: PathBuf,
+        stderr: Mutex<Vec<String>>,
+        state_during_write: Mutex<Option<canoa_asks::model::Sending>>,
+        fail_write: bool,
+    }
+
+    impl super::Front for HookFront {
+        fn print(&self, _line: &str) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn say(&self, line: &str) {
+            self.stderr.lock().unwrap().push(line.to_owned());
+        }
+        fn write_err(&self, line: &str) -> std::io::Result<()> {
+            // Observe the stored ask while writing stderr: it must still be in flight (not confirmed yet).
+            let asks = canoa_asks::store::Asks::open(&self.home.join("asks")).unwrap();
+            let ask = asks.get("a1").unwrap().expect("a1");
+            *self.state_during_write.lock().unwrap() = Some(ask.sending);
+            if self.fail_write {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "stderr closed",
+                ));
+            }
+            self.stderr.lock().unwrap().push(line.to_owned());
+            Ok(())
+        }
+        fn when_input_closes(
+            &self,
+            _status: u8,
+            _then: Box<dyn FnOnce() + Send>,
+        ) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn program(&self) -> std::io::Result<super::Program> {
+            Err(std::io::Error::other("unused"))
+        }
+        fn home(&self) -> Option<PathBuf> {
+            Some(self.home.clone())
+        }
+        fn holder(&self) -> &str {
+            "test"
+        }
+        fn ask(&self, _prompt: &str, _secret: bool) -> std::io::Result<Option<String>> {
+            Ok(None)
+        }
+    }
+
+    let seed = |name: &str| {
+        let dir = scratch(name);
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let asks = canoa_asks::store::Asks::open(&home.join("asks")).unwrap();
+        let who = canoa_asks::tools::Who {
+            session: "ext:stop".to_owned(),
+            workspace: String::new(),
+            agent: None,
+        };
+        let call = canoa::session_service::ToolCall::new("ask_add", r#"{"title":"Ship?"}"#)
+            .in_session(Some("ext:stop".to_owned()), Vec::new());
+        let done = canoa_asks::tools::run(
+            &asks,
+            &canoa_asks::config::Config::default(),
+            &who,
+            &call,
+            1000,
+        );
+        assert!(done.added.is_some());
+        let ctrl = canoa::session_service::ControlCall::new(
+            "answer",
+            r#"{"id":"a1","revision":1,"text":"Go ahead"}"#,
+        );
+        let answered = canoa_asks::control::run(&asks, &ctrl, 1001);
+        assert!(answered.reply.refusal.is_none());
+        (dir, home)
+    };
+
+    // Case 1: write succeeds -> written while still in flight, then confirmed, then exit status 2 with no duplicate print.
+    let (dir_ok, home_ok) = seed("stop-hook-ok");
+    let front_ok = HookFront {
+        home: home_ok.clone(),
+        stderr: Mutex::new(Vec::new()),
+        state_during_write: Mutex::new(None),
+        fail_write: false,
+    };
+    let parsed = Cli::try_parse_from([
+        "canoa",
+        "asks",
+        "waiting",
+        "--session",
+        "ext:stop",
+        "--stop-hook",
+    ])
+    .expect("parses");
+    let err = super::run(parsed, &front_ok).expect_err("stop hook exits with status 2");
+    assert_eq!(err.status, 2);
+    assert!(
+        err.why.is_empty(),
+        "words must be written before confirming, not returned to main to print after: {err:?}"
+    );
+    assert_eq!(
+        *front_ok.state_during_write.lock().unwrap(),
+        Some(canoa_asks::model::Sending::InFlight),
+        "ask must still be in flight until stderr write succeeds"
+    );
+    let said = front_ok.stderr.lock().unwrap();
+    assert_eq!(said.len(), 1, "printed once: {said:?}");
+    assert!(said[0].contains("Go ahead"), "{said:?}");
+    let after_ok = canoa_asks::store::Asks::open(&home_ok.join("asks"))
+        .unwrap()
+        .get("a1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_ok.state, canoa_asks::model::State::Delivered);
+    let _ = std::fs::remove_dir_all(&dir_ok);
+
+    // Case 2: stderr write fails -> ask is marked not_confirmed (never delivered), exit status 1.
+    let (dir_fail, home_fail) = seed("stop-hook-fail");
+    let front_fail = HookFront {
+        home: home_fail.clone(),
+        stderr: Mutex::new(Vec::new()),
+        state_during_write: Mutex::new(None),
+        fail_write: true,
+    };
+    let parsed = Cli::try_parse_from([
+        "canoa",
+        "asks",
+        "waiting",
+        "--session",
+        "ext:stop",
+        "--stop-hook",
+    ])
+    .expect("parses");
+    let err = super::run(parsed, &front_fail).expect_err("write failure exits non-zero");
+    assert_eq!(err.status, 1);
+    let after_fail = canoa_asks::store::Asks::open(&home_fail.join("asks"))
+        .unwrap()
+        .get("a1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_fail.state, canoa_asks::model::State::Answered);
+    assert_eq!(after_fail.sending, canoa_asks::model::Sending::NotConfirmed);
+    let _ = std::fs::remove_dir_all(&dir_fail);
+}

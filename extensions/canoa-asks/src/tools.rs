@@ -20,9 +20,9 @@ use serde::de::IgnoredAny;
 
 use crate::config::Config;
 use crate::model::{
-    AddArgs, Ask, AskReply, AskView, Author, Changed, Choice, ChoiceArg, Code, Followup, Kind,
-    ListArgs, ListReply, ReadArgs, Refused, Scope, Sent, State, Told, UpdateArgs, WithdrawArgs,
-    Word,
+    AddArgs, Ask, AskReply, AskView, Author, Changed, Choice, ChoiceArg, ClaimSource, Code,
+    Followup, Kind, ListArgs, ListReply, ReadArgs, Receipt, Refused, Scope, Sent, State, Told,
+    UpdateArgs, WithdrawArgs, Word,
 };
 use crate::store::{Asks, Fail, Refusal};
 use crate::text::{Shape, problem, says};
@@ -117,6 +117,23 @@ pub fn infos() -> Result<Vec<ToolInfo>, String> {
 
 /// Runs the call: the tool's work, then the answer with what the person said that the session has not been given.
 pub fn run(asks: &Asks, config: &Config, who: &Who, call: &ToolCall, now_ms: i64) -> Done {
+    let source = if who.agent.is_some() {
+        ClaimSource::Host
+    } else {
+        ClaimSource::External
+    };
+    run_as(asks, config, who, source, call, now_ms)
+}
+
+/// [`run`], recording `source` as the claimer for any waiting answers delivered with this result.
+pub fn run_as(
+    asks: &Asks,
+    config: &Config,
+    who: &Who,
+    source: ClaimSource,
+    call: &ToolCall,
+    now_ms: i64,
+) -> Done {
     if matches!(
         call.tool.as_str(),
         "ask_add" | "ask_update" | "ask_withdraw" | "ask_read"
@@ -125,6 +142,7 @@ pub fn run(asks: &Asks, config: &Config, who: &Who, call: &ToolCall, now_ms: i64
         return finish::<AskReply>(
             asks,
             who,
+            source,
             now_ms,
             Err(Refusal::new(
                 Code::Forbidden,
@@ -148,12 +166,12 @@ pub fn run(asks: &Asks, config: &Config, who: &Who, call: &ToolCall, now_ms: i64
     match attempt {
         Ok((Reply::Ask(reply), moved)) => {
             let added = (call.tool == "ask_add").then(|| reply.ask.id.clone());
-            let mut done = finish(asks, who, now_ms, Ok(reply), moved);
+            let mut done = finish(asks, who, source, now_ms, Ok(reply), moved);
             done.added = added;
             done
         }
-        Ok((Reply::List(reply), moved)) => finish(asks, who, now_ms, Ok(reply), moved),
-        Err(refusal) => finish::<AskReply>(asks, who, now_ms, Err(refusal), Vec::new()),
+        Ok((Reply::List(reply), moved)) => finish(asks, who, source, now_ms, Ok(reply), moved),
+        Err(refusal) => finish::<AskReply>(asks, who, source, now_ms, Err(refusal), Vec::new()),
     }
 }
 
@@ -174,11 +192,12 @@ fn names_the_persons(arguments: &str) -> bool {
 fn finish<R: ToValue>(
     asks: &Asks,
     who: &Who,
+    source: ClaimSource,
     now_ms: i64,
     outcome: Result<R, Refusal>,
     mut moved: Vec<Changed>,
 ) -> Done {
-    let (told, receipt) = match asks.take_told(&who.session, now_ms) {
+    let (told, receipt) = match asks.take_told_as(&who.session, source, now_ms) {
         Ok((claim, taken)) => {
             moved.extend(taken.iter().map(|ask| Changed {
                 id: ask.id(),
@@ -222,37 +241,60 @@ fn finish<R: ToValue>(
     }
 }
 
-/// The name of the sending `claim` of `session`, which the host gives back once it has written the result.
+/// The receipt of the sending `claim` of `session`, which the host gives back once it has written the result.
 fn receipt(claim: i64, session: &str) -> String {
-    format!("{claim}:{session}")
+    let encoded = Receipt {
+        claim,
+        session: session.to_owned(),
+    };
+    typed::to_json(&encoded).unwrap_or_else(|_| format!("{claim}:{session}"))
 }
 
 /// Records whether the result that carried `receipt` was written to the agent: written, its asks are given; else they are "not
-/// confirmed". Answers what moved.
-pub fn written_to_agent(asks: &Asks, receipt: &str, written: bool, now_ms: i64) -> Vec<Changed> {
-    let Some((claim, session)) = receipt.split_once(':') else {
-        return Vec::new();
-    };
-    let Ok(claim) = claim.parse() else {
-        return Vec::new();
+/// confirmed". Answers what moved, or why the receipt could not be recorded.
+///
+/// # Errors
+///
+/// A malformed receipt or a storage failure while recording confirmation.
+pub fn written_to_agent(
+    asks: &Asks,
+    receipt: &str,
+    written: bool,
+    now_ms: i64,
+) -> Result<Vec<Changed>, String> {
+    let decoded = match typed::from_json::<Receipt>(receipt) {
+        Ok(decoded) => decoded,
+        Err(_) => {
+            let Some((claim, session)) = receipt.split_once(':') else {
+                return Err("the delivery receipt is malformed".to_owned());
+            };
+            let claim = claim
+                .parse()
+                .map_err(|_| "the delivery receipt claim id is malformed".to_owned())?;
+            Receipt {
+                claim,
+                session: session.to_owned(),
+            }
+        }
     };
     let marked = if written {
-        asks.confirm(session, claim, now_ms)
+        asks.confirm(&decoded.session, decoded.claim, now_ms)
     } else {
-        asks.unconfirm(session, claim, now_ms)
+        asks.unconfirm(&decoded.session, decoded.claim, now_ms)
     };
-    match marked {
-        Ok(marked) => marked
-            .iter()
-            .map(|ask| Changed {
-                id: ask.id(),
-                revision: ask.revision,
-                state: ask.state,
-                by: Author::Agent,
-            })
-            .collect(),
-        Err(_) => Vec::new(),
-    }
+    marked
+        .map(|marked| {
+            marked
+                .iter()
+                .map(|ask| Changed {
+                    id: ask.id(),
+                    revision: ask.revision,
+                    state: ask.state,
+                    by: Author::Agent,
+                })
+                .collect()
+        })
+        .map_err(|why| format!("the delivery receipt could not be recorded: {why:?}"))
 }
 
 fn written<R: ToValue>(reply: &R) -> Result<String, String> {

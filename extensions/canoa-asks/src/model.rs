@@ -58,6 +58,58 @@ pub enum Sending {
     NotConfirmed,
 }
 
+/// Which kind of process holds an in-flight delivery claim.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]
+pub enum ClaimSource {
+    /// The standing host that owns the home's state.
+    #[default]
+    Host,
+    /// An outside process (`canoa mcp-asks`, `canoa asks`, or a `canoa run` borrowing the home's store).
+    External,
+}
+
+/// One ask and the person revision captured by a delivery claim.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub struct ClaimItem {
+    /// The ask's assigned number.
+    pub n: i64,
+    /// The `person_rev` carried by this claim.
+    pub sending_rev: i64,
+}
+
+/// One in-flight delivery claim allocated in the store's transaction.
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub struct ClaimRecord {
+    /// Unique across processes (assigned by the database).
+    pub id: i64,
+    /// The session this claim delivers to.
+    pub session: String,
+    /// When the claim was taken, in milliseconds since the Unix epoch.
+    pub claimed_ms: i64,
+    /// Process id of the claimer (`0` when unknown).
+    #[map(default)]
+    pub pid: u64,
+    /// Whether the claimer is the standing host or an outside process.
+    #[map(default)]
+    pub source: ClaimSource,
+    /// The exact asks and person revisions this claim took.
+    #[map(default)]
+    pub items: Vec<ClaimItem>,
+}
+
+/// Opaque delivery receipt handed to the host and returned once the tool result is written.
+#[derive(ToValue, FromValue, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub struct Receipt {
+    /// The claim id assigned in the transaction.
+    pub claim: i64,
+    /// The session the claim belongs to.
+    pub session: String,
+}
+
 /// How the person's last word stands with the agent, as a client shows it.
 #[derive(ToValue, FromValue, Debug, Clone, Copy, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao, rename_all = "snake_case")]

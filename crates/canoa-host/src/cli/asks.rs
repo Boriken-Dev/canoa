@@ -700,8 +700,11 @@ fn run_agent_tool<A: ToValue>(
     } else {
         print_tool_outcome(front, &text)
     };
-    if let Some(receipt) = &done.receipt {
-        tools::written_to_agent(&asks, receipt, written.is_ok(), now_ms());
+    if let Some(receipt) = &done.receipt
+        && let Err(why) = tools::written_to_agent(&asks, receipt, written.is_ok(), now_ms())
+    {
+        tracing::warn!("{why}");
+        front.say(&why);
     }
     if result.is_error && json {
         written?;
@@ -774,6 +777,9 @@ fn run_waiting(
             print(front, &typed::to_json(&reply).map_err(Failed::run)?)
         }
         Form::Text if !told.is_empty() => print(front, &waiting_text(&told)),
+        Form::StopHook if !told.is_empty() => front
+            .write_err(&waiting_text(&told))
+            .map_err(|error| Failed::run(error.to_string())),
         Form::Text | Form::StopHook => Ok(()),
     };
     if let (Some(asks), Some(claim)) = (&asks, claim)
@@ -786,13 +792,14 @@ fn run_waiting(
         };
         if let Err(why) = moved {
             tracing::warn!("what waited could not be marked: {why:?}");
+            front.say(&format!("what waited could not be marked: {why:?}"));
         }
     }
     printed?;
     if form == Form::StopHook && !told.is_empty() {
         return Err(Failed {
             status: 2,
-            why: waiting_text(&told),
+            why: String::new(),
         });
     }
     Ok(())

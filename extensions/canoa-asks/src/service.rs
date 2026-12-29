@@ -19,7 +19,7 @@ use coqui_acp_api::mcp::ToolResult;
 
 use crate::config::Config;
 use crate::delivery;
-use crate::model::{Ask, Author, Changed, PersonAsk, PersonContinue, Sending, State};
+use crate::model::{Ask, Author, Changed, ClaimSource, PersonAsk, PersonContinue, Sending, State};
 use crate::store::Asks;
 use crate::tools::{self, Who};
 use crate::workspace;
@@ -99,6 +99,18 @@ fn has_store(host: &dyn ServiceHost) -> bool {
         .is_ok_and(|dir| dir.join(crate::store::FILE).exists())
 }
 
+/// Opens the store, recovers the in-flight claims abandoned before `since_ms`, and snapshots the revisions already present so they
+/// are not announced as news.
+fn init_store(host: &dyn ServiceHost, since_ms: i64) -> Result<BTreeMap<String, i64>, String> {
+    let (asks, _) = open(host)?;
+    asks.recover(since_ms, crate::now_ms())
+        .map_err(|why| format!("the asks could not be recovered: {why:?}"))?;
+    let all = asks
+        .all()
+        .map_err(|why| format!("the asks could not be read: {why}"))?;
+    Ok(all.iter().map(|ask| (ask.id(), ask.revision)).collect())
+}
+
 /// Starts the worker of `context`'s host if there is none: it looks at the asks on a timer, tells the windows and the person of
 /// what another program wrote, and hands idle sessions the turn that carries what the person answered. It ends when the host is
 /// gone.
@@ -111,27 +123,26 @@ fn ensure_worker(context: &Context) {
     let Some(host) = canoa::session_service::host(context) else {
         return;
     };
-    // Both before the lock is let go: no sending of this run is taken for one the last run left, and what is there now is not
-    // told as news.
-    let mut known = BTreeMap::new();
-    if has_store(&*host) {
-        let Ok((asks, _)) = open(&*host) else {
-            return;
-        };
-        if asks.recover(crate::now_ms()).is_err() {
-            return;
+    // Run startup recovery before releasing the lock when the store is readable; on a transient storage error, still start the
+    // worker so it retries initialization on later ticks.
+    let since = crate::now_ms();
+    let (known, recovered) = if has_store(&*host) {
+        match init_store(&*host, since) {
+            Ok(known) => (known, true),
+            Err(why) => {
+                tracing::warn!("the asks worker could not initialize its store yet: {why}");
+                (BTreeMap::new(), false)
+            }
         }
-        let Ok(all) = asks.all() else {
-            return;
-        };
-        known.extend(all.iter().map(|ask| (ask.id(), ask.revision)));
-    }
+    } else {
+        (BTreeMap::new(), true)
+    };
     said().insert(handle.clone(), known);
     let looked_after = context.clone();
     let spawned = std::thread::Builder::new()
         .name("canoa-asks".to_owned())
         .spawn(move || {
-            work(&looked_after);
+            work(&looked_after, since, recovered);
             said().remove(&looked_after.host);
             WORKERS
                 .lock()
@@ -207,16 +218,57 @@ fn look(context: &Context) {
     tell(context, &*host, &moved);
 }
 
-fn work(context: &Context) {
+fn work(context: &Context, since: i64, mut recovered: bool) {
     loop {
         let Some(host) = canoa::session_service::host(context) else {
             return;
         };
-        let mut tick = 1000;
+        let mut tick = Config::of(&*host).map_or(1000, |config| config.tick());
+        if !recovered {
+            if has_store(&*host) {
+                match init_store(&*host, since) {
+                    Ok(snapshot) => {
+                        if let Some(known) = said().get_mut(&context.host) {
+                            for (id, rev) in snapshot {
+                                known
+                                    .entry(id)
+                                    .and_modify(|cur| *cur = (*cur).max(rev))
+                                    .or_insert(rev);
+                            }
+                        }
+                        recovered = true;
+                    }
+                    Err(why) => {
+                        tracing::debug!("the asks worker is still waiting on its store: {why}");
+                        drop(host);
+                        std::thread::sleep(core::time::Duration::from_millis(tick));
+                        continue;
+                    }
+                }
+            } else {
+                recovered = true;
+            }
+        }
         if has_store(&*host)
             && let Ok((asks, config)) = open(&*host)
         {
             tick = config.tick();
+            match asks.recover_stale_external(crate::now_ms()) {
+                Ok(expired) if !expired.is_empty() => {
+                    let moved: Vec<Changed> = expired
+                        .iter()
+                        .map(|ask| Changed {
+                            id: ask.id(),
+                            revision: ask.revision,
+                            state: ask.state,
+                            by: Author::Agent,
+                        })
+                        .collect();
+                    tell(context, &*host, &moved);
+                }
+                Ok(_) => {}
+                Err(why) => tracing::warn!("stale external claims could not be recovered: {why:?}"),
+            }
             match asks.all() {
                 Ok(all) => {
                     tell_of_others(context, &*host, &config, &all);
@@ -264,6 +316,12 @@ fn continue_now(
             );
         }
     };
+    if !(ask.waiting() && ask.sending == Sending::Idle) {
+        return ControlReply::refused(
+            Why::Refused,
+            format!("the ask {} has no waiting answer to deliver", ask.id()),
+        );
+    }
     let Some(agent) = ask.agent.clone() else {
         return ControlReply::refused(
             Why::Refused,
@@ -361,7 +419,12 @@ impl SessionService for AsksService {
                 .map(workspace::key)
                 .unwrap_or_default(),
         };
-        let done = tools::run(&asks, &config, &who, &call, crate::now_ms());
+        let source = if host.owns_state() {
+            ClaimSource::Host
+        } else {
+            ClaimSource::External
+        };
+        let done = tools::run_as(&asks, &config, &who, source, &call, crate::now_ms());
         tell(&context, &*host, &done.moved);
         if let Some(id) = &done.added {
             left_for_person(&*host, &config, &who, id);
@@ -394,10 +457,16 @@ impl SessionService for AsksService {
         _reach: &dyn HostReach,
     ) -> Result<(), ProviderError> {
         let host = host_of(&context)?;
-        if let Ok((asks, _)) = open(&*host) {
-            let moved = tools::written_to_agent(&asks, &receipt, written, crate::now_ms());
-            tell(&context, &*host, &moved);
-        }
+        let (asks, _) = open(&*host).map_err(|why| {
+            tracing::warn!("the asks delivery receipt could not be recorded: {why}");
+            ProviderError::new(Code::GUATIAO_ERR_INTERNAL, &why)
+        })?;
+        let moved =
+            tools::written_to_agent(&asks, &receipt, written, crate::now_ms()).map_err(|why| {
+                tracing::warn!("{why}");
+                ProviderError::new(Code::GUATIAO_ERR_INTERNAL, &why)
+            })?;
+        tell(&context, &*host, &moved);
         Ok(())
     }
 
