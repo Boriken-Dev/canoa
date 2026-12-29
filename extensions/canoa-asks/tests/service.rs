@@ -127,8 +127,10 @@ const QUIET: &str = r#"{"tick_ms":3600000}"#;
 struct Rig {
     host: Arc<TestHost>,
     context: Context,
-    _registration: Registration,
+    registration: Option<Registration>,
     base: PathBuf,
+    /// Whether this rig made `base`, and removes it: one made over another's home does not.
+    made: bool,
 }
 
 impl Rig {
@@ -143,7 +145,9 @@ impl Rig {
             FOLDERS.fetch_add(1, Ordering::SeqCst)
         ));
         std::fs::create_dir_all(&base).unwrap();
-        Self::over(base, windows)
+        let mut rig = Self::over(base, windows);
+        rig.made = true;
+        rig
     }
 
     fn over(base: PathBuf, windows: bool) -> Self {
@@ -164,8 +168,9 @@ impl Rig {
         Self {
             context: registration.context(),
             host,
-            _registration: registration,
+            registration: Some(registration),
             base,
+            made: false,
         }
     }
 
@@ -299,8 +304,11 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        // Only the rig that made the folder removes it: another over the same home ends first.
-        let _ = std::fs::remove_dir_all(self.base.join("home"));
+        // The host is let go first, so that no file of its is open in the folder.
+        drop(self.registration.take());
+        if self.made {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
     }
 }
 
