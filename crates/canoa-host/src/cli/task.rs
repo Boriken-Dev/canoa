@@ -86,7 +86,8 @@ pub(super) struct TaskArgs {
     /// that has room nothing is started (status 10 when usage ran out, else 4).
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
     pub(super) send: Option<String>,
-    /// With --send to a run that ended: while no member of its role has room, wait for one instead of refusing.
+    /// With --send to a run that ended: while no member of its role (or, for a run given to an agent, its login) has room, wait
+    /// instead of refusing.
     #[arg(long, requires = "send")]
     pub(super) wait_for_room: bool,
     /// With --send to a run that ended: the follow-up leaves out of its role the members on the agent entry or account NAME,
@@ -1770,15 +1771,297 @@ fn ended_row(
 
 /// How long a `--wait-for-room` waits between two looks, and how long a refused try is left before the next.
 const ROOM_STEP: Duration = Duration::from_secs(30);
+/// How long a follow-up of a run given to an agent waits at most for its login's provider to answer a usage reading.
+const LOGIN_READ_LIMIT: Duration = Duration::from_secs(10);
+
+/// Why a run given to an agent by name cannot be followed up yet: its login is out of usage until `until` (Unix seconds).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LoginUsedUp {
+    what: String,
+    until: i64,
+}
+
+/// Milliseconds of a database `Timestamp`.
+fn read_ms(at: coqui_acp_api::guatiao::Timestamp) -> i64 {
+    at.seconds()
+        .saturating_mul(1000)
+        .saturating_add(i64::from(at.nanoseconds() / 1_000_000))
+}
+
+/// Whether the login of a run given to an agent by name is known to be out of usage at `now_secs` (Unix seconds on the run's
+/// clock), and until when. A newest reading taken after the run ended that shows room lifts any refill the row named; a time
+/// that has passed, or none known, starts the follow-up (`None`).
+fn login_used_up(
+    row_ran_out: Option<&crate::delegate::run::RanOut>,
+    row_ended_ms: i64,
+    last: Option<&runs::readings::Last>,
+    limits: &[runs::readings::Limit],
+    model: Option<&str>,
+    now_secs: i64,
+) -> Option<LoginUsedUp> {
+    let row_refill = row_ran_out.and_then(|out| {
+        out.refills_at
+            .filter(|&at| at > now_secs)
+            .map(|until| LoginUsedUp {
+                what: out.what.clone(),
+                until,
+            })
+    });
+    if let Some(last) = last
+        && let Some(report) = last.report.as_ref().filter(|report| report.supported)
+    {
+        let newer_than_row = read_ms(last.read_at) > row_ended_ms;
+        if runs::readings::shows_room(report, model, now_secs) {
+            if row_ran_out.is_none() || newer_than_row {
+                return None;
+            }
+        } else if let Some(reason) = runs::readings::blocker(report, model, now_secs)
+            && let Some(until) = reason.until().filter(|&at| at > now_secs)
+        {
+            let from_reading = LoginUsedUp {
+                what: reason.text(),
+                until,
+            };
+            return Some(match row_refill {
+                Some(from_row) if !newer_than_row => from_row,
+                _ => from_reading,
+            });
+        }
+    }
+    if let Some(from_row) = row_refill {
+        return Some(from_row);
+    }
+    limits
+        .iter()
+        .filter(|limit| limit.holds(model, last, now_secs) && limit.until != i64::MAX)
+        .map(|limit| limit.until)
+        .max()
+        .map(|until| LoginUsedUp {
+            what: "a turn on it was refused for a limit".to_owned(),
+            until,
+        })
+}
+
+/// An account a follow-up may go to, as canoa.cfg names it, to read its usage by.
+type Account = (String, crate::config::AccountConfig);
+
+/// The logins a follow-up of a run given to `agent`, which ran on `login`, may go to: every account of the pool the entry runs
+/// on when `login` is one of them, since a pool moves a session to its next account; else `login` alone. No account where
+/// canoa.cfg has none for the login or `agent` is no harness: then only what is already kept of it is read.
+fn follow_up_logins(
+    config: &crate::config::Config,
+    agent: &str,
+    login: &str,
+) -> Vec<(String, Option<Account>)> {
+    use crate::config::{AccountConfig, EntryKind};
+    let Some(EntryKind::Harness {
+        harness,
+        options,
+        accounts,
+        ..
+    }) = config
+        .entries
+        .iter()
+        .find(|entry| entry.name == agent)
+        .map(|entry| &entry.kind)
+    else {
+        return vec![(login.to_owned(), None)];
+    };
+    let account_of = |name: &str| -> Option<(String, Option<Account>)> {
+        let account = if name == coqui_acp_api::LOCAL_ACCOUNT {
+            let mut local = AccountConfig::local(harness);
+            if let Some(folder) = &options.login_dir {
+                local.id = crate::kind::login_dir::usage_id(folder, harness);
+            }
+            local
+        } else {
+            config.accounts.get(name)?.clone()
+        };
+        let login = runs::seats::account_login(name, &account);
+        Some((login, Some((name.to_owned(), account))))
+    };
+    let pool = accounts.first().and_then(|name| config.pools.get(name));
+    let pooled: Vec<_> = pool
+        .into_iter()
+        .flat_map(|pool| &pool.accounts)
+        .filter_map(|name| account_of(name))
+        .collect();
+    if pooled.iter().any(|(each, _)| each == login) {
+        return pooled;
+    }
+    let own = account_of(login)
+        .or_else(|| account_of(coqui_acp_api::LOCAL_ACCOUNT).filter(|(each, _)| each == login));
+    vec![own.unwrap_or_else(|| (login.to_owned(), None))]
+}
+
+/// Asks the provider of `account` for its newest usage reading, bounded by [`LOGIN_READ_LIMIT`], and keeps a report that came
+/// back under `login` in `rows` for every process of the home. A reading that fails or times out leaves any prior one.
+fn refresh_login_reading(
+    config: &crate::config::Config,
+    home: &Home,
+    rows: &Runs,
+    readings: &runs::readings::Readings,
+    (login, (name, account)): (&str, &Account),
+) {
+    let Ok(store) = crate::accounts::Accounts::open(config, home.dir()) else {
+        return;
+    };
+    let (config, name, account) = (config.clone(), name.clone(), account.clone());
+    let (sender, receiver) = mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("canoa-follow-usage".to_owned())
+        .spawn(move || {
+            let read = crate::options::usage_report_for(
+                &config,
+                (&name, &account),
+                &store,
+                &crate::options::limits::Endpoints::default(),
+            )
+            .map(|read| read.report);
+            let _ = sender.send(read);
+        });
+    if let Ok(Ok(report)) = receiver.recv_timeout(LOGIN_READ_LIMIT)
+        && let Err(error) = readings.record(rows, login, Ok(&report))
+    {
+        tracing::warn!("a usage reading was not kept: {error}");
+    }
+}
+
+/// Waits up to [`ROOM_STEP`] in [`POLL`] steps, ending early once `until` (Unix seconds on the run's clock) has passed or `ready`
+/// says to look again now.
+fn wait_step(until: Option<i64>, mut ready: impl FnMut() -> bool) {
+    let end = std::time::Instant::now() + ROOM_STEP;
+    while std::time::Instant::now() < end {
+        if until.is_some_and(|at| clock::now_ms() / 1000 >= at) || ready() {
+            return;
+        }
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        std::thread::sleep(left.min(POLL));
+    }
+}
+
+/// Holds back the follow-up of a run given to an agent by name (`row.role.is_none()`) while every login it may go to is known to
+/// be out of usage: refuses with [`runs::EXIT_USED_UP`] without `wait`, or waits with `wait` until the first refill, or a newer
+/// reading that shows room.
+fn wait_for_named_login(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    config: &crate::config::Config,
+    row: &Run,
+    wait: bool,
+) -> Result<(), Failed> {
+    let row_ran_out = task_of(row).and_then(|task| {
+        let kept = task.metadata.as_ref()?.get(crate::delegate::run::RAN_OUT)?;
+        serde_json::from_value::<crate::delegate::run::RanOut>(kept.clone()).ok()
+    });
+    let row_ended_ms = row.ended.unwrap_or(row.created);
+    let agent = row.agent.as_deref().unwrap_or_default();
+    let ran_on = row
+        .login
+        .clone()
+        .or_else(|| runs::seats::login_of(config, agent, None))
+        .unwrap_or_default();
+    let logins = follow_up_logins(config, agent, &ran_on);
+    let readings = runs::readings::Readings::new().ok();
+    let last_of = |login: &str| readings.as_ref()?.last(rows, login).ok().flatten();
+    let mut tried = std::collections::BTreeMap::<&str, std::time::Instant>::new();
+    let mut said = false;
+    loop {
+        let mut out = Vec::new();
+        for (login, account) in &logins {
+            let ran_out = row_ran_out.as_ref().filter(|_| *login == ran_on);
+            let mut last = last_of(login);
+            let stale = last.as_ref().is_none_or(|last| {
+                !last.fresh() || (ran_out.is_some() && read_ms(last.read_at) <= row_ended_ms)
+            });
+            let may_try = tried
+                .get(login.as_str())
+                .is_none_or(|at| at.elapsed() >= runs::readings::FRESH);
+            if stale
+                && may_try
+                && let (Some(readings), Some(account)) = (readings.as_ref(), account)
+            {
+                refresh_login_reading(config, home, rows, readings, (login, account));
+                tried.insert(login, std::time::Instant::now());
+                last = last_of(login);
+            }
+            let limits = readings
+                .as_ref()
+                .and_then(|readings| readings.limits(rows, login).ok())
+                .unwrap_or_default();
+            let Some(blocked) = login_used_up(
+                ran_out,
+                row_ended_ms,
+                last.as_ref(),
+                &limits,
+                row.model.as_deref(),
+                clock::now_ms() / 1000,
+            ) else {
+                return Ok(());
+            };
+            out.push((blocked, login.as_str(), last.map(|last| last.read_at)));
+        }
+        // The one that refills first says until when.
+        let Some((blocked, login, _)) = out.iter().min_by_key(|(blocked, ..)| blocked.until) else {
+            return Ok(());
+        };
+        let shown = if login.is_empty() {
+            "the run's login".to_owned()
+        } else {
+            format!("login {}", runs::seats::shown_login(login))
+        };
+        let until = crate::utc::rfc3339_unix(blocked.until);
+        if !wait {
+            return Err(ending(
+                runs::EXIT_USED_UP,
+                format!(
+                    "run {} was not followed up: {shown} ran out of usage ({}); it refills at {until}",
+                    row.id, blocked.what
+                ),
+            ));
+        }
+        if !said {
+            said = true;
+            front.say(&format!(
+                "waiting for room for a follow-up of run {} until {until}: {shown} ran out of usage ({})",
+                row.id, blocked.what
+            ));
+        }
+        wait_step(Some(blocked.until), || {
+            out.iter()
+                .any(|(_, login, seen)| last_of(login).map(|now| now.read_at) != *seen)
+        });
+    }
+}
 
 /// [`follow_up`], taken out again when the role refuses it for lack of room: a refused try leaves no run. With `wait` it is then
-/// tried again until a member has room.
+/// tried again until a member has room. A run given to an agent by name waits for (or refuses until) its login's refill or a
+/// newer reading with room before starting a runner.
 fn follow_up_when(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
     row: &Run,
     (text, wait, left_out): (&str, bool, Option<&[String]>),
 ) -> Result<super::run::Begun, Failed> {
+    if row.role.is_none() {
+        let (config, _) = check_follow_up(front, (home, rows), row, (text, left_out, true))?;
+        if let Some(already) = &row.followed_by
+            && let Some(prior) = rows.get(already).map_err(Failed::run)?
+        {
+            let now = rows.now().map_err(Failed::run)?;
+            if prior.session_id.is_some() || !state::is_final(shown_of(home, &prior, now)) {
+                return Err(ending(
+                    runs::EXIT_USAGE,
+                    format!(
+                        "run {} is already followed up by run {already}: send to that one",
+                        row.id
+                    ),
+                ));
+            }
+        }
+        wait_for_named_login(front, (home, rows), &config, row, wait)?;
+        return follow_up(front, (home, rows), row, (text, left_out, false));
+    }
     let mut said = false;
     // A new list is checked, and warned of, once.
     let mut unchecked = true;
@@ -1822,7 +2105,7 @@ fn follow_up_when(
                     row.id
                 ));
             }
-            std::thread::sleep(ROOM_STEP);
+            wait_step(None, || false);
             continue;
         }
         let (status, what) = if used_up {
@@ -1840,17 +2123,14 @@ fn follow_up_when(
     }
 }
 
-/// Words to a run that ended or was lost: a follow-up, a new run that goes on with the session of the agent, in the same
-/// context, on the same login while that has room, under the canoa.cfg the run was started with, through a runner of its own.
-/// Its id is printed. A run is followed up once: of two sent at once, one starts and the other is told its id; one that ended
-/// before its agent opened the session counts for nothing. It is as deep in runs as the run, or as this process's place makes
-/// it, whichever is deeper, and `max_depth` refuses it as it refuses `run`.
-fn follow_up(
+/// Checks everything that would refuse a follow-up whatever the room of its login or role: the session, the message, canoa.cfg,
+/// `--not` and the depth in runs.
+fn check_follow_up(
     front: &dyn Front,
-    (home, rows): (&Home, &Runs),
+    (_, rows): (&Home, &Runs),
     row: &Run,
     (text, given, check): (&str, Option<&[String]>, bool),
-) -> Result<super::run::Begun, Failed> {
+) -> Result<(crate::config::Config, u32), Failed> {
     if row.session_id.is_none() {
         return Err(ending(
             runs::EXIT_USAGE,
@@ -1891,6 +2171,21 @@ fn follow_up(
             .unwrap_or(1),
     );
     super::run::within_depth(&config, row.role.as_deref(), depth, "this follow-up")?;
+    Ok((config, depth))
+}
+
+/// Words to a run that ended or was lost: a follow-up, a new run that goes on with the session of the agent, in the same
+/// context, on the same login while that has room, under the canoa.cfg the run was started with, through a runner of its own.
+/// Its id is printed. A run is followed up once: of two sent at once, one starts and the other is told its id; one that ended
+/// before its agent opened the session counts for nothing. It is as deep in runs as the run, or as this process's place makes
+/// it, whichever is deeper, and `max_depth` refuses it as it refuses `run`.
+fn follow_up(
+    front: &dyn Front,
+    (home, rows): (&Home, &Runs),
+    row: &Run,
+    (text, given, check): (&str, Option<&[String]>, bool),
+) -> Result<super::run::Begun, Failed> {
+    let (_, depth) = check_follow_up(front, (home, rows), row, (text, given, check))?;
     let id = runs::new_id();
     crate::control::owned_dir(&runs::run_dir(home.dir(), &id)).map_err(Failed::run)?;
     let follow_up = Run {
@@ -2293,5 +2588,124 @@ mod tests {
         });
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(waited.map(|row| row.id).ok().as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_follow_up_looks_at_every_account_of_a_pool_and_else_at_the_login_it_ran_on() {
+        let dir = std::env::temp_dir().join(format!("canoa-follow-logins-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("made");
+        let text = "[host.accounts.ana]\nkind = \"claude-login\"\nid = \"id-ana\"\n\
+             [host.accounts.bo]\nkind = \"claude-login\"\nid = \"id-bo\"\n\
+             [host.pools.both]\nstandard = \"anthropic-api\"\naccounts = [\"ana\", \"bo\"]\n\
+             [host.agents.pooled]\nharness = \"claude\"\naccounts = [\"both\"]\n\
+             [host.agents.listed]\nharness = \"claude\"\naccounts = [\"ana\", \"bo\"]\n\
+             [host.agents.plain]\nprogram = \"agent\"\n";
+        let config = crate::config::Config::from_str_in(text, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = config.expect("parses");
+        let logins = |agent: &str, login: &str| {
+            super::follow_up_logins(&config, agent, login)
+                .into_iter()
+                .map(|(login, account)| (login, account.map(|(name, _)| name)))
+                .collect::<Vec<_>>()
+        };
+        let named = |name: &str| (name.to_owned(), Some(name.to_owned()));
+        assert_eq!(logins("pooled", "bo"), [named("ana"), named("bo")]);
+        // Accounts an entry only lists are a client's choice, not a pool: the run's own alone.
+        assert_eq!(logins("listed", "bo"), [named("bo")]);
+        assert_eq!(
+            logins("listed", "local:claude"),
+            [("local:claude".to_owned(), Some("local".to_owned()))]
+        );
+        assert_eq!(logins("listed", "gone"), [("gone".to_owned(), None)]);
+        assert_eq!(
+            logins("plain", "agent:plain"),
+            [("agent:plain".to_owned(), None)]
+        );
+    }
+
+    #[test]
+    fn named_login_refill_honors_row_reading_and_passed_or_unknown_times() {
+        use crate::delegate::run::RanOut;
+        use crate::run::readings::Last;
+        use coqui_acp_api::guatiao::Timestamp;
+        use coqui_acp_api::{Bucket, Refill, UsageReport};
+
+        let now = 1_800_000_000_i64;
+        let ended_ms = (now - 10) * 1000;
+        let ran_out = |refills_at: Option<i64>| RanOut {
+            what: "its five_hour allowance".to_owned(),
+            refills_at,
+            no_other: None,
+            report: None,
+        };
+        let at = |seconds| Timestamp::from_unix(seconds, 0).expect("a time");
+        let reading = |read_at_secs: i64, used: u64, resets_at: Option<i64>| {
+            let mut bucket = Bucket::new("five_hour");
+            bucket.limit = Some(100);
+            bucket.used = Some(used);
+            bucket.refill = Refill::FixedWindow {
+                length: None,
+                resets_at,
+            };
+            let mut report = UsageReport::new();
+            report.buckets = vec![bucket];
+            Last {
+                report: Some(report),
+                read_at: at(read_at_secs),
+                now: at(now),
+                why: None,
+                limited_at: None,
+            }
+        };
+
+        // Row names a future refill and no reading is present: blocked until that time.
+        let out = ran_out(Some(now + 1800));
+        assert_eq!(
+            login_used_up(Some(&out), ended_ms, None, &[], None, now),
+            Some(LoginUsedUp {
+                what: "its five_hour allowance".to_owned(),
+                until: now + 1800,
+            })
+        );
+        // Passed refill time or none known: starts.
+        assert_eq!(
+            login_used_up(Some(&ran_out(Some(now))), ended_ms, None, &[], None, now),
+            None
+        );
+        assert_eq!(
+            login_used_up(Some(&ran_out(None)), ended_ms, None, &[], None, now),
+            None
+        );
+        // Reading older than when the run ended does not override the row's refill.
+        let older_room = reading(now - 60, 20, Some(now + 1800));
+        assert_eq!(
+            login_used_up(Some(&out), ended_ms, Some(&older_room), &[], None, now)
+                .map(|blocked| blocked.until),
+            Some(now + 1800)
+        );
+        // Reading newer than when the run ended that shows room lifts it.
+        let newer_room = reading(now - 2, 20, Some(now + 1800));
+        assert_eq!(
+            login_used_up(Some(&out), ended_ms, Some(&newer_room), &[], None, now),
+            None
+        );
+        // Completed run (no row ran_out), reading says 0 left with a future reset: blocked until reset.
+        let full_future = reading(now - 5, 100, Some(now + 900));
+        assert_eq!(
+            login_used_up(None, ended_ms, Some(&full_future), &[], None, now)
+                .map(|blocked| blocked.until),
+            Some(now + 900)
+        );
+        // Same reading once reset has passed, or with no reset known: starts.
+        assert_eq!(
+            login_used_up(None, ended_ms, Some(&full_future), &[], None, now + 900),
+            None
+        );
+        let full_unknown = reading(now - 5, 100, None);
+        assert_eq!(
+            login_used_up(None, ended_ms, Some(&full_unknown), &[], None, now),
+            None
+        );
     }
 }

@@ -347,9 +347,9 @@ impl Readings {
     }
 }
 
-/// Whether `report` says a turn on `model` can run now: it gives a figure for it, and no bucket of its is used up. When no bucket
-/// names `model` (a full id beside a window called `opus`, or no model at all), any of them may be its, so each counts.
-pub(crate) fn shows_room(report: &UsageReport, model: Option<&str>, now: i64) -> bool {
+/// `report` with every model-specific bucket widened to cover any turn when no bucket literally names `model` (such as a full
+/// model id beside a window called `opus`, or no model at all).
+fn widen(report: &UsageReport, model: Option<&str>) -> UsageReport {
     let named = report.buckets.iter().any(|bucket| {
         matches!(&bucket.models, Coverage::Only { models }
             if model.is_some_and(|asked| models.iter().any(|each| each == asked)))
@@ -362,16 +362,37 @@ pub(crate) fn shows_room(report: &UsageReport, model: Option<&str>, now: i64) ->
             }
         }
     }
+    report
+}
+
+/// Whether `report` says a turn on `model` can run now: it gives a figure for it, and no bucket of its is used up. When no bucket
+/// names `model` (a full id beside a window called `opus`, or no model at all), any of them may be its, so each counts.
+pub(crate) fn shows_room(report: &UsageReport, model: Option<&str>, now: i64) -> bool {
+    let widened = widen(report, model);
     let counted = |bucket: &Bucket| match &bucket.models {
         Coverage::Only { models } => model.is_some_and(|asked| models.iter().any(|m| m == asked)),
         _ => true,
     };
-    report.supported
-        && report
+    widened.supported
+        && widened
             .buckets
             .iter()
             .any(|bucket| counted(bucket) && UsageReport::fraction_permille(bucket).is_some())
-        && policy::blocker(&Standing::new().usage(Usage::Known(report)), model, now).is_none()
+        && policy::blocker(&Standing::new().usage(Usage::Known(widened)), model, now).is_none()
+}
+
+/// What in `report` holds a turn on `model` at `now` back, if any bucket is used up and has not refilled yet, by the same
+/// model-matching rule as [`shows_room`].
+pub(crate) fn blocker(
+    report: &UsageReport,
+    model: Option<&str>,
+    now: i64,
+) -> Option<coqui_acp_pool::Reason> {
+    if !report.supported {
+        return None;
+    }
+    let widened = widen(report, model);
+    policy::blocker(&Standing::new().usage(Usage::Known(widened)), model, now)
 }
 
 std::thread_local! {

@@ -1,9 +1,16 @@
 //! A run whose member runs out of usage during a turn and has nobody to go on: it fails with a status of its own, and the
 //! limit's words are nowhere a reader or a model would take them from.
 
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
-use super::{FULL_ACCESS, Place, example, quoted, said};
+use super::{
+    FULL_ACCESS, Place, claude_entry, claude_login, claude_program, example, quoted, said,
+};
 
 /// The words Codex's stand-in ends a `limit` turn with.
 const LIMIT_WORDS: &str = "hit your usage limit";
@@ -340,4 +347,247 @@ fn a_message_no_member_can_take_is_refused_as_out_of_usage_and_leaves_no_run() {
     let after = place.tasks();
     assert_eq!(after.len(), 1, "{after:?}");
     assert_eq!(after[id]["followed_by"], Value::Null, "{after:?}");
+}
+
+/// What the usage stand-in answers: `None` answers 503, `Some((used, resets_at))` answers 200 with a `five_hour` bucket.
+type Reply = Arc<Mutex<Option<(f64, Option<&'static str>)>>>;
+
+/// Stand-in Claude usage endpoint whose response a test changes as it runs.
+fn mutable_usage() -> (String, Reply) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+    let address = format!("http://{}", listener.local_addr().expect("an address"));
+    let state = Reply::default();
+    let shared = Arc::clone(&state);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let reply = *shared.lock().expect("not poisoned");
+            std::thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut byte = [0_u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if stream.read(&mut byte).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                match reply {
+                    None => {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                    }
+                    Some((used, resets_at)) => {
+                        let body = serde_json::json!({
+                            "five_hour": { "utilization": used, "resets_at": resets_at }
+                        })
+                        .to_string();
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                    }
+                }
+            });
+        }
+    });
+    (address, state)
+}
+
+/// Starts `canoa run --agent AGENT` with `brief` and waits for it to end.
+fn agent_run(place: &Place, agent: &str, brief: &str) -> std::process::Output {
+    let file = place.scratch.0.join(format!("brief-{agent}.txt"));
+    std::fs::write(&file, brief).expect("written");
+    let work = place.work();
+    place
+        .command(&[
+            "run",
+            "--agent",
+            agent,
+            "--cwd",
+            work.to_str().expect("text"),
+            "--brief",
+            file.to_str().expect("text"),
+        ])
+        .env("STANDIN_TRANSCRIPTS", "1")
+        .output()
+        .expect("ended")
+}
+
+/// Reads lines from `err` until one contains both `a` and `b`, or panics after 30 s.
+fn wait_stderr(err: &mut BufReader<std::process::ChildStderr>, a: &str, b: &str) -> String {
+    let until = Instant::now() + Duration::from_secs(30);
+    let mut seen = String::new();
+    while Instant::now() < until {
+        let mut line = String::new();
+        let read = err.read_line(&mut line).unwrap_or(0);
+        if read == 0 {
+            break;
+        }
+        seen.push_str(&line);
+        if seen.contains(a) && seen.contains(b) {
+            return seen;
+        }
+    }
+    panic!("stderr never showed {a:?} and {b:?}: {seen}");
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "test-clock"),
+    ignore = "needs the test-clock feature (--all-features)"
+)]
+fn a_follow_up_to_an_agent_run_that_ran_out_refuses_until_refill_and_waits_with_wait_for_room() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let logins = place.scratch.0.join("logins");
+    let ana = claude_login(&logins, ".claude-ana", "CANARY-ana-1");
+    let bo = claude_login(&logins, ".claude-bo", "CANARY-bo-2");
+    let ce = claude_login(&logins, ".claude-ce", "CANARY-ce-3");
+    let (usage_ana, reply_ana) = mutable_usage();
+    let (usage_bo, reply_bo) = mutable_usage();
+    std::fs::write(
+        place.config(),
+        format!(
+            "{FULL_ACCESS}{}{}{}[host.roles.check]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
+            claude_entry("claude-ana", &program, &ana, &usage_ana),
+            claude_entry("claude-bo", &program, &bo, &usage_bo),
+            claude_entry("claude-ce", &program, &ce, "http://127.0.0.1:9"),
+        ),
+    )
+    .expect("written");
+
+    // 1. Named-agent run ends out of usage with a known refill time (2100-01-01T00:00:00Z).
+    let out = agent_run(&place, "claude-ana", "limit, half way");
+    assert_eq!(out.status.code(), Some(10), "{}", said(&out));
+    let id = place.tasks().keys().next().expect("the run").clone();
+
+    // Without --wait-for-room: refused at once with exit 10 and the refill time, leaving no follow-up.
+    let refused = place.run(&["task", &id, "--send", "carry on"]);
+    assert_eq!(refused.status.code(), Some(10), "{}", said(&refused));
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        why.contains("ran out of usage") && why.contains("2100-01-01T00:00:00Z"),
+        "{why}"
+    );
+    assert_eq!(place.tasks().len(), 1);
+    assert_eq!(place.tasks()[&id]["followed_by"], Value::Null);
+
+    // 2. With --wait-for-room: waits, says until when, and starts once the clock passes the refill.
+    let mut waiting = place
+        .command(&["task", &id, "--send", "carry on", "--wait-for-room"])
+        .env("STANDIN_TRANSCRIPTS", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut err = BufReader::new(waiting.stderr.take().expect("stderr"));
+    wait_stderr(&mut err, "waiting for room", "2100-01-01T00:00:00Z");
+    assert!(
+        waiting.try_wait().expect("checked").is_none(),
+        "must still be waiting before refill"
+    );
+    assert_eq!(place.tasks().len(), 1, "no follow-up before refill");
+    // Advance past 2100-01-01T00:00:00Z on the test clock.
+    place.ahead(2_500_000_000);
+    let output = waiting.wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let next = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let waited = finished(&place, &next);
+    assert_eq!(waited.status.code(), Some(0), "{}", said(&waited));
+    assert!(
+        String::from_utf8_lossy(&waited.stdout).contains("Done: carry on"),
+        "{}",
+        said(&waited)
+    );
+
+    // 3. With --wait-for-room: wakes early when the login's newest reading says there is room.
+    place.ahead(0);
+    let before = place.tasks();
+    let out2 = agent_run(&place, "claude-ana", "limit, half way");
+    assert_eq!(out2.status.code(), Some(10), "{}", said(&out2));
+    let id2 = place
+        .tasks()
+        .keys()
+        .find(|each| !before.contains_key(*each))
+        .expect("the second run")
+        .clone();
+    let mut waiting2 = place
+        .command(&["task", &id2, "--send", "room now", "--wait-for-room"])
+        .env("STANDIN_TRANSCRIPTS", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut err2 = BufReader::new(waiting2.stderr.take().expect("stderr"));
+    wait_stderr(&mut err2, "waiting for room", "2100-01-01T00:00:00Z");
+    assert!(waiting2.try_wait().expect("checked").is_none());
+    // A newer reading reports 80% left -> wakes up even though the clock is still before 2100.
+    *reply_ana.lock().expect("not poisoned") = Some((20.0, Some("2100-01-01T00:00:00Z")));
+    let listed = place.run(&["roles"]);
+    assert_eq!(listed.status.code(), Some(0), "{}", said(&listed));
+    let output2 = waiting2.wait_with_output().expect("ended");
+    assert_eq!(output2.status.code(), Some(0), "{}", said(&output2));
+    let next2 = String::from_utf8_lossy(&output2.stdout).trim().to_owned();
+    let waited2 = finished(&place, &next2);
+    assert_eq!(waited2.status.code(), Some(0), "{}", said(&waited2));
+    assert!(
+        String::from_utf8_lossy(&waited2.stdout).contains("Done: room now"),
+        "{}",
+        said(&waited2)
+    );
+
+    // 4. A completed named-agent run whose login's newest reading says 0 left with a future reset
+    //    is refused with exit 10 and that time, and starts once the time has passed.
+    let before = place.tasks();
+    let asked_bo = agent_run(&place, "claude-bo", "Say hello");
+    assert_eq!(asked_bo.status.code(), Some(5), "{}", said(&asked_bo));
+    let id_bo = place
+        .tasks()
+        .keys()
+        .find(|each| !before.contains_key(*each))
+        .expect("bo's run")
+        .clone();
+    let ok_bo = finished(&place, &id_bo);
+    assert_eq!(ok_bo.status.code(), Some(0), "{}", said(&ok_bo));
+    *reply_bo.lock().expect("not poisoned") = Some((100.0, Some("2099-01-01T05:00:00Z")));
+    let refused_bo = place.run(&["task", &id_bo, "--send", "after full"]);
+    assert_eq!(refused_bo.status.code(), Some(10), "{}", said(&refused_bo));
+    let why_bo = String::from_utf8_lossy(&refused_bo.stderr);
+    assert!(why_bo.contains("2099-01-01T05:00:00Z"), "{why_bo}");
+    assert_eq!(place.tasks()[&id_bo]["followed_by"], Value::Null);
+    // Once the reset time has passed on the clock, it starts.
+    place.ahead(2_400_000_000);
+    let sent_bo = place
+        .command(&["task", &id_bo, "--send", "after full"])
+        .env("STANDIN_TRANSCRIPTS", "1")
+        .output()
+        .expect("sent");
+    assert_eq!(sent_bo.status.code(), Some(0), "{}", said(&sent_bo));
+    let next_bo = String::from_utf8_lossy(&sent_bo.stdout).trim().to_owned();
+    let waited_bo = finished(&place, &next_bo);
+    assert_eq!(waited_bo.status.code(), Some(0), "{}", said(&waited_bo));
+
+    // 5. A run that ran out with no known refill time starts at once.
+    place.ahead(0);
+    let before = place.tasks();
+    let plain = agent_run(&place, "claude-ce", "limit, plainly");
+    assert_eq!(plain.status.code(), Some(10), "{}", said(&plain));
+    let id_ce = place
+        .tasks()
+        .keys()
+        .find(|each| !before.contains_key(*each))
+        .expect("ce's run")
+        .clone();
+    let sent_ce = place
+        .command(&["task", &id_ce, "--send", "carry on"])
+        .env("STANDIN_TRANSCRIPTS", "1")
+        .output()
+        .expect("sent");
+    assert_eq!(sent_ce.status.code(), Some(0), "{}", said(&sent_ce));
+    let next_ce = String::from_utf8_lossy(&sent_ce.stdout).trim().to_owned();
+    let waited_ce = finished(&place, &next_ce);
+    assert_eq!(waited_ce.status.code(), Some(0), "{}", said(&waited_ce));
 }
