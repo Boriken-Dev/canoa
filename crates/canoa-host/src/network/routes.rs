@@ -421,13 +421,21 @@ impl Drop for Hold {
             .unwrap_or_else(PoisonError::into_inner)
             .push(Arc::clone(&held));
         let idle = self.idle;
+        // The timer only names the lease: `KEPT` alone holds it, so what is taken out of there ends at once.
+        let named = Arc::downgrade(&held);
+        drop(held);
         let spawned = std::thread::Builder::new()
             .name("route-lease-idle".to_owned())
             .spawn(move || {
                 std::thread::sleep(idle);
                 let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-                if let Some(at) = kept.iter().position(|each| Arc::ptr_eq(each, &held)) {
-                    kept.remove(at);
+                if let Some(at) = kept
+                    .iter()
+                    .position(|each| std::ptr::eq(Arc::as_ptr(each), named.as_ptr()))
+                {
+                    let let_go = kept.remove(at);
+                    drop(kept);
+                    drop(let_go);
                 }
             });
         if spawned.is_err() {

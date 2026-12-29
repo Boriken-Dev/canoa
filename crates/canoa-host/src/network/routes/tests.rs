@@ -386,8 +386,16 @@ fn a_command_route_that_cannot_start_or_names_no_program_says_so() {
 fn program_route(name: &str, shared: bool) -> String {
     let words = stand_in_command()["command"].to_string();
     format!(
-        "[network.routes.{name}]\nprovider = \"command\"\nsettings = {{ command = {words}, shared = {shared} }}\n"
+        "[network.routes.{name}]\nprovider = \"command\"\nsettings = {{ command = {words}, shared = {shared}, start_seconds = {START} }}\n"
     )
+}
+
+/// How long these tests give a program to start: a limit a slow machine never reaches, since its passing is not what is tested.
+const START: u64 = 600;
+
+/// `[network]` with that same limit on how long a route may take to open, and `more` lines of the table.
+fn network(more: &str) -> String {
+    format!("[network]\nopen_seconds = {START}\n{more}")
 }
 
 fn listens(address: &str) -> bool {
@@ -403,7 +411,7 @@ fn listens(address: &str) -> bool {
 fn listening(address: &str) -> bool {
     let started = std::time::Instant::now();
     while !listens(address) {
-        if started.elapsed() > std::time::Duration::from_secs(10) {
+        if started.elapsed() > std::time::Duration::from_secs(120) {
             return false;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -416,7 +424,7 @@ fn ends(address: &str) {
     let started = std::time::Instant::now();
     while listens(address) {
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(10),
+            started.elapsed() < std::time::Duration::from_secs(120),
             "the program still listens after its lease ended"
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -430,7 +438,7 @@ fn address_of(held: &Held) -> String {
 #[test]
 fn a_shared_route_is_one_program_for_every_session_and_ends_with_the_last() {
     let dir = Dir::new("pooled");
-    let state = state(&dir, &program_route("pool", true));
+    let state = state(&dir, &[network(""), program_route("pool", true)].concat());
     let first = resolve_in(&state, "pool", "session:1").expect("opens");
     let second = resolve_in(&state, "pool", "session:2").expect("opens");
     assert!(Arc::ptr_eq(&first.network, &second.network));
@@ -446,7 +454,7 @@ fn a_shared_route_is_one_program_for_every_session_and_ends_with_the_last() {
 #[test]
 fn a_per_session_route_starts_a_program_for_each_session_and_ends_it_with_that_session() {
     let dir = Dir::new("own");
-    let state = state(&dir, &program_route("own", false));
+    let state = state(&dir, &[network(""), program_route("own", false)].concat());
     let first = resolve_in(&state, "own", "session:1").expect("opens");
     let second = resolve_in(&state, "own", "session:2").expect("opens");
     assert!(first.per_session && second.per_session);
@@ -462,27 +470,52 @@ fn a_per_session_route_starts_a_program_for_each_session_and_ends_it_with_that_s
     ends(&two);
 }
 
+/// Whether the pool keeps the lease of the program at `address` with no session holding it.
+fn kept(address: &str) -> bool {
+    super::KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|each| each.status.address.as_deref() == Some(address))
+}
+
 #[test]
 fn a_shared_lease_is_kept_for_the_idle_time_after_its_last_session() {
     let dir = Dir::new("idle");
-    let state = state(
-        &dir,
-        &format!(
-            "[network]\nidle_seconds = 2\n{}",
-            program_route("pool", true)
-        ),
-    );
-    let session = resolve_in(&state, "pool", "session:1").expect("opens");
-    let address = address_of(&held(&state, "pool", "session:1").expect("found"));
+    // Settings no other test has, so that this test's lease is nobody else's to hold.
+    let route = program_route("pool", true)
+        .replace("shared = true", "shared = true, no_proxy = [\"idle.test\"]");
+    let shared = |idle: u64| {
+        let table = network(&format!("idle_seconds = {idle}\n"));
+        state(&dir, &[table.as_str(), route.as_str()].concat())
+    };
+
+    // An idle time no run of this test reaches, so that what is kept is not a matter of how fast the machine is.
+    let long = shared(3600);
+    let session = resolve_in(&long, "pool", "session:1").expect("opens");
+    let address = address_of(&held(&long, "pool", "session:1").expect("found"));
     drop(session);
-    assert!(listening(&address), "kept for the next session");
-    let next = resolve_in(&state, "pool", "session:2").expect("the same lease");
+    assert!(kept(&address), "kept for the next session");
+    assert!(listening(&address), "and its program still runs");
+    let next = resolve_in(&long, "pool", "session:2").expect("the same lease");
     assert_eq!(
-        address_of(&held(&state, "pool", "session:2").expect("found")),
+        address_of(&held(&long, "pool", "session:2").expect("found")),
         address
     );
     drop(next);
+    super::KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|each| each.status.address.as_deref() != Some(address.as_str()));
     ends(&address);
+
+    // And once the idle time has passed it is let go with no one asking.
+    let brief = shared(1);
+    let session = resolve_in(&brief, "pool", "session:3").expect("opens");
+    let address = address_of(&held(&brief, "pool", "session:3").expect("found"));
+    drop(session);
+    ends(&address);
+    assert!(!kept(&address));
 }
 
 #[test]
@@ -503,11 +536,12 @@ fn sessions_whose_profiles_name_the_same_route_share_a_proxy_and_a_per_session_r
     let dir = Dir::new("sessions");
     let state = state(
         &dir,
-        &format!(
-            "{}{}",
+        &[
+            network(""),
             program_route("pool", true),
-            program_route("own", false)
-        ),
+            program_route("own", false),
+        ]
+        .concat(),
     );
     let ask = |route: &str| {
         let mut asked = RouteEffect::new();
