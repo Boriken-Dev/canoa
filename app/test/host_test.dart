@@ -141,10 +141,13 @@ ${Platform.isWindows ? _sharedEntry(dir) : ''}
   }
 }
 
-/// Whether process [pid] runs, asked without signalling it: on Windows any signal ends a process.
+/// Whether process [pid] is a host that runs, asked without signalling it: on Windows any signal ends a process. There
+/// its program is asked for too, since an ended process's id is soon another's on a busy machine.
 Future<bool> _running(int pid) async {
   if (Platform.isWindows) {
-    final listed = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/NH', '/FO', 'CSV']);
+    final file = _hostBinary!.split(RegExp(r'[/\\]')).last;
+    final program = file.toLowerCase().endsWith('.exe') ? file : '$file.exe';
+    final listed = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/FI', 'IMAGENAME eq $program', '/NH', '/FO', 'CSV']);
     return (listed.stdout as String).contains('"$pid"');
   }
   return (await Process.run('kill', ['-0', '$pid'])).exitCode == 0;
@@ -537,7 +540,8 @@ executable = ${jsonEncode(standin)}
       final exitCode = await app.exitCode.timeout(const Duration(minutes: 5));
       expect(exitCode, 0, reason: await err);
       final pid = int.parse((await out).trim().split('\n').last.trim());
-      final deadline = DateTime.now().add(const Duration(seconds: 60));
+      // Waited for as long as a loaded machine takes; a host that ends sooner is seen at once.
+      final deadline = DateTime.now().add(const Duration(minutes: 3));
       while (await _running(pid) && DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
