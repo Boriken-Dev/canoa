@@ -2379,7 +2379,7 @@ fn the_ask_for_the_scope_runs_no_version_of_the_program() {
     let client = support::key();
     host.pair(&client);
     session_when_free((&host, &client), |_, _| ());
-    assert!(!api.lists().is_empty(), "the list was asked");
+    list_asked(&api, 1);
     // The program the session runs on may say its version once; the scope's ask says none.
     assert!(
         recorded(&record, "version_asked") <= 1,
@@ -2487,7 +2487,16 @@ fn an_account_signed_in_again_is_asked_for_its_list_anew() {
         login_again(&host.scratch.0)
     });
     session_when_free((&host, &client), |_, _| ());
+    list_asked(&api, 2);
     assert_eq!(api.lists().len(), 2, "a login made again is listed anew");
+}
+
+/// Waits until the service was asked for its list `times` times: a session is answered after a few seconds with the list or
+/// without it, and the host goes on asking behind it.
+fn list_asked(api: &Api, times: usize) {
+    waits_for("the account's service is asked for its list", || {
+        api.lists().len() >= times
+    });
 }
 
 /// A canoa.cfg with the entry `Claude` on the stand-in, offering the Anthropic key account `one`, whose models are asked of `api`.
