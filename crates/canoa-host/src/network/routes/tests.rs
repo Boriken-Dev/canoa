@@ -167,13 +167,13 @@ fn the_host_and_an_account_leave_by_their_own_routes() {
     let state = state(&world.dir, &text);
     // The host's route is the system's: it has no proxy of its own, so a request of its own would not be sent to this one.
     assert_eq!(state.default, "system");
-    let account = account_network_in(&state, "id-1")
+    let account = network_of_account(&state, "id-1")
         .expect("opens")
         .expect("the account names a route");
     assert_eq!(get(account), Ok("hello".to_owned()));
     assert_eq!(world.proxy.allowed(USER, &password()).len(), 1);
     // An account that names none leaves by the host's route.
-    assert!(account_network_in(&state, "id-2").expect("none").is_none());
+    assert!(network_of_account(&state, "id-2").expect("none").is_none());
 }
 
 #[test]

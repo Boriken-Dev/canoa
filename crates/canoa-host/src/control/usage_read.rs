@@ -71,12 +71,15 @@ pub(super) fn call(
         account.usage_id(),
         records_tokens(&account.kind, kind.as_ref()),
     ));
-    // A figure read by another route than the account has now is not answered from the cache.
+    // A figure read by another route than the account has now is not answered from the cache, and neither is an account whose
+    // route cannot be used.
+    let way = crate::network::routes::account_way(&account.id)
+        .map_err(|failure| (REFUSED, failure.to_string()))?;
     let key = format!(
         "{}\0{}\0{}",
         accounts.home_dir().display(),
         account.usage_id(),
-        crate::network::routes::account_route_mark(&account.id)
+        way.mark()
     );
     // A refresh asked for drops what is held, so a read that then fails is not followed by an answer from the old one.
     let held = if refresh == Some(true) {
@@ -101,13 +104,16 @@ pub(super) fn call(
     } else {
         let store = crate::accounts::Accounts::open(&config, accounts.home_dir())
             .map_err(|error| (REFUSED, error.to_string()))?;
-        let read = crate::options::usage_report_for(
-            &config,
-            (name, &account),
-            &store,
-            &Endpoints::default(),
-        )
-        .map_err(|why| (REFUSED, why))?;
+        let read = way
+            .run(&account.id, || {
+                crate::options::usage_report_for(
+                    &config,
+                    (name, &account),
+                    &store,
+                    &Endpoints::default(),
+                )
+            })
+            .map_err(|why| (REFUSED, why))?;
         if let Some(log) = log {
             log.note_report(
                 &account.usage_id(),

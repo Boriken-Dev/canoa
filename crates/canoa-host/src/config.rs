@@ -192,6 +192,13 @@ impl Config {
     /// [`ConfigError::Parse`] when the store cannot be read or a layer is not of the expected shape, and as
     /// [`Config::from_str_in`].
     pub fn from_store(store: &dyn canoa::config_store::ConfigStore) -> Result<Self, ConfigError> {
+        Self::read_store(store).map(|(config, _)| config)
+    }
+
+    /// [`Config::from_store`] with the revision of what was read.
+    pub(crate) fn read_store(
+        store: &dyn canoa::config_store::ConfigStore,
+    ) -> Result<(Self, String), ConfigError> {
         let unread = |error: coqui_acp_api::guatiao::library::ProviderError| ConfigError::Parse {
             file: None,
             line: None,
@@ -238,7 +245,7 @@ impl Config {
         let mut config = Self::from_value(&merged, base)?;
         config.refuse_folders(&not_own);
         config.policy = Arc::new(policy_of(&policy_layers)?);
-        Ok(config)
+        Ok((config, snapshot.revision))
     }
 
     /// Marks the folders of `names` as not taken: only the person's own files may name an overlay by folder.

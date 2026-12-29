@@ -72,9 +72,21 @@ fn proxy_lines(spawner: &dyn ProcessSpawner, spec: SpawnSpec) -> Result<String, 
         .join("\n"))
 }
 
-/// An account provider whose sign-in starts the stand-in program, from another thread, and answers what it printed as the label;
-/// with no program it signs in by itself.
+/// An account provider whose sign-in, renewal, model listing and usage reading each start the stand-in program, from another thread,
+/// and answer what it printed; with no program it signs in by itself, and answers the proxy variables of the network it is on.
 struct Printing(Option<SpawnSpec>);
+
+impl Printing {
+    fn printed(&self, spawner: &Object<dyn ProcessSpawner>) -> Result<String, ProviderError> {
+        let spec = self.0.clone().expect("a program");
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| proxy_lines(&**spawner, spec))
+                .join()
+                .expect("the thread ran")
+        })
+    }
+}
 
 impl coqui_acp_api::AccountProviderOffers for Printing {}
 
@@ -97,28 +109,28 @@ impl AccountProvider for Printing {
         spawner: Object<dyn ProcessSpawner>,
         _: Object<dyn LoginPrompter>,
     ) -> Result<LoginOutcome, ProviderError> {
-        let Some(spec) = self.0.clone() else {
-            let mut outcome = LoginOutcome::new("stand-in", Credentials::new());
-            outcome.settings = request.settings;
-            return Ok(outcome);
+        let printed = if self.0.is_some() {
+            self.printed(&spawner)?
+        } else {
+            format!(
+                "{:?}",
+                crate::network::program_variables(&canoa::network::Network::current())
+            )
         };
-        let printed = std::thread::scope(|scope| {
-            scope
-                .spawn(|| proxy_lines(&*spawner, spec))
-                .join()
-                .expect("the thread ran")
-        })?;
         let mut outcome = LoginOutcome::new("stand-in", Credentials::new());
         outcome.label = Some(printed);
+        outcome.settings = request.settings;
         Ok(outcome)
     }
 
     fn renew(
         &self,
         _: coqui_acp_api::RenewRequest,
-        _: Object<dyn ProcessSpawner>,
+        spawner: Object<dyn ProcessSpawner>,
     ) -> Result<coqui_acp_api::RenewReport, ProviderError> {
-        Err(canoa::status::unsupported("a stand-in"))
+        Ok(coqui_acp_api::RenewReport::unchanged(
+            self.printed(&spawner)?,
+        ))
     }
 
     fn watch(
@@ -133,10 +145,12 @@ impl AccountProvider for Printing {
     fn usage(
         &self,
         _: coqui_acp_api::AccountUsageQuery,
-        _: Object<dyn ProcessSpawner>,
+        spawner: Object<dyn ProcessSpawner>,
         _: Object<dyn coqui_acp_api::AccountKeeper>,
     ) -> Result<coqui_acp_api::AccountUsage, ProviderError> {
-        Err(canoa::status::unsupported("a stand-in"))
+        Ok(coqui_acp_api::AccountUsage::unsupported(
+            self.printed(&spawner)?,
+        ))
     }
 
     fn signed_in(
@@ -149,10 +163,12 @@ impl AccountProvider for Printing {
     fn models(
         &self,
         _: coqui_acp_api::AccountModelsQuery,
-        _: Object<dyn ProcessSpawner>,
+        spawner: Object<dyn ProcessSpawner>,
         _: Object<dyn coqui_acp_api::AccountKeeper>,
     ) -> Result<coqui_acp_api::ModelListing, ProviderError> {
-        Err(canoa::status::unsupported("a stand-in"))
+        Ok(coqui_acp_api::ModelListing::unknown(
+            self.printed(&spawner)?,
+        ))
     }
 }
 
@@ -231,15 +247,21 @@ fn a_route_with_no_proxy_takes_the_inherited_one_away_and_says_so() {
 }
 
 #[test]
-fn a_proxy_the_programs_own_environment_names_is_kept() {
+fn a_proxy_the_programs_own_environment_names_gives_way_to_the_accounts_route_alone() {
     let dir = Dir::new("login-route-own");
     let config = Config::from_str_in(ROUTES, &dir.0).expect("parses");
     let mut environment = coqui_acp_api::Environment::new();
     environment.insert("HTTPS_PROXY", "http://own-proxy.test:1");
+    environment.insert("NO_PROXY", "service.test");
     let spec = printer().environment(environment);
-    let kept = signed_in(&config, &account(Some("corp")), spec).expect("signs in");
+    let routed = signed_in(&config, &account(Some("corp")), spec.clone()).expect("signs in");
+    assert!(routed.contains("corp-proxy.test"), "{routed:?}");
+    assert!(
+        !routed.contains("own-proxy.test") && !routed.contains("service.test"),
+        "{routed:?}"
+    );
+    let kept = signed_in(&config, &account(None), spec).expect("signs in");
     assert!(kept.contains("own-proxy.test:1"), "{kept:?}");
-    assert!(!kept.contains("corp-proxy.test"), "{kept:?}");
 }
 
 #[test]
@@ -301,4 +323,102 @@ fn a_repeat_sign_in_hands_the_provider_the_accounts_own_settings() {
     assert_eq!(again, expected);
     let first = given(None);
     assert_ne!(first, expected, "a first sign-in has no settings yet");
+}
+
+#[test]
+fn a_sign_in_with_no_host_running_leaves_by_the_default_route_when_the_account_names_none() {
+    let dir = Dir::new("login-route-default");
+    let config = Config::from_str_in(&format!("[network]\nroute = \"corp\"\n{ROUTES}"), &dir.0)
+        .expect("parses");
+    let by = signed_in(&config, &account(None), None).expect("signs in");
+    assert!(by.contains("corp-proxy.test:3128"), "{by}");
+}
+
+/// What the program of a renewal, a model listing and a usage reading of the account `id-one` prints of its proxy, or the refusal
+/// of each.
+fn started(config: &Config) -> Vec<Result<String, String>> {
+    use coqui_acp_api::{AccountKeeper as _, AccountModelsQuery, AccountUsageQuery, RenewRequest};
+    use coqui_acp_harness::LocalSpawner;
+
+    use crate::accounts::NoAccounts;
+
+    let provider = crate::accounts::routed::wrap_with(
+        Arc::new(Printing(Some(printer()))),
+        Arc::new(crate::network::routes::account_resolver(config)),
+    );
+    let grant = || coqui_acp_api::AccountGrant::new("id-one", "stand-in");
+    let spawner = || LocalSpawner::new().into_object();
+    let why = |error: ProviderError| error.message().to_owned();
+    vec![
+        provider
+            .renew(RenewRequest::new(grant()), spawner())
+            .map(|report| report.not_renewed_because.unwrap_or_default())
+            .map_err(why),
+        provider
+            .models(
+                AccountModelsQuery::new(grant()),
+                spawner(),
+                NoAccounts.into_object(),
+            )
+            .map(|listing| listing.unknown_because.unwrap_or_default())
+            .map_err(why),
+        provider
+            .usage(
+                AccountUsageQuery::new(grant()),
+                spawner(),
+                NoAccounts.into_object(),
+            )
+            .map(|usage| usage.unsupported_because.unwrap_or_default())
+            .map_err(why),
+    ]
+}
+
+/// The tests' own process names a proxy (`test_isolation`), which a program would inherit.
+#[test]
+fn the_programs_of_a_renewal_a_listing_and_a_usage_reading_leave_by_the_accounts_route() {
+    let dir = Dir::new("started-route");
+    let config = Config::from_str_in(
+        &format!(
+            "{ROUTES}[host.accounts.work]\nkind = \"stand-in\"\nid = \"id-one\"\nroute = \"corp\"\n"
+        ),
+        &dir.0,
+    )
+    .expect("parses");
+    for printed in started(&config) {
+        let printed = printed.expect("it ran");
+        let proxies: Vec<&str> = printed
+            .lines()
+            .filter(|line| !line.to_ascii_lowercase().starts_with("no_proxy="))
+            .collect();
+        assert!(!proxies.is_empty(), "no proxy: {printed:?}");
+        assert!(
+            proxies
+                .iter()
+                .all(|line| line.contains("corp-proxy.test:3128")),
+            "another proxy is left to it: {printed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_program_that_cannot_be_given_the_accounts_route_is_not_started() {
+    use crate::network::standins::Ca;
+
+    let dir = Dir::new("started-certificate");
+    let client = Ca::new("Test CA").issue_client("Ana Example");
+    let identity = dir.0.join("client.pem");
+    std::fs::write(&identity, format!("{}{}", client.chain_pem, client.key_pem)).expect("writes");
+    let config = Config::from_str_in(
+        &format!(
+            "[network.routes.mutual]\nprovider = \"manual\"\nsettings = {{ all_proxy = \"http://corp-proxy.test:3128\", client_certificate = '{}' }}\n\
+             [host.accounts.work]\nkind = \"stand-in\"\nid = \"id-one\"\nroute = \"mutual\"\n",
+            identity.display()
+        ),
+        &dir.0,
+    )
+    .expect("parses");
+    for refused in started(&config) {
+        let why = refused.expect_err("refused");
+        assert!(why.contains("client certificate"), "{why}");
+    }
 }

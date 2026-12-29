@@ -234,3 +234,176 @@ fn the_models_of_a_pool_show_each_model_once_with_every_account_that_lists_it() 
     );
     assert_eq!(one.models.len(), 2);
 }
+
+/// A loopback proxy that answers every request `{}` itself, and what it was asked, a tunnel and what came through it each once.
+fn answering_proxy() -> (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address");
+    let asked = Arc::<std::sync::Mutex<Vec<String>>>::default();
+    let kept = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let kept = Arc::clone(&kept);
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().expect("a clone"));
+                loop {
+                    let mut first = String::new();
+                    if reader.read_line(&mut first).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    kept.lock().expect("a lock").push(first.trim().to_owned());
+                    let mut line = String::from("-");
+                    while !line.trim().is_empty() {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                    }
+                    let tunnel = first.starts_with("CONNECT ");
+                    let answer: &[u8] = if tunnel {
+                        b"HTTP/1.1 200 Connection established\r\n\r\n"
+                    } else {
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                    };
+                    if stream.write_all(answer).is_err() || !tunnel {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (address, asked)
+}
+
+/// The way of the account `id-1` by the route `corp`, with `settings`.
+fn way_by(dir: &Dir, settings: &str) -> crate::network::routes::Way {
+    let config = Config::from_str_in(
+        &format!(
+            "[network.routes.corp]\nprovider = \"manual\"\nsettings = {{ {settings} }}\n\
+             [host.accounts.work]\nkind = \"k\"\nid = \"id-1\"\nroute = \"corp\"\n"
+        ),
+        &dir.0,
+    )
+    .expect("parses");
+    crate::network::routes::account_resolver(&config)("id-1").expect("opens")
+}
+
+fn agent_account() -> crate::config::AccountConfig {
+    let mut account = crate::config::AccountConfig::local("antigravity");
+    account.id = "id-1".to_owned();
+    account
+}
+
+#[test]
+fn what_reads_a_stored_login_asks_by_the_accounts_route() {
+    crate::network::reader::install();
+    let dir = Dir::new();
+    let gemini = dir.0.join(".gemini");
+    std::fs::create_dir_all(&gemini).expect("a home");
+    std::fs::write(
+        gemini.join("jetski-standalone-oauth-token"),
+        r#"{"token":{"access_token":"fixture","token_type":"Bearer","refresh_token":"fixture","expiry":"2099-01-01T00:00:00Z"},"auth_method":"consumer"}"#,
+    )
+    .expect("a stored login");
+    // Names the proxy alone answers for: asked any other way, nothing is there.
+    let own = serde_json::json!({
+        "home": dir.0.to_string_lossy(),
+        "keyring": false,
+        "service": "http://quota.service.test",
+        "userinfo_url": "http://quota.service.test/userinfo",
+    });
+    let (proxy, asked) = answering_proxy();
+    let way = way_by(&dir, &format!("all_proxy = \"http://{proxy}\""));
+    let registry = Arc::new(crate::kind::registry(None).expect("the bundled providers"));
+    super::usage_via_reader(
+        &registry,
+        "antigravity",
+        (
+            &crate::config::Settings::default(),
+            own.as_object().expect("settings"),
+        ),
+        &agent_account(),
+        &way,
+    )
+    .expect("the way is known")
+    .expect("a reader");
+    let asked = asked.lock().expect("a lock").clone();
+    assert!(
+        asked.iter().any(|line| line.contains("quota.service.test")),
+        "{asked:?}"
+    );
+}
+
+/// A program that writes the environment it was started with to `file` and ends.
+fn writes_environment(file: &std::path::Path) -> (std::ffi::OsString, Vec<std::ffi::OsString>) {
+    if cfg!(windows) {
+        (
+            "cmd".into(),
+            vec![
+                "/d".into(),
+                "/c".into(),
+                "set".into(),
+                ">".into(),
+                file.into(),
+            ],
+        )
+    } else {
+        (
+            "sh".into(),
+            vec!["-c".into(), format!("env > '{}'", file.display()).into()],
+        )
+    }
+}
+
+/// The tests' own process names a proxy (`test_isolation`), which a program would inherit.
+#[test]
+fn the_program_started_to_read_usage_leaves_by_the_accounts_route_or_is_not_started() {
+    let dir = Dir::new();
+    let reader = crate::usage_splice::Reader::named("antigravity").expect("bundled");
+    let read = |file: &std::path::Path, settings: &str| {
+        super::usage_from_program(
+            &reader,
+            "Agent",
+            writes_environment(file),
+            &agent_account(),
+            &way_by(&dir, settings),
+        )
+    };
+    let file = dir.0.join("environment.txt");
+    read(&file, "all_proxy = \"http://corp-proxy.test:3128\"").expect("started");
+    let printed = std::fs::read_to_string(&file).expect("it ran");
+    let proxies: Vec<&str> = printed
+        .lines()
+        .filter(|line| {
+            line.split_once('=').is_some_and(|(name, value)| {
+                name.to_ascii_lowercase().ends_with("_proxy")
+                    && !name.eq_ignore_ascii_case("no_proxy")
+                    && !value.trim().is_empty()
+            })
+        })
+        .collect();
+    assert!(!proxies.is_empty(), "{printed}");
+    assert!(
+        proxies
+            .iter()
+            .all(|line| line.contains("corp-proxy.test:3128")),
+        "{proxies:?}"
+    );
+
+    let identity = dir.0.join("client.pem");
+    let client = crate::network::standins::Ca::new("Test CA").issue_client("Ana Example");
+    std::fs::write(&identity, format!("{}{}", client.chain_pem, client.key_pem)).expect("written");
+    let unread = dir.0.join("not-started.txt");
+    let why = read(
+        &unread,
+        &format!(
+            "all_proxy = \"http://corp-proxy.test:3128\", client_certificate = '{}'",
+            identity.display()
+        ),
+    )
+    .expect_err("refused");
+    assert!(why.contains("client certificate"), "{why}");
+    assert!(!unread.exists(), "it was started");
+}

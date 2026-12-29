@@ -108,7 +108,10 @@ pub(super) fn config_of(config: Option<&str>, front: &dyn Front) -> Result<Confi
         format: Format::Text,
     };
     let layers = layers_of(&args, front, true)?;
-    Config::load_layers(&layers).map_err(Failed::usage)
+    let config = Config::load_layers(&layers).map_err(Failed::usage)?;
+    // What a command asks of an account, before or with no host, leaves by the routes this file says.
+    crate::network::stand_alone(&config, &layers);
+    Ok(config)
 }
 
 /// The project of a run in `folder`: the name of the top folder of the git repository it is in, else its own name.

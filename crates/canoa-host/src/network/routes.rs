@@ -39,6 +39,7 @@ mod pac;
 mod shared;
 mod system;
 pub(crate) mod unlocks;
+mod way;
 
 pub(crate) use catalog::RouteCatalog;
 use command::CommandRoute;
@@ -46,6 +47,11 @@ use direct::DirectRoute;
 use manual::ManualRoute;
 use pac::PacRoute;
 use system::SystemRoute;
+#[cfg(test)]
+pub(crate) use way::account_resolver;
+#[cfg(test)]
+use way::network_of_account;
+pub(crate) use way::{Way, account_way, on_account, sign_in_way, under};
 
 use crate::config::{Config, ConfigError, DIRECT_ROUTE, RouteConfig, SYSTEM_ROUTE};
 use crate::generation::{Following, Generations};
@@ -195,6 +201,15 @@ static KEPT: Mutex<Vec<Arc<Held>>> = Mutex::new(Vec::new());
 
 fn state() -> Option<Arc<State>> {
     STATE.read().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Makes `state` the routes in force. The leases only the previous ones held end once the lock is let go.
+fn put(state: Arc<State>) {
+    let previous = STATE
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .replace(state);
+    drop(previous);
 }
 
 fn failure(route: &str, kind: FailureKind, why: impl Into<String>) -> RouteFailure {
@@ -480,7 +495,8 @@ impl Drop for Hold {
                 }
             });
         if spawned.is_err() {
-            KEPT.lock().unwrap_or_else(PoisonError::into_inner).clear();
+            let kept = core::mem::take(&mut *KEPT.lock().unwrap_or_else(PoisonError::into_inner));
+            drop(kept);
         }
     }
 }
@@ -521,7 +537,7 @@ pub(crate) fn stand_alone(config: &Config, store: Arc<dyn ConfigStore>) {
     super::reader::install();
     let mut state = State::of(config);
     state.standalone = true;
-    *STATE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(state));
+    put(Arc::new(state));
     follow::follow(Some(store), None);
 }
 
@@ -530,7 +546,7 @@ fn install_state(config: &Config, state: State) -> Result<(), ConfigError> {
     let state = Arc::new(state);
     follow::follow(None, None);
     *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    *STATE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&state));
+    put(Arc::clone(&state));
     let host = held(&state, &state.default, "host").map_err(|error| ConfigError::Invalid {
         entry: None,
         what: format!("network: {error}"),
@@ -750,14 +766,6 @@ pub(crate) fn account_has_route(id: &str) -> bool {
     known().is_some_and(|state| state.accounts.contains_key(id))
 }
 
-/// What the account's requests leave by and what that is made of, for a cache of what was read through it.
-pub(crate) fn account_route_mark(id: &str) -> String {
-    known().map_or_else(String::new, |state| {
-        let name = state.accounts.get(id).unwrap_or(&state.default);
-        format!("{name} {}", state.definition_text(name))
-    })
-}
-
 /// Whether the person lets calls made for `scope` (`host`, `account:NAME`, `session:ID`) ask for the route `name` as an egress: it is a
 /// table of `[network.routes]` whose `share_with` names the scope. `system` and `direct` have no table, so they are never shared.
 pub(crate) fn shared_with(name: &str, scope: &str) -> bool {
@@ -781,67 +789,6 @@ pub(crate) fn provider_of(name: &str) -> Option<String> {
     definition(&state, name, "host")
         .ok()
         .map(|(provider, _)| provider)
-}
-
-/// The network of the route the account whose id is `id` leaves by, when that is not this process's own: the route it names,
-/// or, in a command that runs no host, `[network] route`.
-///
-/// # Errors
-///
-/// The account's route is not one the host has, or does not open, or canoa.cfg has changed and cannot be read.
-pub(crate) fn account_network(id: &str) -> Result<Option<Arc<Network>>, RouteFailure> {
-    let latest = follow::latest()
-        .map_err(|why| failure(&account_route_id(id), FailureKind::Settings, why))?;
-    let Some(state) = latest else {
-        return Ok(None);
-    };
-    account_network_in(&state, id)
-}
-
-/// Runs `call` as the account `id` leaves the host: what it asks of the network on this thread, and the programs it starts,
-/// take the account's route.
-///
-/// # Errors
-///
-/// As [`account_network`]; `call` is then not run.
-pub(crate) fn on_account<T>(id: &str, call: impl FnOnce() -> T) -> Result<T, RouteFailure> {
-    Ok(match account_network(id)? {
-        Some(network) => Network::within(network, call),
-        None => call(),
-    })
-}
-
-/// Opens the named account route for one sign-in, using the sign-in's configuration when no host is serving.
-pub(crate) fn sign_in_route(
-    config: &Config,
-    route: &str,
-    account: &str,
-) -> Result<super::session::Resolved, String> {
-    super::reader::install();
-    let scope = format!("account:{account}");
-    match follow::latest().map_err(|why| format!("route {route}: {why}"))? {
-        Some(state) => resolve_in(&state, route, &scope),
-        None => resolve_in(&State::of(config), route, &scope),
-    }
-}
-
-fn account_network_in(state: &State, id: &str) -> Result<Option<Arc<Network>>, RouteFailure> {
-    let route = match state.accounts.get(id) {
-        Some(route) => route,
-        None if state.standalone && state.default != SYSTEM_ROUTE => &state.default,
-        None => return Ok(None),
-    };
-    Ok(Some(Arc::clone(
-        &held(state, route, &format!("account:{id}"))?.network,
-    )))
-}
-
-#[cfg(test)]
-pub(crate) fn account_resolver(
-    config: &Config,
-) -> impl Fn(&str) -> Result<Option<Arc<Network>>, RouteFailure> + use<> {
-    let state = State::of(config);
-    move |id| account_network_in(&state, id)
 }
 
 /// What the page says of a route: whether it opens, and what its lease is doing.

@@ -1,12 +1,12 @@
 //! The installed routes as canoa.cfg has them now. Nothing watches the file: a lookup asks the configuration store for its
 //! revision, as the host's notices do, and makes the routes again when it has moved.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use canoa::brand::CONFIG_FILE;
 use canoa::config_store::ConfigStore;
 
-use super::{STATE, State, state};
+use super::{Held, STATE, State};
 use crate::config::Config;
 use crate::generation::Generations;
 
@@ -31,39 +31,86 @@ pub(super) fn follow(store: Option<Arc<dyn ConfigStore>>, generations: Option<Ar
     });
 }
 
-/// The routes canoa.cfg asks for now; none when this process installed none.
+/// The routes canoa.cfg asks for now; none when this process installed none. The file is read and the routes are made with no lock
+/// held: a slow disk, a provider that is asked or a lease that ends slowly holds up nobody else's lookup.
 ///
 /// # Errors
 ///
 /// canoa.cfg has changed and cannot be read, so what it asks for is not known.
 pub(super) fn latest() -> Result<Option<Arc<State>>, String> {
-    let mut followed = FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner);
-    let (Some(followed), Some(current)) = (followed.as_mut(), state()) else {
-        return Ok(state());
-    };
-    // The parser's words may quote a line of the file, so they go to the log alone.
+    latest_in(&FOLLOWED, &STATE)
+}
+
+/// [`latest`] over the two that keep the routes, which a test makes its own.
+fn latest_in(
+    followed: &Mutex<Option<Followed>>,
+    in_force: &RwLock<Option<Arc<State>>>,
+) -> Result<Option<Arc<State>>, String> {
+    // The reason goes to the log alone: the words here are for whoever asked, who may be a client.
     let unread = |why: String| {
         tracing::warn!("{CONFIG_FILE} has changed and cannot be read: {why}");
         format!(
             "{CONFIG_FILE} has changed and cannot be read (the host's log says why), so the route to use is not known"
         )
     };
-    let revision = followed
-        .store
-        .revision(&crate::reach::host())
-        .map_err(|error| unread(error.message().to_owned()))?;
-    if followed.seen.as_ref() == Some(&revision) {
-        return Ok(Some(current));
+    loop {
+        let (store, generations, seen, current) = {
+            let followed = followed.lock().unwrap_or_else(PoisonError::into_inner);
+            let current = in_force
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            let (Some(followed), Some(current)) = (followed.as_ref(), current.clone()) else {
+                return Ok(current);
+            };
+            (
+                Arc::clone(&followed.store),
+                followed.generations.clone(),
+                followed.seen.clone(),
+                current,
+            )
+        };
+        let revision = store
+            .revision(&crate::reach::host())
+            .map_err(|error| unread(error.message().to_owned()))?;
+        if seen.as_ref() == Some(&revision) {
+            return Ok(Some(current));
+        }
+        let (config, revision) =
+            Config::read_store(&*store).map_err(|error| unread(error.to_string()))?;
+        let next = Arc::new(State::again(&config, &current, generations.as_ref()));
+        if publish((followed, in_force), &store, (&current, &next), revision) {
+            next.let_go();
+            return Ok(Some(next));
+        }
+        // Another lookup read the file meanwhile, or the host's routes were installed anew: what is there now is the answer.
     }
-    let config = Config::from_store(&*followed.store).map_err(|error| unread(error.to_string()))?;
-    let next = Arc::new(State::again(
-        &config,
-        &current,
-        followed.generations.as_ref(),
-    ));
-    *STATE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&next));
+}
+
+/// Makes `next`, of `revision` of `store`, the routes in force, if `current` still is.
+fn publish(
+    (followed, in_force): (&Mutex<Option<Followed>>, &RwLock<Option<Arc<State>>>),
+    store: &Arc<dyn ConfigStore>,
+    (current, next): (&Arc<State>, &Arc<State>),
+    revision: String,
+) -> bool {
+    let mut followed = followed.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(followed) = followed
+        .as_mut()
+        .filter(|followed| Arc::ptr_eq(&followed.store, store))
+    else {
+        return false;
+    };
+    let mut state = in_force.write().unwrap_or_else(PoisonError::into_inner);
+    if !state
+        .as_ref()
+        .is_some_and(|state| Arc::ptr_eq(state, current))
+    {
+        return false;
+    }
+    *state = Some(Arc::clone(next));
     followed.seen = Some(revision);
-    Ok(Some(next))
+    true
 }
 
 impl State {
@@ -83,18 +130,30 @@ impl State {
         }
         next.host = Arc::clone(&previous.host);
         next.pinned = Arc::clone(&previous.pinned);
-        next.let_go();
         next
     }
 
     /// Lets go of the leases of routes canoa.cfg now defines otherwise, once nobody uses their network. The host's own stays:
     /// the process's network was made from it.
     fn let_go(&self) {
-        let mut pinned = self.pinned.lock().unwrap_or_else(PoisonError::into_inner);
-        pinned.retain(|held| {
+        let pinned = || self.pinned.lock().unwrap_or_else(PoisonError::into_inner);
+        let now: Vec<Arc<Held>> = pinned().clone();
+        let stale: Vec<Arc<Held>> = now
+            .into_iter()
+            .filter(|held| {
+                self.host.get().is_none_or(|host| !Arc::ptr_eq(host, held))
+                    && held.definition != self.definition_text(&held.route)
+            })
+            .collect();
+        pinned().retain(|held| {
             Arc::strong_count(&held.network) > 1
-                || self.host.get().is_some_and(|host| Arc::ptr_eq(host, held))
-                || held.definition == self.definition_text(&held.route)
+                || !stale.iter().any(|each| Arc::ptr_eq(each, held))
         });
+        // The last hold on a lease let go is `stale`'s, which ends it here: that may take a moment, and nobody waits for it.
+        drop(stale);
     }
 }
+
+#[cfg(test)]
+#[path = "follow_tests.rs"]
+mod follow_tests;

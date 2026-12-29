@@ -30,6 +30,7 @@ impl Reach {
     /// A reach for the account `id`: requests leave by the route that account names, else the host's.
     pub(crate) fn account(environments: Arc<Environments>, limits: ReachConfig, id: &str) -> Self {
         let fallback = Network::current();
+        let under = routes::under(id);
         let account = id.to_owned();
         let named = routes::account_has_route(id);
         let route = if named {
@@ -41,10 +42,12 @@ impl Reach {
             ReachScope::new("account", Some(id.to_owned()), HERE, route),
             environments,
             limits,
-            Box::new(move || match routes::account_network(&account) {
-                Ok(Some(network)) => Ok(network),
-                Ok(None) => Ok(Arc::clone(&fallback)),
-                Err(failure) => Err(failure.to_string()),
+            Box::new(move || {
+                let way = match &under {
+                    Some(way) => way.clone(),
+                    None => routes::account_way(&account).map_err(|failure| failure.to_string())?,
+                };
+                Ok(Arc::clone(way.network().unwrap_or(&fallback)))
             }),
         )
         .named(routes::account_route_id(id))

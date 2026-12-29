@@ -591,3 +591,95 @@ fn a_follow_up_to_an_agent_run_that_ran_out_refuses_until_refill_and_waits_with_
     let waited_ce = finished(&place, &next_ce);
     assert_eq!(waited_ce.status.code(), Some(0), "{}", said(&waited_ce));
 }
+
+/// Before it starts, a follow-up reads the newest usage of the login it goes to: by the route canoa.cfg says, as the run did.
+#[test]
+fn a_follow_ups_reading_of_its_login_leaves_by_the_route_of_canoa_cfg() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let login = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "CANARY-ana-1",
+    );
+    let (proxy, asked) = usage_proxy();
+    let write = |usage: &str| {
+        std::fs::write(
+            place.config(),
+            format!(
+                "[network]\nroute = \"corp\"\n\n[network.routes.corp]\nprovider = \"manual\"\n\
+                 settings = {{ all_proxy = \"http://{proxy}\" }}\n\n{FULL_ACCESS}{}",
+                claude_entry("claude-ana", &program, &login, usage),
+            ),
+        )
+        .expect("written");
+    };
+    // The run finds nothing to read, so the follow-up has no fresh reading to go by.
+    write("http://127.0.0.1:9");
+    let out = agent_run(&place, "claude-ana", "Say hello");
+    let id = place.tasks().keys().next().expect("the run").clone();
+    let ended = finished(&place, &id);
+    assert_eq!(
+        ended.status.code(),
+        Some(0),
+        "{} {}",
+        said(&out),
+        said(&ended)
+    );
+    asked.lock().expect("not poisoned").clear();
+
+    write("http://usage.service.test");
+    let sent = place.run(&["task", &id, "--send", "carry on"]);
+    // Out of usage by that reading, which is what the command says: it was the command that read it, and no run was started.
+    assert_eq!(sent.status.code(), Some(10), "{}", said(&sent));
+    let asked = asked.lock().expect("not poisoned").clone();
+    assert!(
+        asked.iter().any(|line| line.contains("usage.service.test")),
+        "{asked:?}"
+    );
+}
+
+/// A proxy that answers for every service it is asked for that the login is used up until 2099, and what it was asked.
+fn usage_proxy() -> (std::net::SocketAddr, Arc<Mutex<Vec<String>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+    let address = listener.local_addr().expect("an address");
+    let asked = Arc::<Mutex<Vec<String>>>::default();
+    let kept = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let kept = Arc::clone(&kept);
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().expect("a clone"));
+                loop {
+                    let mut first = String::new();
+                    if reader.read_line(&mut first).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    kept.lock()
+                        .expect("not poisoned")
+                        .push(first.trim().to_owned());
+                    let mut line = String::from("-");
+                    while !line.trim().is_empty() {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                    }
+                    if first.starts_with("CONNECT ") {
+                        let _ = write!(stream, "HTTP/1.1 200 Connection established\r\n\r\n");
+                        continue;
+                    }
+                    let body = r#"{"five_hour": {"utilization": 100.0, "resets_at": "2099-01-01T05:00:00Z"}}"#;
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    return;
+                }
+            });
+        }
+    });
+    (address, asked)
+}

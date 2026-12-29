@@ -215,5 +215,9 @@ fn an_account_given_a_route_in_the_running_hosts_canoa_cfg_is_read_by_it() {
     );
     let said = format!("{read:?}");
     assert!(said.contains("nowhere"), "{said}");
+    // The models listed by the route before are no answer now.
+    let models = listed.unwrap_or_else(|error| error);
+    assert_ne!(models["known"], true, "{models}");
+    assert!(models.to_string().contains("nowhere"), "{models}");
     host.stop();
 }

@@ -2,12 +2,12 @@
 //!
 //! A provider reaches the network through [`Network::current`]; it never names a route and never sees one. The host runs each call
 //! that names an account with that account's network as this thread's own ([`Network::within`]), so what the provider asks of the
-//! service leaves by the route the person attached to the account, and by the host's when it has none. A route that does not open
-//! refuses the call with the route's words: the account's traffic never leaves by a path the person did not name.
+//! service leaves by the route the person attached to the account, and by the host's when it has none. The programs the provider
+//! starts, from any thread, are given that route too. A route that does not open refuses the call with the route's words: the
+//! account's traffic never leaves by a path the person did not name.
 
 use alloc::sync::Arc;
 
-use canoa::network::Network;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{
     AccountKeeper, AccountModelsQuery, AccountOffer, AccountProvider, AccountProviderInfo,
@@ -16,17 +16,15 @@ use coqui_acp_api::{
     SignedInQuery, WatchRequest,
 };
 
+use crate::network::routes::{RouteFailure, Way, account_way};
+
 /// `inner`, with the calls that name an account run on that account's route.
 pub(crate) fn wrap(inner: Arc<dyn AccountProvider>) -> Arc<dyn AccountProvider> {
-    wrap_with(inner, Arc::new(crate::network::routes::account_network))
+    wrap_with(inner, Arc::new(account_way))
 }
 
-/// What says which network an account's calls run on: `None` for an account with no route of its own.
-type Resolve = Arc<
-    dyn Fn(&str) -> Result<Option<Arc<Network>>, crate::network::routes::RouteFailure>
-        + Send
-        + Sync,
->;
+/// What says which way an account's calls leave.
+type Resolve = Arc<dyn Fn(&str) -> Result<Way, RouteFailure> + Send + Sync>;
 
 /// [`wrap`] over `resolve`, which a test makes its own.
 pub(super) fn wrap_with(
@@ -41,17 +39,15 @@ struct Routed {
     resolve: Resolve,
 }
 
-/// Runs `call` as the account `id` leaves the host.
+/// Runs `call` as the account `id` leaves the host, with `spawner` starting its programs the same way.
 fn on_route<T>(
     resolve: &Resolve,
     id: &str,
-    call: impl FnOnce() -> Result<T, ProviderError>,
+    spawner: Object<dyn ProcessSpawner>,
+    call: impl FnOnce(Object<dyn ProcessSpawner>) -> Result<T, ProviderError>,
 ) -> Result<T, ProviderError> {
-    match resolve(id) {
-        Ok(Some(network)) => Network::within(network, call),
-        Ok(None) => call(),
-        Err(failure) => Err(canoa::status::unavailable(failure.to_string())),
-    }
+    let way = resolve(id).map_err(|failure| canoa::status::unavailable(failure.to_string()))?;
+    way.run(id, || call(way.spawner(spawner)))
 }
 
 impl coqui_acp_api::AccountProviderWrapper for Routed {
@@ -88,7 +84,9 @@ impl coqui_acp_api::AccountProviderWrapper for Routed {
         spawner: Object<dyn ProcessSpawner>,
     ) -> Result<RenewReport, ProviderError> {
         let id = request.account.id.clone();
-        on_route(&self.resolve, &id, || self.inner.renew(request, spawner))
+        on_route(&self.resolve, &id, spawner, |spawner| {
+            self.inner.renew(request, spawner)
+        })
     }
 
     fn watch(
@@ -98,7 +96,7 @@ impl coqui_acp_api::AccountProviderWrapper for Routed {
         keeper: Object<dyn AccountKeeper>,
     ) -> Result<Object<dyn AccountWatch>, ProviderError> {
         let id = request.account.id.clone();
-        on_route(&self.resolve, &id, || {
+        on_route(&self.resolve, &id, spawner, |spawner| {
             self.inner.watch(request, spawner, keeper)
         })
     }
@@ -110,7 +108,7 @@ impl coqui_acp_api::AccountProviderWrapper for Routed {
         keeper: Object<dyn AccountKeeper>,
     ) -> Result<AccountUsage, ProviderError> {
         let id = query.account.id.clone();
-        on_route(&self.resolve, &id, || {
+        on_route(&self.resolve, &id, spawner, |spawner| {
             self.inner.usage(query, spawner, keeper)
         })
     }
@@ -122,7 +120,7 @@ impl coqui_acp_api::AccountProviderWrapper for Routed {
         keeper: Object<dyn AccountKeeper>,
     ) -> Result<ModelListing, ProviderError> {
         let id = query.account.id.clone();
-        on_route(&self.resolve, &id, || {
+        on_route(&self.resolve, &id, spawner, |spawner| {
             self.inner.models(query, spawner, keeper)
         })
     }
@@ -138,6 +136,8 @@ mod tests {
     use coqui_acp_api::AccountGrant;
     use coqui_acp_api::guatiao::library::Object;
     use coqui_acp_harness::LocalSpawner;
+
+    use canoa::network::Network;
 
     use super::*;
     use crate::accounts::NoAccounts;
@@ -232,7 +232,13 @@ mod tests {
         });
         let routed = wrap_with(
             Arc::clone(&inner) as Arc<dyn AccountProvider>,
-            Arc::new(move |id| Ok((id == "with-route").then(|| Arc::clone(&held)))),
+            Arc::new(move |id| {
+                Ok(if id == "with-route" {
+                    Way::through(Arc::clone(&held))
+                } else {
+                    Way::default()
+                })
+            }),
         );
         models(&routed, "with-route").expect("answers");
         models(&routed, "without").expect("answers");

@@ -138,8 +138,19 @@ impl FileStore {
     }
 
     fn table(path: &Path) -> Result<Map, ProviderError> {
-        let text = read_cfg(path).map_err(|failed| why(&failed))?;
-        Self::table_of(path, &text)
+        Self::table_of(path, &Self::text(path)?)
+    }
+
+    fn text(path: &Path) -> Result<String, ProviderError> {
+        read_cfg(path).map_err(|failed| why(&failed))
+    }
+
+    /// The text of each layer's file, lowest first, read once.
+    fn texts(&self) -> Result<Vec<String>, ProviderError> {
+        self.layers
+            .iter()
+            .map(|layer| Self::text(&layer.path))
+            .collect()
     }
 
     /// The tables `text` holds, read as the file at `path` is.
@@ -161,18 +172,15 @@ impl FileStore {
         })
     }
 
-    fn revision_now(&self) -> Result<String, ProviderError> {
+    /// The revision of the files when they hold `texts`.
+    fn revision_of(&self, texts: &[String]) -> String {
         let mut hash = Sha256::new();
-        for layer in &self.layers {
+        for (layer, text) in self.layers.iter().zip(texts) {
             hash.update(layer.path.as_os_str().as_encoded_bytes());
-            hash.update(
-                read_cfg(&layer.path)
-                    .map_err(|failed| why(&failed))?
-                    .as_bytes(),
-            );
+            hash.update(text.as_bytes());
             hash.update([0]);
         }
-        Ok(data_encoding::HEXLOWER.encode(&hash.finalize()))
+        data_encoding::HEXLOWER.encode(&hash.finalize())
     }
 }
 
@@ -209,14 +217,19 @@ impl ConfigStore for FileStore {
     }
 
     fn read(&self, _reach: &dyn HostReach) -> Result<Snapshot, ProviderError> {
-        let mut layers = Vec::new();
-        for layer in &self.layers {
-            layers.push(Layer::new(
-                &layer.id,
-                Value::from(Self::table(&layer.path)?),
-            ));
-        }
-        Ok(Snapshot::new(self.revision_now()?, layers))
+        let texts = self.texts()?;
+        let layers = self
+            .layers
+            .iter()
+            .zip(&texts)
+            .map(|(layer, text)| {
+                Ok(Layer::new(
+                    &layer.id,
+                    Value::from(Self::table_of(&layer.path, text)?),
+                ))
+            })
+            .collect::<Result<_, ProviderError>>()?;
+        Ok(Snapshot::new(self.revision_of(&texts), layers))
     }
 
     fn get(&self, key: Key, _reach: &dyn HostReach) -> Result<Held, ProviderError> {
@@ -235,12 +248,13 @@ impl ConfigStore for FileStore {
     fn change(&self, changes: Changes, _reach: &dyn HostReach) -> Result<Changed, ProviderError> {
         let _one = config_writes();
         let path = &self.own().path;
+        let mut texts = self.texts()?;
         if let Some(expected) = &changes.expect_revision
-            && *expected != self.revision_now()?
+            && *expected != self.revision_of(&texts)
         {
             return Err(changed(format!("{CONFIG_FILE} changed since it was read")));
         }
-        let mut text = read_cfg(path).map_err(|failed| why(&failed))?;
+        let mut text = texts[self.own].clone();
         let was = text.clone();
         for op in &changes.ops {
             if let Some(problem) = path_problem(&op.path) {
@@ -320,12 +334,13 @@ impl ConfigStore for FileStore {
             crate::replace::write_file(path, text.as_bytes(), 0o600)
                 .map_err(|error| internal(format!("{}: {error}", path.display())))?;
             crate::setup::changed();
+            texts[self.own] = text;
         }
-        Ok(Changed::new(self.revision_now()?, document))
+        Ok(Changed::new(self.revision_of(&texts), document))
     }
 
     fn revision(&self, _reach: &dyn HostReach) -> Result<String, ProviderError> {
-        self.revision_now()
+        Ok(self.revision_of(&self.texts()?))
     }
 }
 
@@ -397,6 +412,14 @@ impl LayeredStore {
 
     fn above(&self) -> Vec<ExtLayer> {
         self.collected.layers(LayerRole::Enforced)
+    }
+
+    /// The revision of what the extensions give over the files at the revision `files`.
+    fn revision_over(&self, files: &str) -> String {
+        let mut hash = Sha256::new();
+        hash.update(files.as_bytes());
+        hash.update(self.collected.digest().as_bytes());
+        data_encoding::HEXLOWER.encode(&hash.finalize())
     }
 
     fn info_of(layer: &ExtLayer) -> LayerInfo {
@@ -502,7 +525,7 @@ impl ConfigStore for LayeredStore {
                 .map(|layer| Layer::new(&layer.id, layer.value())),
         );
         snapshot.layers = layers;
-        snapshot.revision = self.revision(reach)?;
+        snapshot.revision = self.revision_over(&snapshot.revision);
         Ok(snapshot)
     }
 
@@ -572,22 +595,19 @@ impl ConfigStore for LayeredStore {
         let mut changes = changes;
         // The revision a caller read is the layered view's; the file's store checks its own, which is the one the write is made against.
         if let Some(expected) = changes.expect_revision.take() {
-            if expected != self.revision(reach)? {
+            let files = self.files()?.revision(reach)?;
+            if expected != self.revision_over(&files) {
                 return Err(changed(format!("{CONFIG_FILE} changed since it was read")));
             }
-            changes.expect_revision = Some(self.files()?.revision(reach)?);
+            changes.expect_revision = Some(files);
         }
         let mut done = self.files()?.change(changes, reach)?;
-        done.revision = self.revision(reach)?;
+        done.revision = self.revision_over(&done.revision);
         Ok(done)
     }
 
     fn revision(&self, reach: &dyn HostReach) -> Result<String, ProviderError> {
-        let files = self.files()?.revision(reach)?;
-        let mut hash = Sha256::new();
-        hash.update(files.as_bytes());
-        hash.update(self.collected.digest().as_bytes());
-        Ok(data_encoding::HEXLOWER.encode(&hash.finalize()))
+        Ok(self.revision_over(&self.files()?.revision(reach)?))
     }
 }
 
@@ -1027,6 +1047,47 @@ start_hidden = true
         );
         assert_ne!(one, other.revision(&reach).expect("revision"));
         assert_eq!(one, store.revision(&reach).expect("again"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn why_a_broken_file_is_not_read_never_quotes_it() {
+        let dir = dir("broken");
+        let secret = "zq9SECRETzq9";
+        for (name, text) in [
+            ("a.toml", format!("[ext.x]\ntoken = \"{secret}\nnext = 1\n")),
+            ("b.toml", format!("[ext.x]\ntoken = {secret}\n")),
+            ("c.toml", format!("[ext.x]\n{secret} = 1\n{secret} = 2\n")),
+            ("d.toml", format!("[ext.x]\ntoken = \"\\{secret}\"\n")),
+            ("e.toml", format!("[host]\n{secret} = 1\n")),
+            ("f.yaml", format!("ext: {{x: {{token: \"{secret}\n")),
+            ("g.yaml", format!("ext:\n  x: *{secret}\n")),
+            ("h.json", format!("{{\"ext\": {{\"x\": {secret}}}}}")),
+            ("i.json", format!("{{\"host\": \"{secret}\"}}")),
+        ] {
+            let file = dir.join(name);
+            std::fs::write(&file, text).expect("written");
+            let error = crate::Config::from_store(&FileStore::at(&file)).expect_err(name);
+            assert!(!error.to_string().contains("SECRET"), "{name}: {error}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_change_answers_the_revision_the_next_read_has_and_so_does_the_read() {
+        let (store, dir, _) = layered("layered-one-revision", "[desktop]\nstart_hidden = true\n");
+        let reach = crate::reach::host();
+        let done = store
+            .change(
+                Changes::of(vec![Op::set(
+                    ["desktop", "start_hidden"],
+                    crate::contributions::fixture(&serde_json::json!(false)),
+                )]),
+                &reach,
+            )
+            .expect("written");
+        assert_eq!(done.revision, store.read(&reach).expect("read").revision);
+        assert_eq!(done.revision, store.revision(&reach).expect("revision"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

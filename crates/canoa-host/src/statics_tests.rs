@@ -97,6 +97,9 @@ const ALLOWED: &[(&str, &str)] = &[
     ("network/routes.rs", "static KEPT:"),
     // Where those routes are read again from, and the revision of canoa.cfg they were last made of
     ("network/routes/follow.rs", "static FOLLOWED:"),
+    // The account this thread works for and the way it leaves by, for the length of that work
+    ("network/routes/way.rs", "thread_local! {"),
+    ("network/routes/way.rs", "static UNDER:"),
     // What each connection of each verified peer unlocked, with its lease: process-wide like the leases, ended with the connection
     ("network/routes/unlocks.rs", "static UNLOCKED:"),
     // The number each served link has, and the link the thread answering a request is answering for

@@ -31,6 +31,7 @@ mod probe;
 use crate::accounts::{Held, NoAccounts};
 use crate::config::{Config, EntryKind, Settings, cache_lifetime_label, cache_lifetime_name};
 use crate::kind;
+use crate::network::routes::{Way, account_way};
 use crate::usage_splice::unix_now;
 
 /// How long the program's `--version` is waited for.
@@ -534,7 +535,14 @@ pub(crate) fn held_choices(config: &Config, built: &kind::Harness, held: &Held) 
 /// The models the account `held` lists and nothing else of it: what a session's model choices are kept to asks no more of the
 /// program than the listing takes (no version, no description of it), and a listing read in the last ten minutes is not asked again.
 pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -> ModelListing {
-    if let Some(kept) = LISTED_MODELS.get(&listing_key(built, held), unix_now()) {
+    if let Some(listing) = held.gateway_models() {
+        return listing;
+    }
+    let way = match account_way(held.id()) {
+        Ok(way) => way,
+        Err(failure) => return ModelListing::unavailable(UnknownKind::Failed, failure.to_string()),
+    };
+    if let Some(kept) = LISTED_MODELS.get(&listing_key(built, held, &way), unix_now()) {
         return kept;
     }
     let owner = match maker_of(config, built, held) {
@@ -547,11 +555,13 @@ pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -
             .as_ref()
             .map_or_else(|| built.plain_source(), |(_, source)| *source),
     );
-    models_of(
-        built,
-        (connection.spawner, keeper),
-        Who::Held(held, owner.map(|(provider, _)| provider)),
-    )
+    way.run(held.id(), || {
+        models_of(
+            built,
+            (connection.spawner, keeper),
+            Who::Held(held, owner.map(|(provider, _)| provider)),
+        )
+    })
 }
 
 /// A number that tells `text` from other text.
@@ -566,11 +576,11 @@ fn digest(text: &str) -> u64 {
 /// credentials were stored, never a credential), the entry's provider, canoa.cfg's entries and accounts as the host read them, the
 /// route the account leaves by, and how many times the host's accounts and files were said to have moved (a sign-in, a sign-out,
 /// a change of an account or of canoa.cfg). A listing of another state is another key, so it is asked again.
-fn listing_key(built: &kind::Harness, held: &Held) -> String {
+fn listing_key(built: &kind::Harness, held: &Held, way: &Way) -> String {
     let config = built.config().map_or(0, |config| {
         digest(&format!("{:?}", (&config.entries, &config.accounts)))
     });
-    let route = digest(&crate::network::routes::account_route_mark(held.id()));
+    let route = digest(way.mark());
     format!(
         "{}\0{}\0{config:x}\0{route:x}\0{}",
         built.id(),
@@ -694,13 +704,20 @@ fn models_of(
     (spawner, keeper): (Object<dyn ProcessSpawner>, Object<dyn AccountKeeper>),
     who: Who<'_>,
 ) -> ModelListing {
-    let (grant, other, key) = match who {
+    let (grant, other, kept) = match who {
         Who::Local => (AccountGrant::new(LOCAL_ACCOUNT, HARNESS_LOGIN), None, None),
         Who::Held(held, other) => {
             if let Some(listing) = held.gateway_models() {
                 return listing;
             }
-            let key = listing_key(built, held);
+            // A route that cannot be used refuses here: an earlier listing would hide that.
+            let way = match account_way(held.id()) {
+                Ok(way) => way,
+                Err(failure) => {
+                    return ModelListing::unavailable(UnknownKind::Failed, failure.to_string());
+                }
+            };
+            let key = listing_key(built, held, &way);
             if let Some(kept) = LISTED_MODELS.get(&key, unix_now()) {
                 return kept;
             }
@@ -712,7 +729,7 @@ fn models_of(
                     held.grant()
                 },
                 other,
-                Some(key),
+                Some((key, way)),
             )
         }
     };
@@ -723,10 +740,14 @@ fn models_of(
             Err(why) => return ModelListing::unknown(why),
         },
     };
-    let listing = provider
-        .models(AccountModelsQuery::new(grant), spawner, keeper)
-        .unwrap_or_else(|error| ModelListing::unavailable(UnknownKind::Failed, error.message()));
-    if let Some(key) = key
+    let id = grant.id.clone();
+    let ask = || provider.models(AccountModelsQuery::new(grant), spawner, keeper);
+    let listing = match &kept {
+        Some((_, way)) => way.run(&id, ask),
+        None => ask(),
+    }
+    .unwrap_or_else(|error| ModelListing::unavailable(UnknownKind::Failed, error.message()));
+    if let Some((key, _)) = kept
         && listing.known
         && !listing.models.is_empty()
         && !listing.signed_out
@@ -998,7 +1019,7 @@ fn usage_report_in(
     let built = built.offering(store, listed, Vec::new());
     // Every way of reading asks as the account leaves the host: its provider, a reader of the stored login, and a program
     // started to be read.
-    crate::network::routes::on_account(&account.id, || {
+    crate::network::routes::on_account(&account.id, |way| {
         let report = limits::read(&built, name, account)?;
         if report.supported {
             return Ok(UsageRead {
@@ -1008,7 +1029,7 @@ fn usage_report_in(
             });
         }
         Ok(
-            usage_via_reader(&registry, harness, (&configured, &own), account).unwrap_or(
+            usage_via_reader(&registry, harness, (&configured, &own), account, way)?.unwrap_or(
                 UsageRead {
                     report,
                     account: None,
@@ -1027,28 +1048,63 @@ fn usage_via_reader(
     harness: &str,
     (configured, own): (&Settings, &Map<String, Value>),
     account: &crate::config::AccountConfig,
-) -> Option<UsageRead> {
+    way: &Way,
+) -> Result<Option<UsageRead>, String> {
     let preset = crate::bundled::ALL
         .iter()
         .find(|bundle| bundle.preset.harness == Some(harness))
         .map(|bundle| &bundle.preset);
-    let reader_id = preset.and_then(|preset| preset.usage)?;
-    let reader = crate::usage_splice::Reader::offered_by(reader_id, &[Arc::clone(registry)])
-        .or_else(|| crate::usage_splice::Reader::named(reader_id))?;
+    let Some(reader) = preset.and_then(|preset| preset.usage).and_then(|id| {
+        crate::usage_splice::Reader::offered_by(id, &[Arc::clone(registry)])
+            .or_else(|| crate::usage_splice::Reader::named(id))
+    }) else {
+        return Ok(None);
+    };
     if reader.info().stored {
-        return Some(usage_stored(&reader, configured, own, account));
+        return Ok(Some(way.run(&account.id, || {
+            usage_stored(&reader, configured, own, account)
+        })));
     }
     let executable = configured.text("executable").map(OsString::from);
-    let program =
-        crate::sources::resolve_agent_program(Some(harness), executable.as_deref(), None)?;
+    let Some(program) =
+        crate::sources::resolve_agent_program(Some(harness), executable.as_deref(), None)
+    else {
+        return Ok(None);
+    };
+    let name = preset.map_or(harness, |preset| preset.name);
     let args: Vec<OsString> = preset
         .map(|preset| preset.args.iter().map(OsString::from).collect())
         .unwrap_or_default();
-    let asked = match probe::ask_usage(&reader, &program, &args, &[]) {
+    usage_from_program(&reader, name, (program, args), account, way).map(Some)
+}
+
+/// What `reader` reads of the agent `name` in the `program` started for it, which leaves by the account's way.
+///
+/// # Errors
+///
+/// The program cannot be given that way, so it is not started.
+fn usage_from_program(
+    reader: &crate::usage_splice::Reader,
+    name: &str,
+    (program, args): (OsString, Vec<OsString>),
+    account: &crate::config::AccountConfig,
+    way: &Way,
+) -> Result<UsageRead, String> {
+    let mut environment: Vec<(String, OsString)> = Vec::new();
+    crate::network::session::put_variables(
+        &mut environment,
+        &way.variables()?,
+        way.route().is_some(),
+        |value| value.into(),
+    );
+    let environment: Vec<(OsString, OsString)> = environment
+        .into_iter()
+        .map(|(name, value)| (name.into(), value))
+        .collect();
+    let asked = match probe::ask_usage(reader, &program, &args, &environment) {
         Ok(asked) => asked,
         Err(why) => {
-            let name = preset.map_or(harness, |preset| preset.name);
-            return Some(UsageRead {
+            return Ok(UsageRead {
                 report: coqui_acp_api::UsageReport::unsupported(format!(
                     "{name} was started to read the account and gave nothing ({}): start {name} and sign in there",
                     why.text()
@@ -1064,7 +1120,7 @@ fn usage_via_reader(
     report.account = Some(account.usage_id());
     report.observed_at = crate::usage_splice::unix_now();
     report.buckets = asked.buckets;
-    Some(UsageRead {
+    Ok(UsageRead {
         report,
         account: asked.account,
         keep: true,

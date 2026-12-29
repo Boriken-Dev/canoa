@@ -32,9 +32,12 @@ enum KeySource {
     Account {
         layers: Layers,
         home: PathBuf,
-        /// The account's name, and the id its route and credentials go by.
+        /// The account's name when the offer was made, which may be another's by now.
         name: String,
+        /// Its id, which its settings, its route and its credentials go by.
         id: String,
+        /// Its kind, which says where its service is.
+        kind: Box<AccountKindInfo>,
         credential: String,
     },
 }
@@ -91,28 +94,59 @@ impl SdkBackend {
         }
     }
 
-    fn key(&self) -> Result<Option<String>, Failure> {
+    /// The key a call carries, the network it leaves by and the reach the provider is lent: for an account all three are of the
+    /// account that has the offer's id now, at the address the offer was made for, or the call is refused.
+    fn goes_by(
+        &self,
+        network: &Arc<Network>,
+    ) -> Result<(Option<String>, Arc<Network>, crate::reach::Reach), Failure> {
+        let hosts = |key| Ok((key, Arc::clone(network), crate::reach::host()));
         match &self.key {
-            KeySource::None => Ok(None),
+            KeySource::None => hosts(None),
             KeySource::Env(name) => match std::env::var(name) {
-                Ok(key) if !key.is_empty() => Ok(Some(key)),
+                Ok(key) if !key.is_empty() => hosts(Some(key)),
                 _ => Err(Failure::new(format!("the variable {name} is not set"))),
             },
             KeySource::Account {
                 layers,
                 home,
                 name,
+                id,
+                kind,
                 credential,
-                ..
             } => {
                 let config = Config::load_layers(layers)
                     .map_err(|error| Failure::new(format!("{CONFIG_FILE}: {error}")))?;
-                crate::control::speech_accounts::read_credential(&config, home, name, credential)
-                    .map(Some)
-                    .map_err(|why| Failure {
-                        why,
+                let (name, account) = config
+                    .accounts
+                    .iter()
+                    .find(|(_, account)| account.id == *id)
+                    .ok_or_else(|| Failure {
+                        why: format!("the account {name} is gone: add it again"),
                         signed_out: true,
-                    })
+                    })?;
+                if account.kind != kind.id
+                    || address_of(kind, account).as_deref() != Some(self.address.as_str())
+                {
+                    return Err(Failure::new(format!(
+                        "the account {name} has moved to another address since it was offered: try again"
+                    )));
+                }
+                let key = crate::control::speech_accounts::read_credential(
+                    &config, home, name, credential,
+                )
+                .map_err(|why| Failure {
+                    why,
+                    signed_out: true,
+                })?;
+                crate::network::routes::on_account(id, |way| {
+                    (
+                        Some(key),
+                        Arc::clone(way.network().unwrap_or(network)),
+                        crate::reach::account(id),
+                    )
+                })
+                .map_err(|why| Failure::new(why.to_string()))
             }
         }
     }
@@ -122,17 +156,7 @@ impl SdkBackend {
         network: &Arc<Network>,
         timeout: Duration,
     ) -> Result<coqui_acp_api::guatiao::library::Object<dyn canoa::sdk::Sdk>, Failure> {
-        // An account's key is the account's: its calls leave by the route the account names.
-        let (network, reach) = match &self.key {
-            KeySource::Account { id, .. } => (
-                crate::network::routes::account_network(id)
-                    .map_err(|why| Failure::new(why.to_string()))?
-                    .unwrap_or_else(|| Arc::clone(network)),
-                crate::reach::account(id),
-            ),
-            _ => (Arc::clone(network), crate::reach::host()),
-        };
-        let key = self.key()?;
+        let (key, network, reach) = self.goes_by(network)?;
         let http = HostHttp::new(&self.address, self.info.auth.clone(), key, network, timeout);
         let request = OpenRequest::new(&self.address, &self.settings);
         self.with_provider(|provider| provider.open(request, http.into_object(), &reach))?
@@ -357,6 +381,7 @@ pub(crate) fn backends_of(
                         home: home.to_path_buf(),
                         name: name.clone(),
                         id: account.id.clone(),
+                        kind: Box::new(kind.clone()),
                         credential: info.credential.clone(),
                     },
                     settings: "{}".to_owned(),
@@ -573,6 +598,101 @@ mod tests {
             .serve(&network, Call::Speak(say), Duration::from_secs(10))
             .expect("spoken");
         assert!(matches!(answer, Answer::Speak(reply) if reply.audio.data.0 == [1, 2, 3, 4]));
+    }
+
+    /// A server that lists no models, and the head of each request it was sent.
+    fn listing_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        let heads = Arc::<std::sync::Mutex<Vec<String>>>::default();
+        let kept = Arc::clone(&heads);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().expect("a clone"));
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") && reader.read_line(&mut head).unwrap_or(0) > 0 {}
+                kept.lock().expect("a lock").push(head);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\nconnection: close\r\n\r\n{\"data\":[]}",
+                );
+            }
+        });
+        (address, heads)
+    }
+
+    /// An offer made of an account outlives the account: canoa.cfg may give its name to another, with another key.
+    #[test]
+    fn an_offer_sends_the_key_of_its_own_account_to_its_own_address_or_nothing() {
+        let (address, heads) = listing_server();
+        let dir = crate::network::tests::Dir::new("sdk-account");
+        let file = dir.0.join("canoa.cfg");
+        let write = |name: &str, id: &str, address: &str| {
+            std::fs::write(
+                &file,
+                format!(
+                    "[secrets]\naccounts = \"file\"\n[host.accounts.{name}]\nkind = \"k\"\nid = \"{id}\"\nsettings = {{ base_url = \"{address}\" }}\n"
+                ),
+            )
+            .expect("written");
+        };
+        write("work", "id-1", &address);
+        let layers = Layers::only(&file);
+        let config = Config::load_layers(&layers).expect("a configuration");
+        let store = crate::accounts::Accounts::open(&config, &dir.0).expect("a store");
+        for (id, key) in [("id-1", "first-key"), ("id-2", "second-key")] {
+            let mut record = crate::accounts::Record::default();
+            record
+                .credentials
+                .insert("api_key".to_owned(), key.to_owned());
+            store.save(id, &record).expect("saved");
+        }
+        let (info, source) = providers(&registries())
+            .into_iter()
+            .find(|(info, _)| info.id == "openai")
+            .expect("openai");
+        let mut kind = AccountKindInfo::new("k", "A key");
+        kind.endpoints = vec![EndpointSlot::new(MODEL_API).key("base_url")];
+        let backend = SdkBackend {
+            id: "openai:work".to_owned(),
+            title: info.title.clone(),
+            location: info.location.clone(),
+            can: BTreeSet::new(),
+            info,
+            source,
+            address: address.clone(),
+            key: KeySource::Account {
+                layers,
+                home: dir.0.clone(),
+                name: "work".to_owned(),
+                id: "id-1".to_owned(),
+                kind: Box::new(kind),
+                credential: "api_key".to_owned(),
+            },
+            settings: "{}".to_owned(),
+        };
+        let network = Network::current();
+        let sent = || core::mem::take(&mut *heads.lock().expect("a lock"));
+
+        backend.models(&network).expect("listed");
+        // Its name is the person's to change; the account is the same.
+        write("office", "id-1", &address);
+        backend.models(&network).expect("listed");
+        let both = sent();
+        assert_eq!(both.len(), 2);
+        assert!(
+            both.iter().all(|head| head.contains("first-key")),
+            "{both:?}"
+        );
+
+        write("work", "id-2", &address);
+        let gone = backend.models(&network).expect_err("another account");
+        assert!(gone.why.contains("gone"), "{}", gone.why);
+        write("work", "id-1", "http://127.0.0.1:9/v1");
+        let moved = backend.models(&network).expect_err("another address");
+        assert!(moved.why.contains("another address"), "{}", moved.why);
+        assert_eq!(sent(), Vec::<String>::new());
     }
 
     fn say(text: &str) -> canoa::sdk::SpeakRequest {

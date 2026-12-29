@@ -20,8 +20,8 @@ use coqui_acp_harness::LocalSpawner;
 
 use super::Accounts;
 use super::commands::Signing;
-use super::spawner::{ChosenRoute, Routed};
 use crate::config::Settings;
+use crate::network::routes::Way;
 
 /// What a person signing in sees and answers. The command line implements it with a terminal, and an application hosting
 /// the library with its own: one that cannot take a typed answer says so, and the sign-in that needs one is refused.
@@ -213,7 +213,19 @@ pub(crate) fn sign_in(
         let dir = accounts
             .login_dir()
             .map_err(|error| SignInError::local(error.to_string()))?;
-        let call = |chosen: Option<ChosenRoute>| {
+        let way = crate::network::routes::sign_in_way(signing.account)
+            .map_err(|failure| SignInError::local(failure.to_string()))?;
+        let id = signing
+            .account
+            .map_or("", |(_, account)| account.id.as_str());
+        let _restore = signing.account.map(|(_, account)| {
+            let mut grant = AccountGrant::new(&account.id, &account.kind);
+            if let Some(settings) = &account.settings {
+                grant.settings = Value::from(settings.as_map().clone());
+            }
+            Restore(ACCOUNT.replace(Some((grant, way.route().map(str::to_owned)))))
+        });
+        way.run(id, || {
             run(
                 provider,
                 method,
@@ -221,40 +233,9 @@ pub(crate) fn sign_in(
                 dir.path(),
                 interaction,
                 timeout_ms,
-                chosen,
+                &way,
             )
-        };
-        let Some((config, account)) = signing.account else {
-            return call(None);
-        };
-        let route = account.route.as_deref();
-        let resolved = route
-            .map(|id| crate::network::routes::sign_in_route(config, id, &account.id))
-            .transpose()
-            .map_err(SignInError::local)?;
-        // A provider that signs in by itself presents the certificate; only a program it starts cannot be given one.
-        let chosen = resolved.as_ref().zip(route).map(|(resolved, id)| ChosenRoute {
-            unwritable: matches!(
-                resolved.settings.client_certificate,
-                canoa::network::ClientCertificate::File(_)
-            )
-            .then(|| {
-                format!(
-                    "route {id} presents a client certificate, which the program this sign-in starts cannot be given"
-                )
-            }),
-        });
-        let mut grant = AccountGrant::new(&account.id, &account.kind);
-        if let Some(settings) = &account.settings {
-            grant.settings = Value::from(settings.as_map().clone());
-        }
-        let previous = ACCOUNT.replace(Some((grant, account.route.clone())));
-        let _restore = Restore(previous);
-        if let Some(resolved) = resolved {
-            canoa::network::Network::within(Arc::clone(&resolved.network), || call(chosen))
-        } else {
-            call(None)
-        }
+        })
     })
 }
 
@@ -282,7 +263,7 @@ fn run(
     dir: &std::path::Path,
     interaction: Arc<dyn Interaction>,
     timeout_ms: Option<u64>,
-    chosen: Option<ChosenRoute>,
+    way: &Way,
 ) -> Result<LoginOutcome, SignInError> {
     let dir_text = dir.to_string_lossy().into_owned();
     let mut request = LoginRequest::new(method, dir_text.clone()).inputs(Value::from(
@@ -296,18 +277,9 @@ fn run(
     if let Some(ms) = timeout_ms {
         request = request.timeout_ms(ms);
     }
-    // The network in force now, on this thread: a provider that starts its program from another thread still gets it.
-    let spawner = Routed::new(
-        LocalSpawner::new().files(&dir_text),
-        canoa::network::Network::current(),
-        chosen,
-    );
+    let spawner = way.spawner(LocalSpawner::new().files(&dir_text).into_object());
     provider
-        .login(
-            request,
-            spawner.into_object(),
-            Prompter(interaction).into_object(),
-        )
+        .login(request, spawner, Prompter(interaction).into_object())
         .map_err(|error| {
             let why = error.message();
             // The log names the refusal's status and whether it ran out of time, never the provider's words, which may quote
