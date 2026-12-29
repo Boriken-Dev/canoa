@@ -49,6 +49,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("daemons.rs", "static MADE:"),
     // Immutable default preset cell
     ("config/types.rs", "static EMPTY:"),
+    // The reason an overlay folder of another layer is not taken, with the name of the configuration file in it
+    ("config.rs", "static REASON:"),
     // Control channel dispatch table & lazy Stores cell on Control instances
     ("control.rs", "stores: OnceLock::new(),"),
     ("control/dispatch.rs", "pub(super) static ROUTES:"),
