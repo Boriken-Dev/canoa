@@ -1463,3 +1463,43 @@ fn the_folder_a_local_repository_names_is_read_from_its_address_or_its_path() {
         );
     }
 }
+
+#[test]
+fn a_tree_is_read_from_git_in_as_many_runs_for_many_files_as_for_one() {
+    let tmp = dir("tree-runs");
+    let runs = |name: &str, files: usize| {
+        let made: Vec<(String, String)> = (0..files)
+            .map(|n| (format!("team/{n}.md"), format!("file {n}\n")))
+            .collect();
+        let made: Vec<(&str, &str)> = made
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        let source = source(&repo(&tmp, name, &made), "team");
+        let overlays = std::sync::Arc::new(Overlays::new(
+            Some(tmp.join(format!("{name}-kept"))),
+            OverlayLimits::default(),
+        ));
+        let content =
+            crate::content::Content::built_in(crate::store::sources::Fetching::default(), None)
+                .git_through(&overlays);
+        let tree = overlays
+            .fetch_tree(
+                &content,
+                source["repo"].as_str().expect("a url"),
+                Some("main"),
+                "team",
+                Trust::Isolated,
+                &OverlayLimits::default(),
+            )
+            .expect("read");
+        assert_eq!(tree.files.len(), files);
+        let last = files - 1;
+        assert_eq!(
+            tree.files[&format!("{last}.md")],
+            format!("file {last}\n").into_bytes()
+        );
+        overlays.git_runs()
+    };
+    assert_eq!(runs("one", 1), runs("many", 12));
+}

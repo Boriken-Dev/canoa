@@ -2,7 +2,7 @@
 //! scheme (`git+https`, `file`, or one a library adds). Overlays, skills and the extension install take their files from it, so a
 //! scheme an extension registers serves them as the built-in ones do. Nothing is kept.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use canoa::content::{Digest, EntryKind, ListEntry, Refusal};
 use coqui_aos::{EXCLUDED_COMPONENTS, TreeEntry, digest_entries};
@@ -11,6 +11,7 @@ use sha2::{Digest as _, Sha256};
 use super::reach::{LINK, SUBMODULE};
 use super::{OverlayLimits, Overlays, Trust, refused};
 use crate::content::Content;
+use crate::content::tree::TreeSource;
 
 /// The most entries a source's tree may list, excluded ones included.
 const MAX_ENTRIES: usize = 16384;
@@ -61,7 +62,7 @@ pub(super) fn fixed(
 
 /// `rest` below the place `base` names.
 pub(super) fn below(base: &str, rest: &str) -> Result<String, (i32, String)> {
-    if let Ok(mut place) = crate::content::tree::TreeSource::parse(base) {
+    if let Ok(mut place) = TreeSource::parse(base) {
         if !place.path.is_empty() {
             place.path.push('/');
         }
@@ -115,6 +116,30 @@ fn excluded(entry: &Listed) -> bool {
 }
 
 impl Overlays {
+    /// The content of every file of `entries`, by id, from one `cat-file` when the host's own git serves `place`: read
+    /// one by one through the registry, each file costs three runs of git. Empty for any other provider, and on a
+    /// failure, which the reading of each file then reports.
+    fn git_blobs(
+        content: &Content,
+        trust: Trust,
+        place: &str,
+        entries: &[Listed],
+        limits: &OverlayLimits,
+    ) -> BTreeMap<String, Vec<u8>> {
+        if TreeSource::parse(place).is_err() {
+            return BTreeMap::new();
+        }
+        let ids: BTreeSet<&String> = entries
+            .iter()
+            .filter(|entry| entry.kind == Kind::File && !excluded(entry))
+            .filter_map(|entry| entry.id.as_ref())
+            .collect();
+        let ids: Vec<String> = ids.into_iter().cloned().collect();
+        content
+            .listed_git_blobs(place, trust, &ids, limits.bytes)
+            .unwrap_or_default()
+    }
+
     /// Every file under `uri`, listed page by page and, for a provider that lists only a folder's own entries, folder by folder.
     pub(super) fn list_tree(
         content: &Content,
@@ -252,7 +277,7 @@ impl Overlays {
             return Err(refused("The source has no files at that path and commit"));
         }
         // What is read counts again, for a scheme that does not state sizes in its listing.
-        let mut contents: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        let mut contents = Self::git_blobs(content, trust, &place, &entries, limits);
         let mut files: BTreeMap<String, String> = BTreeMap::new();
         let mut skipped: Vec<String> = Vec::new();
         let mut tree: Vec<(Vec<String>, TreeEntry)> = Vec::new();
@@ -273,7 +298,6 @@ impl Overlays {
                         let bytes = content
                             .open_bytes(&below(&place, &path)?, person, room)
                             .map_err(|why| failure(&why))?;
-                        read += bytes.len() as u64;
                         let id = entry.id.clone().unwrap_or_else(|| {
                             format!(
                                 "sha256:{}",
@@ -283,8 +307,16 @@ impl Overlays {
                         contents.insert(id.clone(), bytes);
                         id
                     };
-                    files.insert(path, id.clone());
-                    TreeEntry::File(contents.get(&id).cloned().unwrap_or_default())
+                    let bytes = contents.get(&id).cloned().unwrap_or_default();
+                    read += bytes.len() as u64;
+                    if read > limits.bytes {
+                        return Err(refused(format!(
+                            "The overlay holds more than {} bytes",
+                            limits.bytes
+                        )));
+                    }
+                    files.insert(path, id);
+                    TreeEntry::File(bytes)
                 }
                 Kind::Symlink => {
                     skipped.push(path);

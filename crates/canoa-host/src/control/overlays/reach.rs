@@ -7,6 +7,7 @@
     reason = "files and processes are std's"
 )]
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -257,13 +258,26 @@ impl Overlays {
         id: &str,
         max_bytes: u64,
     ) -> Result<Vec<u8>, Failure> {
+        self.content_blobs(fetched, &[id.to_owned()], max_bytes)?
+            .remove(id)
+            .ok_or_else(|| refused("git did not give the file"))
+    }
+
+    /// The bytes of the blobs `ids` of the fetched repository, at most `max_bytes` of them in all, from one run of git.
+    pub(crate) fn content_blobs(
+        &self,
+        fetched: &Fetched,
+        ids: &[String],
+        max_bytes: u64,
+    ) -> Result<BTreeMap<String, Vec<u8>>, Failure> {
         let limits = super::OverlayLimits {
             bytes: max_bytes,
             ..super::OverlayLimits::default()
         };
-        let mut blobs = self.blobs_within(&fetched.cache, &[id.to_owned()], &limits)?;
-        blobs
-            .remove(id)
-            .ok_or_else(|| refused("git did not give the file"))
+        let blobs = self.blobs_within(&fetched.cache, ids, &limits)?;
+        if blobs.values().map(|bytes| bytes.len() as u64).sum::<u64>() > max_bytes {
+            return Err(refused("git returned more bytes than the read allows"));
+        }
+        Ok(blobs)
     }
 }

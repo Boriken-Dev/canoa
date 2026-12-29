@@ -863,6 +863,34 @@ impl Content {
             .map_err(|_| Refusal::new(RefusalKind::BadReply, format!("{} is not text", shown(uri))))
     }
 
+    /// Reads blobs from a listing of the built-in Git provider at a fixed revision.
+    /// Other providers are read one file at a time through their ordinary open method.
+    pub(crate) fn listed_git_blobs(
+        &self,
+        uri: &str,
+        trust: crate::control::Trust,
+        ids: &[String],
+        max_bytes: u64,
+    ) -> Option<std::collections::BTreeMap<String, Vec<u8>>> {
+        let held = self.route(uri).ok()?;
+        if held.extension.is_some()
+            || held.info.id != "git"
+            || !matches!(held.backend, Backend::Native(_))
+        {
+            return None;
+        }
+        let source = tree::TreeSource::parse(uri).ok()?;
+        let revision = source
+            .reference
+            .as_deref()
+            .filter(|id| crate::profile::full_commit_id(id))?;
+        let overlays = self.built.git_overlays.as_ref()?;
+        let fetched = overlays
+            .content_fetch(trust, &source.repo, Some(revision))
+            .ok()?;
+        overlays.content_blobs(&fetched, ids, max_bytes).ok()
+    }
+
     /// Whether the provider of `uri`'s scheme turns a moving reference into a revision.
     pub(crate) fn resolves(&self, uri: &str) -> bool {
         scheme_of(uri).is_some_and(|scheme| {
