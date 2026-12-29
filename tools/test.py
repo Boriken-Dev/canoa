@@ -36,7 +36,9 @@ the Flutter steps fail naming the mismatch.
 
 Environment: CANOA_WEB_DIST is set to crates/canoa-host/tests/site when unset, and CANOA_TEST_DART to the Flutter SDK's own
 dart (bin/cache/dart-sdk/bin/dart) for the Flutter tests when unset, so they never take another `dart` from PATH; CANOA_DEPS,
-FLUTTER_ROOT, GUATIAO_PYTHON_SRC and CARGO_TARGET_DIR are honoured. Standard library only, Python 3.9 or newer.
+FLUTTER_ROOT, GUATIAO_PYTHON_SRC and CARGO_TARGET_DIR are honoured. No step is told who the session running it is (the
+AGENTS_*, AOS_* and overlay variables, and what a run sets), and every one keeps credentials in memory. Standard library
+only, Python 3.9 or newer.
 """
 from __future__ import annotations
 
@@ -719,8 +721,21 @@ def office_js_unset(environ):
     return not (environ.get("CANOA_DEPS") or environ.get("CANOA_OFFICE_JS_DIR") or environ.get("CANOA_OFFICE_JS"))
 
 
+# What an agent's shell or a run of the host sets, which says who a session is: the lists of canoa-host's test_isolation.rs.
+OF_A_RUN = ("CANOA_CONFIG", "CANOA_AGENT_STARTED", "CANOA_RUN_DEPTH", "CANOA_TASK_URL", "CANOA_TASK_TOKEN",
+            "CANOA_DELEGATE_URL", "CANOA_DELEGATE_TOKEN")
+
+
+def says_a_session(name):
+    upper = name.upper()
+    return (upper == "AGENT" or upper.startswith(("AGENTS_", "AOS_")) or upper.endswith(("_OVERLAY_ROOT", "_OVERLAY_STATE"))
+            or upper in OF_A_RUN)
+
+
 def step_env(ctx, step):
-    env = dict(ctx.environ)
+    env = {name: value for name, value in ctx.environ.items() if not says_a_session(name)}
+    # Dart hands a program it starts the environment it was itself started with, which no test can change from inside.
+    env["CANOA_CREDENTIAL_STORE"] = "memory"
     env["PYTHONUTF8"] = "1"  # a child that prints a non-ASCII character must not die on the console's code page
     env["PYTHONIOENCODING"] = "utf-8"
     if office_js_unset(env):

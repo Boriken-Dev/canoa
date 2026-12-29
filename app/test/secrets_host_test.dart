@@ -26,6 +26,7 @@ import 'package:coqui_acp/secret.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/own_environment.dart' show ownVariables;
 
 final String? _library = switch (Platform.environment['CANOA_TEST_LIBRARY']) {
   final String path when path.isNotEmpty => File(path).absolute.path,
@@ -64,6 +65,8 @@ void main() {
     late LibraryHostTool tool;
 
     setUp(() async {
+      // Asked before the host reads anything: on the person's own store it would list their credentials.
+      expect(ownVariables()['CANOA_CREDENTIAL_STORE'], 'memory');
       dir = await Directory.systemTemp.createTemp('canoa-secrets');
       cfg = '${dir.path}${Platform.pathSeparator}canoa.cfg';
       native = CanoaNative.open(path: _library);

@@ -4,6 +4,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -646,6 +647,18 @@ class Watchdog(unittest.TestCase):
     def test_the_default_is_twenty_minutes(self):
         self.assertEqual(runner.parse_args([]).hang_minutes, 20)
         self.assertEqual(runner.parse_args(["--hang-minutes", "3"]).hang_minutes, 3)
+
+
+class StepEnvironment(unittest.TestCase):
+    def test_a_step_is_told_nothing_of_the_session_that_runs_it(self):
+        environ = {"PATH": "p", "AGENT": "x", "agents_profile": "shell", "AOS_HOME": "h", "RUST_OVERLAY_ROOT": "r",
+                   "CANOA_TASK_TOKEN": "t", "CANOA_TEST_HOST": "canoa"}
+        ctx = types.SimpleNamespace(environ=environ, root=Path("tree"))
+        env = runner.step_env(ctx, types.SimpleNamespace(env={}))
+        self.assertEqual(env["CANOA_CREDENTIAL_STORE"], "memory")
+        self.assertEqual((env["PATH"], env["CANOA_TEST_HOST"]), ("p", "canoa"))
+        for name in ("AGENT", "agents_profile", "AOS_HOME", "RUST_OVERLAY_ROOT", "CANOA_TASK_TOKEN"):
+            self.assertNotIn(name, env)
 
 
 class LeftBehind(unittest.TestCase):
