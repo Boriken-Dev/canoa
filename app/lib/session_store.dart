@@ -16,12 +16,14 @@ import 'usage/limits_group.dart' show LimitStop;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' as model;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart'
     show
+        AnsweredBy,
         AttentionKind,
         ChatStatus,
         PermissionQuestion,
         Settlement,
         TurnEvent,
-        TurnOutcome;
+        TurnOutcome,
+        Withdrawal;
 import 'package:coqui_transport_web/coqui_transport_web.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';

@@ -12,10 +12,7 @@ extension SessionApprovals on SessionStore {
       return Future.value(const AcpDeny('not a session here'));
     }
     _requestAsked(target, request);
-    return target.chat.askPermission(request).then((decision) {
-      _claim(target, from, request, decision);
-      return decision;
-    });
+    return target.chat.askPermission(request);
   }
 
   /// Puts an agent's question to the person, in the conversation the client [from] serves under its session id. A question about
@@ -175,9 +172,16 @@ extension SessionApprovals on SessionStore {
   void _permissionSettled(ChatSession session, PermissionQuestion question) {
     final outcome = question.outcome;
     final answer = outcome?.answer;
-    // Its connection ended under it. An answer already on its way says more, and is said instead.
-    if (outcome?.how == Settlement.withdrawn && session.ending?.kind != EndingKind.lostSent) {
-      session.ending = RequestEnding(EndingKind.lostBefore, agent: session.agent, tool: question.kind, call: question.toolCallId);
+    // Taken away with no answer of anybody's, which is said until the person goes on. A task's request is the task's to end,
+    // and an answer already on its way says more than the connection's end does.
+    final ended = switch (outcome?.why) {
+      Withdrawal.connection when session.ending?.kind != EndingKind.lostSent => EndingKind.lostBefore,
+      Withdrawal.agent when question.task == null => EndingKind.withdrawn,
+      Withdrawal.timedOut => EndingKind.timedOut,
+      _ => null,
+    };
+    if (ended != null) {
+      session.ending = RequestEnding(ended, agent: session.agent, tool: question.kind, call: question.toolCallId);
     }
     if (outcome == null ||
         outcome.how != Settlement.answered ||

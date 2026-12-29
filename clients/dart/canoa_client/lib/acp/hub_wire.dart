@@ -104,13 +104,6 @@ final class HubAnswered extends HubEvent {
   final AnswerRecord record;
 }
 
-/// The agent took back its request about [toolCallId] before anyone answered it.
-final class HubWithdrawn extends HubEvent {
-  const HubWithdrawn(super.sessionId, {required this.toolCallId});
-
-  final String toolCallId;
-}
-
 /// The agent's end of [sessionId] ended, so nothing more will come of it.
 final class HubEnded extends HubEvent {
   const HubEnded(super.sessionId);
@@ -119,21 +112,13 @@ final class HubEnded extends HubEvent {
 /// What a connection to a session the host keeps takes from the hub's messages, and what it adds to the ones it sends to attach:
 /// who else is attached, a request another client answered, and the cursor of the last message seen, from which a later attach
 /// replays only what was missed. A connection to an agent that has no hub sees none of it and nothing changes. Beside the hub's,
-/// it takes the host's record of who answered each request, and, to a host that says it reads it, says on each answer sent how
-/// it was given.
+/// it takes the host's record of who answered each request, and knows whether the host reads how an answer was given.
 final class HubWire {
   HubWire({AnswerDevice? device}) : _device = device;
 
   /// Where the answers sent on this connection are given; null says nothing of it.
   final AnswerDevice? _device;
   AnswerDevice? get device => _device ?? answerDevice;
-
-  /// The requests the agent has open, by their ids, and what is to be said of the answer to each tool call.
-  final _open = <Object, ({String sessionId, String toolCallId})>{};
-  final _claims = <String, ({String how, String? rule, String? then})>{};
-
-  /// The most requests noted at once.
-  static const int _maxOpen = 64;
 
   final _cursors = <String, int>{};
   final _truncated = <String, bool>{};
@@ -180,10 +165,15 @@ final class HubWire {
     _armed[sessionId] = cursor == null ? null : int.tryParse(cursor);
   }
 
-  /// Says how the answer to the request about [toolCallId] is being given, for the record: a person's when nothing is said.
-  void claim(String toolCallId, {String how = 'person', String? rule, String? then}) {
-    if (_claims.length >= _maxOpen) _claims.remove(_claims.keys.first);
-    _claims[toolCallId] = (how: how, rule: rule, then: then);
+  /// What an answer to a permission request carries as `_meta` to say how it was given: [how] (`person`, `rule`, `bypass`),
+  /// what a rule is kept for, and what the person did with a refusal. Null when nothing is to be said: the host does not read
+  /// it, or the program named no device.
+  Map<String, Object?>? answerMeta({String how = 'person', String? rule, String? then}) {
+    final from = device;
+    if (from == null || !_reads) return null;
+    return {
+      answerClaimKey: {'how': how, 'device': from.kind, 'name': ?from.name, 'rule': ?rule, 'then': ?then},
+    };
   }
 
   /// Forgets what this connection knew of [sessionId].
@@ -199,9 +189,7 @@ final class HubWire {
     if (!message.contains('hub') &&
         !message.contains(approvedMethod) &&
         !message.contains(answeredMethod) &&
-        !message.contains(answersReadKey) &&
-        !message.contains('session/request_permission') &&
-        !message.contains(r'$/cancel_request')) {
+        !message.contains(answersReadKey)) {
       return message;
     }
     final Object? decoded;
@@ -221,11 +209,7 @@ final class HubWire {
     if (params is! Map) return message;
     final session = params['sessionId'];
     if (session is String) _stamped(session, params);
-    if (method == 'session/request_permission') _noteOpen(decoded['id'], session, params);
     switch (method) {
-      case r'$/cancel_request':
-        final taken = _open.remove(params['requestId'] ?? params['id']);
-        if (taken != null) _emit(HubWithdrawn(taken.sessionId, toolCallId: taken.toolCallId));
       case answeredMethod:
         final call = params['toolCallId'];
         final record = AnswerRecord.parse(params);
@@ -260,47 +244,8 @@ final class HubWire {
     _reads = meta is Map && meta[answersReadKey] == true;
   }
 
-  void _noteOpen(Object? id, Object? session, Map<Object?, Object?> params) {
-    final call = _toolCallOf(params);
-    if (id == null || session is! String || call == null) return;
-    if (_open.length >= _maxOpen) _open.remove(_open.keys.first);
-    _open[id] = (sessionId: session, toolCallId: call);
-  }
-
-  /// The response [message] to a permission request, saying in its `_meta` how it was given to a host that reads it; any other
-  /// message as it is. The request it answers is no longer open either way.
-  String _claimed(String message) {
-    final from = device;
-    if (_open.isEmpty || !message.contains('"outcome"')) return message;
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(message);
-    } on FormatException {
-      return message;
-    }
-    if (decoded is! Map || decoded['method'] != null || decoded['result'] is! Map) return message;
-    final result = Map<String, Object?>.from(decoded['result'] as Map);
-    if (result['outcome'] is! Map) return message;
-    final asked = _open.remove(decoded['id']);
-    if (asked == null) return message;
-    final said = _claims.remove(asked.toolCallId);
-    if (from == null || !_reads) return message;
-    final meta = result['_meta'] is Map ? Map<String, Object?>.from(result['_meta'] as Map) : <String, Object?>{};
-    meta[answerClaimKey] = {
-      'how': said?.how ?? 'person',
-      'device': from.kind,
-      'name': ?from.name,
-      'rule': ?said?.rule,
-      'then': ?said?.then,
-    };
-    result['_meta'] = meta;
-    return jsonEncode({...decoded.cast<String, Object?>(), 'result': result});
-  }
-
-  /// Rewrites a request this connection sends when it is an attach, and an answer to a permission request to say how it was
-  /// given, and leaves every other as it is.
+  /// Rewrites a request this connection sends when it is an attach, and leaves every other as it is.
   String outgoing(String message) {
-    message = _claimed(message);
     if (_armed.isEmpty || !message.contains('session/resume')) return message;
     final Object? decoded;
     try {

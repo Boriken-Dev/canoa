@@ -143,8 +143,6 @@ extension SessionUpdates on SessionStore {
         _approved(session, event);
       case HubAnswered():
         _answered(session, event.toolCallId, event.record);
-      case HubWithdrawn():
-        _withdrawnByAgent(session, event.toolCallId);
       case HubEnded():
         session.others = const [];
         session.chat.note('The host ended this session, so nobody can go on with it.');
@@ -160,7 +158,7 @@ extension SessionUpdates on SessionStore {
     if (call == null) return;
     for (final question in [...session.pendingPermissions]) {
       if (question.toolCallId != call) continue;
-      session.chat.settle(question, const AcpCancel());
+      session.chat.withdraw(question, Withdrawal.elsewhere);
       session.answeredLive.add(call);
       final by = closed.by, chosen = closed.outcome?['optionId'];
       if (by != null && by != 'host') {
@@ -188,9 +186,9 @@ extension SessionUpdates on SessionStore {
     if (call == null) return;
     for (final question in [...session.pendingPermissions]) {
       if (question.toolCallId != call) continue;
-      session.chat.settle(question, const AcpCancel());
-      session.answeredLive.add(call);
       final refused = approved.outcome == 'refused';
+      session.chat.withdraw(question, refused ? Withdrawal.timedOut : Withdrawal.elsewhere);
+      session.answeredLive.add(call);
       session.answers.putIfAbsent(
         call,
         () => AnswerRecord(
@@ -201,9 +199,6 @@ extension SessionUpdates on SessionStore {
           at: clock(),
         ),
       );
-      if (refused) {
-        session.ending = RequestEnding(EndingKind.timedOut, agent: session.agent, tool: question.kind, call: call);
-      }
       _notify(about: session);
     }
   }
@@ -261,7 +256,7 @@ extension SessionUpdates on SessionStore {
       // The host gave the task's question up with the task, so a card still waiting for it has nothing to answer.
       for (final question in [...session.pendingPermissions]) {
         if (question.task?.id == id) {
-          session.chat.settle(question, const AcpCancel());
+          session.chat.withdraw(question, Withdrawal.agent);
         }
       }
     }

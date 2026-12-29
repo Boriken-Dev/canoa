@@ -23,7 +23,7 @@ export 'package:coqui_acp/coqui_acp.dart';
 export 'delegate.dart' show DelegateNotice;
 export 'mcp_list.dart' show McpInventory, McpResource, McpServerStatus, McpTool;
 export 'answers.dart';
-export 'hub_wire.dart' show HubAnswered, HubApproved, HubClient, HubClosed, HubEnded, HubEvent, HubPresence, HubWire, HubWithdrawn;
+export 'hub_wire.dart' show HubAnswered, HubApproved, HubClient, HubClosed, HubEnded, HubEvent, HubPresence, HubWire;
 export 'link_secret.dart' show LinkSecretIdentity, linkSecretIdentity;
 export 'secret_wire.dart' show AgentSecrets;
 

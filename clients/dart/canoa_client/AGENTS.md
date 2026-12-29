@@ -42,7 +42,7 @@ HostControl.dialing(Future<HostLink> Function() dial, {Duration wait});   // a h
 | `acp/chat_connection.dart` | `VerifiedChatConnection`: a `ChatConnection` over that client |
 | `acp/delegate.dart`, `acp/delegate_targets.dart` | subagent tasks and who a conversation may hand work to |
 | `acp/hub_wire.dart`, `acp/mcp_list.dart`, `acp/usage_wire.dart`, `acp/message_limit.dart` | what the host says beside ACP: its hub, the MCP servers, usage and profile approvals, the message limit |
-| `acp/answers.dart` | who answered a permission request: `answerDevice` (set it and `HubWire` says on each answer where it was given, to a host that says it reads it, else nothing is added), `AnswerRecord` (the host's record: how, who, what, when); `HubWire.claim` says a rule or what was done with a refusal, and its events `HubAnswered` and `HubWithdrawn` (the agent took the request back) come with the others |
+| `acp/answers.dart` | who answered a permission request: `answerDevice` (where this program's answers are given), `AnswerRecord` (the host's record: how, who, what, when); `HubWire.answerMeta(how:, rule:, then:)` is the `_meta` a program puts on an answer (`ChatSession.permissionMeta`), null unless a device is set and the host says it reads it; the hub's `HubAnswered` event brings the record |
 | `acp/link_secret.dart`, `acp/secret_wire.dart`, `acp/noise_secret.dart` | the sealed secret prompts: `linkSecretIdentity`, `SecretIdentity`, `AgentSecrets` |
 | `acp/local_agent.dart` | `readLocalFile`, `localFileSize` (on the web, unsupported) |
 | `chat/attachments.dart` | `Attachment`, `PromptTakes`, `toAcp`, the limits |

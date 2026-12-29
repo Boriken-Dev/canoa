@@ -529,7 +529,7 @@ extension SessionHistory on SessionStore {
     for (final question in [...session.pendingPermissions]) {
       if (question.task != null &&
           (only == null || question.task!.id == only)) {
-        session.chat.settle(question, const AcpCancel());
+        session.chat.withdraw(question, Withdrawal.agent);
       }
     }
     _notify();

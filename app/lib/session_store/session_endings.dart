@@ -39,30 +39,25 @@ extension SessionEndings on SessionStore {
     _notify(about: session);
   }
 
-  /// Says to [from] how [decision] was reached, for the host's record, and keeps an answer of the person's as one nothing has
-  /// confirmed yet.
-  void _claim(ChatSession session, VerifiedAgent from, AcpPermissionRequest request, AcpDecision decision) {
+  /// The `_meta` of the answer about to be given to [request], which says how it was reached for the host's record; an answer
+  /// of the person's is also kept as one nothing has confirmed yet.
+  Map<String, Object?>? _answerMeta(ChatSession session, AcpPermissionRequest request, AnsweredBy by) {
     final call = request.toolCallId;
-    if (call.isEmpty) return;
-    final question = session.chat.settledPermissions.where((each) => each.toolCallId == call).lastOrNull;
-    final outcome = question?.outcome;
-    // What the chat answered without putting it to the person was a remembered rule's answer, or Bypass's.
-    if (question == null ? decision is AcpCancel : outcome?.how != Settlement.answered || outcome?.by == null) return;
-    final by = outcome?.by;
-    final how = by == model.bypassClient || (question == null && session.bypass)
-        ? 'bypass'
-        : question == null
-        ? 'rule'
-        : 'person';
+    if (call.isEmpty || by == AnsweredBy.nobody) return null;
+    final how = switch (by) {
+      AnsweredBy.policy => 'rule',
+      AnsweredBy.bypass => 'bypass',
+      _ => 'person',
+    };
     final folder = session.cwd;
-    from.hub.claim(
-      call,
-      how: how,
-      rule: how == 'rule' && folder != null ? folder.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).lastOrNull : null,
-      then: session.answerThen.remove(call),
-    );
+    final then = session.answerThen.remove(call);
     session.answeredHere.add(call);
     if (how == 'person') session.answerInFlight[call] = request.kind;
+    return _clients[session.id]?.hub.answerMeta(
+      how: how,
+      rule: how == 'rule' && folder != null ? folder.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).lastOrNull : null,
+      then: then,
+    );
   }
 
   /// A request is being asked: what was known of an earlier one about the same call, or of how the last one ended, is past.
@@ -80,9 +75,7 @@ extension SessionEndings on SessionStore {
   void _withdrawnByAgent(ChatSession session, String? call) {
     for (final question in [...session.pendingPermissions]) {
       if (question.task != null || (call != null && question.toolCallId != call)) continue;
-      session.chat.settle(question, const AcpCancel());
-      session.ending = RequestEnding(EndingKind.withdrawn, agent: session.agent, tool: question.kind, call: question.toolCallId);
-      _notify(about: session);
+      session.chat.withdraw(question, Withdrawal.agent);
     }
   }
 

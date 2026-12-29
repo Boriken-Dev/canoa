@@ -10,6 +10,7 @@ extension SessionDrafts on SessionStore {
     chat.onModeKept = (mode, bypass) => _keepMode(session, mode, bypass);
     chat.onPermissionSettled = (question) =>
         _permissionSettled(session, question);
+    chat.permissionMeta = (request, _, by) => _answerMeta(session, request, by);
     chat.onPrompt = (_, _) => _prompting(session);
     // A queued message goes through the same pool check as one sent at once, as each turn ends or when the person sends it.
     chat.beforeQueued = () => _beforeTurn(session);
