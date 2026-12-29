@@ -5,7 +5,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:caney/sign_in.dart' show PasskeyAssertion, PasskeyAuthenticator, PasskeyRequest, SignInMethodKind, SignInStrings;
+import 'package:caney/sign_in.dart' show PasskeyAssertion, PasskeyAuthenticator, PasskeyRequest, PasskeySiteRefused, SignInMethodKind, SignInStrings;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/served/app_base.dart';
 import 'package:canoa/served/portal_sign_in.dart';
@@ -583,10 +583,12 @@ void main() {
     expect(ours.waitCountdown(7), theirs.waitCountdown(7));
     expect(ours.failed, theirs.failed);
     expect(ours.certificateNote, theirs.certificateNote);
+    expect(ours.certificateButton, theirs.certificateButton);
     expect(ours.certificateRetry, theirs.certificateRetry);
     expect(ours.passkeyButton, theirs.passkeyButton);
     expect(ours.passkeyUnavailable, theirs.passkeyUnavailable);
     expect(ours.passkeyCancelled, theirs.passkeyCancelled);
+    expect(ours.passkeySite, theirs.passkeySite);
     expect(ours.showPassword, theirs.showPassword);
     expect(ours.hidePassword, theirs.hidePassword);
     expect(ours.startAgain, theirs.startAgain);
@@ -670,7 +672,7 @@ void main() {
     expect(result.signedIn, [1]);
   });
 
-  testWidgets('a challenge that names no relying party is answered for the portal\'s own host', (tester) async {
+  testWidgets('a challenge that names no relying party is asked for the site of the portal\'s own address', (tester) async {
     final portal = _Portal(methods: ['passkey'], rpId: null);
     portal.answers.add((form) {
       portal.session = true;
@@ -680,40 +682,32 @@ void main() {
     await _pump(tester, portal, passkeys: passkeys);
     await tester.tap(find.byKey(const ValueKey('sign-in-submit')));
     await tester.pumpAndSettle();
-    expect(passkeys.requests.single.rpId, 'localhost');
+    // The origin is what the authenticator takes the site from, so none is made up for it.
+    expect(passkeys.requests.single.rpId, isNull);
     expect(passkeys.requests.single.origin, 'http://localhost:7890');
   });
 
-  testWidgets('a challenge for another site is not signed', (tester) async {
+  testWidgets('a challenge the device refuses for its site says so and posts nothing', (tester) async {
     final portal = _Portal(methods: ['passkey'], rpId: 'bank.example');
-    final passkeys = _Passkeys();
+    final passkeys = _Passkeys(refusal: const PasskeySiteRefused());
     final result = await _pump(tester, portal, passkeys: passkeys);
     await tester.tap(find.byKey(const ValueKey('sign-in-submit')));
     await tester.pumpAndSettle();
-    expect(passkeys.requests, isEmpty, reason: 'the device is never asked');
+    // What the device checks the named site against is the address the app talks to, not one the portal names.
+    expect(passkeys.requests.single.origin, 'http://localhost:7890');
+    expect(passkeys.requests.single.rpId, 'bank.example');
+    expect(find.text(const SignInStrings().passkeySite), findsWidgets);
     expect(portal.posted, isEmpty);
     expect(result.signedIn, isEmpty);
-  });
-
-  test('a passkey is for the portal\'s host or a domain it is under', () {
-    bool site(String? named, String host) => PortalSignInBackend.isSiteOf(named, host);
-    expect([site(null, 'canoa.example.test'), site('canoa.example.test', 'canoa.example.test'), site('example.test', 'canoa.example.test')], everyElement(isTrue));
-    expect(
-      [
-        site('bank.example', 'canoa.example.test'),
-        site('other.canoa.example.test', 'canoa.example.test'),
-        site('noa.example.test', 'canoa.example.test'),
-        site('test', 'canoa.example.test'),
-        site('.example.test', 'canoa.example.test'),
-        site('', 'canoa.example.test'),
-        site('0.1', '127.0.0.1'),
-      ],
-      everyElement(isFalse),
-    );
   });
 }
 
 final class _Passkeys implements PasskeyAuthenticator {
+  _Passkeys({this.refusal});
+
+  /// What it throws instead of signing.
+  final Exception? refusal;
+
   @override
   bool get available => true;
   final requests = <PasskeyRequest>[];
@@ -721,6 +715,7 @@ final class _Passkeys implements PasskeyAuthenticator {
   @override
   Future<PasskeyAssertion> get(PasskeyRequest request) async {
     requests.add(request);
+    if (refusal case final refusal?) throw refusal;
     return const PasskeyAssertion(id: 'id', rawId: 'raw', authenticatorData: 'auth', clientDataJson: 'client', signature: 'sig');
   }
 }

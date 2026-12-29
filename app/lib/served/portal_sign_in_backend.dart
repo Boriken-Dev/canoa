@@ -35,12 +35,6 @@ final class PortalSignInBackend extends SignInBackend {
   /// The account the password step named: a later password or certificate step is checked for it.
   String? _account;
 
-  /// Whether [site] is one a passkey may be asked for at [host]: the host itself or a domain it is under, never a bare suffix such
-  /// as `com`. None named is the host.
-  static bool isSiteOf(String? site, String host) =>
-      site == null || site == host || (site.contains('.') && !site.startsWith('.') && host.endsWith('.$site') && !_address.hasMatch(host));
-
-  static final _address = RegExp(r'^[0-9.]+$');
 
   /// The reason the app words for the portal's [refusal]: caney's shared words where they say it, Canoa's own where the portal
   /// has more to say (`certificate_absent`, `certificate_unreadable`, `busy`, `origin`), and `unknown` for a word the app lacks.
@@ -101,15 +95,12 @@ final class PortalSignInBackend extends SignInBackend {
     final refused = asked.refused;
     if (refused != null) return _answer(refused);
     final options = asked.options!;
-    // A browser holds the relying party to the page's site; a desktop app has no page, so it is held to the portal's here.
-    if (!isSiteOf(options.rpId, client.base.host)) return const SignInDenied('unknown');
-    // The device's own prompt may be left (`PasskeyCancelled`) or fail: the screen words both.
+    // The device's own prompt may be left (`PasskeyCancelled`), refuse the site or fail: the screen words each.
     final assertion = await authenticator.get(
       PasskeyRequest(
         challenge: options.challenge,
-        // A desktop app has no page to take its site from: the relying party is what the portal named, else the portal's own host,
-        // and the origin is the portal's own, the one its provider is set to accept.
-        rpId: options.rpId ?? client.base.host,
+        rpId: options.rpId,
+        // The portal's own address, the one its provider is set to accept: the relying party has to be its site.
         origin: client.base.origin,
         allowCredentials: options.allow,
         userVerification: options.verification,
