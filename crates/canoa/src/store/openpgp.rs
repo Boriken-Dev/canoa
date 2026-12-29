@@ -18,7 +18,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use rsa::BoxedUint;
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use rsa::pkcs1v15::{Signature as RsaSignature, VerifyingKey as RsaVerifyingKey};
 use rsa::signature::hazmat::PrehashVerifier as _;
 use sha2::{Digest as _, Sha256, Sha384, Sha512};
@@ -34,7 +34,7 @@ pub struct Signer {
 }
 
 enum Material {
-    Rsa(RsaPublicKey),
+    Rsa(PublicKey),
     Ed25519(ed25519_dalek::VerifyingKey),
 }
 
@@ -191,7 +191,7 @@ fn keys_in(armored: &str, keys: &mut Vec<Key>) -> Result<(), String> {
             1 | 3 => {
                 let n = mpi(body, &mut at)?;
                 let e = mpi(body, &mut at)?;
-                let key = RsaPublicKey::new(uint(n)?, uint(e)?)
+                let key = PublicKey::new(uint(n)?, uint(e)?)
                     .map_err(|error| format!("an RSA key is not one: {error}"))?;
                 Material::Rsa(key)
             }

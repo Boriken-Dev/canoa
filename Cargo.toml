@@ -176,7 +176,7 @@ sha1 = { version = "0.11", default-features = false }
 same-file = "1.0.6"
 # MD5, for a download a publisher gives only that digest for (`canoa-host`'s fetch).
 md-5 = { version = "0.11", default-features = false }
-rsa = { version = "0.10.0-rc.18", default-features = false }
+rsa = { version = "0.10", default-features = false, features = ["pkcs1v15"] }
 ed25519-dalek = { version = "3", default-features = false }
 rustix = { version = "1.1", default-features = false, features = ["std"] }
 # This computer's addresses, for what the host says of itself to a browser; already in the graph through mdns-sd.
