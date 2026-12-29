@@ -5,6 +5,7 @@
 //! say for itself. A hook or an approver that answers is marked by [`by_host`]. The history keeps [`RECORD`] on the answer's
 //! line and every client is told with [`NOTICE`].
 
+use alloc::collections::BTreeMap;
 use core::time::Duration;
 
 use coqui_acp_api::guatiao::Alloc;
@@ -188,6 +189,29 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|part| part == needle)
 }
 
+/// Each of `options`' id and kind.
+fn kinds(options: &[Value]) -> Vec<(String, String)> {
+    options
+        .iter()
+        .filter_map(|option| {
+            Some((
+                text(option, "/optionId")?.to_owned(),
+                text(option, "/kind")?.to_owned(),
+            ))
+        })
+        .take(32)
+        .collect()
+}
+
+/// The kind of the option `outcome` chose, of those offered as `options`.
+fn chosen_kind(options: &[(String, String)], outcome: &Value) -> Option<String> {
+    let chosen = text(outcome, "/optionId")?;
+    options
+        .iter()
+        .find(|(id, _)| id == chosen)
+        .map(|(_, kind)| kind.clone())
+}
+
 /// A permission request the agent made, as much of it as naming its answer needs.
 pub(crate) struct Asked {
     pub(crate) session: String,
@@ -209,16 +233,7 @@ impl Asked {
         let options = message
             .pointer("/params/options")
             .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|option| {
-                Some((
-                    text(option, "/optionId")?.to_owned(),
-                    text(option, "/kind")?.to_owned(),
-                ))
-            })
-            .take(32)
-            .collect();
+            .map_or_else(Vec::new, |options| kinds(options));
         Some(Self {
             session: text(message, "/params/sessionId")?.to_owned(),
             call: text(message, "/params/toolCall/toolCallId")?.to_owned(),
@@ -231,12 +246,7 @@ impl Asked {
         let result = response.get("result")?;
         let outcome = result.get("outcome")?.clone();
         let mut record = recorded(result.get("_meta"))?;
-        record.kind = text(&outcome, "/optionId").and_then(|chosen| {
-            self.options
-                .iter()
-                .find(|(id, _)| id == chosen)
-                .map(|(_, kind)| kind.clone())
-        });
+        record.kind = chosen_kind(&self.options, &outcome);
         Some((outcome, record))
     }
 }
@@ -268,15 +278,25 @@ pub(crate) fn notice(
 
 /// The notices of every answer `history` records, oldest first, for the session its client calls `session`.
 pub(crate) fn notices(history: &Document, session: &str) -> Vec<Vec<u8>> {
+    // An answer's line holds the record as the response carried it; the kind is the chosen option's, which the
+    // request's line names.
+    let mut offered = BTreeMap::new();
     history
         .lines
         .iter()
         .filter_map(|line| match &line.body {
+            Body::PermissionRequest { tool_call, options } => {
+                offered.insert(text(tool_call, "/toolCallId")?, kinds(options));
+                None
+            }
             Body::PermissionAnswer {
                 tool_call_id,
                 outcome,
             } => {
-                let record = recorded(line.meta.as_ref())?;
+                let mut record = recorded(line.meta.as_ref())?;
+                record.kind = offered
+                    .get(tool_call_id.as_str())
+                    .and_then(|options| chosen_kind(options, outcome));
                 notice(session, tool_call_id, line.at.as_deref(), outcome, &record)
             }
             _ => None,

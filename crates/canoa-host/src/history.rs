@@ -760,8 +760,6 @@ struct Slot {
     uuid: String,
     origin: Origin,
     recorder: SessionRecorder,
-    /// The `_meta` of each answer's line not yet written, by the call it answers.
-    answered: BTreeMap<String, Value>,
 }
 
 struct Log {
@@ -875,7 +873,8 @@ impl Log {
         }
     }
 
-    /// Keeps who answered each permission request for the line the recorder writes of the answer, and tells the client.
+    /// Tells the client who answered each permission request. The recorder keeps the record itself, in the `_meta` of
+    /// the answer's line.
     fn watch_answer(
         &mut self,
         direction: Direction,
@@ -902,14 +901,6 @@ impl Log {
         let Some((outcome, record)) = asked.answered(message) else {
             return;
         };
-        if let Some(slot) = self
-            .slots
-            .iter_mut()
-            .find(|slot| slot.session == asked.session)
-            && let Some(meta) = answers::line_meta(&record)
-        {
-            slot.answered.insert(asked.call.clone(), meta);
-        }
         self.tell.extend(answers::notice(
             &asked.session,
             &asked.call,
@@ -965,7 +956,6 @@ impl Log {
             uuid,
             origin,
             recorder,
-            answered: BTreeMap::new(),
         });
         // A session opened again is told who answered what was asked before.
         if reopened && let Ok(history) = self.store.load(&self.entry, session) {
@@ -983,16 +973,10 @@ impl Log {
             self.recorder(&slot.uuid, &slot.session, &slot.origin)
         };
         let old = core::mem::replace(&mut self.slots[index].recorder, fresh);
-        let answered = core::mem::take(&mut self.slots[index].answered);
-        self.write(session, old, answered);
+        self.write(session, old);
     }
 
-    fn write(
-        &self,
-        session: &str,
-        recorder: SessionRecorder,
-        mut answered: BTreeMap<String, Value>,
-    ) {
+    fn write(&self, session: &str, recorder: SessionRecorder) {
         // A stretch that lost a message to a limit is not a whole turn: none of it is kept, and nothing more of the session is.
         if self.lost || recorder.truncated() || recorder.skipped() > 0 {
             tracing::warn!(
@@ -1015,13 +999,6 @@ impl Log {
         if doc.lines.is_empty() {
             return;
         }
-        for line in &mut doc.lines {
-            if let Body::PermissionAnswer { tool_call_id, .. } = &line.body
-                && let Some(meta) = answered.remove(tool_call_id)
-            {
-                line.meta = Some(meta);
-            }
-        }
         // A connection that ended inside a turn: the history says the turn did not end well, so the next stretch can begin.
         if doc.check().is_ok_and(|summary| summary.open_turn) {
             doc.lines.push(Line::new(Body::TurnEnd {
@@ -1040,7 +1017,7 @@ impl Log {
     fn finish(&mut self) {
         let slots = core::mem::take(&mut self.slots);
         for slot in slots {
-            self.write(&slot.session, slot.recorder, slot.answered);
+            self.write(&slot.session, slot.recorder);
         }
     }
 }

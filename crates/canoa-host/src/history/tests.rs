@@ -690,6 +690,7 @@ fn who_answered_is_kept_on_the_answers_line_and_told_to_the_client_and_again_on_
     let notice = told(&client).expect("told again");
     assert_eq!(notice["toolCallId"], "call-1");
     assert_eq!(notice["answered"]["how"], "rule");
+    assert_eq!(notice["answered"]["kind"], "allow_once");
     let _ = fs::remove_dir_all(dir);
 }
 
