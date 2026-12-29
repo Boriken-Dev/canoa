@@ -216,7 +216,7 @@ program, asks its host to do as the user. Each is behind its own grant, so a key
 - `config/advanced` `{}` -> `{"tables": [{path, title, shape: "flat"|"entries"|"list"|"pairs", schema, own, inherited: {key: {layer, value}}}], "revision", "restart": true}` and `config/advanced_set` `{"path", "value", "check"?, "revision"?}` (grant `hosting`; `files/advanced.rs`): the tables of canoa.cfg no dedicated page edits (`TABLES`: `[host]`'s own keys, `[host.web|control|native|network|store|delegate|kb|mcp_list|usage|worktrees|history]`, `[host.tools.NAME]`, `[host.environments.NAME]`, `[[host.openers]]`, `[harnesses]`), each with the guatiao schema of one entry (a member that holds a free-form table or list is a string marked `x-json`), what the person's own layer holds (`own`) and what a lower layer gives with that layer's label (`inherited`). A write makes the table (a flat one key by key, so what its table holds besides the settings it names stays; an entry or the whole list otherwise) or takes it out for a null `value`, in the person's own layer through the configuration store only: a key the table does not name, a value of the wrong type, a path another page owns (`-32001`) and what the host's reader would refuse are refused whole, and an entry a lower layer holds is refused naming that layer ("remove it there"). `check` writes nothing; a `revision` the store has left is refused with `-32004`. `config::coverage_tests` fails for a key the reader accepts that is in neither `TABLES`, `DEDICATED` nor `OWNED` (with the reason).
 - `config/get` `{"sections": [names]}` -> `{"sections": {name: object|null}, "restart": false}`: the tables a page may edit (never `host` or the owner's), read from the file once, which a page that starts by reading them all asks instead of one call each; one name a page may not read refuses the call. `config/get` `{"section"}` -> `{"section", "value": object|null, "restart": false}` and `config/set` `{"section", "value": object|null}` (the app this host runs in, the owner link, alone also reaches `agents`, `desktop`, `profile`, `skill_pins`; no paired key does)
   -> `{"section", "restart"}` read and write one table of the person's own canoa.cfg (the file `--config` lists last), in the format
-  it is in (a `.yaml`/`.json` name or a `#!` first line, else TOML). A TOML file is edited in place with `toml_edit` (`cfg_edit.rs`): the one table is set or removed and every other byte, comment, order and spelling stays; YAML and JSON have no layout of their own and are written whole. Only `SECTIONS` are named
+  it is in (a `.yaml`/`.json` name or a `#!` first line, else TOML). A TOML file is edited in place by anycfg: the one table is set or removed and every other byte, comment, order and spelling stays; YAML and JSON have no layout of their own and are written whole. Only `SECTIONS` are named
   (`appearance attachments connections defaults loadouts network notifications overlays permissions profiles sessions store usage voice`); any other, `host`,
   `agents`, `profile`, `desktop` and `skill_pins` among them, is `-32001`, since those name programs to run or what may run. `value` is
   an object of at most `MAX_SECTION_BYTES` (256 KiB) or null, which removes the table. The text that would result is read by the host's
@@ -320,7 +320,7 @@ left where it is for the person to delete.
 - `ledger/put` `{"id": text of 1 to 128 characters with no control character, "record": object}` -> `{"id", "updated"}`; replaces the
   record of that id (a peer cannot replace another owner's: `-32001`); `updated` is the host's clock, in milliseconds. Refused
   `-32002` past `max_record_bytes`, or past `max_records` for a new id.
-- `peer/forget` `{}` -> `{"removed": bool}`: a paired key takes its own pairing out of the trust store, the real revoke (its links end within about a second). It needs no grant, and the owner's link, which holds no key, is refused.
+- `peer/forget` `{}` -> `{"removed": bool}`: a paired key takes its own pairing out of the trust store, the real revoke, with every key a rotation linked to it (their links end within about a second). It needs no grant, and the owner's link, which holds no key, is refused.
 - `ledger/remove` `{"id"}` -> `{"removed": bool}`; `ledger/clear` `{}` -> `{"removed": n}`, the caller's own records.
 - A request over 16 MiB, or not JSON, ends the connection; `-32700` first when it can be answered.
 
@@ -625,7 +625,7 @@ No public API: what `serve` answers on an agent or tool entry with `working_root
 #[non_exhaustive] pub enum PeerState { Accepted, Waiting { source: Option<SocketAddr> } }
 pub fn list(store: &TrustStore) -> Result<Vec<Peer>, PeersError>     // accepted, then waiting, each by id
 pub fn accept(store: &TrustStore, id: &str) -> Result<PeerId, PeersError>
-pub fn revoke(store: &TrustStore, id: &str) -> Result<bool, PeersError>   // false: the store did not know it
+pub fn revoke(store: &TrustStore, id: &str) -> Result<Vec<PeerId>, PeersError>   // every key taken, `id` first, with those a rotation linked to it; empty: the store did not know it
 ```
 
 A key is paired when the store accepts it. `accept` takes only a key that is waiting, so a person pairs a client by connecting with it once, then accepting the id the client shows.
