@@ -28,6 +28,12 @@ final class _Window implements MainWindowHandle {
   bool minimizeHides = false;
 
   @override
+  String title = Brand.name;
+
+  @override
+  void setTitle(String title) => this.title = title;
+
+  @override
   void show() => calls.add('show');
 
   @override
