@@ -439,6 +439,29 @@ class PackagingTests(unittest.TestCase):
             self.assertIn("../bridge.js", (path / "ui" / "index.html").read_text())
             self.assertFalse((path / "ui" / "main.dart.js.map").exists())
 
+    def test_the_extension_of_another_brand_shows_none_of_the_defaults_names(self):
+        import re
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            web = path / "web"
+            web.mkdir()
+            (web / "index.html").write_text("<html><head></head></html>")
+            (web / "flutter_bootstrap.js").write_text("// bootstrap")
+            other = build.brand_file.load(build.ROOT / "crates/canoa/tests/brands/agentui/brand.json")
+            with patch("build.BRAND", other):
+                build.package_chromium(build.ROOT / "clients" / "browser" / "chromium", path / "out", web)
+            out = path / "out"
+            for staged in [*out.glob("*.html"), *out.glob("manifest*.json")]:
+                shown = re.sub(r"<!--.*?-->", "", staged.read_text(encoding="utf-8"), flags=re.DOTALL)
+                self.assertNotRegex(shown, r"(?<![\w.])Canoa(?!\w)", staged.name)
+                self.assertNotRegex(shown, r"(?<![\w./-])canoa(?= [a-z-]|\.cfg)", staged.name)
+            module = (out / "brand.js").read_text(encoding="utf-8")
+            for line in (f'NAME = "{other.name}";', f'PROGRAM = "{other.program}";', f'CONFIG_FILE = "{other.config_file}";'):
+                self.assertIn(line, module)
+            for classic in ("acp-page.js", "bridge.js"):
+                self.assertIn(f'const BRAND_NAME = "{other.name}";', (out / classic).read_text(encoding="utf-8"), classic)
+
     def test_debug_extension_is_a_distinct_unpacked_build(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)

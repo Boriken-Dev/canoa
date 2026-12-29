@@ -88,7 +88,7 @@ a build whose brand file names no accent keeps the shipped amber ones. The web a
 
 The opening page draws the silhouette of the brand's `icon` in `accent` or `accent_on_dark`. The SVG supplies the shape, including transparent cutouts, and the splash style supplies the color.
 
-For an Office deployment, pass the same brand file to the app build and to `clients/office/render.mjs` with `--brand FILE`. A host compiled with that `BRAND_FILE` embeds the branded pane and serves its host list at `/<config_file>`. For Chromium, a custom-brand build goes under `build/chromium/` and uses the brand's light and dark accents on the extension's own pages. With `--debug` the debugger-enabled copy goes under `build/chromium-debug/`.
+For an Office deployment, pass the same brand file to the app build and to `clients/office/render.mjs` with `--brand FILE`. A host compiled with that `BRAND_FILE` embeds the branded pane and serves its host list at `/<config_file>`. For Chromium, a custom-brand build goes under `build/chromium/` and uses the brand's light and dark accents on the extension's own pages, and what the extension shows says the brand's name and program. With `--debug` the debugger-enabled copy goes under `build/chromium-debug/`.
 
 ## The documentation follows the brand
 

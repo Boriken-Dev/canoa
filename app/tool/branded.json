@@ -60,6 +60,17 @@
   "office/documents/manifest.xml.in": [
     ["xml", "<DisplayName DefaultValue=\"{}\"/>", "name"]
   ],
+  "chromium/brand.js": [
+    ["js", "NAME = \"{}\";", "name"],
+    ["js", "PROGRAM = \"{}\";", "program"],
+    ["js", "CONFIG_FILE = \"{}\";", "config_file"]
+  ],
+  "chromium/acp-page.js": [
+    ["js", "const BRAND_NAME = \"{}\";", "name"]
+  ],
+  "chromium/bridge.js": [
+    ["js", "const BRAND_NAME = \"{}\";", "name"]
+  ],
   "chromium/pages.css": [
     ["css", "--accent: {};", "accent"],
     ["css", "--accent: {};", "accent_on_dark"],

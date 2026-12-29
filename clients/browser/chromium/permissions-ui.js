@@ -3,6 +3,7 @@ const tabSelect=document.querySelector('#tab');
 const list=document.querySelector('#grants');
 const status=document.querySelector('#status');
 const tabOrigins=new Map();
+import { NAME, PROGRAM } from "./brand.js";
 import {agentChoices} from './agent-choices.js';
 import {expiryLabel} from './permissions.js';
 const options={peer:document.querySelector('#peer'),
@@ -36,7 +37,7 @@ async function refresh(){
     const row=document.createElement('li');
     const text=document.createElement('code');
     // A conversation of Canoa on this computer has no key of its own: the host says which agent, and the grant ends with it.
-    const holder=grant.peerId.startsWith('local:')?'an agent in Canoa on this computer':grant.peerId.slice(0,24)+'…';
+    const holder=grant.peerId.startsWith('local:')?`an agent in ${NAME} on this computer`:grant.peerId.slice(0,24)+'…';
     text.textContent=grant.capability+' • tab '+grant.tabId+' • '+grant.origin+
       ' • '+holder+' • '+expiryLabel(grant.expiresAt);
     const button=document.createElement('button');
@@ -79,7 +80,7 @@ const STANDING_SAYS={
   connecting:'Connecting to that machine.',
   connected:'On. Programs on that machine can ask for a tab.',
   unreachable:'On, but that machine cannot be reached yet, or did not prove its key. This keeps trying.',
-  refused:'On, but that machine refused: it needs canoa serve --program --mcp-offers, allowing this browser.',
+  refused:`On, but that machine refused: it needs ${PROGRAM} serve --program --mcp-offers, allowing this browser.`,
 };
 let standingOn=null;
 async function refreshStanding(){
@@ -108,7 +109,7 @@ async function refreshStanding(){
   machine.disabled=view.on!==null;
   standingToggle.textContent=view.on===null?'Turn on':'Turn off';
   standingToggle.disabled=view.on===null && !view.machines.some(({serves})=>serves);
-  standingStatus.textContent=view.machines.length===0?'No paired machine yet: add an agent under Canoa agents first.':STANDING_SAYS[view.status.state]??'';
+  standingStatus.textContent=view.machines.length===0?`No paired machine yet: add an agent under ${NAME} agents first.`:STANDING_SAYS[view.status.state]??'';
   // The key this browser proves by to the chosen machine, whose method decides which; never a key it does not have.
   const shown=view.machines.find(({key})=>key===machine.value);
   standingCommand.textContent=shown===undefined

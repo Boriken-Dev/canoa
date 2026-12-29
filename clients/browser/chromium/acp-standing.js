@@ -2,6 +2,7 @@
 // on this keeps a proven link there and one more `mcp-offer/1` stream open than are in use. Each program that comes gets a stream of
 // its own. Pages have no way to this: it starts from a setting only the permissions page can change. No chrome.* here, so it can be
 // tested alone.
+import { NAME } from "./brand.js";
 import { OFFER } from "./acp-tools.js";
 
 const METADATA = new TextEncoder().encode("standing/1");
@@ -21,7 +22,7 @@ const NEXT_STREAM_MS = 1_000;
 export const GOODBYE = JSON.stringify({
   jsonrpc: "2.0",
   method: "notifications/message",
-  params: { level: "warning", logger: "canoa-browser", data: "The person turned this off under Canoa browser permissions, so this server is ending." },
+  params: { level: "warning", logger: "canoa-browser", data: `The person turned this off under ${NAME} browser permissions, so this server is ending.` },
 });
 
 /** Only the extension's own permissions page says what this does: a page's scripts, and any other page of the extension, are refused. */

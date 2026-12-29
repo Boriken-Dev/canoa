@@ -1,12 +1,13 @@
 // Which Canoa session belongs to which tab, and which tabs a session shares with its agent. Attaching a session to a tab grants
 // nothing: only `shareGrant`, made on the person's click, lets the session's agent read that tab, and it lasts until it is taken
 // away. No chrome.* here, so it can be tested alone.
+import { NAME } from "./brand.js";
 import { CAPABILITY, DIRECTION, UNTIL_REVOKED, makeGrant } from "./permissions.js";
 
 /** The agent's name on its tab group; what the agent wrote about itself is cut and cleaned. */
 export function groupTitle(label) {
   const title = String(label ?? "").replace(/\p{Cf}|\p{Cc}/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40);
-  return title === "" ? "Canoa" : title;
+  return title === "" ? NAME : title;
 }
 
 export const GROUP_COLOR = "cyan";

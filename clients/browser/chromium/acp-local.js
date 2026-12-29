@@ -1,6 +1,7 @@
 // The Canoa on this computer, reached through the browser's native messaging host: whether it is installed, whether it runs, what it
 // says it serves, and starting it. Everything it says in `hello` is a claim: it only prefills, and the proof at connect decides.
 // No chrome.* here, so it can be tested alone; the worker hands in `connectNative` and `lastError`.
+import { NAME } from "./brand.js";
 import { NATIVE_HOST } from "./acp-dial.js";
 
 /** How long a question to the native host may take. */
@@ -93,7 +94,7 @@ export function readHello(reply) {
   return {
     peer: reply.peer,
     method: reply.method,
-    name: clean(reply.name, MAX_LABEL) || "Canoa",
+    name: clean(reply.name, MAX_LABEL) || NAME,
     version: clean(reply.version, 32),
     entries,
     control: reply.control === true,
@@ -172,7 +173,7 @@ export function createLocalHost({
       return { state: "stopped", ...names, ...(why ? { why } : {}) };
     }
     // The host holds the home with its door off, or something that is no host answered.
-    if (answer.reply?.reply === "hello" && answer.reply.running === true) return { state: "unavailable", why: "Canoa runs, but not for browsers", ...names };
+    if (answer.reply?.reply === "hello" && answer.reply.running === true) return { state: "unavailable", why: `${NAME} runs, but not for browsers`, ...names };
     return { state: "unavailable", why: "the native host answered something else" };
   }
 
@@ -200,13 +201,13 @@ export function createLocalHost({
       try {
         const asked = await ask({ op: "start" }, helloMs);
         if (asked.gone !== undefined) return NOT_FOUND.test(asked.gone) ? { state: "not-installed" } : { state: "unavailable", why: clean(asked.gone, 200) };
-        if (typeof asked.reply?.started !== "number") return { state: "unavailable", why: clean(asked.reply?.error, 200) || "Canoa could not be started" };
+        if (typeof asked.reply?.started !== "number") return { state: "unavailable", why: clean(asked.reply?.error, 200) || `${NAME} could not be started` };
         const until = Date.now() + startWaitMs;
         for (;;) {
           const state = await hello();
           // A start that failed says why, and there is nothing more to wait for.
           if (state.state === "running" || (state.state === "stopped" && state.why)) return state;
-          if (Date.now() >= until) return { state: "unavailable", why: "Canoa did not come up in time" };
+          if (Date.now() >= until) return { state: "unavailable", why: `${NAME} did not come up in time` };
           await sleep(pollMs);
         }
       } finally {
@@ -282,7 +283,7 @@ export function rememberedEntries(state, pinned, earlier) {
 export function stoppedAgents(state, pinned, remembered) {
   if (!["stopped", "unavailable"].includes(state.state) || pinned === null || pinned === undefined) return [];
   if (remembered?.peer !== pinned.peer || !Array.isArray(remembered.entries)) return [];
-  return localAgents({ state: "running", host: { ...remembered, peer: pinned.peer, method: pinned.method, name: "Canoa", version: "", control: false } }, pinned);
+  return localAgents({ state: "running", host: { ...remembered, peer: pinned.peer, method: pinned.method, name: NAME, version: "", control: false } }, pinned);
 }
 
 /** The grants Canoa's own pages hold on those agents with nothing to ask: the person's own chat, on the person's own computer. */

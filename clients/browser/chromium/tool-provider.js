@@ -4,6 +4,8 @@
 // own principal, so what the person allows reaches that session and ends with it. Another provider (an Office add-in) registers the
 // same way under another name. No chrome.* here, so it can be tested alone.
 
+import { NAME } from "./brand.js";
+
 /** What a browser that says nothing of itself is called; see `providerName` in browser-name.js. The host names the MCP server for it. */
 export const PROVIDER = "browser";
 
@@ -20,8 +22,8 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error:
 /** What the person is told of where an agent runs, from what the host said of the session: the host's claim, shown as such. */
 export function whereOf(session) {
   if (session?.via === "program") return "a program on this computer";
-  if (session?.via === "paired") return "a device or program paired with Canoa on this computer";
-  return "the Canoa app on this computer";
+  if (session?.via === "paired") return `a device or program paired with ${NAME} on this computer`;
+  return `the ${NAME} app on this computer`;
 }
 
 /**

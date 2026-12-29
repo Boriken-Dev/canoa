@@ -1,3 +1,5 @@
+import { NAME } from "./brand.js";
+
 /**
  * Elevated Chromium CDP adapter. Only loaded in a deliberately debugger-
  * enabled manifest. An authenticated MCP peer must ALSO hold a tab/origin-
@@ -38,7 +40,7 @@ function checkTab(tabId) {
 }
 function checkCommand(method, params) {
   if (typeof method !== 'string' || !commands.has(method)) {
-    throw Error('CDP method unavailable in this Canoa build');
+    throw Error(`CDP method unavailable in this ${NAME} build`);
   }
   if (!params || typeof params !== 'object' || Array.isArray(params)) {
     throw TypeError('Invalid DevTools parameters');
@@ -86,7 +88,7 @@ export async function debugCommand({tabId, method, params = {}}, debuggerApi = a
   // Return data is bounded before crossing a remote MCP transport.
   const result = await debuggerApi.sendCommand({tabId}, method, params);
   if (JSON.stringify(result).length > 1048576) {
-    throw Error('CDP output exceeds Canoa response limit');
+    throw Error(`CDP output exceeds ${NAME} response limit`);
   }
   return result;
 }

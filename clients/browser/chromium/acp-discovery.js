@@ -1,5 +1,8 @@
 // What Canoa on this computer reports when asked who is nearby, as the provider's window may show it. Everything here is somebody's claim: a person decides whether
 // to add one, and a proof at connect decides whether it holds the key it named. No chrome.* here, so it can be tested alone.
+
+import { PROGRAM } from "./brand.js";
+
 const PEER = /^sha256:[0-9a-f]{64}$/;
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const MAX_CANDIDATES = 64;
@@ -32,7 +35,7 @@ export function sameKey(agents, peer, method) {
 /** What the person runs on a machine for its MCP clients, naming this browser's key for that machine's method; null when this browser has none. */
 export function mcpConfigCommand(ids, method) {
   const id = ids[method ?? "webcrypto"];
-  return typeof id === "string" ? `canoa mcp-config --peer ${id}` : null;
+  return typeof id === "string" ? `${PROGRAM} mcp-config --peer ${id}` : null;
 }
 
 /** Where WebTransport is, if the candidate gave both a port and a certificate hash to pin. */

@@ -69,7 +69,8 @@
   }
 
   // The same everywhere, as the name is: it tells a site only what the extension's presence already does.
-  const info = Object.freeze({ uuid: "dev.boriken.canoa", name: "Canoa", rdns: "dev.boriken.canoa" });
+  const BRAND_NAME = "Canoa";
+  const info = Object.freeze({ uuid: "dev.boriken.canoa", name: BRAND_NAME, rdns: "dev.boriken.canoa" });
   const pending = new Map();
   const connections = new Map();
   const toolHandlers = new Map();

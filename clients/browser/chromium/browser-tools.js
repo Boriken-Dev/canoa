@@ -1,3 +1,4 @@
+import { NAME } from "./brand.js";
 import { CAPABILITY, DIRECTION, isAllowed } from "./permissions.js";
 import { TOOLS } from "./tools.js";
 import { debugCommand, debugDetach, debugEvents } from "./devtools.js";
@@ -16,7 +17,7 @@ export const CAPABILITIES = Object.freeze({
 });
 
 const SUPPORTED = new Set(TOOLS.map((tool) => tool.name));
-const DENIED = "Canoa browser permission denied";
+const DENIED = `${NAME} browser permission denied`;
 
 /**
  * What a click or a fill may name: ids, classes and element names, as `browser_read_page` gives them. An attribute selector or `:has`

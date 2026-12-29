@@ -1,5 +1,6 @@
 // Loaded only in packaged extension UI, not in the standalone PWA.
 // Only the trusted extension service worker has access to the pending context.
+const BRAND_NAME = "Canoa";
 const send = (type, message = {}) => chrome.runtime.sendMessage({ type, ...message }).then((reply) => {
   if (reply?.error) throw Object.assign(new Error(reply.error), Number.isInteger(reply.code) ? { code: reply.code } : {});
   return reply ?? {};
@@ -87,7 +88,7 @@ function watchHost(language, heard) {
     port.onDisconnect.addListener(() => {
       watches.delete(id);
       if (answered) heard(null);
-      else reject(new Error("Canoa did not answer"));
+      else reject(new Error(`${BRAND_NAME} did not answer`));
     });
     port.postMessage({ language });
   });

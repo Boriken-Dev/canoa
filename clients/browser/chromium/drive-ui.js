@@ -1,4 +1,5 @@
 // The part of the permissions page about agents that drive the whole browser: the Canoa on this computer, the machines, the stop, the log.
+import { NAME, PROGRAM } from "./brand.js";
 import { asksOffLine } from "./host-watch.js";
 
 const at = (id) => document.getElementById(id);
@@ -19,12 +20,12 @@ function showHere({ state, paired, changed, why, forbidden, host, canPin, notice
   const reason = why ?? startFailed;
   at("here").textContent = running
     ? paired ? `${host.name} runs here, and this browser is paired with it.`
-      : changed ? "Another Canoa than the one this browser was paired with runs here. Pair again to use it."
-        : canPin ? "Canoa runs here. Pair this browser with it to let its agents reach you."
-          : "Canoa runs here, with a key this browser cannot pair with by a PIN."
-    : state === "stopped" ? `Canoa is not running.${reason ? ` ${reason}` : ""}`
-      : state === "not-installed" ? (forbidden ? "Canoa is installed here for another extension: run canoa native install again." : "Canoa is not installed for this browser: run canoa native install.")
-        : `Canoa cannot be reached${why ? `: ${why}` : "."}`;
+      : changed ? `Another ${NAME} than the one this browser was paired with runs here. Pair again to use it.`
+        : canPin ? `${NAME} runs here. Pair this browser with it to let its agents reach you.`
+          : `${NAME} runs here, with a key this browser cannot pair with by a PIN.`
+    : state === "stopped" ? `${NAME} is not running.${reason ? ` ${reason}` : ""}`
+      : state === "not-installed" ? (forbidden ? `${NAME} is installed here for another extension: run ${PROGRAM} native install again.` : `${NAME} is not installed for this browser: run ${PROGRAM} native install.`)
+        : `${NAME} cannot be reached${why ? `: ${why}` : "."}`;
   if (notice) at("here").textContent += ` ${notice}`;
   at("here-start").hidden = state !== "stopped";
   at("here-pair").hidden = !running || paired || !canPin;
@@ -99,7 +100,7 @@ async function refresh() {
 }
 
 at("here-start").addEventListener("click", async () => {
-  at("here").textContent = "Starting Canoa…";
+  at("here").textContent = `Starting ${NAME}…`;
   try {
     const view = await ask({ type: "canoa.host.start" });
     startFailed = view.state === "running" ? undefined : view.why;

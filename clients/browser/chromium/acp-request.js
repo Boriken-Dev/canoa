@@ -1,4 +1,5 @@
 // The provider's own window: what a person decides about a page and an agent, and where they add and remove agents.
+import { NAME, PROGRAM } from "./brand.js";
 import { keyAnswer } from "./answer-keys.js";
 import { defaultBrowserName, readBrowserName, writeBrowserName } from "./browser-name.js";
 
@@ -84,7 +85,7 @@ function agentForm(onAdd) {
   const add = element("button", { type: "button", className: "quiet", textContent: "Add this agent" });
   add.addEventListener("click", async () => {
     const problem = validAgent(label.value, url.value.trim(), peer.value.trim())
-      ?? (peer.value.trim() !== "" && method.value === "" ? "Choose the method the agent proves by: canoa serve prints it." : null);
+      ?? (peer.value.trim() !== "" && method.value === "" ? `Choose the method the agent proves by: ${PROGRAM} serve prints it.` : null);
     status.textContent = problem ?? "";
     if (problem !== null) return;
     await onAdd({ label: label.value.trim(), url: url.value.trim(), peer: peer.value.trim(), method: method.value || undefined });
@@ -105,7 +106,7 @@ function pairForm(onPaired) {
   });
   const label = element("input", { type: "text", placeholder: "Name" });
   const url = element("input", { type: "text", placeholder: "wss://host/path or ws://127.0.0.1:8765" });
-  const pairUrl = element("input", { type: "text", placeholder: "where canoa pair --method noise waits" });
+  const pairUrl = element("input", { type: "text", placeholder: `where ${PROGRAM} pair --method noise waits` });
   const pin = element("input", { type: "text", placeholder: "the six digits it shows", autocomplete: "off" });
   const status = element("p", { className: "warn" });
   const pair = element("button", { type: "button", className: "quiet", textContent: "Pair" });
@@ -130,7 +131,7 @@ function pairForm(onPaired) {
     onPaired(answer.agent);
   });
   // `canoa pair` refuses a browser unless it lists the browser's origin, so a page cannot spend the PIN.
-  const command = element("p", {}, "On the machine: ", element("code", { textContent: `canoa pair --method noise --listen 127.0.0.1:PORT --origin chrome-extension://${chrome.runtime.id}` }));
+  const command = element("p", {}, "On the machine: ", element("code", { textContent: `${PROGRAM} pair --method noise --listen 127.0.0.1:PORT --origin chrome-extension://${chrome.runtime.id}` }));
   return element("fieldset", {}, element("legend", { textContent: "Pair with a code" }), command,
     element("label", { textContent: "Agent's name" }), label, element("label", { textContent: "Address" }), url,
     element("label", { textContent: "Pairing address" }), pairUrl, element("label", { textContent: "PIN" }), pin,
@@ -147,9 +148,9 @@ function searchButton(onFound) {
     const { candidates, needsCanoa, why, refused, notes = [] } = await send({ acp: "nearby" });
     search.disabled = false;
     status.textContent = needsCanoa
-      ? "That needs Canoa installed on this computer: it looks for agents for the browser."
-      : refused ? "Canoa on this computer does not let this browser look for agents (it lacks the discover grant)."
-      : why ? `Canoa on this computer could not look: ${why}`
+      ? `That needs ${NAME} installed on this computer: it looks for agents for the browser.`
+      : refused ? `${NAME} on this computer does not let this browser look for agents (it lacks the discover grant).`
+      : why ? `${NAME} on this computer could not look: ${why}`
       : [candidates.length === 0 ? "Nothing found." : "Anyone can claim anything here. Check a key with the agent's owner before you choose it.", ...notes].join(" ");
     onFound(candidates);
   });
@@ -181,17 +182,17 @@ function onThisComputer(origin) {
 function localSaid(view, count) {
   if (view.state === "running" && view.paired) {
     return count > 0
-      ? "This site can tell these agents what to do. They run on this computer as you, with your settings and tools, and can read your files. Canoa gives each conversation a folder of its own for this site, which is not a limit on what they can reach. You are asked only about what the agents' own settings ask about."
-      : "Canoa on this computer serves no agents.";
+      ? `This site can tell these agents what to do. They run on this computer as you, with your settings and tools, and can read your files. ${NAME} gives each conversation a folder of its own for this site, which is not a limit on what they can reach. You are asked only about what the agents' own settings ask about.`
+      : `${NAME} on this computer serves no agents.`;
   }
   if (view.state === "running") {
     return view.changed
-      ? "This browser is paired with another Canoa than the one running on this computer. Pair it again in Canoa's options page."
-      : "Canoa on this computer is running, but this browser is not paired with it. Pair it in Canoa's options page first.";
+      ? `This browser is paired with another ${NAME} than the one running on this computer. Pair it again in ${NAME}'s options page.`
+      : `${NAME} on this computer is running, but this browser is not paired with it. Pair it in ${NAME}'s options page first.`;
   }
-  if (view.state === "stopped") return "Canoa on this computer is not running.";
-  if (view.state === "not-installed") return "Canoa is not installed on this computer.";
-  return `Canoa on this computer cannot be used right now${view.why ? `: ${view.why}` : ""}.`;
+  if (view.state === "stopped") return `${NAME} on this computer is not running.`;
+  if (view.state === "not-installed") return `${NAME} is not installed on this computer.`;
+  return `${NAME} on this computer cannot be used right now${view.why ? `: ${view.why}` : ""}.`;
 }
 
 /** A row about an agent. A record naming a key the person knows is about that agent, so its own choice of name is not shown. */
@@ -199,7 +200,7 @@ function describeAgent(agent) {
   const about = agent.proven ? "proven" : agent.peer ? "not proven yet" : "unverified";
   const lines = agent.sameKeyAs
     ? [element("strong", { textContent: agent.sameKeyAs }), " — something on this network says it is now at this address"]
-    : [element("strong", { textContent: agent.label }), ` — ${agent.local ? "Canoa on this computer" : (WHERE[agent.source] ?? WHERE.manual)}, ${about}`];
+    : [element("strong", { textContent: agent.label }), ` — ${agent.local ? `${NAME} on this computer` : (WHERE[agent.source] ?? WHERE.manual)}, ${about}`];
   if (agent.url) lines.push(element("br"), element("code", { textContent: agent.url }));
   lines.push(element("br"), element("code", { textContent: agent.peer ?? "no peer id: nothing proves who answers" }));
   if (agent.peer && !agent.local) lines.push(` (${agent.method ?? "webcrypto"})`);
@@ -260,15 +261,15 @@ function grantView(details) {
   answerKeys(allow, refuse);
 
   const asked = details.own
-    ? [element("p", { textContent: "Canoa's chat asks to use your agents. What they ask to do is answered in the conversation." })]
+    ? [element("p", { textContent: `${NAME}'s chat asks to use your agents. What they ask to do is answered in the conversation.` })]
     : [element("p", {}, element("span", { className: "site", textContent: details.origin }), " asks to use your agents.")];
   if (details.purpose) asked.push(element("p", { className: "theirs", textContent: `In its own words: ${details.purpose}` }));
   asked.push(element("p", { textContent: "It will be able to start conversations and read the answers. It will see the peer id of each agent you choose. It sees nothing about the others. What an agent's own settings let it do without asking, such as reading files or using some tools, it does for what this site tells it, and the site reads what comes back without anyone being asked." }));
   if (details.mcpOrigins.length > 0) {
     asked.push(element("p", { className: "warn", textContent: `It may also connect them to: ${details.mcpOrigins.map((origin) => (onThisComputer(origin) ? `${origin} (this computer or a private network)` : origin)).join(", ")}` }));
   }
-  const hereStatus = element("p", { textContent: "Looking for Canoa on this computer…" });
-  const start = element("button", { type: "button", className: "quiet", textContent: "Start Canoa" });
+  const hereStatus = element("p", { textContent: `Looking for ${NAME} on this computer…` });
+  const start = element("button", { type: "button", className: "quiet", textContent: `Start ${NAME}` });
   start.hidden = true;
   // What the host says now: the person may have started it, stopped it or paired since the page asked. Its rows are replaced by
   // what it serves now, keeping the ones the person ticked that are still there.
@@ -282,18 +283,18 @@ function grantView(details) {
     holdClicks();
   };
   send({ acp: "host" }).then(learnHere, () => {
-    hereStatus.textContent = "Canoa on this computer could not be asked.";
+    hereStatus.textContent = `${NAME} on this computer could not be asked.`;
   });
   start.addEventListener("click", () => {
     start.disabled = true;
-    hereStatus.textContent = "Starting Canoa…";
+    hereStatus.textContent = `Starting ${NAME}…`;
     send({ acp: "start" }).then(learnHere, () => {
       start.disabled = false;
     });
   });
   // Above the list, so a row that appears cannot land under a second click.
   main.replaceChildren(...asked, element("h2", { textContent: "Choose agents" }),
-    element("h3", { textContent: "Canoa on this computer" }), hereStatus, start,
+    element("h3", { textContent: `${NAME} on this computer` }), hereStatus, start,
     searchButton((candidates) => {
       for (const candidate of candidates) {
         if (added.some((agent) => agent.url === candidate.url && agent.peer === candidate.peer)) continue;
@@ -307,12 +308,12 @@ function grantView(details) {
       row(agent, true, true);
     }),
     element("label", { textContent: details.own
-      ? "Working directory for its sessions (for agents added by hand; Canoa on this computer makes its own)"
-      : "Working directory for its sessions (only for an agent that is not Canoa's: a Canoa, here or on another machine, makes its own for this site)" }), cwd,
+      ? `Working directory for its sessions (for agents added by hand; ${NAME} on this computer makes its own)`
+      : `Working directory for its sessions (only for an agent that is not ${NAME}'s: a ${NAME}, here or on another machine, makes its own for this site)` }), cwd,
     element("label", { textContent: "For how long" }), lifetime,
     ...(details.own ? [] : [element("label", { className: "pick" }, approve,
       element("span", { className: "warn", textContent: "This site can approve what the agent does for me" })),
-      element("p", { textContent: "That does not apply to agents on this computer, Canoa's among them: they ask you themselves, unless their own settings allow something without asking, and a site cannot answer for them." })]),
+      element("p", { textContent: `That does not apply to agents on this computer, ${NAME}'s among them: they ask you themselves, unless their own settings allow something without asking, and a site cannot answer for them.` })]),
     allow, refuse);
   holdClicks();
 }
@@ -410,10 +411,10 @@ function browserView(details) {
   answerKeys(allow, refuse);
   const who = details.via === "local"
     ? [element("p", {}, element("strong", { textContent: details.label }), ` asks to ${WHAT[details.capability] ?? details.capability}.`),
-      element("p", { textContent: `It runs in ${details.where ?? "the Canoa app on this computer"}, as you, with the settings and tools you gave it. This is for that conversation only, and ends with it.` })]
+      element("p", { textContent: `It runs in ${details.where ?? `the ${NAME} app on this computer`}, as you, with the settings and tools you gave it. This is for that conversation only, and ends with it.` })]
     : details.via === "program"
     ? [element("p", {}, element("strong", { textContent: `A program on ${details.label}` }), ` asks to ${WHAT[details.capability] ?? details.capability}.`),
-      element("p", { className: "warn", textContent: "Canoa cannot tell which program. Whatever can use that machine's key, which is whatever runs as its user there, can ask here and shares what you allow." }),
+      element("p", { className: "warn", textContent: `${NAME} cannot tell which program. Whatever can use that machine's key, which is whatever runs as its user there, can ask here and shares what you allow.` }),
       element("p", {}, element("code", { textContent: details.peer }))]
     : [element("p", {}, element("strong", { textContent: details.label }), ` asks to ${WHAT[details.capability] ?? details.capability}.`),
       ...(details.programs ? [element("p", { className: "warn", textContent: "You turned on programs for that machine, so they can use what you allow here too." })] : [])];
@@ -452,7 +453,7 @@ async function manageView() {
   });
   const found = element("ul");
   const named = (await readBrowserName(chrome.storage.local).catch(() => null)) ?? defaultBrowserName(navigator.userAgentData);
-  main.replaceChildren(element("h1", { textContent: "Canoa agents" }), element("p", {}, "This browser: ", element("strong", { textContent: named })), element("ul", {}, ...agentRows),
+  main.replaceChildren(element("h1", { textContent: `${NAME} agents` }), element("p", {}, "This browser: ", element("strong", { textContent: named })), element("ul", {}, ...agentRows),
     searchButton((candidates) => {
       found.replaceChildren(...candidates.map((candidate) => {
         const add = element("button", { type: "button", className: "quiet", textContent: candidate.sameKeyAs ? `Move ${candidate.sameKeyAs} here` : "Add" });

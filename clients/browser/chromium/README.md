@@ -4,6 +4,8 @@ Canoa is a Manifest V3 extension named **Canoa**, under `clients/browser/chromiu
 
 The canonical multi-session chat UI lives in root `app/` (Flutter); build with `python app/tool/build.py chromium` to embed the UI in the side panel or a full-page tab, where it reaches agents through the same provider a page does. A separate PWA build uses the same source.
 
+What the extension shows takes the product's name and program from `brand.js`, which `app/tool/branded.json` rewrites for another brand, as it does the `BRAND_NAME` line of `acp-page.js` and `bridge.js`, which cannot import. `brand.test.mjs` fails when a script names the default brand anywhere else.
+
 ## A provider of `document.acp`
 
 The extension implements [ACP in the browser](https://boriken-dev.github.io/coqui-acp/browser/), the contract in coqui-acp, so a page can find and use a person's agents without knowing it is Canoa.

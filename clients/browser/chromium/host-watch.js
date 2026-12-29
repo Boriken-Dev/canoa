@@ -1,6 +1,8 @@
 // The panel's standing link to the control channel of Canoa on this computer, held while the panel listens, so that what the host
 // says moved reaches it. No chrome.* here, so it can be tested alone; the worker hands in `dial`, which opens a proven link.
 
+import { NAME } from "./brand.js";
+
 /** The name of the port a page of the extension opens for it. */
 export const WATCH_PORT = "canoa.host.watch";
 
@@ -40,7 +42,7 @@ export function serveWatch(port, { dial, answerMs = ANSWER_MS }) {
         answered = resolve;
         failed = reject;
       });
-      const timer = setTimeout(() => failed(new Error("Canoa did not answer in time")), answerMs);
+      const timer = setTimeout(() => failed(new Error(`${NAME} did not answer in time`)), answerMs);
       link.onMessage((text) => {
         const said = JSON.parse(text);
         if (said.id === 1) answered(said);
@@ -48,7 +50,7 @@ export function serveWatch(port, { dial, answerMs = ANSWER_MS }) {
       });
       // A link that ends takes the port with it, so the panel makes both again.
       link.onClose(() => {
-        failed(new Error("the link to Canoa ended"));
+        failed(new Error(`the link to ${NAME} ended`));
         if (!gone) {
           gone = true;
           port.disconnect();
@@ -79,5 +81,5 @@ export function serveWatch(port, { dial, answerMs = ANSWER_MS }) {
  */
 export function asksOffLine(grants) {
   if (!Array.isArray(grants) || grants.includes("asks") || grants.includes("services.setup")) return "";
-  return 'The side panel\'s "For you" list is off for this browser. To turn it on, open Hosting in Canoa and turn on "Show what agents left for you in the browser extension".';
+  return `The side panel's "For you" list is off for this browser. To turn it on, open Hosting in ${NAME} and turn on "Show what agents left for you in the browser extension".`;
 }

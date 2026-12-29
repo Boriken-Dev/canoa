@@ -1,3 +1,4 @@
+import { NAME } from "./brand.js";
 import {
   DIRECTION, CAPABILITY, isAllowed, makeGrant, revokePeer, revokeTab, sameGrant
 } from "./permissions.js";
@@ -33,17 +34,17 @@ chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
   chrome.contextMenus.create({
     id: "canoa-full-page",
-    title: "Open Canoa in a tab",
+    title: `Open ${NAME} in a tab`,
     contexts: ["action"]
   });
   chrome.contextMenus.create({
     id: "canoa-permissions",
-    title: "Canoa browser permissions",
+    title: `${NAME} browser permissions`,
     contexts: ["action"]
   });
   chrome.contextMenus.create({
     id: "canoa-ask",
-    title: "Ask Canoa",
+    title: `Ask ${NAME}`,
     contexts: ["page", "selection"]
   });
 });

@@ -1,3 +1,5 @@
+import { NAME } from "./brand.js";
+
 /**
  * Browser-owned authorization decisions. Transport adapters must provide the
  * identity of a cryptographically verified peer in trustedPeers; a webpage's
@@ -77,7 +79,7 @@ export function makeGrant({ direction, peerId, origin, tabId, capability, expire
     ...(tabId === undefined ? {} : { tabId }),
     ...(session === undefined ? {} : { session })
   };
-  if (!validGrant(grant)) throw new TypeError("Invalid Canoa permission grant");
+  if (!validGrant(grant)) throw new TypeError(`Invalid ${NAME} permission grant`);
   return Object.freeze(grant);
 }
 

@@ -766,6 +766,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - **An overlay's env script or hook that prints only `{}` is no longer counted as failed.** It was refused as if its output were not what the specification says, so a guard (`on_failure = "refuse"`) that had nothing to say blocked the prompt or the tool call.
 - **The Office pane finds the host of a custom build.** The pane and its launcher ask for the build's configuration file and display its name. Rendered Office manifests can use the same brand file, and the Chromium extension's own pages use its light and dark accents.
+- **The Office pane finds the host of a custom build.** The pane and its launcher ask for the build's configuration file and display its name. Rendered Office manifests can use the same brand file, and the Chromium extension's own pages use its light and dark accents, with its menus, windows and messages saying the build's name and program.
 - **The web opening page draws the build's own icon.** Custom brands see their icon in the splash, in their light or dark accent.
 - **Up and down move the caret in every field again.** In a field of several lines in a dialog or a section, the two keys did nothing; the message field was not affected.
 - **A resumed Claude run is not ended by a turn Claude Code began by itself.** A follow-up could end with an empty answer, or with another turn's words, before Claude Code had read it.

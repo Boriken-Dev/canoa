@@ -1,5 +1,6 @@
 // Agents that drive this browser, on Chrome's APIs: where the person's choice is stored, the toolbar button that stops them, and what the
 // extension's own page asks. The rules are in full-control.js and drive.js.
+import { NAME } from "./brand.js";
 import { mayBeAt } from "./addresses.js";
 import { createTabs } from "./cdp-tabs.js";
 import { debugDetach, yieldTo } from "./devtools.js";
@@ -104,7 +105,7 @@ export function installDrive({ machines, onChanged }) {
     chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: !stops }).catch(() => {});
     chrome.action.setBadgeBackgroundColor({ color: "#b3261e" }).catch(() => {});
     chrome.action.setBadgeText({ text: stops ? "■" : "" }).catch(() => {});
-    chrome.action.setTitle({ title: stops ? "Stop agents in this browser" : "Canoa" }).catch(() => {});
+    chrome.action.setTitle({ title: stops ? "Stop agents in this browser" : NAME }).catch(() => {});
   }
   const lookInFront = async () => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });

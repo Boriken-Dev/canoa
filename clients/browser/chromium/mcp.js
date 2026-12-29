@@ -6,6 +6,7 @@
  * authentication and supply its verified identity / trust set. The browser
  * alone owns tab grants, and this handler never creates permissions.
  */
+import { NAME } from "./brand.js";
 import {TOOLS} from './tools.js';
 import {CAPABILITIES} from './browser-tools.js';
 import {DIRECTION, isAllowed} from './permissions.js';
@@ -118,7 +119,7 @@ export async function handleMcpRequest({
   }
   if (!toolsForPeer({peerId,trustedPeers,grants,now}).some(t=>t.name===name)) {
     return result(id, {
-      isError:true, content:[{type:'text',text:'Canoa browser permission denied'}],
+      isError:true, content:[{type:'text',text:`${NAME} browser permission denied`}],
     });
   }
   try {
