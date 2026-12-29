@@ -30,6 +30,7 @@ import 'package:canoa/brand.dart';
 import 'package:canoa/chat/conversation_panels.dart' show ConversationPanels;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
+import 'package:canoa/desktop/registration.dart' show registersWithComputer;
 import 'package:canoa/main.dart';
 import 'package:canoa/popout/hub_tabs.dart' show TabbedWindow;
 import 'package:canoa/popout/popout_view.dart';
@@ -312,6 +313,8 @@ CustomTextEditState? _editOf(Element element) {
 bool _isPrompt(Map<String, dynamic> message) => message['method'] == 'session/prompt';
 
 Future<void> main() async {
+  // The tray's shell would otherwise set or remove the person's start-at-sign-in entry.
+  registersWithComputer = false;
   final scene = Completer<_Scene>();
   enableFlutterDriverExtension(
     handler: (message) async {
