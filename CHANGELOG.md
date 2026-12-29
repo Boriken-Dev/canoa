@@ -764,6 +764,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **An overlay's env script or hook that prints only `{}` is no longer counted as failed.** It was refused as if its output were not what the specification says, so a guard (`on_failure = "refuse"`) that had nothing to say blocked the prompt or the tool call.
 - **Up and down move the caret in every field again.** In a field of several lines in a dialog or a section, the two keys did nothing; the message field was not affected.
 - **A resumed Claude run is not ended by a turn Claude Code began by itself.** A follow-up could end with an empty answer, or with another turn's words, before Claude Code had read it.
 - **A Bohío node that restarted is dialled again.** The first call that needed its files waited for ever.

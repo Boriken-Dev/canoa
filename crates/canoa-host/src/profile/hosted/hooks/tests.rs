@@ -408,6 +408,19 @@ fn every_way_a_run_fails_is_named_and_a_guard_blocks_on_each() {
 }
 
 #[test]
+fn a_guard_that_prints_only_an_empty_document_says_nothing_and_blocks_nothing() {
+    let temp = Temp::new();
+    let digest = temp.install(
+        "[hooks]\nprompt = { on_failure = \"refuse\" }\n",
+        &[("prompt", Arm::Print("{}".to_owned()))],
+    );
+    let connection = connect(&temp, Some(&digest), &real).expect("prepared");
+    let fired = prompt(&connection, "hello");
+    assert!(causes(&fired).is_empty(), "{:?}", causes(&fired));
+    assert_eq!(fired.decision, None);
+}
+
+#[test]
 fn a_run_that_goes_over_a_bound_is_stopped() {
     let temp = Temp::new();
     let digest = temp.install(

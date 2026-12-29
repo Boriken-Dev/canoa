@@ -354,6 +354,36 @@ fn a_script_that_fails_is_reported_with_the_end_of_its_standard_error_and_applie
 }
 
 #[test]
+fn a_script_that_prints_only_an_empty_document_ran_and_an_empty_list_is_not_an_object() {
+    let mut said_of = Vec::new();
+    for output in ["{}", "[]"] {
+        let temp = Temp::new();
+        let digest = temp.install_files(
+            "team",
+            "[env]\nTEAM = \"crew\"\n",
+            &[(env_file(), printing(&temp.log(), output))],
+        );
+        let connection =
+            connect_overlays(&temp, &["team"], &[("team", &digest)], &real).expect("prepared");
+        assert_eq!(env_of(&connection, "TEAM"), Some("crew"), "{output}");
+        assert_eq!(temp.runs(), 1, "{output}");
+        let said = note(&connection, &format!("env_scripts.team.{}", env_file())).expect("said");
+        said_of.push((said.state, said.how.clone()));
+    }
+    assert_eq!(said_of[0].0, State::Applied, "{}", said_of[0].1);
+    assert_eq!(said_of[0].1, "env-script: ran; it set no variable");
+    // A list is read as a document and refused for what it is.
+    assert_eq!(said_of[1].0, State::Refused, "{}", said_of[1].1);
+    assert!(
+        said_of[1]
+            .1
+            .starts_with("env-script-failed: its output is not"),
+        "{}",
+        said_of[1].1
+    );
+}
+
+#[test]
 fn a_script_that_cannot_start_is_reported_not_run() {
     let temp = Temp::new();
     let digest = temp.install_files(
