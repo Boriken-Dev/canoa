@@ -90,3 +90,21 @@ fn a_line_arrives_in_pieces() {
     }
     assert_eq!(got, [b"one".to_vec(), b"two".to_vec()]);
 }
+
+#[test]
+fn a_program_says_as_a_turn_starts_whether_it_names_the_messages_a_turn_answers() {
+    let watched = watch("background-tests-4");
+    for (capabilities, delivery) in [
+        (r#","capabilities":["other","msg_lifecycle_v1"]"#, true),
+        (r#","capabilities":["other"]"#, false),
+        ("", false),
+    ] {
+        say(
+            "background-tests-4",
+            &format!(
+                r#"{{"type":"system","subtype":"init","session_id":"SESSION"{capabilities}}}"#
+            ),
+        );
+        assert_eq!(watched.seen().delivery, delivery, "{capabilities}");
+    }
+}

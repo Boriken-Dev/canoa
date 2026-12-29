@@ -25,6 +25,8 @@ use serde::Deserialize;
 const MAX_LINE: usize = 1 << 20;
 /// The most pieces of work a session is kept as having open.
 const MAX_OPEN: usize = 64;
+/// The capability a program names as a turn starts when its results say which messages they answer.
+const DELIVERY: &str = "msg_lifecycle_v1";
 
 /// The sessions watched, by the id the program names them by.
 static WATCHED: LazyLock<Mutex<HashMap<String, Weak<Watch>>>> = LazyLock::new(Mutex::default);
@@ -65,6 +67,8 @@ pub(crate) struct Seen {
     pub(crate) ended: Vec<Ended>,
     /// A turn is under way.
     pub(crate) running: bool,
+    /// The program says which messages a turn answers, so a prompt ends with its own turn and not with the first to end.
+    pub(crate) delivery: bool,
     /// The work that has ended, by description, oldest first.
     pub(crate) finished: Vec<Open>,
     /// When the program last said anything of its work or its turns.
@@ -105,6 +109,7 @@ pub(crate) fn watch(session: &str) -> Arc<Watch> {
             open: Vec::new(),
             ended: Vec::new(),
             running: false,
+            delivery: false,
             finished: Vec::new(),
             news: Instant::now(),
         }),
@@ -132,6 +137,8 @@ struct Line {
     user_message_uuids: Option<Vec<serde::de::IgnoredAny>>,
     #[serde(default)]
     is_error: bool,
+    #[serde(default)]
+    capabilities: Option<Vec<String>>,
 }
 
 /// Who began the turn a result ends.
@@ -175,6 +182,9 @@ fn hear(line: &[u8]) {
         seen.open = open;
     } else if began {
         seen.running = true;
+        seen.delivery = line
+            .capabilities
+            .is_some_and(|named| named.iter().any(|name| name == DELIVERY));
     } else {
         seen.running = false;
         // A turn the program began by itself that took a message in is that message's answer too.

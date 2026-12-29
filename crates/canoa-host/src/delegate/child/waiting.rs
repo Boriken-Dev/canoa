@@ -117,12 +117,19 @@ impl Mark {
     }
 
     /// How many of `seen`'s turns the answer of a prompt sent here accounts for, and whether that answer was another turn's.
+    /// A program that says which messages a turn answers has the prompt end with its own turn, after any the program began by
+    /// itself; with one that does not, the first turn to end is the answer and what ended since is still to be heard.
     fn answered(&self, seen: &Seen) -> (usize, bool) {
-        let answer = seen.ended.get(self.ended);
-        (
-            self.ended + usize::from(answer.is_some()),
-            answer.is_some_and(|ended| ended.own),
-        )
+        let since = seen.ended.get(self.ended..).unwrap_or_default();
+        if seen.delivery
+            && let Some(answer) = since.iter().position(|ended| !ended.own)
+        {
+            return (self.ended + answer + 1, false);
+        }
+        match since.first() {
+            Some(first) => (self.ended + 1, first.own),
+            None => (self.ended, false),
+        }
     }
 
     /// What follows the answer of a prompt sent here, when anything does.
@@ -406,7 +413,54 @@ impl Work<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::says_waiting;
+    use std::time::Instant;
+
+    use super::{Mark, says_waiting};
+    use crate::background::{Ended, Seen};
+
+    /// What [`Mark::answered`] says of a prompt sent after one turn, when the turns that end since are `own` or the message's
+    /// and the program says which messages they answer, or does not.
+    fn answered(delivery: bool, own: &[bool]) -> (usize, bool) {
+        let seen = Seen {
+            open: Vec::new(),
+            ended: [&[false], own]
+                .concat()
+                .into_iter()
+                .map(|own| Ended { own, failed: false })
+                .collect(),
+            running: false,
+            delivery,
+            finished: Vec::new(),
+            news: Instant::now(),
+        };
+        Mark {
+            ended: 1,
+            finished: 0,
+        }
+        .answered(&seen)
+    }
+
+    #[test]
+    fn a_turn_of_the_programs_own_before_the_messages_leaves_no_answer_owed() {
+        assert_eq!(answered(true, &[true, false]), (3, false));
+        assert_eq!(answered(true, &[true, true, false, true]), (4, false));
+        assert_eq!(answered(true, &[false, true]), (2, false));
+    }
+
+    #[test]
+    fn an_answer_is_owed_while_only_turns_of_the_programs_own_have_ended() {
+        for delivery in [true, false] {
+            assert_eq!(answered(delivery, &[true]), (2, true));
+            assert_eq!(answered(delivery, &[true, true]), (2, true));
+            assert_eq!(answered(delivery, &[]), (1, false));
+        }
+    }
+
+    #[test]
+    fn the_first_turn_to_end_is_the_answer_of_a_program_that_names_no_messages() {
+        assert_eq!(answered(false, &[true, false]), (2, true));
+        assert_eq!(answered(false, &[false, true]), (2, false));
+    }
 
     #[test]
     fn an_answer_that_begins_with_waiting_still_waits() {
