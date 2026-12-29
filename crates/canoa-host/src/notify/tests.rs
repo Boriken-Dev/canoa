@@ -863,3 +863,27 @@ fn what_no_longer_waits_is_not_counted() {
     over(&hub, "s1");
     assert_eq!(recorded("gone").len(), 1, "nothing is left to tell");
 }
+
+#[test]
+fn overflowed_asks_push_queue_signals_missed() {
+    let link = super::desktop::LinkState::for_asks();
+    for i in 0..70 {
+        link.push(
+            format!(r#"{{"jsonrpc":"2.0","method":"asks/changed","params":{{"id":"a1","revision":{i}}}}}"#)
+                .into_bytes(),
+        );
+    }
+    let drained = link.take();
+    assert!(
+        drained.iter().any(|line| {
+            std::str::from_utf8(line).is_ok_and(|text| {
+                text.contains("\"asks/changed\"") && text.contains("\"missed\":true")
+            })
+        }),
+        "overflow must tell the window it missed a push: {:?}",
+        drained
+            .iter()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .collect::<Vec<_>>()
+    );
+}

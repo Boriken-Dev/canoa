@@ -136,6 +136,7 @@ final class Ask {
     this.laterUntil,
     this.answer,
     this.thread = const [],
+    int? threadCount,
     this.reason,
     this.waiting = false,
     this.told,
@@ -143,7 +144,7 @@ final class Ask {
     this.delivery = AskDelivery.nothing,
     this.held,
     this.hold,
-  });
+  }) : _threadCount = threadCount;
 
   /// `a` and a number, never given twice.
   final String id;
@@ -182,6 +183,10 @@ final class Ask {
   final int revision;
   final AskAnswer? answer;
   final List<AskLine> thread;
+  final int? _threadCount;
+
+  /// How many follow-ups it has: `asks/list` counts them and leaves [thread] empty, which `asks/read` fills.
+  int get threadCount => _threadCount ?? thread.length;
 
   /// Why the agent withdrew it.
   final String? reason;
@@ -246,6 +251,7 @@ final class Ask {
       laterUntil: _time(data['later_until_ms']),
       answer: AskAnswer.parse(data['answer']),
       thread: [for (final each in _list(data['thread'])) ?AskLine.parse(each)],
+      threadCount: data['thread_count'] is int ? data['thread_count'] as int : null,
       reason: _text(data['reason']),
       waiting: data['waiting'] == true,
       told: _time(data['told_ms']),

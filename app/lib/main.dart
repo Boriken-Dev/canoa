@@ -719,6 +719,7 @@ class _CanoaAppState extends State<CanoaApp> {
         if (error is ControlFailed) throw error;
       });
       await served.files.awaitHost();
+      if (mounted) setState(() => _browserAsksRunning = null);
       unawaited(_loadProfileItems(wait: true));
       _shellNotices.show('The host restarted.');
       return true;
@@ -904,6 +905,9 @@ class _CanoaAppState extends State<CanoaApp> {
     return null;
   }
 
+  /// What the running host gives the browser extension of "For you", while a saved change of `[host]` waits for its restart.
+  bool? _browserAsksRunning;
+
   /// The page's Hosting save: the host reads what `[host]` would be and says in its own words what is wrong, then writes it.
   /// It serves the new table when it next starts, which is offered, since ending it ends the sessions open on it.
   Future<String?> _saveHostingOnHost(ServedApp served, CanoaConfig fromDialog) async {
@@ -914,8 +918,14 @@ class _CanoaAppState extends State<CanoaApp> {
     try {
       final problem = await served.configStore.checkHost(changed);
       if (problem != null) return problem;
+      final before = config.browserAsks;
       final restart = await served.configStore.save(changed);
-      if (mounted) setState(() => config = changed);
+      if (mounted) {
+        setState(() {
+          if (restart) _browserAsksRunning ??= before;
+          config = changed;
+        });
+      }
       _adoptSettings(changed);
       if (restart) _offerRestart();
       return null;
@@ -940,6 +950,7 @@ class _CanoaAppState extends State<CanoaApp> {
       findProgram: _control == null ? null : controlFindProgram(_control!),
       readSourceSettings: _control == null ? null : controlSourceSettings(_control!),
       onStore: () => unawaited(_showLoadout()),
+      browserAsksRunning: _browserAsksRunning,
     ),
     const SizedBox(height: 24),
     Text('Knowledge search', style: Theme.of(context).textTheme.titleMedium),

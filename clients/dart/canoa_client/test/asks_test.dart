@@ -300,6 +300,47 @@ void main() {
     expect(model.asks.map((a) => a.id), ['a2', 'a1']);
   });
 
+  test('a window told it missed pushes reads the list again', () async {
+    final host = FakeAsks()..add(wireAsk('a1'));
+    final model = await window(host);
+
+    host.add(wireAsk('a2', at: 3000));
+    host.miss();
+    await settle();
+
+    expect(model.asks.map((a) => a.id), ['a2', 'a1']);
+  });
+
+  test('opening an ask reads the follow-ups a list leaves out, once', () async {
+    final host = FakeAsks()
+      ..add({
+        ...wireAsk('a1'),
+        'thread': [
+          {'at_ms': 1600, 'by': 'person', 'text': 'Which version?'},
+          {'at_ms': 1700, 'by': 'agent', 'text': 'The third.'},
+        ],
+      })
+      ..add(wireAsk('a2', at: 900));
+    final model = await window(host);
+    expect(model['a1']!.threadCount, 2);
+    expect(model['a1']!.thread, isEmpty);
+    host.calls.clear();
+
+    model
+      ..openThread('a1')
+      ..openThread('a1')
+      ..openThread('a2');
+    await settle();
+
+    expect(model['a1']!.thread.map((line) => line.text), ['Which version?', 'The third.']);
+    expect(methods(host), ['asks/read']);
+    // A list read again holds the same revision without them.
+    model.openThread('a1');
+    await model.refresh();
+    expect(model['a1']!.thread, hasLength(2));
+    expect(methods(host), ['asks/read', 'asks/watch', 'asks/list']);
+  });
+
   test('a list the host refuses is said, and read on the next try', () async {
     final host = FakeAsks()..add(wireAsk('a1'));
     var refuse = true;

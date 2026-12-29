@@ -10,9 +10,10 @@
 )]
 
 use canoa::session_service::{ControlCall, ControlReply, Refusal as Why};
+use coqui_db::records::Filter;
 
 use crate::model::{
-    Ask, AskView, Author, Changed, Code, Counts, Followup, PersonAnswer, PersonAsk, PersonDismiss,
+    Ask, AskView, Author, Changed, Code, Followup, PersonAnswer, PersonAsk, PersonDismiss,
     PersonLater, PersonList, PersonListReply, PersonRead, PersonReopen, PersonReply,
     PersonSendAgain, Pick, Sending, State, Wanted,
 };
@@ -105,26 +106,28 @@ pub fn run(asks: &Asks, call: &ControlCall, now_ms: i64) -> Handled {
     }
 }
 
-fn counts(all: &[Ask]) -> Counts {
-    let mut counts = Counts::default();
-    for ask in all {
-        match ask.state {
-            State::Open => counts.open += 1,
-            State::Answered => counts.answered += 1,
-            State::Delivered => counts.delivered += 1,
-            State::Withdrawn => counts.withdrawn += 1,
-            State::Dismissed => counts.dismissed += 1,
-        }
-    }
-    counts
-}
-
 fn list(asks: &Asks, params: &PersonList) -> Handled {
-    let all = match asks.all() {
-        Ok(all) => all,
-        Err(why) => return failed(Fail::Db(why)),
-    };
     let wanted = params.state.unwrap_or(Wanted::All);
+    let now_ms = crate::now_ms();
+    let mut filter = Filter::in_list(
+        "state",
+        State::ALL
+            .into_iter()
+            .filter(|state| wanted.takes(*state))
+            .map(State::word),
+    );
+    if let Some(workspace) = params.workspace.as_deref() {
+        filter = filter.and(Filter::eq("workspace", workspace));
+    }
+    if let Some(session) = params.session.as_deref() {
+        filter = filter.and(Filter::eq("session", session));
+    }
+    if params.due == Some(true) {
+        // An ask put off to a later time is not due until then.
+        filter = filter
+            .and(Filter::eq("state", State::Open.word()))
+            .and(Filter::is_null("later_until_ms").or(Filter::le("later_until_ms", now_ms)));
+    }
     let terms: Vec<String> = params
         .words
         .as_deref()
@@ -132,42 +135,33 @@ fn list(asks: &Asks, params: &PersonList) -> Handled {
         .split_whitespace()
         .map(str::to_lowercase)
         .collect();
-    let now_ms = crate::now_ms();
-    let matching: Vec<&Ask> = all
-        .iter()
-        .filter(|ask| wanted.takes(ask.state))
-        .filter(|ask| {
-            params
-                .workspace
-                .as_deref()
-                .is_none_or(|workspace| ask.workspace == workspace)
-        })
-        .filter(|ask| {
-            params
-                .session
-                .as_deref()
-                .is_none_or(|session| ask.session == session)
-        })
-        .filter(|ask| terms.is_empty() || mentions(ask, &terms))
-        .filter(|ask| {
-            // An ask put off to a later time is not due until then.
-            params.due != Some(true)
-                || (ask.state == State::Open && ask.later_until_ms.is_none_or(|at| at <= now_ms))
-        })
-        .collect();
-    let total = u64::try_from(matching.len()).unwrap_or(u64::MAX);
+    let mentioned = |ask: &Ask| mentions(ask, &terms);
+    let keep: Option<&dyn Fn(&Ask) -> bool> = if terms.is_empty() {
+        None
+    } else {
+        Some(&mentioned)
+    };
     let shown = params.limit.map_or(usize::MAX, |limit| {
         usize::try_from(limit).unwrap_or(usize::MAX)
     });
+    let listed = match asks.listed(&filter, keep, shown) {
+        Ok(listed) => listed,
+        Err(why) => return failed(Fail::Db(why)),
+    };
     answered(
         &PersonListReply {
-            asks: matching
-                .into_iter()
-                .take(shown)
-                .map(AskView::from)
+            asks: listed
+                .asks
+                .iter()
+                .map(|ask| {
+                    // A thread is read when its ask is opened.
+                    let mut view = AskView::from(ask);
+                    view.thread = Vec::new();
+                    view
+                })
                 .collect(),
-            total,
-            counts: counts(&all),
+            total: listed.total,
+            counts: listed.counts,
         },
         None,
     )

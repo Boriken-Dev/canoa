@@ -34,6 +34,7 @@ class HostingPanel extends StatefulWidget {
     this.findProgram,
     this.onStore,
     this.readSourceSettings,
+    this.browserAsksRunning,
   });
 
   final HostSupervisor supervisor;
@@ -51,6 +52,10 @@ class HostingPanel extends StatefulWidget {
   /// of a source is drawn before it is added; null where the app cannot ask.
   final ReadSourceSettings? readSourceSettings;
 
+  /// What the running host gives the browser extension of "For you" while a saved change of `[host]` waits for it to restart;
+  /// null when nothing saved waits.
+  final bool? browserAsksRunning;
+
   @override
   State<HostingPanel> createState() => _HostingPanelState();
 }
@@ -65,6 +70,9 @@ class _HostingPanelState extends State<HostingPanel> {
   bool ownPin = true;
   String? message;
   bool busy = false;
+
+  /// Whether the browser asks switch was changed here.
+  bool _asksChanged = false;
 
   /// Where each agent's program was found, by agent id; absent until asked, null when it is not there.
   final Map<String, String?> _found = {};
@@ -123,6 +131,16 @@ class _HostingPanelState extends State<HostingPanel> {
     if (problem != null) throw HostCommandFailed(problem);
     if (mounted) setState(() => config = changed);
   }
+
+  Future<void> _setBrowserAsks(bool on) async {
+    await _save(config.withBrowserAsks(on));
+    if (mounted) setState(() => _asksChanged = true);
+  }
+
+  /// A host another program runs on this home reads canoa.cfg when it is next started, not when this app saves it.
+  bool get _browserAsksWaits =>
+      (widget.browserAsksRunning != null && widget.browserAsksRunning != config.browserAsks) ||
+      (_asksChanged && widget.supervisor.phase == HostPhase.held);
 
   Future<void> _add() async {
     final added = await showSelectableDialog<Map<String, Object?>>(context: context, builder: (_) => _AddAgentDialog(readSource: widget.readSourceSettings));
@@ -372,9 +390,15 @@ class _HostingPanelState extends State<HostingPanel> {
             key: const Key('hosting-browser-asks'),
             contentPadding: EdgeInsets.zero,
             value: config.browserAsks,
-            onChanged: busy || !widget.supervisor.managesKeys ? null : (value) => unawaited(_run(() => _save(config.withBrowserAsks(value)))),
+            onChanged: busy || !widget.supervisor.managesKeys || config.browserAsksByWiderGrant
+                ? null
+                : (value) => unawaited(_run(() => _setBrowserAsks(value))),
             title: Text(context.t('hosting.browser_asks')),
-            subtitle: Text(context.t('hosting.browser_asks_detail')),
+            subtitle: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.t('hosting.browser_asks_detail')),
+              if (config.browserAsksByWiderGrant) Text(context.t('hosting.browser_asks_wider')),
+              if (_browserAsksWaits) Text(context.t('hosting.browser_asks_waits')),
+            ]),
           ),
           if (message != null)
             Padding(

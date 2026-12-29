@@ -52,7 +52,7 @@ final class _Harness {
     };
   }
 
-  Future<void> show(WidgetTester tester, {CanoaConfig config = const CanoaConfig(), FindProgram? findProgram, VoidCallback? onStore, Size size = const Size(900, 1600), bool scroll = false}) async {
+  Future<void> show(WidgetTester tester, {CanoaConfig config = const CanoaConfig(), FindProgram? findProgram, VoidCallback? onStore, Size size = const Size(900, 1600), bool scroll = false, bool? browserAsksRunning}) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -70,6 +70,7 @@ final class _Harness {
             findProgram: findProgram,
             onStore: onStore,
             readSourceSettings: readSource,
+            browserAsksRunning: browserAsksRunning,
           )),
         ),
       ),
@@ -541,6 +542,39 @@ void main() {
     expect(host.saved, hasLength(2));
     expect(host.saved.last.browserAsks, isFalse);
     expect(host.saved.last.host?['native'], isNull, reason: 'turning off restores the default');
+  });
+
+  testWidgets('the browser asks switch reflects services.setup wider grant', (tester) async {
+    final host = _Harness();
+    const config = CanoaConfig(host: {
+      'native': {
+        'control': ['services.setup'],
+      },
+    });
+    await host.show(tester, config: config);
+    final tile = find.byKey(const Key('hosting-browser-asks'));
+    expect(tile, findsOneWidget);
+    final sw = tester.widget<SwitchListTile>(tile);
+    expect(sw.value, isTrue, reason: 'services.setup grants asks access even without asks=true');
+    expect(sw.onChanged, isNull, reason: 'cannot be turned off here while services.setup grants it');
+    expect(find.textContaining('services.setup'), findsOneWidget, reason: 'the switch says why');
+  });
+
+  testWidgets('the browser asks switch says when what was saved waits for a restart', (tester) async {
+    final host = _Harness();
+    await host.show(tester, browserAsksRunning: false);
+    final tile = find.byKey(const Key('hosting-browser-asks'));
+    final waits = find.textContaining('takes effect when the host restarts');
+    expect(waits, findsNothing);
+
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(waits, findsOneWidget);
+
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(waits, findsNothing, reason: 'back to what the running host has');
   });
 
   group('goldens', () {

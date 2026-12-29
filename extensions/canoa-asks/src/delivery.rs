@@ -20,7 +20,7 @@ use canoa::session_service::{Seat, ServiceHost, Turn, TurnResult};
 
 use crate::config::Config;
 use crate::model::{Ask, Author, Changed, Hold, Word};
-use crate::store::{Asks, Fail};
+use crate::store::{Asks, Fail, Stamp};
 use crate::tools::told_of;
 
 /// Looks at every ask that waits for a session and hands the sessions that can take it a turn; answers what moved.
@@ -28,7 +28,7 @@ pub fn step(host: &dyn ServiceHost, asks: &Asks, config: &Config, now_ms: i64) -
     let Ok(waiting) = asks.to_send() else {
         return Vec::new();
     };
-    let mut by_owner: BTreeMap<(Option<String>, String), Vec<Ask>> = BTreeMap::new();
+    let mut by_owner: BTreeMap<(Option<String>, String), Vec<Stamp>> = BTreeMap::new();
     for ask in waiting {
         by_owner
             .entry((ask.agent.clone(), ask.session.clone()))
@@ -71,7 +71,7 @@ fn session_step(
     words: &Words,
     agent: Option<&str>,
     session: &str,
-    group: &[Ask],
+    group: &[Stamp],
     now_ms: i64,
 ) -> Vec<Changed> {
     if group
@@ -84,7 +84,17 @@ fn session_step(
     if now_ms.saturating_sub(newest) < config.together_ms() {
         return Vec::new();
     }
-    let hold = |why: &str| changes(asks.hold(agent, session, now_ms, why, None));
+    // Said once: a look that finds every one of them waiting for this writes nothing.
+    let hold = |why: &str| {
+        if group
+            .iter()
+            .all(|ask| ask.held.as_deref() == Some(why) && ask.held_until_ms.is_none())
+        {
+            Vec::new()
+        } else {
+            changes(asks.hold(agent, session, now_ms, why, None))
+        }
+    };
     if !config.continues() {
         return hold(words.off);
     }

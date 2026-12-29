@@ -1047,6 +1047,8 @@ const Map<String, Map<String, String>> baseStrings = {
     'hosting.install': 'Install from the Store',
     'hosting.host': 'Host',
     'hosting.browser_extension': 'Browser extension',
+    'hosting.browser_asks_wider': 'The extension has this access already: `control` of [host.native] grants services.setup, which includes it.',
+    'hosting.browser_asks_waits': 'Saved. It takes effect when the host restarts.',
     'hosting.browser_asks': 'Show what agents left for you in the browser extension',
     'hosting.browser_asks_detail':
         'Its side panel lists what is under "For you" and you answer it there. This gives the browser no other access.',
@@ -2840,6 +2842,8 @@ const Map<String, Map<String, String>> baseStrings = {
     'hosting.install': 'Instalar desde la Tienda',
     'hosting.host': 'Alojar',
     'hosting.browser_extension': 'Extensión del navegador',
+    'hosting.browser_asks_wider': 'La extensión ya tiene este acceso: `control` de [host.native] concede services.setup, que lo incluye.',
+    'hosting.browser_asks_waits': 'Guardado. Se aplica cuando el host se reinicie.',
     'hosting.browser_asks': 'Mostrar en la extensión del navegador lo que los agentes dejaron para ti',
     'hosting.browser_asks_detail':
         'Su panel lateral muestra lo que está en «Para ti» y allí lo respondes. No le da al navegador ningún otro acceso.',

@@ -580,3 +580,90 @@ fn stop_hook_writes_before_confirming_and_prints_once() {
     assert_eq!(after_fail.sending, canoa_asks::model::Sending::NotConfirmed);
     let _ = std::fs::remove_dir_all(&dir_fail);
 }
+
+#[test]
+fn asks_json_output_escapes_direction_marks_for_terminals() {
+    use std::sync::Mutex;
+
+    struct CaptureFront {
+        home: PathBuf,
+        stdout: Mutex<Vec<String>>,
+    }
+
+    impl super::Front for CaptureFront {
+        fn print(&self, line: &str) -> std::io::Result<()> {
+            self.stdout.lock().unwrap().push(line.to_owned());
+            Ok(())
+        }
+        fn say(&self, _line: &str) {}
+        fn when_input_closes(
+            &self,
+            _status: u8,
+            _then: Box<dyn FnOnce() + Send>,
+        ) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn program(&self) -> std::io::Result<super::Program> {
+            Err(std::io::Error::other("unused"))
+        }
+        fn home(&self) -> Option<PathBuf> {
+            Some(self.home.clone())
+        }
+        fn holder(&self) -> &str {
+            "test"
+        }
+        fn ask(&self, _prompt: &str, _secret: bool) -> std::io::Result<Option<String>> {
+            Ok(None)
+        }
+    }
+
+    let dir = scratch("asks-json-esc");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let asks = canoa_asks::store::Asks::open(&home.join("asks")).unwrap();
+    let who = canoa_asks::tools::Who {
+        session: "ext:esc".to_owned(),
+        workspace: String::new(),
+        agent: None,
+    };
+    let call = canoa::session_service::ToolCall::new("ask_add", r#"{"title":"Direction check"}"#)
+        .in_session(Some("ext:esc".to_owned()), Vec::new());
+    let done = canoa_asks::tools::run(
+        &asks,
+        &canoa_asks::config::Config::default(),
+        &who,
+        &call,
+        1000,
+    );
+    assert!(done.added.is_some());
+    // Person text may carry raw direction marks (U+202E); terminal JSON output must escape them as \u202e.
+    let raw_rlo = "safe \u{202e}txt.exe";
+    let params = serde_json::json!({"id": "a1", "revision": 1, "text": raw_rlo}).to_string();
+    let ctrl = canoa::session_service::ControlCall::new("answer", params);
+    assert!(
+        canoa_asks::control::run(&asks, &ctrl, 1001)
+            .reply
+            .refusal
+            .is_none()
+    );
+    drop(asks);
+
+    let front = CaptureFront {
+        home: home.clone(),
+        stdout: Mutex::new(Vec::new()),
+    };
+    let parsed = Cli::try_parse_from(["canoa", "asks", "show", "a1", "--json"]).expect("parses");
+    super::run(parsed, &front).expect("show succeeds");
+    let line = front.stdout.lock().unwrap().join("\n");
+    assert!(
+        !line.contains('\u{202e}'),
+        "raw direction mark must be escaped for terminals: {line:?}"
+    );
+    assert!(
+        line.contains("\\u202e"),
+        "expected \\u202e escape: {line:?}"
+    );
+    let decoded: serde_json::Value = serde_json::from_str(&line).expect("valid json");
+    assert_eq!(decoded["ask"]["answer"]["text"], raw_rlo);
+    let _ = std::fs::remove_dir_all(&dir);
+}

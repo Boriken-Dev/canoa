@@ -37,6 +37,27 @@ pub enum State {
 }
 
 impl State {
+    /// Every state.
+    pub const ALL: [Self; 5] = [
+        Self::Open,
+        Self::Answered,
+        Self::Delivered,
+        Self::Withdrawn,
+        Self::Dismissed,
+    ];
+
+    /// The word a row holds it as.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Answered => "answered",
+            Self::Delivered => "delivered",
+            Self::Withdrawn => "withdrawn",
+            Self::Dismissed => "dismissed",
+        }
+    }
+
     /// Whether the ask is finished: nothing more is asked of anyone.
     #[must_use]
     pub const fn settled(self) -> bool {
@@ -56,6 +77,21 @@ pub enum Sending {
     InFlight,
     /// It was sent and whether it arrived is not known.
     NotConfirmed,
+}
+
+impl Sending {
+    /// Every one.
+    pub const ALL: [Self; 3] = [Self::Idle, Self::InFlight, Self::NotConfirmed];
+
+    /// The word a row holds it as.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::InFlight => "in_flight",
+            Self::NotConfirmed => "not_confirmed",
+        }
+    }
 }
 
 /// Which kind of process holds an in-flight delivery claim.
@@ -364,8 +400,11 @@ pub struct AskView {
     pub revision: i64,
     /// What the person answered.
     pub answer: Option<Pick>,
-    /// What was said about it after it was made.
+    /// What was said about it after it was made. `asks/list` leaves it empty; `asks/read` gives it.
     pub thread: Vec<Followup>,
+    /// How many lines `thread` holds, in a list too.
+    #[map(default)]
+    pub thread_count: u64,
     /// Why the agent withdrew it.
     pub reason: Option<String>,
     /// Whether the person said something the agent has not been given: it is "not confirmed" when the agent may have it already.
@@ -403,6 +442,7 @@ impl From<&Ask> for AskView {
             revision: ask.revision,
             answer: ask.answer.clone(),
             thread: ask.thread.clone(),
+            thread_count: u64::try_from(ask.thread.len()).unwrap_or(u64::MAX),
             reason: ask.reason.clone(),
             waiting: ask.waiting(),
             told_ms: ask.told_ms,

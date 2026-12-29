@@ -421,13 +421,20 @@ final class CanoaConfig {
     return withHost(copy);
   }
 
-  /// Whether a browser extension paired with this computer may list, watch and answer "For you": `[host.native] asks`, or `asks`
-  /// among the grants of `control`.
+  /// Whether a browser extension paired with this computer may list, watch and answer "For you": `[host.native] asks`, `asks`
+  /// among the grants of `control`, or [browserAsksByWiderGrant].
   bool get browserAsks {
     final native = host?['native'];
     if (native is! Map) return false;
     final control = native['control'];
-    return native['asks'] == true || (control is List && control.contains('asks'));
+    return native['asks'] == true || (control is List && control.contains('asks')) || browserAsksByWiderGrant;
+  }
+
+  /// Whether `control` of `[host.native]` grants `services.setup`, which includes the asks: [withBrowserAsks] cannot take it away.
+  bool get browserAsksByWiderGrant {
+    final native = host?['native'];
+    final control = native is Map ? native['control'] : null;
+    return control is List && control.contains('services.setup');
   }
 
   /// This configuration with [browserAsks] turned [on] or off; what else `[host.native]` holds is kept.

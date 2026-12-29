@@ -69,6 +69,7 @@ class _AskCardState extends State<AskCard> {
   Widget build(BuildContext context) {
     final ask = _model[widget.id];
     if (ask == null) return const SizedBox.shrink();
+    if (widget.expanded) _model.openThread(ask.id);
     final look = context.chatLook;
     return Card.outlined(
       key: Key('ask-${ask.id}'),

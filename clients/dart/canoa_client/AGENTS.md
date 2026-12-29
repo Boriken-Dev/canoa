@@ -87,6 +87,7 @@ Ask? Ask.parse(Object? data);        // null for what this program cannot read
   AskGroup get group;                // open | answered | settled (delivered, withdrawn, dismissed)
   bool later(DateTime now);  bool due(DateTime now);  List<AskChoice> get picked;
   AskKind kind;  AskState state;  AskDelivery delivery;  AskHold? hold;  String? held;  int revision;
+  List<AskLine> thread;  int threadCount;   // a list gives the count alone, `asks/read` the lines
 AskCounts, AskChange;                // `asks/list`'s counts; `asks/changed`: {id, revision}
 // The turn the host hands an agent with the person's answers:
 (String, List<String>)? askTurnOf(Map<String, Object?> update);      // its text and ask ids, from _meta["dev.boriken.canoa/turn"]
@@ -105,6 +106,7 @@ AsksModel(AsksHost host, {DateTime Function()? now});   // a ChatNotifier; dispo
   List<Ask> shown(AskGroup group, {String? workspace, String? session});
   int dueCount([String? session]);  bool has(String session);  List<String> get workspaces;
   AskDraft draft(String id);  write(id, text);  pick(id, choice, {on});  change(id);  keep(id);
+  void openThread(id);   // reads the lines of an ask a view opens; `reconnected` also fires on `asks/changed` {missed: true}
   Future<bool> answer(id), askBack(id), decideYourself(id), later(id, until), reopen(id), sendAgain(id), continueNow(id);
   bool busy(id), continuing(id);  AskProblem? problem(id);
 ```

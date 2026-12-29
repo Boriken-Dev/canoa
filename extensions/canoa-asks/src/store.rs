@@ -14,11 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use canoa::owned_files;
-use coqui_db::records::{Filter, Order, RecordSchema, Step, Store as Records, Table};
+use coqui_db::records::{Filter, Order, Query, RecordSchema, Step, Store as Records, Table};
 use coqui_db::{Database, Location, Value};
 
 use crate::model::{
-    Ask, AskView, ClaimItem, ClaimRecord, ClaimSource, Code, Sending, State, number_of,
+    Ask, AskView, ClaimItem, ClaimRecord, ClaimSource, Code, Counts, Sending, State, id_of,
+    number_of,
 };
 
 /// The file, in the service's folder.
@@ -79,6 +80,91 @@ impl Refusal {
         self.ask = Some(Box::new(AskView::from(ask)));
         self
     }
+}
+
+/// What a look at the asks reads of each: whether it moved and who it is for, and none of its words.
+#[derive(Debug, Clone)]
+pub struct Stamp {
+    /// Its number.
+    pub n: i64,
+    /// The revision it is at.
+    pub revision: i64,
+    /// Where it stands.
+    pub state: State,
+    /// The revision of the person's last word.
+    pub person_rev: i64,
+    /// The revision of the person's last word the agent was given.
+    pub told_rev: i64,
+    /// When the person last said something.
+    pub person_ms: i64,
+    /// Where the sending of that word stands.
+    pub sending: Sending,
+    /// The agent of its session.
+    pub agent: Option<String>,
+    /// The session that last made or changed it.
+    pub session: String,
+    /// The workspace of that session.
+    pub workspace: String,
+    /// Why the host has not sent the person's word.
+    pub held: Option<String>,
+    /// Until when the host waits to try again.
+    pub held_until_ms: Option<i64>,
+}
+
+impl Stamp {
+    /// The id the agent and the person name it by.
+    #[must_use]
+    pub fn id(&self) -> String {
+        id_of(self.n)
+    }
+
+    /// Whether the person said something the agent has not been given.
+    #[must_use]
+    pub const fn waiting(&self) -> bool {
+        self.person_rev > self.told_rev
+    }
+}
+
+/// The columns of a [`Stamp`], in the order it is read in.
+const STAMP: [&str; 12] = [
+    "n",
+    "revision",
+    "state",
+    "person_rev",
+    "told_rev",
+    "person_ms",
+    "sending",
+    "agent",
+    "session",
+    "workspace",
+    "held",
+    "held_until_ms",
+];
+
+type StampCells = (
+    i64,
+    i64,
+    String,
+    i64,
+    i64,
+    i64,
+    String,
+    Option<String>,
+    String,
+    String,
+    Option<String>,
+    Option<i64>,
+);
+
+/// The rows of one [`Asks::listed`].
+#[derive(Debug)]
+pub struct Listed {
+    /// The ones asked for, newest change first.
+    pub asks: Vec<Ask>,
+    /// How many the filter takes, the ones past the limit included.
+    pub total: u64,
+    /// How many asks stand in each state, of all of them.
+    pub counts: Counts,
 }
 
 /// The asks of one host.
@@ -310,21 +396,114 @@ impl Asks {
         self.claim_as(agent, session, source, now_ms)
     }
 
-    /// The asks of every session that a turn of the host's could carry: waiting for the agent, not being sent, not held back for a
-    /// time. Oldest first.
+    /// What a look at every ask needs, by number.
     ///
     /// # Errors
     ///
     /// The database's failure.
-    pub fn to_send(&self) -> Result<Vec<Ask>, coqui_db::Error> {
-        let order = Order::asc("n");
+    pub fn stamps(&self) -> Result<Vec<Stamp>, coqui_db::Error> {
+        self.stamps_of(Filter::all())
+    }
+
+    /// The asks of every session that a turn of the host's could carry: waiting for the agent and not being sent. Oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn to_send(&self) -> Result<Vec<Stamp>, coqui_db::Error> {
+        let mut idle = self.stamps_of(Filter::eq("sending", Sending::Idle.word()))?;
+        idle.retain(Stamp::waiting);
+        Ok(idle)
+    }
+
+    fn stamps_of(&self, filter: Filter) -> Result<Vec<Stamp>, coqui_db::Error> {
+        let query = Query::table(&self.table)
+            .columns(&STAMP)
+            .filter(filter)
+            .order(Order::asc("n"));
+        let rows: Vec<StampCells> = self.records.read(|tx| tx.select(&query))?;
+        // A word this build does not know is in no file it opens: the schema's version says which wrote it.
+        Ok(rows
+            .into_iter()
+            .filter_map(
+                |(
+                    n,
+                    revision,
+                    state,
+                    person_rev,
+                    told_rev,
+                    person_ms,
+                    sending,
+                    agent,
+                    session,
+                    workspace,
+                    held,
+                    held_until_ms,
+                )| {
+                    Some(Stamp {
+                        n,
+                        revision,
+                        state: State::ALL.into_iter().find(|each| each.word() == state)?,
+                        person_rev,
+                        told_rev,
+                        person_ms,
+                        sending: Sending::ALL
+                            .into_iter()
+                            .find(|each| each.word() == sending)?,
+                        agent,
+                        session,
+                        workspace,
+                        held,
+                        held_until_ms,
+                    })
+                },
+            )
+            .collect())
+    }
+
+    /// The asks `filter` takes, and `keep` when there is one, newest change first and no more than `limit` of them, with how many
+    /// those are and how many asks stand in each state, all as of one moment.
+    ///
+    /// # Errors
+    ///
+    /// The database's failure.
+    pub fn listed(
+        &self,
+        filter: &Filter,
+        keep: Option<&dyn Fn(&Ask) -> bool>,
+        limit: usize,
+    ) -> Result<Listed, coqui_db::Error> {
+        let order = Order::desc("updated_ms").then_desc("n");
         self.records.read(|tx| {
-            Ok(tx
-                .find(&self.table, &Filter::all(), &order, usize::MAX)?
+            let mut counts = Counts::default();
+            for state in State::ALL {
+                let held = tx.count(&self.table, &Filter::eq("state", state.word()))?;
+                *match state {
+                    State::Open => &mut counts.open,
+                    State::Answered => &mut counts.answered,
+                    State::Delivered => &mut counts.delivered,
+                    State::Withdrawn => &mut counts.withdrawn,
+                    State::Dismissed => &mut counts.dismissed,
+                } = held;
+            }
+            // Words are matched here, so every row the rest takes is read before the limit cuts them.
+            let (read, total) = match keep {
+                None => (limit, Some(tx.count(&self.table, filter)?)),
+                Some(_) => (usize::MAX, None),
+            };
+            let mut asks: Vec<Ask> = tx
+                .find(&self.table, filter, &order, read)?
                 .into_iter()
                 .map(|stored| stored.row)
-                .filter(|ask| ask.waiting() && ask.sending == Sending::Idle)
-                .collect())
+                .filter(|ask| keep.is_none_or(|keep| keep(ask)))
+                .collect();
+            let total = total.unwrap_or_else(|| u64::try_from(asks.len()).unwrap_or(u64::MAX));
+            asks.truncate(limit);
+            Ok(Listed {
+                asks,
+                total,
+                counts,
+            })
         })
     }
 
@@ -565,13 +744,13 @@ impl Asks {
     ///
     /// The database's failure.
     pub fn recover_stale_external(&self, now_ms: i64) -> Result<Vec<Ask>, Fail> {
+        let external = Filter::eq("source", "external");
+        // Asked first by reading, so that a tick with nothing outside under way takes no write lock.
+        if self.records.read(|tx| tx.count(&self.claims, &external))? == 0 {
+            return Ok(Vec::new());
+        }
         self.records.write(|tx| {
-            let claims = tx.find(
-                &self.claims,
-                &Filter::eq("source", "external"),
-                &Order::asc("id"),
-                usize::MAX,
-            )?;
+            let claims = tx.find(&self.claims, &external, &Order::asc("id"), usize::MAX)?;
             let mut changed = Vec::new();
             for stored in claims {
                 let record = stored.row;

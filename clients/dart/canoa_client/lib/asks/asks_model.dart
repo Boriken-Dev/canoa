@@ -111,7 +111,7 @@ final class AsksModel extends ChatNotifier {
   /// Begins to follow the host: subscribes to its pushes and reads the asks.
   Future<void> start() {
     _changes ??= _host.changes.listen(_moved);
-    _again ??= _host.reconnected.listen((_) => unawaited(refresh()));
+    _again ??= _host.reconnected.listen((_) => unawaited(_missed()));
     return refresh();
   }
 
@@ -120,6 +120,12 @@ final class AsksModel extends ChatNotifier {
     _loading = null;
     notifyListeners();
   });
+
+  /// Reads the asks again, after the read under way if there is one: it may have listed before what was missed.
+  Future<void> _missed() async {
+    if (_loading case final under?) await under;
+    if (!isDisposed) await refresh();
+  }
 
   Future<void> _load() async {
     try {
@@ -159,6 +165,14 @@ final class AsksModel extends ChatNotifier {
     if (!reading) unawaited(_read(change.id));
   }
 
+  /// Reads the follow-ups of an ask that was read as part of a list, when a view shows it.
+  void openThread(String id) {
+    final ask = _asks[id];
+    if (ask == null || ask.thread.length >= ask.threadCount || _wanted.containsKey(id)) return;
+    _wanted[id] = ask.revision;
+    unawaited(_read(id));
+  }
+
   Future<void> _read(String id) async {
     try {
       // Read again while the host says it moved past what the last read gave.
@@ -180,6 +194,8 @@ final class AsksModel extends ChatNotifier {
   void _keep(Ask ask) {
     final held = _asks[ask.id];
     if (held != null && held.revision > ask.revision) return;
+    // A list leaves the follow-ups out: what was read of this revision stays.
+    if (held != null && held.revision == ask.revision && held.thread.length > ask.thread.length) return;
     _asks[ask.id] = ask;
     _sorted = null;
     final draft = _drafts[ask.id];

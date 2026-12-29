@@ -25,6 +25,8 @@ pub(crate) struct LinkState {
     /// The language its fixed phrases are in.
     pub(crate) language: Mutex<String>,
     queue: Mutex<VecDeque<Vec<u8>>>,
+    /// Whether a push about asks was dropped from a full queue since the window last took what waits.
+    missed: AtomicBool,
     /// The session the person is looking at in that window, while it is focused.
     pub(crate) attended: Mutex<Option<String>>,
     /// Whether this link subscribed to desktop notices (`notify/subscribe`), rather than watching a narrower service stream alone.
@@ -41,6 +43,7 @@ impl LinkState {
         Arc::new(Self {
             language: Mutex::new(language.to_owned()),
             queue: Mutex::new(VecDeque::new()),
+            missed: AtomicBool::new(false),
             attended: Mutex::new(None),
             notices: AtomicBool::new(true),
             services: AtomicBool::new(false),
@@ -53,6 +56,7 @@ impl LinkState {
         Arc::new(Self {
             language: Mutex::new("en".to_owned()),
             queue: Mutex::new(VecDeque::new()),
+            missed: AtomicBool::new(false),
             attended: Mutex::new(None),
             notices: AtomicBool::new(false),
             services: AtomicBool::new(false),
@@ -92,20 +96,49 @@ impl LinkState {
 
     /// What waits to be sent on the link, oldest first.
     pub(crate) fn take(&self) -> Vec<Vec<u8>> {
-        self.queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drain(..)
-            .collect()
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut lines: Vec<Vec<u8>> = queue.drain(..).collect();
+        if self.missed.swap(false, Ordering::SeqCst) {
+            lines.extend(missed_asks());
+        }
+        lines
     }
 
     pub(crate) fn push(&self, line: Vec<u8>) {
         let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
-        if queue.len() >= QUEUED {
-            queue.pop_front();
+        if queue.len() >= QUEUED
+            && let Some(dropped) = queue.pop_front()
+            && dropped
+                .windows(ASKS_CHANGED.len())
+                .any(|at| at == ASKS_CHANGED)
+        {
+            self.missed.store(true, Ordering::SeqCst);
         }
         queue.push_back(line);
     }
+}
+
+/// How a line that says an ask moved names itself; inside a notice's words its quotes would be escaped.
+const ASKS_CHANGED: &[u8] = br#""method":"asks/changed""#;
+
+/// The line that tells a window it was not told of every ask that moved, so it reads the list again.
+fn missed_asks() -> Option<Vec<u8>> {
+    #[derive(serde::Serialize)]
+    struct Line {
+        jsonrpc: &'static str,
+        method: &'static str,
+        params: Missed,
+    }
+    #[derive(serde::Serialize)]
+    struct Missed {
+        missed: bool,
+    }
+    serde_json::to_vec(&Line {
+        jsonrpc: "2.0",
+        method: "asks/changed",
+        params: Missed { missed: true },
+    })
+    .ok()
 }
 
 /// The windows of one host.

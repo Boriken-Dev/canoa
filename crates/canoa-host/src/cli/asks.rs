@@ -496,7 +496,7 @@ pub(super) fn run(args: &AsksArgs, front: &dyn Front) -> Result<(), Failed> {
             };
             let reply: PersonListReply = run_control(&home, "list", &params, false)?;
             if args.json {
-                print(front, &typed::to_json(&reply).map_err(Failed::run)?)
+                print_json(front, &typed::to_json(&reply).map_err(Failed::run)?)
             } else {
                 print_list(front, &reply)
             }
@@ -505,7 +505,7 @@ pub(super) fn run(args: &AsksArgs, front: &dyn Front) -> Result<(), Failed> {
             let reply: PersonAsk =
                 run_control(&home, "read", &PersonRead { id: id.clone() }, false)?;
             if args.json {
-                print(front, &typed::to_json(&reply).map_err(Failed::run)?)
+                print_json(front, &typed::to_json(&reply).map_err(Failed::run)?)
             } else {
                 print_ask(front, &reply.ask)
             }
@@ -563,7 +563,7 @@ pub(super) fn run(args: &AsksArgs, front: &dyn Front) -> Result<(), Failed> {
             };
             let reply: PersonAsk = run_control(&home, "answer", &params, true)?;
             if args.json {
-                print(front, &typed::to_json(&reply).map_err(Failed::run)?)
+                print_json(front, &typed::to_json(&reply).map_err(Failed::run)?)
             } else {
                 print_ask(front, &reply.ask)
             }
@@ -659,7 +659,7 @@ pub(super) fn run(args: &AsksArgs, front: &dyn Front) -> Result<(), Failed> {
             };
             let reply: PersonAsk = run_control(&home, "dismiss", &params, true)?;
             if args.json {
-                print(front, &typed::to_json(&reply).map_err(Failed::run)?)
+                print_json(front, &typed::to_json(&reply).map_err(Failed::run)?)
             } else {
                 print_ask(front, &reply.ask)
             }
@@ -679,6 +679,11 @@ pub(super) fn run(args: &AsksArgs, front: &dyn Front) -> Result<(), Failed> {
             run_waiting(&home, &who.session, *peek, form, front)
         }
     }
+}
+
+/// Prints one line of JSON with no character in it that a terminal acts on: an agent wrote some of its words.
+fn print_json(front: &dyn Front, line: &str) -> Result<(), Failed> {
+    print(front, &said::json_line(line))
 }
 
 fn current_revision(home: &Home, id: &str) -> Result<u64, Failed> {
@@ -710,7 +715,7 @@ fn run_agent_tool<A: ToValue>(
         .unwrap_or_else(|| ToolResult::refused("the service gave no answer"));
     let text = result_text(&result);
     let written = if json {
-        print(front, &text)
+        print_json(front, &text)
     } else if result.is_error {
         Err(Failed::run(text.clone()))
     } else {
@@ -790,7 +795,7 @@ fn run_waiting(
                 note: (!told.is_empty()).then(|| tools::NOTE.to_owned()),
                 from_the_person: told.clone(),
             };
-            print(front, &typed::to_json(&reply).map_err(Failed::run)?)
+            print_json(front, &typed::to_json(&reply).map_err(Failed::run)?)
         }
         Form::Text if !told.is_empty() => print(front, &waiting_text(&told)),
         Form::StopHook if !told.is_empty() => front

@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import 'package:canoa/acp/served_host.dart';
 import 'package:canoa/auth/peer_proof.dart';
+import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_grants.dart';
@@ -79,6 +80,10 @@ final class _Control implements HostLink {
       'store/list' => {'stores': <Object?>[]},
       'ledger/list' => {'records': <Object?>[]},
       'host/keys' => {'keys': <Object?>[]},
+      'config/get' when grants.contains(HostGrants.configWrite) =>
+        (request['params'] as Map?)?['sections'] != null ? {'sections': <String, Object?>{}} : {'value': null, 'digest': 'd1'},
+      'config/check' when grants.contains(HostGrants.configWrite) => <String, Object?>{},
+      'config/set' when grants.contains(HostGrants.configWrite) => {'restart': true, 'digest': 'd2'},
       _ => null,
     };
     _out.add(jsonEncode(result == null
@@ -120,18 +125,22 @@ Future<void> _desktop(WidgetTester tester, _Control control) => pumpApp(
 );
 
 /// The app on a host that served the page, reached over [control].
-Future<void> _browser(WidgetTester tester, _Control control) {
+Future<void> _browser(WidgetTester tester, _Control control, {bool readConfig = false}) async {
   final host = ServedHost(
     peer: _peer,
     method: PeerMethod.noise,
     entries: const [],
     control: const ServedEntry(name: '@control', kind: 'control', url: 'ws://127.0.0.1:1/control'),
   );
-  return pumpApp(
+  final served = ServedApp.over(host, HostControl.dialing(() async => control));
+  final config = readConfig ? await served.loadConfig() : null;
+  if (readConfig) expect(config, isNotNull, reason: served.configProblem);
+  await pumpApp(
     tester,
     _store(),
     host: ServedSupervisor(host, HostControl.dialing(() async => control)),
-    served: ServedApp.over(host, HostControl.dialing(() async => control)),
+    served: served,
+    config: config ?? const CanoaConfig(),
   );
 }
 
@@ -175,6 +184,23 @@ void main() {
       expect(find.byKey(const Key('hosts-knowledge-panel')), findsOneWidget);
       expect(find.text('Serving this page.'), findsOneWidget);
       expect(control.asked, contains('host/keys'));
+    });
+
+    testWidgets('the browser asks switch says that what it saved waits for the host to restart', (tester) async {
+      final control = _Control([..._all, 'hosting', HostGrants.configWrite]);
+      await _browser(tester, control, readConfig: true);
+      await tester.tap(find.byKey(const ValueKey('section hosts')));
+      await frames(tester);
+      final tile = find.byKey(const Key('hosting-browser-asks'));
+      final waits = find.textContaining('takes effect when the host restarts');
+      expect(waits, findsNothing);
+
+      await tester.ensureVisible(tile);
+      await frames(tester);
+      await tester.tap(tile);
+      await frames(tester);
+      expect(control.asked, contains('config/set'));
+      expect(waits, findsOneWidget);
     });
 
     testWidgets('is not shown, and the host is never asked for its keys, without the grant', (tester) async {

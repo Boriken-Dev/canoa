@@ -19,8 +19,8 @@ use coqui_acp_api::mcp::ToolResult;
 
 use crate::config::Config;
 use crate::delivery;
-use crate::model::{Ask, Author, Changed, ClaimSource, PersonAsk, PersonContinue, Sending, State};
-use crate::store::Asks;
+use crate::model::{Author, Changed, ClaimSource, PersonAsk, PersonContinue, Sending, State};
+use crate::store::{Asks, Stamp};
 use crate::tools::{self, Who};
 use crate::workspace;
 
@@ -106,7 +106,7 @@ fn init_store(host: &dyn ServiceHost, since_ms: i64) -> Result<BTreeMap<String, 
     asks.recover(since_ms, crate::now_ms())
         .map_err(|why| format!("the asks could not be recovered: {why:?}"))?;
     let all = asks
-        .all()
+        .stamps()
         .map_err(|why| format!("the asks could not be read: {why}"))?;
     Ok(all.iter().map(|ask| (ask.id(), ask.revision)).collect())
 }
@@ -159,8 +159,8 @@ fn ensure_worker(context: &Context) {
 
 /// Tells what another program did to the asks since the host last looked: the windows of each row that moved, and the person of
 /// each new open one.
-fn tell_of_others(context: &Context, host: &dyn ServiceHost, config: &Config, all: &[Ask]) {
-    let moved: Vec<(&Ask, bool)> = {
+fn tell_of_others(context: &Context, host: &dyn ServiceHost, config: &Config, all: &[Stamp]) {
+    let moved: Vec<(&Stamp, bool)> = {
         let mut said = said();
         let Some(known) = said.get_mut(&context.host) else {
             return;
@@ -269,7 +269,7 @@ fn work(context: &Context, since: i64, mut recovered: bool) {
                 Ok(_) => {}
                 Err(why) => tracing::warn!("stale external claims could not be recovered: {why:?}"),
             }
-            match asks.all() {
+            match asks.stamps() {
                 Ok(all) => {
                     tell_of_others(context, &*host, &config, &all);
                     if all

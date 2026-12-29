@@ -41,7 +41,7 @@ abstract interface class AsksHost {
   /// What moved, after [subscribe].
   Stream<AskChange> get changes;
 
-  /// Fires when the link to the host was made again, so changes were missed.
+  /// Fires when changes were missed: the link to the host was made again, or the host says it dropped pushes.
   Stream<void> get reconnected;
 
   /// Asks the host to say what moves on the current link.
@@ -52,9 +52,13 @@ abstract interface class AsksHost {
 
 /// [AsksHost] over the host's control channel.
 final class ControlAsksHost implements AsksHost {
-  ControlAsksHost(this._control);
+  ControlAsksHost(this._control) {
+    _links = _control.reconnected.listen(_missed.add);
+  }
 
   final HostControl _control;
+  final _missed = StreamController<void>.broadcast();
+  late final StreamSubscription<void> _links;
 
   /// The host opens the session for up to a minute and waits for it to take the turn for up to two.
   static const continueWait = Duration(minutes: 4);
@@ -70,6 +74,10 @@ final class ControlAsksHost implements AsksHost {
       unawaited(_pushes?.cancel());
       _pushes = client.pushes.listen((push) {
         if (push.method != 'asks/changed') return;
+        if (push.params case {'missed': true}) {
+          if (!_missed.isClosed) _missed.add(null);
+          return;
+        }
         final change = AskChange.parse(push.params);
         if (change != null && !_changes.isClosed) _changes.add(change);
       });
@@ -81,7 +89,7 @@ final class ControlAsksHost implements AsksHost {
   Stream<AskChange> get changes => _changes.stream;
 
   @override
-  Stream<void> get reconnected => _control.reconnected;
+  Stream<void> get reconnected => _missed.stream;
 
   @override
   Future<void> subscribe() async {
@@ -133,6 +141,8 @@ final class ControlAsksHost implements AsksHost {
   @override
   void dispose() {
     unawaited(_pushes?.cancel());
+    unawaited(_links.cancel());
     unawaited(_changes.close());
+    unawaited(_missed.close());
   }
 }

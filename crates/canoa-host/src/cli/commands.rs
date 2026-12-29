@@ -729,7 +729,9 @@ pub(super) fn service(args: ServiceArgs, front: &dyn Front) -> Result<(), Failed
             )));
         }
         match super::asks::call_host_encoded(&env.home, &full, &params.to_string())? {
-            super::asks::HostCall::Answered(answer) => return print(front, &answer?),
+            super::asks::HostCall::Answered(answer) => {
+                return print(front, &crate::run::said::json_line(&answer?));
+            }
             super::asks::HostCall::Refused(why) => return Err(Failed::run(why)),
             super::asks::HostCall::NotRunning => {}
         }
@@ -752,7 +754,7 @@ pub(super) fn service(args: ServiceArgs, front: &dyn Front) -> Result<(), Failed
                 Failed::run(message)
             }
         })?;
-    print(front, &answer.to_string())
+    print(front, &crate::run::said::json_line(&answer.to_string()))
 }
 
 pub(super) fn layers(args: &ConfigArgs, front: &dyn Front) -> Result<(), Failed> {

@@ -2070,3 +2070,38 @@ fn an_ask_taken_over_while_its_answer_is_on_the_way_is_given_once() {
             .is_empty()
     );
 }
+
+#[test]
+fn list_omits_thread_and_read_loads_it() {
+    let rig = Rig::new();
+    let work = rig.folder("work");
+    let id = rig.tool("s1", Some(&work), "ask_add", ADD).id();
+    rig.person(
+        "reply",
+        &format!(r#"{{"id":"{id}","revision":1,"text":"Follow-up one"}}"#),
+    )
+    .unwrap();
+    rig.tool(
+        "s1",
+        Some(&work),
+        "ask_update",
+        &format!(r#"{{"id":"{id}","revision":2,"say":"Agent answer"}}"#),
+    );
+
+    // Person list omits thread lines and reports how many exist so the client loads them when opened.
+    let listed = rig.person("list", "{}").unwrap();
+    assert_eq!(listed["asks"].as_array().unwrap().len(), 1);
+    assert!(
+        listed["asks"][0]["thread"].as_array().unwrap().is_empty(),
+        "list should not carry full thread: {listed}"
+    );
+    assert_eq!(listed["asks"][0]["thread_count"], 2, "{listed}");
+
+    // Opening the ask via asks/read loads the full thread in order.
+    let full = rig.ask_now(&id);
+    assert_eq!(full["thread_count"], 2, "{full}");
+    let thread = full["thread"].as_array().unwrap();
+    assert_eq!(thread.len(), 2, "{full}");
+    assert_eq!(thread[0]["text"], "Follow-up one");
+    assert_eq!(thread[1]["text"], "Agent answer");
+}

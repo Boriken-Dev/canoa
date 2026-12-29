@@ -73,6 +73,14 @@ final class FakeAsks {
     _publish(id);
   }
 
+  /// Tells the windows that pushes about asks were dropped on their way, as the host does when a link fell behind.
+  void miss() {
+    const line = '{"jsonrpc":"2.0","method":"asks/changed","params":{"missed":true}}';
+    for (final link in links) {
+      if (link.subscribed) link.say(line);
+    }
+  }
+
   void flush() {
     for (final push in _held.toList()) {
       push();
@@ -106,7 +114,9 @@ final class FakeAsks {
     }
     if (!service) throw (-32601, 'this host has no such method');
     if (method == 'asks/list') {
-      return {'asks': asks.values.toList(), 'total': asks.length, 'counts': {'open': asks.values.where((a) => a['state'] == 'open').length}};
+      // A list counts the follow-ups of each ask and leaves their words to `asks/read`.
+      final listed = [for (final ask in asks.values) {...ask, 'thread': <Object?>[], 'thread_count': (ask['thread'] as List).length}];
+      return {'asks': listed, 'total': asks.length, 'counts': {'open': asks.values.where((a) => a['state'] == 'open').length}};
     }
     final id = '${params['id']}';
     final ask = asks[id] ?? (throw (-32003, 'there is no ask $id'));

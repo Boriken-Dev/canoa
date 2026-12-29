@@ -13,7 +13,7 @@ pub struct AsksService;                                 // #[provider(SessionSer
 pub const SERVER_NAME: &str;                            // "canoa-asks" (the brand's program name, then "-asks")
 pub const SERVICE: &str = "asks";                       // the table's key and the methods' namespace
 pub fn workspace::key(folder: &str) -> String;          // the one spelling of a folder
-pub struct store::Asks;                                 // the tables; open(dir), add, get, all, of_workspace, of_session, change, take_told, to_send, claim, claim_as, confirm, release, hold, unconfirm, recover, recover_stale_external
+pub struct store::Asks;                                 // the tables; open(dir), add, get, all, of_workspace, of_session, stamps, listed, change, take_told, to_send, claim, claim_as, confirm, release, hold, unconfirm, recover, recover_stale_external
 pub fn tools::run(&Asks, &Config, &Who, &ToolCall, now_ms) -> Done;       // Done { result, moved, added, receipt }
 pub fn tools::run_as(&Asks, &Config, &Who, ClaimSource, &ToolCall, now_ms) -> Done;
 pub fn tools::told_of(&Ask) -> Told;   pub const tools::NOTE: &str;       // the person's word as an agent is given it
@@ -64,7 +64,7 @@ One row of the table `asks` in `asks.sqlite3` under `ServiceHost::state_dir("ask
 
 **Who writes what.** The agent writes title, details, kind, choices, meanwhile, needed_by, references, its thread lines and its reason: all untrusted text, which every client shows as such (`AskView` documents the members). The person writes the answer, the state, `later_until_ms`, the dismissal and their thread lines, through the control methods only; no tool's arguments name them (see the tools).
 
-**Text of an agent is data.** A title, a label or a reference holds no control character (a line break included), details and the like hold no control character but line breaks and tabs, and none holds a zero-width, direction, tag or soft-hyphen character: such text is refused `hidden_character`, naming the field. This is memory's rule without its emoji exception (a joiner or a variation selector is refused here, so a family or a heart written with one is not taken). What the person writes is theirs and kept as written.
+**Text of an agent is data.** A title, a label or a reference holds no control character (a line break included), details and the like hold no control character but line breaks and tabs, and none holds a zero-width, direction, tag or soft-hyphen character: such text is refused `hidden_character`, naming the field. This is memory's rule without its emoji exception: the zero-width joiner is refused, so a family written with one is not taken; a variation selector is not refused, so a heart written with one is. What the person writes is theirs and kept as written.
 
 **The workspace** of a session is its folder (the `cwd` of its `session/new`, `session/load` or `session/resume`), as `workspace::key` spells it: the system's own spelling (`canonicalize`), `/` between parts, no closing `/` and lower case where the system does not tell `A` from `a` (Windows). Two worktrees of one repository are two folders, so two workspaces. A session with no folder has no workspace and sees only its own asks.
 
@@ -104,7 +104,7 @@ An answer is **sent once** and is delivered when it is known to have arrived. Ea
 
 Answered to a key holding the host's `asks` grant (or `services.setup`). Each reads its parameters into a struct (a member of the wrong type, or one it does not know, is refused `BadParams` naming it) and answers a struct. A change names the `revision` it read and is refused (`Refused`, "is at revision N, not M") when the ask moved on; each answers `{ask}` as it is now.
 
-- `asks/list {state?, workspace?, session?, words?, due?, limit?}` -> `{asks, total, counts: {open, answered, delivered, withdrawn, dismissed}}`: every state when `state` is left out; `due: true` keeps open asks not put off to a later time; `counts` is of the whole table.
+- `asks/list {state?, workspace?, session?, words?, due?, limit?}` -> `{asks, total, counts: {open, answered, delivered, withdrawn, dismissed}}`: every state when `state` is left out; `due: true` keeps open asks not put off to a later time; `counts` is of the whole table. A listed ask has an empty `thread` and its `thread_count`; `asks/read` gives the lines.
 - `asks/read {id}` -> `{ask}`.
 - `asks/answer {id, revision, choices?: [id], text?}`: an open or answered ask; each id must be one the ask offers, one only unless `multiple`; at least a choice or a text. State `answered`, any `later` taken away.
 - `asks/reply {id, revision, text}`: a follow-up question for the agent, in an open, answered or delivered ask (a delivered one opens again).
@@ -114,7 +114,7 @@ Answered to a key holding the host's `asks` grant (or `services.setup`). Each re
 - `asks/continue {id}`: requires a waiting, idle answer on the ask, then opens its session if closed and hands it what waits now; `{ask}` as it is after.
 - `asks/reopen {id, revision}`: an answered, dismissed or withdrawn ask is open again, its undelivered answer or dismissal taken back so the agent is never given a word that no longer stands.
 
-**The push `asks/changed`** `{id, revision, state, by: agent | person}` goes, after each change, to every window that subscribed to notices with a key holding `services.setup` or `asks`, and to every link that asked for the asks alone (`asks/watch`, which needs only `asks` or `services.setup` and brings no desktop notice): it says what moved, never the data, and the client reads `asks/list` or `asks/read`. A host with no window to tell says so and the change is made all the same.
+**The push `asks/changed`** `{id, revision, state, by: agent | person}` goes, after each change, to every window that subscribed to notices with a key holding `services.setup` or `asks`, and to every link that asked for the asks alone (`asks/watch`, which needs only `asks` or `services.setup` and brings no desktop notice): it says what moved, never the data, and the client reads `asks/list` or `asks/read`. A window whose queue dropped such a push is sent `{missed: true}` instead of an id, and reads the list again. A host with no window to tell says so and the change is made all the same.
 
 ## The seam this service added to `canoa::session_service`
 
