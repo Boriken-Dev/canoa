@@ -262,11 +262,10 @@ class HighlightedDiffView extends StatelessWidget {
 }
 
 /// Draws a fenced code block of a message with [CodeBlock]; the package's own is replaced for the tag `pre`.
+/// `isBlockElement` stays false: the package counts `pre` as a block already, and adds a builder's tag to a list of its own at
+/// every build when it answers true.
 final class HighlightedCodeBuilder extends MarkdownElementBuilder {
   HighlightedCodeBuilder();
-
-  @override
-  bool isBlockElement() => true;
 
   @override
   Widget? visitElementAfterWithContext(BuildContext context, md.Element element, TextStyle? preferredStyle, TextStyle? parentStyle) {

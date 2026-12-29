@@ -759,6 +759,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **The work of drawing a reply no longer grows the longer the app runs.** Each redraw of a message added an entry to a list that is searched for the parts of every message.
 - **An empty model list no longer replaces a good one.** A service or program that answers with no models, or with entries that have no id, is taken as a failed reading: the list you had stays, and the reason is shown.
 - **Signing an account in again keeps its settings.** The provider is given the account's own settings, such as the address of its server, so it need not ask for them again.
 - **An overlay's env script or hook that prints only `{}` is no longer counted as failed.** It was refused as if its output were not what the specification says, so a guard (`on_failure = "refuse"`) that had nothing to say blocked the prompt or the tool call.

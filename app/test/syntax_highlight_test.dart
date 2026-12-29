@@ -123,6 +123,10 @@ void main() {
   });
 
   group('a code block', () {
+    test('has no builder that names itself a block: the package would list its tag once more at every build', () {
+      expect([for (final MapEntry(:key, :value) in highlightedMarkdown.entries) if (value.isBlockElement()) key], isEmpty);
+    });
+
     const message = 'Here:\n\n```rust\n$_rust\n```\n\nand\n\n```\n{"a": 1}\n```\n\n```text\nfn nothing\n```\n';
 
     for (final brightness in Brightness.values) {
