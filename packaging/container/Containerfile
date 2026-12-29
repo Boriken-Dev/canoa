@@ -16,8 +16,7 @@
 #
 # What uses the network, by stage. `--network=none` marks the steps that run with it off.
 #   base      the base image and Debian packages (docker.io, deb.debian.org)
-#   flutter   the Flutter image (ghcr.io) and Debian's python3. Flutter's storage is pointed at a dead address, so a build that
-#             asked Google for anything fails
+#   flutter   the Flutter image (ghcr.io) and Debian's python3; `flutter --version` runs with the network off
 #   deps      the deps branch, from github.com/Boriken-Dev
 #   wasm_target  rustup's wasm32 target, from static.rust-lang.org
 #   noise     offline: installing wasm-bindgen's command line and building the Noise binding, from the deps branch's
@@ -37,7 +36,7 @@ ARG RUNTIME_IMAGE=docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71
 
 # The image of the Flutter SDK named in tools/flutter.pin: the first ten digits of its FLUTTER_COMMIT (build.sh passes the
 # pin's; tools/flutter_pin.py check fails when this default is another).
-ARG FLUTTER_IMAGE_TAG=443ee5180a
+ARG FLUTTER_IMAGE_TAG=e54f9a8d5d
 # The deps branch at the commit that mirrors main's Cargo.lock and app/pubspec.lock (its manifest.json names the source).
 ARG DEPS_COMMIT=9bd63bf2ddb3e0f6462bc5104e0c61a017398095
 
@@ -50,15 +49,15 @@ RUN apt-get update \
     && git config --system --add safe.directory '*'
 
 # The Flutter SDK: Boriken Dev's image for the pin, which holds the mirror's checkout with every tag, the engine, the Dart
-# SDK and the web artifacts precached from the mirror's release, so nothing here asks Flutter's storage or flutter/flutter
-# for anything (the image is the Debian toolchain of the images branch of github.com/Boriken-Dev/flutter). Only Debian's python3 is added,
-# for the site's build script. The storage address is a dead one: a step that needed Google's storage fails, it does not
-# fetch. Nothing of the app is here, so this layer is reused until FLUTTER_IMAGE_TAG or the image changes.
+# SDK and the web artifacts (the mirror's own web SDK among them), so nothing here asks Flutter's storage, a release or
+# flutter/flutter for anything (the image is the Debian toolchain of the images branch of github.com/Boriken-Dev/flutter).
+# Only Debian's python3 is added, for the site's build script; every later step that runs Flutter has the network off, so
+# one that lacks a file fails. Nothing of the app is here, so this layer is reused until FLUTTER_IMAGE_TAG or the image changes.
 FROM ghcr.io/boriken-dev/flutter-web:${FLUTTER_IMAGE_TAG} AS flutter
 USER root
-ENV DEBIAN_FRONTEND=noninteractive FLUTTER_GIT_URL=https://github.com/Boriken-Dev/flutter.git     FLUTTER_STORAGE_BASE_URL=http://127.0.0.1:9 CI=true
+ENV DEBIAN_FRONTEND=noninteractive FLUTTER_GIT_URL=https://github.com/Boriken-Dev/flutter.git CI=true
 RUN apt-get update     && apt-get install -y --no-install-recommends python3     && rm -rf /var/lib/apt/lists/*     && git config --system --add safe.directory '*'
-RUN flutter --version
+RUN --network=none flutter --version
 
 # The deps branch at DEPS_COMMIT, fetched by commit so a moved branch changes nothing.
 FROM base AS deps

@@ -17,8 +17,7 @@ jobs:
             platform: windows
             bundle: app/build/windows/x64/runner/Release
             host: canoa.exe
-          # macOS is not built here: the engine release holds no macOS artifacts (flutter_artifacts.py publishes the
-          # Windows and Linux ones), and Flutter's storage is not used.
+          # macOS is not built here: no image of the SDK holds a Mac's engine, and Flutter's storage is not used.
     runs-on: ${{ matrix.os }}
     env:
       CANOA_DEPS: ${{ github.workspace }}/deps-cache

@@ -1,9 +1,9 @@
 name: Flutter from Boriken Dev's mirrors
 description: >-
   Installs the Flutter SDK named in tools/sdk.lock with `python tools/build.py sdk install --groups app`: the checkout from
-  github.com/Boriken-Dev/flutter and, for `flutter precache`, the engine, the Dart SDK and the web artifacts from that
-  repository's release `engine-<hash>`, served on loopback while it runs. Nothing is fetched from Flutter's storage or from
-  flutter/flutter. Needs the repository checked out.
+  github.com/Boriken-Dev/flutter and its cache (the engine, the Dart SDK and the web artifacts) from the image of that commit
+  (`[flutter] engine_image` of tools/build.cfg). Nothing is fetched from Flutter's storage or from flutter/flutter. Needs the
+  repository checked out.
 inputs:
   platforms:
     description: Comma list of the platforms to precache for (web, linux, windows).

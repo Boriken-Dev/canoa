@@ -28,14 +28,15 @@ core rust-component rustfmt any - -
 app rust-target wasm32-unknown-unknown any - -
 app wasm-bindgen-cli 0.2.130 any c37f6904387d19a319525c74af274c73912f3871c35555aa49f3ea64ebb2fc7a -
 
-# Flutter: the commit of Boriken-Dev/flutter (the scanner-clean mirror of flutter/flutter), what `flutter --version`
-# reports there, the engine whose files are the assets of the mirror's release engine-<hash>, and the Dart it carries.
-# tools/flutter.pin states the first three too and build.cfg holds the two to each other.
-app flutter 443ee5180a9d42483a874bc919b763d646f07003 any - https://github.com/Boriken-Dev/flutter.git
-app flutter-upstream c0205700e04b127bbfecdeb6c83d1e0c9c564ed6 any - -
-app flutter-version 3.51.0-1.0.pre-293 any - -
-app flutter-engine d5cd24a3c49fb4bb91da7a6bb3a89ae1fb2b290f any - -
-app dart 3.15.0-173.0.dev any - -
+# Flutter: the commit of Boriken-Dev/flutter (the scanner-clean mirror of flutter/flutter, with Boriken Dev's patches),
+# what `flutter --version` reports there, the engine (upstream's; what bin/cache/engine.stamp holds) and the Dart it
+# carries. The mirror's own web SDK is at the address in its bin/internal/flutter_web_sdk.version.
+# tools/flutter.pin states the first four too and build.cfg holds the two to each other.
+app flutter e54f9a8d5d2a7dacf7c004bc4f424e17a2ba21b2 any - https://github.com/Boriken-Dev/flutter.git
+app flutter-upstream df2f99c347cf048153998a8066f9884c18d8ab36 any - -
+app flutter-version 3.52.0-1.0.pre-447 any - -
+app flutter-engine 2ebd4b405dc519510035df3b98733332c7dd824d any - -
+app dart 3.15.0-293.0.dev any - -
 
 # What the Linux AppImage is made with: programs, so the deps branch cannot carry them. app/tool/portable.py checks the
 # same digests.
