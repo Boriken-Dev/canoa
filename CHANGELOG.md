@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **A detached run's id is printed sooner.** The command looked for the run's start every quarter of a second; a quick start is now seen at once.
 - **`canoa roles` says why a login's reading was late.** A member whose usage was not read in time says that its provider had not answered.
 - **A follow-up can leave other members out.** `canoa task ID --send TEXT --not NAME` sets anew what the follow-up leaves out and `--not none` leaves out nothing; a refusal for want of room that left-out members are part of names the option. `canoa run --not NAME` where the role has no such member now warns and runs, instead of refusing.
+- **A reader that leaves ends a command quietly.** `canoa tasks | head` printed "The pipe is being closed" and failed; the command now ends with the status it would have had, saying nothing of it, and `task watch` ends at once.
 - **Words sent twice while they wait reach the agent once.** A `canoa task ID --send` that was ended before it answered can be sent again: the second says the words already wait (`already` with `--json`).
 - **A detached run's id is printed sooner.** The command looked for the run's start every quarter of a second; a quick start is now seen at once.
 - **`canoa roles` says why a login's reading was late.** A member whose usage was not read in time says that its provider had not answered.

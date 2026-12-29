@@ -1958,31 +1958,30 @@ fn event_line(event: &StreamResponse) -> Option<String> {
 /// `canoa task watch ID...`: each run followed on a thread of its own, its lines printed here as they come.
 fn watch(ids: &[String], front: &dyn Front) -> Result<(), Failed> {
     let home = home_of(front)?;
-    let (lines, printed) = mpsc::channel::<Result<String, Failed>>();
+    let (lines, heard) = mpsc::channel::<Result<String, Failed>>();
     let mut failed = None;
-    std::thread::scope(|scope| {
-        for id in ids {
-            let (home, lines) = (&home, lines.clone());
-            scope.spawn(move || {
-                if let Err(failure) = watch_one(home, id, &lines) {
+    // Threads of their own, not scoped ones: a watch whose reader left ends at once, not at the next event of each run.
+    for id in ids {
+        let (dir, id, lines) = (home.dir().to_owned(), id.clone(), lines.clone());
+        std::thread::Builder::new()
+            .name("canoa-watch".to_owned())
+            .spawn(move || {
+                if let Err(failure) = watch_one(&Home::at(&dir), &id, &lines) {
                     let _ = lines.send(Err(failure));
                 }
-            });
-        }
-        drop(lines);
-        for line in printed {
-            match line {
-                Ok(line) => {
-                    if let Err(failure) = print(front, &line) {
-                        failed.get_or_insert(failure);
-                    }
-                }
-                Err(failure) => {
-                    failed.get_or_insert(failure);
-                }
+            })
+            .map_err(Failed::run)?;
+    }
+    drop(lines);
+    for line in heard {
+        match line.and_then(|line| super::commands::printed(front, &line)) {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(failure) => {
+                failed.get_or_insert(failure);
             }
         }
-    });
+    }
     failed.map_or(Ok(()), Err)
 }
 

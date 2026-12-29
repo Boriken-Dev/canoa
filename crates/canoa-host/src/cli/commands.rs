@@ -117,7 +117,17 @@ fn load_for_serving(
 }
 
 pub(super) fn print(front: &dyn Front, line: &str) -> Result<(), Failed> {
-    front.print(line).map_err(Failed::run)
+    printed(front, line).map(|_| ())
+}
+
+/// Prints a line of results, and says whether anyone still reads them. A reader that left (`tasks | head`) is no failure: the
+/// command goes on to the status it would have ended with, saying nothing of it.
+pub(super) fn printed(front: &dyn Front, line: &str) -> Result<bool, Failed> {
+    match front.print(line) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(false),
+        Err(error) => Err(Failed::run(error)),
+    }
 }
 
 /// `[host.web]` with `--web` and `--web-listen` over it; `None` when neither the file nor the command line asks for it.

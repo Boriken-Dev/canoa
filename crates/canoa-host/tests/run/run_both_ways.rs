@@ -1,6 +1,7 @@
 //! A run both ways: watched and waited for, sent a message and answered, the agent's own reports, questions and files, a
 //! follow-up on a run that ended or was lost, and how deep runs may go. Through the real program, as the tests beside it.
 
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -1478,6 +1479,48 @@ fn words_sent_again_while_they_wait_are_given_once() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let reply = completed(&place, &id);
     assert_eq!(reply.matches("Say also the tests").count(), 1, "{reply}");
+}
+
+/// `tasks | head`: a reader that leaves ends a command quietly, and a watch ends then, not when its run does.
+#[test]
+fn a_reader_that_leaves_ends_a_command_quietly() {
+    let place = Place::new(&scripted());
+    // A permission holds the run open for the whole test.
+    let id = place.detached(&steps(&["Permission".to_owned()]), &["--role", "r"]);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    // `task ID` of a run that waits for an answer ends with 5, its reader there or not.
+    for (args, status) in [
+        (&["tasks"][..], 0),
+        (&["tasks", "--json"], 0),
+        (&["task", &id], 5),
+        (&["task", "watch", &id], 0),
+    ] {
+        let mut command = place.command(args);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().expect("the command starts");
+        // Before the program has started, so its first line has no reader.
+        drop(child.stdout.take());
+        let until = Instant::now() + Duration::from_secs(60);
+        while child.try_wait().expect("asked").is_none() {
+            if Instant::now() > until {
+                let _ = child.kill();
+                panic!("{args:?} went on with no reader");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let output = child.wait_with_output().expect("ended");
+        assert_eq!(
+            output.status.code(),
+            Some(status),
+            "{args:?}: {}",
+            said(&output)
+        );
+        let heard = String::from_utf8_lossy(&output.stderr);
+        assert!(!heard.contains("pipe"), "{args:?}: {heard}");
+    }
+    let output = place.run(&["task", &id, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
 /// A question's options are answered by their number or their whole name, in any case; a number that is an option's whole
