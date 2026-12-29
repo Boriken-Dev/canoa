@@ -60,6 +60,13 @@ pub(crate) fn tree_use(root: u32) -> TreeUse {
     }
 }
 
+/// The CPU time this process alone has used, user and system, in milliseconds: how much work was done, on a machine of any
+/// speed.
+#[cfg(test)]
+pub(crate) fn own_cpu_ms() -> Option<u64> {
+    usage_of(&[std::process::id()]).first().map(|&(cpu, _)| cpu)
+}
+
 /// What the process table says of one process id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Started {

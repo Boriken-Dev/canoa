@@ -1,7 +1,7 @@
 //! A stand-in speech-to-text program the tests run: it reads its whole standard input and answers what its first argument
 //! says. `fixed` answers a fixed transcript for any audio, `echo` the other arguments and what it read, `grow` a growing text
 //! as audio arrives, `fail` an error, `hang` nothing, `flood` more output than anyone keeps (`flood_utf8`: the same, of `ñ日😀a` repeated), `env` the hints it was given, `beat FILE` a byte appended to FILE
-//! every 50 ms for five seconds, which stops when the program is ended.
+//! every 50 ms for ten minutes, which stops when the program is ended.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -64,7 +64,7 @@ fn main() {
                 .append(true)
                 .open(&args[1])
                 .expect("the beat file");
-            for _ in 0..100 {
+            for _ in 0..12_000 {
                 file.write_all(b".").expect("a beat");
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }

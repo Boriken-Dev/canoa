@@ -37,6 +37,8 @@ use crate::limits::{Asking, Context, Gate, META_KEY};
 use crate::usage_log::UsageLog;
 
 mod members;
+#[cfg(test)]
+pub(crate) use members::own_cpu_ms;
 mod reader;
 pub(crate) mod tap;
 

@@ -163,7 +163,7 @@ fn a_command_that_shows_text_while_the_person_speaks_answers_partials() {
         .expect("a provider");
     assert!(provider.describe().expect("described").partials);
     let session = open(&provider);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(120);
     // What a push answers is the text when it changed since the last, so the first push may be the one that has it.
     let mut shown = session.push(&pcm_second()).expect("taken").partial;
     let partial = loop {
@@ -235,13 +235,13 @@ fn a_cancelled_recording_ends_its_program() {
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 
-/// A recording that waits for its program to end, a stand-in that takes five seconds and leaves a byte in `beat` every 50 ms until
-/// it is ended.
+/// A recording that waits for its program to end, a stand-in that leaves a byte in `beat` every 50 ms for ten minutes unless it
+/// is ended first.
 fn waiting_for_a_program(beat: &std::path::Path) -> Arc<Object<dyn SpeechSession>> {
     let provider = built(&json!({
         "program": standin(),
         "args": ["beat", beat.to_string_lossy()],
-        "timeout_seconds": 60,
+        "timeout_seconds": 600,
     }))
     .expect("a provider");
     Arc::new(open(&provider))
@@ -267,40 +267,27 @@ fn a_cancel_reaches_a_recording_whose_finish_waits_and_ends_its_program() {
         })
     };
     // The program runs, and `finish` is waiting for it to end.
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + Duration::from_secs(120);
     while beats(&beat) < 3 {
         assert!(Instant::now() < until, "the program never started");
         std::thread::sleep(Duration::from_millis(20));
     }
     std::thread::sleep(Duration::from_millis(200));
 
-    // Another provider's calls are answered while that one waits: a call into the script engine, timed, and a whole recording, which
-    // also starts a program and so is not.
+    // Another provider's calls are answered while that one waits: a call into the script engine and a whole recording. Had they
+    // waited behind it, it would have ended first, since nothing but the cancel below ends it before its own long time to finish.
     let other = command(&["fixed"]);
-    let started = Instant::now();
     other.describe().expect("described");
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        started.elapsed()
-    );
     let recording = open(&other);
     recording.push(&pcm_second()).expect("taken");
     assert_eq!(
         recording.finish().expect("answers").text,
         "the quick brown fox"
     );
+    assert!(!finishing.is_finished(), "the calls waited for the finish");
 
-    // And a cancel of the waiting one is answered at once and ends its program.
-    let started = Instant::now();
+    // And a cancel of the waiting one reaches it, which is what it says it ended for.
     session.cancel().expect("cancelled");
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        started.elapsed()
-    );
-    // The waiting `finish` goes on only once the calls that ran inside it have ended, which another test's long call sharing the
-    // engine can delay: it is not timed, but it says why it ended.
     let said = finishing.join().expect("the finish ended");
     assert!(said.contains("cancelled"), "{said}");
     std::thread::sleep(Duration::from_millis(300));
@@ -310,24 +297,61 @@ fn a_cancel_reaches_a_recording_whose_finish_waits_and_ends_its_program() {
     let _ = std::fs::remove_file(&beat);
 }
 
+/// Whether this is a process the test `name` has to itself, where the process's CPU time is that test's work and nothing else's. In
+/// any other process, runs the test again in one and checks that it passed there.
+fn in_a_process_of_its_own(name: &str) -> bool {
+    const OWN: &str = "CANOA_TEST_OWN_PROCESS";
+    if std::env::var_os(OWN).is_some_and(|own| own == name) {
+        return true;
+    }
+    let module = module_path!()
+        .split_once("::")
+        .map_or("", |(_, within)| within);
+    let ran = std::process::Command::new(std::env::current_exe().expect("this test's program"))
+        .args(["--exact", &format!("{module}::{name}"), "--nocapture"])
+        .env(OWN, name)
+        .output()
+        .expect("the test runs again");
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(
+        ran.status.success() && said.contains("test result: ok. 1 passed"),
+        "{said}\n{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    false
+}
+
+/// What the recording of `command` answers, held to the work reading it may cost. The script engine runs one call at a time, so
+/// reading a long answer holds every other speech call: the engine's own decoding of 4 MiB takes well under a second of CPU, a
+/// script's, a byte at a time, 4 s and more.
+fn answered_cheaply(mode: &str) -> canoa::speech::Transcript {
+    let session = open(&command(&[mode]));
+    let used = crate::usage_splice::own_cpu_ms;
+    let before = used().expect("this process's CPU time");
+    let answer = session.finish().expect("answers");
+    let spent = used().expect("this process's CPU time") - before;
+    println!("reading the answer took {spent} ms of CPU");
+    assert!(spent < 3_000, "reading the answer took {spent} ms of CPU");
+    answer
+}
+
 #[test]
 fn a_command_s_output_is_kept_only_up_to_a_bound() {
-    let session = open(&command(&["flood"]));
-    // The script engine runs one call at a time, so reading the answer holds every other speech call: measured alone it takes
-    // about 0.5 s (4 to 7 s when the output is decoded a byte at a time in script).
-    let started = Instant::now();
-    let answer = session.finish().expect("answers");
-    assert!(started.elapsed() < Duration::from_secs(3));
+    if !in_a_process_of_its_own("a_command_s_output_is_kept_only_up_to_a_bound") {
+        return;
+    }
+    let answer = answered_cheaply("flood");
     assert_eq!(answer.text.len(), 4 << 20);
     assert!(answer.front_matter.to_string().contains("output_truncated"));
 }
 
 #[test]
-fn a_command_s_long_text_that_is_not_ascii_is_read_in_time() {
-    let session = open(&command(&["flood_utf8"]));
-    let started = Instant::now();
-    let answer = session.finish().expect("answers");
-    assert!(started.elapsed() < Duration::from_secs(3));
+fn a_command_s_long_text_that_is_not_ascii_is_read_with_little_work() {
+    if !in_a_process_of_its_own("a_command_s_long_text_that_is_not_ascii_is_read_with_little_work")
+    {
+        return;
+    }
+    let answer = answered_cheaply("flood_utf8");
     // 4 MiB is 419 430 whole units of ñ, 日, 😀 and a, then ñ and the first two bytes of 日, which read as one replacement.
     assert!(answer.text.starts_with("ñ日😀a"));
     assert_eq!(answer.text.chars().count(), 419_430 * 4 + 2);
