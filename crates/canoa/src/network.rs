@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, PoisonError, RwLock};
 use std::time::Instant;
 
+use coqui_syshttp::proxy::ProxyScheme;
 use coqui_syshttp::proxy::settings::ResolverSettings;
 use coqui_syshttp::tls::{CertificateInfo, ClientCertificates, Identity, Tls, TlsBuilder, Trust};
 use coqui_syshttp::ureq::{AgentBuilder, OriginAgent};
@@ -273,7 +274,15 @@ pub struct Network {
 struct ChildCache {
     at: Instant,
     endpoints: Vec<String>,
+    written: Written,
+}
+
+/// A network's proxy as a program's variables.
+#[derive(Clone)]
+struct Written {
     variables: Vec<(String, String)>,
+    /// Why a program given them would go direct where the network goes through a proxy.
+    lost: Option<String>,
 }
 
 impl fmt::Debug for Network {
@@ -1069,27 +1078,46 @@ impl Network {
 
     /// The proxy variables for a program started with an environment that names none: from this
     /// network's proxy for `endpoints` (and the person's `endpoints` setting), as
-    /// [`ChildEnvironment::pairs`] gives them. Answers are kept for a minute.
+    /// [`ChildEnvironment::pairs`] gives them. Answers are kept for a minute. A proxy that cannot be written is left out; see
+    /// [`Network::try_child_variables`].
     pub fn child_variables(&self, endpoints: &[String]) -> Vec<(String, String)> {
-        self.try_child_variables(endpoints).unwrap_or_else(|error| {
-            tracing::debug!(%error, "no proxy variables for a program");
-            if self.refusal.is_some() {
-                return self.variables_for(endpoints);
+        match self.written(endpoints) {
+            Ok(Written { variables, lost }) => {
+                if let Some(why) = lost {
+                    tracing::debug!("a program is not given the whole proxy: {why}");
+                }
+                variables
             }
-            Vec::new()
-        })
+            Err(error) => {
+                tracing::debug!(%error, "no proxy variables for a program");
+                if self.refusal.is_some() {
+                    return self.variables_for(endpoints);
+                }
+                Vec::new()
+            }
+        }
     }
 
-    /// [`Network::child_variables`] that says when the network's proxy cannot be asked about `endpoints`, instead of answering
-    /// no variables, which a program would read as going direct.
+    /// [`Network::child_variables`] that refuses where a program given them would go direct and this network goes through a
+    /// proxy. No variables then mean that the network goes direct. A bypass entry with no written form (`<local>`), or an
+    /// endpoint a PAC script sends through another proxy than the first one, refuses nothing.
     ///
     /// # Errors
     ///
-    /// An endpoint is not a URL with a scheme and host, or the proxy's answer could not be had.
+    /// An endpoint is not a URL with a scheme and host, the proxy's answer could not be had, or a proxy the network goes through
+    /// has no form as a variable (a SOCKS proxy for one scheme alone).
     pub fn try_child_variables(
         &self,
         endpoints: &[String],
     ) -> Result<Vec<(String, String)>, NetworkError> {
+        let Written { variables, lost } = self.written(endpoints)?;
+        match lost {
+            Some(why) => Err(NetworkError::new(why)),
+            None => Ok(variables),
+        }
+    }
+
+    fn written(&self, endpoints: &[String]) -> Result<Written, NetworkError> {
         if let Some(reason) = &self.refusal {
             return Err(NetworkError::new(reason.clone()));
         }
@@ -1100,7 +1128,7 @@ impl Network {
             && kept.at.elapsed() < CHILD_CACHE
             && kept.endpoints == asked
         {
-            return Ok(kept.variables.clone());
+            return Ok(kept.written.clone());
         }
         let environment = self
             .resolver
@@ -1111,13 +1139,51 @@ impl Network {
             unexpressed = ?environment.unexpressed(),
             "the proxy variables of a program"
         );
-        let variables = environment.pairs();
+        let written = Written {
+            lost: self.lost(&environment, &asked),
+            variables: environment.pairs(),
+        };
         *cache = Some(ChildCache {
             at: Instant::now(),
             endpoints: asked,
-            variables: variables.clone(),
+            written: written.clone(),
         });
-        Ok(variables)
+        Ok(written)
+    }
+
+    /// Why a program given `environment` would go direct to one of `asked`, or to any other address, where this network goes
+    /// through a proxy.
+    fn lost(&self, environment: &ChildEnvironment, asked: &[String]) -> Option<String> {
+        let mut urls: Vec<&str> = asked.iter().map(String::as_str).collect();
+        // A proxy chosen for each address says nothing of the ones not asked about, unless a program is told of no proxy at all.
+        if !environment.per_endpoint() || environment.pairs().is_empty() {
+            urls.extend([
+                "http://child-probe.invalid/",
+                "https://child-probe.invalid/",
+            ]);
+        }
+        urls.into_iter().find_map(|url| {
+            let (scheme, own) = match url.split_once(':')?.0.to_ascii_lowercase().as_str() {
+                "http" | "ws" => ("http", environment.http_proxy()),
+                "https" | "wss" => ("https", environment.https_proxy()),
+                _ => return None,
+            };
+            let routes = match self.resolver.lookup(url) {
+                Ok(routes) => routes,
+                Err(error) => return Some(alloc::format!("{error}")),
+            };
+            let told = own.or(environment.socks_proxy()).is_some();
+            // "This SOCKS proxy, else direct" is told to a program as direct.
+            let told_direct = routes.iter().find(|route| match route {
+                Route::Proxy(proxy) => {
+                    matches!(proxy.scheme(), ProxyScheme::Http | ProxyScheme::Https)
+                }
+                _ => true,
+            }) == Some(&Route::Direct);
+            (matches!(routes.first(), Some(Route::Proxy(_))) && (!told || told_direct)).then(|| {
+                alloc::format!("the proxy for {scheme} addresses has no form as a variable")
+            })
+        })
     }
 
     /// The same, as [`Network::child_variables`] for URLs the caller names alone (a git remote),
@@ -1244,6 +1310,79 @@ mod tests {
                 .secure_tunnel_as("https://127.0.0.1:9", None)
                 .is_err()
         );
+    }
+
+    fn told(proxy: ProxyChoice, no_proxy: &[&str]) -> Result<Vec<(String, String)>, NetworkError> {
+        let no_proxy = no_proxy.iter().map(|each| String::from(*each)).collect();
+        Network::new(&NetworkSettings {
+            proxy,
+            no_proxy: Some(no_proxy),
+            ..NetworkSettings::default()
+        })
+        .expect("a network")
+        .try_child_variables(&[String::from("https://api.example.test/")])
+    }
+
+    fn each(http: Option<&str>, https: Option<&str>) -> ProxyChoice {
+        ProxyChoice::Each {
+            http: http.map(String::from),
+            https: https.map(String::from),
+            all: None,
+        }
+    }
+
+    #[test]
+    fn no_variables_mean_direct_and_a_proxy_that_has_none_is_an_error() {
+        const SOCKS: &str = "socks5://ana:sample-secret@socks.example.test:1080";
+        const HTTP: &str = "http://proxy.example.test:3128";
+        assert_eq!(told(ProxyChoice::None, &[]).expect("direct"), []);
+        for lost in [each(None, Some(SOCKS)), each(Some(SOCKS), None)] {
+            let why = told(lost, &[]).expect_err("no form").to_string();
+            assert!(why.contains("no form as a variable"), "{why}");
+            assert!(!why.contains("sample-secret"), "{why}");
+        }
+        // One scheme is written, and the other is a SOCKS proxy: both have a form, as `ALL_PROXY` serves what is left.
+        let both = told(each(Some(HTTP), Some(SOCKS)), &[]).expect("written");
+        assert!(both.iter().any(|(name, _)| name == "ALL_PROXY"), "{both:?}");
+        // The bypass entry has no written form, and the proxy has.
+        let plain = told(ProxyChoice::Proxy(HTTP.into()), &["<local>"]).expect("written");
+        assert!(plain.iter().any(|(name, _)| name == "HTTPS_PROXY"));
+    }
+
+    #[test]
+    fn a_pac_script_that_would_send_a_program_direct_by_its_variables_is_an_error() {
+        let dir = std::env::temp_dir().join(alloc::format!("canoa-pac-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a directory");
+        let by = |name: &str, answer: &str| {
+            let file = dir.join(name);
+            std::fs::write(
+                &file,
+                alloc::format!("function FindProxyForURL(url, host) {{ {answer} }}"),
+            )
+            .expect("written");
+            told(ProxyChoice::Pac(file.display().to_string()), &[])
+        };
+        let api = "if (host == 'api.example.test')";
+        assert_eq!(by("direct.pac", "return 'DIRECT';").expect("direct"), []);
+        assert!(
+            by("proxy.pac", "return 'PROXY proxy.example.test:3128';")
+                .expect("written")
+                .iter()
+                .any(|(name, _)| name == "HTTPS_PROXY")
+        );
+        for (name, answer) in [
+            (
+                "socks.pac",
+                "return 'SOCKS5 socks.example.test:1080; DIRECT';",
+            ),
+            (
+                "others.pac",
+                &*alloc::format!("{api} return 'DIRECT'; return 'PROXY proxy.example.test:3128';"),
+            ),
+        ] {
+            by(name, answer).expect_err(name);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn sole_sent(settings: &NetworkSettings) -> bool {
