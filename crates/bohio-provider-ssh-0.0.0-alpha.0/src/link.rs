@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bohio_api::guatiao::Status;
-use bohio_api::guatiao::library::ProviderError;
-use bohio_api::{Identity, Question, unavailable};
+use bohio_api::guatiao::library::{Object, ProviderError};
+use bohio_api::{Asker, Identity, Question, unavailable};
 use russh::client::{self, AuthResult, Handle, Msg};
 use russh::keys::{
     Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, load_secret_key,
@@ -363,6 +363,10 @@ pub(crate) struct Link {
     permits: Arc<Semaphore>,
     /// What X forwarding needs; `None` when the source does not forward.
     pub(crate) forward: Option<Arc<Forward>>,
+    /// Whom every connection of this link asks; a link without one asks nobody unless an opening brings its own.
+    owner: Option<Arc<Object<dyn Asker>>>,
+    /// What only that owner should read of the last connection that was not made.
+    trouble: Mutex<Option<String>>,
 }
 
 /// A session channel, and the slot it holds in the source's `max_channels` until it is let go.
@@ -373,6 +377,15 @@ pub(crate) struct Slot {
 
 impl Link {
     pub(crate) fn new(settings: Settings, rt: Arc<Rt>) -> Arc<Self> {
+        Self::owned(settings, rt, None)
+    }
+
+    /// A link whose connections ask `owner`, whatever they are made for.
+    pub(crate) fn owned(
+        settings: Settings,
+        rt: Arc<Rt>,
+        owner: Option<Arc<Object<dyn Asker>>>,
+    ) -> Arc<Self> {
         let permits = Arc::new(Semaphore::new(settings.max_channels));
         let forward = Forward::new(&settings);
         Arc::new(Self {
@@ -388,12 +401,52 @@ impl Link {
             probed: tokio::sync::Mutex::new(None),
             permits,
             forward,
+            owner,
+            trouble: Mutex::default(),
         })
     }
 
-    /// `host:port`, for messages.
+    /// Whether its connections ask somebody of their own accord.
+    pub(crate) fn is_attended(&self) -> bool {
+        self.owner.is_some()
+    }
+
+    /// `host:port`, for messages. Whoever uses an attended link need not know where it leads.
     pub(crate) fn target(&self) -> String {
+        if self.is_attended() {
+            return "the machine".to_owned();
+        }
+        self.address()
+    }
+
+    fn address(&self) -> String {
         format!("{}:{}", self.settings.host, self.settings.port)
+    }
+
+    /// What kept the last connection from being made, in full, once.
+    pub(crate) fn trouble(&self) -> Option<String> {
+        lock(&self.trouble).take()
+    }
+
+    /// Why nothing can be done with the host now, as far as that is known without asking it.
+    pub(crate) fn known_away(&self) -> Option<String> {
+        // Somebody connects at this moment.
+        let state = self.state.try_lock().ok()?;
+        let (when, why) = state.failed.as_ref()?;
+        (when.elapsed() < self.settings.reconnect_after).then(|| self.told(why, false))
+    }
+
+    /// `why` no connection was made, as whoever uses the link reads it. Of an attended link only its owner is told of
+    /// accounts, keys, files and addresses.
+    fn told(&self, why: &str, refused: bool) -> String {
+        match (self.is_attended(), refused) {
+            (false, _) => why.to_owned(),
+            (true, true) => {
+                "the machine let nobody in: what it asked was not answered, or not rightly"
+                    .to_owned()
+            }
+            (true, false) => "the machine cannot be opened now".to_owned(),
+        }
     }
 
     /// The live connection, made when there is none.
@@ -427,9 +480,14 @@ impl Link {
             && let Some((when, why)) = &state.failed
             && when.elapsed() < self.settings.reconnect_after
         {
-            return Err(unavailable(why));
+            return Err(unavailable(&self.told(why, false)));
         }
-        match self.connect(asking).await {
+        let own = match (asking, &self.owner) {
+            (None, Some(owner)) => Some(Arc::new(Asking::of(Arc::clone(owner)))),
+            _ => None,
+        };
+        let asked = asking.or(own.as_ref());
+        match self.connect(asked).await {
             Ok(conn) => {
                 let conn = Arc::new(conn);
                 // A remade connection asks the host to listen again for every reverse forward still open. A port the
@@ -441,20 +499,48 @@ impl Link {
                 state.failed = None;
                 Ok(conn)
             }
-            Err(why) if asking.is_some_and(|asking| asking.refused()) => {
-                Err(refuse(Status::GUATIAO_ERR_REFUSED, why))
+            Err(why) if asked.is_some_and(|asked| asked.refused()) => {
+                let told = self.told(&why, true);
+                if self.is_attended() {
+                    *lock(&self.trouble) = Some(why.clone());
+                }
+                // The owner is not asked again at once by the next thing that needs the host.
+                if own.is_some() {
+                    state.failed = Some((Instant::now(), why.clone()));
+                }
+                Err(refuse(Status::GUATIAO_ERR_REFUSED, told))
             }
             Err(why) => {
-                state.failed = Some((Instant::now(), why.clone()));
-                Err(unavailable(&why))
+                let told = self.told(&why, false);
+                if self.is_attended() {
+                    *lock(&self.trouble) = Some(why.clone());
+                }
+                state.failed = Some((Instant::now(), why));
+                Err(unavailable(&told))
             }
         }
+    }
+
+    /// Has the owner of an attended link asked what it needs, before a use of the host with a limit on its time.
+    pub(crate) async fn answered(&self) -> Result<(), ProviderError> {
+        if self.is_attended() {
+            self.conn().await?;
+        }
+        Ok(())
     }
 
     /// The live connection if there is one; never makes one.
     pub(crate) async fn current(&self) -> Option<Arc<Conn>> {
         let state = self.state.lock().await;
         state.conn.clone().filter(|conn| !conn.is_closed())
+    }
+
+    /// Whether there is no connection to use now: none, or one that is still being made.
+    pub(crate) async fn idle(&self) -> bool {
+        match self.state.try_lock() {
+            Ok(state) => state.conn.as_ref().is_none_or(|conn| conn.is_closed()),
+            Err(_) => true,
+        }
     }
 
     /// Forgets `conn` if it is still the current one, so the next use connects again.
@@ -558,7 +644,7 @@ impl Link {
 
     async fn connect(&self, asking: Option<&Arc<Asking>>) -> Result<Conn, String> {
         let settings = &self.settings;
-        let target = self.target();
+        let target = self.address();
         let config = Arc::new(client::Config {
             keepalive_interval: settings.keepalive,
             keepalive_max: settings.keepalive_max,
@@ -724,12 +810,13 @@ async fn login(
     Err(format!("login as {user:?} failed ({})", tried.join("; ")))
 }
 
-/// Runs `future` on `link`'s runtime for at most `limit`, from a thread that is not the runtime's.
+/// Runs `future` on `link`'s runtime for at most `limit`, not counting its owner's answers, from a thread that is not the runtime's.
 pub(crate) fn within<F: Future>(
     link: &Link,
     limit: Duration,
     future: F,
 ) -> Result<F::Output, ProviderError> {
+    link.rt.block_on(link.answered())?;
     link.rt
         .block_on(async { tokio::time::timeout(limit, future).await })
         .map_err(|_| {

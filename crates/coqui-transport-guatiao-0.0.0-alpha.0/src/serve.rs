@@ -44,6 +44,8 @@ impl Link {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get_or_insert_with(|| (status, reason.to_owned()));
+        // The reader hears of it now, not when a close that waits for the peer has finished.
+        self.channel.wake();
         self.channel.close();
     }
 
@@ -112,11 +114,13 @@ fn start_reader(link: &Arc<Link>, mut sink: Object<dyn ChannelSink>) -> Result<(
     let for_thread = Arc::clone(&link);
     let started = threads::spawn("coqui-transport-guatiao-reader", move || {
         let link = for_thread;
+        // A channel that can be woken is by the host's close, so an idle connection takes no processor time.
+        let wait = (!link.channel.can_wake()).then_some(SLICE);
         let (status, reason) = loop {
             if let Some(closed) = link.host_closed() {
                 break closed;
             }
-            match link.channel.receive(Some(SLICE)) {
+            match link.channel.receive(wait) {
                 Ok(Some(message)) => {
                     if let Err(refused) = sink.receive(&message) {
                         break (refused.status.into(), refused.message().to_owned());

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A connection's reader thread waits without limit on a transport channel that can be woken (`coqui_transport::Channel::can_wake`: the pipe and the WebSocket providers' are), where it came back every 100 ms, and a host's `close` wakes it, so the sink is told before a close that waits for its peer has finished.
 - The WebSocket provider runs each upgrade on a thread of its own, at most `max_handshakes` at once (default 64, a setting). A peer that connected and said nothing held the listener's only thread for up to `listen.limits.handshake`, delaying every other peer and a stop; closing the listener now abandons upgrades under way. The pipe provider has no such step: it takes a stream and starts its channel at once.
 
 ### Added

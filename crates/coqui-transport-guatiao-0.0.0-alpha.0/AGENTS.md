@@ -165,7 +165,9 @@ pub fn non_defaults<D: Driver>(settings: &D::Settings) -> Vec<NonDefault>;
 What the macro's methods call; a provider written by hand calls them from its own `Transport`.
 
 - A connection has one reader thread, the only caller of the sink: messages in order, then the end, once, after `closed` nothing.
-  It reads with a short timeout so a host's close is seen; the host's `close` also closes the transport's channel, which wakes it.
+  The host's `close` wakes it and then closes the transport's channel, so it is told at once however long that close takes. Over a
+  channel whose `can_wake()` is `true` it waits without limit and an idle connection takes no processor time; over any other it
+  looks up every 100 ms, so a driver's own channel implements `wake`, `unwake` and `can_wake`.
 - `send` waits for room (the channel's `send_timeout`, or a short sleep and retry for a channel that only refuses when full) and
   answers `GUATIAO_ERR_GONE` once either end has closed; a failure of the channel maps `Failure::Protocol` to
   `GUATIAO_ERR_BAD_VALUE`, `Unsupported` to `GUATIAO_ERR_UNSUPPORTED`, anything else to `GUATIAO_ERR_GONE`.
