@@ -121,7 +121,7 @@ pub(crate) fn line_meta(record: &Answered) -> Option<Value> {
 }
 
 /// The record a `_meta` holds.
-fn recorded(meta: Option<&Value>) -> Option<Answered> {
+pub(crate) fn recorded(meta: Option<&Value>) -> Option<Answered> {
     from_json(meta?.get(RECORD)?)
 }
 
@@ -136,7 +136,8 @@ pub(crate) fn result(outcome: &Value, record: &Answered) -> Value {
 
 /// The response `message`, if it answers a permission request, with its `_meta` changed by `change`.
 fn with_meta(message: &[u8], change: impl FnOnce(&mut Map<String, Value>)) -> Option<Vec<u8>> {
-    if !contains(message, b"\"outcome\"") {
+    // Without an escape, a message that has the key has it as these bytes.
+    if !contains(message, b"\"outcome\"") && !message.contains(&b'\\') {
         return None;
     }
     // typed-boundary: free-form an ACP message is passed on whole, with only its `_meta` changed

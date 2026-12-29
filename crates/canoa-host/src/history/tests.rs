@@ -692,3 +692,44 @@ fn who_answered_is_kept_on_the_answers_line_and_told_to_the_client_and_again_on_
     assert_eq!(notice["answered"]["how"], "rule");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn who_answered_reaches_the_history_through_the_clients_scope() {
+    let dir = dir("answered-scoped");
+    let store = Arc::new(Store::open(Some(dir.clone()), limits()));
+    // With no working roots the scope takes any folder this system calls absolute.
+    let scope = crate::scope::Scope::new(Vec::new());
+    let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let stamped = crate::answers::Stamped::new(&host, Some("extension"));
+    let scoped = crate::scope::Scoped::new(&stamped, &scope);
+    let recording = Recording::new(&scoped, &store, "Claude", "claude");
+    let answer = |value: Value| recording.send(value.to_string().as_bytes()).expect("sent");
+    send(
+        &client,
+        &json!({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":std::env::temp_dir(),"mcpServers":[]}}),
+    );
+    recording.receive(None).expect("read");
+    answer(json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":ID}}));
+    answer(
+        json!({"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{
+            "sessionId": ID,
+            "toolCall": {"toolCallId": "call-1", "title": "Write", "kind": "edit"},
+            "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}],
+        }}),
+    );
+    send(
+        &client,
+        &json!({"jsonrpc":"2.0","id":9,"result":{
+            "outcome": {"outcome": "selected", "optionId": "yes"},
+            "_meta": {crate::answers::CLAIM: {"how": "person", "device": "browser", "name": "Edge"}},
+        }}),
+    );
+    recording.receive(None).expect("read").expect("the answer");
+    let notice = told(&client).expect("the client is told");
+    assert_eq!(
+        notice["answered"],
+        json!({"how": "person", "via": "extension", "device": "browser", "name": "Edge", "kind": "allow_once"})
+    );
+    drop(recording);
+    let _ = fs::remove_dir_all(dir);
+}

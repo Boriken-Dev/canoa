@@ -2,9 +2,10 @@
 //! starts as a program on this machine with no question asked; `_meta` may carry an agent's private launch options. Neither
 //! reaches the agent: the program the host was told to run is the only one a client gets started.
 //!
-//! The one `_meta` that does is the usage extension's opt-in on `initialize`, rebuilt by the host: the client's wish for
-//! notifications and the host's own account id, never an account the client names. The agent's usage reports leave with that
-//! account too.
+//! The two `_meta` entries that do are rebuilt by the host: the usage extension's opt-in on `initialize` (the client's wish for
+//! notifications and the host's own account id, never an account the client names; the agent's usage reports leave with that
+//! account too) and the host-stamped record of who answered a permission request (`dev.boriken.canoa/answered`, written where
+//! the connection enters the host by [`crate::answers::Stamped`]), which the history reads.
 
 use alloc::borrow::{Cow, ToOwned};
 use alloc::string::String;
@@ -301,8 +302,12 @@ impl Scope {
             )));
         };
         let notify = asks_usage_notices(object);
+        let answered = permission_answer_record(object);
         strip_meta(object);
         self.tell_usage(object, notify);
+        if let Some(record) = answered {
+            keep_answer_record(object, &record);
+        }
         let id = object.get("id").cloned();
         let is_request = object.contains_key("method") && id.is_some();
         if Worktrees::is_request(message) {
@@ -503,6 +508,30 @@ fn asks_usage_notices(object: &Map<String, Value>) -> bool {
                 })
                 == Some(&Value::Bool(true))
         })
+}
+
+/// The host-stamped record carried by a permission response, which [`strip_meta`] otherwise removes.
+fn permission_answer_record(object: &Map<String, Value>) -> Option<crate::answers::Answered> {
+    if object.contains_key("method") || !object.contains_key("id") {
+        return None;
+    }
+    let Some(Value::Object(result)) = object.get("result") else {
+        return None;
+    };
+    if !matches!(result.get("outcome"), Some(Value::Object(_))) {
+        return None;
+    }
+    crate::answers::recorded(result.get("_meta"))
+}
+
+/// Puts `record` back on the permission response `object` after [`strip_meta`] cleared it.
+fn keep_answer_record(object: &mut Map<String, Value>, record: &crate::answers::Answered) {
+    let Some(Value::Object(result)) = object.get_mut("result") else {
+        return;
+    };
+    if let Some(meta) = crate::answers::line_meta(record) {
+        result.insert("_meta".to_owned(), meta);
+    }
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {

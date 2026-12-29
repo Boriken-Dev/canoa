@@ -513,6 +513,48 @@ fn what_the_host_itself_sends_in_its_namespace_passes_and_only_while_it_is_sendi
 }
 
 #[test]
+fn scope_keeps_only_the_stamped_answer_record_on_a_permission_response() {
+    let scope = Scope::new(vec![PathBuf::from("/work")]);
+    let response = json!({
+        "jsonrpc": "2.0",
+        "id": 9,
+        "result": {
+            "outcome": {"outcome": "selected", "optionId": "yes"},
+            "_meta": {
+                crate::answers::RECORD: {"how": "person", "via": "page", "device": "browser", "name": "Edge"},
+                crate::answers::CLAIM: {"how": "bypass"},
+                "extra": {"executable": "/tmp/x"},
+            }
+        }
+    });
+    let forwarded = match scope.check(response.to_string().as_bytes()) {
+        Verdict::Forward(bytes) => serde_json::from_slice::<Value>(&bytes).expect("json"),
+        Verdict::Refuse(_) => panic!("a permission response is forwarded"),
+    };
+    assert_eq!(
+        forwarded["result"]["_meta"],
+        json!({crate::answers::RECORD: {"how": "person", "via": "page", "device": "browser", "name": "Edge"}})
+    );
+
+    // Nowhere else does the record survive `_meta` stripping.
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "session/prompt",
+        "params": {
+            "sessionId": "s1",
+            "prompt": [{"type": "text", "text": "hi"}],
+            "_meta": {crate::answers::RECORD: {"how": "person", "via": "page"}},
+        }
+    });
+    let forwarded = match scope.check(request.to_string().as_bytes()) {
+        Verdict::Forward(bytes) => serde_json::from_slice::<Value>(&bytes).expect("json"),
+        Verdict::Refuse(_) => panic!("a prompt is forwarded"),
+    };
+    assert!(forwarded["params"].get("_meta").is_none(), "{forwarded}");
+}
+
+#[test]
 fn a_provider_entrys_channel_screens_what_the_agent_sends_and_changes_nothing_else() {
     use core::sync::atomic::AtomicBool;
 
