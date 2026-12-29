@@ -458,6 +458,22 @@ impl Control {
         offers
     }
 
+    /// The seat a task given to the agent `agent` by its name holds on the login it runs on, `account` when the task named one;
+    /// `None` when the host keeps no seats or could not write one (logged).
+    pub(crate) fn delegation_seat(
+        &self,
+        agent: &str,
+        account: Option<&str>,
+    ) -> Option<crate::run::seats::Ticket> {
+        let config = self
+            .accounts()
+            .and_then(|accounts| accounts.config())
+            .ok()?;
+        let login = crate::run::seats::login_of(&config, agent, account)
+            .unwrap_or_else(|| format!("agent:{agent}"));
+        self.seats.as_ref()?.keep_over("task", login)
+    }
+
     /// The roles with their members and nothing read of them: enough to say which of them a connection may name.
     pub(crate) fn delegation_seats(&self) -> Vec<crate::delegate::role::Offer> {
         use crate::delegate::role::{Offer, Seat};

@@ -1191,6 +1191,17 @@ fn run(job: Job) {
     if let Some(run) = &role {
         child.serve(run.served());
     }
+    // A role's pick holds its own seat. A task given to an agent by its name counts on that agent's login as well; another
+    // machine's source runs on none of this one's.
+    let seat = engine
+        .host()
+        .filter(|_| role.is_none())
+        .filter(|_| {
+            engine
+                .source(&child.source())
+                .is_none_or(|source| source.remote.is_none())
+        })
+        .and_then(|host| host.seat_named(&child.source(), choice.account.as_deref()));
     let mut outcome = drive(
         &engine,
         &session,
@@ -1240,6 +1251,7 @@ fn run(job: Job) {
     if let Some(link) = link {
         link.end();
     }
+    drop(seat);
     // Said of this host's own agents: another machine's is sent the task where nothing here sees it.
     let remote = engine
         .source(&child.source())

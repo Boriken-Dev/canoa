@@ -284,14 +284,15 @@ impl SeatBook {
         Ok(())
     }
 
-    /// Puts a session the person started on `login` until the ticket is dropped, over the cap if need be; `None`, logged, when the
-    /// database refused: the session runs uncounted.
-    pub(crate) fn keep_session(self: &Arc<Self>, login: String) -> Option<Ticket> {
-        let run = format!("session-{}", super::new_id());
+    /// Puts what is never refused for a count (a session the person started, a task given to an agent by its name) on `login`
+    /// until the ticket is dropped, over the cap if need be, the run's id beginning with `kind`; `None`, logged, when the
+    /// database refused: it runs uncounted.
+    pub(crate) fn keep_over(self: &Arc<Self>, kind: &str, login: String) -> Option<Ticket> {
+        let run = format!("{kind}-{}", super::new_id());
         match self.keep(&run, None, &login) {
             Ok(_) => Some(Ticket::new(Arc::clone(self), run)),
             Err(why) => {
-                tracing::warn!("a session's run is not counted on its login: {why}");
+                tracing::warn!("a {kind}'s run is not counted on its login: {why}");
                 None
             }
         }

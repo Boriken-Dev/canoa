@@ -2215,6 +2215,29 @@ impl Place {
     }
 }
 
+/// A run of an agent by its name counts on the agent's login, so a role's member on the same login has no room meanwhile.
+#[test]
+fn a_run_of_an_agent_by_its_name_holds_a_seat_on_its_login() {
+    let place = Place::new(&capped(1));
+    let id = place.detached("Wait", &["--agent", "ana"]);
+    let runs = || place.role()["members"][0]["runs"].clone();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let row = place.begun();
+    while runs() != 1 {
+        assert!(Instant::now() < deadline, "no seat was held: {row}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let output = place.start("Say hi").wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+
+    let stopped = place.run(&["task", &id, "--stop"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", said(&stopped));
+    while runs() != 0 {
+        assert!(Instant::now() < deadline, "the seat was not given back");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// A member with room for one run: of two runners started at once, each a process of its own, one runs and the other ends with 4,
 /// naming the member's count; once the runner that ran is killed, its seat goes with its process and the next run is taken.
 #[test]

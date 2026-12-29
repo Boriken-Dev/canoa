@@ -218,6 +218,16 @@ pub(crate) trait Host: Send + Sync {
         Err(role::NoPick::Refused("this host has no roles".to_owned()))
     }
 
+    /// Counts a task given to `source` by its name on the login it runs on (`account`, when the task named one) until the
+    /// ticket is dropped, over a role's cap if need be: it is never refused. `None` where the host keeps no seats.
+    fn seat_named(
+        &self,
+        _source: &str,
+        _account: Option<&str>,
+    ) -> Option<crate::run::seats::Ticket> {
+        None
+    }
+
     /// `member` of a role ran out of usage in a task that ran on `account` (of a pool, the one that served; `None` when the agent
     /// named none), until `until` when the limit said when: no task or session of a role is given it meanwhile.
     fn note_limit(&self, _member: &str, _account: Option<&str>, _until: Option<i64>) {}

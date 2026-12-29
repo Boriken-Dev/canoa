@@ -554,6 +554,13 @@ impl delegate::Host for DelegationHost {
             .delegation_pick(role, &|member| self.barred(who, member), tried, left_out)
     }
 
+    fn seat_named(&self, source: &str, account: Option<&str>) -> Option<crate::run::seats::Ticket> {
+        self.shared
+            .upgrade()?
+            .control
+            .delegation_seat(source, account)
+    }
+
     fn note_limit(&self, member: &str, account: Option<&str>, until: Option<i64>) {
         if let Some(shared) = self.shared.upgrade() {
             shared.control.note_role_limit(member, account, until);

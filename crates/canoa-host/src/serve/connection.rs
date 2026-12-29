@@ -1363,7 +1363,7 @@ fn person_seat(
     if !person {
         return None;
     }
-    shared.seats.as_ref()?.keep_session(login()?)
+    shared.seats.as_ref()?.keep_over("session", login()?)
 }
 
 /// Serves one connection with an `acp_harness` provider in this process, which [`super::Stopper::stop_agents`] ends like any agent.
