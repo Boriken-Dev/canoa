@@ -219,6 +219,11 @@ pub(crate) struct StoreIndex {
     slots: Mutex<BTreeMap<String, Arc<Slot>>>,
     /// The providers a catalog that is not a git source is read through.
     sources: Mutex<super::sources::Sources>,
+    /// What the age of everything the index keeps is told by.
+    clock: fn() -> u64,
+    /// The threads of the refreshes it started in the background, so that a test can wait for them to end.
+    #[cfg(test)]
+    background: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
 impl Default for StoreIndex {
@@ -247,7 +252,17 @@ impl StoreIndex {
             cache_bytes,
             slots: Mutex::new(BTreeMap::new()),
             sources: Mutex::new(super::sources::Sources::built_in()),
+            clock: now_millis,
+            #[cfg(test)]
+            background: Mutex::default(),
         }
+    }
+
+    /// Tells the time by `clock`, so that a test decides what is old.
+    #[cfg(test)]
+    pub(crate) fn with_clock(mut self, clock: fn() -> u64) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Reads the catalogs that are not git sources through `sources` from now on.
@@ -259,12 +274,15 @@ impl StoreIndex {
         Arc::clone(lock(&self.slots).entry(label.to_owned()).or_default())
     }
 
-    /// Whether any source is being refreshed in the background.
+    /// Waits for every refresh started in the background to end.
     #[cfg(test)]
-    pub(crate) fn refreshing(&self) -> bool {
-        lock(&self.slots)
-            .values()
-            .any(|slot| slot.background.load(Ordering::SeqCst))
+    pub(crate) fn settle(&self) {
+        loop {
+            let Some(thread) = lock(&self.background).pop() else {
+                return;
+            };
+            thread.join().expect("a background refresh ends");
+        }
     }
 
     /// The answer for each row. `refresh` makes every source be asked and, when it moved, fetched before this returns.
@@ -323,7 +341,7 @@ impl StoreIndex {
         // A source that canoa.cfg now writes otherwise is another source: nothing of the old one answers for it.
         let held = held.filter(|cached| cached.spec == source.spec);
         let ttl = u64::try_from(self.ttl.as_millis()).unwrap_or(u64::MAX);
-        let now = now_millis();
+        let now = (self.clock)();
         let gap = u64::try_from(gap.as_millis()).unwrap_or(u64::MAX);
         let refresh = refresh
             && held
@@ -376,7 +394,7 @@ impl StoreIndex {
             let Some(cached) = held.filter(|cached| cached.spec == source.spec) else {
                 continue;
             };
-            if now_millis().saturating_sub(cached.attempted) >= ttl {
+            if (self.clock)().saturating_sub(cached.attempted) >= ttl {
                 let _ = self.refresh(&slot, overlays, source);
             }
         }
@@ -411,10 +429,12 @@ impl StoreIndex {
                     slot.background.store(false, Ordering::SeqCst);
                 }
             });
-        if spawned.is_err() {
+        let Ok(_thread) = spawned else {
             slot.background.store(false, Ordering::SeqCst);
             return false;
-        }
+        };
+        #[cfg(test)]
+        lock(&self.background).push(_thread);
         true
     }
 
@@ -432,7 +452,7 @@ impl StoreIndex {
             return prior.clone();
         }
         slot.begun.fetch_add(1, Ordering::SeqCst);
-        let attempt = now_millis();
+        let attempt = (self.clock)();
         let next = match self.refresh_once(overlays, source, prior.as_ref(), attempt) {
             Ok(next) => next,
             Err(why) => match prior {

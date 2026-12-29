@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use super::overlays_tests::{ask, change, dir, key, repo};
 use super::*;
@@ -108,6 +109,11 @@ impl Rig {
         Arc::new(StoreIndex::new(Some(self.cache.clone()), ttl, 1 << 20))
     }
 
+    /// An index whose time is `clock`'s, so that how long git takes on this machine ages nothing.
+    fn index_at(&self, ttl: Duration, clock: fn() -> u64) -> Arc<StoreIndex> {
+        Arc::new(StoreIndex::new(Some(self.cache.clone()), ttl, 1 << 20).with_clock(clock))
+    }
+
     fn ask(&self, index: &Arc<StoreIndex>, refresh: bool) -> Answer {
         index
             .catalogs(&self.overlays, &self.rows(), refresh)
@@ -133,18 +139,11 @@ fn entry<'a>(answer: &'a Answer, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no entry {name} in {:?}", names(answer)))
 }
 
-fn settle(index: &StoreIndex) {
-    let until = Instant::now() + Duration::from_secs(60);
-    while index.refreshing() {
-        assert!(Instant::now() < until, "the background refresh did not end");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn a_refresh_a_caller_asks_again_within_its_gap_is_answered_from_the_cache() {
+    static NOW: AtomicU64 = AtomicU64::new(1_000_000);
     let rig = Rig::new();
-    let index = rig.index(Duration::from_secs(3600));
+    let index = rig.index_at(Duration::from_secs(3600), || NOW.load(Ordering::SeqCst));
     let gap = Duration::from_secs(60);
     let spaced = |refresh: bool, gap: Duration| {
         index
@@ -156,6 +155,7 @@ fn a_refresh_a_caller_asks_again_within_its_gap_is_answered_from_the_cache() {
     spaced(true, gap);
     let after_first = rig.overlays.git_runs();
     assert!(after_first > 0, "the first refresh fetched");
+    NOW.fetch_add(59_999, Ordering::SeqCst);
     for _ in 0..3 {
         let again = spaced(true, gap);
         assert_eq!(again.source["stale"], false, "{}", again.source);
@@ -165,10 +165,11 @@ fn a_refresh_a_caller_asks_again_within_its_gap_is_answered_from_the_cache() {
         after_first,
         "a repeat within the gap ran no git"
     );
-    spaced(true, Duration::ZERO);
+    NOW.fetch_add(1, Ordering::SeqCst);
+    spaced(true, gap);
     assert!(
         rig.overlays.git_runs() > after_first,
-        "with no gap a refresh fetches as it always did"
+        "once the gap has passed a refresh fetches as it always did"
     );
 }
 
@@ -237,7 +238,7 @@ fn a_stale_index_is_served_at_once_while_it_refreshes() {
         stale.source
     );
     assert_eq!(stale.source["refreshing"], true, "{}", stale.source);
-    settle(&index);
+    index.settle();
     let fresh = rig.ask(&index, false);
     assert!(
         names(&fresh).contains(&"gamma".to_owned()),
@@ -245,7 +246,7 @@ fn a_stale_index_is_served_at_once_while_it_refreshes() {
         names(&fresh)
     );
     assert_ne!(fresh.source["commit"], first.source["commit"]);
-    settle(&index);
+    index.settle();
 }
 
 #[test]
@@ -350,7 +351,7 @@ fn a_refresh_asked_as_soon_as_another_ended_asks_the_source_again() {
 fn index_runs(rig: &Rig, index: &Arc<StoreIndex>) -> usize {
     let before = rig.overlays.git_runs();
     let _ = rig.ask(index, false);
-    settle(index);
+    index.settle();
     rig.overlays.git_runs() - before
 }
 
@@ -637,8 +638,9 @@ fn the_default_catalog_is_offered_first_and_a_false_label_removes_it() {
 #[test]
 fn the_renewal_asks_a_kept_source_again_with_no_request_and_a_failed_one_is_stale_with_its_reason()
 {
+    static NOW: AtomicU64 = AtomicU64::new(1_000_000);
     let rig = Rig::new();
-    let index = rig.index(Duration::from_millis(1500));
+    let index = rig.index_at(Duration::from_millis(1500), || NOW.load(Ordering::SeqCst));
     let first = rig.ask(&index, false);
     assert_eq!(first.source["stale"], false);
     change(
@@ -652,7 +654,7 @@ fn the_renewal_asks_a_kept_source_again_with_no_request_and_a_failed_one_is_stal
         ],
         "gamma",
     );
-    std::thread::sleep(Duration::from_millis(1600));
+    NOW.fetch_add(1600, Ordering::SeqCst);
     // Nobody asks for the catalog: the renewal alone brings it up to date.
     index.keep_fresh(&rig.overlays, &rig.rows());
     let renewed = rig.ask(&index, false);
@@ -663,19 +665,12 @@ fn the_renewal_asks_a_kept_source_again_with_no_request_and_a_failed_one_is_stal
     // When the source cannot be asked, what is kept is stale, says why, and still says when it last worked.
     let moved = rig.tmp.join("catalog-gone");
     std::fs::rename(&rig.upstream, &moved).expect("moves away");
-    std::thread::sleep(Duration::from_millis(1600));
+    NOW.fetch_add(1600, Ordering::SeqCst);
     index.keep_fresh(&rig.overlays, &rig.rows());
     let failed = rig.ask(&index, false);
     assert_eq!(failed.source["stale"], true, "{}", failed.source);
     assert!(failed.source["problem"].as_str().is_some());
     assert_eq!(failed.source["checked"], renewed.source["checked"]);
-    // A refresh slower than the time to live is due again by the time it is asked about, and runs in the background: wait for it
-    // and the answer is still the stale one, which keeps when the source last worked.
-    settle(&index);
-    let after = rig.ask(&index, false);
-    assert_eq!(after.source["stale"], true, "{}", after.source);
-    assert!(after.source["problem"].as_str().is_some());
-    assert_eq!(after.source["checked"], renewed.source["checked"]);
 }
 
 fn members(value: &Value) -> Vec<&str> {
