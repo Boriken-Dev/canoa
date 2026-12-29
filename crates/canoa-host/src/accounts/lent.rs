@@ -40,6 +40,51 @@ fn provided(kind: Option<&AccountKindInfo>, settings: Option<&Map>) -> Vec<Strin
         .unwrap_or_default()
 }
 
+/// The hosts an account of `kind` with `settings` sends its credential to: those its kind says and those of `set`, the addresses
+/// among what it sets for its program. `None` when the kind names none, or one of them without saying where it is.
+pub(crate) fn service_hosts(
+    kind: &AccountKindInfo,
+    settings: Option<&Map>,
+    set: &[(String, String)],
+) -> Option<Vec<String>> {
+    let standards = AccountStandards::new(kind);
+    let mut addresses = Vec::new();
+    for slot in &kind.endpoints {
+        let own = slot
+            .key
+            .as_ref()
+            .and_then(|key| settings?.get(key))
+            .and_then(TryAsRef::<str>::try_as_ref);
+        addresses.push(own.or(slot.default.as_deref())?.to_owned());
+    }
+    if addresses.is_empty() {
+        return None;
+    }
+    addresses.extend(
+        provided(Some(kind), settings)
+            .iter()
+            .filter_map(|standard| standards.applied_as(settings, standard).base_url),
+    );
+    let mut hosts = Vec::new();
+    for address in addresses {
+        hosts.push(host_of(&address)?);
+    }
+    hosts.extend(set.iter().filter_map(|(_, value)| host_of(value)));
+    hosts.sort_unstable();
+    hosts.dedup();
+    Some(hosts)
+}
+
+/// The host of the web address `address`, a v6 one without its brackets.
+fn host_of(address: &str) -> Option<String> {
+    let url = url::Url::parse(address).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?;
+    Some(host.trim_matches(['[', ']']).to_owned())
+}
+
 /// Resolves endpoint slots and per-standard addresses from the settings sent with this call.
 fn origins(
     kind: Option<&AccountKindInfo>,

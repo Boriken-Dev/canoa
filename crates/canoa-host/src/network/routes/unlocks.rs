@@ -90,6 +90,8 @@ impl Revocation {
 /// What a connection holds for one route: the answer, kept sealed until it is revoked, and the lease it opened.
 struct Entry {
     _answer: Zeroizing<String>,
+    /// What the route was made of when the person answered: the answer opens no other.
+    definition: String,
     resolved: Resolved,
     revocation: Arc<Revocation>,
 }
@@ -165,35 +167,48 @@ fn unlock_in(
     if !checked.problems.is_empty() {
         return Err(format!("route {name}: {}", checked.problems.join("; ")));
     }
+    let definition = state.definition_text(name);
     let resolved = resolve_with(state, name, &scope, Some(&answer))?;
     let revocation = Arc::new(Revocation::default());
     revocation.watch(&resolved.network);
-    // The previous answer of this connection for this route ends with its lease, and so does the use sessions made of it.
-    entries().insert(
+    // The previous answer of this connection for this route ends with its lease, and so does the use sessions made of it. Ending
+    // a lease may take a moment, so it is done once the lock is let go.
+    let previous = entries().insert(
         owner.key(name),
         Entry {
             _answer: answer,
+            definition,
             resolved,
             revocation,
         },
     );
+    drop(previous);
     Ok(())
 }
 
-/// The route `name` for a session `owner`'s connection started: the lease that connection unlocked, never one another did.
+/// The route `name` for a session `owner`'s connection started: the lease that connection unlocked, never one another did, nor one
+/// of the route as it was before canoa.cfg made it another. Sessions under way keep that one.
 ///
 /// # Errors
 ///
-/// The connection has not unlocked the route.
-pub(crate) fn resolve_for(owner: &Owner, name: &str) -> Result<Resolved, String> {
-    entries().get(&owner.key(name)).map(Entry::again).ok_or_else(|| {
-        format!("route {name}: it asks to be unlocked, and nobody has unlocked it on this connection")
-    })
+/// The connection has not unlocked the route `state` has.
+pub(super) fn resolve_for(state: &State, owner: &Owner, name: &str) -> Result<Resolved, String> {
+    let definition = state.definition_text(name);
+    match entries().get(&owner.key(name)) {
+        Some(entry) if entry.definition == definition => Ok(entry.again()),
+        Some(_) => Err(format!(
+            "route {name}: it has changed since it was unlocked on this connection, so it asks to be unlocked again"
+        )),
+        None => Err(format!(
+            "route {name}: it asks to be unlocked, and nobody has unlocked it on this connection"
+        )),
+    }
 }
 
 /// Takes the route `name` back from `owner`: its answer is forgotten and its lease ends. Whether it was unlocked.
 pub(crate) fn lock(owner: &Owner, name: &str) -> bool {
-    entries().remove(&owner.key(name)).is_some()
+    let held = entries().remove(&owner.key(name));
+    held.is_some()
 }
 
 /// Ends everything the connection `link` unlocked, whichever peer it was.
@@ -211,16 +226,31 @@ pub(crate) fn end_link(link: u64) {
     drop(ended);
 }
 
-/// Whether `owner` has the route `name` unlocked.
-pub(crate) fn is_unlocked(owner: &Owner, name: &str) -> bool {
-    entries().contains_key(&owner.key(name))
+/// Whether `owner` has the route `name` unlocked, as `config` defines it.
+pub(crate) fn is_unlocked(
+    config: &Config,
+    catalog: &RouteCatalog,
+    owner: &Owner,
+    name: &str,
+) -> bool {
+    network_of(config, catalog, owner, name).is_some()
 }
 
-/// The network of the lease `owner` unlocked for `name`.
-pub(crate) fn network_of(owner: &Owner, name: &str) -> Option<Arc<Network>> {
-    entries()
-        .get(&owner.key(name))
-        .map(|entry| Arc::clone(&entry.resolved.network))
+/// The network of the lease `owner` unlocked for the route `name` that `config` defines.
+pub(crate) fn network_of(
+    config: &Config,
+    catalog: &RouteCatalog,
+    owner: &Owner,
+    name: &str,
+) -> Option<Arc<Network>> {
+    // Asked only for a name this connection holds, since a provider may have to look for the route.
+    if !entries().contains_key(&owner.key(name)) {
+        return None;
+    }
+    let state = State::over(config, catalog.clone());
+    resolve_for(&state, owner, name)
+        .ok()
+        .map(|resolved| resolved.network)
 }
 
 #[cfg(test)]

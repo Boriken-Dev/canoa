@@ -537,15 +537,14 @@ impl Connection {
     /// or that does not open, refuses it, so no traffic leaves by a path the profile did not name.
     fn apply_session_network(
         applied: &[items::Applied],
-        account: (Option<&str>, &[(String, String)]),
+        account: Option<&crate::network::session::Extra>,
         skills: &private::Private,
         owner: Option<&crate::network::routes::unlocks::Owner>,
         env: &mut Vec<(String, Secret)>,
         notes: &mut Vec<Item>,
     ) -> Result<Option<crate::network::session::SessionNetwork>, String> {
-        let extra = crate::network::session::account_rule(account.0, account.1)?;
         let asked_item = items::network_of(applied);
-        if asked_item.is_none() && extra.is_empty() {
+        if asked_item.is_none() && account.is_none() {
             return Ok(None);
         }
         let default_effect;
@@ -572,7 +571,7 @@ impl Connection {
             private: None,
             ensure_private: Some(&ensure),
         };
-        let made = crate::network::session::start(asked, &extra, &services, owner);
+        let made = crate::network::session::start(asked, account, &services, owner);
         let note_key = if id.is_empty() {
             "account.network".to_owned()
         } else {
@@ -580,16 +579,36 @@ impl Connection {
         };
         match made {
             Ok(started) => {
-                for (name, value) in &started.variables {
-                    if !env.iter().any(|(each, _)| same_name(each, name)) {
-                        env.push((name.clone(), Secret(value.clone())));
-                    }
+                let replaced = crate::network::session::put_variables(
+                    env,
+                    &started.variables,
+                    account.is_some(),
+                    |value| Secret(value.to_owned()),
+                );
+                for name in replaced {
+                    notes.push(Item::new(
+                        format!("env.{name}"),
+                        &layer,
+                        State::Unsupported,
+                        format!("the session's account has a route of its own, which takes the place of {name}"),
+                    ));
                 }
+                let why = account
+                    .filter(|route| route.hosts.is_empty())
+                    .map_or_else(String::new, |route| {
+                        format!(
+                            "; route {} is the session's own, as its account's provider does not say every host it reaches",
+                            route.route
+                        )
+                    });
                 notes.push(Item::new(
                     note_key,
                     &layer,
                     State::Applied,
-                    format!("its programs reach the network {}", started.description),
+                    format!(
+                        "its programs reach the network {}{why}",
+                        started.description
+                    ),
                 ));
                 Ok(Some(started))
             }
@@ -810,7 +829,7 @@ impl Connection {
             put_first_on_path(&mut env, &command_dirs, lookup);
             let session_network = Self::apply_session_network(
                 &applied,
-                (starting_with.who.account, &starting_with.account),
+                choices.account_route,
                 &skills,
                 choices.route_owner,
                 &mut env,

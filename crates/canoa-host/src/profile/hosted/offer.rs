@@ -29,6 +29,8 @@ pub(crate) struct Choices<'a> {
     pub client: Option<&'a str>,
     /// The connection whose unlocked routes its sessions use: the verified key and the control link it named.
     pub route_owner: Option<&'a crate::network::routes::unlocks::Owner>,
+    /// The route of the account the session runs on, when it has one of its own.
+    pub account_route: Option<&'a crate::network::session::Extra>,
 }
 
 /// What an entry offers its clients: its profiles, the first by default, and the program that launches its agent.

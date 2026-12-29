@@ -108,7 +108,7 @@ pub(super) fn list(config: &Config, catalog: &RouteCatalog, caller: &Caller) -> 
     let mut listed = super::network_routes::list_with(config, catalog, &|name| {
         owner
             .as_ref()
-            .is_some_and(|owner| unlocks::is_unlocked(owner, name))
+            .is_some_and(|owner| unlocks::is_unlocked(config, catalog, owner, name))
     });
     listed.link = owner.as_ref().map(Owner::link);
     reply(&listed)

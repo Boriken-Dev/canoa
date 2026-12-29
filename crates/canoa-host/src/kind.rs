@@ -938,6 +938,23 @@ impl Harness {
             .collect()
     }
 
+    /// The account the first message chooses, as its session's network is made from it; `None` as [`Self::account_facts`].
+    pub(crate) fn account_service(
+        &self,
+        first: &[u8],
+        any: bool,
+    ) -> Option<crate::network::session::Service> {
+        let (_, config, info) = self.pick(first, any).ok().flatten()?;
+        Some(crate::network::session::Service {
+            id: config.id.clone(),
+            hosts: crate::accounts::lent::service_hosts(
+                info,
+                config.settings.as_ref().map(Settings::as_map),
+                &self.account_environment(first, any),
+            ),
+        })
+    }
+
     /// The account the client's first message chooses for its connection, held for it: the one it names in `_meta`, else the
     /// entry's first; `None` for an entry that offers none. `holder` says who is holding it. With `any`, the client may also
     /// name an account of the provider the entry does not list, or `null` for the login the program has where it runs.
@@ -1313,7 +1330,9 @@ impl Harness {
             None => {
                 let mut environment = Environment::from_iter(self.shell_env.clone());
                 for (name, value) in identity {
-                    if environment.get(name).is_none() {
+                    // The proxy a session is given is its network's, which the shell's own variables do not replace.
+                    if crate::network::session::names_proxy(name) || environment.get(name).is_none()
+                    {
                         environment.insert(name.clone(), value.clone());
                     }
                 }

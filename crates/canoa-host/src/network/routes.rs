@@ -111,8 +111,6 @@ struct State {
     bad_proxy_ttl: Option<Duration>,
     /// The route of each account that names one, by the account's id.
     accounts: BTreeMap<String, String>,
-    /// The same, by the account's name.
-    account_names: BTreeMap<String, String>,
     /// The name of each account, by its id: a scope names an account by id, canoa.cfg by name.
     names_of_ids: BTreeMap<String, String>,
     /// How long a shared lease no user holds is kept for the next user.
@@ -156,14 +154,18 @@ impl State {
         )
     }
 
-    /// What canoa.cfg says the lease of the route `name` is made of.
+    /// What the lease of the route `name` is made of now, whether a table defines it or a provider finds it; the route's own
+    /// absence for one nothing defines. It may ask the providers, so no lock is held around it.
     fn definition_text(&self, name: &str) -> String {
-        let table = self.routes.get(name);
-        format!(
-            "{:?} {}",
-            table.map(|route| (&route.provider, &route.settings)),
-            self.options_text()
+        definition(self, name, "host").map_or_else(
+            |_| "undefined".to_owned(),
+            |(provider, settings)| self.made_of(&provider, &settings),
         )
+    }
+
+    /// What a lease of `provider` with `settings` is made of.
+    fn made_of(&self, provider: &str, settings: &Value) -> String {
+        format!("{provider} {settings} {}", self.options_text())
     }
 }
 
@@ -303,6 +305,7 @@ fn held_with(
     unlock: Option<&Zeroizing<String>>,
 ) -> Result<Arc<Held>, RouteFailure> {
     let (provider, settings) = definition(state, name, scope)?;
+    let definition = state.made_of(&provider, &settings);
     let route = state
         .catalog()
         .instance(&provider, &settings)
@@ -395,7 +398,7 @@ fn held_with(
             info.sharing
         },
         route: name.to_owned(),
-        definition: state.definition_text(name),
+        definition,
         _lease: lease,
     });
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -592,11 +595,6 @@ impl State {
                 .iter()
                 .map(|(name, account)| (account.id.clone(), name.clone()))
                 .collect(),
-            account_names: config
-                .accounts
-                .iter()
-                .filter_map(|(name, account)| Some((name.clone(), account.route.clone()?)))
-                .collect(),
         }
     }
 }
@@ -711,7 +709,7 @@ fn resolve_owned_in(
     owner: Option<&unlocks::Owner>,
 ) -> Result<super::session::Resolved, String> {
     match owner {
-        Some(owner) if asks_unlock_in(state, name) => unlocks::resolve_for(owner, name),
+        Some(owner) if asks_unlock_in(state, name) => unlocks::resolve_for(state, owner, name),
         _ => resolve_in(state, name, scope),
     }
 }
@@ -725,13 +723,13 @@ fn asks_unlock_in(state: &State, name: &str) -> bool {
         .is_some_and(|info| info.unlock.is_some())
 }
 
-/// The route the account called `name` names, when it names one.
+/// The route the account whose id is `id` names, when it names one.
 ///
 /// # Errors
 ///
 /// canoa.cfg has changed and cannot be read.
-pub(crate) fn account_route(name: &str) -> Result<Option<String>, String> {
-    Ok(follow::latest()?.and_then(|state| state.account_names.get(name).cloned()))
+pub(crate) fn account_route(id: &str) -> Result<Option<String>, String> {
+    Ok(follow::latest()?.and_then(|state| state.accounts.get(id).cloned()))
 }
 
 /// The name of the route the host leaves by. It does not change while the process runs, and it is not read again here: reading
@@ -981,11 +979,11 @@ pub(crate) fn network_for(
     owner: &unlocks::Owner,
 ) -> Result<Arc<Network>, RouteFailure> {
     if asks_unlock(catalog, config, name) {
-        return unlocks::network_of(owner, name).ok_or_else(|| {
+        return unlocks::network_of(config, catalog, owner, name).ok_or_else(|| {
             failure(
                 name,
                 FailureKind::Settings,
-                "it asks to be unlocked, and nobody has unlocked it on this connection",
+                "it asks to be unlocked, and nobody has unlocked it as it is now on this connection",
             )
         });
     }

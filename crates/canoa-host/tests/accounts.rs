@@ -2616,3 +2616,132 @@ fn codex_on_an_openai_key_offers_the_models_the_key_lists_and_refuses_one_it_doe
         "the agent never heard of the model that was refused: {heard:?}"
     );
 }
+
+/// A proxy on loopback that answers every tunnel it is asked for, and the destinations asked.
+fn tunnels() -> (
+    std::net::SocketAddr,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    use std::io::{BufRead as _, BufReader};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address");
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            let mut reader = BufReader::new(stream.try_clone().expect("the same stream"));
+            let _ = reader.read_line(&mut line);
+            let mut rest = String::new();
+            while reader.read_line(&mut rest).is_ok_and(|read| read > 2) {
+                rest.clear();
+            }
+            kept.lock()
+                .expect("not poisoned")
+                .push(line.trim().to_owned());
+            let _ = stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n");
+        }
+    });
+    (address, asked)
+}
+
+/// What the proxy `url` names, login and address, answers to a tunnel to `target`.
+fn tunnel(url: &str, target: &str) -> String {
+    use std::io::Read as _;
+    let (login, address) = url
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split_once('@'))
+        .expect("a login and an address");
+    let mut stream = std::net::TcpStream::connect(address).expect("the session's proxy");
+    let login = data_encoding::BASE64.encode(login.as_bytes());
+    write!(
+        stream,
+        "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nProxy-Authorization: Basic {login}\r\n\r\n"
+    )
+    .expect("asked");
+    let mut head = [0_u8; 12];
+    stream.read_exact(&mut head).expect("answered");
+    text(&head)
+}
+
+#[test]
+fn a_session_on_a_login_folder_goes_by_its_accounts_route_and_a_route_nothing_defines_starts_nothing()
+ {
+    let fixture = Fixture::signed_in();
+    let (proxy, asked) = tunnels();
+    let cfg = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    let with = |route: &str| {
+        cfg.replace(
+            "[host.accounts.work]\n",
+            &format!("[host.accounts.work]\nroute = \"{route}\"\n"),
+        ) + &format!(
+            "\n[network.routes.corp]\nprovider = \"manual\"\nsettings = {{ all_proxy = \"http://{proxy}\" }}\n"
+        )
+    };
+    assert_ne!(with("corp").find("route = \"corp\""), None, "{cfg}");
+    std::fs::write(&fixture.config, with("corp")).expect("written");
+    // The host's own environment names a proxy too, which a program would inherit.
+    let (host, _log, record, file) = fixture.serve_as(
+        false,
+        &[
+            (
+                "STANDIN_ENV",
+                "HTTPS_PROXY,CLAUDE_CONFIG_DIR,ANTHROPIC_BASE_URL",
+            ),
+            ("HTTPS_PROXY", "http://127.0.0.1:9"),
+        ],
+    );
+    let client = support::key();
+    host.pair(&client);
+    let dir = cwd(&host.scratch);
+    with_link(host.url("Claude"), &client, host.peer, |rpc| {
+        initialize_as_work(rpc).expect("starts");
+        rpc.request("session/new", json!({"cwd": dir, "mcpServers": []}))
+            .expect("a session");
+        let started: Vec<Value> = records(&record)
+            .into_iter()
+            .filter(|line| line["env"]["CLAUDE_CONFIG_DIR"].is_string())
+            .collect();
+        // What the host starts to read the account beside the session leaves by the route itself.
+        let (sessions, others): (Vec<&Value>, Vec<&Value>) = started
+            .iter()
+            .partition(|line| line["args"].to_string().contains("--permission-mode="));
+        for other in others {
+            assert_eq!(
+                other["env"]["HTTPS_PROXY"],
+                json!(format!("http://{proxy}")),
+                "{other}"
+            );
+        }
+        let env = &sessions.last().expect("the agent started")["env"];
+        assert_eq!(
+            env["ANTHROPIC_BASE_URL"],
+            Value::Null,
+            "the program has its own address built in"
+        );
+        let url = env["HTTPS_PROXY"].as_str().expect("a proxy").to_owned();
+        assert_eq!(tunnel(&url, "api.anthropic.com:443"), "HTTP/1.1 200");
+        assert_eq!(
+            asked
+                .lock()
+                .expect("not poisoned")
+                .last()
+                .map(String::as_str),
+            Some("CONNECT api.anthropic.com:443 HTTP/1.1")
+        );
+    })
+    .expect("served");
+    std::fs::write(&file, with("nowhere")).expect("written");
+    let started = records(&record).len();
+    let refused = std::cell::RefCell::new(Value::Null);
+    waits_for("the account is free for the next start", || {
+        with_link(host.url("Claude"), &client, host.peer, |rpc| {
+            *refused.borrow_mut() = initialize_as_work(rpc).expect_err("a route nothing defines");
+        })
+        .expect("served");
+        refused.borrow()["message"]
+            .as_str()
+            .is_some_and(|why| why.contains("nowhere"))
+    });
+    assert_eq!(records(&record).len(), started, "no agent was started");
+}

@@ -549,7 +549,7 @@ fn sessions_whose_profiles_name_the_same_route_share_a_proxy_and_a_per_session_r
         asked
     };
     let start = |route: &str, scope: &str| {
-        start_with(&ask(route), &[], &Services::default(), &|name| {
+        start_with(&ask(route), None, &Services::default(), &|name| {
             resolve_in(&state, name.expect("a named route"), scope)
         })
         .expect("starts")
@@ -619,4 +619,63 @@ fn the_failover_settings_reach_the_settings_of_every_route_it_opens() {
             "{route} set"
         );
     }
+}
+
+#[test]
+fn a_session_started_after_a_route_was_edited_has_the_edited_one_while_an_older_session_goes_on() {
+    use canoa::profile_item::{RouteEffect, RouteRule};
+
+    use crate::network::session::tests::{ask, basic, connect};
+    use crate::network::session::{Services, SessionNetwork, start_with};
+
+    let (before, after) = (behind("edited-before"), behind("edited-after"));
+    let bare = |world: &Behind| {
+        format!(
+            "[network.routes.corp]\nprovider = \"manual\"\n\
+             settings = {{ all_proxy = \"http://{}\", no_proxy = [], user = \"{USER}\", password_env = \"CARGO_PKG_NAME\" }}\n",
+            world.proxy.addr
+        )
+    };
+    let start = |state: &State, scope: &str| {
+        let mut asked = RouteEffect::new();
+        asked.routes = vec![RouteRule::for_hosts("corp", vec![NAME.to_owned()])];
+        start_with(&asked, None, &Services::default(), &|name| {
+            resolve_in(state, name.unwrap_or("system"), scope)
+        })
+        .expect("starts")
+    };
+    let through = |session: &SessionNetwork| {
+        let url = session
+            .variables
+            .iter()
+            .find(|(name, _)| name == "HTTPS_PROXY")
+            .map(|(_, value)| value.clone())
+            .expect("a proxy");
+        let (token, address) = url
+            .strip_prefix("http://canoa:")
+            .and_then(|rest| rest.split_once('@'))
+            .expect("the session's own proxy");
+        let (_stream, head) = ask(
+            address.parse().expect("an address"),
+            &connect(&format!("{NAME}:443"), Some(&basic(token))),
+        );
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    };
+    let carried = |world: &Behind| world.proxy.allowed(USER, &password()).len();
+
+    let older = start(&state(&before.dir, &bare(&before)), "session:edit-1");
+    through(&older);
+    let newer = start(&state(&after.dir, &bare(&after)), "session:edit-2");
+    through(&newer);
+    assert_eq!(
+        (carried(&before), carried(&after)),
+        (1, 1),
+        "the session started after the edit goes by the route as it is now"
+    );
+    through(&older);
+    assert_eq!(
+        (carried(&before), carried(&after)),
+        (2, 1),
+        "and the older one goes on as it began"
+    );
 }

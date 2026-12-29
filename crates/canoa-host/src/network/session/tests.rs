@@ -25,7 +25,7 @@ use crate::network::tests::{
 
 pub(super) const TOKEN: &str = "0123456789abcdef";
 
-pub(super) fn basic(token: &str) -> String {
+pub(crate) fn basic(token: &str) -> String {
     format!(
         "Basic {}",
         data_encoding::BASE64.encode(format!("canoa:{token}").as_bytes())
@@ -37,7 +37,7 @@ fn direct_only(bypass: &[&str]) -> BypassRules {
 }
 
 /// What the proxy answered to `request`, head and then whatever came with it.
-pub(super) fn ask(proxy: SocketAddr, request: &str) -> (TcpStream, String) {
+pub(crate) fn ask(proxy: SocketAddr, request: &str) -> (TcpStream, String) {
     let mut stream = TcpStream::connect(proxy).expect("connects");
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -54,7 +54,7 @@ pub(super) fn ask(proxy: SocketAddr, request: &str) -> (TcpStream, String) {
     (stream, String::from_utf8_lossy(&head).into_owned())
 }
 
-pub(super) fn connect(target: &str, authorization: Option<&str>) -> String {
+pub(crate) fn connect(target: &str, authorization: Option<&str>) -> String {
     let mut text = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n");
     if let Some(value) = authorization {
         text.push_str(&format!("Proxy-Authorization: {value}\r\n"));
@@ -297,7 +297,7 @@ fn rule(route: &str) -> RouteRule {
 fn the_host_route_gives_the_programs_a_loopback_proxy_with_the_secret_and_keeps_loopback_off_it() {
     let mut asked = RouteEffect::new();
     asked.bypass = vec!["internal.example".to_owned()];
-    let session = start(&asked, &[], &Services::default(), None).expect("starts");
+    let session = start(&asked, None, &Services::default(), None).expect("starts");
     let value = |name: &str| {
         session
             .variables
@@ -344,7 +344,7 @@ fn a_direct_route_says_no_proxy_for_anything_and_the_hosts_own_starter_adds_none
     asked.routes = vec![rule("off")];
     let session = start_with(
         &asked,
-        &[],
+        None,
         &Services::default(),
         &routes(vec![("off", off)]),
     )
@@ -383,7 +383,7 @@ fn a_proxy_route_gives_the_programs_the_proxy_it_names_and_a_route_the_host_lack
         "gateway",
         through_proxy("http://gateway.example:3128"),
     )]);
-    let session = start_with(&asked, &[], &Services::default(), &known).expect("starts");
+    let session = start_with(&asked, None, &Services::default(), &known).expect("starts");
     let value = |name: &str| {
         session
             .variables
@@ -405,7 +405,7 @@ fn a_proxy_route_gives_the_programs_the_proxy_it_names_and_a_route_the_host_lack
     );
     // A route the host lacks refuses the start, naming it.
     asked.routes = vec![rule("ghost")];
-    let why = start_with(&asked, &[], &Services::default(), &known).expect_err("refused");
+    let why = start_with(&asked, None, &Services::default(), &known).expect_err("refused");
     assert!(why.contains("ghost"), "{why}");
 }
 
@@ -431,7 +431,7 @@ fn a_pac_route_chooses_the_proxy_for_each_destination_and_logs_in() {
     pac.proxy_password = Some(Secret::new(PASSWORD));
     let session = start_with(
         &asked,
-        &[],
+        None,
         &Services::default(),
         &routes(vec![("pac-by-host", pac)]),
     )
@@ -515,7 +515,7 @@ fn a_socks_upstream_carries_what_a_program_asks_the_session_proxy_for() {
     pac.proxy = ProxyChoice::Pac(script.to_string_lossy().into_owned());
     let session = start_with(
         &asked,
-        &[],
+        None,
         &Services::default(),
         &routes(vec![("pac-by-socks", pac)]),
     )
@@ -557,12 +557,12 @@ fn a_socks_upstream_carries_what_a_program_asks_the_session_proxy_for() {
 fn the_host_route_is_the_network_the_host_installed_for_its_own_requests() {
     // The session's requests are the process's network's: nothing here installs one, so it is the system's.
     let network: Arc<Network> = Network::current();
-    let session = start(&RouteEffect::new(), &[], &Services::default(), None).expect("starts");
+    let session = start(&RouteEffect::new(), None, &Services::default(), None).expect("starts");
     assert!(Arc::ptr_eq(&session.network, &network));
 }
 
 #[test]
-fn each_destination_is_carried_by_the_first_rule_that_names_it_then_the_accounts_route_then_the_general_one()
+fn each_destination_is_carried_by_the_accounts_route_the_first_rule_that_names_it_or_the_general_one()
  {
     let (one, two) = (
         world("session-routes-one", &["one.example.test"], b"x"),
@@ -579,11 +579,11 @@ fn each_destination_is_carried_by_the_first_rule_that_names_it_then_the_accounts
         RouteRule::for_hosts("one", vec!["*.internal.example".to_owned()]),
         rule("two"),
     ];
-    let extra = [Extra {
+    let extra = Extra {
         hosts: vec!["api.account.example".to_owned()],
         route: "one".to_owned(),
-    }];
-    let session = start_with(&asked, &extra, &Services::default(), &known).expect("starts");
+    };
+    let session = start_with(&asked, Some(&extra), &Services::default(), &known).expect("starts");
     assert!(
         session
             .description
@@ -626,6 +626,178 @@ fn each_destination_is_carried_by_the_first_rule_that_names_it_then_the_accounts
     );
     // A route that does not open refuses the start, whichever rule names it.
     asked.routes = vec![RouteRule::for_hosts("ghost", vec!["x.example".to_owned()])];
-    let why = start_with(&asked, &[], &Services::default(), &known).expect_err("refused");
+    let why = start_with(&asked, None, &Services::default(), &known).expect_err("refused");
     assert!(why.contains("ghost"), "{why}");
+}
+
+/// The proxy a session's programs are given, as its address and its secret.
+fn proxy_of(session: &super::SessionNetwork) -> (SocketAddr, String) {
+    let url = variable(session, "HTTPS_PROXY").expect("a proxy");
+    let (token, address) = url
+        .strip_prefix("http://canoa:")
+        .and_then(|rest| rest.split_once('@'))
+        .expect("the session's own proxy");
+    (address.parse().expect("an address"), token.to_owned())
+}
+
+fn variable(session: &super::SessionNetwork, name: &str) -> Option<String> {
+    session
+        .variables
+        .iter()
+        .find(|(each, _)| each == name)
+        .map(|(_, value)| value.clone())
+}
+
+/// Asks the session's proxy for each of `destinations`.
+fn reach(session: &super::SessionNetwork, destinations: &[&str]) {
+    let (address, token) = proxy_of(session);
+    for destination in destinations {
+        let (mut stream, head) = ask(address, &connect(destination, Some(&basic(&token))));
+        assert!(head.starts_with("HTTP/1.1 200"), "{destination}: {head}");
+        closes(&mut stream);
+    }
+}
+
+#[test]
+fn the_accounts_route_carries_its_hosts_whatever_the_profile_says_of_them() {
+    let (own, other) = (
+        world("session-account-own", &["api.account.example"], b"x"),
+        world("session-account-other", &["two.example.test"], b"x"),
+    );
+    let known = routes(vec![
+        ("own", crate::network::tests::settings(&own, PASSWORD)),
+        ("other", crate::network::tests::settings(&other, PASSWORD)),
+    ]);
+    let mut asked = RouteEffect::new();
+    asked.routes = vec![
+        RouteRule::for_hosts("other", vec!["api.account.example".to_owned()]),
+        rule("other"),
+    ];
+    asked.bypass = vec![".account.example".to_owned(), "internal.example".to_owned()];
+    let extra = Extra {
+        hosts: vec!["api.account.example".to_owned()],
+        route: "own".to_owned(),
+    };
+    let dir = Dir::new("session-account-private");
+    let services = Services {
+        private: Some(&dir.0),
+        ensure_private: None,
+    };
+    let session = start_with(&asked, Some(&extra), &services, &known).expect("starts");
+    reach(&session, &["elsewhere.example.test:443"]);
+    let (address, token) = proxy_of(&session);
+    let (_stream, head) = ask(
+        address,
+        &connect("api.account.example:443", Some(&basic(&token))),
+    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        own.proxy.allowed(USER, PASSWORD),
+        ["api.account.example:443"]
+    );
+    assert_eq!(
+        other.proxy.allowed(USER, PASSWORD),
+        ["elsewhere.example.test:443"],
+        "the profile's route has the rest and not the account's host"
+    );
+    let direct = variable(&session, "NO_PROXY").expect("a list");
+    assert!(
+        !direct.contains("account.example") && direct.contains("internal.example"),
+        "a program would go straight to the account's host: {direct}"
+    );
+}
+
+#[test]
+fn an_account_whose_hosts_are_not_known_has_its_route_as_the_sessions_own() {
+    let (own, other) = (
+        world("session-unknown-own", &["one.example.test"], b"x"),
+        world("session-unknown-other", &["two.example.test"], b"x"),
+    );
+    let bare = |world| {
+        let mut settings = crate::network::tests::settings(world, PASSWORD);
+        settings.ca_file = None;
+        settings
+    };
+    let known = routes(vec![("own", bare(&own)), ("other", bare(&other))]);
+    let mut asked = RouteEffect::new();
+    asked.routes = vec![
+        RouteRule::for_hosts(
+            "other",
+            vec!["db.internal.example".to_owned(), ".*".to_owned()],
+        ),
+        rule("other"),
+    ];
+    asked.bypass = vec!["*".to_owned()];
+    let extra = Extra {
+        hosts: Vec::new(),
+        route: "own".to_owned(),
+    };
+    let session = start_with(&asked, Some(&extra), &Services::default(), &known).expect("starts");
+    reach(
+        &session,
+        &["db.internal.example:443", "wherever.example.test:443"],
+    );
+    assert_eq!(
+        own.proxy.allowed(USER, PASSWORD),
+        ["wherever.example.test:443"]
+    );
+    assert_eq!(
+        other.proxy.allowed(USER, PASSWORD),
+        ["db.internal.example:443"],
+        "a host the profile names keeps its route"
+    );
+    // Which hosts would be shown the certificate is not known, so none is.
+    let mut identity = NetworkSettings::default();
+    identity.client_certificate = canoa::network::ClientCertificate::File("client.pem".into());
+    let named = Extra {
+        hosts: Vec::new(),
+        route: "identity".to_owned(),
+    };
+    let why = start_with(
+        &RouteEffect::new(),
+        Some(&named),
+        &Services::default(),
+        &|_| Ok(Resolved::of(Network::current(), identity.clone())),
+    )
+    .expect_err("refused");
+    assert!(why.contains("client certificate"), "{why}");
+}
+
+#[test]
+fn a_proxy_variable_named_elsewhere_gives_way_only_to_an_accounts_route() {
+    let given = vec![("HTTPS_PROXY".to_owned(), "http://own.example:1".to_owned())];
+    let held = || {
+        vec![
+            (
+                "https_proxy".to_owned(),
+                "http://person.example:1".to_owned(),
+            ),
+            ("EDITOR".to_owned(), "vi".to_owned()),
+        ]
+    };
+    let value = |env: &[(String, String)], name: &str| {
+        env.iter()
+            .find(|(each, _)| each == name)
+            .map(|(_, value)| value.clone())
+    };
+    let mut kept = held();
+    assert!(super::put_variables(&mut kept, &given, false, str::to_owned).is_empty());
+    assert_eq!(
+        value(&kept, "https_proxy").as_deref(),
+        Some("http://person.example:1")
+    );
+    let mut account = held();
+    assert_eq!(
+        super::put_variables(&mut account, &given, true, str::to_owned),
+        ["https_proxy"]
+    );
+    for name in ["HTTPS_PROXY", "https_proxy"] {
+        assert_eq!(
+            value(&account, name).as_deref(),
+            Some("http://own.example:1")
+        );
+    }
+    // What the route does not set is set to nothing, so the host's own is not inherited.
+    assert_eq!(value(&account, "ALL_PROXY").as_deref(), Some(""));
+    assert_eq!(value(&account, "EDITOR").as_deref(), Some("vi"));
 }

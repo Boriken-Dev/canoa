@@ -88,8 +88,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("replace.rs", "static NEXT:"),
     // Process tracing stderr ring buffer for control diagnostics
     ("host_log.rs", "static LINES:"),
-    // Process-wide network settings snapshot, generation counter & proxy CA authorities
-    ("network.rs", "static GENERATION:"),
+    // Process-wide network settings snapshot & proxy CA authorities
     ("network.rs", "static INSTALLED:"),
     ("network/proxy_ca.rs", "static AUTHORITIES:"),
     ("network/session.rs", "static REGISTRY:"),

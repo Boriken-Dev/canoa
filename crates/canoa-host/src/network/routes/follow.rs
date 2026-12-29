@@ -81,11 +81,6 @@ impl State {
                 next.accounts.insert(id.clone(), route.clone());
             }
         }
-        for (name, route) in &previous.account_names {
-            if !config.accounts.contains_key(name) {
-                next.account_names.insert(name.clone(), route.clone());
-            }
-        }
         next.host = Arc::clone(&previous.host);
         next.pinned = Arc::clone(&previous.pinned);
         next.let_go();

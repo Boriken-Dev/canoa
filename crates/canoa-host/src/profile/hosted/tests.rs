@@ -1847,6 +1847,7 @@ fn client_start(
             preset,
             client,
             route_owner: None,
+            account_route: None,
         },
         Starting::default(),
     )
@@ -4298,12 +4299,20 @@ fn an_account_endpoint_initializes_the_session_network_even_when_profile_has_no_
         "[profiles.default]\nmodel = \"m\"\n",
         crate::profile::items::ItemCatalog::from_registries(Vec::new()),
     );
+    let route = crate::network::session::account_rule(Some(&crate::network::session::Service {
+        id: "id-1".to_owned(),
+        hosts: Some(vec!["llm.corp.internal".to_owned()]),
+    }))
+    .expect("the routes are known");
     let connection = Connection::prepare_with(
         &offer,
         0,
         "a",
         &lookup,
-        Choices::default(),
+        Choices {
+            account_route: route.as_ref(),
+            ..Choices::default()
+        },
         Starting {
             who: crate::profile::session::Who {
                 harness: Some("claude-code"),

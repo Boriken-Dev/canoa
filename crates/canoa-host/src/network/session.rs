@@ -149,69 +149,149 @@ pub(crate) type Resolver<'a> = &'a dyn Fn(Option<&str>) -> Result<Resolved, Stri
 /// leases it scopes are, and a number is only ever compared with another of the same process.
 static SESSIONS: AtomicU64 = AtomicU64::new(1);
 
-/// A rule the session has besides the profile's: the route of the account it runs on, for the addresses of that account's own.
+/// The account a session runs on, as its network is made from it: what the harness the host built says of the account it hands over.
+#[derive(Clone, Debug)]
+pub(crate) struct Service {
+    /// The account's id, which its route goes by.
+    pub(crate) id: String,
+    /// The hosts its credential is sent to; none when its kind does not say every one of them.
+    pub(crate) hosts: Option<Vec<String>>,
+}
+
+/// The route of the account a session runs on, which goes ahead of all its profile says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Extra {
-    /// The addresses, as host patterns.
+    /// The hosts it carries, as host patterns. Empty when the account's hosts are not known: the route is then the session's
+    /// own default, and carries whatever the profile does not name a host for.
     pub(crate) hosts: Vec<String>,
     /// The route.
     pub(crate) route: String,
 }
 
-/// The rule the account a session runs on adds, when its route is named: that route carries the addresses the account sets for the
-/// agent (the endpoints among `variables`), which are its own and which its profile's patterns do not name. No rule when the account
-/// names no route or sets no address.
+/// The rule the account a session runs on adds, when it names a route: that route carries the hosts of the account's service, and
+/// every host when they are not all known, since one left out would be reached another way and nobody would be told.
 ///
 /// # Errors
 ///
 /// canoa.cfg has changed and cannot be read, so whether the account names a route is not known.
-pub(crate) fn account_rule(
-    account: Option<&str>,
-    variables: &[(String, String)],
-) -> Result<Vec<Extra>, String> {
-    let route = account
-        .map(super::routes::account_route)
-        .transpose()?
-        .flatten();
-    let Some(route) = route else {
-        return Ok(Vec::new());
+pub(crate) fn account_rule(service: Option<&Service>) -> Result<Option<Extra>, String> {
+    let Some(service) = service else {
+        return Ok(None);
     };
-    let mut hosts: Vec<String> = Vec::new();
-    for (_, value) in variables {
-        let Some((scheme, rest)) = value.split_once("://") else {
-            continue;
-        };
-        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-            continue;
-        }
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-        let authority = authority.rsplit('@').next().unwrap_or("");
-        let host = if let Some(inner) = authority.strip_prefix('[') {
-            inner.split(']').next().unwrap_or("")
-        } else {
-            authority.split(':').next().unwrap_or("")
-        };
-        if !host.is_empty() && !hosts.iter().any(|each| each == host) {
-            hosts.push(host.to_owned());
+    Ok(
+        super::routes::account_route(&service.id)?.map(|route| Extra {
+            hosts: service.hosts.clone().unwrap_or_default(),
+            route,
+        }),
+    )
+}
+
+/// A host nobody has: what matches it matches every host.
+const ANY_HOST: &str = "any-host.invalid";
+
+/// Whether the bypass `entry` covers `host`, on any port.
+fn bypasses(entry: &str, host: &str) -> bool {
+    let portless = entry
+        .trim()
+        .rsplit_once(':')
+        .filter(|(name, port)| {
+            !name.contains(':')
+                && !port.is_empty()
+                && port.bytes().all(|byte| byte.is_ascii_digit())
+        })
+        .map_or(entry, |(name, _)| name);
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    BypassRules::from_entries([portless], Dialect::NoProxy).matches(&format!("https://{host}/"))
+}
+
+/// `asked` without the rules and the bypass entries that cover every host, which would carry an account's requests past its route
+/// when the hosts they go to are not known.
+fn without_every_host(asked: &RouteEffect) -> RouteEffect {
+    let mut left = asked.clone();
+    for rule in &mut left.routes {
+        let named = !rule.hosts.is_empty();
+        rule.hosts.retain(|host| {
+            !HostPattern::parse(host).is_ok_and(|pattern| pattern.matches(ANY_HOST))
+        });
+        // A rule left with no host would read as the profile's default route.
+        if named && rule.hosts.is_empty() {
+            rule.route.clear();
         }
     }
-    Ok(if hosts.is_empty() {
-        Vec::new()
-    } else {
-        vec![Extra { hosts, route }]
-    })
+    left.routes.retain(|rule| !rule.route.is_empty());
+    left.bypass.retain(|entry| !bypasses(entry, ANY_HOST));
+    left
+}
+
+/// Puts what a session's network gives its programs in `env`, by `make`. A name `env` holds keeps its value, but for the proxy's
+/// own when the session's account has a route (`account`): what else names a proxy there would send the account's requests by it.
+/// The proxy names that lost their value are the answer.
+pub(crate) fn put_variables<T>(
+    env: &mut Vec<(String, T)>,
+    variables: &[(String, String)],
+    account: bool,
+    make: impl Fn(&str) -> T,
+) -> Vec<String> {
+    let mut replaced = Vec::new();
+    if account {
+        env.retain(|(name, _)| {
+            let gone = names_proxy(name);
+            if gone {
+                replaced.push(name.clone());
+            }
+            !gone
+        });
+        // Both spellings of every name, empty where the route sets none: one left out could be the host's own.
+        for name in PROXY_VARIABLES {
+            let value = variables
+                .iter()
+                .find(|(each, _)| each.eq_ignore_ascii_case(name))
+                .map_or("", |(_, value)| value.as_str());
+            env.push((name.to_owned(), make(value)));
+            env.push((name.to_ascii_lowercase(), make(value)));
+        }
+    }
+    for (name, value) in variables {
+        let held = env.iter().any(|(each, _)| {
+            if cfg!(windows) {
+                each.eq_ignore_ascii_case(name)
+            } else {
+                each == name
+            }
+        });
+        if !held {
+            env.push((name.clone(), make(value)));
+        }
+    }
+    replaced
+}
+
+/// The names a program reads its proxy from, in upper case.
+const PROXY_VARIABLES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+
+/// Whether `name` is one a program reads its proxy from.
+pub(crate) fn names_proxy(name: &str) -> bool {
+    PROXY_VARIABLES
+        .iter()
+        .any(|each| name.eq_ignore_ascii_case(each))
 }
 
 /// One rule of the table a session's destinations are chosen by: who it is for and the network that carries them.
 struct Chosen {
     hosts: Vec<HostPattern>,
     network: Arc<Network>,
+    /// The account's own rule, which the bypass list does not take a host from.
+    account: bool,
 }
 
 /// Makes the network `effect` asks for, over the host's routes, for a session started on the connection `owner` names (none when
-/// the client named none, so a route that asks to be unlocked refuses the session): the profile's routes with hosts first, in order, then the account's own
-/// route for its own addresses (`extra`), then the profile's route with no hosts, then the host's. `lookup` is unused by the routes
-/// themselves, which read the host's variables as they open.
+/// the client named none, so a route that asks to be unlocked refuses the session): the route of the session's account for the
+/// account's own hosts first (`extra`), whatever the profile says of them, then the profile's routes with hosts, in order, then its
+/// route with no hosts, then the host's. An account whose hosts are not known has its route in place of those last two.
 ///
 /// # Errors
 ///
@@ -219,7 +299,7 @@ struct Chosen {
 /// program that does not start or does not listen in time.
 pub(crate) fn start(
     effect: &RouteEffect,
-    extra: &[Extra],
+    extra: Option<&Extra>,
     services: &Services<'_>,
     owner: Option<&super::routes::unlocks::Owner>,
 ) -> Result<SessionNetwork, String> {
@@ -232,7 +312,7 @@ pub(crate) fn start(
 /// [`start`] over `resolve`, which a test makes its own.
 pub(crate) fn start_with(
     effect: &RouteEffect,
-    extra: &[Extra],
+    extra: Option<&Extra>,
     services: &Services<'_>,
     resolve: Resolver<'_>,
 ) -> Result<SessionNetwork, String> {
@@ -267,66 +347,76 @@ fn has_custom_trust(settings: &NetworkSettings) -> bool {
 
 fn start_over(
     effect: &RouteEffect,
-    extra: &[Extra],
+    extra: Option<&Extra>,
     services: &Services<'_>,
     resolve: Resolver<'_>,
     (per_session, revocable): (&core::cell::Cell<bool>, &core::cell::Cell<bool>),
     own: u64,
 ) -> Result<SessionNetwork, String> {
+    let everywhere = extra.filter(|rule| rule.hosts.is_empty());
+    let left;
+    let effect = if everywhere.is_some() {
+        left = without_every_host(effect);
+        &left
+    } else {
+        effect
+    };
+    let read = |route: &str, hosts: &[String]| {
+        hosts
+            .iter()
+            .map(|host| HostPattern::parse(host).map_err(|error| format!("route {route}: {error}")))
+            .collect::<Result<Vec<_>, _>>()
+    };
     let mut table: Vec<Chosen> = Vec::new();
     let mut extra_intercept: Vec<ClientCertificateHost> = Vec::new();
-    let profile_patterns: Vec<HostPattern> = effect
-        .intercept
-        .iter()
-        .filter_map(|entry| HostPattern::parse(&entry.pattern).ok())
-        .collect();
-    for rule in effect.routes.iter().filter(|rule| !rule.hosts.is_empty()) {
-        let hosts = rule
-            .hosts
-            .iter()
-            .map(|host| {
-                HostPattern::parse(host).map_err(|error| format!("route {}: {error}", rule.route))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        table.push(Chosen {
-            hosts,
-            network: resolve(Some(&rule.route))?.network,
-        });
-    }
-    for rule in extra {
-        if rule.hosts.is_empty() {
-            continue;
-        }
-        let hosts = rule
-            .hosts
-            .iter()
-            .map(|host| {
-                HostPattern::parse(host).map_err(|error| format!("route {}: {error}", rule.route))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+    if let Some(rule) = extra.filter(|rule| !rule.hosts.is_empty()) {
+        let hosts = read(&rule.route, &rule.hosts)?;
         let resolved = resolve(Some(&rule.route))?;
         if has_custom_trust(&resolved.settings) {
-            for host in &rule.hosts {
-                if !profile_patterns.iter().any(|pattern| pattern.matches(host))
-                    && !extra_intercept
-                        .iter()
-                        .any(|entry| entry.pattern.eq_ignore_ascii_case(host))
-                {
-                    extra_intercept.push(ClientCertificateHost::new(host.as_str()));
-                }
-            }
+            let named: Vec<HostPattern> = effect
+                .intercept
+                .iter()
+                .filter_map(|entry| HostPattern::parse(&entry.pattern).ok())
+                .collect();
+            extra_intercept.extend(
+                rule.hosts
+                    .iter()
+                    .filter(|host| !named.iter().any(|pattern| pattern.matches(host)))
+                    .map(|host| ClientCertificateHost::new(host.as_str())),
+            );
         }
         table.push(Chosen {
             hosts,
             network: resolved.network,
+            account: true,
         });
     }
-    let general = effect
-        .routes
-        .iter()
-        .find(|rule| rule.hosts.is_empty())
-        .map(|rule| rule.route.as_str());
+    for rule in effect.routes.iter().filter(|rule| !rule.hosts.is_empty()) {
+        table.push(Chosen {
+            hosts: read(&rule.route, &rule.hosts)?,
+            network: resolve(Some(&rule.route))?.network,
+            account: false,
+        });
+    }
+    let general = everywhere.map(|rule| rule.route.as_str()).or_else(|| {
+        effect
+            .routes
+            .iter()
+            .find(|rule| rule.hosts.is_empty())
+            .map(|rule| rule.route.as_str())
+    });
     let resolved = resolve(general)?;
+    if let Some(rule) = everywhere
+        && matches!(
+            resolved.settings.client_certificate,
+            ClientCertificate::File(_)
+        )
+    {
+        return Err(format!(
+            "route {} presents a client certificate, and the account's provider does not say which hosts to present it to",
+            rule.route
+        ));
+    }
     let network = if effect.bypass.is_empty() {
         Arc::clone(&resolved.network)
     } else {
@@ -363,7 +453,9 @@ fn start_over(
             }
             ProxyChoice::Proxy(_) | ProxyChoice::Each { .. } => {
                 return Ok(SessionNetwork {
-                    variables: super::program_variables(&network),
+                    variables: super::try_program_variables(&network).map_err(|error| {
+                        format!("{named} cannot be given to a program: {error}")
+                    })?,
                     network,
                     description: format!("through the proxy of {named}"),
                     _keep: Keep::Nothing,
@@ -383,7 +475,7 @@ fn start_over(
     };
     middleman(
         registry(),
-        (effect, extra, &effective_intercept, general),
+        (effect, &effective_intercept, &resolved.network),
         per_session.get().then_some(own),
         &how,
         services,
@@ -395,38 +487,47 @@ fn start_over(
 /// are given the same proxy.
 #[derive(Clone, PartialEq, Eq)]
 struct ProxyKey {
-    /// The route with no hosts, by name; the host's when none.
-    general: Option<String>,
-    /// Each rule with hosts, in order, as the routes name them.
-    routes: Vec<(Vec<String>, String)>,
+    /// The network of the route with no hosts, as the route opened: a route edited since opens another.
+    general: Same,
+    /// Each rule with hosts, in order: whether it is the account's, its patterns and its network.
+    routes: Vec<(bool, Vec<String>, Same)>,
     bypass: Vec<String>,
     /// Each destination pattern and the certificate it presents, as the item says them.
     rules: Vec<(String, String)>,
-    /// Which installation of the host's routes the proxy's networks come from.
-    installed: u64,
     /// The session that owns the proxy, when a route it uses is a session's own: such a proxy is not shared.
     own: Option<u64>,
 }
 
+/// A network, equal only to itself: two opened from one route while it is held are one.
+#[derive(Clone)]
+struct Same(Arc<Network>);
+
+impl PartialEq for Same {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Same {}
+
 impl ProxyKey {
     fn of(
         effect: &RouteEffect,
-        extra: &[Extra],
+        table: &[Chosen],
         intercept: &[ClientCertificateHost],
-        general: Option<&str>,
+        general: &Arc<Network>,
     ) -> Self {
         Self {
-            general: general.map(str::to_owned),
-            routes: effect
-                .routes
+            general: Same(Arc::clone(general)),
+            routes: table
                 .iter()
-                .filter(|rule| !rule.hosts.is_empty())
-                .map(|rule| (rule.hosts.clone(), rule.route.clone()))
-                .chain(
-                    extra
-                        .iter()
-                        .map(|each| (each.hosts.clone(), each.route.clone())),
-                )
+                .map(|rule| {
+                    (
+                        rule.account,
+                        rule.hosts.iter().map(|host| format!("{host:?}")).collect(),
+                        Same(Arc::clone(&rule.network)),
+                    )
+                })
                 .collect(),
             bypass: effect.bypass.clone(),
             rules: intercept
@@ -442,7 +543,6 @@ impl ProxyKey {
                     )
                 })
                 .collect(),
-            installed: super::installed_generation(),
             own: None,
         }
     }
@@ -594,6 +694,15 @@ impl Drop for Lease {
     }
 }
 
+/// The host a pattern of the account's rule names: each is one host, as its address says it.
+fn host_of(pattern: &HostPattern) -> String {
+    match pattern {
+        HostPattern::Name(name) | HostPattern::Under(name) => name.clone(),
+        HostPattern::Address(address) => address.to_string(),
+        _ => String::new(),
+    }
+}
+
 /// The registry the host's sessions share.
 pub(crate) fn registry() -> &'static Arc<Registry> {
     static REGISTRY: OnceLock<Arc<Registry>> = OnceLock::new();
@@ -603,19 +712,26 @@ pub(crate) fn registry() -> &'static Arc<Registry> {
 /// A session's network through a proxy the host runs: the one already running for the same settings, or a new one.
 fn middleman(
     registry: &Arc<Registry>,
-    (effect, extra, intercept_entries, general): (
-        &RouteEffect,
-        &[Extra],
-        &[ClientCertificateHost],
-        Option<&str>,
-    ),
+    (effect, intercept_entries, general): (&RouteEffect, &[ClientCertificateHost], &Arc<Network>),
     own: Option<u64>,
     how: &str,
     services: &Services<'_>,
     (network, table): (Arc<Network>, Vec<Chosen>),
 ) -> Result<SessionNetwork, String> {
-    let mut key = ProxyKey::of(effect, extra, intercept_entries, general);
+    let mut key = ProxyKey::of(effect, &table, intercept_entries, general);
     key.own = own;
+    // A program goes straight to what NO_PROXY names, past the proxy that would give the account's hosts their route.
+    let account_hosts: Vec<String> = table
+        .iter()
+        .filter(|rule| rule.account)
+        .flat_map(|rule| rule.hosts.iter().map(host_of))
+        .collect();
+    let bypass: Vec<String> = effect
+        .bypass
+        .iter()
+        .filter(|entry| !account_hosts.iter().any(|host| bypasses(entry, host)))
+        .cloned()
+        .collect();
     // What its programs are given to trust is written first, so a session that cannot have it is refused before a proxy is made.
     let intercept = if intercept_entries.is_empty() {
         None
@@ -648,7 +764,7 @@ fn middleman(
         "http://{PROXY_USER}:{}@{}",
         running.token, running.proxy.addr
     );
-    let mut variables = loopback_variables(&address, &effect.bypass);
+    let mut variables = loopback_variables(&address, &bypass);
     let ends = match (&running.intercept, private) {
         (Some(intercept), Some(private)) => {
             variables.extend(trust_files(&intercept.ca, private)?);
@@ -838,11 +954,16 @@ struct Shared {
 }
 
 impl Shared {
-    /// The network that carries a connection to `host`.
-    fn network_for(&self, host: &str) -> &Arc<Network> {
+    /// The rule that names `host`.
+    fn rule_for(&self, host: &str) -> Option<&Chosen> {
         self.routed
             .iter()
             .find(|each| each.hosts.iter().any(|pattern| pattern.matches(host)))
+    }
+
+    /// The network that carries a connection to `host`.
+    fn network_for(&self, host: &str) -> &Arc<Network> {
+        self.rule_for(host)
             .map_or(&self.network, |each| &each.network)
     }
 }
@@ -1261,7 +1382,7 @@ fn split_authority(text: &str, default: u16) -> Option<(String, u16)> {
 }
 
 /// A connection to `host:port` the way the network chooses: through the proxy it names for it, or direct, and direct for a host on
-/// the bypass list.
+/// the bypass list that is not one of the account's own.
 fn open(shared: &Shared, host: &str, port: u16, scheme: &str) -> Result<Upstream, String> {
     let shown = if host.contains(':') {
         format!("[{host}]")
@@ -1269,7 +1390,8 @@ fn open(shared: &Shared, host: &str, port: u16, scheme: &str) -> Result<Upstream
         host.to_owned()
     };
     let url = format!("{scheme}://{shown}:{port}");
-    if !shared.bypass.is_empty() && shared.bypass.matches(&url) {
+    let account = shared.rule_for(host).is_some_and(|rule| rule.account);
+    if !account && !shared.bypass.is_empty() && shared.bypass.matches(&url) {
         return direct(host, port).map(|stream| Upstream::Plain(Connection::Tcp(stream)));
     }
     match shared.network_for(host).tunnel(&url) {
@@ -1294,7 +1416,7 @@ fn direct(host: &str, port: u16) -> Result<TcpStream, String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod ended;

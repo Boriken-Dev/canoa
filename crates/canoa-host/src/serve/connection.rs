@@ -976,14 +976,27 @@ pub(super) fn give_agent_flow<C: Channel>(
         role: context.is_some().then_some("delegate"),
         ..Who::default()
     };
-    let account_env = if offer.is_none() {
+    // The route of the session's account, looked up once by the account's id, before anything starts.
+    let account_route = match crate::network::session::account_rule(
         match &agent {
-            Agent::Harness(harness) => harness.account_environment(first, any_account),
-            Agent::Program { .. } => Vec::new(),
+            Agent::Harness(harness) => harness.account_service(first, any_account),
+            Agent::Program { .. } => None,
         }
-    } else {
-        Vec::new()
+        .as_ref(),
+    ) {
+        Ok(route) => route,
+        Err(why) => return no_account_network(channel, first, (&served.name, peer), &why),
     };
+    if let (Some(rule), Some(env)) = (&account_route, &run_env)
+        && !env.info().local
+    {
+        let why = format!(
+            "the agent would run in the environment {}, which does not reach route {} of this computer: run it here, or on an account with no route",
+            env.name(),
+            rule.route
+        );
+        return no_account_network(channel, first, (&served.name, peer), &why);
+    }
     // The control link the client says it unlocked routes on, as that key's: its sessions reach a route that asks to be unlocked
     // through the lease that link holds, and through no other.
     let route_owner = match hosted::choose_link(first) {
@@ -1023,6 +1036,7 @@ pub(super) fn give_agent_flow<C: Channel>(
                     },
                     task: context.is_some(),
                 },
+                account_route.as_ref(),
                 route_owner.as_ref(),
                 *peer == shared.method.peer_id() || shared.is_own(peer),
             ),
@@ -1043,51 +1057,33 @@ pub(super) fn give_agent_flow<C: Channel>(
     if offer.is_none() {
         let private = crate::profile::hosted::Private::new("canoa-profile");
         let ensure = || private.ensure();
-        let started =
-            crate::network::session::account_rule(who.account, &account_env).and_then(|extra| {
-                if extra.is_empty() {
-                    return Ok(None);
-                }
+        let started = account_route
+            .as_ref()
+            .map(|route| {
                 let services = crate::network::session::Services {
                     private: None,
                     ensure_private: Some(&ensure),
                 };
                 crate::network::session::start(
                     &canoa::profile_item::RouteEffect::new(),
-                    &extra,
+                    Some(route),
                     &services,
                     route_owner.as_ref(),
                 )
-                .map(Some)
-            });
+            })
+            .transpose();
         match started {
             Ok(Some(started)) => {
-                for (name, value) in &started.variables {
-                    if !identity
-                        .iter()
-                        .any(|(each, _)| each.eq_ignore_ascii_case(name))
-                    {
-                        identity.push((name.clone(), value.clone()));
-                    }
-                }
+                let _ = crate::network::session::put_variables(
+                    &mut identity,
+                    &started.variables,
+                    true,
+                    str::to_owned,
+                );
                 _account_network = Some((started, private));
             }
             Ok(None) => {}
-            Err(why) => {
-                if let Some(answer) = error_answer(
-                    first,
-                    -32603,
-                    &format!("the account's network cannot be started: {why}"),
-                ) {
-                    let _ = channel.send(&answer);
-                }
-                tracing::info!(
-                    entry = served.name,
-                    %peer,
-                    "the account's network could not start, so no agent started: {why}"
-                );
-                return;
-            }
+            Err(why) => return no_account_network(channel, first, (&served.name, peer), &why),
         }
     }
     // A run's task adds its depth and, for an agent that takes no MCP server, the task tools' address and bearer, ahead of anything
@@ -1188,6 +1184,23 @@ pub(super) fn give_agent_flow<C: Channel>(
     }
 }
 
+/// Answers the `initialize` in `first` that the session's account cannot be reached as the person says, so no agent starts.
+fn no_account_network<C: Channel>(
+    channel: &C,
+    first: &[u8],
+    (entry, peer): (&str, &PeerId),
+    why: &str,
+) {
+    if let Some(answer) = error_answer(
+        first,
+        -32603,
+        &format!("the account's network cannot be started: {why}"),
+    ) {
+        let _ = channel.send(&answer);
+    }
+    tracing::info!(entry, %peer, "the account's network could not start, so no agent started: {why}");
+}
+
 /// The profile the client chose in its first message, ready for its agent; `None` once it was refused, answered and logged.
 fn prepare<C: Channel>(
     served: &Served,
@@ -1197,7 +1210,12 @@ fn prepare<C: Channel>(
     offer: &Offer,
     in_process: bool,
     // `told`: whether the peer is the person's own, who is told why a profile cannot be applied.
-    (starting, route_owner, told): (Starting<'_>, Option<&Owner>, bool),
+    (starting, account_route, route_owner, told): (
+        Starting<'_>,
+        Option<&crate::network::session::Extra>,
+        Option<&Owner>,
+        bool,
+    ),
 ) -> Option<Connection> {
     let refuse = |answer: Option<Vec<u8>>, log: &str| {
         if let Some(answer) = answer {
@@ -1252,6 +1270,7 @@ fn prepare<C: Channel>(
             preset: preset.as_deref(),
             client: client.as_deref(),
             route_owner,
+            account_route,
         },
         starting,
     ) {

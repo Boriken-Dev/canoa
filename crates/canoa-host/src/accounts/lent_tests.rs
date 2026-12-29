@@ -431,3 +431,52 @@ mod named {
         assert!(made.is_none());
     }
 }
+
+#[test]
+fn an_accounts_service_hosts_are_those_its_kind_names_or_not_known() {
+    use super::lent::service_hosts;
+
+    let slot = |purpose: &str, address: &str| EndpointSlot::new(purpose).default_url(address);
+    let mut login = AccountKindInfo::new("a-login", "A login");
+    login.endpoints = vec![
+        slot(coqui_acp_api::MODEL_API, "https://api.service.example").key("base_url"),
+        slot(coqui_acp_api::AUTH, "https://auth.service.example/oauth"),
+    ];
+    // A login folder sets no address for its program: the hosts are the ones it has built in.
+    assert_eq!(
+        service_hosts(
+            &login,
+            None,
+            &[("CONFIG_DIR".to_owned(), "C:/folder".to_owned())]
+        ),
+        Some(vec![
+            "api.service.example".to_owned(),
+            "auth.service.example".to_owned()
+        ])
+    );
+    let mut own = Map::new();
+    own.set("base_url", Value::from("https://[2001:db8::1]:8443/v1"));
+    assert_eq!(
+        service_hosts(
+            &login,
+            Some(&own),
+            &[(
+                "BASE_URL".to_owned(),
+                "http://gateway.example/v1".to_owned()
+            )]
+        ),
+        Some(vec![
+            "2001:db8::1".to_owned(),
+            "auth.service.example".to_owned(),
+            "gateway.example".to_owned()
+        ])
+    );
+    // A kind that names none, or one with no address, says nothing that can be relied on.
+    let mut silent = AccountKindInfo::new("silent", "Silent");
+    assert_eq!(service_hosts(&silent, None, &[]), None);
+    silent.endpoints = vec![
+        slot(coqui_acp_api::MODEL_API, "https://api.service.example"),
+        EndpointSlot::new(coqui_acp_api::AUTH),
+    ];
+    assert_eq!(service_hosts(&silent, None, &[]), None);
+}

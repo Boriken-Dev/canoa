@@ -16,7 +16,7 @@ pub(crate) mod commands;
 #[cfg(test)]
 mod edit_tests;
 mod gate;
-mod lent;
+pub(crate) mod lent;
 #[cfg(test)]
 mod lent_tests;
 pub(crate) mod login;

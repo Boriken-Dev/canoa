@@ -6,7 +6,6 @@
 //! get the proxy as `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` when their environment names none.
 
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use canoa::network::{Network, NetworkSettings};
@@ -72,17 +71,9 @@ pub(crate) fn stand_alone(config: &Config, layers: &crate::config::Layers) {
     routes::stand_alone(config, store);
 }
 
-/// Records what the process's network was made from, and that it was made again.
+/// Records what the process's network was made from.
 fn set_installed(settings: NetworkSettings) {
     *INSTALLED.write().unwrap_or_else(PoisonError::into_inner) = Some(settings);
-    GENERATION.fetch_add(1, Ordering::SeqCst);
-}
-
-/// How many times [`install`] has made a network: a proxy a session shares is one made from the same installation.
-static GENERATION: AtomicU64 = AtomicU64::new(0);
-
-pub(crate) fn installed_generation() -> u64 {
-    GENERATION.load(Ordering::SeqCst)
 }
 
 /// What [`install`] last made the process's network from.

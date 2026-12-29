@@ -48,7 +48,7 @@ fn session_of(
     let mut asked = RouteEffect::new();
     asked.routes = vec![RouteRule::new("office")];
     asked.bypass = bypass.iter().map(|each| (*each).to_owned()).collect();
-    start_with(&asked, &[], &Services::default(), &|route| {
+    start_with(&asked, None, &Services::default(), &|route| {
         resolve_owned_in(state, route.unwrap_or("system"), "session:test", owner)
     })
 }

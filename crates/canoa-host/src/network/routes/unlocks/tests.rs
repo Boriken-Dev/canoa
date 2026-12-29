@@ -97,13 +97,24 @@ pub(crate) fn catalog() -> RouteCatalog {
     RouteCatalog::from_arcs(&[("test".to_owned(), Arc::new(registry))])
 }
 
-pub(super) fn state(dir: &Dir) -> State {
-    let config = Config::from_str_in(
+fn config(dir: &Dir) -> Config {
+    Config::from_str_in(
         "[network.routes.office]\nprovider = \"sealed-test\"\n",
         &dir.0,
     )
-    .expect("parses");
-    State::over(&config, catalog())
+    .expect("parses")
+}
+
+pub(super) fn state(dir: &Dir) -> State {
+    State::over(&config(dir), catalog())
+}
+
+fn unlocked(dir: &Dir, owner: &Owner, name: &str) -> bool {
+    is_unlocked(&config(dir), &catalog(), owner, name)
+}
+
+fn network_at(dir: &Dir, owner: &Owner, name: &str) -> Option<Arc<Network>> {
+    network_of(&config(dir), &catalog(), owner, name)
 }
 
 pub(super) fn answer(text: &str) -> Zeroizing<String> {
@@ -141,8 +152,8 @@ fn an_unlock_belongs_to_the_peer_and_the_connection_that_answered() {
     let before = LIVE.load(Ordering::SeqCst);
     let mine = Owner::new("sha256:aa", 9001);
     unlock_in(&state, "office", &mine, answer(RIGHT)).expect("unlocks");
-    assert!(is_unlocked(&mine, "office"));
-    assert!(network_of(&mine, "office").is_some());
+    assert!(unlocked(&dir, &mine, "office"));
+    assert!(network_at(&dir, &mine, "office").is_some());
     assert_eq!(LIVE.load(Ordering::SeqCst), before + 1, "one lease opened");
     // Another peer on a link of its own, the same peer on another link, and the same link under another peer hold nothing.
     for other in [
@@ -151,13 +162,13 @@ fn an_unlock_belongs_to_the_peer_and_the_connection_that_answered() {
         Owner::new("sha256:bb", 9001),
         Owner::new("owner", 9001),
     ] {
-        assert!(!is_unlocked(&other, "office"), "{other:?}");
-        assert!(network_of(&other, "office").is_none(), "{other:?}");
+        assert!(!unlocked(&dir, &other, "office"), "{other:?}");
+        assert!(network_at(&dir, &other, "office").is_none(), "{other:?}");
     }
     // The host's own use is still refused while a connection holds the lease.
     assert!(held(&state, "office", "host").is_err());
     assert!(lock(&mine, "office"));
-    assert!(!is_unlocked(&mine, "office"));
+    assert!(!unlocked(&dir, &mine, "office"));
     assert_eq!(LIVE.load(Ordering::SeqCst), before, "the lease ended");
     assert!(!lock(&mine, "office"), "nothing left to lock");
 }
@@ -172,13 +183,13 @@ fn a_wrong_answer_is_refused_in_words_that_hold_no_value_and_keeps_what_the_conn
     let refused = unlock_in(&state, "office", &mine, answer(WRONG)).expect_err("wrong");
     assert!(refused.contains("does not open"), "{refused}");
     assert!(!refused.contains(WRONG), "{refused}");
-    assert!(!is_unlocked(&mine, "office"));
+    assert!(!unlocked(&dir, &mine, "office"));
     assert_eq!(LIVE.load(Ordering::SeqCst), before, "nothing was started");
     unlock_in(&state, "office", &mine, answer(RIGHT)).expect("unlocks");
     let again = unlock_in(&state, "office", &mine, answer(WRONG)).expect_err("wrong");
     assert!(!again.contains(WRONG), "{again}");
     assert!(
-        is_unlocked(&mine, "office"),
+        unlocked(&dir, &mine, "office"),
         "a refused answer leaves the unlock it has"
     );
     assert_eq!(LIVE.load(Ordering::SeqCst), before + 1);
@@ -197,9 +208,9 @@ fn the_end_of_a_connection_revokes_what_it_unlocked_and_no_other_connection_lose
     unlock_in(&state, "office", &second, answer(RIGHT)).expect("unlocks");
     assert_eq!(LIVE.load(Ordering::SeqCst), before + 2, "a lease each");
     end_link(9021);
-    assert!(!is_unlocked(&first, "office"));
-    assert!(network_of(&first, "office").is_none());
-    assert!(is_unlocked(&second, "office"));
+    assert!(!unlocked(&dir, &first, "office"));
+    assert!(network_at(&dir, &first, "office").is_none());
+    assert!(unlocked(&dir, &second, "office"));
     assert_eq!(LIVE.load(Ordering::SeqCst), before + 1, "its lease ended");
     end_link(9022);
     assert_eq!(LIVE.load(Ordering::SeqCst), before);
@@ -215,5 +226,31 @@ fn a_route_that_asks_for_no_unlock_and_a_route_nothing_defines_are_refused() {
     assert!(plain.contains("asks for no unlock"), "{plain}");
     let ghost = unlock_in(&state, "ghost", &mine, answer(RIGHT)).expect_err("none");
     assert!(ghost.contains("ghost"), "{ghost}");
-    assert!(!is_unlocked(&mine, "direct"));
+    assert!(!unlocked(&dir, &mine, "direct"));
+}
+
+#[test]
+fn an_unlock_is_for_the_route_as_it_was_when_it_was_given() {
+    let _only = serial();
+    let dir = Dir::new("unlock-edited");
+    let state = state(&dir);
+    let mine = Owner::new("sha256:aa", 9041);
+    unlock_in(&state, "office", &mine, answer(RIGHT)).expect("unlocks");
+    assert!(unlocked(&dir, &mine, "office"));
+    assert!(resolve_for(&state, &mine, "office").is_ok());
+    // The same name, given other settings since.
+    let edited = Config::from_str_in(
+        "[network.routes.office]\nprovider = \"sealed-test\"\nsettings = { client_certificate = \"none\" }\n",
+        &dir.0,
+    )
+    .expect("parses");
+    assert!(!is_unlocked(&edited, &catalog(), &mine, "office"));
+    assert!(network_of(&edited, &catalog(), &mine, "office").is_none());
+    let refused = resolve_for(&State::over(&edited, catalog()), &mine, "office")
+        .map(|_| ())
+        .expect_err("the edited route was not unlocked");
+    assert!(refused.contains("changed since"), "{refused}");
+    // The route as it was given is still held for the sessions under way.
+    assert!(unlocked(&dir, &mine, "office"));
+    lock(&mine, "office");
 }
