@@ -168,16 +168,27 @@ final class StreamedTurn {
     _ => ' word$i',
   };
 
-  /// Lets the agent's message go through its link and the app, then draws once.
-  Future<void> flush() async {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
-    await tester.pump();
-  }
-
-  /// Sends update number [i] of the streamed message and draws.
+  /// Sends update number [i] of the streamed message and draws one frame once the store has it, so that no update shares a
+  /// frame with another however long it takes to arrive.
   Future<void> stream(int i) async {
-    agent.update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': chunkOf(i)}});
-    await flush();
+    final chunk = chunkOf(i);
+    var received = false;
+    void heard() => received = received || session.messages.last.text.endsWith(chunk);
+
+    store.addListener(heard);
+    try {
+      agent.update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': chunk}});
+      final waited = Stopwatch()..start();
+      while (!received && waited.elapsed < const Duration(minutes: 2)) {
+        // The link runs partly in the test's zone, which [idle] runs without drawing, and partly in the real one.
+        await tester.idle();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
+      }
+    } finally {
+      store.removeListener(heard);
+    }
+    expect(received, isTrue, reason: 'update $i reached the store');
+    await tester.pump();
   }
 }
 

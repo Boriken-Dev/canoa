@@ -56,8 +56,8 @@ Future<(WorkCounts, int)> _measure(
   return (seen, notices);
 }
 
-/// Holds [seen] to [reached]. The counts do not depend on the machine; what moves them a little is an update that reaches the app in
-/// the same frame as the one before it, so a count may differ by this share and no more.
+/// Holds [seen] to [reached]. The counts do not depend on the machine, each update being drawn in a frame of its own; a few
+/// widgets more or fewer are no fault, so a count may differ by this share and no more.
 void _hold(WorkCounts seen, int notices, _Reached reached) {
   final measured = <String, int>{
     'widgets rebuilt': seen.rebuilt,
@@ -83,7 +83,7 @@ void main() {
   testWidgets('each update of a streamed message of a long conversation is counted', (tester) async {
     final (seen, notices) = await _measure(tester, 'in front');
     _hold(seen, notices, {
-      'widgets rebuilt': 925,
+      'widgets rebuilt': 939,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
@@ -100,7 +100,7 @@ void main() {
   testWidgets('and after the person has looked at the other sections, which the frame keeps built', (tester) async {
     final (seen, notices) = await _measure(tester, 'visited', visited: ['hosts', 'terminal', 'store', 'settings']);
     _hold(seen, notices, {
-      'widgets rebuilt': 925,
+      'widgets rebuilt': 939,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
@@ -117,7 +117,7 @@ void main() {
   testWidgets('and with the look following the agent of the conversation shown, which the theme is built for', (tester) async {
     final (seen, notices) = await _measure(tester, 'following', config: const CanoaConfig(agents: [scripted], followProvider: true));
     _hold(seen, notices, {
-      'widgets rebuilt': 940,
+      'widgets rebuilt': 939,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
