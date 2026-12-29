@@ -25,7 +25,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' show HardwareKeyboard, TextEditingValue, TextInput, TextInputClient, TextInputConfiguration, TextInputControl, TextSelection;
 
 import 'package:caney/caney.dart' show AppWindows, PickCancelled, WindowsHost;
-import 'package:caney/shell.dart' show ShellFrame;
+import 'package:caney/shell.dart' show ItemTree, ShellFrame;
 import 'package:canoa/brand.dart';
 import 'package:canoa/chat/conversation_panels.dart' show ConversationPanels;
 import 'package:canoa/config/canoa_config.dart';
@@ -201,6 +201,22 @@ final _shells = _RealShells();
 String _multiply(int a, int b) => Platform.isWindows ? 'set /a $a*$b\r' : 'echo \$(($a*$b))\r';
 
 Element? _first(bool Function(Element element) test) => _elements(test).firstOrNull;
+
+/// What a press on the files tree's row named [name] presses: the tree draws its rows itself, each an ink well around its name.
+InkWell? _treeRow(String name) {
+  for (final text in _elements((e) => e.widget is Text && (e.widget as Text).data == name)) {
+    InkWell? row;
+    var inTree = false;
+    text.visitAncestorElements((above) {
+      final widget = above.widget;
+      if (widget is InkWell && widget.onTap != null) row ??= widget;
+      inTree = widget is ItemTree;
+      return !inTree;
+    });
+    if (inTree && row != null) return row;
+  }
+  return null;
+}
 
 /// The window of the conversation [session] is shown in, as its chat.
 PopoutChat? _chatOf(ChatSession session) => _elements((e) => e.widget is PopoutChat && identical((e.widget as PopoutChat).conversation.session, session.chat)).map((e) => e.widget as PopoutChat).firstOrNull;
@@ -688,8 +704,8 @@ final class _Scene {
         final surfaces = _panelSurfaces(store);
         surfaces.openSurface(files, SurfaceSlot.right);
         layout.showPanel(PanelSlot.right);
-        await until(() => _first((e) => e.widget is ListTile && e.widget.key == const ValueKey('files entry notes.txt')) != null, 'the folder to be listed');
-        (_first((e) => e.widget is ListTile && e.widget.key == const ValueKey('files entry notes.txt'))!.widget as ListTile).onTap!();
+        await until(() => _treeRow('notes.txt') != null, 'the folder to be listed');
+        _treeRow('notes.txt')!.onTap!();
         await until(() => _first((e) => e.widget is IconButton && e.widget.key == const ValueKey('files window')) != null, 'the file to be previewed');
         (_first((e) => e.widget is IconButton && e.widget.key == const ValueKey('files window'))!.widget as IconButton).onPressed!();
         await until(() => windows.windows.any((w) => _plain(w.title) == 'notes.txt'), 'the file\'s window');
