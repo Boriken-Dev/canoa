@@ -80,11 +80,12 @@ class Lock(Model):
     """What `lock` answers: `state` is `"unlocked"` (it answers), `"locked"` (it will answer once unlocked) or `"unavailable"` (it
     cannot answer on this host and unlocking would not change that), and `why` says so in words that hold no value. `takes_secret`
     says whether `unlock` is given a secret (a password) by the host; a locked provider that takes none opens its own prompt to the
-    person."""
+    person. `makes_store` says there is no store yet and that secret makes it: the host asks the person for it twice."""
 
     state: str = "unlocked"
     why: Optional[str] = None
     takes_secret: bool = False
+    makes_store: bool = False
 
 
 def _plain(value: Any) -> Any:

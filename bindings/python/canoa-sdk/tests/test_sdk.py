@@ -969,7 +969,7 @@ def test_a_secret_provider_is_unlocked_unless_it_says_otherwise_and_a_lockable_o
         def get(self, request, spawner, reach):  # type: ignore[no-untyped-def]
             return sdk.Held().to_data()
 
-    assert Plain().lock(None, None) == {"state": "unlocked", "takes_secret": False}
+    assert Plain().lock(None, None) == {"state": "unlocked", "takes_secret": False, "makes_store": False}
     with pytest.raises(Unsupported):
         Plain().unlock({"secret": "s"}, None, None)
 

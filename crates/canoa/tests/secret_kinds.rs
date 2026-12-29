@@ -195,7 +195,9 @@ fn a_provider_that_says_nothing_of_locks_is_unlocked_and_refuses_an_unlock() {
 fn a_script_can_answer_a_lock_with_a_state_alone_and_unlock_carries_one_optional_secret() {
     let lock = Lock::from_value(&map(&[("state", Value::from("locked"))])).expect("a state");
     assert_eq!(lock.state, LockState::Locked);
-    assert!(!lock.takes_secret && lock.why.is_none());
+    assert!(!lock.takes_secret && !lock.makes_store && lock.why.is_none());
+    let new = Lock::not_made("there is none yet");
+    assert!(new.state == LockState::Locked && new.takes_secret && new.makes_store);
     assert!(Lock::from_value(&map(&[("state", Value::from("ajar"))])).is_err());
     assert!(
         Lock::from_value(&map(&[

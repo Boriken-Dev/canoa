@@ -40,7 +40,7 @@ bucket(id, *, label, group, models, model_names, unit, used, limit, remaining, r
 class FormSecretProvider(SecretProvider)         # the person's form: needs_person, holds nothing
 class SystemStoreSecretProvider(SecretProvider)  # a store of keys and texts you supply (abstract read, write, remove), with an index of names
 name_of(request) -> str; keeping_of(request) -> (name, value)   # a request's name and value, checked as the kind says
-class Lock(state="unlocked", why=None, takes_secret=False)       # what lock() answers (.to_data()): state is unlocked, locked or unavailable
+class Lock(state="unlocked", why=None, takes_secret=False, makes_store=False)       # what lock() answers (.to_data()): state is unlocked, locked or unavailable
 secret_of(request) -> Optional[str]                              # the secret an unlock() request carries; None when the provider asks the person itself
 # SecretProvider.lock(spawner) answers unlocked and .unlock(request, spawner) refuses UNSUPPORTED until a subclass overrides them; a wrong secret raises BadValue
 class ProfileItem:        # canoa_sdk.profile: one thing a profile sets; abstract slot apply(request) -> an effect (effect(...))

@@ -161,11 +161,12 @@ export class SecretProvider extends Provider {
   }
 
   /**
-   * Whether it can be read now, asked without changing anything: `{ state, why?, takes_secret? }` where `state` is `'unlocked'` (the
-   * default), `'locked'` (it will answer once unlocked) or `'unavailable'` (it cannot answer on this host); `why` holds no value, and
-   * `takes_secret` says whether `unlock` is given a secret (a password) by the host.
+   * Whether it can be read now, asked without changing anything: `{ state, why?, takes_secret?, makes_store? }` where `state` is
+   * `'unlocked'` (the default), `'locked'` (it will answer once unlocked) or `'unavailable'` (it cannot answer on this host); `why`
+   * holds no value, and `takes_secret` says whether `unlock` is given a secret (a password) by the host. `makes_store` says there is
+   * no store yet and that secret makes it: the host asks the person for it twice.
    * @param {Spawner} spawner
-   * @returns {{state: string, why?: string, takes_secret?: boolean}}
+   * @returns {{state: string, why?: string, takes_secret?: boolean, makes_store?: boolean}}
    */
   lock(spawner) {
     release(spawner);

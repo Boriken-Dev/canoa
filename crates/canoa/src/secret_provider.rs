@@ -327,6 +327,10 @@ pub struct Lock {
     /// its own prompt to the person (a daemon's window), which the host cannot fill in.
     #[map(default)]
     pub takes_secret: bool,
+    /// Whether the store is not made yet and the secret [`SecretProvider::unlock`] is given makes it. A host asks the person for it
+    /// twice, and never gives one by itself.
+    #[map(default)]
+    pub makes_store: bool,
 }
 
 impl Lock {
@@ -337,6 +341,7 @@ impl Lock {
             state: LockState::Unlocked,
             why: None,
             takes_secret: false,
+            makes_store: false,
         }
     }
 
@@ -347,6 +352,16 @@ impl Lock {
             state: LockState::Locked,
             why: Some(why.into()),
             takes_secret,
+            makes_store: false,
+        }
+    }
+
+    /// There is no store yet, for `why`: the secret it is unlocked with makes it.
+    #[must_use]
+    pub fn not_made(why: impl Into<String>) -> Self {
+        Self {
+            makes_store: true,
+            ..Self::locked(why, true)
         }
     }
 
@@ -357,6 +372,7 @@ impl Lock {
             state: LockState::Unavailable,
             why: Some(why.into()),
             takes_secret: false,
+            makes_store: false,
         }
     }
 }
