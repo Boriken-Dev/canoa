@@ -127,7 +127,7 @@ fn record_start(harness: &str, args: &[String]) {
         .filter(|name| !name.is_empty())
         .map(|name| (name.to_owned(), json!(std::env::var(name).ok())))
         .collect();
-    let plugin_skills: Vec<String> = args
+    let mut plugin_skills: Vec<String> = args
         .iter()
         .filter_map(|arg| arg.strip_prefix("--plugin-dir="))
         .filter_map(|dir| std::fs::read_dir(Path::new(dir).join("skills")).ok())
@@ -135,6 +135,8 @@ fn record_start(harness: &str, args: &[String]) {
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
+    // A folder lists its entries in the file system's own order.
+    plugin_skills.sort();
     let system_prompt = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--append-system-prompt-file="))

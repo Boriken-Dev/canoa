@@ -1146,7 +1146,7 @@ fn a_run_reads_a_folder_overlay_where_it_is_and_again_for_the_next_run() {
     assert!(serves(&first, "notes"), "{first}");
     assert_eq!(
         first["plugin_skills"],
-        serde_json::json!(["checks", "canoa-asks"]),
+        serde_json::json!(["canoa-asks", "checks"]),
         "{first}"
     );
     let context = first["system_prompt"].as_str().expect("context");
@@ -1341,7 +1341,7 @@ fn a_run_gets_a_folder_overlays_skill_root_and_guard_as_the_folder_now_stands() 
     );
     assert_eq!(
         first["plugin_skills"],
-        serde_json::json!(["checks", "canoa-asks"]),
+        serde_json::json!(["canoa-asks", "checks"]),
         "{first}"
     );
     assert_eq!(
@@ -1362,7 +1362,7 @@ fn a_run_gets_a_folder_overlays_skill_root_and_guard_as_the_folder_now_stands() 
     let second = run("second.jsonl");
     assert_eq!(
         second["plugin_skills"],
-        serde_json::json!(["gates", "canoa-asks"]),
+        serde_json::json!(["canoa-asks", "gates"]),
         "{second}"
     );
     assert_eq!(
