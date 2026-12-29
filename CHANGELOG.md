@@ -755,6 +755,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Up and down move the caret in every field again.** In a field of several lines in a dialog or a section, the two keys did nothing; the message field was not affected.
 - **A resumed Claude run is not ended by a turn Claude Code began by itself.** A follow-up could end with an empty answer, or with another turn's words, before Claude Code had read it.
 - **A Bohío node that restarted is dialled again.** The first call that needed its files waited for ever.
 - **A server that fails the TLS handshake is named with its port.** The message named the host alone.

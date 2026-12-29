@@ -1,5 +1,8 @@
 // Any text in the app can be selected with the mouse and copied: in a message, in a tool call, in the side list, in a
 // dialog, in a page over the screen, and the controls beside that text still work.
+import 'dart:async';
+
+import 'package:caney/shell.dart' show showShellDialog;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp/coqui_acp.dart' show AcpSessionUpdate;
@@ -157,6 +160,39 @@ void main() {
     await tester.tap(find.byTooltip('Copy message').first);
     await tester.pumpAndSettle();
     expect(_copied, 'What does the build say');
+    await finish(tester);
+  });
+
+  testWidgets('up and down move the caret in the composer and in a field of a dialog', (tester) async {
+    await conversation(tester);
+    const lines = 'first\nsecond\nthird';
+
+    Future<void> upAndDown(Finder field, String where) async {
+      await tester.tap(field);
+      await tester.enterText(field, lines);
+      final edited = tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText))).controller;
+      edited.selection = const TextSelection.collapsed(offset: lines.length);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: where);
+      expect(edited.text, lines, reason: where);
+      expect(edited.selection.baseOffset, inInclusiveRange(6, 12), reason: '$where: the caret is in the second line');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: where);
+      expect(edited.selection.baseOffset, greaterThan(12), reason: '$where: the caret is back in the third line');
+    }
+
+    await upAndDown(find.byType(TextField).hitTestable().last, 'the composer');
+
+    final context = tester.element(find.byType(TextField).hitTestable().last);
+    unawaited(showShellDialog<void>(
+      context,
+      builder: (_) => const AlertDialog(content: TextField(key: ValueKey('lines'), maxLines: 4)),
+    ));
+    await frames(tester);
+    await upAndDown(find.byKey(const ValueKey('lines')), 'a dialog');
     await finish(tester);
   });
 }
