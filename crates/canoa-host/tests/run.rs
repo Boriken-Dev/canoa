@@ -807,7 +807,7 @@ fn a_role_member_without_a_profile_keeps_the_access_of_its_agents_first() {
         "fixture-ana",
     );
     let config = format!(
-        "{FULL_ACCESS}{}[host.roles.r]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
+        "{NEVER_ASKS}{}[host.roles.r]\nmembers = [{{ agent = \"claude-ana\" }}]\n",
         claude_entry("claude-ana", &program, &folder, "http://127.0.0.1:9")
     );
     std::fs::write(place.config(), config).expect("written");
@@ -949,7 +949,7 @@ fn a_run_on_an_entry_with_a_login_dir_runs_there_with_full_access_and_no_key_of_
         );
         assert_eq!(started["login"], "ana", "{started}");
     }
-    let output = place.run(&["task", &id, "--stop"]);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
@@ -990,7 +990,7 @@ fn a_run_keeps_the_profile_its_entry_names_beside_a_default_profile() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     recorded(&record, |lines| lines.iter().any(bypassed));
-    let output = place.run(&["task", &id, "--stop"]);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
@@ -1146,7 +1146,7 @@ fn a_run_reads_a_folder_overlay_where_it_is_and_again_for_the_next_run() {
     assert!(serves(&first, "notes"), "{first}");
     assert_eq!(
         first["plugin_skills"],
-        serde_json::json!(["checks"]),
+        serde_json::json!(["checks", "canoa-asks"]),
         "{first}"
     );
     let context = first["system_prompt"].as_str().expect("context");
@@ -1174,7 +1174,7 @@ fn a_run_reads_a_folder_overlay_where_it_is_and_again_for_the_next_run() {
         .filter_map(Value::as_str)
         .collect();
     skills.sort_unstable();
-    assert_eq!(skills, ["checks", "more"], "{second}");
+    assert_eq!(skills, ["canoa-asks", "checks", "more"], "{second}");
 }
 
 /// The hooks of a folder overlay are off until allowed; `true` allows them at whatever the folder holds, a digest only at
@@ -1341,7 +1341,7 @@ fn a_run_gets_a_folder_overlays_skill_root_and_guard_as_the_folder_now_stands() 
     );
     assert_eq!(
         first["plugin_skills"],
-        serde_json::json!(["checks"]),
+        serde_json::json!(["checks", "canoa-asks"]),
         "{first}"
     );
     assert_eq!(
@@ -1362,7 +1362,7 @@ fn a_run_gets_a_folder_overlays_skill_root_and_guard_as_the_folder_now_stands() 
     let second = run("second.jsonl");
     assert_eq!(
         second["plugin_skills"],
-        serde_json::json!(["gates"]),
+        serde_json::json!(["gates", "canoa-asks"]),
         "{second}"
     );
     assert_eq!(
