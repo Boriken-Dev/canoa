@@ -1,0 +1,11 @@
+# The Flutter this package is built and tested against: Flutter main as Boriken-Dev/flutter mirrors it, with that
+# repository's patches of the web engine (its branch boriken/3.52). `flutter-upstream` is the commit of flutter/flutter
+# below them. The windowing API is not in stable Flutter, and its files change between commits: a change to this commit
+# is one change, tested before it is made.
+#
+#   <name> <value>
+flutter e54f9a8d5d2a7dacf7c004bc4f424e17a2ba21b2 https://github.com/Boriken-Dev/flutter.git
+flutter-upstream df2f99c347cf048153998a8066f9884c18d8ab36
+flutter-version 3.52.0-1.0.pre-447
+flutter-engine 2ebd4b405dc519510035df3b98733332c7dd824d
+dart 3.15.0-293.0.dev

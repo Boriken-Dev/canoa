@@ -1,4 +1,4 @@
-# bohio/crates/bohio-client at 11654e067336ea0cc5d2ce1116654886fe545e4c, with what it inherits written out.
+# bohio/crates/bohio-client at 9e8558a913009937565b81fb43d67bbb0d540dbe, with what it inherits written out.
 [package]
 name = "bohio-client"
 description = "A Rust client for Bohío over any coqui channel"
@@ -27,7 +27,7 @@ path = "crates/bohio-api"
 optional = true
 [dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "846de4a43e17be6b7e3c146279be2c799d2128c2"
+rev = "bb8157dae8ffe2aee6a101d6c907fe87e28730f3"
 default-features = false
 optional = true
 [dependencies.bohio-transfer]
@@ -44,7 +44,7 @@ default-features = false
 features = ["process"]
 [dependencies.cabuya]
 git = "https://github.com/Boriken-Dev/cabuya"
-rev = "dd94f6e4d1a5c5c1a02339997c6adbf17053d391"
+rev = "f4ed5d981644f96dcca03a896f8ebab29f660b82"
 features = ["sealed", "forward"]
 [dependencies.coqui-peer]
 git = "https://github.com/Boriken-Dev/coqui-peer"
@@ -58,7 +58,7 @@ rev = "407b50e4be0c5acb4ad786d4b7222da668b7d02c"
 features = ["channel"]
 [dependencies.coqui-transport-web]
 git = "https://github.com/Boriken-Dev/coqui-transport-web"
-rev = "3658e278d9772bcff522e51a1cf9a2bbd005c614"
+rev = "796ef0bba925861dd892b2920183240efb863c48"
 features = ["websocket", "webtransport"]
 [dependencies.coqui-peer-tls]
 git = "https://github.com/Boriken-Dev/coqui-peer-tls"

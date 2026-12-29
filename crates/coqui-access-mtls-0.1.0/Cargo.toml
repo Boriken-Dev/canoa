@@ -1,4 +1,4 @@
-# coqui-access/providers/access/mtls at a6aded0e30090f36f854e8456c96ee172179100c, with what it inherits written out.
+# coqui-access/providers/access/mtls at 41c797c6167194c0090be46ef8a889a498d10616, with what it inherits written out.
 [package]
 name = "coqui-access-mtls"
 description = "Map verified peer certificate fingerprints to directory identities, with account management"
@@ -34,7 +34,7 @@ path = "crates/coqui-access-kit"
 features = ["db"]
 [dev-dependencies.coqui-db]
 git = "https://github.com/Boriken-Dev/coqui-db"
-rev = "24b390bb873edba91b6ddb335ad8573215bf8c41"
+rev = "e3279c180c096e150cce3df21db9b344b9230fcf"
 default-features = false
 features = ["records", "databases", "testing"]
 [dev-dependencies.coqui-peer-tls]
