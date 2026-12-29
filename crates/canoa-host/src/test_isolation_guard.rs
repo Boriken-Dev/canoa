@@ -12,7 +12,7 @@ use coqui_acp_api::{Environment, SignedInQuery, SignedInState};
 
 use crate::config::Settings;
 use crate::kind::{account_instance, registry};
-use crate::test_isolation::{FOLDERS, REMOVED, real_home, root};
+use crate::test_isolation::{FOLDERS, OF_A_RUN, REMOVED, real_home, root, says_a_session};
 
 fn inside(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
@@ -66,8 +66,12 @@ fn a_harness_with_nothing_configured_is_not_signed_in_and_the_environment_is_the
             root.display()
         );
     }
-    for name in REMOVED {
+    for name in REMOVED.iter().chain(&OF_A_RUN) {
         assert!(std::env::var_os(name).is_none(), "{name} is still set");
+    }
+    for (name, _) in std::env::vars_os() {
+        let name = name.to_string_lossy();
+        assert!(!says_a_session(&name), "{name} is still set");
     }
     let home = std::env::home_dir().expect("a home");
     assert!(

@@ -1,10 +1,15 @@
-//! The environment of a test process: nothing in it names the person's own folders, logins or keys.
+//! The environment of a test process: nothing in it names the person's own folders, logins or keys, or says who the session
+//! that runs the tests is.
 //!
 //! A provider or the host that finds nothing configured falls back to the person's state: Codex's `~/.codex/auth.json`, Claude's
 //! `~/.claude`, Antigravity's `~/.gemini` and keyring entry, the host's `~/.canoa`, the operating system's credential store. A
 //! test that reaches one of them reads a login that is not its own and may spend its quota. [`ensure`] runs once per process,
 //! before the first of those reads, and points every variable that names such a place at a fresh folder, so a missing
 //! account is "not signed in".
+//!
+//! A shell an agent runs in says who its session is, and a host in the test's own process keeps what its environment already
+//! holds. So the call removes the variables [`says_a_session`] names and those of [`OF_A_RUN`]; every other variable (the
+//! `PATH`, the system's, the temporary folder, the test suite's `CANOA_TEST_*`) is left as it was.
 //!
 //! The same call points every HTTP client that reads the proxy variables (`ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`: ureq, and so
 //! coqui-acp's account readers, and the host's own clients, which take the system's proxy) at a proxy on loopback, with
@@ -62,6 +67,27 @@ pub const REMOVED: [&str; 8] = [
     "GOOGLE_API_KEY",
 ];
 
+/// The variables a run or a host sets on what it starts for an agent, removed, and the person's own choice of `canoa.cfg`.
+pub const OF_A_RUN: [&str; 7] = [
+    canoa::brand::CONFIG,
+    canoa::brand::AGENT_STARTED,
+    canoa::brand::RUN_DEPTH,
+    canoa::brand::TASK_URL,
+    canoa::brand::TASK_TOKEN,
+    canoa::brand::DELEGATE_URL,
+    canoa::brand::DELEGATE_TOKEN,
+];
+
+/// Whether the variable `name` says who a session is or which overlays it has.
+pub fn says_a_session(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper == "AGENT"
+        || upper.starts_with("AGENTS_")
+        || upper.starts_with("AOS_")
+        || upper.ends_with("_OVERLAY_ROOT")
+        || upper.ends_with("_OVERLAY_STATE")
+}
+
 struct Isolated {
     root: PathBuf,
     real_home: Option<PathBuf>,
@@ -93,7 +119,15 @@ fn state() -> &'static Isolated {
             // SAFETY: see the module's header.
             unsafe { std::env::set_var(name, folder) };
         }
-        for name in REMOVED {
+        let session = std::env::vars_os()
+            .filter_map(|(name, _)| name.into_string().ok())
+            .filter(|name| says_a_session(name));
+        for name in session.chain(
+            REMOVED
+                .iter()
+                .chain(&OF_A_RUN)
+                .map(|name| (*name).to_owned()),
+        ) {
             // SAFETY: as above.
             unsafe { std::env::remove_var(name) };
         }
