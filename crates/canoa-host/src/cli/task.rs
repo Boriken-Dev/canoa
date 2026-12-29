@@ -1268,8 +1268,8 @@ pub(super) enum Delivered {
         with_report: bool,
     },
     /// They wait for the agent: `with_report` when the answer of its next `report` or `attach` call carries them; else, or when
-    /// its turn ends first, they are its next prompt.
-    Queued { with_report: bool },
+    /// its turn ends first, they are its next prompt. `already` when the same words already waited, so these were not queued.
+    Queued { with_report: bool, already: bool },
     /// The run had ended: they started a follow-up.
     FollowedUp(Box<super::run::Begun>),
 }
@@ -1287,6 +1287,9 @@ pub(super) struct Taken<'a> {
     pub(super) queued: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) with_report: Option<bool>,
+    /// The same words already waited for the agent: they are given once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) already: Option<bool>,
     /// The question the words answer after its agent went on: they are queued, not its call's result.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) late: Option<&'a str>,
@@ -1305,6 +1308,7 @@ impl Delivered {
                 option: option.as_ref(),
                 queued: None,
                 with_report: None,
+                already: None,
                 late: None,
                 on_its_way: None,
             }),
@@ -1314,6 +1318,7 @@ impl Delivered {
                 option: option.as_ref(),
                 queued: None,
                 with_report: None,
+                already: None,
                 late: None,
                 on_its_way: Some(question),
             }),
@@ -1327,15 +1332,20 @@ impl Delivered {
                 option: option.as_ref(),
                 queued: Some(true),
                 with_report: Some(*with_report),
+                already: None,
                 late: Some(question),
                 on_its_way: None,
             }),
-            Self::Queued { with_report } => Some(Taken {
+            Self::Queued {
+                with_report,
+                already,
+            } => Some(Taken {
                 id,
                 answered: None,
                 option: None,
                 queued: Some(true),
                 with_report: Some(*with_report),
+                already: already.then_some(true),
                 late: None,
                 on_its_way: None,
             }),
@@ -1443,7 +1453,8 @@ fn send(
                     "are its next prompt once its turn ends"
                 }
             ),
-            Delivered::Queued { with_report: true } => "queued: the agent is given it in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
+            Delivered::Queued { already: true, .. } => "the same words already wait for the agent: they are given once, not queued again".to_owned(),
+            Delivered::Queued { with_report: true, .. } => "queued: the agent is given it in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
             _ => "queued: it is the agent's next prompt once its turn ends".to_owned(),
         };
         return print(front, &format!("run {id}: {what}"));
@@ -1585,6 +1596,7 @@ pub(super) fn deliver(
                 }
                 None => Delivered::Queued {
                     with_report: marked(&response, crate::delegate::run::WITH_REPORT),
+                    already: marked(&response, crate::delegate::run::ALREADY),
                 },
             });
         }
@@ -1635,7 +1647,10 @@ pub(super) fn deliver(
                     option,
                     with_report,
                 },
-                None => Delivered::Queued { with_report },
+                None => Delivered::Queued {
+                    with_report,
+                    already: false,
+                },
             });
         };
         return follow_up_when(front, (home, rows), &row, (text, wait, None))

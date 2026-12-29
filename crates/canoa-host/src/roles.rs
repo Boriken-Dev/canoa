@@ -203,7 +203,8 @@ pub(crate) fn read_at_once(wanted: &[(&Gather<'_>, &Member<RoleMember>)], ask: &
 }
 
 /// What is said of a member whose login did not answer within the time a listing waits.
-pub(crate) const NOT_READ: &str = "not read in time";
+pub(crate) const NOT_READ: &str =
+    "not read in time: its provider had not answered the usage request";
 
 /// [`read_at_once`] for a listing, which waits `limit` and no longer: each login is read on a thread of its own, and a member
 /// whose login has not answered by then is held out as [`NOT_READ`]. A reading that comes later is still kept for the home.

@@ -89,8 +89,12 @@ fn run_message(
             return Err(refused("the message is empty".to_owned()));
         }
         (None, None) => {
-            if child.queue(text).map_err(refused)? {
+            let taken = child.queue(text).map_err(refused)?;
+            if taken.tooled {
                 mark(super::run::WITH_REPORT);
+            }
+            if taken.waited {
+                mark(super::run::ALREADY);
             }
             None
         }

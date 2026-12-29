@@ -352,6 +352,15 @@ fn offered(option: String, options: &[String]) -> Result<String, String> {
     }
 }
 
+/// What came of words given to [`Child::queue`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Taken {
+    /// The agent has the task tools, so a report's answer brings it the words.
+    pub(crate) tooled: bool,
+    /// The same words already waited: they were not queued again.
+    pub(crate) waited: bool,
+}
+
 /// Words that wait for the agent: the prompt that gives them to it, and what the reply to that prompt is headed by.
 struct Queued {
     prompt: String,
@@ -850,20 +859,36 @@ impl Child {
     }
 
     /// Queues `text` for the agent: the answer of its next `report` or `attach` call carries it, or else it is the next prompt,
-    /// behind the turn that runs. Whether the agent has those tools.
+    /// behind the turn that runs. Words the same as ones still waiting are not queued again: a sender that gave up on the answer
+    /// sends them a second time, and the first may have arrived.
     ///
     /// # Errors
     ///
     /// The task's work has ended (a follow-up is a new run), or the queue is full.
-    pub(crate) fn queue(&self, text: String) -> Result<bool, String> {
-        self.push(Queued {
+    pub(crate) fn queue(&self, text: String) -> Result<Taken, String> {
+        let queued = Queued {
             heading: heading(&text, None),
             prompt: text,
+        };
+        let mut inbox = lock(&self.inbox);
+        if !inbox.closed && inbox.prompts.iter().any(|had| had.prompt == queued.prompt) {
+            return Ok(Taken {
+                tooled: self.tooled(),
+                waited: true,
+            });
+        }
+        let tooled = self.push_into(&mut inbox, queued)?;
+        Ok(Taken {
+            tooled,
+            waited: false,
         })
     }
 
     fn push(&self, queued: Queued) -> Result<bool, String> {
-        let mut inbox = lock(&self.inbox);
+        self.push_into(&mut lock(&self.inbox), queued)
+    }
+
+    fn push_into(&self, inbox: &mut Inbox, queued: Queued) -> Result<bool, String> {
         if inbox.closed {
             return Err("the task has ended: a message to it now starts a follow-up".to_owned());
         }

@@ -42,6 +42,8 @@ pub(crate) use super::child::{PROGRESS, RanOut};
 pub(crate) const ANSWERS: &str = "answers";
 /// The metadata key of the task answered to a queued message: the agent has the tools whose answers carry it.
 pub(crate) const WITH_REPORT: &str = "withReport";
+/// The metadata key of the task answered to a queued message when the same words already waited.
+pub(crate) const ALREADY: &str = "alreadyWaiting";
 /// The metadata key of the task answering a message that says the answer came after its agent went on: it is a prompt.
 pub(crate) const LATE: &str = "late";
 /// The metadata key of a task whose answer was taken and has not been seen to reach its agent.

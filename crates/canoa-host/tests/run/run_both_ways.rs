@@ -1452,6 +1452,34 @@ fn words_sent_during_a_turn_come_back_with_the_next_report_or_attach() {
     }
 }
 
+/// A send that was not answered is sent again: the words that still wait are given to the agent once, and the second send
+/// says so.
+#[test]
+fn words_sent_again_while_they_wait_are_given_once() {
+    let place = Place::new(&scripted());
+    // A permission holds the turn open while the words are sent.
+    let report = tool("report", &serde_json::json!({"text": "halfway"}));
+    let brief = steps(&["Permission".to_owned(), report]);
+    let id = place.detached(&brief, &["--role", "r"]);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+    assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+    let output = place.run(&["task", &id, "--send", "Say also the tests", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let sent: Value = serde_json::from_slice(&output.stdout).expect("what was taken");
+    assert_eq!(sent.get("already"), None, "{sent}");
+    let output = place.run(&["task", &id, "--send", "Say also the tests"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let again = String::from_utf8_lossy(&output.stdout);
+    assert!(again.contains("already wait"), "{again}");
+    let output = place.run(&["task", &id, "--send", "Say also the tests", "--json"]);
+    let sent: Value = serde_json::from_slice(&output.stdout).expect("what was taken");
+    assert_eq!(sent["already"], true, "{sent}");
+    let output = place.run(&["task", &id, "--answer", "yes"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = completed(&place, &id);
+    assert_eq!(reply.matches("Say also the tests").count(), 1, "{reply}");
+}
+
 /// A question's options are answered by their number or their whole name, in any case; a number that is an option's whole
 /// name means that option. Any other words are the answer themselves, never an option they begin.
 #[test]

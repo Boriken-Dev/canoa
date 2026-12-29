@@ -28,6 +28,8 @@ use crate::run::{self as runs, link};
 const FIRST_RECORD: Duration = Duration::from_secs(60);
 /// How often a waiting command reads the row.
 pub(super) const POLL: Duration = Duration::from_millis(250);
+/// The first wait for a run's start, which doubles up to [`POLL`]: a start that is quick is seen at once.
+const FIRST_POLL: Duration = Duration::from_millis(10);
 
 /// `canoa run`.
 #[derive(Debug, Args)]
@@ -525,6 +527,7 @@ pub(super) fn begin(
         let _ = input.write_all(brief.as_bytes());
     }
     let started = Instant::now();
+    let mut wait = FIRST_POLL;
     let row = loop {
         let now = rows.get(&id).map_err(Failed::run)?;
         if let Some(row) = now.filter(|row| row.state != state::STARTING) {
@@ -552,7 +555,8 @@ pub(super) fn begin(
                 dir.join(LOG).display()
             )));
         }
-        std::thread::sleep(POLL);
+        std::thread::sleep(wait);
+        wait = (wait * 2).min(POLL);
     };
     // A run that ended before its runner answered (refused, or failed as it started) ends this command as it ended.
     if state::is_final(&row.state) {
@@ -561,9 +565,11 @@ pub(super) fn begin(
     // A detached run is shown once its task began or was refused, so a start the role refuses (no member with room, a follow-up's
     // login full) ends this command with its own status; a task that began and already ended is shown by its id as any other.
     let mut row = row;
+    let mut wait = FIRST_POLL;
     while detached && row.state == state::SUBMITTED && started.elapsed() <= FIRST_RECORD {
         let ended = child.try_wait().is_ok_and(|status| status.is_some());
-        std::thread::sleep(POLL);
+        std::thread::sleep(wait);
+        wait = (wait * 2).min(POLL);
         if let Some(now) = rows.get(&id).map_err(Failed::run)? {
             row = now;
         }
