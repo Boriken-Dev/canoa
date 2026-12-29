@@ -11,24 +11,30 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use canoa::connection_layer::{Launch, LayerHost, Running, Started};
 
-/// The host the commands are started through, with its handle: the one that last gave a connection its tools.
-static HOST: Mutex<Option<(String, Arc<dyn LayerHost>)>> = Mutex::new(None);
+/// The hosts the commands can be started through, each with its handle, the one that last gave a connection its tools last.
+static HOSTS: Mutex<Vec<(String, Arc<dyn LayerHost>)>> = Mutex::new(Vec::new());
 
 /// Has the secret tools' commands start through `host`, known as `handle`, from now on.
 pub(crate) fn use_host(handle: &str, host: &Arc<dyn LayerHost>) {
     if !host.starts_processes() {
         return;
     }
-    *HOST.lock().unwrap_or_else(PoisonError::into_inner) =
-        Some((handle.to_owned(), Arc::clone(host)));
+    let mut hosts = HOSTS.lock().unwrap_or_else(PoisonError::into_inner);
+    hosts.retain(|(held, _)| held != handle);
+    hosts.push((handle.to_owned(), Arc::clone(host)));
+    drop(hosts);
     coqui_acp_secrets::set_starter(Arc::new(ThroughHost));
 }
 
 /// Lets go of the host known as `handle`, which is gone.
 pub(crate) fn forget_host(handle: &str) {
-    let mut kept = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-    let gone = kept.take_if(|(held, _)| held == handle);
-    drop(kept);
+    let mut hosts = HOSTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let gone = hosts
+        .iter()
+        .position(|(held, _)| held == handle)
+        .map(|at| hosts.remove(at));
+    // Dropped with the lock let go.
+    drop(hosts);
     drop(gone);
 }
 
@@ -36,10 +42,10 @@ struct ThroughHost;
 
 impl coqui_acp_secrets::Starter for ThroughHost {
     fn start(&self, launch: &coqui_acp_secrets::Launch) -> io::Result<coqui_acp_secrets::Started> {
-        let host = HOST
+        let host = HOSTS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
+            .last()
             .map(|(_, host)| Arc::clone(host))
             .ok_or_else(|| io::Error::other("no host to start the command through"))?;
         let Started {
