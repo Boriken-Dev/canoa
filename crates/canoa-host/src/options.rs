@@ -1096,12 +1096,17 @@ fn usage_from_program(
     way: &Way,
 ) -> Result<UsageRead, String> {
     let mut environment: Vec<(String, OsString)> = Vec::new();
-    crate::network::session::put_variables(
-        &mut environment,
-        &way.variables()?,
-        way.route().is_some(),
-        |value| value.into(),
-    );
+    if way.route().is_some() {
+        crate::network::session::put_variables(
+            &mut environment,
+            &way.variables()?,
+            true,
+            |value| value.into(),
+        );
+    } else {
+        // The host's starter adds them itself, by the network this work runs on; what is asked here is whether it can.
+        way.additions(&[], false)?;
+    }
     let environment: Vec<(OsString, OsString)> = environment
         .into_iter()
         .map(|(name, value)| (name.into(), value))

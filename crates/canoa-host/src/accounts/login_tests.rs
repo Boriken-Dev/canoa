@@ -51,6 +51,27 @@ fn printer() -> SpawnSpec {
     SpawnSpec::new("env")
 }
 
+/// [`printer`] without the proxy the tests' own process names (`test_isolation`), which would be kept ahead of the host's.
+fn unproxied() -> SpawnSpec {
+    let mut spec = printer();
+    for name in ["http_proxy", "https_proxy", "all_proxy", "no_proxy"] {
+        spec.remove_environment.push(name.to_owned());
+        spec.remove_environment.push(name.to_ascii_uppercase());
+    }
+    spec
+}
+
+/// A network whose one proxy, for `https` addresses, has no form as a variable.
+fn with_no_form() -> Arc<canoa::network::Network> {
+    let mut settings = canoa::network::NetworkSettings::default();
+    settings.proxy = canoa::network::ProxyChoice::Each {
+        http: None,
+        https: Some("socks5://socks.test:1080".to_owned()),
+        all: None,
+    };
+    Arc::new(canoa::network::Network::new(&settings).expect("a network"))
+}
+
 /// What `spec`'s program prints of its proxy variables, started through `spawner`.
 fn proxy_lines(spawner: &dyn ProcessSpawner, spec: SpawnSpec) -> Result<String, ProviderError> {
     let process = spawner.spawn(spec)?;
@@ -336,14 +357,14 @@ fn a_sign_in_with_no_host_running_leaves_by_the_default_route_when_the_account_n
 
 /// What the program of a renewal, a model listing and a usage reading of the account `id-one` prints of its proxy, or the refusal
 /// of each.
-fn started(config: &Config) -> Vec<Result<String, String>> {
+fn started(config: &Config, spec: SpawnSpec) -> Vec<Result<String, String>> {
     use coqui_acp_api::{AccountKeeper as _, AccountModelsQuery, AccountUsageQuery, RenewRequest};
     use coqui_acp_harness::LocalSpawner;
 
     use crate::accounts::NoAccounts;
 
     let provider = crate::accounts::routed::wrap_with(
-        Arc::new(Printing(Some(printer()))),
+        Arc::new(Printing(Some(spec))),
         Arc::new(crate::network::routes::account_resolver(config)),
     );
     let grant = || coqui_acp_api::AccountGrant::new("id-one", "stand-in");
@@ -384,7 +405,7 @@ fn the_programs_of_a_renewal_a_listing_and_a_usage_reading_leave_by_the_accounts
         &dir.0,
     )
     .expect("parses");
-    for printed in started(&config) {
+    for printed in started(&config, printer()) {
         let printed = printed.expect("it ran");
         let proxies: Vec<&str> = printed
             .lines()
@@ -417,8 +438,59 @@ fn a_program_that_cannot_be_given_the_accounts_route_is_not_started() {
         &dir.0,
     )
     .expect("parses");
-    for refused in started(&config) {
+    for refused in started(&config, printer()) {
         let why = refused.expect_err("refused");
         assert!(why.contains("client certificate"), "{why}");
     }
+}
+
+/// Nothing but the wrapping gives it to them where the host starts a provider's programs by no starter of its own.
+#[test]
+fn the_programs_of_an_account_with_no_route_leave_by_the_hosts_network_in_force() {
+    use canoa::network::Network;
+
+    let dir = Dir::new("started-host-network");
+    let config = Config::from_str_in("", &dir.0).expect("parses");
+    let given = Network::within(crate::network::tests::proxied(&dir.0), || {
+        let mut given = started(&config, unproxied());
+        given.push(signed_in(&config, &account(None), unproxied()));
+        given
+    });
+    assert_eq!(given.len(), 4);
+    for printed in given {
+        let printed = printed.expect("it ran");
+        assert!(
+            printed.contains("HTTPS_PROXY=http://carol:pw@127.0.0.1:9"),
+            "{printed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_host_proxy_with_no_form_refuses_the_program_when_a_route_is_configured_and_only_then() {
+    use canoa::network::Network;
+
+    let dir = Dir::new("started-no-form");
+    let corp = "[network]\nroute = \"corp\"\n[network.routes.corp]\nprovider = \"manual\"\n\
+                settings = { https_proxy = \"socks5://socks.test:1080\" }\n";
+    let named = Config::from_str_in(corp, &dir.0).expect("parses");
+    let unnamed = Config::from_str_in("", &dir.0).expect("parses");
+    Network::within(with_no_form(), || {
+        let mut refused = started(&named, unproxied());
+        refused.push(signed_in(&named, &account(None), unproxied()));
+        for refused in refused {
+            let why = refused.expect_err("refused");
+            assert!(why.contains("cannot be written as variables"), "{why}");
+        }
+        // A proxy the program's own environment names is the one it takes: nothing has to be written.
+        let mut own = coqui_acp_api::Environment::new();
+        own.insert("HTTPS_PROXY", "http://own-proxy.test:1");
+        for printed in started(&named, printer().environment(own)) {
+            let printed = printed.expect("it ran");
+            assert!(printed.contains("own-proxy.test:1"), "{printed:?}");
+        }
+        for printed in started(&unnamed, unproxied()) {
+            assert_eq!(printed.expect("it ran"), "");
+        }
+    });
 }

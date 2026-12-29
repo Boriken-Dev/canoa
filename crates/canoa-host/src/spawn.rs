@@ -427,29 +427,7 @@ impl Command {
     /// the person left empty is no proxy: it does not stop the host's, and where names are case-sensitive it is removed from the
     /// process rather than left to be read ahead of the host's.
     fn put_proxy_variables(&mut self) {
-        let named = |key: &OsStr, name: &str| key.eq_ignore_ascii_case(name);
-        let has = |this: &Self, name: &str| -> bool {
-            match this.env.iter().rev().find(|(key, _)| named(key, name)) {
-                Some((_, Some(value))) => !value.is_empty(),
-                Some((_, None)) => false,
-                None => {
-                    !this.clear_env
-                        && [name.to_ascii_lowercase(), name.to_ascii_uppercase()]
-                            .iter()
-                            .any(|spelling| {
-                                std::env::var_os(spelling).is_some_and(|value| !value.is_empty())
-                            })
-                }
-            }
-        };
-        if PROXY_NAMES.iter().any(|name| has(self, name)) {
-            return;
-        }
-        // `NO_PROXY=*` in the environment it was given says no proxy for anything: adding the system's would contradict it.
-        if matches!(
-            self.env.iter().rev().find(|(key, _)| named(key, "no_proxy")),
-            Some((_, Some(value))) if value == "*"
-        ) {
+        if self.proxy_is_said() {
             return;
         }
         let network = self
@@ -460,8 +438,44 @@ impl Command {
             Some(urls) => crate::network::variables_for(&network, urls),
             None => crate::network::program_variables(&network),
         };
+        self.put_missing(variables);
+    }
+
+    /// The last entry of its environment for the variable `name`, in any spelling.
+    fn given(&self, name: &str) -> Option<&Option<OsString>> {
+        self.env
+            .iter()
+            .rev()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    }
+
+    /// Whether it starts with the variable `name`, not empty.
+    fn starts_with(&self, name: &str) -> bool {
+        match self.given(name) {
+            Some(value) => value.as_ref().is_some_and(|value| !value.is_empty()),
+            None => {
+                !self.clear_env
+                    && [name.to_ascii_lowercase(), name.to_ascii_uppercase()]
+                        .iter()
+                        .any(|spelling| {
+                            std::env::var_os(spelling).is_some_and(|value| !value.is_empty())
+                        })
+            }
+        }
+    }
+
+    /// Whether the environment it starts with already says its proxy: it names one, or it was given `NO_PROXY=*`, no proxy for
+    /// anything, which adding the system's would contradict.
+    fn proxy_is_said(&self) -> bool {
+        PROXY_NAMES.iter().any(|name| self.starts_with(name))
+            || matches!(self.given("no_proxy"), Some(Some(value)) if value == "*")
+    }
+
+    /// Sets each of `variables` it does not start with.
+    fn put_missing(&mut self, variables: Vec<(String, String)>) {
         for (name, value) in variables {
-            if !has(self, &name) {
+            if !self.starts_with(&name) {
                 for other in self.empty_spellings(&name, &|each| std::env::var_os(each)) {
                     self.env.push((other, None));
                 }
@@ -471,19 +485,25 @@ impl Command {
         }
     }
 
-    /// What [`Command::spawn`] would add to `env` (set `Some`, removed `None`) to give a process the proxy of `network`: the rules of
-    /// `put_proxy_variables`, for a spawner that starts the process itself and would otherwise give it the system's.
-    pub(crate) fn proxy_additions(
+    /// What [`Command::spawn`] would add to `env` (set `Some`, removed `None`) to give a process the proxy `variables` says: the
+    /// rules of `put_proxy_variables`, for a spawner that starts the process itself. `variables` is asked only when `env` and this
+    /// process's environment name no proxy.
+    ///
+    /// # Errors
+    ///
+    /// What `variables` refuses with.
+    pub(crate) fn proxy_additions<E>(
         env: &[(OsString, Option<OsString>)],
         clear_env: bool,
-        network: alloc::sync::Arc<canoa::network::Network>,
-    ) -> Vec<(OsString, Option<OsString>)> {
+        variables: impl FnOnce() -> Result<Vec<(String, String)>, E>,
+    ) -> Result<Vec<(OsString, Option<OsString>)>, E> {
         let mut command = Self::new("");
         command.env = env.to_vec();
         command.clear_env = clear_env;
-        command.network = Some(network);
-        command.put_proxy_variables();
-        command.env.split_off(env.len())
+        if !command.proxy_is_said() {
+            command.put_missing(variables()?);
+        }
+        Ok(command.env.split_off(env.len()))
     }
 
     /// The process as a child of this one, started by std.

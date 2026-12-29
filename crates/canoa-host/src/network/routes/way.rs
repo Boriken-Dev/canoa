@@ -2,9 +2,10 @@
 //! of the service, and the programs started for the account. It is resolved once for each piece of work, by the account's id.
 
 use std::cell::RefCell;
+use std::ffi::OsString;
 use std::sync::Arc;
 
-use canoa::network::{ClientCertificate, Network};
+use canoa::network::{ClientCertificate, Network, NetworkError};
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::Object;
 
@@ -22,6 +23,8 @@ pub(crate) struct Way {
     route: Option<String>,
     /// What of that route a program cannot be given, in words for the person.
     unwritable: Option<String>,
+    /// Whether canoa.cfg names the route, the account's or the host's: a program it cannot be written for is then refused.
+    configured: bool,
     mark: String,
 }
 
@@ -32,17 +35,20 @@ impl Way {
             return Self::by(state, route, id);
         }
         let mark = |made: &str| format!("{} {made}", state.default);
-        if state.standalone && state.default != SYSTEM_ROUTE {
+        let configured = state.default != SYSTEM_ROUTE;
+        if state.standalone && configured {
             let held = held(state, &state.default, "host")?;
             return Ok(Self {
                 network: Some(Arc::clone(&held.network)),
                 mark: mark(&held.definition),
                 _held: Some(held),
+                configured,
                 ..Self::default()
             });
         }
         Ok(Self {
             mark: mark(state.host.get().map_or("", |host| host.definition.as_str())),
+            configured,
             ..Self::default()
         })
     }
@@ -62,6 +68,7 @@ impl Way {
                     "route {route} presents a client certificate, which a program started for the account cannot be given"
                 )
             }),
+            configured: true,
             mark: format!("{route} {}", held.definition),
             _held: Some(held),
         })
@@ -73,6 +80,7 @@ impl Way {
         Self {
             network: Some(network),
             route: Some("corp".to_owned()),
+            configured: true,
             ..Self::default()
         }
     }
@@ -92,43 +100,55 @@ impl Way {
         &self.mark
     }
 
-    /// The proxy variables of a program started for the account; none when it takes this process's network.
+    /// The proxy variables of a program started for the account by the route it names.
     ///
     /// # Errors
     ///
-    /// Variables cannot say what the network needs: a program started without it would leave by another way.
+    /// Variables cannot say what the route needs: a program started without it would leave by another way.
     pub(crate) fn variables(&self) -> Result<Vec<(String, String)>, String> {
-        let Some(network) = &self.network else {
-            return Ok(Vec::new());
-        };
         if let Some(why) = &self.unwritable {
             return Err(why.clone());
         }
-        let variables = crate::network::try_program_variables(network).map_err(|error| {
-            format!(
-                "the proxy the account leaves by cannot be written as variables for the program started for it: {error}"
-            )
-        })?;
-        let proxied = variables.iter().any(|(name, value)| {
-            !value.is_empty()
-                && crate::spawn::PROXY_NAMES
-                    .iter()
-                    .any(|each| name.eq_ignore_ascii_case(each))
-        });
-        // A route with no proxy has to be said: nothing said is read as leave to look for one.
-        Ok(if self.route.is_some() && !proxied {
-            crate::network::session::direct_variables()
-        } else {
-            variables
+        crate::network::route_variables(&self.leaves_by()).map_err(|error| unwritten(&error))
+    }
+
+    /// What a program started for an account that names no route is given beside `env` (set `Some`, removed `None`), by the
+    /// rules of the host's own starter: a proxy it or this process's environment names is kept, and so is `NO_PROXY=*`.
+    ///
+    /// # Errors
+    ///
+    /// The route canoa.cfg names for the host has a proxy that cannot be written as variables. With none named the program is
+    /// started all the same, as any other the host starts, and the log says it.
+    pub(crate) fn additions(
+        &self,
+        env: &[(OsString, Option<OsString>)],
+        clear_env: bool,
+    ) -> Result<Vec<(OsString, Option<OsString>)>, String> {
+        let network = self.leaves_by();
+        crate::spawn::Command::proxy_additions(env, clear_env, || {
+            let endpoints = crate::network::program_endpoints();
+            network.try_child_variables(&endpoints).or_else(|error| {
+                if self.configured {
+                    return Err(unwritten(&error));
+                }
+                tracing::warn!("{}", unwritten(&error));
+                Ok(network.child_variables(&endpoints))
+            })
         })
+    }
+
+    /// The network this way is: the account's route's, else the one in force on this thread.
+    fn leaves_by(&self) -> Arc<Network> {
+        self.network.clone().unwrap_or_else(Network::current)
     }
 
     /// `inner`, whose processes leave this way whichever thread starts them.
     pub(crate) fn spawner(&self, inner: Object<dyn ProcessSpawner>) -> Object<dyn ProcessSpawner> {
-        if self.network.is_none() {
-            return inner;
-        }
-        crate::accounts::spawner::Routed::new(inner, self.clone()).into_object()
+        let way = Self {
+            network: Some(self.leaves_by()),
+            ..self.clone()
+        };
+        crate::accounts::spawner::Routed::new(inner, way).into_object()
     }
 
     /// Runs `call`, work done for the account `id`, this way: what it asks of the network on this thread, and every way of that
@@ -140,6 +160,12 @@ impl Way {
             None => call(),
         }
     }
+}
+
+fn unwritten(error: &NetworkError) -> String {
+    format!(
+        "the proxy the account leaves by cannot be written as variables for the program started for it: {error}"
+    )
 }
 
 thread_local! {

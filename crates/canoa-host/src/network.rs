@@ -94,11 +94,21 @@ pub(crate) fn program_variables(network: &Network) -> Vec<(String, String)> {
     network.child_variables(&program_endpoints())
 }
 
-/// [`program_variables`] that says when the network's proxy cannot be written as variables.
-pub(crate) fn try_program_variables(
+/// What a program that leaves by the route of `network` is told: its proxy, or `NO_PROXY=*` for one that goes direct, since a
+/// program told nothing may look for a proxy.
+///
+/// # Errors
+///
+/// The route has a proxy that cannot be written as variables: a program told less would go direct.
+pub(crate) fn route_variables(
     network: &Network,
 ) -> Result<Vec<(String, String)>, canoa::network::NetworkError> {
-    network.try_child_variables(&program_endpoints())
+    let variables = network.try_child_variables(&program_endpoints())?;
+    Ok(if variables.is_empty() {
+        session::direct_variables()
+    } else {
+        variables
+    })
 }
 
 /// The proxy variables of a program that reaches `urls`.

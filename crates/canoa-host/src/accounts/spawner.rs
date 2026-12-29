@@ -130,7 +130,7 @@ impl canoa::environment::spawner::ProcessSpawnerWrapper for Recording {
 /// A spawner whose processes leave by an account's way, whichever thread starts them: each is given that network's proxy as
 /// variables. By the route the account names, nothing else that names a proxy is left to the program; without one, the host's
 /// starter's own rules hold (a proxy the spec's environment or this process's names is kept, and so is `NO_PROXY=*`). A program
-/// that would need of the network what variables cannot say is not started: it would leave by another path.
+/// that would need of a route canoa.cfg names what variables cannot say is not started: it would leave by another path.
 pub(crate) struct Routed {
     inner: Object<dyn ProcessSpawner>,
     way: Way,
@@ -154,7 +154,6 @@ impl canoa::environment::spawner::ProcessSpawnerWrapper for Routed {
     }
 
     fn spawn(&self, mut spec: SpawnSpec) -> Result<Object<dyn SpawnedProcess>, ProviderError> {
-        let variables = self.way.variables().map_err(canoa::status::unavailable)?;
         let mut named = Environment::new();
         if self.way.route().is_some() {
             for (name, value) in spec.environment.expose().iter() {
@@ -167,10 +166,10 @@ impl canoa::environment::spawner::ProcessSpawnerWrapper for Routed {
                 spec.remove_environment.push(name.to_owned());
                 spec.remove_environment.push(name.to_ascii_uppercase());
             }
-            for (name, value) in variables {
+            for (name, value) in self.way.variables().map_err(canoa::status::unavailable)? {
                 named.insert(name, value);
             }
-        } else if let Some(network) = self.way.network() {
+        } else {
             let mut env: Vec<(OsString, Option<OsString>)> = spec
                 .remove_environment
                 .iter()
@@ -180,11 +179,10 @@ impl canoa::environment::spawner::ProcessSpawnerWrapper for Routed {
                 env.push((OsString::from(name), Some(OsString::from(value))));
                 named.insert(name.clone(), value.clone());
             }
-            let added = crate::spawn::Command::proxy_additions(
-                &env,
-                spec.clear_environment,
-                Arc::clone(network),
-            );
+            let added = self
+                .way
+                .additions(&env, spec.clear_environment)
+                .map_err(canoa::status::unavailable)?;
             for (name, value) in added {
                 let name = name.to_string_lossy().into_owned();
                 match value {
@@ -194,8 +192,6 @@ impl canoa::environment::spawner::ProcessSpawnerWrapper for Routed {
                     None => spec.remove_environment.push(name),
                 }
             }
-        } else {
-            return self.inner.spawn(spec);
         }
         spec.environment = Secret::new(named);
         self.inner.spawn(spec)

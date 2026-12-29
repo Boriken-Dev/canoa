@@ -554,6 +554,30 @@ fn a_socks_upstream_carries_what_a_program_asks_the_session_proxy_for() {
 }
 
 #[test]
+fn a_route_whose_proxy_has_no_form_as_a_variable_is_carried_by_the_sessions_own_proxy() {
+    let (origin, thread) = echo();
+    let socks = StandInSocks::start(origin);
+    let mut settings = NetworkSettings::default();
+    settings.proxy = ProxyChoice::Each {
+        http: None,
+        https: Some(format!("socks5://{}", socks.addr)),
+        all: None,
+    };
+    let mut asked = RouteEffect::new();
+    asked.routes = vec![rule("https-by-socks")];
+    let session = start_with(
+        &asked,
+        None,
+        &Services::default(),
+        &routes(vec![("https-by-socks", settings)]),
+    )
+    .expect("starts");
+    reach(&session, &["reached-by-socks.example.test:443"]);
+    assert_eq!(socks.asked(), ["reached-by-socks.example.test:443"]);
+    let _ = thread.join();
+}
+
+#[test]
 fn the_host_route_is_the_network_the_host_installed_for_its_own_requests() {
     // The session's requests are the process's network's: nothing here installs one, so it is the system's.
     let network: Arc<Network> = Network::current();

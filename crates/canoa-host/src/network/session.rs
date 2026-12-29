@@ -451,16 +451,17 @@ fn start_over(
                     _routes: Vec::new(),
                 });
             }
+            // One that cannot be written is reached through the session's own proxy, below.
             ProxyChoice::Proxy(_) | ProxyChoice::Each { .. } => {
-                return Ok(SessionNetwork {
-                    variables: super::try_program_variables(&network).map_err(|error| {
-                        format!("{named} cannot be given to a program: {error}")
-                    })?,
-                    network,
-                    description: format!("through the proxy of {named}"),
-                    _keep: Keep::Nothing,
-                    _routes: Vec::new(),
-                });
+                if let Ok(variables) = super::route_variables(&network) {
+                    return Ok(SessionNetwork {
+                        variables,
+                        network,
+                        description: format!("through the proxy of {named}"),
+                        _keep: Keep::Nothing,
+                        _routes: Vec::new(),
+                    });
+                }
             }
             _ => {}
         }
@@ -468,6 +469,9 @@ fn start_over(
     let how = if table.is_empty() {
         match &resolved.settings.proxy {
             ProxyChoice::Pac(_) => format!("chosen by the PAC script of {named}"),
+            ProxyChoice::Proxy(_) | ProxyChoice::Each { .. } => {
+                format!("through the proxy of {named}")
+            }
             _ => format!("following {named}"),
         }
     } else {

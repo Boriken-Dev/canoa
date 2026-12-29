@@ -78,3 +78,32 @@ fn a_command_that_runs_no_host_takes_the_default_route_for_an_account_with_none(
         assert_eq!(way.route(), None);
     }
 }
+
+#[test]
+fn a_route_says_no_proxy_only_when_it_goes_direct_and_refuses_one_with_no_form() {
+    let dir = Dir::new("way-no-form");
+    let by = |provider: &str, settings: &str| {
+        let text = format!(
+            "[network.routes.corp]\nprovider = \"{provider}\"\nsettings = {{ {settings} }}\n{WORK}"
+        );
+        Way::of(&state(&dir, &text), "way-1")
+            .expect("opens")
+            .variables()
+    };
+    let direct = by("direct", "").expect("direct");
+    assert_eq!(direct, crate::network::session::direct_variables());
+    for settings in [
+        "https_proxy = \"socks5://socks.test:1080\"",
+        "http_proxy = \"socks5://socks.test:1080\"",
+    ] {
+        let why = by("manual", settings).expect_err("no form");
+        assert!(why.contains("cannot be written as variables"), "{why}");
+    }
+    let both = "http_proxy = \"http://one.test:1\", https_proxy = \"socks5://socks.test:1080\"";
+    let both = by("manual", both).expect("written");
+    assert!(
+        both.iter()
+            .any(|(name, value)| name == "ALL_PROXY" && value.contains("socks.test:1080")),
+        "{both:?}"
+    );
+}
