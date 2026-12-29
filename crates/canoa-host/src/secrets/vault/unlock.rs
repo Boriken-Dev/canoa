@@ -12,6 +12,9 @@
 //! An unlock secret is kept apart from the secrets agents ask for by name, so no request for a secret can reach it, and nothing
 //! here puts it in a log, an error or a listing.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use canoa::secret_provider::{Lock, LockState, SecretProvider, Unlocking};
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -28,11 +31,23 @@ pub(crate) struct EntryLock {
     pub(crate) why: Option<String>,
     /// Whether the host can give it a password (otherwise it asks the person itself).
     pub(crate) takes_secret: bool,
+    /// Whether there is no store yet and that password makes it.
+    pub(crate) makes_store: bool,
     /// The entry and the secret that unlock it without asking, when the settings name them.
     pub(crate) unlock_with: Option<Taken>,
 }
 
 impl EntryLock {
+    fn of(lock: Lock, entry: &Entry) -> Self {
+        Self {
+            state: lock.state,
+            why: lock.why,
+            takes_secret: lock.takes_secret,
+            makes_store: lock.makes_store,
+            unlock_with: entry.unlock_with.clone(),
+        }
+    }
+
     /// The state as the control channel and the settings page carry it.
     pub(crate) fn json(&self) -> serde_json::Value {
         serde_json::json!({
@@ -43,6 +58,7 @@ impl EntryLock {
             },
             "why": self.why,
             "takes_secret": self.takes_secret,
+            "makes_store": self.makes_store,
             "unlock_with": self.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
         })
     }
@@ -68,16 +84,25 @@ fn is_wrong(error: &ProviderError) -> bool {
 
 impl Vault {
     /// The provider of `entry`, its lock state and whether it can be locked at all; `None` when it cannot.
-    fn lockable(&self, settings: &Settings, entry: &Entry, depth: usize) -> Option<LockedProvider> {
+    fn lockable(
+        &self,
+        settings: &Settings,
+        entry_name: &str,
+        entry: &Entry,
+        depth: usize,
+    ) -> Option<LockedProvider> {
         let catalog = self.catalog();
         if !catalog.info(&entry.provider)?.can_lock {
             return None;
         }
-        let Some(provider) = self.instance(&catalog, settings, entry, depth) else {
-            return Some(LockedProvider {
-                provider: None,
-                lock: Lock::unavailable("the provider cannot be made"),
-            });
+        let provider = match self.made(&catalog, settings, entry_name, entry, depth) {
+            Ok(provider) => provider,
+            Err(why) => {
+                return Some(LockedProvider {
+                    provider: None,
+                    lock: Lock::unavailable(why),
+                });
+            }
         };
         let lock = provider
             .lock(self.spawner(), &crate::reach::host())
@@ -90,26 +115,51 @@ impl Vault {
 
     /// What the entry `entry_name` says of its lock, or `None` when its provider cannot be locked.
     pub(crate) fn lock_of(&self, entry_name: &str) -> Option<EntryLock> {
-        let settings = self.settings();
-        let entry = settings.entries.get(entry_name)?;
-        let held = self.lockable(&settings, entry, 0)?;
-        Some(EntryLock {
-            state: held.lock.state,
-            why: held.lock.why,
-            takes_secret: held.lock.takes_secret,
-            unlock_with: entry.unlock_with.clone(),
-        })
+        self.lock_in(&self.settings(), entry_name)
     }
 
-    /// Unlocks `entry_name` from what the host holds, asking no one: by the entry its settings name, then by what the person typed
-    /// before.
+    fn lock_in(&self, settings: &Settings, entry_name: &str) -> Option<EntryLock> {
+        let entry = settings.entries.get(entry_name)?;
+        let held = self.lockable(settings, entry_name, entry, 0)?;
+        Some(EntryLock::of(held.lock, entry))
+    }
+
+    /// What every entry that can be locked says of its lock, by the entry's name: an entry that does not answer in time says so.
+    pub(crate) fn locks(self: &Arc<Self>) -> HashMap<String, EntryLock> {
+        let settings = Arc::new(self.settings());
+        let catalog = self.catalog();
+        let mut lockable: Vec<String> = Vec::new();
+        for (name, entry) in &settings.entries {
+            if catalog
+                .info(&entry.provider)
+                .is_some_and(|info| info.can_lock)
+            {
+                lockable.push(name.clone());
+            }
+        }
+        let mut answers = self.ask_each("lock", &settings, lockable.clone(), Self::lock_in);
+        let mut locks = HashMap::new();
+        for name in lockable {
+            let lock = answers.remove(&name).unwrap_or_else(|| {
+                let entry = settings.entries.get(&name)?;
+                Some(EntryLock::of(Lock::unavailable(self.no_answer()), entry))
+            });
+            if let Some(lock) = lock {
+                locks.insert(name, lock);
+            }
+        }
+        locks
+    }
+
+    /// Unlocks `entry_name`, as the person asked, from what the host holds and asking nothing: by the entry its settings name, then by
+    /// what the person typed before. Only this makes a store that is not there yet, and only from the entry its settings name.
     ///
     /// # Errors
     ///
     /// Why it cannot be opened at all (unavailable, or the secret another entry gave is wrong), in words that hold no secret.
     pub(crate) fn open_quietly(&self, entry_name: &str) -> Result<Opened, String> {
         let settings = self.settings();
-        self.open_in(&settings, entry_name, 0)
+        self.open_in(&settings, entry_name, 0, true)
     }
 
     pub(super) fn open_in(
@@ -117,12 +167,13 @@ impl Vault {
         settings: &Settings,
         entry_name: &str,
         depth: usize,
+        makes: bool,
     ) -> Result<Opened, String> {
         let entry = settings
             .entries
             .get(entry_name)
             .ok_or_else(|| format!("there is no provider entry {entry_name}"))?;
-        let Some(held) = self.lockable(settings, entry, depth) else {
+        let Some(held) = self.lockable(settings, entry_name, entry, depth) else {
             return Ok(Opened::Yes);
         };
         let Some(provider) = held.provider else {
@@ -135,7 +186,7 @@ impl Vault {
         }
         // A store that asks the person in a window of its own has no secret to give it, and opening that window is the person's
         // doing: a request for some other secret never does.
-        if !held.lock.takes_secret {
+        if !held.lock.takes_secret || (held.lock.makes_store && !makes) {
             return Ok(Opened::NeedsSecret);
         }
         if let Some(taken) = &entry.unlock_with {
@@ -166,7 +217,9 @@ impl Vault {
                 "the secret that unlocks an entry is not held"
             );
         }
-        if let Some(remembered) = self.remembered_unlock(entry_name) {
+        if !held.lock.makes_store
+            && let Some(remembered) = self.remembered_unlock(entry_name)
+        {
             return match provider.unlock(
                 Unlocking::with(remembered.as_str()),
                 self.spawner(),
@@ -225,16 +278,13 @@ impl Vault {
             .inspect(|()| crate::setup::changed())
     }
 
-    fn lockable_provider(
-        &self,
-        entry_name: &str,
-    ) -> Result<std::sync::Arc<dyn SecretProvider>, String> {
+    fn lockable_provider(&self, entry_name: &str) -> Result<Arc<dyn SecretProvider>, String> {
         let settings = self.settings();
         let entry = settings
             .entries
             .get(entry_name)
             .ok_or_else(|| format!("there is no provider entry {entry_name}"))?;
-        self.lockable(&settings, entry, 0)
+        self.lockable(&settings, entry_name, entry, 0)
             .ok_or_else(|| format!("{entry_name} cannot be locked"))?
             .provider
             .ok_or_else(|| format!("the provider entry {entry_name} cannot be reached"))
@@ -289,7 +339,7 @@ impl Vault {
         if !locked {
             return first;
         }
-        match self.open_in(settings, entry_name, depth) {
+        match self.open_in(settings, entry_name, depth, false) {
             Ok(Opened::Yes) => call(provider),
             Ok(Opened::NeedsSecret) => first,
             Err(why) => {
@@ -302,6 +352,6 @@ impl Vault {
 
 /// A provider with its lock state.
 struct LockedProvider {
-    provider: Option<std::sync::Arc<dyn SecretProvider>>,
+    provider: Option<Arc<dyn SecretProvider>>,
     lock: Lock,
 }

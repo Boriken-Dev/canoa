@@ -38,6 +38,13 @@ pub const SPANISH: &[(&str, &str)] = &[
         "Definir el secreto {name} en {provider}",
     ),
     ("Unlock {provider}", "Desbloquear {provider}"),
+    ("Make the vault {provider}", "Crear la bóveda {provider}"),
+    (
+        "the two passwords are not the same, so nothing was made",
+        "las dos contraseñas no son iguales, así que no se creó nada",
+    ),
+    ("New password", "Contraseña nueva"),
+    ("The same password again", "La misma contraseña otra vez"),
     ("Value", "Valor"),
     ("Password", "Contraseña"),
     ("Keep it", "Conservarlo"),

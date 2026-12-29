@@ -24,8 +24,10 @@ impl Offered {
     pub fn reaches_out(&self) -> bool;       // it reads what another program or machine shares, which may ask a person
     pub fn asks_for_agents(&self, settings: &Value) -> bool;          // the entry lets a program an agent started ask: the host's to look at
     pub fn settled(&self, home: &Path) -> Option<(&str, String)>;     // the setting an entry leaves to the host: the file of the key it is known by
-    pub fn open(&self, settings: &Value) -> Result<GuacaraSecrets, String>;   // refused settings say why, never their value
+    pub fn check(&self, settings: &Value) -> Result<(), String>;      // refused settings say why, never their value; opens and keeps nothing
+    pub fn open(&self, place: &str, settings: &Value) -> Result<GuacaraSecrets, String>;   // `place`: whose entry it is, one vault for each
 }
+pub fn close(place: &str);                   // lets go of the vault opened there, which locks it: an entry that was removed
 pub struct GuacaraSecrets;                   // the `secret_provider`; Clone, Debug
 ```
 
@@ -38,7 +40,9 @@ pub struct GuacaraSecrets;                   // the `secret_provider`; Clone, De
 - **`names`**: the items the host made are `names`; every other is in `others`, with its title and public user name. Sessions and items with no kind are left out without `use_sessions`. Never a value.
 - **`put`** makes an item of kind `token` with the secret in the field `token` and a public field called after the program (`canoa`), which says the item is the host's; it replaces the value of such an item. An item without that mark is refused by `put` and `forget`, as is a `put` to one field; with `change_others` they are changed, in the item's main field when none is named, and removed. A field alone is never forgotten. A vault that only reads is `UNSUPPORTED`. A change by somebody else between the look and the write is `BUSY`.
 - **Nobody is asked.** A call never opens a prompt or a window; the program or machine at the other end of `guacara-remote` may ask its own person. `unlock` with a secret gives it to the vault (`BAD_VALUE` when it is not the one); without one, for a vault the system unlocks in a window of its own, it shows that window and waits at most 120 s.
-- **What is unlocked stays so for the program**, not for the instance: one library for each registry and settings, the last 32 of them. Guácara's cache is off: how long a value is kept is the entry's to say.
+- **A vault that is not made yet** (a sealed file with `create`) is `Lock::not_made`: `unlock` with a secret runs its action `set_up`. One whose action asks for more than one password is locked and takes none.
+- **A second step to sign in** is not carried: it is `GONE`, naming an API key.
+- **What is unlocked stays so for the program**, not for the instance: one library for each `place`, closed when that place is opened with other settings or by `close`; the 32 used last. Guácara's cache is off: how long a value is kept is the entry's to say.
 - A value another program gives for one call alone comes with an end of 1 s, since a host takes 0 for one that has ended.
 
 ## Gotchas

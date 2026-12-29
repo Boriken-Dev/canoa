@@ -36,13 +36,25 @@ enum Maker {
 
 impl Maker {
     // typed-boundary: free-form the provider names its settings
-    fn instance(&self, config: &Map<String, Value>) -> Result<Arc<dyn SecretProvider>, String> {
+    fn instance(
+        &self,
+        place: &str,
+        config: &Map<String, Value>,
+    ) -> Result<Arc<dyn SecretProvider>, String> {
         match self {
             Self::Own(registry, key) => instantiate(registry, key, config),
             Self::Guacara(offered) => {
                 let settings = to_guatiao(&Value::Object(config.clone()))?;
-                Ok(Arc::new(offered.open(&settings)?))
+                Ok(Arc::new(offered.open(place, &settings)?))
             }
+        }
+    }
+
+    // typed-boundary: free-form the provider names its settings
+    fn check(&self, config: &Map<String, Value>) -> Result<(), String> {
+        match self {
+            Self::Own(registry, key) => instantiate(registry, key, config).map(drop),
+            Self::Guacara(offered) => offered.check(&to_guatiao(&Value::Object(config.clone()))?),
         }
     }
 }
@@ -338,11 +350,14 @@ impl Catalog {
         // Guácara's say what they find in no other way than by their items.
         let own = |offered: &&Offered| matches!(offered.maker, Maker::Own(..));
         for offered in self.offered.iter().filter(own) {
-            let asked = offered.maker.instance(&Map::new()).and_then(|provider| {
-                provider
-                    .discover(spawner(), reach)
-                    .map_err(|error| error.message().to_owned())
-            });
+            let asked = offered
+                .maker
+                .instance("", &Map::new())
+                .and_then(|provider| {
+                    provider
+                        .discover(spawner(), reach)
+                        .map_err(|error| error.message().to_owned())
+                });
             let instances = match asked {
                 Ok(instances) => instances,
                 Err(why) => {
@@ -408,17 +423,33 @@ impl Catalog {
     }
 
     /// An instance of provider `id` from `config`, its settings as an entry holds them with any other secret they name resolved.
+    /// `place` names the entry in this program: what is unlocked in it stays so for the next instance with the same settings, and
+    /// other settings close it.
+    // typed-boundary: free-form the provider names its settings
     pub(crate) fn instance(
         &self,
         id: &str,
+        place: &str,
         config: &Map<String, Value>,
     ) -> Result<Arc<dyn SecretProvider>, String> {
-        let offered = self
-            .offered
-            .iter()
-            .find(|offered| offered.id == id)
-            .ok_or_else(|| format!("this host has no secret provider {id}"))?;
-        offered.maker.instance(config)
+        self.maker(id)?.instance(place, config)
+    }
+
+    /// Whether provider `id` takes `config`, which opens nothing and leaves what is open as it is.
+    ///
+    /// # Errors
+    ///
+    /// Why it does not, without a value.
+    // typed-boundary: free-form the provider names its settings
+    pub(crate) fn check(&self, id: &str, config: &Map<String, Value>) -> Result<(), String> {
+        self.maker(id)?.check(config)
+    }
+
+    fn maker(&self, id: &str) -> Result<&Maker, String> {
+        let offered = self.offered.iter().find(|offered| offered.id == id);
+        offered
+            .map(|offered| &offered.maker)
+            .ok_or_else(|| format!("this host has no secret provider {id}"))
     }
 
     fn guacara(&self, id: &str) -> Option<&canoa_guacara::Offered> {
@@ -482,11 +513,11 @@ mod tests {
     #[test]
     fn an_instance_takes_the_settings_its_schema_declares_and_no_other() {
         let catalog = Catalog::built_in();
-        assert!(catalog.instance("system", &Map::new()).is_ok());
+        assert!(catalog.instance("system", "t", &Map::new()).is_ok());
         let mut surprise = Map::new();
         surprise.insert("surprise".to_owned(), json!(1));
-        assert!(catalog.instance("system", &surprise).is_err());
-        assert!(catalog.instance("form", &surprise).is_err());
-        assert!(catalog.instance("ghost", &Map::new()).is_err());
+        assert!(catalog.instance("system", "t", &surprise).is_err());
+        assert!(catalog.check("form", &surprise).is_err());
+        assert!(catalog.instance("ghost", "t", &Map::new()).is_err());
     }
 }

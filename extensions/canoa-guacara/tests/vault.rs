@@ -52,7 +52,7 @@ fn open_with(name: &str, password: Option<&str>, on: &[&str]) -> GuacaraSecrets 
     for switch in on {
         table[*switch] = true.into();
     }
-    let vault = provider("guacara-guacara_secrets_memory").open(&settings(&table));
+    let vault = provider("guacara-guacara_secrets_memory").open(name, &settings(&table));
     vault.expect("opens")
 }
 
@@ -138,9 +138,9 @@ fn a_secret_setting_comes_from_another_entry_and_the_identity_from_the_host() {
 #[test]
 fn settings_that_are_refused_say_so_without_their_value() {
     let far = provider("guacara-remote");
-    let refused = far.open(&settings(&json!({"address": "127.0.0.1:1"})));
+    let refused = far.check(&settings(&json!({"address": "127.0.0.1:1"})));
     assert!(refused.expect_err("no id").contains("peer"));
-    let refused = far.open(&settings(&json!({"adress": MARKER})));
+    let refused = far.check(&settings(&json!({"adress": MARKER})));
     let why = refused.expect_err("no such setting");
     assert!(why.contains("adress") && !why.contains(MARKER), "{why}");
 }
@@ -280,7 +280,7 @@ fn what_is_held_back_says_which_setting_lets_it_and_the_form_has_it() {
     let far = provider("guacara-remote");
     assert!(!far.asks_for_agents(&settings(&json!({}))));
     assert!(far.asks_for_agents(&settings(&json!({"ask_for_agents": true}))));
-    let wrong = provider("guacara-file").open(&settings(&json!({"use_sessions": "yes"})));
+    let wrong = provider("guacara-file").check(&settings(&json!({"use_sessions": "yes"})));
     assert!(wrong.expect_err("not a word").contains("use_sessions"));
 }
 
@@ -299,4 +299,75 @@ fn a_vault_unlocked_for_one_call_is_open_for_the_next_and_not_for_other_settings
     assert_eq!(get(&vault(), "mail").unwrap().as_deref(), Some(MARKER));
     let other = open("unlocked too", Some("open-sesame"));
     assert_eq!(state(&other), LockState::Locked);
+}
+
+/// A file of the test's own, removed with its folder.
+struct Dir(std::path::PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("canoa-guacara-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a directory");
+        Self(dir)
+    }
+
+    fn vault(&self, place: &str, file: &str) -> GuacaraSecrets {
+        let path = self.0.join(file).to_string_lossy().into_owned();
+        let vault =
+            provider("guacara-file").open(place, &settings(&json!({"path": path, "create": true})));
+        vault.expect("opens")
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_sealed_file_is_made_by_the_password_it_is_first_unlocked_with() {
+    let dir = Dir::new("made");
+    let vault = || dir.vault("made", "mine.sealed");
+    let lock = vault().lock(spawner(), &NoReach).unwrap();
+    assert!(lock.state == LockState::Locked && lock.takes_secret && lock.makes_store);
+    assert!(!dir.0.join("mine.sealed").exists(), "asking makes nothing");
+    let empty = vault().unlock(Unlocking::with(""), spawner(), &NoReach);
+    empty.expect_err("no password");
+    assert!(!dir.0.join("mine.sealed").exists());
+    vault()
+        .unlock(Unlocking::with("open-sesame"), spawner(), &NoReach)
+        .unwrap();
+    assert_eq!(state(&vault()), LockState::Unlocked);
+    put(&vault(), "api", MARKER).unwrap();
+    assert_eq!(get(&vault(), "api").unwrap().as_deref(), Some(MARKER));
+
+    // Closed, it is a vault like any other: the password opens it and makes nothing.
+    canoa_guacara::close("made");
+    let lock = vault().lock(spawner(), &NoReach).unwrap();
+    assert!(lock.state == LockState::Locked && lock.takes_secret && !lock.makes_store);
+    let wrong = vault().unlock(Unlocking::with("guess"), spawner(), &NoReach);
+    assert_eq!(status(wrong), Status::GUATIAO_ERR_BAD_VALUE);
+    vault()
+        .unlock(Unlocking::with("open-sesame"), spawner(), &NoReach)
+        .unwrap();
+    assert_eq!(get(&vault(), "api").unwrap().as_deref(), Some(MARKER));
+}
+
+#[test]
+fn an_entry_whose_settings_change_lets_go_of_the_vault_it_had_open() {
+    let dir = Dir::new("changed");
+    let open = |place: &str, file: &str| dir.vault(place, file);
+    open("mine", "one.sealed")
+        .unlock(Unlocking::with("open-sesame"), spawner(), &NoReach)
+        .unwrap();
+    assert_eq!(state(&open("mine", "one.sealed")), LockState::Unlocked);
+    assert_eq!(
+        state(&open("another", "one.sealed")),
+        LockState::Locked,
+        "what one entry has open is not open for another"
+    );
+    assert_eq!(state(&open("mine", "two.sealed")), LockState::Locked);
+    assert_eq!(state(&open("mine", "one.sealed")), LockState::Locked);
 }

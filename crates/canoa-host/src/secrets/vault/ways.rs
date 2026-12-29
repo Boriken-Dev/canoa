@@ -1,48 +1,66 @@
-//! Which entries reach the same vault, for the list alone: a vault is shown once, and copies of it that differ are marked.
+//! Which entries reach the same vault, for the list alone: what two entries reach is shown once, and copies that differ are marked.
+
+use std::collections::HashSet;
 
 use canoa::secret_provider::VaultMark;
 
-/// What each entry listed so far says its names are of.
+/// What each entry listed so far says its names are of, and the names themselves.
 #[derive(Default)]
-pub(super) struct Ways(Vec<(String, Vec<VaultMark>)>);
+pub(super) struct Ways(Vec<Way>);
 
-/// Which of the vaults of one entry an earlier entry shows already, as how their names begin.
-pub(super) struct Way {
-    shown: Vec<String>,
+struct Way {
+    entry: String,
     marks: Vec<VaultMark>,
+    names: HashSet<String>,
 }
 
-/// The vault `name` is of: the one with the longest beginning that fits.
-fn of<'a>(marks: &'a [VaultMark], name: &str) -> Option<&'a VaultMark> {
-    let fit = marks.iter().filter(|mark| name.starts_with(&mark.prefix));
-    fit.max_by_key(|mark| mark.prefix.len())
+impl Way {
+    /// The vault `name` is of: the one with the longest beginning that fits.
+    fn of(&self, name: &str) -> Option<&VaultMark> {
+        let fit = self
+            .marks
+            .iter()
+            .filter(|mark| name.starts_with(&mark.prefix));
+        fit.max_by_key(|mark| mark.prefix.len())
+    }
 }
 
 impl Ways {
-    /// Adds an entry with the vaults it reaches.
-    pub(super) fn way(&mut self, entry: &str, marks: Vec<VaultMark>) -> Way {
-        let earlier = |mark: &&VaultMark| {
-            let mut all = self.0.iter().flat_map(|(_, marks)| marks);
-            all.any(|seen| (&seen.id, &seen.revision) == (&mark.id, &mark.revision))
-        };
-        let shown = marks.iter().filter(earlier);
-        let shown = shown.map(|mark| mark.prefix.clone()).collect();
-        self.0.push((entry.to_owned(), marks.clone()));
-        Way { shown, marks }
+    /// Adds an entry with the vaults it reaches, before its names.
+    pub(super) fn way(&mut self, entry: &str, marks: Vec<VaultMark>) {
+        self.0.push(Way {
+            entry: entry.to_owned(),
+            marks,
+            names: HashSet::new(),
+        });
     }
 
-    /// Whether an earlier entry shows what `name` names in this one.
-    pub(super) fn is_shown(&self, way: &Way, name: &str) -> bool {
-        of(&way.marks, name).is_some_and(|mark| way.shown.contains(&mark.prefix))
+    /// Takes note of `name` of the entry added last; whether an earlier entry lists the same item of the same vault. One that an
+    /// earlier entry reaches and does not list is not hidden.
+    pub(super) fn is_shown(&mut self, name: &str) -> bool {
+        let Some((last, earlier)) = self.0.split_last_mut() else {
+            return false;
+        };
+        last.names.insert(name.to_owned());
+        let Some(mark) = last.of(name) else {
+            return false;
+        };
+        let rest = &name[mark.prefix.len()..];
+        earlier.iter().any(|way| {
+            way.marks.iter().any(|seen| {
+                (&seen.id, &seen.revision) == (&mark.id, &mark.revision)
+                    && way.names.contains(&format!("{}{rest}", seen.prefix))
+            })
+        })
     }
 
     /// Whether `name` of `entry` is of a vault that another entry has with another content.
     pub(super) fn is_copy(&self, entry: &str, name: &str) -> bool {
-        let marks = self.0.iter().find(|(each, _)| each == entry);
-        let Some(mark) = marks.and_then(|(_, marks)| of(marks, name)) else {
+        let way = self.0.iter().find(|way| way.entry == entry);
+        let Some(mark) = way.and_then(|way| way.of(name)) else {
             return false;
         };
-        let mut all = self.0.iter().flat_map(|(_, marks)| marks);
+        let mut all = self.0.iter().flat_map(|way| &way.marks);
         all.any(|other| other.id == mark.id && other.revision != mark.revision)
     }
 }
@@ -52,19 +70,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_vault_reached_twice_is_shown_once_and_a_copy_that_differs_is_marked() {
+    fn an_item_reached_twice_is_shown_once_and_a_copy_that_differs_is_marked() {
         let mut ways = Ways::default();
-        let file = ways.way("file", vec![VaultMark::new("", "home", "3")]);
+        ways.way("file", vec![VaultMark::new("", "home", "3")]);
+        assert!(!ways.is_shown("mail"));
         let through = vec![
             VaultMark::new("home/", "home", "3"),
             VaultMark::new("old/", "home", "2"),
             VaultMark::new("work/", "work", "1"),
         ];
-        let app = ways.way("app", through);
-        assert!(!ways.is_shown(&file, "mail"));
-        assert!(ways.is_shown(&app, "home/mail"));
+        ways.way("app", through);
+        assert!(ways.is_shown("home/mail"));
+        // The entry before this one holds the vault and does not list this item, so this is the only place it is seen.
+        assert!(!ways.is_shown("home/logon"));
         for name in ["old/mail", "work/mail", "homely/mail"] {
-            assert!(!ways.is_shown(&app, name), "{name}");
+            assert!(!ways.is_shown(name), "{name}");
         }
         assert!(ways.is_copy("file", "mail") && ways.is_copy("app", "old/mail"));
         assert!(!ways.is_copy("app", "work/mail") && !ways.is_copy("app", "homely/mail"));

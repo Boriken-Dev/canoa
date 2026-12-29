@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use canoa::connection_layer::{
-    Keep, PASSWORD_FIELD, Unlocking, VALUE_FIELD, Vault as VaultSeam, VaultError,
+    Keep, PASSWORD_AGAIN_FIELD, PASSWORD_FIELD, Unlocking, VALUE_FIELD, Vault as VaultSeam,
+    VaultError,
 };
 use canoa::settings_section::SECRET_PLACEHOLDER;
 use serde::Serialize;
@@ -20,7 +21,7 @@ use zeroize::Zeroizing;
 
 use super::builtin::{FILE, SYSTEM};
 use super::prompt::{self, KeepChoice};
-use super::vault::{Opened, Row, Vault};
+use super::vault::{EntryLock, Opened, Row, Vault};
 use crate::control::Files;
 
 /// One discovered entry of `secrets/providers`, in the shape of a configured one with the fields it has no value for null.
@@ -102,8 +103,14 @@ impl VaultSeam for Seam {
     }
 
     fn list(&self) -> Value {
+        let listing = self.vault.listing();
+        let unread = listing
+            .unread
+            .iter()
+            .map(|each| json!({"provider": each.provider, "why": each.why}));
         json!({
-            "secrets": self.vault.rows().iter().map(Row::json).collect::<Vec<_>>(),
+            "secrets": listing.rows.iter().map(Row::json).collect::<Vec<_>>(),
+            "unread": unread.collect::<Vec<_>>(),
             "keeps": self.vault.keeps().into_iter().map(|keep| json!({"id": keep.id(), "label": keep.label()})).collect::<Vec<_>>(),
         })
     }
@@ -152,11 +159,12 @@ impl VaultSeam for Seam {
                     schema.redact(&entry.config).unwrap_or_else(|_| hidden())
                 })
         };
+        let locks = vault.locks();
         let mut entries: Vec<Value> = vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
             "name": name, "kind": "secret_provider", "origin": "configured", "capabilities": abilities(&entry.provider),
             "provider": entry.provider, "keep": entry.keep.id(),
             "settings": shown(&entry),
-            "lock": vault.lock_of(&name).map(|lock| lock.json()),
+            "lock": locks.get(&name).map(EntryLock::json),
             "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
             "from": entry.from.iter().map(|(setting, taken)| (
                 setting.clone(), json!({"entry": taken.entry, "name": taken.name}),
@@ -274,7 +282,7 @@ impl VaultSeam for Seam {
             .info
             .can_store;
         let keeps = (!keeps_itself).then(|| self.typed_keeps());
-        prompt::form(VALUE_FIELD, "Value", keeps.as_deref()).map_err(VaultError::Refused)
+        prompt::form((VALUE_FIELD, "Value"), None, keeps.as_deref()).map_err(VaultError::Refused)
     }
 
     fn set(&self, provider: &str, name: &str, value: &[u8], keep: &str) -> Result<(), String> {
@@ -312,7 +320,16 @@ impl VaultSeam for Seam {
         // The password, and how long to keep it so that the entry is opened again without asking if it locks again. Keeping it
         // "once" keeps nothing, which is all a store that stays unlocked needs.
         let keeps = self.typed_keeps();
-        prompt::form(PASSWORD_FIELD, "Password", Some(&keeps))
+        if lock.makes_store {
+            return prompt::form(
+                (PASSWORD_FIELD, "New password"),
+                Some((PASSWORD_AGAIN_FIELD, "The same password again")),
+                Some(&keeps),
+            )
+            .map(Unlocking::Making)
+            .map_err(VaultError::Refused);
+        }
+        prompt::form((PASSWORD_FIELD, "Password"), None, Some(&keeps))
             .map(Unlocking::Password)
             .map_err(VaultError::Refused)
     }

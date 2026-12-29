@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use canoa::brand::PROGRAM;
 use canoa::secret_provider::ProviderInfo;
+use guacara::InstanceSettings;
 use guacara::guacara_api::{SecretProvider, SettingUse};
 use guatiao::library::Registry;
 use guatiao::library::kind::Offer;
@@ -28,7 +29,7 @@ pub const SWITCHES: [Switch; 3] = [
     Switch {
         name: "use_sessions",
         title: "Use browser sessions too",
-        description: "Items of kind session, such as a browser's sign-in, and items that do not say what they are can be used like any other secret of this vault. An agent still asks you for each.",
+        description: "Items of kind session, such as a browser's sign-in, and items that do not say what they are can be used like any other secret of this vault. Whether an agent asks you first is what its permissions say, as for any secret: with full access it does not ask.",
         only_out: false,
     },
     Switch {
@@ -216,21 +217,42 @@ impl Offered {
         Some((setting, file.to_string_lossy().into_owned()))
     }
 
-    /// The vault that `settings`, a map as an entry holds them, open. It is one for the whole program: what is unlocked in it stays so
-    /// for the next call with the same settings.
+    /// The vault that `settings`, a map as an entry holds them, open. It is one for the whole program under `place`, which says whose
+    /// entry it is: what is unlocked in it stays so for the next call with the same settings, and other settings or [`close`](crate::close)
+    /// lock it.
     ///
     /// # Errors
     ///
     /// Why the settings are refused, without a value of theirs.
     // typed-boundary: free-form the provider names its settings
-    pub fn open(&self, settings: &Value) -> Result<GuacaraSecrets, String> {
+    pub fn open(&self, place: &str, settings: &Value) -> Result<GuacaraSecrets, String> {
+        let (instance, lets) = self.read(settings)?;
+        GuacaraSecrets::open(place, &self.registry, instance, &self.info, lets)
+    }
+
+    /// Whether an entry can have these `settings`. Opens nothing and keeps nothing.
+    ///
+    /// # Errors
+    ///
+    /// Why the settings are refused, without a value of theirs.
+    // typed-boundary: free-form the provider names its settings
+    pub fn check(&self, settings: &Value) -> Result<(), String> {
+        let (instance, _) = self.read(settings)?;
+        crate::vault::made(&self.registry, instance).map(drop)
+    }
+
+    // typed-boundary: free-form the provider names its settings
+    fn read(&self, settings: &Value) -> Result<(InstanceSettings, Lets), String> {
         let mut settings = match TryAsRef::<Map>::try_as_ref(settings) {
             Some(settings) => settings.clone(),
             None if settings.tag() == Ok(Tag::GUATIAO_NULL) => Map::new(),
             None => return Err("the settings are not a table".to_owned()),
         };
         let lets = self.lets(&mut settings)?;
-        GuacaraSecrets::open(&self.registry, &self.provider, settings, &self.info, lets)
+        let mut instance = InstanceSettings::default();
+        self.provider.clone_into(&mut instance.provider);
+        instance.settings = settings;
+        Ok((instance, lets))
     }
 }
 

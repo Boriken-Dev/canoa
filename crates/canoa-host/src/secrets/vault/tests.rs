@@ -8,6 +8,7 @@
 
 use canoa::reach::HostReach;
 use std::collections::HashMap;
+use std::sync::Condvar;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use canoa::secret_provider::{
@@ -35,6 +36,17 @@ struct ManagerSettings {
     /// What it takes to open: when set, no key opens it.
     #[schema(sensitive)]
     key: Option<String>,
+    /// Whether a listing of it waits until the test calls [`answer`] with its tag.
+    #[map(default)]
+    waits: bool,
+}
+
+/// The tags of the stand-ins that need wait no longer.
+static ANSWERING: (Mutex<Vec<String>>, Condvar) = (Mutex::new(Vec::new()), Condvar::new());
+
+fn answer(tag: &str) {
+    lock(&ANSWERING.0).push(tag.to_owned());
+    ANSWERING.1.notify_all();
 }
 
 static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -235,6 +247,18 @@ impl SecretProvider for Reader {
         _: Object<dyn ProcessSpawner>,
         _reach: &dyn HostReach,
     ) -> Result<Names, ProviderError> {
+        lock(&CALLS).push(self.settings.tag.clone());
+        if self.settings.waits {
+            let tag = &self.settings.tag;
+            let answering = lock(&ANSWERING.0);
+            // A test that failed calls nobody: the thread ends all the same.
+            let _ended =
+                ANSWERING
+                    .1
+                    .wait_timeout_while(answering, Duration::from_secs(60), |tags| {
+                        !tags.contains(tag)
+                    });
+        }
         let mut names: Vec<String> = self.held().into_keys().collect();
         names.sort();
         Ok(Names::new(names))
@@ -393,6 +417,54 @@ fn rig(section: Value) -> Rig {
         Arc::new(move || read.load(Ordering::SeqCst)),
     );
     Rig { vault, clock }
+}
+
+#[test]
+fn an_entry_that_does_not_answer_in_time_says_so_holds_up_no_other_and_is_not_asked_twice_at_once()
+{
+    let reader = |tag: &str, waits: bool| {
+        let values = json!({"token": VALUE}).to_string();
+        json!({"provider": "reader", "tag": tag, "values": values, "waits": waits})
+    };
+    let mut rig = rig(json!({"providers": {
+        "quick": reader("quick", false),
+        "slow": reader("slow", true),
+    }}));
+    Arc::get_mut(&mut rig.vault)
+        .expect("nobody else's")
+        .patience = Duration::from_secs(3);
+    // Canoa's own entries are asked too, and another test may be holding up the store of one of them.
+    let own = |provider: &str| ["quick", "slow"].contains(&provider);
+    let ask = |vault: &Arc<Vault>| {
+        let mut listing = vault.listing();
+        listing.rows.retain(|row| own(&row.provider));
+        listing.unread.retain(|each| own(&each.provider));
+        listing
+    };
+    let listing = ask(&rig.vault);
+    let rows: Vec<&str> = listing
+        .rows
+        .iter()
+        .map(|row| row.provider.as_str())
+        .collect();
+    assert_eq!(rows, ["quick"]);
+    assert_eq!(listing.unread.len(), 1);
+    assert_eq!(listing.unread[0].provider, "slow");
+    assert!(listing.unread[0].why.contains("did not answer"));
+    assert_eq!(ask(&rig.vault).unread, listing.unread);
+    assert_eq!(calls("slow"), 1, "it is still being asked");
+    answer("slow");
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    // The thread that asks holds the vault until it ends.
+    while Arc::strong_count(&rig.vault) > 1 {
+        assert!(std::time::Instant::now() < until, "the question never ends");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!rig.vault.is_late("names", "slow"));
+    Arc::get_mut(&mut rig.vault)
+        .expect("nobody else's")
+        .patience = Duration::from_secs(60);
+    assert_eq!(ask(&rig.vault).unread, []);
 }
 
 /// A made-up value no real secret looks like, so a leak is found by its text.

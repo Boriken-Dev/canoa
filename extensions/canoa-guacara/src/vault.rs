@@ -3,7 +3,7 @@
 
 use alloc::borrow::Cow;
 use core::time::Duration;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use canoa::brand::PROGRAM;
 use canoa::reach::HostReach;
@@ -16,12 +16,13 @@ use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use guacara::guacara_api::question::{MAX_TEXT, plain};
 use guacara::guacara_api::{
-    Caller, Field, ItemInfo, Listing, LockState, Looking, Outcome, Reference, Removing,
-    Unlocking as Opening, VaultInfo, Writing,
+    Acting, Caller, Field, ItemInfo, Listing, Lock as Standing, LockState, Looking, Outcome,
+    Reference, Removing, Unlocking as Opening, VaultInfo, Writing,
 };
 use guacara::{Error, Guacara, InstanceSettings, Settings, field_of};
-use guatiao::Map;
 use guatiao::library::Registry;
+use guatiao::schema::SchemaRef;
+use guatiao::{Map, Secret, ToValue, Value};
 
 /// How long the system's own window for a vault is waited for.
 const WINDOW: Duration = Duration::from_secs(120);
@@ -35,19 +36,40 @@ const SESSION_HELD_BACK: &str = "that item is a session of the computer that mad
 /// The most pages a listing is followed for, so that a store that always has one more ends.
 const MAX_PAGES: usize = 1000;
 
-/// How many vaults with settings of their own stay ready; past it the one opened first is let go, and locked with that.
+/// How many vaults stay ready; past it the one used longest ago is let go, and locked with that.
 const MOST_KEPT: usize = 32;
 /// The name of the one instance each library has.
 const VAULT: &str = "vault";
+/// The action a vault that is not made yet offers, by the name every provider of the kind gives it.
+const SET_UP: &str = "set_up";
+const NOT_MADE: &str = "there is no vault here yet: the password you give it makes it";
 
 struct Kept {
+    /// Which entry of which host it is.
+    place: String,
     registry: Arc<Registry>,
     instance: InstanceSettings,
     library: Guacara,
 }
 
-/// The libraries in use, with the vaults that were unlocked in them.
+/// The libraries in use, with the vaults that were unlocked in them, the one used last at the end.
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+
+fn kept() -> MutexGuard<'static, Vec<Kept>> {
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Lets go of the vault kept under `place`, and locks it with that once no call uses it.
+pub fn close(place: &str) {
+    let gone = take(&mut kept(), place);
+    // Outside the lock: a vault may have something to end.
+    drop(gone);
+}
+
+fn take(kept: &mut Vec<Kept>, place: &str) -> Option<Kept> {
+    let at = kept.iter().position(|held| held.place == place)?;
+    Some(kept.remove(at))
+}
 
 /// The library's words, which name an item or a setting and hold no value.
 fn said(error: &Error) -> String {
@@ -58,38 +80,65 @@ fn gone(error: &Error) -> ProviderError {
     unavailable(said(error))
 }
 
-fn library(registry: &Arc<Registry>, instance: InstanceSettings) -> Result<Guacara, String> {
-    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(held) = kept
-        .iter()
-        .find(|held| Arc::ptr_eq(&held.registry, registry) && held.instance == instance)
-    {
-        return Ok(held.library.clone());
-    }
+/// A library over one instance. Says what is wrong with the settings now, and opens nothing.
+pub(crate) fn made(
+    registry: &Arc<Registry>,
+    instance: InstanceSettings,
+) -> Result<Guacara, String> {
     let mut settings = Settings::default();
     // How long a value is kept is the entry's to say.
     settings.cache.enabled = false;
-    settings
-        .instances
-        .insert(VAULT.to_owned(), instance.clone());
+    settings.instances.insert(VAULT.to_owned(), instance);
     let library = Guacara::builder()
         .lends(Arc::clone(registry))
         .settings(settings)
         .waits_for_window(WINDOW, |_| {})
         .build()
         .map_err(|error| said(&error))?;
-    // Says what is wrong with the settings now, and opens nothing.
     library
         .describe(VAULT, &caller(false))
         .map_err(|error| said(&error))?;
-    if kept.len() >= MOST_KEPT {
-        kept.remove(0);
+    Ok(library)
+}
+
+/// The library kept under `place` when its settings are still these, else a new one in its place.
+fn library(
+    place: &str,
+    registry: &Arc<Registry>,
+    instance: InstanceSettings,
+) -> Result<Guacara, String> {
+    let held = |kept: &mut Vec<Kept>| {
+        let held = take(kept, place)?;
+        if !Arc::ptr_eq(&held.registry, registry) || held.instance != instance {
+            return Some(Err(held));
+        }
+        let library = held.library.clone();
+        kept.push(held);
+        Some(Ok(library))
+    };
+    let mut before = held(&mut kept());
+    if let Some(Ok(library)) = before {
+        return Ok(library);
     }
-    kept.push(Kept {
+    // Made outside the lock, so that no other vault waits for it.
+    let library = made(registry, instance.clone())?;
+    let mut now = kept();
+    if before.is_none() {
+        // Another call may have made it meanwhile.
+        before = held(&mut now);
+        if let Some(Ok(library)) = before {
+            return Ok(library);
+        }
+    }
+    let evicted = (now.len() >= MOST_KEPT).then(|| now.remove(0));
+    now.push(Kept {
+        place: place.to_owned(),
         registry: Arc::clone(registry),
         instance,
         library: library.clone(),
     });
+    drop(now);
+    drop((before, evicted));
     Ok(library)
 }
 
@@ -153,6 +202,18 @@ pub(crate) struct Lets {
     pub(crate) ask_for_agents: bool,
 }
 
+/// The field of the action that makes a vault which is not there yet, when a password is all the action asks for.
+fn password_that_makes(lock: &Standing) -> Option<String> {
+    if lock.state != LockState::Locked || lock.takes_secret {
+        return None;
+    }
+    let action = lock.actions.iter().find(|action| action.name == SET_UP)?;
+    let form = SchemaRef::new(action.form.as_ref()?)?;
+    let mut asked = form.fields().filter(|field| field.is_required());
+    let password = asked.next().filter(|field| field.is_sensitive())?;
+    asked.next().is_none().then(|| password.key().to_owned())
+}
+
 /// How a call to the library ended when it did not do what was asked.
 enum Not {
     Outcome(Outcome, Option<String>),
@@ -192,6 +253,9 @@ impl Not {
                 unavailable(with("the vault is not available on this computer"))
             }
             Outcome::Waiting => unavailable(with("the vault waits for an answer")),
+            Outcome::NeedsInput => unavailable(with(
+                "the vault asks for a second step to sign in, which cannot be given here: use a sign-in that needs none, such as an API key",
+            )),
             Outcome::Missing => bad_value(with("the vault has no such item")),
             Outcome::Ambiguous => bad_value(with("several items of the vault have that name")),
             Outcome::Conflict => changed(with("the item was changed meanwhile")),
@@ -218,17 +282,14 @@ pub struct GuacaraSecrets {
 
 impl GuacaraSecrets {
     pub(crate) fn open(
+        place: &str,
         registry: &Arc<Registry>,
-        provider: &str,
-        settings: Map,
+        instance: InstanceSettings,
         info: &ProviderInfo,
         lets: Lets,
     ) -> Result<Self, String> {
-        let mut instance = InstanceSettings::default();
-        provider.clone_into(&mut instance.provider);
-        instance.settings = settings;
         Ok(Self {
-            library: library(registry, instance)?,
+            library: library(place, registry, instance)?,
             info: info.clone(),
             lets,
         })
@@ -302,7 +363,15 @@ impl GuacaraSecrets {
     fn list(&self) -> Result<Names, ProviderError> {
         let mut own = Vec::new();
         let mut others = Vec::new();
-        for item in self.items().map_err(Not::error)? {
+        let items = self.items().map_err(|not| match (not, self.state()) {
+            (Not::Outcome(Outcome::Locked, _), Ok(Some(lock)))
+                if password_that_makes(&lock).is_some() =>
+            {
+                unavailable(NOT_MADE)
+            }
+            (not, _) => not.error(),
+        });
+        for item in items? {
             let name = name_of(&item.id);
             if name_problem(&name).is_some() || !self.uses(&item) {
                 continue;
@@ -350,6 +419,33 @@ impl GuacaraSecrets {
         let read = self.library.resolve(&reference, &caller(false))?;
         done(read.outcome.clone(), read.why.clone())?;
         Ok(field_of(&read, &reference)?.name.clone())
+    }
+
+    fn state(&self) -> Result<Option<Standing>, ProviderError> {
+        match self.library.state(VAULT, &caller(false)) {
+            Err(Error::Fault {
+                unsupported: true, ..
+            }) => Ok(None),
+            state => state.map(Some).map_err(|error| gone(&error)),
+        }
+    }
+
+    /// Makes the vault with `password`, through the action it offers for that.
+    fn make(&self, field: &str, password: &Secret<String>) -> Result<(), ProviderError> {
+        let password = password
+            .to_value()
+            .map_err(|_| internal("the password could not be handed over"))?;
+        let mut input = Map::new();
+        input.set(field, password);
+        let mut acting = Acting::default();
+        acting.caller = caller(true);
+        SET_UP.clone_into(&mut acting.action);
+        acting.input = Some(Value::from(input));
+        let acted = self
+            .library
+            .act(VAULT, acting, &caller(true))
+            .map_err(|error| gone(&error))?;
+        done(acted.outcome, acted.why).map_err(Not::error)
     }
 
     /// Whether the vault takes what it is given.
@@ -478,12 +574,12 @@ impl SecretProvider for GuacaraSecrets {
         _: Object<dyn ProcessSpawner>,
         _reach: &dyn HostReach,
     ) -> Result<Lock, ProviderError> {
-        let lock = match self.library.state(VAULT, &caller(false)) {
-            Err(Error::Fault {
-                unsupported: true, ..
-            }) => return Ok(Lock::unlocked()),
-            lock => lock.map_err(|error| gone(&error))?,
+        let Some(lock) = self.state()? else {
+            return Ok(Lock::unlocked());
         };
+        if password_that_makes(&lock).is_some() {
+            return Ok(Lock::not_made(NOT_MADE));
+        }
         let why = lock.why.map(|why| plain(&why, MAX_TEXT));
         Ok(match lock.state {
             LockState::Unlocked => Lock::unlocked(),
@@ -502,6 +598,12 @@ impl SecretProvider for GuacaraSecrets {
         _: Object<dyn ProcessSpawner>,
         _reach: &dyn HostReach,
     ) -> Result<(), ProviderError> {
+        if let Some(password) = &request.secret
+            && let Some(lock) = self.state()?
+            && let Some(field) = password_that_makes(&lock)
+        {
+            return self.make(&field, password);
+        }
         let mut unlocking = Opening::default();
         unlocking.caller = caller(request.secret.is_none());
         unlocking.secret = request.secret;

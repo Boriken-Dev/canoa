@@ -10,6 +10,14 @@ pub const SPANISH: &[(&str, &str)] = &[
     ),
     ("the vault is locked", "la bóveda está bloqueada"),
     (
+        "there is no vault here yet: the password you give it makes it",
+        "aquí no hay bóveda todavía: la contraseña que le des la crea",
+    ),
+    (
+        "the password could not be handed over",
+        "no se pudo entregar la contraseña",
+    ),
+    (
         "the vault is locked: {why}",
         "la bóveda está bloqueada: {why}",
     ),
@@ -60,6 +68,14 @@ pub const SPANISH: &[(&str, &str)] = &[
     (
         "the item was changed meanwhile: {why}",
         "el elemento cambió entretanto: {why}",
+    ),
+    (
+        "the vault asks for a second step to sign in, which cannot be given here: use a sign-in that needs none, such as an API key",
+        "la bóveda pide un segundo paso para iniciar sesión, que aquí no se puede dar: usa un inicio de sesión que no lo necesite, como una clave de API",
+    ),
+    (
+        "the vault asks for a second step to sign in, which cannot be given here: use a sign-in that needs none, such as an API key: {why}",
+        "la bóveda pide un segundo paso para iniciar sesión, que aquí no se puede dar: usa un inicio de sesión que no lo necesite, como una clave de API: {why}",
     ),
     ("the vault did not do it", "la bóveda no lo hizo"),
     (
@@ -226,8 +242,8 @@ pub const SPANISH: &[(&str, &str)] = &[
         "Usar también las sesiones del navegador",
     ),
     (
-        "Items of kind session, such as a browser's sign-in, and items that do not say what they are can be used like any other secret of this vault. An agent still asks you for each.",
-        "Los elementos de tipo sesión, como el inicio de sesión de un navegador, y los que no dicen qué son se pueden usar como cualquier otro secreto de esta bóveda. Un agente te sigue pidiendo cada uno.",
+        "Items of kind session, such as a browser's sign-in, and items that do not say what they are can be used like any other secret of this vault. Whether an agent asks you first is what its permissions say, as for any secret: with full access it does not ask.",
+        "Los elementos de tipo sesión, como el inicio de sesión de un navegador, y los que no dicen qué son se pueden usar como cualquier otro secreto de esta bóveda. Si un agente te pregunta antes es lo que dicen sus permisos, como con cualquier secreto: con acceso total no pregunta.",
     ),
     (
         "Change items made elsewhere",

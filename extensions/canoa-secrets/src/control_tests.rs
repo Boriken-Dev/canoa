@@ -28,6 +28,8 @@ struct Rec {
     kept: Mutex<Vec<(String, String, String, String)>>,
     unlocked: Mutex<Vec<(String, String, String)>>,
     locked: bool,
+    /// There is no store yet: the password makes it.
+    not_made: bool,
 }
 
 impl Vault for Rec {
@@ -77,7 +79,9 @@ impl Vault for Rec {
         Ok(())
     }
     fn unlock(&self, provider: &str) -> Result<Unlocking, VaultError> {
-        if self.locked {
+        if self.not_made {
+            Ok(Unlocking::Making(r#"{"type":"object"}"#.to_owned()))
+        } else if self.locked {
             Ok(Unlocking::Password(r#"{"type":"object"}"#.to_owned()))
         } else if provider == "safe" {
             Ok(Unlocking::Done)
@@ -303,6 +307,48 @@ fn reveal_forget_and_the_lists_answer_what_they_always_did() {
         run(&vault, None, "nothing", &json!({})).1,
         Some(Refusal::NoMethod)
     );
+}
+
+#[test]
+fn a_store_is_made_only_by_a_password_typed_the_same_twice() {
+    let vault = Arc::new(Rec {
+        not_made: true,
+        ..Rec::default()
+    });
+    let typed = |secrets| Answers {
+        plain: Map::new(),
+        secrets,
+    };
+    for secrets in [
+        vec![("secret", "typed-pass-1"), ("again", "typed-pass-2")],
+        vec![("secret", "typed-pass-1")],
+    ] {
+        let person = typed(secrets);
+        let (done, refusal, why) = run(
+            &vault,
+            Some(&person),
+            "unlock",
+            &json!({"provider": "safe"}),
+        );
+        assert!(done.is_none() && refusal.is_some());
+        assert!(
+            why.contains("not the same") && !why.contains("typed-pass"),
+            "{why}"
+        );
+    }
+    assert!(vault.unlocked.lock().expect("lock").is_empty());
+    let person = typed(vec![("secret", "typed-pass-1"), ("again", "typed-pass-1")]);
+    assert_eq!(
+        run(
+            &vault,
+            Some(&person),
+            "unlock",
+            &json!({"provider": "safe"})
+        )
+        .0,
+        Some(json!({"unlocked": true}))
+    );
+    assert_eq!(vault.unlocked.lock().expect("lock")[0].1, "typed-pass-1");
 }
 
 #[test]

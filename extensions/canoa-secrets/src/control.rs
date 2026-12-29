@@ -8,8 +8,8 @@
 use alloc::sync::Arc;
 
 use canoa::connection_layer::{
-    ControlCall, ControlReply, KEEP_FIELD, PASSWORD_FIELD, Person, Refusal, Unlocking, VALUE_FIELD,
-    Vault, VaultError,
+    ControlCall, ControlReply, KEEP_FIELD, PASSWORD_AGAIN_FIELD, PASSWORD_FIELD, Person, Refusal,
+    Unlocking, VALUE_FIELD, Vault, VaultError,
 };
 use coqui_acp_api::guatiao::{FromValue, ToValue};
 use guatiao_serde::Serde;
@@ -272,16 +272,21 @@ fn unlock(
     let language = texts::language_of(params.language.as_deref()).to_owned();
     let provider = required(params.provider, "provider")?;
     let unlocked = ControlReply::ok_with(&UnlockReply { unlocked: true });
-    let form = match vault.unlock(&provider).map_err(|why| vault_failed(&why))? {
+    let (title, form, making) = match vault.unlock(&provider).map_err(|why| vault_failed(&why))? {
         Unlocking::Done => return Ok(unlocked),
-        Unlocking::Password(form) => form,
+        Unlocking::Password(form) => (format!("Unlock {provider}"), form, false),
+        Unlocking::Making(form) => (format!("Make the vault {provider}"), form, true),
     };
     let person = person.ok_or_else(no_one_to_ask)?;
-    let title = format!("Unlock {provider}");
     let answer = ask(person, &language, &title, &form)?;
     let Some(secret) = answer.secrets.get(PASSWORD_FIELD) else {
         return Err(bad("the form came back with no password"));
     };
+    if making && answer.secrets.get(PASSWORD_AGAIN_FIELD) != Some(secret) {
+        return Err(bad(
+            "the two passwords are not the same, so nothing was made",
+        ));
+    }
     let keep = keep_of(&answer.plain);
     vault
         .unlock_typed(&provider, secret, &keep)

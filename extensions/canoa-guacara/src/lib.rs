@@ -18,4 +18,4 @@ mod vault;
 
 pub use offered::{Offered, PREFIX, SWITCHES, Switch, built_in, offered};
 pub use texts::SPANISH;
-pub use vault::GuacaraSecrets;
+pub use vault::{GuacaraSecrets, close};

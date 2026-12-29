@@ -12,12 +12,13 @@
 )]
 
 use canoa::brand::CONFIG_FILE;
-use std::collections::HashMap;
+use core::time::Duration;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use canoa::secret_provider::{Keeping, Named, SecretProvider, name_problem};
+use canoa::secret_provider::{Keeping, Named, Names, SecretProvider, name_problem};
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::Object;
 use serde_json::{Value, json};
@@ -28,7 +29,7 @@ use super::catalog::{Catalog, Discovered, Listed};
 use super::settings::{Entry, Keep, Settings};
 use crate::generation::Following;
 
-pub(crate) use unlock::Opened;
+pub(crate) use unlock::{EntryLock, Opened};
 
 /// Where `[secrets]` is read from each time it is needed, so a change of canoa.cfg applies at once.
 pub(crate) type Source = Arc<dyn Fn() -> Result<Option<Value>, String> + Send + Sync>;
@@ -102,6 +103,20 @@ impl Row {
     }
 }
 
+/// An entry whose names could not be read, and why, in words that hold no value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unread {
+    pub(crate) provider: String,
+    pub(crate) why: String,
+}
+
+/// What the page shows of the secrets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Listing {
+    pub(crate) rows: Vec<Row>,
+    pub(crate) unread: Vec<Unread>,
+}
+
 /// Makes the spawner a provider is handed for one call.
 type Spawners = Arc<dyn Fn() -> Object<dyn ProcessSpawner> + Send + Sync>;
 
@@ -117,6 +132,11 @@ pub(crate) struct Vault {
     home: Mutex<Option<PathBuf>>,
     /// Whether an agent started this program, so that no other program is asked for its vaults: it would ask the person.
     for_agent: bool,
+    /// How long an entry is waited for when the page asks all of them.
+    patience: Duration,
+    late: asking::Late,
+    /// The entries whose vault was opened, so that one taken out of the settings is closed.
+    opened: Mutex<BTreeSet<String>>,
 }
 
 /// Where the vault finds the providers its entries name.
@@ -163,6 +183,9 @@ impl Vault {
             spawners: Mutex::new(Arc::new(super::spawner::spawner)),
             home: Mutex::new(None),
             for_agent: false,
+            patience: asking::PATIENCE,
+            late: asking::Late::default(),
+            opened: Mutex::new(BTreeSet::new()),
         })
     }
 
@@ -231,11 +254,28 @@ impl Vault {
     fn settings(&self) -> Settings {
         let source = Arc::clone(&lock(&self.source));
         match source().and_then(|section| Settings::read(section.as_ref())) {
-            Ok(settings) => settings,
+            Ok(settings) => {
+                self.close_but(&settings);
+                settings
+            }
             Err(why) => {
                 tracing::warn!("[secrets] is not used: {why}");
                 Settings::default()
             }
+        }
+    }
+
+    /// Closes the vaults of the entries that `settings` no longer has.
+    fn close_but(&self, settings: &Settings) {
+        let mut opened = lock(&self.opened);
+        let gone: Vec<String> = opened
+            .iter()
+            .filter(|name| !settings.entries.contains_key(*name))
+            .cloned()
+            .collect();
+        for name in gone {
+            opened.remove(&name);
+            canoa_guacara::close(&self.place(&name));
         }
     }
 
@@ -348,7 +388,7 @@ impl Vault {
         if catalog.info(&entry.provider)?.needs_person {
             return None;
         }
-        let provider = self.instance(&catalog, settings, entry, depth)?;
+        let provider = self.instance(&catalog, settings, entry_name, entry, depth)?;
         let read = self.unlocking(settings, entry_name, depth, &*provider, |provider| {
             provider.get(Named::new(name), self.spawner(), &crate::reach::host())
         });
@@ -379,9 +419,30 @@ impl Vault {
         &self,
         catalog: &Catalog,
         settings: &Settings,
+        entry_name: &str,
         entry: &Entry,
         depth: usize,
     ) -> Option<Arc<dyn SecretProvider>> {
+        let made = self.made(catalog, settings, entry_name, entry, depth);
+        made.inspect_err(|why| {
+            tracing::info!(
+                entry = entry_name,
+                provider = entry.provider,
+                "a secret provider cannot be made: {why}"
+            );
+        })
+        .ok()
+    }
+
+    /// As [`Self::instance`], with why there is none, in words that hold no value.
+    fn made(
+        &self,
+        catalog: &Catalog,
+        settings: &Settings,
+        entry_name: &str,
+        entry: &Entry,
+        depth: usize,
+    ) -> Result<Arc<dyn SecretProvider>, String> {
         let mut config = entry.config.clone();
         if entry.provider == FILE
             && !config.contains_key("directory")
@@ -404,7 +465,7 @@ impl Vault {
             );
         }
         if self.for_agent && catalog.closed_to_agents(&entry.provider, &config) {
-            return Some(Arc::new(super::closed::Closed));
+            return Ok(Arc::new(super::closed::Closed));
         }
         if let Some(home) = lock(&self.home).as_ref()
             && let Some((setting, value)) = catalog.settled(&entry.provider, home)
@@ -415,16 +476,14 @@ impl Vault {
         let allowed = catalog.secret_sourced_settings(&entry.provider);
         for (setting, taken) in &entry.from {
             if !allowed.contains(setting) {
-                tracing::info!(
-                    provider = entry.provider,
-                    setting,
-                    "a setting is taken from a secret that its provider does not take that way"
-                );
-                return None;
+                return Err(format!(
+                    "the setting {setting} is not one that is taken from another secret"
+                ));
             }
             if depth >= MAX_DEPTH {
-                tracing::info!("a setting names a secret through too many providers");
-                return None;
+                return Err(format!(
+                    "the setting {setting} names a secret through too many vaults"
+                ));
             }
             let held = self
                 .cached(None, &taken.name)
@@ -434,21 +493,22 @@ impl Vault {
                 })
                 .or_else(|| self.ask_entry(settings, &taken.entry, &taken.name, depth + 1));
             let Some(held) = held else {
-                tracing::info!(setting, "a setting names a secret that is not held");
-                return None;
+                return Err(format!(
+                    "the setting {setting} is the secret {} of {}, which is not held",
+                    taken.name, taken.entry
+                ));
             };
             config.insert(setting.clone(), Value::String(held.value.to_string()));
         }
-        match catalog.instance(&entry.provider, &config) {
-            Ok(provider) => Some(provider),
-            Err(why) => {
-                tracing::info!(
-                    provider = entry.provider,
-                    "a secret provider cannot be made: {why}"
-                );
-                None
-            }
-        }
+        lock(&self.opened).insert(entry_name.to_owned());
+        catalog.instance(&entry.provider, &self.place(entry_name), &config)
+    }
+
+    /// What the vault an entry opens is kept under in this program: the host's home and the entry, so that an entry has one at a time.
+    fn place(&self, entry_name: &str) -> String {
+        let home = lock(&self.home);
+        let home = home.as_deref().unwrap_or_else(|| Path::new(""));
+        format!("{}|{entry_name}", home.display())
     }
 
     /// Keeps what a provider gave as its entry says, and never longer than the provider said.
@@ -532,7 +592,7 @@ impl Vault {
                 .ok_or("no provider is set to keep secrets")?;
             let catalog = self.catalog();
             let provider = self
-                .instance(&catalog, &settings, &entry, 0)
+                .instance(&catalog, &settings, &entry_name, &entry, 0)
                 .ok_or("the provider that keeps secrets cannot be reached")?;
             self.unlocking(&settings, &entry_name, 0, &*provider, |provider| {
                 provider.put(
@@ -642,7 +702,7 @@ impl Vault {
                 }
             }
             catalog
-                .instance(&entry.provider, &entry.config)
+                .check(&entry.provider, &entry.config)
                 .map_err(|why| format!("{name}: {why}"))?;
         }
         Ok(())
@@ -673,8 +733,8 @@ impl Vault {
         };
         let catalog = self.catalog();
         let provider = self
-            .instance(&catalog, &settings, entry, 0)
-            .ok_or_else(|| format!("the provider entry {entry_name} cannot be reached"))?;
+            .made(&catalog, &settings, entry_name, entry, 0)
+            .map_err(|why| format!("the provider entry {entry_name} cannot be reached: {why}"))?;
         Ok((settings, provider))
     }
 
@@ -767,8 +827,25 @@ impl Vault {
         self.settings().entries.into_iter().collect()
     }
 
-    /// What the person can see: what is cached, and what a provider that keeps and lists says it keeps.
-    pub(crate) fn rows(&self) -> Vec<Row> {
+    /// What the person can see, without the entries that could not be read.
+    #[cfg(test)]
+    pub(crate) fn rows(self: &Arc<Self>) -> Vec<Row> {
+        self.listing().rows
+    }
+
+    /// The names the entry `entry_name` holds now.
+    fn names_of(&self, settings: &Settings, entry_name: &str) -> Result<Names, String> {
+        let Some(entry) = settings.entries.get(entry_name) else {
+            return Err(format!("there is no provider entry {entry_name}"));
+        };
+        let provider = self.made(&self.catalog(), settings, entry_name, entry, 0)?;
+        provider
+            .names(self.spawner(), &crate::reach::host())
+            .map_err(|error| error.message().to_owned())
+    }
+
+    /// What the person can see: what is cached, what a provider that lists says it holds, and which entries could not be read.
+    pub(crate) fn listing(self: &Arc<Self>) -> Listing {
         let now = self.now();
         let mut rows: Vec<Row> = self
             .live()
@@ -789,30 +866,39 @@ impl Vault {
                 copy: false,
             })
             .collect();
-        let settings = self.settings();
+        let settings = Arc::new(self.settings());
         let catalog = self.catalog();
         let mut seen = ways::Ways::default();
+        let mut unread = Vec::new();
         // A vault this program opens itself is shown before one another program shares.
         let mut entries: Vec<_> = settings.entries.iter().collect();
         entries.sort_by_key(|(_, entry)| catalog.reaches_out(&entry.provider));
+        // What a provider lists is listed whether or not it also keeps: keeping governs `set` and a persistent forget.
+        entries.retain(|(_, entry)| {
+            catalog
+                .info(&entry.provider)
+                .is_some_and(|info| info.can_list)
+        });
+        let listed = entries.iter().map(|(name, _)| (*name).clone()).collect();
+        let mut answers = self.ask_each("names", &settings, listed, Self::names_of);
         for (entry_name, entry) in entries {
-            let Some(info) = catalog.info(&entry.provider) else {
-                continue;
+            let writable = catalog
+                .info(&entry.provider)
+                .is_some_and(|info| info.can_store);
+            let answer = answers.remove(entry_name);
+            let names = match answer.unwrap_or_else(|| Err(self.no_answer())) {
+                Ok(names) => names,
+                Err(why) => {
+                    unread.push(Unread {
+                        provider: entry_name.clone(),
+                        why,
+                    });
+                    continue;
+                }
             };
-            // What a provider lists is listed whether or not it also keeps: keeping governs `set` and a persistent forget.
-            if !info.can_list {
-                continue;
-            }
-            let writable = info.can_store;
-            let Some(provider) = self.instance(&catalog, &settings, entry, 0) else {
-                continue;
-            };
-            let Ok(names) = provider.names(self.spawner(), &crate::reach::host()) else {
-                continue;
-            };
-            let way = seen.way(entry_name, names.vaults);
+            seen.way(entry_name, names.vaults);
             for name in names.names {
-                if seen.is_shown(&way, &name) {
+                if seen.is_shown(&name) {
                     continue;
                 }
                 // A secret the host read from a provider that keeps nothing is one secret, in the cache and in the provider.
@@ -835,7 +921,7 @@ impl Vault {
                 });
             }
             for other in names.others {
-                if name_problem(&other.name).is_some() || seen.is_shown(&way, &other.name) {
+                if name_problem(&other.name).is_some() || seen.is_shown(&other.name) {
                     continue;
                 }
                 rows.push(Row {
@@ -854,7 +940,8 @@ impl Vault {
             row.copy = seen.is_copy(&row.provider, &row.name);
         }
         rows.sort_by(|a, b| (&a.provider, &a.name).cmp(&(&b.provider, &b.name)));
-        rows
+        unread.sort_by(|a, b| a.provider.cmp(&b.provider));
+        Listing { rows, unread }
     }
 
     /// The value of the secret `name` in `provider`'s entry, for the person who asked to see it: none when it holds nothing by that
@@ -886,7 +973,7 @@ impl Vault {
         {
             return Ok(None);
         }
-        let Some(instance) = self.instance(&catalog, &settings, entry, 0) else {
+        let Some(instance) = self.instance(&catalog, &settings, provider, entry, 0) else {
             return Ok(None);
         };
         let held = self
@@ -927,9 +1014,7 @@ impl Vault {
         if info.0 {
             let text = std::str::from_utf8(value).map_err(|_| "the value is not text")?;
             let catalog = self.catalog();
-            let instance = self
-                .instance(&catalog, &settings, entry, 0)
-                .ok_or("that provider cannot be reached")?;
+            let instance = self.made(&catalog, &settings, provider, entry, 0)?;
             self.unlocking(&settings, provider, 0, &*instance, |instance| {
                 instance.put(
                     Keeping::new(name, text),
@@ -970,7 +1055,7 @@ impl Vault {
         if catalog
             .info(&entry.provider)
             .is_some_and(|info| info.can_store)
-            && let Some(instance) = self.instance(&catalog, &settings, entry, 0)
+            && let Some(instance) = self.instance(&catalog, &settings, provider, entry, 0)
         {
             instance
                 .forget(Named::new(name), self.spawner(), &crate::reach::host())
@@ -990,6 +1075,7 @@ impl core::fmt::Debug for Vault {
     }
 }
 
+mod asking;
 mod unlock;
 mod ways;
 

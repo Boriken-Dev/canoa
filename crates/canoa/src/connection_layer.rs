@@ -504,6 +504,9 @@ pub enum Unlocking {
     Done,
     /// The entry needs the person's password: the form (a JSON schema as text) that asks for it.
     Password(String),
+    /// There is no store yet and the person's password makes it: the form asks for it twice, as [`PASSWORD_FIELD`] and
+    /// [`PASSWORD_AGAIN_FIELD`].
+    Making(String),
 }
 
 /// The vault the host keeps: where accounts' credentials, the secrets the person has given and the providers that hold more rest.
@@ -598,6 +601,8 @@ pub trait Vault: Send + Sync {
 pub const VALUE_FIELD: &str = "value";
 /// The field of the form that asks for a provider entry's password.
 pub const PASSWORD_FIELD: &str = "secret";
+/// The field that asks for a new password again, which has to be the same.
+pub const PASSWORD_AGAIN_FIELD: &str = "again";
 /// The field of those forms that holds how long to keep what was typed: one of the [`Keep`] ids.
 pub const KEEP_FIELD: &str = "keep";
 

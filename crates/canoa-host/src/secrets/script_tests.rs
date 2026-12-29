@@ -242,7 +242,7 @@ fn provider(home: &Home, settings: &Value) -> Arc<dyn SecretProvider> {
     let catalog = Catalog::built_in_in(&home.0);
     let config: Map<String, Value> = settings.as_object().cloned().unwrap_or_default();
     catalog
-        .instance("bitwarden", &config)
+        .instance("bitwarden", "test", &config)
         .unwrap_or_else(|why| panic!("the provider is made: {why}"))
 }
 
@@ -297,7 +297,7 @@ fn the_bundled_library_is_offered_as_a_built_in_provider_with_the_settings_it_de
     // A setting the script does not declare is refused by the host before the script is asked.
     let mut surprise = Map::new();
     surprise.insert("surprise".to_owned(), json!(1));
-    assert!(catalog.instance("bitwarden", &surprise).is_err());
+    assert!(catalog.check("bitwarden", &surprise).is_err());
 }
 
 #[test]

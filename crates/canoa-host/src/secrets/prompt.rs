@@ -19,23 +19,26 @@ pub(super) struct KeepChoice {
     pub(super) title: String,
 }
 
-/// The form that asks for one secret, named `field` and shown as `title`, and, when `keeps` is given, how long to keep it (the
-/// first of them is what the form starts at).
+/// The form that asks for one secret, by its field's name and title, for the same once more as `again` when it is a new one, and, when
+/// `keeps` is given, how long to keep it (the first of them is what the form starts at).
 ///
 /// # Errors
 ///
 /// When the schema cannot be written.
 pub(super) fn form(
-    field: &str,
-    title: &str,
+    secret: (&str, &str),
+    again: Option<(&str, &str)>,
     keeps: Option<&[KeepChoice]>,
 ) -> Result<String, String> {
-    let mut schema = SchemaBuilder::new().field(
-        FieldBuilder::new(field, KindBuilder::string())
-            .title(title)
-            .sensitive()
-            .required(),
-    );
+    let mut schema = SchemaBuilder::new();
+    for (field, title) in core::iter::once(secret).chain(again) {
+        schema = schema.field(
+            FieldBuilder::new(field, KindBuilder::string())
+                .title(title)
+                .sensitive()
+                .required(),
+        );
+    }
     if let Some(keeps) = keeps {
         let first = keeps.first().map_or(FALLBACK_KEEP, |keep| keep.id.as_str());
         let choices = keeps.to_value().map_err(|why| why.to_string())?;
@@ -56,7 +59,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use canoa::connection_layer::{PASSWORD_FIELD, VALUE_FIELD};
+    use canoa::connection_layer::{PASSWORD_AGAIN_FIELD, PASSWORD_FIELD, VALUE_FIELD};
 
     fn keeps() -> Vec<KeepChoice> {
         vec![
@@ -74,7 +77,7 @@ mod tests {
     /// What the hand-written forms said, member for member: the person's app reads these keys.
     #[test]
     fn the_value_form_says_what_the_hand_written_one_did() {
-        let text = form(VALUE_FIELD, "Value", Some(&keeps())).expect("writes");
+        let text = form((VALUE_FIELD, "Value"), None, Some(&keeps())).expect("writes");
         let schema: Value = serde_json::from_str(&text).expect("JSON");
         assert_eq!(schema["type"], "object");
         assert_eq!(schema["required"], json!(["value"]));
@@ -99,10 +102,11 @@ mod tests {
     #[test]
     fn a_form_without_keeps_asks_for_the_secret_alone_and_the_password_form_names_its_field() {
         let alone: Value =
-            serde_json::from_str(&form(VALUE_FIELD, "Value", None).expect("writes")).expect("JSON");
+            serde_json::from_str(&form((VALUE_FIELD, "Value"), None, None).expect("writes"))
+                .expect("JSON");
         assert!(alone["properties"].get("keep").is_none(), "{alone}");
         let password: Value = serde_json::from_str(
-            &form(PASSWORD_FIELD, "Password", Some(&keeps())).expect("writes"),
+            &form((PASSWORD_FIELD, "Password"), None, Some(&keeps())).expect("writes"),
         )
         .expect("JSON");
         assert_eq!(password["required"], json!(["secret"]));
@@ -133,8 +137,13 @@ mod tests {
         })
         .collect();
         let table = crate::words::all().get("es").expect("a Spanish table");
-        for (field, title) in [(VALUE_FIELD, "Value"), (PASSWORD_FIELD, "Password")] {
-            let text = form(field, title, Some(&keeps)).expect("writes");
+        let again = (PASSWORD_AGAIN_FIELD, "The same password again");
+        for (field, title, again) in [
+            (VALUE_FIELD, "Value", None),
+            (PASSWORD_FIELD, "Password", None),
+            (PASSWORD_FIELD, "New password", Some(again)),
+        ] {
+            let text = form((field, title), again, Some(&keeps)).expect("writes");
             let schema: Value = serde_json::from_str(&text).expect("JSON");
             let unsaid: Vec<String> = canoa::texts::shown(&schema)
                 .into_iter()
@@ -146,7 +155,7 @@ mod tests {
     #[test]
     fn a_form_with_an_empty_list_of_keeps_starts_at_the_session() {
         let form: Value =
-            serde_json::from_str(&form(VALUE_FIELD, "Value", Some(&[])).expect("writes"))
+            serde_json::from_str(&form((VALUE_FIELD, "Value"), None, Some(&[])).expect("writes"))
                 .expect("JSON");
         assert_eq!(form["properties"]["keep"]["default"], "session");
         assert_eq!(form["properties"]["keep"]["oneOf"], json!([]));

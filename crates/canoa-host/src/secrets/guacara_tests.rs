@@ -7,13 +7,14 @@
 )]
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use canoa::secret_provider::LockState;
 use serde_json::{Value, json};
 
 use super::catalog::{BUILT_IN, Catalog};
 use super::closed::WHY;
-use super::vault::Vault;
+use super::vault::{Kept, Opened, Vault};
 
 struct Dir(PathBuf);
 
@@ -94,4 +95,134 @@ fn a_command_an_agent_started_asks_no_other_program_for_its_vaults() {
     assert_ne!(read(true, "open").expect_err("nobody is there"), WHY);
     // A vault of this program's own is no other program's.
     assert_ne!(read(true, "mine"), Err(WHY.to_owned()));
+}
+
+/// A vault over settings the test can change, with its home in `dir`.
+fn changing(dir: &Dir, section: Value) -> (Arc<Vault>, Arc<Mutex<Value>>) {
+    let section = Arc::new(Mutex::new(section));
+    let read = Arc::clone(&section);
+    let source = move || {
+        let section = read.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(Some(section.clone()))
+    };
+    let catalog = Catalog::carried_in(None);
+    let vault = Vault::with_clock(catalog, Arc::new(source), Arc::new(|| 1_000));
+    vault.set_home(&dir.0);
+    (vault, section)
+}
+
+fn sealed(dir: &Dir, more: &Value) -> Value {
+    let path = dir.0.join("mine.sealed").to_string_lossy().into_owned();
+    let mut entry = json!({"provider": "guacara-file", "path": path, "create": true});
+    for (key, value) in more.as_object().cloned().unwrap_or_default() {
+        entry[key] = value;
+    }
+    entry
+}
+
+fn stored(vault: &Arc<Vault>) -> Vec<(String, String)> {
+    let rows = vault.rows().into_iter();
+    let rows = rows.filter(|row| row.kept == Kept::Stored);
+    rows.map(|row| (row.provider, row.name)).collect()
+}
+
+const PASSWORD: &str = "zq9-not-a-real-password";
+
+#[test]
+fn a_vault_that_cannot_be_reached_or_is_not_made_says_why_in_the_list() {
+    let dir = Dir::new("unread");
+    let nobody = format!("pipe://canoa-test-nobody-{}", std::process::id());
+    let far = json!({"provider": "guacara-remote", "address": nobody});
+    let section = json!({"providers": {"far": far, "mine": sealed(&dir, &json!({}))}});
+    let listing = vault(&dir, &section, false).listing();
+    let unread: Vec<(&str, &str)> = listing
+        .unread
+        .iter()
+        .map(|each| (each.provider.as_str(), each.why.as_str()))
+        .collect();
+    let [("far", why), ("mine", new)] = unread[..] else {
+        panic!("{unread:?}");
+    };
+    assert!(!why.is_empty() && why != WHY, "{why}");
+    assert!(new.contains("no vault here yet"), "{new}");
+}
+
+#[test]
+fn a_sealed_file_is_made_opened_read_and_written_with_nothing_but_the_host() {
+    let dir = Dir::new("whole");
+    let file = dir.0.join("mine.sealed");
+    let section = |entry: Value| json!({"providers": {"mine": entry}});
+    let (vault, settings) = changing(&dir, section(sealed(&dir, &json!({}))));
+    let lock = vault.lock_of("mine").expect("it can be locked");
+    assert!(lock.state == LockState::Locked && lock.takes_secret && lock.makes_store);
+    assert_eq!(vault.open_quietly("mine"), Ok(Opened::NeedsSecret));
+    vault.get_in("mine", "api").expect_err("there is none yet");
+    assert!(!file.exists());
+
+    vault.unlock_typed("mine", PASSWORD, "once").unwrap();
+    vault.put_in("mine", "api", "marker").unwrap();
+    let read = |name: &str| vault.get_in("mine", name).unwrap();
+    assert_eq!(read("api").as_deref().map(String::as_str), Some("marker"));
+    assert_eq!(stored(&vault), [("mine".to_owned(), "api".to_owned())]);
+
+    // An entry that is taken away closes its vault, and one that comes back is locked.
+    let set = |value: Value| *settings.lock().unwrap_or_else(PoisonError::into_inner) = value;
+    set(json!({}));
+    assert!(vault.rows().is_empty());
+    set(section(sealed(&dir, &json!({}))));
+    let lock = vault.lock_of("mine").expect("it can be locked");
+    assert!(lock.state == LockState::Locked && !lock.makes_store);
+}
+
+#[test]
+fn a_secret_of_another_entry_makes_a_vault_only_when_the_person_unlocks_it() {
+    let dir = Dir::new("makes");
+    let entry = sealed(&dir, &json!({"unlock_with": "file:vault-password"}));
+    let (vault, _) = changing(&dir, json!({"providers": {"mine": entry}}));
+    vault
+        .put_in("file", "vault-password", PASSWORD)
+        .expect("kept");
+    vault.get_in("mine", "api").expect_err("there is none yet");
+    assert!(!dir.0.join("mine.sealed").exists(), "a read makes nothing");
+    assert_eq!(vault.open_quietly("mine"), Ok(Opened::Yes));
+    assert!(dir.0.join("mine.sealed").exists());
+}
+
+#[test]
+fn an_item_two_entries_reach_is_listed_once() {
+    let dir = Dir::new("twice");
+    let both = json!({"providers": {
+        "one": sealed(&dir, &json!({})), "two": sealed(&dir, &json!({})),
+    }});
+    let (vault, _) = changing(&dir, both);
+    vault.unlock_typed("one", PASSWORD, "once").unwrap();
+    vault.put_in("one", "api", "marker").unwrap();
+    vault.unlock_typed("two", PASSWORD, "once").unwrap();
+    assert_eq!(stored(&vault), [("one".to_owned(), "api".to_owned())]);
+    // Through either it is read, whichever shows it.
+    assert!(vault.get_in("two", "api").unwrap().is_some());
+}
+
+/// The mark is the environment's, so the program is this test's own, started again with it.
+#[test]
+fn what_a_command_holds_looks_at_the_mark_of_an_agent() {
+    if !crate::agent_mark::carried() {
+        let name = std::thread::current().name().expect("a name").to_owned();
+        let again = std::process::Command::new(std::env::current_exe().expect("a program"))
+            .args(["--exact", &name])
+            .env(crate::agent_mark::NAME, crate::agent_mark::VALUE)
+            .output()
+            .expect("runs");
+        let said = String::from_utf8_lossy(&again.stdout);
+        assert!(again.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "{said}");
+        return;
+    }
+    let dir = Dir::new("marked");
+    let nobody = format!("pipe://canoa-test-nobody-{}", std::process::id());
+    let far = json!({"provider": "guacara-remote", "address": nobody});
+    let section = json!({"providers": {"far": far}});
+    let vault = Vault::standalone(Catalog::carried_in(None), Some(section), &dir.0);
+    let read = vault.get_in("far", "mail").map(|value| value.is_some());
+    assert_eq!(read, Err(WHY.to_owned()));
 }

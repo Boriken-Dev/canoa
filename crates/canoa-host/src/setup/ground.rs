@@ -77,17 +77,17 @@ impl Ground for HostGround {
         let Some(vault) = &self.vault else {
             return Vec::new();
         };
-        vault
-            .entries()
+        let mut locked: Vec<Locked> = vault
+            .locks()
             .into_iter()
-            .filter_map(|(name, _)| {
-                let lock = vault.lock_of(&name)?;
-                (lock.state == LockState::Locked).then_some(Locked {
-                    name,
-                    why: lock.why,
-                })
+            .filter(|(_, lock)| lock.state == LockState::Locked)
+            .map(|(name, lock)| Locked {
+                name,
+                why: lock.why,
             })
-            .collect()
+            .collect();
+        locked.sort_by(|a, b| a.name.cmp(&b.name));
+        locked
     }
 
     fn unlocked(&self, name: &str) -> bool {
@@ -193,6 +193,10 @@ impl Ground for HostGround {
             .as_ref()
             .ok_or("this host has no secret stores to unlock")?;
         match secret {
+            // Typed once, a slip of the hand would make a store nobody can open.
+            Some(_) if vault.lock_of(name).is_some_and(|lock| lock.makes_store) => Err(format!(
+                "{name} is not made yet: unlock it in Secrets, which asks for its new password twice"
+            )),
             Some(secret) => vault.unlock_typed(name, secret, "once"),
             None => vault.unlock_by_prompt(name),
         }
