@@ -111,9 +111,12 @@ fn init_store(host: &dyn ServiceHost, since_ms: i64) -> Result<BTreeMap<String, 
     Ok(all.iter().map(|ask| (ask.id(), ask.revision)).collect())
 }
 
+/// The longest the end of a host waits for its worker.
+const ENDING: core::time::Duration = core::time::Duration::from_secs(2);
+
 /// Starts the worker of `context`'s host if there is none: it looks at the asks on a timer, tells the windows and the person of
-/// what another program wrote, and hands idle sessions the turn that carries what the person answered. It ends when the host is
-/// gone.
+/// what another program wrote, and hands idle sessions the turn that carries what the person answered. It ends with the host, and
+/// the host's end waits for it, so that the database it looks at is closed by then.
 fn ensure_worker(context: &Context) {
     let handle = context.host.clone();
     let mut workers = WORKERS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -139,10 +142,14 @@ fn ensure_worker(context: &Context) {
     };
     said().insert(handle.clone(), known);
     let looked_after = context.clone();
+    let (end, ended) = std::sync::mpsc::channel::<()>();
+    let (working, done) = std::sync::mpsc::channel::<()>();
     let spawned = std::thread::Builder::new()
         .name("canoa-asks".to_owned())
         .spawn(move || {
-            work(&looked_after, since, recovered);
+            // Held until the worker returns, which is what `done` reports.
+            let _working = working;
+            work(&looked_after, since, recovered, &ended);
             said().remove(&looked_after.host);
             WORKERS
                 .lock()
@@ -152,6 +159,10 @@ fn ensure_worker(context: &Context) {
     match spawned {
         Ok(_) => {
             workers.insert(handle);
+            canoa::session_service::when_gone(context, move || {
+                drop(end);
+                let _ = done.recv_timeout(ENDING);
+            });
         }
         Err(why) => tracing::warn!("the asks' worker was not started: {why}"),
     }
@@ -218,11 +229,24 @@ fn look(context: &Context) {
     tell(context, &*host, &moved);
 }
 
-fn work(context: &Context, since: i64, mut recovered: bool) {
+/// Waits `tick` milliseconds, or less when the host ends meanwhile, which it answers.
+fn host_ended(ended: &std::sync::mpsc::Receiver<()>, tick: u64) -> bool {
+    ended.recv_timeout(core::time::Duration::from_millis(tick))
+        != Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+}
+
+fn work(
+    context: &Context,
+    since: i64,
+    mut recovered: bool,
+    ended: &std::sync::mpsc::Receiver<()>,
+) {
+    let mut looks: Vec<std::thread::JoinHandle<()>> = Vec::new();
     loop {
         let Some(host) = canoa::session_service::host(context) else {
-            return;
+            break;
         };
+        looks.retain(|look| !look.is_finished());
         let mut tick = Config::of(&*host).map_or(1000, |config| config.tick());
         if !recovered {
             if has_store(&*host) {
@@ -241,7 +265,9 @@ fn work(context: &Context, since: i64, mut recovered: bool) {
                     Err(why) => {
                         tracing::debug!("the asks worker is still waiting on its store: {why}");
                         drop(host);
-                        std::thread::sleep(core::time::Duration::from_millis(tick));
+                        if host_ended(ended, tick) {
+                            break;
+                        }
                         continue;
                     }
                 }
@@ -280,8 +306,9 @@ fn work(context: &Context, since: i64, mut recovered: bool) {
                         let spawned = std::thread::Builder::new()
                             .name("canoa-asks-look".to_owned())
                             .spawn(move || look(&context));
-                        if let Err(why) = spawned {
-                            tracing::debug!("the asks were not looked at: {why}");
+                        match spawned {
+                            Ok(look) => looks.push(look),
+                            Err(why) => tracing::debug!("the asks were not looked at: {why}"),
                         }
                     }
                 }
@@ -289,7 +316,13 @@ fn work(context: &Context, since: i64, mut recovered: bool) {
             }
         }
         drop(host);
-        std::thread::sleep(core::time::Duration::from_millis(tick));
+        if host_ended(ended, tick) {
+            break;
+        }
+    }
+    // A look waits for its turn, which ends when the host's agents do.
+    for look in looks {
+        let _ = look.join();
     }
 }
 

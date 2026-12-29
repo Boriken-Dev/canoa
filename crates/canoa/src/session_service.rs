@@ -1057,12 +1057,17 @@ impl dyn ServiceHost + '_ {
     }
 }
 
-type Hosts = std::sync::Mutex<alloc::collections::BTreeMap<String, Arc<dyn ServiceHost>>>;
+/// A registered host, and what runs when it goes.
+struct Known {
+    host: Arc<dyn ServiceHost>,
+    when_gone: alloc::vec::Vec<alloc::boxed::Box<dyn FnOnce() + Send>>,
+}
+
+type Hosts = std::sync::Mutex<alloc::collections::BTreeMap<String, Known>>;
 
 static HOSTS: Hosts = std::sync::Mutex::new(alloc::collections::BTreeMap::new());
 
-fn hosts()
--> std::sync::MutexGuard<'static, alloc::collections::BTreeMap<String, Arc<dyn ServiceHost>>> {
+fn hosts() -> std::sync::MutexGuard<'static, alloc::collections::BTreeMap<String, Known>> {
     HOSTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1084,7 +1089,11 @@ impl Registration {
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        hosts().remove(&self.handle);
+        let known = hosts().remove(&self.handle);
+        // With the lock let go: what waits here may ask for this host while it ends.
+        for then in known.into_iter().flat_map(|known| known.when_gone) {
+            then();
+        }
     }
 }
 
@@ -1096,14 +1105,30 @@ pub fn register(host: Arc<dyn ServiceHost>) -> Registration {
         "host-{}",
         NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed)
     );
-    hosts().insert(handle.clone(), host);
+    let known = Known {
+        host,
+        when_gone: alloc::vec::Vec::new(),
+    };
+    hosts().insert(handle.clone(), known);
     Registration { handle }
 }
 
 /// The host `context` names, or `None` when it is gone.
 #[must_use]
 pub fn host(context: &Context) -> Option<Arc<dyn ServiceHost>> {
-    hosts().get(&context.host).cloned()
+    hosts()
+        .get(&context.host)
+        .map(|known| Arc::clone(&known.host))
+}
+
+/// Has `then` run, on the thread that drops its [`Registration`], when the host `context` names goes: for a provider to end
+/// what it keeps running for that host before the host's end is over, its database among it. `then` must not wait long.
+/// `false` when the host is gone already, and `then` is dropped unrun.
+pub fn when_gone(context: &Context, then: impl FnOnce() + Send + 'static) -> bool {
+    hosts()
+        .get_mut(&context.host)
+        .map(|known| known.when_gone.push(alloc::boxed::Box::new(then)))
+        .is_some()
 }
 
 #[cfg(test)]
