@@ -1523,6 +1523,37 @@ fn a_reader_that_leaves_ends_a_command_quietly() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
+/// Under approvals `never` there is nobody to ask: a permission the agent asks is refused at once, the agent is told that
+/// nobody was asked and to go on another way, and the run's record shows the call.
+#[test]
+fn a_permission_of_a_run_that_asks_nobody_is_refused_at_once_and_the_agent_told_to_go_on() {
+    let config = scripted().replace(
+        "listen = \"127.0.0.1:0\"\n\n",
+        "listen = \"127.0.0.1:0\"\nprofiles = [\"free\"]\n\
+         [host.profiles.free]\naccess = { approvals = \"never\" }\n\n",
+    );
+    let place = Place::new(&config);
+    let id = place.detached(&steps(&["Permission".to_owned()]), &["--role", "r"]);
+    let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let reply = String::from_utf8_lossy(&output.stdout);
+    // The turn went on past the refusal, and the next prompt said that nobody was asked.
+    assert!(reply.contains("refused"), "{reply}");
+    assert!(!reply.contains("cancelled"), "{reply}");
+    assert!(reply.contains("without anybody being asked"), "{reply}");
+    let heard = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        heard.contains("refused without asking anybody: "),
+        "{heard}"
+    );
+    let output = place.run(&["task", &id, "--json"]);
+    let row: Value = serde_json::from_slice(&output.stdout).expect("the run");
+    let calls = row["from_agent"]["refused_unasked"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no refused call: {row}"));
+    assert_eq!(calls.len(), 1, "{row}");
+}
+
 /// A question's options are answered by their number or their whole name, in any case; a number that is an option's whole
 /// name means that option. Any other words are the answer themselves, never an option they begin.
 #[test]

@@ -7,7 +7,7 @@
     reason = "locks, threads and the clock are std's"
 )]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -321,6 +321,55 @@ struct Offered {
     option_id: String,
 }
 
+/// The most characters kept of the title of a tool call refused with nobody asked, and the most such titles of a task.
+const REFUSED_CHARS: usize = 200;
+const MAX_REFUSED: usize = 50;
+/// The `_meta` key of a permission answer that carries the client's words for the agent.
+const REFUSAL_META: &str = "dev.boriken.coqui.acp/refusal";
+
+/// What a permission request says of the call it is about and of its answers, as far as a refusal needs it.
+#[derive(Default, serde::Deserialize)]
+struct PermissionAsked {
+    #[serde(default, rename = "toolCall")]
+    tool_call: AskedCall,
+    #[serde(default)]
+    options: Vec<AskedOption>,
+}
+
+#[derive(Default, serde::Deserialize)]
+struct AskedCall {
+    title: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct AskedOption {
+    #[serde(rename = "optionId")]
+    option_id: String,
+    #[serde(default)]
+    kind: String,
+}
+
+/// The answer to a permission nobody was asked about: the refusal, or a cancel where the agent offers none, with the words
+/// for a harness that gives its agent words of the client's with a refusal.
+#[derive(serde::Serialize)]
+struct Unasked<'a> {
+    outcome: UnaskedOutcome<'a>,
+    #[serde(rename = "_meta")]
+    meta: BTreeMap<&'static str, UnaskedWords<'a>>,
+}
+
+#[derive(serde::Serialize)]
+struct UnaskedOutcome<'a> {
+    outcome: &'static str,
+    #[serde(rename = "optionId", skip_serializing_if = "Option::is_none")]
+    option_id: Option<&'a str>,
+}
+
+#[derive(serde::Serialize)]
+struct UnaskedWords<'a> {
+    message: &'a str,
+}
+
 /// An answer that chose an option, as ACP's permission answer and A2A's data part write it.
 #[derive(serde::Serialize)]
 struct Selected<'a> {
@@ -454,6 +503,10 @@ pub(crate) struct Child {
     earlier: Mutex<Vec<(String, String)>>,
     /// What still ran for a member the task moved on from, each under that member's id.
     stopped_on_move: Mutex<Vec<String>>,
+    /// The tool calls refused with nobody asked.
+    refused: Mutex<Vec<String>>,
+    /// Set once the agent was given a prompt saying that nobody is asked.
+    told_unasked: AtomicBool,
     /// Set for a start that asks the last words again, whose reply is headed as theirs was.
     repeating: AtomicBool,
     /// Whether the agent's last attempt to reopen a session failed.
@@ -501,6 +554,8 @@ impl Child {
             last_heading: Mutex::new(Heading::default()),
             earlier: Mutex::new(Vec::new()),
             stopped_on_move: Mutex::new(Vec::new()),
+            refused: Mutex::new(Vec::new()),
+            told_unasked: AtomicBool::new(false),
             repeating: AtomicBool::new(false),
             unresumed: AtomicBool::new(false),
             never_started: AtomicBool::new(false),
@@ -532,6 +587,26 @@ impl Child {
 
     fn leave_running(&self, work: Vec<String>) {
         *lock(&self.left_running) = work;
+    }
+
+    /// The tool calls of the task refused with nobody asked, by title.
+    pub(crate) fn refused(&self) -> Vec<String> {
+        lock(&self.refused).clone()
+    }
+
+    /// Keeps that `title` was refused with nobody asked, and says so in the task's status unless a question waits there.
+    fn note_refused(&self, store: &TaskStore, title: &str) {
+        {
+            let mut refused = lock(&self.refused);
+            if refused.len() < MAX_REFUSED && !refused.iter().any(|had| had == title) {
+                refused.push(title.to_owned());
+            }
+        }
+        let question = lock(&self.question);
+        if question.is_none() {
+            let message = note(&format!("refused without asking anybody: {title}"));
+            let _ = store.update_status(&self.task, TaskState::Working, Some(message));
+        }
     }
 
     /// What still ran for a member the task moved on from.
@@ -2380,12 +2455,7 @@ impl Work<'_> {
             .and_then(Value::as_str);
         // A run has no parent: the access of the profile its member names gives the mode.
         let wanted = if let Some(rule) = self.session.run() {
-            // One that names none runs as its agent's first, which its program was started with.
-            let profile = self.choice.profile.clone().or_else(|| {
-                let source = self.engine.source(&self.child.source())?;
-                source.profiles.into_iter().next().map(|(name, _)| name)
-            });
-            rule.mode(profile.as_deref(), &modes.available, at_start)
+            rule.mode(self.run_profile().as_deref(), &modes.available, at_start)
                 .map_err(Outcome::Rejected)?
         } else {
             let parent = self.session.mode().filter(|_| same_kind);
@@ -2813,7 +2883,81 @@ impl Work<'_> {
     /// Passes a question of the task's agent to the key that handed the task over: no person of this host's is at the other end
     /// of it, so the task waits as `INPUT_REQUIRED` and the key answers with a message of its own. Only an option the agent
     /// offered, or a cancel, reaches the agent.
+    /// The profile a run's task runs with: the one it chose, else its agent's first, which its program was started with.
+    fn run_profile(&self) -> Option<String> {
+        self.choice.profile.clone().or_else(|| {
+            let source = self.engine.source(&self.child.source())?;
+            source.profiles.into_iter().next().map(|(name, _)| name)
+        })
+    }
+
+    /// Answers the agent's permission request `id`, and says whether the answer was written.
+    fn answer_permission(&mut self, id: &Value, result: &Value) -> bool {
+        send(
+            &self.link,
+            &json!({"jsonrpc": "2.0", "id": id, "result": result}),
+        )
+    }
+
+    /// Answers a permission of a run that has nobody to ask: the single refusal the agent offers, which, unlike a cancel,
+    /// leaves its turn going. The agent is told that nobody was asked, and the run keeps what was refused.
+    fn refuse_unasked(&mut self, id: &Value, params: &Value) {
+        let asked = PermissionAsked::deserialize(params).unwrap_or_default();
+        let title: String = asked
+            .tool_call
+            .title
+            .filter(|title| !title.is_empty())
+            .unwrap_or_else(|| "a tool call".to_owned())
+            .chars()
+            .map(|character| {
+                if character.is_control() {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .take(REFUSED_CHARS)
+            .collect();
+        let words = format!(
+            "Your request for `{title}` was refused by this host without anybody being asked: this run's approvals are \
+             `never`, so there is nobody to ask, and no person refused it. Do not wait for anyone: go on another way, in \
+             another form or by another step. If the task cannot be done without it, do the rest and say so in your reply."
+        );
+        self.child.note_refused(&self.session.store, &title);
+        // Queued before the answer goes, so a turn that ends on the refusal still has these words as its next prompt. Once:
+        // an agent that asks again while answering them is only refused, and its turn can end.
+        if !self.child.told_unasked.swap(true, Ordering::Relaxed) {
+            let _ = self.child.queue(words.clone());
+        }
+        let reject = asked
+            .options
+            .iter()
+            .find(|option| option.kind == "reject_once")
+            .map(|option| option.option_id.as_str());
+        let result = serde_json::to_value(Unasked {
+            outcome: UnaskedOutcome {
+                outcome: if reject.is_some() {
+                    "selected"
+                } else {
+                    "cancelled"
+                },
+                option_id: reject,
+            },
+            meta: BTreeMap::from([(REFUSAL_META, UnaskedWords { message: &words })]),
+        })
+        .unwrap_or_default();
+        self.answer_permission(id, &result);
+    }
+
     fn key_permission(&mut self, id: &Value, params: &Value) {
+        let profile = self.run_profile();
+        if self
+            .session
+            .run()
+            .is_some_and(|rule| rule.asks_nobody(profile.as_deref()))
+        {
+            return self.refuse_unasked(id, params);
+        }
         let waiting = Waiting::new();
         let question = self.child.next_question();
         // The key is offered a single allow and the refusals, never an "always": that is written into the person's settings by
@@ -2852,10 +2996,7 @@ impl Work<'_> {
         } else {
             None
         };
-        if send(
-            &self.link,
-            &json!({"jsonrpc": "2.0", "id": id, "result": chosen(params, answer)}),
-        ) {
+        if self.answer_permission(id, &chosen(params, answer)) {
             waiting.arrival().settle(Fate::Had);
         }
     }

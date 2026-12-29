@@ -418,6 +418,8 @@ struct FromAgent {
     left_running: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stopped_on_move: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    refused_unasked: Vec<String>,
 }
 
 fn from_agent(task: &Task) -> FromAgent {
@@ -428,6 +430,7 @@ fn from_agent(task: &Task) -> FromAgent {
         waits_on: runner::waits_on(task),
         left_running: runner::left_running(task),
         stopped_on_move: runner::stopped_on_move(task),
+        refused_unasked: runner::refused_unasked(task),
         question,
         unanswered: unanswered_of(task),
         artifacts: task
@@ -549,6 +552,13 @@ fn say_left_out(front: &dyn Front, task: Option<&Task>) {
             "{}: {}",
             canoa::brand::PROGRAM,
             said::shown(&line)
+        ));
+    }
+    for call in task.into_iter().flat_map(runner::refused_unasked) {
+        front.say(&format!(
+            "{}: refused without asking anybody: {}",
+            canoa::brand::PROGRAM,
+            said::shown(&call)
         ));
     }
     for job in task.into_iter().flat_map(runner::stopped_on_move) {

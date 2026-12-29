@@ -147,6 +147,11 @@ impl RunRule {
         self
     }
 
+    /// Whether a task run with `profile` has nobody to ask: the profile's access says `never`.
+    pub(crate) fn asks_nobody(&self, profile: Option<&str>) -> bool {
+        profile.and_then(|name| self.approvals.get(name)) == Some(&Approvals::Never)
+    }
+
     /// The mode a task run with `profile` is set to among the modes its agent lists: one that asks for nothing when the profile's
     /// access says `never`, one that asks before edits for `edits`, else the nearest that asks for everything. `None` when the
     /// session keeps the mode it opened in: the agent lists no mode at all (a harness started it in its profile's), or lists none
@@ -295,6 +300,14 @@ impl RunSeat {
         self.session
             .child_of(id)
             .map(|child| child.left_out())
+            .unwrap_or_default()
+    }
+
+    /// The tool calls of task `id` refused with nobody asked.
+    pub(crate) fn refused(&self, id: &str) -> Vec<String> {
+        self.session
+            .child_of(id)
+            .map(|child| child.refused())
             .unwrap_or_default()
     }
 

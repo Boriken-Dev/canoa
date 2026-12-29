@@ -431,6 +431,9 @@ const LEFT_RUNNING: &str = "left_running";
 /// The key of a task's metadata that lists what still ran for a member it moved on from.
 const STOPPED_ON_MOVE: &str = "stopped_on_move";
 
+/// The key of a task's metadata that lists the tool calls refused with nobody asked.
+const REFUSED_UNASKED: &str = "refused_unasked";
+
 /// The questions the task lists as ones its agent went on without an answer to, whatever its state.
 pub(crate) fn listed_unanswered(task: &Task) -> Vec<Unanswered> {
     task.metadata
@@ -453,6 +456,11 @@ pub(crate) fn waits_on(task: &Task) -> Vec<String> {
 /// What was still running when the task's agent was left.
 pub(crate) fn left_running(task: &Task) -> Vec<String> {
     listed(task, LEFT_RUNNING)
+}
+
+/// The tool calls refused with nobody asked.
+pub(crate) fn refused_unasked(task: &Task) -> Vec<String> {
+    listed(task, REFUSED_UNASKED)
 }
 
 /// What still ran for a member the task moved on from, each under that member's id.
@@ -862,6 +870,7 @@ pub(crate) fn drive(
                 (WAITS_ON, bound.seat.waiting(&task_id)),
                 (LEFT_RUNNING, bound.seat.left_running(&task_id)),
                 (STOPPED_ON_MOVE, bound.seat.stopped_on_move(&task_id)),
+                (REFUSED_UNASKED, bound.seat.refused(&task_id)),
             ] {
                 if !listed.is_empty() {
                     task.metadata
