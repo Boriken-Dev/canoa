@@ -47,14 +47,20 @@ fn state_of(context: &Context) -> Option<Arc<State>> {
     if let Some(state) = states.get(&context.host) {
         return Some(Arc::clone(state));
     }
-    // A host that is gone leaves its state behind until another is made.
-    states.retain(|handle, _| host(&Context::new(handle.clone())).is_some());
     let vault = layer_host.vault()?;
     let state = Arc::new(State {
         shared: Shared::new(layer_host, vault),
         links: Mutex::new(HashMap::new()),
     });
     states.insert(context.host.clone(), Arc::clone(&state));
+    drop(states);
+    let handle = context.host.clone();
+    canoa::connection_layer::when_gone(context, move || {
+        // Dropped with the lock let go: its server's thread is waited for.
+        let gone = lock(self::states()).remove(&handle);
+        drop(gone);
+        crate::starter::forget_host(&handle);
+    });
     Some(state)
 }
 
@@ -69,8 +75,8 @@ fn link_of(context: &Context, connection: &str) -> Option<Arc<Link>> {
 pub struct SecretsLayer;
 
 /// Has the commands the secret tools run start through the host's process starter.
-fn use_host_starter(layer_host: &Arc<dyn LayerHost>) {
-    crate::starter::use_host(layer_host);
+fn use_host_starter(context: &Context, layer_host: &Arc<dyn LayerHost>) {
+    crate::starter::use_host(&context.host, layer_host);
 }
 
 impl ConnectionLayer for SecretsLayer {
@@ -96,7 +102,7 @@ impl ConnectionLayer for SecretsLayer {
         let Some(sealing) = state.shared.host.sealing(&connection.id) else {
             return Ok(false);
         };
-        use_host_starter(&state.shared.host);
+        use_host_starter(&context, &state.shared.host);
         let secrets = Secrets::builder(sealing.prover, sealing.verifier)
             .observer(observe)
             .build();

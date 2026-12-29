@@ -58,8 +58,6 @@ fn state_of(context: &Context) -> Option<Arc<State>> {
     if let Some(state) = states.get(&context.host) {
         return Some(Arc::clone(state));
     }
-    // A host that is gone leaves its state behind until another is made.
-    states.retain(|handle, _| host(&Context::new(handle.clone())).is_some());
     let knowledge = layer_host.knowledge()?;
     let state = Arc::new(State {
         hub: Hub::new(Arc::clone(&knowledge)),
@@ -67,6 +65,13 @@ fn state_of(context: &Context) -> Option<Arc<State>> {
         connections: Mutex::new(HashMap::new()),
     });
     states.insert(context.host.clone(), Arc::clone(&state));
+    drop(states);
+    let handle = context.host.clone();
+    canoa::connection_layer::when_gone(context, move || {
+        // Dropped with the lock let go: its server's thread is waited for.
+        let gone = lock(self::states()).remove(&handle);
+        drop(gone);
+    });
     Some(state)
 }
 

@@ -1478,6 +1478,7 @@ pub trait LayerHost: Send + Sync { fn sealing(&self, connection: &str) -> Option
 pub trait Vault { /* keeps, recall, remember, end_session, list, providers, configure, reveal, forget, set_form, set, unlock, unlock_typed */ }
 pub trait Person { fn ask(&self, title: &str, schema: &str, wait: Duration) -> Result<Answer, String>; fn wait(&self) -> Duration; }
 pub fn register(host: Arc<dyn LayerHost>) -> Registration;   pub fn host(context: &Context) -> Option<Arc<dyn LayerHost>>;
+pub fn when_gone(context: &Context, then: impl FnOnce() + Send + 'static) -> bool;   // runs when the host's Registration drops, to let go of what a layer keeps for it (the host, a server); false, unrun, when gone already
 pub fn is_bypass(mode: &str) -> bool;                          // the mode ids that ask for nothing
 #[non_exhaustive] pub struct McpTaken { pub version: u64, pub http: bool, pub stdio: bool }   // Copy, Default
 impl McpTaken { pub fn of(result: &Value) -> Self; pub const fn any(self) -> bool; pub const fn stdio_version(self) -> u64 }
