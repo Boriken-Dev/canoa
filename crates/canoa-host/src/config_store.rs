@@ -1074,20 +1074,39 @@ start_hidden = true
     }
 
     #[test]
-    fn a_change_answers_the_revision_the_next_read_has_and_so_does_the_read() {
-        let (store, dir, _) = layered("layered-one-revision", "[desktop]\nstart_hidden = true\n");
-        let reach = crate::reach::host();
-        let done = store
-            .change(
-                Changes::of(vec![Op::set(
-                    ["desktop", "start_hidden"],
-                    crate::contributions::fixture(&serde_json::json!(false)),
-                )]),
-                &reach,
-            )
-            .expect("written");
-        assert_eq!(done.revision, store.read(&reach).expect("read").revision);
-        assert_eq!(done.revision, store.revision(&reach).expect("revision"));
+    fn what_is_read_while_the_file_is_being_saved_has_the_revision_of_that_very_text() {
+        use core::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = dir("revision-of-the-text");
+        let file = dir.join("canoa.cfg");
+        // A save that is under way may leave the file empty for a moment.
+        let texts = ["", "[ext.x]\nn = 1\n", "[ext.x]\nn = 2\n"];
+        std::fs::write(&file, texts[1]).expect("written");
+        let store = FileStore::at(&file);
+        let known = texts.map(|text| {
+            let read = FileStore::table_of(&file, text).expect("a table");
+            (Value::from(read), store.revision_of(&[text.to_owned()]))
+        });
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    for text in &texts[1..] {
+                        let _ = std::fs::write(&file, text);
+                    }
+                }
+            });
+            let wrong = (0..2_000)
+                .filter_map(|_| store.read(&crate::reach::host()).ok())
+                .filter(|read| {
+                    !known.iter().any(|(value, revision)| {
+                        read.layers[0].document == *value && read.revision == *revision
+                    })
+                })
+                .count();
+            done.store(true, Ordering::Relaxed);
+            assert_eq!(wrong, 0, "read under the revision of another text");
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 
