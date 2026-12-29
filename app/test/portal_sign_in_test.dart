@@ -683,6 +683,34 @@ void main() {
     expect(passkeys.requests.single.rpId, 'localhost');
     expect(passkeys.requests.single.origin, 'http://localhost:7890');
   });
+
+  testWidgets('a challenge for another site is not signed', (tester) async {
+    final portal = _Portal(methods: ['passkey'], rpId: 'bank.example');
+    final passkeys = _Passkeys();
+    final result = await _pump(tester, portal, passkeys: passkeys);
+    await tester.tap(find.byKey(const ValueKey('sign-in-submit')));
+    await tester.pumpAndSettle();
+    expect(passkeys.requests, isEmpty, reason: 'the device is never asked');
+    expect(portal.posted, isEmpty);
+    expect(result.signedIn, isEmpty);
+  });
+
+  test('a passkey is for the portal\'s host or a domain it is under', () {
+    bool site(String? named, String host) => PortalSignInBackend.isSiteOf(named, host);
+    expect([site(null, 'canoa.example.test'), site('canoa.example.test', 'canoa.example.test'), site('example.test', 'canoa.example.test')], everyElement(isTrue));
+    expect(
+      [
+        site('bank.example', 'canoa.example.test'),
+        site('other.canoa.example.test', 'canoa.example.test'),
+        site('noa.example.test', 'canoa.example.test'),
+        site('test', 'canoa.example.test'),
+        site('.example.test', 'canoa.example.test'),
+        site('', 'canoa.example.test'),
+        site('0.1', '127.0.0.1'),
+      ],
+      everyElement(isFalse),
+    );
+  });
 }
 
 final class _Passkeys implements PasskeyAuthenticator {
