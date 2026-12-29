@@ -191,7 +191,7 @@ Future<void> _draw(
   final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
   await tester.pumpWidget(CanoaApp(
     store: store,
-    config: CanoaConfig(brightness: brightness.name, brightnessChosen: true, language: language),
+    config: CanoaConfig(mode: brightness.name, language: language),
     mode: extension ? const ClientMode(chatOnly: true) : null,
     tabBridge: extension ? (FakeTabBridge(front: 1)..open(OpenTab(id: 1, title: 'Ledger', url: 'https://example.com/ledger'))) : null,
   ));
