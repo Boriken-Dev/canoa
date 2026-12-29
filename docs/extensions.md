@@ -1,8 +1,9 @@
 # Extensions that run a process
 
 An installed extension's recorded digest applies when its library is named by another host
-configuration entry. If the check fails, Canoa names the extension and the file it
-refused. A library you name independently of the Store has no recorded digest. On Windows
+configuration entry, and when an entry's source reads a file or folder inside its recorded
+folder, however the entry writes the path and whatever else it says. If the check fails, Canoa
+names the extension and the file it refused. A library you name independently of the Store has no recorded digest. On Windows
 and Linux the loader verifies the native image it maps against the recorded file digest or
 verified tree member. On other platforms the check precedes loading by path.
 

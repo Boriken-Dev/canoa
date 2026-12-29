@@ -29,9 +29,9 @@ use canoa::store::extension::StoreExtension;
 use coqui_acp_api::guatiao::library::{ImportSearch, LoadError, Registry};
 use coqui_acp_api::guatiao::{List, TryAsRef, Value};
 
-use crate::config::{Config, Extension, ExtensionCheck, Origin};
+use crate::config::{Config, Extension, ExtensionCheck, Origin, Settings};
 use crate::control::providers::LoadedRegistries;
-use crate::provider::ProviderError;
+use crate::provider::{ExtensionProof, ProviderError};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -119,13 +119,14 @@ impl From<OpenError> for ProviderError {
 /// [`Checked::named`], which says out loud that nothing was recorded for it.
 pub(crate) struct Checked {
     origin: Origin,
-    /// The installed extension the origin is, when it is one.
-    extension: Option<crate::config::Extension>,
+    /// The installed extensions whose recorded bytes the origin takes code from; none for one the person named. A library is
+    /// at most one, a source may read the folders of several.
+    extensions: Vec<Extension>,
 }
 
 impl Checked {
-    /// An entry that names a library of an installed extension uses that extension's check,
-    /// including when two paths name the same file or the recorded tree holds several libraries.
+    /// An entry that takes code from an installed extension uses that extension's check, however it writes the path: a
+    /// library by the same file or a member of a recorded tree, a source by any file or folder it reads inside one.
     pub(crate) fn configured(origin: &Origin, extensions: &[Extension]) -> Self {
         let recorded = extensions
             .iter()
@@ -135,37 +136,88 @@ impl Checked {
                     || matches!((&each.origin, origin), (Origin::Library(a), Origin::Library(b))
                         if same_file::is_same_file(a, b).unwrap_or(false))
             });
-        if let Some(recorded) = recorded {
-            return Self::extension(recorded);
-        }
-        if let Origin::Library(path) = origin {
-            for extension in extensions {
-                let Some(ExtensionCheck::Tree { root, .. }) = &extension.check else {
-                    continue;
-                };
-                if let Some(path) = in_tree(path, root) {
-                    let mut member = extension.clone();
-                    member.origin = Origin::Library(path);
-                    return Self::extension(&member);
+        match origin {
+            Origin::Library(path) => {
+                if let Some(recorded) = recorded {
+                    return Self::extension(recorded);
+                }
+                for extension in extensions {
+                    let Some(ExtensionCheck::Tree { root, .. }) = &extension.check else {
+                        continue;
+                    };
+                    if let Some(path) = in_tree(path, root) {
+                        let mut member = extension.clone();
+                        member.origin = Origin::Library(path);
+                        return Self::extension(&member);
+                    }
+                }
+                Self::named(origin)
+            }
+            // A source takes code from its file and from the folders its settings name, whatever else they say.
+            Origin::Source { file, settings, .. } => {
+                let mut read =
+                    named_paths(settings, &["dirs", "manifests", "paths", "import_dirs"]);
+                if file != Path::new(crate::provider::BUNDLED_JS) {
+                    read.push(file);
+                }
+                let inside = extensions.iter().filter(|each| {
+                    !recorded.is_some_and(|recorded| core::ptr::eq(recorded, *each))
+                        && matches!(&each.check, Some(ExtensionCheck::Tree { root, .. })
+                            if read.iter().any(|path| in_tree(path, root).is_some()))
+                });
+                Self {
+                    origin: origin.clone(),
+                    extensions: recorded
+                        .into_iter()
+                        .chain(inside)
+                        .map(|each| Extension {
+                            origin: origin.clone(),
+                            ..each.clone()
+                        })
+                        .collect(),
                 }
             }
         }
-        Self::named(origin)
     }
 
     pub(crate) fn origin(&self) -> &Origin {
         &self.origin
     }
 
-    pub(crate) fn installed(&self) -> Option<&Extension> {
-        self.extension.as_ref()
+    /// What is carried to another process for it to check the same bytes: see [`Self::proven`].
+    pub(crate) fn proofs(&self) -> Vec<ExtensionProof> {
+        self.extensions
+            .iter()
+            .filter_map(|extension| {
+                Some(ExtensionProof {
+                    name: extension.name.clone(),
+                    check: extension.check.clone()?,
+                })
+            })
+            .collect()
+    }
+
+    /// `origin` as the process that started this one found it: checked against `proofs`, the person's own when there are none.
+    pub(crate) fn proven(origin: &Origin, provider: &str, proofs: &[ExtensionProof]) -> Self {
+        Self {
+            origin: origin.clone(),
+            extensions: proofs
+                .iter()
+                .map(|proof| Extension {
+                    name: proof.name.clone(),
+                    origin: origin.clone(),
+                    provider: provider.to_owned(),
+                    check: Some(proof.check.clone()),
+                })
+                .collect(),
+        }
     }
 
     /// The library of `extension`, to be checked against what the host recorded for it.
     pub(crate) fn extension(extension: &crate::config::Extension) -> Self {
         Self {
             origin: extension.origin.clone(),
-            extension: Some(extension.clone()),
+            extensions: vec![extension.clone()],
         }
     }
 
@@ -173,15 +225,23 @@ impl Checked {
     pub(crate) fn named(origin: &Origin) -> Self {
         Self {
             origin: origin.clone(),
-            extension: None,
+            extensions: Vec::new(),
         }
     }
 
-    /// Checks the bytes against the recorded digest, if there is one.
+    /// Checks the bytes against every recorded digest, and answers the tree of the first.
     fn verify(&self) -> Result<Option<coqui_aos::TreeDigest>, Tampered> {
-        let Some(extension) = &self.extension else {
-            return Ok(None);
-        };
+        let mut first = None;
+        for (at, extension) in self.extensions.iter().enumerate() {
+            let tree = Self::verified(extension)?;
+            if at == 0 {
+                first = tree;
+            }
+        }
+        Ok(first)
+    }
+
+    fn verified(extension: &Extension) -> Result<Option<coqui_aos::TreeDigest>, Tampered> {
         let tree = crate::control::stores::checked_extension(extension)
             .map_err(|why| Self::refused(extension, why))?;
         if let (Some(ExtensionCheck::Tree { root, .. }), Some(tree), Origin::Library(path)) =
@@ -208,26 +268,27 @@ impl Checked {
     }
 
     fn digest(&self) -> String {
-        self.extension
-            .as_ref()
+        self.extensions
+            .iter()
             .map(crate::control::providers::extension_digest)
-            .unwrap_or_default()
+            .collect::<Vec<_>>()
+            .join(",")
     }
 }
 
-/// The member path under the installed root, including when the entry names it through an alias
-/// to that directory.
+/// The member path under the installed root, spelled as the file system spells it, including when the entry names it through
+/// an alias to that directory or in another case. A path written under the root stays there when it resolves to elsewhere.
 fn in_tree(path: &Path, root: &Path) -> Option<std::path::PathBuf> {
-    if path.starts_with(root)
+    if let (Ok(resolved), Ok(canonical_root)) = (path.canonicalize(), root.canonicalize())
+        && let Ok(member) = resolved.strip_prefix(canonical_root)
+    {
+        return Some(root.join(member));
+    }
+    (path.starts_with(root)
         && !path
             .components()
-            .any(|part| part == std::path::Component::ParentDir)
-    {
-        return Some(path.to_path_buf());
-    }
-    let resolved = path.canonicalize().ok()?;
-    let canonical_root = root.canonicalize().ok()?;
-    Some(root.join(resolved.strip_prefix(canonical_root).ok()?))
+            .any(|part| part == std::path::Component::ParentDir))
+    .then(|| path.to_path_buf())
 }
 
 /// The registry of the library or source `checked` names, opened the first time it is asked for and kept for the process. What
@@ -274,7 +335,7 @@ fn load_library(
     // Held loading keeps native imports beside their library on Windows and Linux. On other
     // platforms guatiao's held placement is unavailable and a copy can break relative imports.
     #[cfg(any(windows, target_os = "linux"))]
-    if let Some(extension) = &checked.extension {
+    if let Some(extension) = checked.extensions.first() {
         use coqui_acp_api::guatiao::library::{Checked as File, Placement, Role, Verify};
 
         let check = match (&extension.check, tree) {
@@ -338,7 +399,7 @@ fn load_library(
     let _ = tree;
     let loaded = registry.load_file(path).map(|_| ());
     let _ = registry.set_verify(None);
-    loaded.map_err(|error| match (&checked.extension, error) {
+    loaded.map_err(|error| match (checked.extensions.first(), error) {
         (Some(extension), LoadError::Refused { reason, .. }) => {
             OpenError::Tampered(Checked::refused(extension, reason))
         }
@@ -414,27 +475,32 @@ fn fingerprint(origin: &Origin) -> String {
                 stat(file, &mut text);
             }
             let mut seen = 0_usize;
-            for key in ["dirs", "manifests", "paths"] {
-                let Some(value) = settings.as_map().get(key) else {
-                    continue;
-                };
-                let names: Vec<&str> = match <Value as TryAsRef<str>>::try_as_ref(value) {
-                    Some(name) => vec![name],
-                    None => <Value as TryAsRef<List>>::try_as_ref(value)
-                        .map(|list| {
-                            list.iter()
-                                .filter_map(<Value as TryAsRef<str>>::try_as_ref)
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                };
-                for name in names {
-                    walk(Path::new(name), 0, &mut seen, &mut text);
-                }
+            for path in named_paths(settings, &["dirs", "manifests", "paths"]) {
+                walk(path, 0, &mut seen, &mut text);
             }
         }
     }
     text
+}
+
+/// The paths the settings `keys` of a source name, each a text or a list of them.
+fn named_paths<'a>(settings: &'a Settings, keys: &[&str]) -> Vec<&'a Path> {
+    let mut paths = Vec::new();
+    for value in keys.iter().filter_map(|key| settings.as_map().get(key)) {
+        match <Value as TryAsRef<str>>::try_as_ref(value) {
+            Some(name) => paths.push(Path::new(name)),
+            None => {
+                if let Some(list) = <Value as TryAsRef<List>>::try_as_ref(value) {
+                    paths.extend(
+                        list.iter()
+                            .filter_map(<Value as TryAsRef<str>>::try_as_ref)
+                            .map(Path::new),
+                    );
+                }
+            }
+        }
+    }
+    paths
 }
 
 fn stat(path: &Path, into: &mut String) {
@@ -845,4 +911,4 @@ fn collision(added: &Registry, others: &[&Arc<Registry>]) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -17,7 +17,7 @@ use coqui_acp_provider::{AcpFacade, AgentProvider, Settings as FacadeSettings};
 use guatiao_bridge::manifest::ManifestFormat;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Extension, ExtensionCheck, Origin, Settings};
+use crate::config::{ExtensionCheck, Origin, Settings};
 
 /// What [`serve_stdio`] loads and how it serves it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub struct ProviderOptions {
     pub working_roots: Vec<PathBuf>,
     /// Sessions the connection may hold.
     pub max_sessions: usize,
-    pub(crate) extension: Option<ExtensionProof>,
+    pub(crate) extensions: Vec<ExtensionProof>,
 }
 
 impl ProviderOptions {
@@ -47,7 +47,7 @@ impl ProviderOptions {
             settings: None,
             working_roots: Vec::new(),
             max_sessions: FacadeSettings::default().max_sessions,
-            extension: None,
+            extensions: Vec::new(),
         }
     }
 }
@@ -63,7 +63,7 @@ pub struct HostLine {
     pub settings: Option<Settings>,
     /// What the process sends first on the socket it serves ACP on, proving it is the process the host started.
     pub token: Option<String>,
-    pub(crate) extension: Option<ExtensionProof>,
+    pub(crate) extensions: Vec<ExtensionProof>,
 }
 
 /// The installed extension's recorded check, carried to the process that loads its library.
@@ -93,8 +93,8 @@ struct Line {
     settings: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default)]
     token: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    extension: Option<ExtensionProof>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extensions: Vec<ExtensionProof>,
 }
 
 /// What [`Line::canoa_host`] holds: a client's ACP message never has the field, so one is never read as settings.
@@ -109,7 +109,7 @@ impl HostLine {
             source_settings: self.source_settings.as_ref().map(Settings::to_json),
             settings: self.settings.as_ref().map(Settings::to_json),
             token: self.token.clone(),
-            extension: self.extension.clone(),
+            extensions: self.extensions.clone(),
         };
         serde_json::to_vec(&line).unwrap_or_default()
     }
@@ -151,7 +151,7 @@ impl HostLine {
             source_settings: held(line.source_settings)?,
             settings: held(line.settings)?,
             token: line.token,
-            extension: line.extension,
+            extensions: line.extensions,
         })
     }
 }
@@ -539,17 +539,8 @@ pub(crate) fn check_load(options: &ProviderOptions) -> Result<(), ProviderError>
 fn load(
     options: &ProviderOptions,
 ) -> Result<(Arc<Registry>, Arc<dyn AgentProvider>), ProviderError> {
-    let checked = options.extension.as_ref().map_or_else(
-        || crate::generation::Checked::named(&options.origin),
-        |proof| {
-            crate::generation::Checked::extension(&Extension {
-                name: proof.name.clone(),
-                origin: options.origin.clone(),
-                provider: options.provider.clone(),
-                check: Some(proof.check.clone()),
-            })
-        },
-    );
+    let checked =
+        crate::generation::Checked::proven(&options.origin, &options.provider, &options.extensions);
     let registry = crate::generation::open(&checked)?;
     let offer = registry
         .offer::<dyn AgentProvider>(&options.provider)
@@ -594,12 +585,12 @@ mod tests {
             source_settings: Some(settings(serde_json::json!({"dirs": ["a\nb"], "paths": []}))),
             settings: Some(settings(serde_json::json!({"key": "x\ry"}))),
             token: Some("00ff".to_owned()),
-            extension: Some(ExtensionProof {
+            extensions: vec![ExtensionProof {
                 name: "sample".to_owned(),
                 check: ExtensionCheck::File {
                     sha256: "00".repeat(32),
                 },
-            }),
+            }],
         };
         let bytes = line.to_line();
         assert!(!bytes.iter().any(|byte| matches!(byte, b'\n' | b'\r')));
@@ -679,7 +670,7 @@ mod tests {
                 source_settings: None,
                 settings: Some(settings(serde_json::json!({"token": "sk-SECRET"}))),
                 token: Some("TOKEN-SECRET".to_owned()),
-                extension: None,
+                extensions: Vec::new(),
             }
         );
         assert!(!shown.contains("SECRET"), "{shown}");

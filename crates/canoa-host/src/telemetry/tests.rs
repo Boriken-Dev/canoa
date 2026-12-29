@@ -23,8 +23,23 @@ use super::catalog::{self, CATALOG, Kind, Ty};
 use super::hub::{Hub, LaneOptions};
 use super::signal::{self, Record, Signal, Text};
 use super::watch::Watch;
-use super::{State, Telemetry, state_of};
+use super::{State, Telemetry, registries_for, state_of};
 use crate::config::{Config, TelemetryConfig};
+
+#[test]
+fn a_changed_library_of_a_telemetry_exporter_is_not_opened() {
+    for good in [true, false] {
+        let (root, config) = crate::generation::tests::sample_entry(
+            "checked_telemetry",
+            good,
+            "[host.telemetry.exporters.away]\nprovider = \"sample\"\nlibrary = LIBRARY\n",
+        );
+        let found = registries_for(&config, config.telemetry.exporters.get("away"));
+        let opened = found.iter().any(|(name, _)| name == "exporter");
+        assert_eq!(opened, good, "recorded as it is: {good}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
 
 fn scratch(name: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);

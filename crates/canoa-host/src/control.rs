@@ -769,6 +769,26 @@ impl Control {
         }
     }
 
+    /// Puts in `proofs` what canoa.cfg records now for each extension, since the Store may have updated one while the host ran.
+    /// One the file no longer records, or a file that cannot be read, leaves what was recorded when the host started.
+    pub(crate) fn recorded_now(&self, proofs: &mut [crate::provider::ExtensionProof]) {
+        if proofs.is_empty() {
+            return;
+        }
+        let Ok(config) = self.loaded_config() else {
+            return;
+        };
+        for proof in proofs {
+            let now = config
+                .extensions
+                .iter()
+                .find(|each| each.name == proof.name);
+            if let Some(check) = now.and_then(|each| each.check.clone()) {
+                proof.check = check;
+            }
+        }
+    }
+
     /// The host's home, where the secrets of a Settings section are kept under; none for a host that manages no accounts.
     fn section_home(&self) -> Option<&Path> {
         self.accounts.as_ref().map(|accounts| accounts.home_dir())

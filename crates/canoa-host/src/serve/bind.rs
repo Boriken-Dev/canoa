@@ -833,12 +833,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             line.settings.clone_from(settings);
             say_origin(entry, origin, &state.config.policy)?;
             let checked = crate::generation::Checked::configured(origin, &state.config.extensions);
-            line.extension = checked.installed().and_then(|extension| {
-                Some(crate::provider::ExtensionProof {
-                    name: extension.name.clone(),
-                    check: extension.check.clone()?,
-                })
-            });
+            line.extensions = checked.proofs();
             if let Origin::Source { settings, .. } = origin {
                 line.source_settings = Some(settings.clone());
             }

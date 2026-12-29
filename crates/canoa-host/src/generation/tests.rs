@@ -509,6 +509,57 @@ fn installed_sample(name: &str) -> (PathBuf, PathBuf, String) {
     (root, kept, text)
 }
 
+/// A canoa.cfg with the native sample recorded as an installed extension, under its own SHA-256 when `good` and another when
+/// not, and `entry`, whose LIBRARY is that file. A real library: an opener that does not check it loads it.
+pub(crate) fn sample_entry(name: &str, good: bool, entry: &str) -> (PathBuf, Config) {
+    let Some(sample) = native_sample() else {
+        panic!("build the examples first: cargo build -p canoa-host --examples");
+    };
+    let root = folder(name);
+    let kept = root.join(sample.file_name().expect("a name"));
+    std::fs::copy(&sample, &kept).expect("the library");
+    let digest = if good {
+        data_encoding::HEXLOWER.encode(&<sha2::Sha256 as sha2::Digest>::digest(
+            std::fs::read(&kept).expect("the library"),
+        ))
+    } else {
+        "00".repeat(32)
+    };
+    let library = serde_json::to_string(&kept.display().to_string()).expect("text");
+    let text = format!(
+        "[host.extensions.installed]\nlibrary = {library}\nprovider = \"sample_extension\"\nsha256 = \"{digest}\"\n\n{}",
+        entry.replace("LIBRARY", &library)
+    );
+    let config = Config::from_str_in(&text, &root).expect("parses");
+    (root, config)
+}
+
+#[test]
+fn every_command_that_opens_a_harness_entry_refuses_a_changed_library() {
+    let (root, config) = sample_entry(
+        "checked_commands",
+        false,
+        "[host.agents.sample]\nharness = \"sample_harness\"\nlibrary = LIBRARY\n",
+    );
+    let refused = "changed after it was installed";
+    let entry = config.entry("sample").expect("the entry");
+    let why = crate::options::harness_of(
+        entry,
+        crate::makers::Makers::of(&config),
+        &config.extensions,
+    )
+    .expect_err("no harness of a changed library");
+    assert!(why.contains(refused), "options: {why}");
+    let accounts = crate::accounts::Accounts::open(&config, &root.join("home")).expect("accounts");
+    let why = crate::options::usage_in_folder(&config, "sample_harness", &root, &accounts)
+        .expect_err("no usage of a changed library");
+    assert!(why.contains(refused), "usage: {why}");
+    let failed = crate::accounts::commands::provider_for(&config, "sample_harness")
+        .expect_err("no accounts of a changed library");
+    assert!(failed.why.contains(refused), "accounts: {}", failed.why);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// A file beside the library: the library's own size and time do not move, so only the digest tells.
 fn tamper(kept: &Path) {
     std::fs::write(kept.join("added.txt"), b"changed").expect("changed");
@@ -709,12 +760,7 @@ provider = "sample_provider"
     };
     let checked = super::Checked::configured(origin, &config.extensions);
     let mut options = crate::ProviderOptions::new(checked.origin().clone(), provider.clone());
-    options.extension = checked.installed().and_then(|extension| {
-        Some(crate::provider::ExtensionProof {
-            name: extension.name.clone(),
-            check: extension.check.clone()?,
-        })
-    });
+    options.extensions = checked.proofs();
     let result = crate::provider::check_load(&options);
     std::fs::remove_dir_all(root).expect("remove the fixture");
     assert!(matches!(
@@ -773,6 +819,97 @@ fn a_package_of_scripts_that_changed_after_it_was_installed_is_refused_with_a_ty
         open(&Checked::extension(&extension)),
         Err(OpenError::Tampered(refused)) if refused.name == "tamper_js"
     ));
+}
+
+#[test]
+fn a_source_that_reads_an_installed_folder_is_checked_however_its_entry_is_written() {
+    use super::{Checked, OpenError, open};
+    let root = folder("checked_source");
+    let notes = package(&root, "tamper_read", "tamper_read_type");
+    let own = package(&root, "own_read", "own_read_type");
+    let text = |path: &Path| serde_json::to_string(&path.display().to_string()).expect("text");
+    let installed = format!(
+        "[host.extensions.tamper_read]\nsource = \"bundled:js\"\nsource_settings = {{ dirs = [{dirs}] }}\nprovider = \"tamper_read_notes\"\npin = \"{}\"\nroot = {dirs}\n",
+        pin_of(&notes),
+        dirs = text(&notes),
+    );
+    let checked = |settings: String| {
+        let config = Config::from_str_in(
+            &format!(
+                "{installed}[host.providers.sample]\nsource = \"bundled:js\"\nsource_settings = {{ {settings} }}\nprovider = \"sample\"\n"
+            ),
+            &root,
+        )
+        .expect("parses");
+        let crate::config::EntryKind::Provider { origin, .. } = &config.entries[0].kind else {
+            panic!("a provider entry");
+        };
+        Checked::configured(origin, &config.extensions)
+    };
+    let mut entries = vec![
+        format!("dirs = [{}, {}]", text(&own), text(&notes)),
+        format!("dirs = [{}], other = \"setting\"", text(&notes)),
+        format!("dirs = [{}]", text(&notes.join("sdk"))),
+        format!("manifests = [{}]", text(&notes.join("tamper_read.guatiao"))),
+        format!("dirs = [{}], paths = [{}]", text(&own), text(&notes)),
+        format!("dirs = [{}], import_dirs = [{}]", text(&own), text(&notes)),
+    ];
+    if cfg!(windows) {
+        let upper = notes.display().to_string().to_uppercase();
+        entries.push(format!("dirs = [{}]", text(Path::new(&upper))));
+    }
+    for settings in &entries {
+        assert_eq!(checked(settings.clone()).proofs().len(), 1, "{settings}");
+    }
+    let persons = format!("dirs = [{}]", text(&own));
+    assert!(
+        checked(persons.clone()).proofs().is_empty(),
+        "the person's own"
+    );
+    std::fs::write(notes.join("added.js"), "// changed\n").expect("changed");
+    for settings in &entries {
+        assert!(
+            matches!(
+                open(&checked(settings.clone())),
+                Err(OpenError::Tampered(refused)) if refused.name == "tamper_read"
+            ),
+            "{settings}"
+        );
+    }
+    open(&checked(persons)).expect("the person's own still opens");
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_member_of_an_installed_folder_written_in_another_case_is_that_member() {
+    use super::{OpenError, open};
+    let root = folder("checked_case");
+    let installed = root.join("installed");
+    std::fs::create_dir(&installed).expect("an installed tree");
+    std::fs::write(installed.join("entry.dll"), b"recorded").expect("an inert library");
+    std::fs::write(installed.join("transport.dll"), b"recorded").expect("an inert transport");
+    let config = Config::from_str_in(
+        &format!(
+            "[host.extensions.installed]\nlibrary = \"installed/entry.dll\"\nprovider = \"sample_extension\"\nroot = \"installed\"\npin = \"{}\"\n\n\
+             [host.agents.sample]\nharness = \"sample_harness\"\nlibrary = \"installed/Transport.DLL\"\n",
+            pin_of(&installed)
+        ),
+        &root,
+    )
+    .expect("the config");
+    let crate::config::EntryKind::Harness { origin, .. } = &config.entries[0].kind else {
+        panic!("a harness entry");
+    };
+    let checked = config.checked_origin(origin.as_ref()).expect("an origin");
+    let result = open(&checked);
+    std::fs::remove_dir_all(root).expect("remove the fixture");
+    // The check passes, so it is the loader that has its say about a file that is no library.
+    assert!(
+        matches!(result, Err(OpenError::Load(_))),
+        "{:?}",
+        result.err()
+    );
 }
 
 #[test]

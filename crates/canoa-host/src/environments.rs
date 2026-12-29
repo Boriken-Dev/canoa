@@ -448,6 +448,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_changed_library_of_an_environment_table_is_not_opened() {
+        for good in [true, false] {
+            let (root, config) = crate::generation::tests::sample_entry(
+                "checked_environment",
+                good,
+                "[host.environments.box]\nkind = \"sample\"\nlibrary = LIBRARY\n",
+            );
+            let environments = Environments::over(&config, Base::Registries(Vec::new()));
+            let mut found = Vec::new();
+            environments.add_own(&mut found);
+            assert_eq!(found.len(), usize::from(good), "recorded as it is: {good}");
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+
+    #[test]
     fn here_is_this_computer_as_the_built_in_local_provider_and_a_name_nobody_gave_is_refused() {
         let environments = Environments::from_registries(IndexMap::new(), Vec::new(), 1 << 20);
         assert_eq!(environments.names(), [HERE]);

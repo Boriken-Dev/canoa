@@ -479,7 +479,9 @@ fn dispatch_non_agent<C: Channel>(
             args,
             line,
         } => {
-            give_provider(shared, served, channel, peer, (program, args), line);
+            let mut line = line.clone();
+            shared.control.recorded_now(&mut line.extensions);
+            give_provider(shared, served, channel, peer, (program, args), &line);
             true
         }
         Run::Control {

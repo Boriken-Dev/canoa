@@ -402,9 +402,15 @@ impl Host {
         let mut served = BTreeMap::new();
         let mut peer = None;
         for _ in 0..entries {
-            let line = received
-                .recv_timeout(WAIT)
-                .expect("the host says where each entry listens");
+            // A library the host loads may print as it loads; the host's own lines are the objects.
+            let line = loop {
+                let line = received
+                    .recv_timeout(WAIT)
+                    .expect("the host says where each entry listens");
+                if line.starts_with('{') {
+                    break line;
+                }
+            };
             let value: Value = serde_json::from_str(&line).expect("one JSON object per line");
             assert_eq!(value["method"], proves.name(), "the method it proves by");
             served.insert(
