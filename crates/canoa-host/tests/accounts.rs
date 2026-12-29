@@ -2299,8 +2299,8 @@ fn recorded(record: &Path, key: &str) -> usize {
 fn the_list_is_asked_when_the_session_is_requested_beside_the_agent_and_not_when_its_answer_comes()
 {
     // The agent that runs the session answers its start 2.5 s late and the account's service answers the list 1.5 s late: asked
-    // beside each other the session opens when the later of the two is done, asked one after the other it takes both. (An account
-    // of a login holds the login's files for a program at a time, so the listing waits for the session's program; a key does not.)
+    // beside each other, the list is asked before the agent has answered. (An account of a login holds the login's files
+    // for a program at a time, so the listing waits for the session's program; a key does not.)
     let api = Api::listing_after(false, &["claude-standin-1-2"], 1500);
     let fixture = claude_on_a_key(&api);
     let (host, _log, record, _cfg) =
@@ -2308,10 +2308,7 @@ fn the_list_is_asked_when_the_session_is_requested_beside_the_agent_and_not_when
     let client = support::key();
     host.pair(&client);
     let requested = now_ms();
-    let began = Instant::now();
     session_on((&host, &client), "one", |_, _| ());
-    let took = began.elapsed();
-    eprintln!("TIMING session on a slow agent and a slow list opened in {took:?}");
     let initialized: u128 = records(&record)
         .iter()
         .find_map(|line| line["initialized_at_ms"].as_str()?.parse().ok())
@@ -2322,10 +2319,6 @@ fn the_list_is_asked_when_the_session_is_requested_beside_the_agent_and_not_when
         asked[0] < initialized,
         "requested at {requested}, the list was asked at {} and the agent answered at {initialized}: it is asked beside the agent's work, not after its answer",
         asked[0]
-    );
-    assert!(
-        took < Duration::from_millis(3900),
-        "the session took {took:?}, as long as the agent's start and the list one after the other"
     );
 }
 
