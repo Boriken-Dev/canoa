@@ -741,6 +741,49 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
+/// [`git`] with `input` on its standard input.
+fn git_fed(dir: &Path, args: &[&str], input: &[u8]) -> String {
+    let mut child = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("git runs");
+    child
+        .stdin
+        .take()
+        .expect("piped")
+        .write_all(input)
+        .expect("fed");
+    let out = child.wait_with_output().expect("git ends");
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_git_tree_with_a_name_that_is_not_utf8_is_refused() {
+    let dir = folder("git-name");
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).expect("folders");
+    git(&work, &["init", "-q", "-b", "main"]);
+    std::fs::write(work.join("plain.txt"), "plain").expect("written");
+    let blob = git(&work, &["hash-object", "-w", "plain.txt"]);
+    // A tree written as bytes, so that no file system here has to hold such a name.
+    let mut rows = format!("100644 blob {blob}\tplain.txt\0100644 blob {blob}\tcaf").into_bytes();
+    rows.extend_from_slice(b"\xe9.txt\0");
+    let tree = git_fed(&work, &["mktree", "-z"], &rows);
+    let commit = git(&work, &["commit-tree", &tree, "-m", "first"]);
+    git(&work, &["update-ref", "refs/heads/main", &commit]);
+
+    let content = Content::built_in(Fetching::default(), Some(&dir.join("content")));
+    let repo = format!("git+{}", uri_of(&work));
+    let refused = content
+        .list(&repo, true, 100)
+        .expect_err("a changed name must not stand for the repository's");
+    assert!(refused.why.contains("is not UTF-8"), "{}", refused.why);
+}
+
 #[test]
 fn a_git_repository_is_read_at_a_branch_a_commit_and_its_default_and_listed() {
     let dir = folder("git");

@@ -161,7 +161,15 @@ impl Overlays {
         let out = self.run(&args, None, None, 64 * 1024 * 1024)?;
         let mut rows = Vec::new();
         for record in out.split(|byte| *byte == 0).filter(|each| !each.is_empty()) {
-            let text = String::from_utf8_lossy(record);
+            // A name read with replacement characters would name no file of the repository.
+            let text = std::str::from_utf8(record).map_err(|_| {
+                refused(format!(
+                    "a name in this Git repository is not UTF-8, so its files are not read: {}",
+                    String::from_utf8_lossy(record)
+                        .split_once('\t')
+                        .map_or("", |(_, name)| name)
+                ))
+            })?;
             let (meta, name) = text
                 .split_once('\t')
                 .ok_or_else(|| refused("git ls-tree answered badly"))?;
