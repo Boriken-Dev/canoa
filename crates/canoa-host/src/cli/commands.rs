@@ -192,6 +192,7 @@ pub(super) fn serve(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
 }
 
 fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed> {
+    let started = std::time::Instant::now();
     if args.for_link {
         // Closing the terminal of the command that started it must not end it.
         crate::run::detach::own_session().map_err(Failed::run)?;
@@ -223,6 +224,10 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
         .map_err(Failed::usage)?;
     }
     let (config, layers) = load_for_serving(args, front)?;
+    tracing::debug!(
+        elapsed_ms = started.elapsed().as_millis(),
+        "startup configuration read"
+    );
     crate::addresses::log(&config);
     let home = home_of(front)?;
     let web = web_config(&config, args, &home, front)?;
@@ -312,6 +317,10 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
         crate::ServeError::NothingToServe => Failed::usage(error),
         _ => Failed::run(error),
     })?;
+    tracing::debug!(
+        elapsed_ms = started.elapsed().as_millis(),
+        "startup host bound"
+    );
     front.local(serving.local());
     serving.start_schedules();
     if let Some(seconds) = args.portal_idle {
@@ -344,9 +353,6 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
             &serde_json::json!({ "portal_link": address.to_string() }).to_string(),
         )?;
     }
-    if let Some(line) = serving.setup_line() {
-        print(front, &line.to_string())?;
-    }
     print(
         front,
         &serde_json::json!({
@@ -356,6 +362,16 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
         })
         .to_string(),
     )?;
+    tracing::debug!(
+        elapsed_ms = started.elapsed().as_millis(),
+        "startup ready printed"
+    );
+    // The first state with something unmet is printed from here, after `ready`; none is sent when the host ends first.
+    let (setup_line, setup_lines) = std::sync::mpsc::channel::<Option<serde_json::Value>>();
+    let report = setup_line.clone();
+    serving.start_setup_watcher(Some(Arc::new(move |line| {
+        let _ = report.send(Some(line));
+    })));
     if args.until_stdin_closes {
         let stopper = serving.stopper();
         let web_stopper = web.as_ref().map(WebServer::stopper);
@@ -383,7 +399,15 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
         .transpose()
         .map_err(Failed::run)?;
     let restart = serving.restart_flag();
-    serving.run();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            if let Ok(Some(line)) = setup_lines.recv() {
+                let _ = print(front, &line.to_string());
+            }
+        });
+        serving.run();
+        let _ = setup_line.send(None);
+    });
     let restarting = restart.load(Ordering::SeqCst);
     // The host may have ended by itself, and `serve` would otherwise wait on the web app for ever.
     if let Some(web) = &web_stopper {

@@ -293,7 +293,13 @@ impl Assist {
             .map_or(DEFAULT_RETRY, Duration::from_secs);
         let mut backends = backends_of(config, &registries, accounts);
         if let Some((layers, home)) = accounts {
-            backends.extend(voice_tables::backends_of(layers, home, stores));
+            backends.extend(voice_tables::backends_of(
+                config,
+                &registries,
+                layers,
+                home,
+                stores,
+            ));
         }
         let pool = Pool::new(&config.assist.pool);
         for (name, table) in &config.assist.harnesses {

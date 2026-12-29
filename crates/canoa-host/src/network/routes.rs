@@ -37,6 +37,7 @@ mod follow;
 mod manual;
 mod pac;
 mod shared;
+mod startup;
 mod system;
 pub(crate) mod unlocks;
 mod way;
@@ -46,6 +47,7 @@ use command::CommandRoute;
 use direct::DirectRoute;
 use manual::ManualRoute;
 use pac::PacRoute;
+pub(crate) use startup::{host_refused, stop_retrying};
 use system::SystemRoute;
 #[cfg(test)]
 pub(crate) use way::account_resolver;
@@ -124,8 +126,11 @@ struct State {
     /// The leases of the host's own use and of its accounts: held as long as these routes are the host's, and by the ones read
     /// again from canoa.cfg after them.
     pinned: Arc<Mutex<Vec<Arc<Held>>>>,
-    /// The lease the process's network was made from; none in a process whose network these routes did not make.
+    /// The lease the process's network was made from. Unset until the host's route opens, and for good in a process whose
+    /// network these routes did not make.
     host: Arc<OnceLock<Arc<Held>>>,
+    /// How the opening of the host's route stands.
+    startup: Arc<startup::Startup>,
     /// Whether this is a command that runs no host: no default route is installed, so an account with none takes `default`.
     standalone: bool,
 }
@@ -308,16 +313,18 @@ fn request_of(state: &State, scope: &str, info: &RouteInfo, settings: &Value) ->
 
 /// The lease of `name`, opened now or found.
 fn held(state: &State, name: &str, scope: &str) -> Result<Arc<Held>, RouteFailure> {
-    held_with(state, name, scope, None)
+    held_with(state, name, scope, None, None)
 }
 
 /// [`held`] with the answer the person gave to the route's unlock, which a route that asks for one needs: without it the route is
-/// refused before anything starts, so the host's own use and an account's can never open it.
+/// refused before anything starts, so the host's own use and an account's can never open it. `through` is what the thread the
+/// provider opens on reaches the network by and how long it is waited for; none is the process's and `open_seconds`.
 fn held_with(
     state: &State,
     name: &str,
     scope: &str,
     unlock: Option<&Zeroizing<String>>,
+    through: Option<(Arc<Network>, Duration)>,
 ) -> Result<Arc<Held>, RouteFailure> {
     let (provider, settings) = definition(state, name, scope)?;
     let definition = state.made_of(&provider, &settings);
@@ -362,11 +369,18 @@ fn held_with(
             ));
         }
     }
-    let wait = Duration::from_secs(state.open_seconds);
+    let (through, wait) = match through {
+        Some((network, wait)) => (Some(network), wait),
+        None => (None, Duration::from_secs(state.open_seconds)),
+    };
     let (sender, receiver) = mpsc::channel();
     let opening = Arc::clone(&route);
     std::thread::spawn(move || {
-        let _ = sender.send(opening.open(request));
+        let opened = match through {
+            Some(network) => Network::within(network, || opening.open(request)),
+            None => opening.open(request),
+        };
+        let _ = sender.send(opened);
     });
     let lease = match receiver.recv_timeout(wait) {
         Ok(Ok(lease)) => lease,
@@ -501,11 +515,12 @@ impl Drop for Hold {
     }
 }
 
-/// Makes `config`'s routes the host's: opens the default route and installs its network as the process's.
+/// Makes `config`'s routes the host's, and starts opening the default route, whose network becomes the process's.
 ///
 /// # Errors
 ///
-/// The default route does not open: its settings are wrong, a variable it names is not set, or what it runs does not start.
+/// No layer and no discovery defines the default route, or no library offers its provider. What is found only by opening it
+/// (a wrong setting, a variable not set, a program that does not start) is what `Network::current` then refuses with.
 #[cfg(test)]
 pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
     install_state(config, State::of(config))
@@ -544,24 +559,41 @@ pub(crate) fn stand_alone(config: &Config, store: Arc<dyn ConfigStore>) {
 fn install_state(config: &Config, state: State) -> Result<(), ConfigError> {
     let network = &config.network;
     let state = Arc::new(state);
+    let endpoints = network.endpoints.clone();
     follow::follow(None, None);
     *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;
     put(Arc::clone(&state));
-    let host = held(&state, &state.default, "host").map_err(|error| ConfigError::Invalid {
-        entry: None,
-        what: format!("network: {error}"),
-    })?;
-    let _ = state.host.set(Arc::clone(&host));
-    let mut settings = host.settings.clone();
-    settings.endpoints.clone_from(&network.endpoints);
-    let installed = Network::new(&settings).map_err(|error| ConfigError::Invalid {
-        entry: None,
-        what: format!("network: {error}"),
-    })?;
-    Network::install(installed);
     super::reader::install();
-    super::set_installed(settings);
     super::session::registry().set_idle(Duration::from_secs(network.idle_seconds.unwrap_or(0)));
+    // A name no route answers to, or a provider no library offers, is known without opening anything: it stops the start.
+    definition(&state, &state.default, "host")
+        .and_then(|(provider, settings)| {
+            state
+                .catalog()
+                .instance(&provider, &settings)
+                .map(drop)
+                .map_err(|why| failure(&state.default, FailureKind::Settings, why))
+        })
+        .map_err(|error| ConfigError::Invalid {
+            entry: None,
+            what: format!("network: {error}"),
+        })?;
+    // The host's route is opened on a thread of its own, so nothing that does not need it waits for it. What does need it
+    // waits in `Network::current`, and is refused when it does not open: it never leaves by another route.
+    let pending = Network::install_pending();
+    let opening = Arc::clone(&state);
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    let spawned = std::thread::Builder::new()
+        .name("canoa-default-route".to_owned())
+        .spawn(move || {
+            tracing::dispatcher::with_default(&dispatch, || {
+                startup::open(&opening, &endpoints, pending);
+            });
+        });
+    // Without a thread, `pending` is dropped with the closure, which refuses everything.
+    if let Err(error) = spawned {
+        tracing::warn!("no thread to open the default route on: {error}");
+    }
     Ok(())
 }
 
@@ -595,6 +627,7 @@ impl State {
             idle: Duration::from_secs(network.idle_seconds.unwrap_or(0)),
             pinned: Arc::default(),
             host: Arc::default(),
+            startup: Arc::default(),
             standalone: false,
             open_seconds: network.open_seconds.unwrap_or(OPEN_SECONDS),
             max_leases: network.max_leases,
@@ -634,12 +667,24 @@ fn known() -> Option<Arc<State>> {
 /// The host has no such route, or it does not open.
 pub(crate) fn network(route: Option<&str>) -> Result<Arc<Network>, RouteFailure> {
     match route {
-        None => Ok(Network::current()),
+        None => {
+            let network = Network::current();
+            match host_refusal(&network) {
+                Some(failure) => Err(failure),
+                None => Ok(network),
+            }
+        }
         Some(name) => {
             let state = asked(name)?;
             Ok(Arc::clone(&held(&state, name, "host")?.network))
         }
     }
+}
+
+/// Why `network`, the process's, refuses everything, when that is because the host's route did not open.
+fn host_refusal(network: &Network) -> Option<RouteFailure> {
+    network.refusal()?;
+    host_refused()
 }
 
 /// Opens routes by name for as long as it lives: the installed ones, or `config`'s in a process that installed none.
@@ -667,8 +712,12 @@ pub(crate) fn resolve(
     scope: &str,
 ) -> Result<super::session::Resolved, String> {
     let Some(name) = route else {
+        let network = Network::current();
+        if let Some(failure) = host_refusal(&network) {
+            return Err(failure.to_string());
+        }
         return Ok(super::session::Resolved::of(
-            Network::current(),
+            network,
             super::installed_settings(),
         ));
     };
@@ -688,7 +737,7 @@ fn resolve_with(
     scope: &str,
     unlock: Option<&Zeroizing<String>>,
 ) -> Result<super::session::Resolved, String> {
-    let held = held_with(state, name, scope, unlock).map_err(|error| error.to_string())?;
+    let held = held_with(state, name, scope, unlock, None).map_err(|error| error.to_string())?;
     let mut resolved =
         super::session::Resolved::of(Arc::clone(&held.network), held.settings.clone());
     resolved.per_session = held.sharing == Sharing::PerSession;

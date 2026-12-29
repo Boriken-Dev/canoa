@@ -155,6 +155,8 @@ pub(super) struct Lend<'a> {
     accounts: Option<(&'a Layers, &'a Path)>,
     /// The stores, which say where a type's service is and what it serves.
     stores: Option<&'a Stores>,
+    /// The loaded configuration for this lending, read at most once.
+    loaded: OnceLock<Result<Config, String>>,
     /// The speech services the libraries describe for accounts, read when first needed.
     services: OnceLock<Services>,
     /// The text-to-speech services the libraries describe for accounts, read when first needed.
@@ -175,6 +177,7 @@ impl<'a> Lend<'a> {
         Self {
             accounts: accounts.map(|each| (each.layers(), each.home_dir())),
             stores,
+            loaded: OnceLock::new(),
             services: OnceLock::new(),
             output_services: OnceLock::new(),
             #[cfg(test)]
@@ -187,6 +190,7 @@ impl<'a> Lend<'a> {
         Lend {
             accounts: Some((layers, home)),
             stores,
+            loaded: OnceLock::new(),
             services: OnceLock::new(),
             output_services: OnceLock::new(),
             #[cfg(test)]
@@ -214,23 +218,28 @@ impl<'a> Lend<'a> {
         let _ = self.output_services.set(services);
     }
 
-    /// The accounts canoa.cfg lists now.
-    fn config(&self) -> Result<Config, String> {
-        let (layers, _) = self.accounts.ok_or("this host keeps no accounts")?;
-        Config::load_layers(layers).map_err(|error| error.to_string())
+    /// The accounts canoa.cfg lists now, loaded at most once for this lending.
+    fn config(&self) -> Result<&Config, String> {
+        self.loaded
+            .get_or_init(|| {
+                let (layers, _) = self.accounts.ok_or("this host keeps no accounts")?;
+                Config::load_layers(layers).map_err(|error| error.to_string())
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     /// The services the libraries describe: those this build carries and, when the host has a canoa.cfg, the ones its entries and
     /// extensions load.
     pub(super) fn services(&self) -> &Services {
         self.services
-            .get_or_init(|| Services::of(self.config().ok().as_ref()))
+            .get_or_init(|| Services::of(self.config().ok()))
     }
 
     /// The text-to-speech services the libraries describe: those this build carries and canoa.cfg's extensions.
     fn output_services(&self) -> &OutputServices {
         self.output_services
-            .get_or_init(|| OutputServices::of(self.config().ok().as_ref()))
+            .get_or_init(|| OutputServices::of(self.config().ok()))
     }
 
     /// The built-in `[say]` tables made of the person's matching accounts (`SERVICE:NAME`), holding no key.
@@ -238,10 +247,28 @@ impl<'a> Lend<'a> {
         let Ok(config) = self.config() else {
             return Vec::new();
         };
-        let kinds = Catalogs::new(&config);
+        self.account_output_tables_of(config, None)
+    }
+
+    /// As [`account_output_tables`](Self::account_output_tables), built from an already-loaded `config` (and its
+    /// `registries` when already collected) so startup does not reload canoa.cfg or re-hash extension libraries.
+    pub(super) fn account_output_tables_of(
+        &self,
+        config: &Config,
+        registries: Option<&[std::sync::Arc<coqui_acp_api::guatiao::library::Registry>]>,
+    ) -> Vec<(String, Value)> {
+        let kinds = Catalogs::new(config);
+        let output_services = match registries {
+            Some(registries) => self
+                .output_services
+                .get_or_init(|| OutputServices::from_registries(registries)),
+            None => self
+                .output_services
+                .get_or_init(|| OutputServices::of(Some(config))),
+        };
         let mut tables = Vec::new();
         for (name, account) in &config.accounts {
-            for (service, verdict) in self.output_services().offered(&kinds, account) {
+            for (service, verdict) in output_services.offered(&kinds, account) {
                 if verdict.is_err() {
                     continue;
                 }
@@ -293,7 +320,7 @@ impl<'a> Lend<'a> {
         let credential = if let Some(id) = wanted_service
             && let Some(service) = self.output_services().find(id)
         {
-            let kinds = Catalogs::new(&config);
+            let kinds = Catalogs::new(config);
             match self
                 .output_services()
                 .offered(&kinds, account)
@@ -313,7 +340,7 @@ impl<'a> Lend<'a> {
             fallback_credential.to_owned()
         };
         let (_, home) = self.accounts.ok_or("this host keeps no accounts")?;
-        super::speech_accounts::read_credential(&config, home, account_name, &credential)
+        super::speech_accounts::read_credential(config, home, account_name, &credential)
     }
 
     /// The models the account `account` lists that can turn text into speech, from the `sdk_provider` that serves the service
@@ -335,7 +362,7 @@ impl<'a> Lend<'a> {
             return listing(account, service).map(Listed::Ids);
         }
         let config = self.config()?;
-        let assist = crate::assist::Assist::of(&config, self.accounts);
+        let assist = crate::assist::Assist::of(config, self.accounts);
         let id = format!("{service}:{account}");
         let backend = assist
             .backends()
@@ -449,7 +476,7 @@ impl<'a> Lend<'a> {
     pub(super) fn account_kind(&self, name: &str) -> Option<String> {
         let config = self.config().ok()?;
         let account = config.accounts.get(name)?;
-        let kinds = Catalogs::new(&config);
+        let kinds = Catalogs::new(config);
         Some(
             kinds
                 .made(&account.kind)
@@ -494,9 +521,9 @@ impl<'a> Lend<'a> {
     /// kind is a key for.
     fn key_of(&self, name: &str, wanted: Option<&str>) -> Result<String, String> {
         let config = self.config()?;
-        let service = self.service_for(&config, name, wanted)?;
+        let service = self.service_for(config, name, wanted)?;
         let (_, home) = self.accounts.ok_or("this host keeps no accounts")?;
-        super::speech_accounts::read_credential(&config, home, name, &service.credential)
+        super::speech_accounts::read_credential(config, home, name, &service.credential)
     }
 
     /// Where the service of the Store type `service` is now, as its library says, with the models that can transcribe when asked
@@ -550,7 +577,7 @@ impl<'a> Lend<'a> {
                     Value::String(self.key_of(account, wanted)?),
                 );
             } else {
-                self.service_for(&self.config()?, account, wanted)?;
+                self.service_for(self.config()?, account, wanted)?;
             }
         }
         if let Some(service) = table.get(SERVICE_KEY).and_then(Value::as_str) {
@@ -588,7 +615,7 @@ fn account_offers(files: &Files, lend: &Lend<'_>) -> Result<Vec<Offer>, (i32, St
     let Ok(config) = lend.config() else {
         return Ok(Vec::new());
     };
-    let kinds = Catalogs::new(&config);
+    let kinds = Catalogs::new(config);
     let mut rows = Vec::new();
     for (name, account) in &config.accounts {
         for (service, verdict) in lend.services().offered(&kinds, account) {

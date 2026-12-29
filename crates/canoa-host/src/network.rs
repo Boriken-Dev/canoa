@@ -56,7 +56,7 @@ pub(crate) fn program_endpoints() -> Vec<String> {
 ///
 /// # Errors
 ///
-/// The default route does not open: its settings are wrong, a variable it names is not set, or what it runs does not start.
+/// As [`routes::install_following`].
 pub(crate) fn install(
     config: &Config,
     generations: &Arc<crate::generation::Generations>,

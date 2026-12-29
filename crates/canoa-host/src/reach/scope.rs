@@ -14,22 +14,30 @@ use crate::network::routes;
 /// Opens the network of a scope's route, in words for a refusal when it does not open. Called at the first request.
 pub(crate) type Resolver = Box<dyn Fn() -> Result<Arc<Network>, String> + Send + Sync>;
 
+/// The network in force, as a reach's resolver. While the default route is not open it is asked for at each request, so
+/// making a reach never waits (reading canoa.cfg makes one), and a reach made meanwhile is not left refused once it opens.
+fn current_route() -> Resolver {
+    match Network::try_current() {
+        Some(network) if network.refusal().is_none() => Box::new(move || Ok(Arc::clone(&network))),
+        _ => Box::new(|| Ok(Network::current())),
+    }
+}
+
 impl Reach {
     /// A reach for the host's own work: requests leave by the host's route, calls with no place are made on this computer.
     pub(crate) fn host(environments: Arc<Environments>, limits: ReachConfig) -> Self {
-        let network = Network::current();
         Self::made(
             ReachScope::new("host", None, HERE, "the host's route"),
             environments,
             limits,
-            Box::new(move || Ok(Arc::clone(&network))),
+            current_route(),
         )
         .named(routes::host_route_name())
     }
 
     /// A reach for the account `id`: requests leave by the route that account names, else the host's.
     pub(crate) fn account(environments: Arc<Environments>, limits: ReachConfig, id: &str) -> Self {
-        let fallback = Network::current();
+        let fallback = current_route();
         let under = routes::under(id);
         let account = id.to_owned();
         let named = routes::account_has_route(id);
@@ -47,7 +55,10 @@ impl Reach {
                     Some(way) => way.clone(),
                     None => routes::account_way(&account).map_err(|failure| failure.to_string())?,
                 };
-                Ok(Arc::clone(way.network().unwrap_or(&fallback)))
+                match way.network() {
+                    Some(network) => Ok(Arc::clone(network)),
+                    None => fallback(),
+                }
             }),
         )
         .named(routes::account_route_id(id))
@@ -59,7 +70,6 @@ impl Reach {
         id: &str,
         route: Option<String>,
     ) -> Self {
-        let network = Network::current();
         Self::made(
             ReachScope::new(
                 "account",
@@ -73,7 +83,7 @@ impl Reach {
             ),
             environments,
             limits,
-            Box::new(move || Ok(Arc::clone(&network))),
+            current_route(),
         )
         .named(route.unwrap_or_else(routes::host_route_name))
     }
@@ -89,7 +99,10 @@ impl Reach {
         network: Option<Arc<Network>>,
     ) -> Self {
         let own = network.is_some();
-        let network = network.unwrap_or_else(Network::current);
+        let resolver: Resolver = match network {
+            Some(network) => Box::new(move || Ok(Arc::clone(&network))),
+            None => current_route(),
+        };
         Self::made(
             ReachScope::new(
                 "session",
@@ -103,7 +116,7 @@ impl Reach {
             ),
             environments,
             limits,
-            Box::new(move || Ok(Arc::clone(&network))),
+            resolver,
         )
     }
 

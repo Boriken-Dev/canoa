@@ -162,6 +162,16 @@ pub(crate) fn refresh(id: &str) {
     }
 }
 
+/// Has every secret the store held none of asked for again: a store just unlocked may hold it now.
+pub(crate) fn forget_missing() {
+    if let Some(held) = current() {
+        held.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|_, (_, value)| value.is_some());
+    }
+}
+
 /// The secret `id`: `None` when the store holds none (or this process has no store), and the store's words, which hold no value, when
 /// it cannot be read (it is locked, or it did not answer). A failure is not remembered.
 pub(crate) fn read(id: &str) -> Result<Option<Zeroizing<String>>, String> {

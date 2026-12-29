@@ -438,10 +438,22 @@ fn bind_notices(
 const SETUP_FALLBACK: core::time::Duration = core::time::Duration::from_secs(30);
 
 /// Says what is unmet (once, and again when it changes) in the log and to the person, through the `setup_changed` event.
-fn watch_setup(setup: &Arc<crate::setup::Setup>, notices: &Arc<crate::notify::Hub>) {
+/// When `on_first_unmet` is provided, the first unmet state is also handed to it as the JSON setup line.
+pub(super) fn watch_setup(
+    setup: &Arc<crate::setup::Setup>,
+    notices: &Arc<crate::notify::Hub>,
+    on_first_unmet: Option<Arc<dyn Fn(serde_json::Value) + Send + Sync>>,
+) {
     let hub = Arc::clone(notices);
     let told = Mutex::new(BTreeSet::<String>::new());
+    let reported = AtomicBool::new(false);
     setup.watch(SETUP_FALLBACK, move |state| {
+        if state.phase != crate::setup::Phase::Ready
+            && let Some(report) = &on_first_unmet
+            && !reported.swap(true, core::sync::atomic::Ordering::SeqCst)
+        {
+            report(state.line());
+        }
         let mut told = told
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1392,9 +1404,33 @@ impl Serving {
         store: TrustStore,
         options: &ServeOptions,
     ) -> Result<Self, ServeError> {
+        let started = std::time::Instant::now();
         canoa::policy::install(Arc::clone(&config.policy));
         // What the host serves of its libraries is one numbered generation, which an installed extension makes the next of.
         let generations = crate::generation::Generations::new(config);
+        tracing::debug!(
+            elapsed_ms = started.elapsed().as_millis(),
+            "startup libraries collected"
+        );
+        // A run's serving has no state of its own: what its services keep (the asks its agent leaves) is the home's.
+        let lent = options
+            .state_dir
+            .is_none()
+            .then(|| options.accounts_home.clone())
+            .flatten();
+        let of_run = lent.is_some();
+        let host_services = Arc::new(
+            crate::services::HostServices::following(
+                config,
+                options.account_layers.clone(),
+                options.state_dir.clone(),
+                Arc::clone(&generations),
+            )
+            .keeping_files_in(lent),
+        );
+        // The secrets extensions and settings name by id are the ones this host's store holds. A route may name one, so the store
+        // is named before the host's route is opened.
+        crate::stored_secrets::install(host_services.clone());
         crate::network::install(config, &generations, config_store_of(options)).map_err(
             |error| ServeError::Network {
                 what: error.to_string(),
@@ -1472,25 +1508,7 @@ impl Serving {
         ));
         let method = bind_proof(identity, &store, options)?;
         let accounts = bind_accounts_and_boxes(config, options)?;
-        // A run's serving has no state of its own: what its services keep (the asks its agent leaves) is the home's.
-        let lent = options
-            .state_dir
-            .is_none()
-            .then(|| options.accounts_home.clone())
-            .flatten();
-        let of_run = lent.is_some();
-        let host_services = Arc::new(
-            crate::services::HostServices::following(
-                config,
-                options.account_layers.clone(),
-                options.state_dir.clone(),
-                Arc::clone(&generations),
-            )
-            .keeping_files_in(lent),
-        );
-        // The secrets extensions and settings name by id are the ones this host's store holds, and the daemons the loaded libraries
-        // declare start now that they are loaded.
-        crate::stored_secrets::install(host_services.clone());
+        // The daemons the loaded libraries declare start now that they are loaded.
         let ground = crate::setup::HostGround::new(
             host_services.clone(),
             Some(Arc::clone(secrets.vault())),
@@ -1621,12 +1639,17 @@ impl Serving {
             super::sessions::Hosted::new(method.peer_id(), kept).with_lasting(Arc::clone(&lasting)),
         );
         let office_dir = options.state_dir.as_ref().map(|dir| dir.join("office"));
+        let assist_started = std::time::Instant::now();
         let assist = crate::assist::Assist::of(
             config,
             options
                 .account_layers
                 .as_ref()
                 .zip(options.state_dir.as_deref()),
+        );
+        tracing::debug!(
+            elapsed_ms = assist_started.elapsed().as_millis(),
+            "startup assist built"
         );
         let knowledge = crate::layers::HostKnowledge::new(
             &config.kb,
@@ -1654,7 +1677,6 @@ impl Serving {
         if let Some(rules) = usage_log.as_ref().and_then(|log| log.rules()) {
             rules.announce_to(Arc::new(crate::limits::Notices(Arc::clone(&notices))));
         }
-        watch_setup(&setup, &notices);
         let seats = seats_of(options);
         let moves = Arc::new(control::Moves {
             store: Arc::clone(&recorded),
@@ -1687,6 +1709,7 @@ impl Serving {
             shared: Arc::new(Shared {
                 daemons,
                 setup,
+                setup_watched: AtomicBool::new(false),
                 daemon_wait: core::time::Duration::from_secs(config.daemon_wait_seconds),
                 roles: Arc::clone(&state.roles),
                 way_in: Default::default(),

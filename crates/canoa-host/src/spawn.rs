@@ -932,6 +932,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_program_started_while_the_route_is_refused_is_given_a_proxy_that_leads_nowhere() {
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("cmd");
+            command.args(["/d", "/c", "set HTTPS_PROXY"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut command = Command::new("sh");
+            command.args(["-c", "printf '%s' \"$HTTPS_PROXY\""]);
+            command
+        };
+        // The person's own proxy variables would win.
+        for name in ["http_proxy", "https_proxy", "all_proxy", "no_proxy"] {
+            command.env_remove(name);
+            command.env_remove(name.to_ascii_uppercase());
+        }
+        command.network(alloc::sync::Arc::new(canoa::network::Network::refused(
+            "the route did not open",
+        )));
+        let said = command.output().expect("the program runs");
+        let said = String::from_utf8_lossy(&said.stdout);
+        assert!(said.contains("127.0.0.1:9"), "{said}");
+    }
+
+    #[test]
     fn what_is_started_for_the_person_loses_the_mark_of_an_agents_and_everything_else_gets_it() {
         let last = |command: &Command| command.env.last().cloned().expect("a variable");
         let name = OsString::from(crate::agent_mark::NAME);

@@ -251,6 +251,10 @@ name = "sample_extension"
 crate-type = ["cdylib"]
 
 [[example]]
+name = "startup_standin"
+crate-type = ["cdylib"]
+
+[[example]]
 name = "stdio_agent"
 
 [[example]]

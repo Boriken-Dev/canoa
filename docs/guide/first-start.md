@@ -58,7 +58,7 @@ input, never from the command line); `{{ program }} setup proxy.area --input val
 reads it again as soon as it is told (a secret put, an account signed in) and starts what was waiting.
 
 A host with no screen (`{{ program }} serve`, a portal's host) logs each need once and, while one is unmet, prints `{"setup": {"phase": ..., "unmet": [...]}}`
-before it says it is ready; whatever waits stays stopped, and everything else serves as usual. The web app of a host answers the
+after it has said it is ready; whatever waits stays stopped, and everything else serves as usual. The web app of a host answers the
 same questions as the window does.
 
 ## Who may answer

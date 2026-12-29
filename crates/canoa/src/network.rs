@@ -17,7 +17,7 @@ use core::time::Duration;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{Condvar, Mutex, PoisonError, RwLock};
 use std::time::Instant;
 
 use coqui_syshttp::proxy::settings::ResolverSettings;
@@ -262,6 +262,8 @@ pub struct Network {
     children: Mutex<Option<ChildCache>>,
     /// Set by [`Network::revoke`]: a request made after it is refused.
     revoked: AtomicBool,
+    /// Set by [`Network::refused`]: every request is refused with this reason instead of using another route.
+    refusal: Option<String>,
     /// Under the test guard, the resolver every connection this network makes asks, in place of `resolver`, which still answers what
     /// the settings say (the route a program is given, whether an address goes direct).
     #[cfg(feature = "test-guard")]
@@ -284,7 +286,125 @@ impl fmt::Debug for Network {
     }
 }
 
-static CURRENT: RwLock<Option<Arc<Network>>> = RwLock::new(None);
+enum Installed {
+    /// No network has been installed yet; lazily initialized to [`Network::system`] on first use.
+    Unset(Option<Arc<Network>>),
+    /// A network installed and ready.
+    Ready(Arc<Network>),
+    /// A default route is opening in the background; [`Network::current`] waits until it resolves.
+    Pending(Arc<PendingGate>),
+}
+
+enum PendingOutcome {
+    Waiting,
+    Done(Arc<Network>),
+    Superseded,
+}
+
+struct PendingGate {
+    state: Mutex<PendingOutcome>,
+    done: Condvar,
+}
+
+impl PendingGate {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(PendingOutcome::Waiting),
+            done: Condvar::new(),
+        })
+    }
+
+    fn resolve(&self, network: Arc<Network>) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*state, PendingOutcome::Waiting) {
+            *state = PendingOutcome::Done(network);
+            self.done.notify_all();
+        }
+    }
+
+    fn supersede(&self) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*state, PendingOutcome::Waiting) {
+            *state = PendingOutcome::Superseded;
+            self.done.notify_all();
+        }
+    }
+
+    fn wait(&self) -> Option<Arc<Network>> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match &*state {
+                PendingOutcome::Waiting => {
+                    state = self
+                        .done
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+                PendingOutcome::Done(network) => return Some(Arc::clone(network)),
+                PendingOutcome::Superseded => return None,
+            }
+        }
+    }
+}
+
+/// Handle to a process network currently opening on another thread, returned by [`Network::install_pending`].
+///
+/// While this handle is open, callers of [`Network::current`] wait rather than falling back to the system's
+/// network. Dropping the handle without calling [`finish`](Self::finish) or [`fail`](Self::fail) installs a
+/// refusing network so no waiter hangs and no traffic leaves by another route.
+pub struct PendingInstall {
+    gate: Arc<PendingGate>,
+    finished: bool,
+}
+
+impl fmt::Debug for PendingInstall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingInstall")
+            .field("finished", &self.finished)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PendingInstall {
+    /// Installs `network` as the process's network and wakes every caller waiting on [`Network::current`].
+    pub fn finish(mut self, network: Network) -> Arc<Network> {
+        self.finished = true;
+        let network = Arc::new(network);
+        self.complete(Arc::clone(&network));
+        network
+    }
+
+    /// Marks the pending route failed with `reason`, installing a refusing network and waking every waiter so
+    /// no request leaves by another route.
+    pub fn fail(mut self, reason: impl Into<String>) -> Arc<Network> {
+        self.finished = true;
+        let refused = Arc::new(Network::refused(reason));
+        self.complete(Arc::clone(&refused));
+        refused
+    }
+
+    fn complete(&self, network: Arc<Network>) {
+        let mut slot = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+        if let Installed::Pending(current) = &*slot
+            && Arc::ptr_eq(current, &self.gate)
+        {
+            *slot = Installed::Ready(Arc::clone(&network));
+        }
+        drop(slot);
+        self.gate.resolve(network);
+    }
+}
+
+impl Drop for PendingInstall {
+    fn drop(&mut self) {
+        if !self.finished {
+            let refused = Arc::new(Network::refused("the default route did not finish opening"));
+            self.complete(refused);
+        }
+    }
+}
+
+static CURRENT: RwLock<Installed> = RwLock::new(Installed::Unset(None));
 
 thread_local! {
     /// The network [`Network::within`] makes this thread's own while it runs.
@@ -488,9 +608,37 @@ impl Network {
             endpoints,
             children: Mutex::new(None),
             revoked: AtomicBool::new(false),
+            refusal: None,
             #[cfg(feature = "test-guard")]
             connecting: None,
         }
+    }
+
+    /// A network that refuses every outbound request with `reason`, so traffic never leaves by another route when
+    /// the chosen route could not open. A program asked about ([`Network::child_variables`]) is given a proxy that
+    /// nothing listens at, so it reaches nothing rather than going direct.
+    pub fn refused(reason: impl Into<String>) -> Self {
+        let mut resolver = Resolver::builder();
+        // The discard port: a constant that parses, so the setting is never left to the system's.
+        if let Ok(proxy) = Proxy::parse("http://127.0.0.1:9") {
+            resolver = resolver.proxy(ProxySetting::Proxy(proxy));
+        }
+        let mut network = Self::from_parts(
+            resolver.build(),
+            TlsBuilder::default(),
+            false,
+            GitTls::System,
+            Vec::new(),
+        );
+        network.revoked = AtomicBool::new(true);
+        network.refusal = Some(reason.into());
+        network
+    }
+
+    /// The reason this network refuses every request, when built with [`Network::refused`].
+    #[must_use]
+    pub fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
     }
 
     /// This network with every connection it makes sent to the test guard.
@@ -533,21 +681,50 @@ impl Network {
         network
     }
 
-    /// This thread's network while [`Network::within`] runs, else the process's: the one [`Network::install`] set, else the
-    /// system's.
+    /// This thread's network while [`Network::within`] runs, else the process's: the one [`Network::install`] set
+    /// (waiting if [`Network::install_pending`] is still opening it), else the system's.
     pub fn current() -> Arc<Self> {
         if let Some(network) = WITHIN.with(|slot| slot.borrow().clone()) {
             return network;
         }
-        if let Some(network) = CURRENT
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            return Arc::clone(network);
+        loop {
+            let pending = {
+                let guard = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
+                match &*guard {
+                    Installed::Ready(network) => return Arc::clone(network),
+                    Installed::Unset(Some(network)) => return Arc::clone(network),
+                    Installed::Pending(gate) => Some(Arc::clone(gate)),
+                    Installed::Unset(None) => None,
+                }
+            };
+            if let Some(gate) = pending {
+                if let Some(network) = gate.wait() {
+                    return network;
+                }
+                continue;
+            }
+            let mut slot = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+            match &mut *slot {
+                Installed::Ready(network) => return Arc::clone(network),
+                Installed::Unset(Some(network)) => return Arc::clone(network),
+                Installed::Unset(cached @ None) => {
+                    let network = Arc::new(Self::system());
+                    *cached = Some(Arc::clone(&network));
+                    return network;
+                }
+                Installed::Pending(_) => {}
+            }
         }
-        let mut slot = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
-        Arc::clone(slot.get_or_insert_with(|| Arc::new(Self::system())))
+    }
+
+    /// [`Network::current`] without waiting: `None` while [`Network::install_pending`] is still opening the process's.
+    pub fn try_current() -> Option<Arc<Self>> {
+        let pending = WITHIN.with(|slot| slot.borrow().is_none())
+            && matches!(
+                &*CURRENT.read().unwrap_or_else(PoisonError::into_inner),
+                Installed::Pending(_)
+            );
+        (!pending).then(Self::current)
     }
 
     /// Runs `run` with `network` as what [`Network::current`] answers on this thread, so a library that reaches the network through
@@ -567,8 +744,32 @@ impl Network {
     /// Makes this the process's network; what was started with the old one keeps it.
     pub fn install(network: Self) -> Arc<Self> {
         let network = Arc::new(network);
-        *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&network));
+        let previous = {
+            let mut slot = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+            core::mem::replace(&mut *slot, Installed::Ready(Arc::clone(&network)))
+        };
+        if let Installed::Pending(old) = previous {
+            old.supersede();
+        }
         network
+    }
+
+    /// Marks the process's network as opening on another thread: callers of [`Network::current`] wait until the
+    /// returned [`PendingInstall`] finishes or fails, and never fall back to the system's network meanwhile.
+    #[must_use]
+    pub fn install_pending() -> PendingInstall {
+        let gate = PendingGate::new();
+        let previous = {
+            let mut slot = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+            core::mem::replace(&mut *slot, Installed::Pending(Arc::clone(&gate)))
+        };
+        if let Installed::Pending(old) = previous {
+            old.supersede();
+        }
+        PendingInstall {
+            gate,
+            finished: false,
+        }
     }
 
     /// Takes this network away: every request made with it from now on (`agent`, `login_agent`, `tunnel`, `secure_tunnel`,
@@ -583,6 +784,9 @@ impl Network {
     }
 
     fn ensure_open(&self) -> Result<(), NetworkError> {
+        if let Some(reason) = &self.refusal {
+            return Err(NetworkError::new(reason.clone()));
+        }
         if self.is_revoked() {
             Err(NetworkError::new(
                 "this route was taken back: nothing is sent through it any more",
@@ -869,6 +1073,9 @@ impl Network {
     pub fn child_variables(&self, endpoints: &[String]) -> Vec<(String, String)> {
         self.try_child_variables(endpoints).unwrap_or_else(|error| {
             tracing::debug!(%error, "no proxy variables for a program");
+            if self.refusal.is_some() {
+                return self.variables_for(endpoints);
+            }
             Vec::new()
         })
     }
@@ -883,6 +1090,9 @@ impl Network {
         &self,
         endpoints: &[String],
     ) -> Result<Vec<(String, String)>, NetworkError> {
+        if let Some(reason) = &self.refusal {
+            return Err(NetworkError::new(reason.clone()));
+        }
         let mut asked: Vec<String> = endpoints.to_vec();
         asked.extend(self.endpoints.iter().cloned());
         let mut cache = self.children.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1054,5 +1264,77 @@ mod tests {
         // A certificate that is not the keystores' choice is not what the switch is about.
         settings.client_certificate = ClientCertificate::None;
         assert!(!sole_sent(&settings));
+    }
+
+    static TEST_INSTALL_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn pending_install_waits_for_finish_and_returns_installed_network() {
+        let _guard = TEST_INSTALL_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let pending = Network::install_pending();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            let _ = started_tx.send(());
+            let started = Instant::now();
+            let network = Network::current();
+            (started.elapsed(), network)
+        });
+        started_rx.recv().expect("waiter started");
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(
+            Network::try_current().is_none(),
+            "nothing to give yet, and no wait"
+        );
+        let finished = pending.finish(
+            Network::new(&NetworkSettings {
+                proxy: ProxyChoice::None,
+                ..NetworkSettings::default()
+            })
+            .expect("direct network"),
+        );
+        let (waited, seen) = waiter.join().expect("waiter joined");
+        assert!(waited >= Duration::from_millis(50), "waited {waited:?}");
+        assert!(Arc::ptr_eq(&seen, &finished));
+        assert!(seen.refusal().is_none());
+    }
+
+    #[test]
+    fn pending_install_fail_refuses_requests_without_falling_back_to_system() {
+        let _guard = TEST_INSTALL_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let pending = Network::install_pending();
+        let waiter = std::thread::spawn(Network::current);
+        std::thread::sleep(Duration::from_millis(50));
+        let refused = pending.fail("route corp: it did not open within 2 seconds");
+        let seen = waiter.join().expect("waiter joined");
+        assert!(Arc::ptr_eq(&seen, &refused));
+        assert_eq!(
+            seen.refusal(),
+            Some("route corp: it did not open within 2 seconds")
+        );
+        let why = seen
+            .agent(ureq::config::Config::default())
+            .map(|_| ())
+            .expect_err("refused")
+            .to_string();
+        assert!(why.contains("route corp"), "{why}");
+        assert!(seen.tunnel("http://127.0.0.1:9").is_err());
+        assert!(seen.secure_tunnel("https://127.0.0.1:9").is_err());
+        let urls = ["https://example.test".to_owned()];
+        assert!(seen.try_child_variables(&urls).is_err());
+        // A program is never left to go direct: what it is given leads nowhere.
+        for given in [seen.child_variables(&urls), seen.variables_for(&urls)] {
+            assert!(
+                given.iter().any(|(name, value)| {
+                    name.eq_ignore_ascii_case("https_proxy") && value.contains("127.0.0.1:9")
+                }),
+                "{given:?}"
+            );
+        }
+        // Restore a usable default for any later test in this binary.
+        let _ = Network::install(Network::system());
     }
 }

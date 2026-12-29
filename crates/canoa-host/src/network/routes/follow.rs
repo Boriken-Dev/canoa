@@ -129,13 +129,14 @@ impl State {
             }
         }
         next.host = Arc::clone(&previous.host);
+        next.startup = Arc::clone(&previous.startup);
         next.pinned = Arc::clone(&previous.pinned);
         next
     }
 
     /// Lets go of the leases of routes canoa.cfg now defines otherwise, once nobody uses their network. The host's own stays:
     /// the process's network was made from it.
-    fn let_go(&self) {
+    pub(super) fn let_go(&self) {
         let pinned = || self.pinned.lock().unwrap_or_else(PoisonError::into_inner);
         let now: Vec<Arc<Held>> = pinned().clone();
         let stale: Vec<Arc<Held>> = now

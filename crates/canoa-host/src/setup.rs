@@ -352,7 +352,12 @@ impl Setup {
 
     /// Everything unmet now, the phase and what is kept stopped.
     pub(crate) fn state(&self) -> State {
+        let started = std::time::Instant::now();
         let rows = self.rows();
+        tracing::debug!(
+            elapsed_ms = started.elapsed().as_millis(),
+            "setup rows read"
+        );
         let marks = self.ground.marks();
         let waiting = rows.iter().any(|row| row.state == NeedState::Unmet);
         let first = self.fresh && !marks.done;

@@ -67,6 +67,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("control/discover.rs", "static DONE:"),
     // Per-instance lazy speech service discovery cells
     ("control/speech_offers.rs", "services: OnceLock::new(),"),
+    // Per-lending cell for the configuration, so one lending reads it at most once
+    ("control/speech_offers.rs", "loaded: OnceLock::new(),"),
     // Per-process delegation host/bridge callback cells (set by binary main)
     ("delegate.rs", "host: OnceLock::new(),"),
     ("delegate.rs", "url: OnceLock::new(),"),

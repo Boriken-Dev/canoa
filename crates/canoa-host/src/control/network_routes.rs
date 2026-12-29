@@ -390,6 +390,13 @@ pub(super) fn list_with(
             name,
         });
     }
+    // The host's own route, while it does not open, says here what the host says to what needs it.
+    if let Some(refused) = routes::host_refused()
+        && let Some(row) = rows.iter_mut().find(|row| row.name == refused.route)
+    {
+        row.state = Some(refused.to_string());
+        row.problems.push(refused.to_string());
+    }
     RouteList {
         routes: rows,
         left_out,
@@ -518,12 +525,18 @@ pub(super) fn set(
         store,
         vec![Op::set(["network", "routes", name], value_of(&body))],
     )?;
+    let in_force = routes::host_route_name();
     Ok(reply(&SetAnswer {
         route: Made {
             name: name.to_owned(),
             provider: provider.to_owned(),
         },
-        restart: name == config.network.default_route() || name == routes::host_route_name(),
+        // A host still trying to open its route takes what is saved for it at once.
+        restart: if name == in_force {
+            routes::host_refused().is_none()
+        } else {
+            name == config.network.default_route()
+        },
     }))
 }
 
@@ -636,7 +649,12 @@ pub(super) fn test_over(
         ))?,
     };
     let started = Instant::now();
-    let network = match open(name) {
+    // The host's own route is not said to work while the host refuses what needs it.
+    let opened = match routes::host_refused().filter(|refused| refused.route == name) {
+        Some(refused) => Err(refused),
+        None => open(name),
+    };
+    let network = match opened {
         Ok(network) => network,
         Err(failure) => {
             return Ok(reply(&Tried {

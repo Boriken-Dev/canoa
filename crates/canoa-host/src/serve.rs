@@ -231,6 +231,8 @@ struct Shared {
     daemons: Arc<crate::daemons::Supervisor>,
     /// What must be in place before something starts, which `canoa setup` and the app answer.
     setup: Arc<crate::setup::Setup>,
+    /// Ensures the setup watcher thread starts once, after `serve` has announced ready or when `run` begins.
+    setup_watched: AtomicBool,
     /// The longest `run` waits for the daemons extensions declare required before it serves.
     daemon_wait: core::time::Duration,
     method: Proof,
@@ -728,6 +730,7 @@ impl Shared {
     /// [`Stopper::stop`].
     fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
+        crate::network::routes::stop_retrying();
         self.assist.close();
         if let Some(delegation) = &self.delegation {
             delegation.stop();
@@ -859,11 +862,26 @@ impl Serving {
         }
     }
 
-    /// What this host needs set up now, as the line `serve` prints before it says it is ready; none when nothing waits.
+    /// What this host needs set up now, as a JSON line; none when nothing waits.
+    ///
+    /// `canoa serve` does not call this before printing `ready` (reading setup asks every secret store for its lock
+    /// state); it starts the setup watcher after `ready` instead.
     #[must_use]
     pub fn setup_line(&self) -> Option<serde_json::Value> {
         let state = self.shared.setup.state();
         (state.phase != crate::setup::Phase::Ready).then(|| state.line())
+    }
+
+    /// Starts the background setup watcher if it is not running yet. When `on_first_unmet` is given, the first
+    /// state with unmet needs is passed to it as the `{"setup": ...}` line.
+    pub(crate) fn start_setup_watcher(
+        &self,
+        on_first_unmet: Option<Arc<dyn Fn(serde_json::Value) + Send + Sync>>,
+    ) {
+        if self.shared.setup_watched.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        bind::watch_setup(&self.shared.setup, &self.shared.notices, on_first_unmet);
     }
 
     /// A run's own session in this host's delegation, working in `folder`; `None` when `[host.delegate] enabled` is false.
@@ -982,6 +1000,7 @@ impl Serving {
     /// thread of its own, so a slow peer holds up nobody. It returns with every listener closed, every agent ended and the
     /// host's databases closed, unless one of its threads is still busy five seconds after.
     pub fn run(self) {
+        self.start_setup_watcher(None);
         let late = self.shared.daemons.wait_required(self.shared.daemon_wait);
         if !late.is_empty() {
             tracing::warn!(

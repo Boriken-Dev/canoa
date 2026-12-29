@@ -127,8 +127,8 @@ is not marked required. The person answers in whichever way is at hand, and ever
 - **Setup needed**, a banner on the home page and a page with the same fields, and a row in Settings, About.
 - **`{{ program }} setup`**, which lists what is not in place and exits 1 while something that cannot run without it is missing,
   `{{ program }} setup NEED` to answer one (a secret is typed with no echo or read as a line of standard input) and `{{ program }} setup --skip NEED`.
-- **`{{ program }} serve`** prints `{"setup": {"phase": ..., "unmet": [...]}}` before it says it is ready (when something is unmet) and logs each unmet need once,
-  so a host with no screen says what it waits for; the web app of the host answers the same way as the window does.
+- **`{{ program }} serve`** prints its entries and `{"ready": true}` first, then starts the setup watcher, which prints `{"setup": {"phase": ..., "unmet": [...]}}` (when something is unmet) and logs each unmet need once,
+  so a host with no screen says what it waits for without blocking startup on a slow secret store; the web app of the host answers the same way as the window does.
 
 A need that is not `required` may be left alone (`[setup] skipped`); `[setup] done = true` records that the first start is over.
 The host also fires the `setup_changed` event, so a phone or a mail notifier can say "Setup needed: the upstream proxy's

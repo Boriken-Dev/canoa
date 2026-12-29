@@ -267,17 +267,36 @@ fn title_of(name: &str, table: &Value) -> String {
 }
 
 /// The backends the person's speech tables make, the voices the host offers by itself and the operating system's voice, from the
-/// layers' own canoa.cfg. `home` is where the accounts' credentials rest and `stores` the Store, when the host has one.
+/// already-loaded `config` and `registries` plus the layers' own speech tables. `home` is where the accounts' credentials rest and
+/// `stores` the Store, when the host has one.
 pub(super) fn backends_of(
+    config: &crate::config::Config,
+    registries: &[Arc<coqui_acp_api::guatiao::library::Registry>],
     layers: &Layers,
     home: &Path,
     stores: Option<&Stores>,
 ) -> Vec<Arc<dyn Backend>> {
-    backends_from(layers, &VoiceReach::new(layers, home, stores))
+    backends_with(
+        layers,
+        &VoiceReach::new(layers, home, stores),
+        Some((config, registries)),
+    )
 }
 
 /// As [`backends_of`], over a `reach` made by the caller.
+#[cfg(test)]
 pub(crate) fn backends_from(layers: &Layers, reach: &VoiceReach) -> Vec<Arc<dyn Backend>> {
+    backends_with(layers, reach, None)
+}
+
+fn backends_with(
+    layers: &Layers,
+    reach: &VoiceReach,
+    loaded: Option<(
+        &crate::config::Config,
+        &[Arc<coqui_acp_api::guatiao::library::Registry>],
+    )>,
+) -> Vec<Arc<dyn Backend>> {
     let base = layers
         .own
         .parent()
@@ -311,7 +330,11 @@ pub(crate) fn backends_from(layers: &Layers, reach: &VoiceReach) -> Vec<Arc<dyn 
         );
         voices.push((SYSTEM.to_owned(), Value::Object(table)));
     }
-    for (name, table) in reach.account_voices() {
+    let account_voices = match loaded {
+        Some((config, registries)) => reach.account_voices_of(config, registries),
+        None => reach.account_voices(),
+    };
+    for (name, table) in account_voices {
         if !voices.iter().any(|(each, _)| *each == name) {
             voices.push((name, table));
         }
@@ -381,6 +404,36 @@ mod tests {
         assert_eq!(
             found,
             vec![("mine".to_owned(), serde_json::json!({"provider": "voice"}))]
+        );
+    }
+
+    #[test]
+    fn account_voices_are_built_from_the_loaded_config_without_reloading_files() {
+        let dir = std::env::temp_dir().join(format!("canoa-voices-loaded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("directory");
+        let missing = dir.join("not-a-valid-canoa.cfg");
+        // Write invalid syntax to disk so any reload via Config::load_layers would fail.
+        std::fs::write(&missing, "not valid = [toml").expect("write broken file");
+        let config = crate::config::Config::from_str_in(
+            r#"
+[host.accounts.work]
+kind = "openai-api-key"
+id = "id-work"
+"#,
+            &dir,
+        )
+        .expect("in-memory config");
+        let registries = crate::control::providers::registries_of(Some(&config));
+        let layers = Layers::from_files(vec![missing]);
+        let backends = backends_of(&config, &registries, &layers, &dir, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            backends
+                .iter()
+                .any(|backend| backend.id() == "say:openai:work"),
+            "expected say:openai:work from loaded config without reloading disk layers, got: {:?}",
+            backends.iter().map(|b| b.id()).collect::<Vec<_>>()
         );
     }
 }

@@ -154,4 +154,16 @@ impl VoiceReach {
     pub(crate) fn account_voices(&self) -> Vec<(String, Value)> {
         self.lend().account_output_tables()
     }
+
+    /// As [`account_voices`](Self::account_voices), built from an already-loaded `config` and `registries` without
+    /// reloading canoa.cfg or re-hashing extension libraries.
+    // typed-boundary: free-form a provider's table is its own settings, which its kind's schema reads
+    pub(crate) fn account_voices_of(
+        &self,
+        config: &crate::config::Config,
+        registries: &[Arc<Registry>],
+    ) -> Vec<(String, Value)> {
+        self.lend()
+            .account_output_tables_of(config, Some(registries))
+    }
 }
