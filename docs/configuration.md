@@ -1147,6 +1147,35 @@ session = { entry = "form", name = "bw_session" }   # the key is a secret you ga
 
 Store, Secret providers lists Bitwarden's command line (`bw`), which it installs for you with a plan you confirm (the zip of your system, checked against the SHA-256 GitHub lists for it); {{ name }} runs it itself and no agent finds it by name.
 
+**Guácara's vaults** ship in {{ name }} too, each with the settings [Guácara](https://github.com/Boriken-Dev/guacara) gives it: `guacara-file` (a sealed file), `guacara-system` (the system's store, with the items Guácara keeps there), `guacara-bitwarden` (the server itself, with no `bw`) and `guacara-remote` (the vaults another program or a paired machine shares). They are entries of {{ config_file }}; Guácara's own configuration is not read, and the Guácara app does not have to be installed.
+
+```toml
+[secrets.providers.home]
+provider = "guacara-file"
+path = "/home/ana/personal.sealed"
+unlock_with = "system:personal-vault"   # or type its password under Unlock
+
+[secrets.providers.app]
+provider = "guacara-remote"             # with no address: the vaults shared on this computer, by the Guácara app say
+
+[secrets.names]
+github_token = "home"                   # answered by the item github_token of that vault
+```
+
+A name is an item of the vault, and `item#field` is one field of it (`mail#pin`). Choose the vault as the `store`, or set a secret there from the Secrets section, and {{ name }} keeps it as an item of its own. With no `address`, `guacara-remote` asks whoever the variable `GUACARA_SOCK` names, or else the usual place; when the variable is set and nobody answers there, nothing else is tried. The program that shares the vault asks you about {{ name }} the first time and decides what it may read. 
+
+Three things are held back until the vault's entry lets them; each is `false` when it is left out, a switch in Secrets, and named by the message when it stops something:
+
+| Setting | With `true` |
+| --- | --- |
+| `use_sessions` | items of kind `session`, such as a browser's sign-in, and items that do not say what they are, are used like any other secret; an agent still asks you for each |
+| `change_others` | items {{ name }} did not make are replaced and removed from here too, and `item#field` changes one field |
+| `ask_for_agents` | (`guacara-remote`) a command of {{ name }}'s that an agent started asks for the vault as well: programs an agent starts can then ask it, and the question the other program puts to you, where it puts one, is what stands between |
+
+Leaving `ask_for_agents` out is no protection against a program that means harm: it can hide that an agent started it. The other program's question is what stops that one.
+
+A library with a provider of Guácara's kind, added as an extension, is offered the same way under `guacara-` and its id.
+
 A script of your own is added as an extension that names the JavaScript {{ name }} carries: `source = "bundled:js"`, with `source_settings` of `dirs` (the folders of its `*.guatiao` manifests) and `kinds` (the description of the kind it serves, `canoa.secret.kinds.json`). Its files may be TypeScript (`.ts`, `.mts`): the host strips the types, checks none, and refuses syntax that is not erasable; see [Providers written as scripts](script_providers.md#a-provider-in-typescript).
 
 A vault is not unlocked for you by guessing: until the key is given, a request for a name Bitwarden answers falls back to asking you, and a wrong or expired key does the same. The key goes to `bw` in its environment, never on a command line.

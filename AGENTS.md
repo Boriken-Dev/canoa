@@ -37,6 +37,7 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 | [`extensions/canoa-claude/AGENTS.md`](extensions/canoa-claude/AGENTS.md) | `canoa-claude`: Claude Code's provider re-export, source preset and Store recipe |
 | [`extensions/canoa-codex/AGENTS.md`](extensions/canoa-codex/AGENTS.md) | `canoa-codex`: the same for Codex |
 | [`extensions/canoa-grok/AGENTS.md`](extensions/canoa-grok/AGENTS.md) | `canoa-grok`: Grok's source preset and Store recipe |
+| [`extensions/canoa-guacara/AGENTS.md`](extensions/canoa-guacara/AGENTS.md) | `canoa-guacara`: every provider of Guácara's kind as a secret provider |
 | [`extensions/canoa-node/AGENTS.md`](extensions/canoa-node/AGENTS.md) | `canoa-node`: Node.js as a Store program |
 | [`extensions/canoa-python/AGENTS.md`](extensions/canoa-python/AGENTS.md) | `canoa-python`: CPython as a Store program |
 | [`extensions/canoa-rust/AGENTS.md`](extensions/canoa-rust/AGENTS.md) | `canoa-rust`: the Rust toolchain (compiler, Cargo, standard library) as a Store program, from the Rust project's channel manifests |
