@@ -114,7 +114,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=51447094f485bf2a715939d76c6d8c3d1cddaa9b#51447094f485bf2a715939d76c6d8c3d1cddaa9b"
+source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=9e9f20669ce15b90265617901d583bc831ad446d#9e9f20669ce15b90265617901d583bc831ad446d"
 dependencies = [
  "coqui-builder",
  "data-encoding",
@@ -132,7 +132,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-noise"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=516fd5d6b3209f4b002acae4b97482f3d3435a4f#516fd5d6b3209f4b002acae4b97482f3d3435a4f"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=3e05ae31f862927c4ac00e2814f3496565c42dee#3e05ae31f862927c4ac00e2814f3496565c42dee"
 dependencies = [
  "aes-gcm",
  "coqui-builder",
@@ -149,7 +149,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-noise-wasm"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=516fd5d6b3209f4b002acae4b97482f3d3435a4f#516fd5d6b3209f4b002acae4b97482f3d3435a4f"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-noise?rev=3e05ae31f862927c4ac00e2814f3496565c42dee#3e05ae31f862927c4ac00e2814f3496565c42dee"
 dependencies = [
  "coqui-peer",
  "coqui-peer-noise",
