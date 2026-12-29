@@ -133,6 +133,15 @@ fn state() -> &'static Isolated {
         }
         // SAFETY: as above.
         unsafe { std::env::set_var("CANOA_CREDENTIAL_STORE", "memory") };
+        // Windows names no local application data folder for a `USERPROFILE` that holds none, and PowerShell then writes its
+        // module cache into the folder it was started in, which for a test is the source tree.
+        // SAFETY: as above.
+        unsafe {
+            std::env::set_var(
+                "PSModuleAnalysisCachePath",
+                root.join("ModuleAnalysisCache"),
+            )
+        };
         for (name, value) in canoa::network::guard::variables() {
             // SAFETY: as above.
             unsafe { std::env::set_var(name, value) };

@@ -97,6 +97,9 @@ fn a_harness_with_nothing_configured_is_not_signed_in_and_the_environment_is_the
         std::env::var("CANOA_CREDENTIAL_STORE").as_deref(),
         Ok("memory")
     );
+    let modules =
+        std::env::var_os("PSModuleAnalysisCachePath").expect("PowerShell's cache is named");
+    assert!(inside(Path::new(&modules), root), "{modules:?}");
 }
 
 #[test]
