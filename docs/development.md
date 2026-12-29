@@ -96,6 +96,8 @@ python tools/test.py            # run it
 
 Each step's whole output is kept in `target/test-logs/<time>/` and only the failing lines are printed, then a summary of every step (ok, FAIL, HUNG or skipped, and seconds). The exit status is 1 when any step failed. Without Flutter (`FLUTTER_ROOT` or `PATH`), Node, mkdocs or cargo, those steps are skipped with a line saying why. `CARGO_TARGET_DIR`, `CANOA_DEPS` and `FLUTTER_ROOT` are honoured.
 
+The steps have a temporary folder of the run's own. Before the summary a `left behind` section names what is left in it and the files the run added to the tree that git does not ignore; the folder is then removed, and whatever a program still holds is named. It does not change the exit status.
+
 ### The raw commands
 
 One crate, one test, one Flutter file:

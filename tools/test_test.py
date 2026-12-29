@@ -1,6 +1,7 @@
 """Tests of tools/test.py's planning: changed paths in, steps out. No git, cargo or build runs; the trees are temporary."""
 import argparse
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
@@ -645,6 +646,30 @@ class Watchdog(unittest.TestCase):
     def test_the_default_is_twenty_minutes(self):
         self.assertEqual(runner.parse_args([]).hang_minutes, 20)
         self.assertEqual(runner.parse_args(["--hang-minutes", "3"]).hang_minutes, 3)
+
+
+class LeftBehind(unittest.TestCase):
+    def test_what_is_left_is_named_and_the_folder_removed(self):
+        with tempfile.TemporaryDirectory() as root:
+            temp = Path(root) / "ctr-x"
+            for name in ("canoa-asks-12-0", "canoa-asks-12-1", "ct-isolated-7/CODEX_HOME", "ct-isolated-7/t/ct9-f0-0"):
+                (temp / name).mkdir(parents=True)
+            object_file = temp / "canoa-asks-12-0" / "object"
+            object_file.write_bytes(b"x")
+            os.chmod(str(object_file), 0o400)
+            said = runner.left_behind(temp, {"notes"}, {"notes", "crates/x/Microsoft/cache"})
+            self.assertEqual(said, ["left behind:", "  in the run's temporary folder: 3", "    2 canoa-asks-N-N",
+                                    "    1 ctN-N-N", "  added to the tree:", "    crates/x/Microsoft/cache"])
+            self.assertFalse(temp.exists())
+
+    def test_nothing_left_is_said_so(self):
+        with tempfile.TemporaryDirectory() as root:
+            temp = Path(root) / "ctr-x"
+            (temp / "ct-isolated-7" / "t").mkdir(parents=True)
+            self.assertEqual(runner.left_behind(temp, set(), set()), ["left behind: nothing"])
+
+    def test_untracked_files_are_read_between_zeros(self):
+        self.assertEqual(runner.untracked(lambda args: "a\0b/c\0"), {"a", "b/c"})
 
 
 class Support(unittest.TestCase):

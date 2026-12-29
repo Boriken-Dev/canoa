@@ -26,6 +26,9 @@ skipped, with a line, when `mkdocs` cannot be imported, unless `--only docs` was
 `--list` prints the plan and why each package or file is in it, and runs nothing. Each step's whole output is kept
 under target/test-logs/<time>/ and only its failing lines are printed. A step that prints nothing for `--hang-minutes` (default 20,
 0 turns it off) is killed and reported as hung. The exit status is 1 when a step fails.
+The steps have a temporary folder of the run's own (TMP, TEMP, TMPDIR). At the end the run names what is left in it, and
+the files it added to the tree that git does not ignore, then removes the folder and names what could not be removed. What
+was left does not change the exit status.
 A step whose program is missing (Flutter, Node, mkdocs, cargo) is skipped with a line saying so, unless its group was
 named with `--only`, where it fails. Flutter is the one tools/flutter.pin names (FLUTTER_ROOT, else the install `tools/dev.py
 setup` makes, else PATH, by the engine in bin/cache/engine.stamp), used for analyze and every shard; when only another is found
@@ -44,9 +47,11 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -862,6 +867,83 @@ def summary(results, logdir, total):
     return out
 
 
+# --- What a run leaves ----------------------------------------------------------------------------------------------
+
+# The folder of a canoa-host test process (crates/canoa-host/src/test_isolation.rs): it cannot remove its own, so what a
+# test left is what is in its temporary folder, `t`.
+TEST_PROCESS = "ct-isolated-"
+# A part of a name that is a number or a time written in hexadecimal.
+HEX_NUMBER = re.compile(r"[0-9a-f]*[0-9][0-9a-f]*")
+
+
+def untracked(git):
+    """The files of the tree that git neither tracks nor ignores."""
+    return set(git(["ls-files", "-o", "--exclude-standard", "-z"]).split("\0")) - {""}
+
+
+def left_in(folder):
+    """The names of what tests left in the temporary folder `folder`."""
+    names = []
+    for entry in sorted(Path(folder).iterdir()):
+        if not entry.name.startswith(TEST_PROCESS):
+            names.append(entry.name)
+        elif (entry / "t").is_dir():
+            names.extend(left_in(entry / "t"))
+    return names
+
+
+def grouped(names, limit=20):
+    """`names` counted by what they are called apart from their numbers, the most frequent first."""
+    counts = {}
+    for name in names:
+        kind = "".join("N" if HEX_NUMBER.fullmatch(part) else re.sub(r"[0-9]+", "N", part) for part in re.split(r"([-._])", name))
+        counts[kind] = counts.get(kind, 0) + 1
+    ordered = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    lines = ["%d %s" % (count, kind) for kind, count in ordered[:limit]]
+    if len(ordered) > limit:
+        lines.append("and %d other kinds" % (len(ordered) - limit))
+    return lines
+
+
+def remove_tree(folder):
+    """Removes `folder`, read-only files too; returns the paths that would not go."""
+    def writable(function, path, _why):
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+            function(path)
+        except OSError:
+            pass
+
+    shutil.rmtree(str(folder), **{"onexc" if sys.version_info >= (3, 12) else "onerror": writable})
+    if not os.path.exists(str(folder)):
+        return []
+    held = [os.path.join(base, name) for base, _, files in os.walk(str(folder)) for name in files]
+    return held or [str(folder)]
+
+
+def left_behind(folder, before, after):
+    """The lines that say what a run left: in its temporary folder `folder`, which is removed, and in the tree."""
+    out = []
+    names = left_in(folder)
+    if names:
+        out.append("  in the run's temporary folder: %d" % len(names))
+        out.extend("    " + line for line in grouped(names))
+    held = remove_tree(folder)
+    if held:
+        out.append("  could not be removed (a program may still hold it):")
+        out.extend("    " + path for path in held[:20])
+    added = sorted(after - before)
+    if added:
+        out.append("  added to the tree:")
+        out.extend("    " + path for path in added[:20])
+    return ["left behind:", *out] if out else ["left behind: nothing"]
+
+
+def run_folder():
+    """A new temporary folder for a run, with a short name: tests make sockets under it, whose paths are short."""
+    return tempfile.mkdtemp(prefix="ctr-", dir="/tmp" if sys.platform == "darwin" else None)
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser(prog="test.py", description="Run the checks a change needs, and not the rest.")
     p.add_argument("--base", default="origin/main", help="the ref changes are measured against (default origin/main)")
@@ -932,8 +1014,14 @@ def main(argv=None, git=real_git, metadata=real_metadata):
     for line in shown_reasons(why):
         print("  " + line)
     start = time.time()
-    results = execute(ctx, steps, opts, logdir)
-    for line in summary(results, logdir, int(time.time() - start)):
+    before = untracked(git)
+    temp = run_folder()
+    ctx.environ.update({"TMPDIR": temp, "TMP": temp, "TEMP": temp})
+    try:
+        results = execute(ctx, steps, opts, logdir)
+    finally:
+        left = left_behind(temp, before, untracked(git))
+    for line in left + summary(results, logdir, int(time.time() - start)):
         print(line)
     return 1 if any(r[1] in ("FAIL", HUNG) for r in results) else 0
 
