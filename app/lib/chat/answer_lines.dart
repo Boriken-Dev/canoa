@@ -8,7 +8,7 @@ import '../acp/client.dart';
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 
-/// A record as a sentence. [mine] is an answer given from this window, or from another of the same device and name.
+/// A record as a sentence. [mine] is an answer this window gave.
 String answerWords(AppText t, AnswerRecord record, {required bool mine, bool elsewhereNow = false}) {
   if (record.how == 'timeout') return t('answer.timeout');
   final what = record.cancelled
@@ -65,9 +65,7 @@ String answerTime(BuildContext context, DateTime now, DateTime at) {
 String answerLine(BuildContext context, ChatSession session, String call, AnswerRecord record, DateTime now) {
   final here = session.answeredHere.contains(call);
   final live = session.answeredLive.contains(call);
-  final device = answerDevice;
-  final alike = device != null && record.device == device.kind && record.name == device.name;
-  final words = answerWords(AppText.of(context), record, mine: here || (alike && !live), elsewhereNow: live && !here);
+  final words = answerWords(AppText.of(context), record, mine: here, elsewhereNow: live && !here);
   final at = record.at;
   return at == null ? words : AppText.of(context)('answer.at', {'line': words, 'time': answerTime(context, now, at)});
 }

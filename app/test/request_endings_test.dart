@@ -287,6 +287,22 @@ void main() {
     expect(_banner, findsNothing);
   });
 
+  testWidgets('a replayed browser answer names the browser even when this window uses the same browser', (tester) async {
+    final previous = answerDevice;
+    answerDevice = const AnswerDevice('browser', 'Edge');
+    addTearDown(() => answerDevice = previous);
+    final (agent, session, _) = await _waiting(tester);
+    agent.notify(r'$/cancel_request', {'requestId': 7});
+    await _settle(tester);
+    agent.notify(answeredMethod, _answered({
+      'how': 'person', 'via': 'page', 'device': 'browser', 'name': 'Edge', 'kind': 'allow_once',
+    }));
+    await _settle(tester);
+    expect(session.answeredHere, isEmpty);
+    expect(find.textContaining('Allowed once in Edge · '), findsOneWidget);
+    expect(find.textContaining('You allowed this once'), findsNothing);
+  });
+
   testWidgets('where a turn has several calls, each line names its own, the last one under the folded work too', (tester) async {
     final (agent, _, _) = await _waiting(tester);
     await _allow(tester);
