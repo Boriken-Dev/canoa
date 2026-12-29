@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use cabuya::auth::Identity;
 use cabuya::{auth, pairing};
+use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 use coqui_peer_webcrypto::pair::{CodeAlphabet, Pin};
 use coqui_transport::Channel as _;
@@ -250,7 +251,7 @@ fn pair_shows_a_pin_and_accepts_the_key_that_uses_it() {
     assert!(url.starts_with("ws://127.0.0.1:"), "{shown}");
 
     let joiner = support::key();
-    let joiner_store = TrustStore::open(&scratch.0.join("joiner")).expect("a store");
+    let joiner_store = TrustStore::open(Folder::at(scratch.0.join("joiner")));
     let host = join(url, &joiner, pin, &joiner_store).expect("the PIN pairs");
     assert_eq!(host, shown["peer"].as_str().expect("the host's id"));
     let said: Value =
@@ -269,7 +270,7 @@ fn one_wrong_pin_ends_the_pairing_and_accepts_nobody() {
     let pin = shown["pin"].as_str().expect("a PIN");
     let wrong = if pin == "000000" { "111111" } else { "000000" };
     let joiner = support::key();
-    let joiner_store = TrustStore::open(&scratch.0.join("joiner")).expect("a store");
+    let joiner_store = TrustStore::open(Folder::at(scratch.0.join("joiner")));
     let url = shown["url"].as_str().expect("a URL");
     assert!(join(url, &joiner, wrong, &joiner_store).is_err());
     let status = child.wait().expect("pair ends");
@@ -318,7 +319,7 @@ fn a_web_page_cannot_reach_pair_and_costs_the_pin_nothing() {
     assert!(opaque.contains(" 403 "), "{opaque}");
 
     let joiner = support::key();
-    let joiner_store = TrustStore::open(&scratch.0.join("joiner")).expect("a store");
+    let joiner_store = TrustStore::open(Folder::at(scratch.0.join("joiner")));
     let pin = shown["pin"].as_str().expect("a PIN");
     join(url, &joiner, pin, &joiner_store).expect("the PIN still pairs a native client");
     assert!(child.wait().expect("pair ends").success());

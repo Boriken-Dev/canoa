@@ -556,9 +556,9 @@ impl Control {
             .remove(&peer)
             .map_err(|_| (REFUSED, "the key could not be removed".to_owned()))?;
         if let Some(own) = self.own_keys() {
-            let _ = own.revoked(id);
+            let _ = own.revoked_all(id, &removed);
         }
-        Ok(json!({ "removed": removed }))
+        Ok(json!({ "removed": !removed.is_empty() }))
     }
 
     /// Answers `accounts/*` for the owner.

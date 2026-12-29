@@ -91,7 +91,7 @@ fn serve(dir: &Path) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     let identity = home.identity(None).map_err(|error| error.to_string())?;
-    let store = home.store().map_err(|error| error.to_string())?;
+    let store = home.store();
     let stores = Arc::new(programs(dir.join("programs"), dir.join("user")));
     // A canoa.cfg in the directory is the file `config/*` and `speech/*` read and write, when the caller made one.
     let options = ServeOptions::new(sibling("canoa").to_string_lossy().into_owned())

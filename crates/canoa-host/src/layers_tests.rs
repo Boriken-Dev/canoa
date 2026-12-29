@@ -21,6 +21,7 @@ use canoa::connection_layer::{
 use coqui_acp::secret::CAPABILITY;
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
+use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 use coqui_transport::Channel as _;
 use serde_json::{Value, json};
@@ -221,7 +222,7 @@ impl Drop for Dir {
 }
 
 fn layers_of(dir: &Dir, registries: Vec<Arc<Registry>>) -> (Layers, Arc<Hub>, Identity) {
-    let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&dir.0)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = Hub::new(&host, &store);
     let layers = Layers::new(HostLayers::new(
@@ -556,7 +557,7 @@ fn the_knowledge_library_gives_a_session_the_server_once_the_host_has_what_its_c
 fn a_layer_a_library_brings_later_stands_on_the_connections_opened_after_it_and_not_on_one_already_open()
  {
     let dir = Dir::new("follows");
-    let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&dir.0)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = Hub::new(&host, &store);
     let generations = crate::generation::Generations::over(vec![probe_registry(&[(

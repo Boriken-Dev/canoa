@@ -193,8 +193,7 @@ fn hosted(test: impl FnOnce(&canoa_host::Local, &[u8])) {
             vec!["asking_store".to_owned()],
         )
         .with_state_dir(home.dir());
-    let serving = Serving::bind(&config, identity, home.store().expect("a store"), &options)
-        .expect("it binds");
+    let serving = Serving::bind(&config, identity, home.store(), &options).expect("it binds");
     let (local, stopper) = (serving.local(), serving.stopper());
     let run = std::thread::spawn(move || serving.run());
     let secret = local.link_secret().expect("the host minted a secret");

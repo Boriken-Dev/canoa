@@ -200,7 +200,7 @@ fn a_host_stopped_through_the_library_gives_back_its_address_and_agents() {
     let serving = Serving::bind(
         &config,
         identity,
-        home.store().expect("a store"),
+        home.store(),
         &ServeOptions::new(host_binary()).with_state_dir(home.dir()),
     )
     .expect("it binds");
@@ -211,7 +211,6 @@ fn a_host_stopped_through_the_library_gives_back_its_address_and_agents() {
 
     let client = support::key();
     home.store()
-        .expect("a store")
         .accept_key(&client.key_material())
         .expect("the key is accepted");
 
@@ -249,7 +248,7 @@ fn a_host_stopped_through_the_library_gives_back_its_address_and_agents() {
     let again = Serving::bind(
         &config,
         home.identity(Some(support::method())).expect("the same"),
-        home.store().expect("a store"),
+        home.store(),
         &ServeOptions::new(host_binary()).with_state_dir(home.dir()),
     )
     .expect("it binds again");
@@ -271,7 +270,7 @@ fn a_fixed_address_is_free_once_stop_returns_from_run() {
         let serving = Serving::bind(
             &config,
             home.identity(Some(support::method())).expect("the same"),
-            home.store().expect("a store"),
+            home.store(),
             &ServeOptions::new(host_binary()).with_state_dir(home.dir()),
         )
         .expect("the address is free");

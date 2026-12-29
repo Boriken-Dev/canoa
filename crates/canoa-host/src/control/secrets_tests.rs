@@ -13,6 +13,7 @@ use coqui_acp::secret::{
     DEFAULT_LIFETIME, LinkKey, LinkRole, Method as WireMethod, Prover, RequestParams, RequestReply,
     Verifier,
 };
+use coqui_peer::storage::Folder;
 
 use super::*;
 use crate::delegate::BridgeCommand;
@@ -48,7 +49,7 @@ fn rig_in(name: &str, with_config: bool) -> (Rig, std::path::PathBuf) {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a directory");
-    let store = Arc::new(TrustStore::open(&dir).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&dir)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = Hub::new(&host, &store);
     let config = dir.join("canoa.cfg");
@@ -170,7 +171,7 @@ fn a_host_without_the_extension_has_no_secret_methods_and_reports_no_vaults() {
     let dir = std::env::temp_dir().join(format!("canoa-no-secrets-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a directory");
-    let store = Arc::new(TrustStore::open(&dir).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&dir)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = Hub::new(&host, &store);
     let layers = Arc::new(Layers::new(HostLayers::new(

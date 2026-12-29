@@ -21,6 +21,7 @@ use coqui_a2a::model::{
     SendMessageResponse, Task, TaskState,
 };
 use coqui_a2a::{Agent as _, Caller, Watch};
+use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -188,8 +189,7 @@ pub(crate) fn bind(
     seats: Option<Arc<super::seats::SeatBook>>,
 ) -> Result<Bound, String> {
     crate::scripts::use_home(runs);
-    let trust =
-        TrustStore::open(&runs.join(id).join("peers")).map_err(|error| error.to_string())?;
+    let trust = TrustStore::open(Folder::at(runs.join(id).join("peers").join("peers")));
     let options = ServeOptions::new(program)
         .with_program_args(args)
         .with_nothing_to_serve(true)

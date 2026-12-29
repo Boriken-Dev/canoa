@@ -4,12 +4,10 @@
 use canoa::brand::CONFIG_FILE;
 use std::path::{Path, PathBuf};
 
-use cabuya::auth::{self, Method};
+use cabuya::auth::Method;
 use clap::Args as _;
 use coqui_acp_bridge::helper::Helper;
-use coqui_acp_bridge::{
-    MethodArgs, dial, discover, forward, grant, keygen, mcp_shim, pairing, serve,
-};
+use coqui_acp_bridge::{MethodArgs, dial, discover, forward, grant, mcp_shim, pairing, serve};
 use url::Url;
 
 use crate::config::Config;
@@ -221,14 +219,7 @@ pub(super) fn agent_guard(pid: u32) {
 
 /// `id --identity FILE`: the key in the file, made when absent, and its peer id.
 pub(super) fn identity_file(path: &Path, method: Option<Method>) -> Result<String, Failed> {
-    if !path.exists() {
-        return keygen::create(path, method).map_err(Failed::run);
-    }
-    let identity = auth::read_identity(path).map_err(Failed::run)?;
-    let identity = match method {
-        Some(named) => identity.of_method(named).map_err(Failed::run)?,
-        None => identity,
-    };
+    let identity = agentic_peer::home::identity(Some(path), method).map_err(Failed::run)?;
     Ok(identity.peer_id().to_string())
 }
 

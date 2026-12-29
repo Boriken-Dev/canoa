@@ -41,7 +41,7 @@ fn identity() -> cabuya::auth::Identity {
 }
 
 fn trust(scratch: &Scratch) -> coqui_peer_webcrypto::TrustStore {
-    coqui_peer_webcrypto::TrustStore::open(&scratch.0.join("peers")).expect("a trust store")
+    canoa_host::Home::at(&scratch.0).store()
 }
 
 /// The lines `serve` prints until `stop` returns true, for a canoa.cfg of `config`.

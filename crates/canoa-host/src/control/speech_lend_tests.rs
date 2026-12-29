@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use coqui_acp_api::Credentials;
+use coqui_peer::storage::Folder;
 use serde_json::{Value, json};
 
 use super::files::{Files, UploadLimits};
@@ -1161,7 +1162,7 @@ pub(super) fn say_control(home: &Home) -> super::Control {
     use cabuya::auth::{Identity, Method};
     use std::sync::Arc;
 
-    let store = Arc::new(super::TrustStore::open(&home.root).expect("a trust store"));
+    let store = Arc::new(super::TrustStore::open(Folder::at(&home.root)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = crate::secrets::Hub::new(&host, &store);
     super::Control::open(

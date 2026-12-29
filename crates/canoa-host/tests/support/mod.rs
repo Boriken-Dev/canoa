@@ -16,7 +16,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 
 use cabuya::auth::{self, Identity, Method, Proof, Sealed, Trust};
-use coqui_peer_webcrypto::{PeerId, TrustStore};
+use coqui_peer_webcrypto::PeerId;
 use coqui_transport::Channel;
 use coqui_transport_web::Dialer as _;
 use coqui_transport_web::websocket::{self, Frames};
@@ -494,8 +494,8 @@ impl Host {
 
     /// Pairs `identity` as `canoa accept` would, without the round of being turned away first.
     pub fn pair(&self, identity: &Identity) {
-        let store = TrustStore::open(&self.home().join("peers")).expect("the trust store opens");
-        store
+        canoa_host::Home::at(self.home())
+            .store()
             .accept_key(&identity.key_material())
             .expect("the key is accepted");
     }

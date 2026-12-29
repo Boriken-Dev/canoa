@@ -398,7 +398,7 @@ fn agent_entry(extra: &str) -> String {
 }
 
 fn accept(home: &Path, identity: &cabuya::auth::Identity) {
-    let store = coqui_peer_webcrypto::TrustStore::open(&home.join("peers")).expect("a store");
+    let store = canoa_host::Home::at(home).store();
     store
         .accept_key(&identity.key_material())
         .expect("the key is accepted");
@@ -474,12 +474,14 @@ fn pair_join_records_the_server_apart_from_the_keys_this_host_serves() {
     assert!(joined.status.success(), "{}", text(&joined.stderr));
     let server: coqui_peer_webcrypto::PeerId =
         shown["peer"].as_str().expect("peer").parse().expect("id");
-    let dialed = coqui_peer_webcrypto::TrustStore::open(&joiner.0.join("dialed")).expect("store");
+    let dialed = coqui_peer_webcrypto::TrustStore::open(coqui_peer::storage::Folder::at(
+        joiner.0.join("dialed").join("peers"),
+    ));
     assert!(
         dialed.is_accepted(&server),
         "the dial-only store holds the server"
     );
-    let served = coqui_peer_webcrypto::TrustStore::open(&joiner.0.join("peers")).expect("store");
+    let served = canoa_host::Home::at(&joiner.0).store();
     assert!(
         !served.is_accepted(&server),
         "this host's entries do not admit it"

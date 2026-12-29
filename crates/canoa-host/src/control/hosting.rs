@@ -155,9 +155,9 @@ pub(crate) fn revoke(store: &TrustStore, own: Option<&OwnKeys>, params: &Value) 
     let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
     let removed = peers::revoke(store, id).map_err(|error| peer_failure(&error))?;
     if let Some(own) = own {
-        let _ = own.revoked(id.trim());
+        let _ = own.revoked_all(id.trim(), &removed);
     }
-    Ok(json!({ "removed": removed }))
+    Ok(json!({ "removed": !removed.is_empty() }))
 }
 
 /// What a `host/pair` request asks for.

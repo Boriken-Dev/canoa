@@ -14,24 +14,24 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 80363b3c475db8281f695aa93f36fbd524bcbdb0
+      ref: d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e
   # The chat's model and widgets, from the same commit as coqui_acp, which they depend on by path.
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 80363b3c475db8281f695aa93f36fbd524bcbdb0
+      ref: d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e
   coqui_acp_chat_ui:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat_ui
-      ref: 80363b3c475db8281f695aa93f36fbd524bcbdb0
+      ref: d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e
   # Agent overlays: reading, validating, digests, composition and the environment, shared with the other consumers.
   coqui_aos:
     git:
       url: https://github.com/Boriken-Dev/coqui-aos.git
       path: dart
-      ref: 482b83bf0d73f4f2b6315626dc00fda1a94f33b8
+      ref: b73563b1d09c405f38636d396774a60c5c885b19
   coqui_transport_web:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
@@ -43,7 +43,7 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 152207eda00fb9018b0b1a562d711e2f39b31f35
+      ref: 64fa3b873308356298830c9fa69218dcf8c1cb58
   # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
   # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
   guatiao:

@@ -87,7 +87,7 @@ fn hosted(test: impl FnOnce(&canoa_host::Local)) {
     let serving = Serving::bind(
         &config,
         identity,
-        home.store().expect("a store"),
+        home.store(),
         &ServeOptions::new(host_binary())
             .with_programs(
                 Arc::new(programs(shelf.clone(), scratch.0.join("user"))),

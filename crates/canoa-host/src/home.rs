@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use agentic_peer::home;
 use cabuya::Error;
 use cabuya::auth::{Identity, Method};
+use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 use serde_json::{Value, json};
 
@@ -156,10 +157,10 @@ impl Home {
     ///
     /// # Errors
     ///
-    /// [`Error::Identity`] when it cannot be read or written, when the recorded method names none, or when no method is
-    /// named and the home holds identities of both.
+    /// [`Error::Io`] when it cannot be read or written; [`Error::Identity`] when it is no key of its method, when the
+    /// recorded method names none, or when no method is named and the home holds identities of both.
     pub fn identity(&self, method: Option<Method>) -> Result<Identity, Error> {
-        home::identity_in(&self.dir, method)
+        home::identity_in(&self.folder(), method)
     }
 
     /// The Noise key of this home (`identity-noise`), made when absent: the key an application in this process proves and pairs
@@ -168,10 +169,11 @@ impl Home {
     ///
     /// # Errors
     ///
-    /// [`Error::Identity`] when the file cannot be read or written, or holds a key of another method.
+    /// [`Error::Io`] when the file cannot be read or written; [`Error::Identity`] when it holds a key of another method.
     pub fn noise_identity(&self) -> Result<Identity, Error> {
         Identity::open_or_create(
-            &self.dir.join(home::identity_file(Method::Noise)),
+            &self.folder(),
+            home::identity_file(Method::Noise),
             Method::Noise,
         )
     }
@@ -180,18 +182,21 @@ impl Home {
     ///
     /// # Errors
     ///
-    /// [`Error::Identity`] when the file cannot be read or names no method.
+    /// [`Error::Io`] when the file cannot be read; [`Error::Identity`] when it names no method.
     pub fn recorded(&self) -> Result<Option<Method>, Error> {
-        home::chosen_method_in(&self.dir)
+        home::chosen_method_in(&self.folder())
     }
 
-    /// The trust store.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Identity`] when it cannot be opened.
-    pub fn store(&self) -> Result<TrustStore, Error> {
-        home::store(Some(&self.dir.join("peers")))
+    /// The trust store, its records under `peers/peers` in the home. Nothing is read or written until it is used, so a
+    /// directory that cannot be used is an error of the calls that need it.
+    #[must_use]
+    pub fn store(&self) -> TrustStore {
+        TrustStore::open(Folder::at(self.dir.join("peers").join("peers")))
+    }
+
+    /// The home as the storage its keys are records of.
+    fn folder(&self) -> Folder {
+        Folder::at(&self.dir)
     }
 
     /// Takes this home for one host, calling it `name` to any other that finds it held. A lock a dead process held is free,
@@ -396,6 +401,100 @@ mod tests {
             web.peer_id()
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A PEM block of `label` around `body`.
+    fn pem(label: &str, body: &[&str]) -> String {
+        format!(
+            "-----BEGIN {label}-----\n{}\n-----END {label}-----\n",
+            body.join("\n")
+        )
+    }
+
+    /// The files an earlier build wrote for a home with a key of each method and one paired device of each. The keys were made
+    /// for this test, and nobody is paired with them.
+    #[test]
+    fn a_home_an_earlier_build_wrote_keeps_its_identity_and_paired_devices() {
+        const WEB_DEVICE: &str = "aab9e3dc8acd6e6581606f684b193aab50ff265eb16c482af957a4dd58b190bd";
+        const NOISE_DEVICE: &str =
+            "f186ba7c74376e4d046229f7b3994a7f13c88e71a14192bc4092610979a6cfe3";
+        let dir = fresh("earlier-build");
+        let accepted = dir.join("peers").join("peers").join("accepted");
+        fs::create_dir_all(&accepted).expect("made");
+        fs::create_dir_all(dir.join("peers").join("peers").join("waiting")).expect("made");
+        let write = |file: PathBuf, text: String| fs::write(file, text).expect("written");
+        write(
+            dir.join("identity"),
+            pem(
+                "PRIVATE KEY",
+                &[
+                    "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgSWI72Qk7wPdxHjFe",
+                    "6xguaN708HDaSOLVf4Ox/egiCaOhRANCAAQnMfc/aTg6rA9KV7hjWrMreWaAx7Uh",
+                    "metNUFQbpVRqY7EyO0Jqx/NDyYLtFj4yzaWuvBTKA2sdEenBSfTCmeaJ",
+                ],
+            ),
+        );
+        write(
+            dir.join("identity-noise"),
+            pem(
+                "PRIVATE KEY",
+                &["MC4CAQAwBQYDK2VuBCIEIGdPntIgKOZnEjmDqePLcXhahBGm5ZVELSOvJSUXHThY"],
+            ),
+        );
+        write(dir.join(METHOD_FILE), "webcrypto\n".to_owned());
+        write(
+            accepted.join(format!("{WEB_DEVICE}.pem")),
+            format!(
+                "Method: webcrypto\n{}",
+                pem(
+                    "PUBLIC KEY",
+                    &[
+                        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESvg9xJ+UE3ajPnwwINyu0fgxNgM9",
+                        "bGkuU13cQqbcfMyQkTRvEOAKMnPlwRIb0jlviNi46/IPTAFDfu6DxOziVA==",
+                    ],
+                )
+            ),
+        );
+        write(
+            accepted.join(format!("{NOISE_DEVICE}.pem")),
+            format!(
+                "Method: noise\n{}",
+                pem(
+                    "PUBLIC KEY",
+                    &["MCowBQYDK2VuAyEAmd2tk/WIRC6nJ0n6kLTS9Tl8utH0v49DqGINEQgedxU="],
+                )
+            ),
+        );
+
+        let home = Home::at(&dir);
+        assert_eq!(home.recorded().expect("readable"), Some(Method::WebCrypto));
+        let own = home.identity(None).expect("the home's key");
+        assert_eq!(own.method(), Method::WebCrypto);
+        assert_eq!(
+            own.peer_id().to_string(),
+            "sha256:c1665fc794e4f3939ef3bc42b7da09e3412183c5588468227a72004483a9eadb"
+        );
+        assert_eq!(
+            home.noise_identity()
+                .expect("the Noise key")
+                .peer_id()
+                .to_string(),
+            "sha256:c5a615ce9b4004171c67cc693449bd8b33760d4e3e42b623194119de52c6b5f7"
+        );
+        let paired: Vec<String> = crate::peers::list(&home.store())
+            .expect("listed")
+            .into_iter()
+            .filter(|peer| peer.state == crate::peers::PeerState::Accepted)
+            .map(|peer| peer.id.to_string())
+            .collect();
+        assert_eq!(
+            paired,
+            [
+                format!("sha256:{WEB_DEVICE}"),
+                format!("sha256:{NOISE_DEVICE}")
+            ]
+        );
+        fs::remove_dir_all(&dir).expect("removed");
     }
 
     #[test]

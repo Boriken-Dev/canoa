@@ -682,15 +682,14 @@ pub(super) fn home_key(home: &Home) -> Result<cabuya::auth::Identity, String> {
         .recorded()
         .map_err(|error| error.to_string())?
         .ok_or("the home has no key yet")?;
-    if !home
-        .dir()
-        .join(agentic_peer::home::identity_file(method))
-        .is_file()
-    {
-        return Err("the home has no key yet".to_owned());
-    }
-    home.identity(Some(method))
-        .map_err(|error| error.to_string())
+    cabuya::auth::Identity::read(
+        &coqui_peer::storage::Folder::at(home.dir()),
+        agentic_peer::home::identity_file(method),
+    )
+    .map_err(|error| error.to_string())?
+    .ok_or("the home has no key yet")?
+    .of_method(method)
+    .map_err(|error| error.to_string())
 }
 
 /// `canoa run --runner ID`: takes the run, then holds it to its end. A run another runner holds, or that ended, is refused.

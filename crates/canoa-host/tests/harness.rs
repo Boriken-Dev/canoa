@@ -862,7 +862,7 @@ fn bind_refused(config: &str) -> String {
     Serving::bind(
         &config,
         identity,
-        home.store().expect("a store"),
+        home.store(),
         &ServeOptions::new(host_binary()).with_state_dir(home.dir()),
     )
     .expect_err("it does not bind")

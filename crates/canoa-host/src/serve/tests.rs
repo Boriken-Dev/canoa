@@ -3,6 +3,7 @@ use alloc::sync::Arc;
 use std::ffi::OsString;
 use std::sync::Mutex;
 
+use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 
 use super::accounts::HARNESS_MAX_REQUESTS;
@@ -19,7 +20,7 @@ fn the_admitted_keys_that_are_kept_are_those_the_store_still_accepts_and_the_sec
     let dir = std::env::temp_dir().join(format!("canoa-admitted-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("trust")).expect("a folder");
-    let store = TrustStore::open(&dir.join("trust")).expect("a store");
+    let store = TrustStore::open(Folder::at(dir.join("trust")));
     let key = |tag: u8| KeyMaterial::new("noise", "PUBLIC KEY", vec![tag; 32]).expect("a key");
     let (kept, taken_away) = (key(1), key(2));
     store.accept_key(&kept).expect("accepted");
@@ -492,7 +493,7 @@ fn a_turn_of_a_harness_counts_while_it_waits_for_its_answer() {
     )
     .expect("a configuration");
     let identity = Identity::generate(Method::Noise).expect("a key");
-    let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+    let store = crate::Home::at(&dir).store();
     let options = crate::ServeOptions::new("canoa").with_state_dir(&dir);
     let serving = crate::Serving::bind(&config, identity, store, &options).expect("bound");
     let (local, stopper) = (serving.local(), serving.stopper());
@@ -736,7 +737,7 @@ fn stopped_with_a_link_behind(name: &str, reads: bool) -> (bool, bool) {
     )
     .expect("a configuration");
     let identity = Identity::generate(Method::Noise).expect("a key");
-    let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+    let store = crate::Home::at(&dir).store();
     // The host starts a program entry through its own program, as `launch -- <program>`; the echo agent stands in for that too,
     // taking the line it is given and echoing what follows.
     let options = crate::ServeOptions::new(&agent).with_state_dir(&dir);

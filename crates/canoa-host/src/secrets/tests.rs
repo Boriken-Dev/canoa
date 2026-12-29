@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use cabuya::auth::{Identity, Method};
+use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 
 use super::Hub;
@@ -33,7 +34,7 @@ impl Drop for Dir {
 
 /// A host of `method`, for the in-process link and a paired client's.
 fn hub(dir: &Dir, method: Method) -> (Arc<Hub>, Identity) {
-    let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&dir.0)));
     let host = Identity::generate(method).expect("a key");
     let hub = Hub::new(&host, &store);
     (hub, host)
@@ -43,7 +44,7 @@ fn hub(dir: &Dir, method: Method) -> (Arc<Hub>, Identity) {
 fn the_in_process_link_is_bound_by_the_links_secret_and_a_paired_key_by_its_own() {
     for method in [Method::WebCrypto, Method::Noise] {
         let dir = Dir::new("local");
-        let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+        let store = Arc::new(TrustStore::open(Folder::at(&dir.0)));
         let host = Identity::generate(method).expect("a key");
         let paired = Identity::generate(method).expect("a key");
         store
@@ -83,7 +84,7 @@ fn a_task_connection_gets_no_binding() {
 #[test]
 fn a_noise_key_at_the_door_of_a_webcrypto_host_is_bound_with_the_doors_key() {
     let dir = Dir::new("door");
-    let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&dir.0)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let door = Identity::generate(Method::Noise).expect("a key");
     let browser = Identity::generate(Method::Noise).expect("a key");
@@ -120,7 +121,7 @@ fn the_host_asks_a_paired_key_a_form_of_its_own_and_asks_no_other() {
     for method in [Method::WebCrypto, Method::Noise] {
         let dir = Dir::new("asks");
         let host = Identity::generate(method).expect("a key");
-        let store = Arc::new(TrustStore::open(&dir.0).expect("a trust store"));
+        let store = Arc::new(TrustStore::open(Folder::at(&dir.0)));
         let paired = Identity::generate(method).expect("a key");
         store
             .accept_key(&paired.key_material())

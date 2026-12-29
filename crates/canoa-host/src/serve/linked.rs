@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use cabuya::auth::{self, Identity, Method, Proof, Sealed, Trust};
 use cabuya::mux::{CloseReason, Limits, LinkStream as _, Mux, Side, Stream, StreamLife};
+use coqui_peer::storage::Folder;
 use coqui_transport::{Channel, Failure};
 
 use super::{LINK_CLOSE_LIMIT, Local, LocalError, Shared, caller};
@@ -42,7 +43,7 @@ fn name(home: &Path) -> Result<PipeName, pipe::Error> {
 }
 
 fn key(home: &Home) -> Result<Identity, String> {
-    Identity::open_or_create(&home.dir().join(KEY_FILE), Method::Noise)
+    Identity::open_or_create(&Folder::at(home.dir()), KEY_FILE, Method::Noise)
         .map_err(|error| format!("{KEY_FILE}: {error}"))
 }
 
@@ -378,7 +379,8 @@ mod tests {
             .with_nothing_to_serve(true)
             .with_state_dir(&dir);
         let identity = Identity::generate(Method::Noise).expect("a key");
-        let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+        let store =
+            TrustStore::open(Folder::at(dir.join("peers").join("peers"))).expect("a trust store");
         let mut serving = Serving::bind(&config, identity, store, &options).expect("bound");
         let mut door = serving.link.take().expect("the link pipe");
         door.user = door.user.wrapping_add(1);

@@ -1719,6 +1719,7 @@ fn an_origin_that_may_frame_the_add_in_is_one_origin_and_nothing_that_could_wide
 
 // The add-in on the person's own computer: the page this server serves asks, from its own origin, for its key to be accepted.
 
+use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::{KeyMaterial, PeerId, TrustStore};
 use std::collections::BTreeSet;
 
@@ -1733,7 +1734,7 @@ struct Admitting {
 fn admitting(name: &str, local: bool, hosts: &[&str]) -> Admitting {
     let outside = Outside::new(name);
     std::fs::create_dir_all(outside.dir.join("trust")).expect("a folder for the store");
-    let store = Arc::new(TrustStore::open(&outside.dir.join("trust")).expect("a store"));
+    let store = Arc::new(TrustStore::open(Folder::at(outside.dir.join("trust"))));
     let admitted = Arc::new(Mutex::new(BTreeSet::new()));
     let mut config = loopback(&outside.site());
     config.office = true;

@@ -170,10 +170,6 @@ pub(super) fn home_of(front: &dyn Front) -> Result<Home, Failed> {
     }
 }
 
-pub(super) fn store(home: &Home) -> Result<coqui_peer_webcrypto::TrustStore, Failed> {
-    home.store().map_err(Failed::run)
-}
-
 /// Runs one command to its end.
 ///
 /// # Errors
@@ -294,7 +290,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         }
         Command::Accept { peer, own } => {
             let home = home_of(front)?;
-            let id = peers::accept(&store(&home)?, &peer).map_err(commands::peers_failure)?;
+            let id = peers::accept(&home.store(), &peer).map_err(commands::peers_failure)?;
             if own {
                 crate::own::OwnKeys::at(home.dir())
                     .set(&id.to_string(), true)
@@ -312,7 +308,7 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
                 .trim()
                 .parse()
                 .map_err(|_| Failed::usage("that is not a peer id"))?;
-            if !off && !store(&home)?.is_accepted(&id) {
+            if !off && !home.store().is_accepted(&id) {
                 return Err(Failed::usage(
                     "only a paired key can be marked: pair it first",
                 ));
@@ -330,8 +326,12 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         }
         Command::Revoke { peer } => {
             let home = home_of(front)?;
-            let _ = crate::own::OwnKeys::at(home.dir()).revoked(peer.trim());
-            if peers::revoke(&store(&home)?, &peer).map_err(commands::peers_failure)? {
+            let own = crate::own::OwnKeys::at(home.dir());
+            // The named key loses its mark even when the store then fails.
+            let _ = own.revoked(peer.trim());
+            let removed = peers::revoke(&home.store(), &peer).map_err(commands::peers_failure)?;
+            let _ = own.revoked_all(peer.trim(), &removed);
+            if !removed.is_empty() {
                 commands::print(front, "removed")
             } else {
                 Err(Failed::run("the trust store does not know that key"))

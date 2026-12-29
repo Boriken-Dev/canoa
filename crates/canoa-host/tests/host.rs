@@ -208,6 +208,44 @@ fn removing_a_key_ends_its_link() {
 }
 
 #[test]
+fn removing_a_key_a_device_replaced_takes_the_new_one_with_its_link_and_its_mark() {
+    let host = Host::start(&agent_entry("fixture", ""), 1);
+    let (old, new) = (support::key(), support::key());
+    host.pair(&old);
+    // The device announced a new key and proved it, as a rotation does: both are accepted while the old one retires.
+    let store = canoa_host::Home::at(host.home()).store();
+    store
+        .announce_successor(&old.peer_id(), &new.key_material())
+        .expect("announced");
+    store.prove_successor(&new.peer_id()).expect("proved");
+    store.promote_successor(&new.peer_id()).expect("promoted");
+    let (old_id, new_id) = (old.peer_id().to_string(), new.peer_id().to_string());
+    let marked = host.command(&["own", &new_id]);
+    assert!(marked.status.success());
+
+    with_link(host.url("fixture"), &old, host.peer, |first| {
+        first.initialize().expect("the old key is served");
+        with_link(host.url("fixture"), &new, host.peer, |second| {
+            second.initialize().expect("the new key is served");
+            let removed = host.command(&["revoke", &old_id]);
+            assert!(removed.status.success());
+            for ended in [
+                first.next_message(Duration::from_secs(10)),
+                second.next_message(Duration::from_secs(10)),
+            ] {
+                assert!(ended.is_err(), "the link ends: {ended:?}");
+            }
+        })
+        .expect("the new key was paired when it connected");
+    })
+    .expect("the old key was paired when it connected");
+
+    assert!(!store.is_accepted(&old.peer_id()) && !store.is_accepted(&new.peer_id()));
+    let own = canoa_host::own::OwnKeys::at(host.home()).list();
+    assert!(!own.contains(&new_id), "{own:?}");
+}
+
+#[test]
 fn a_key_removed_before_its_first_message_never_reaches_an_agent() {
     let host = Host::start(&agent_entry("fixture", ""), 1);
     let client = support::key();

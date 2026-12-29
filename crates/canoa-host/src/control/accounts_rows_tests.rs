@@ -18,6 +18,7 @@ use super::params::read;
 use super::{BAD_PARAMS, NOT_FOUND, TrustStore};
 use crate::config::Layers;
 use crate::secrets::Hub;
+use coqui_peer::storage::Folder;
 
 const CFG: &str = "[host.accounts.work]\nkind = \"openai-api-key\"\nid = \"id-w\"\n";
 
@@ -39,7 +40,7 @@ fn rig(name: &str, text: &str) -> Rig {
     std::fs::create_dir_all(&dir).expect("a directory");
     let file = dir.join("canoa.cfg");
     std::fs::write(&file, text).expect("a canoa.cfg");
-    let store = Arc::new(TrustStore::open(&dir).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&dir)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = Hub::new(&host, &store);
     let accounts = Accounts::new(

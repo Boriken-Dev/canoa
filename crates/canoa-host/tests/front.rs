@@ -127,11 +127,11 @@ fn a_pairing_given_up_accepts_nobody_who_was_still_connecting() {
     assert!(failed.why.contains("cancelled"), "{failed:?}");
 
     let client = support::key();
-    let client_store = Home::at(scratch.0.join("client")).store().expect("a store");
+    let client_store = Home::at(scratch.0.join("client")).store();
     let joined = pairing::join(&channel, &client, pin, &client_store, WAIT);
     channel.close();
     assert!(joined.is_err(), "the PIN is no longer good");
-    let store = Home::at(&home).store().expect("the host's store");
+    let store = Home::at(&home).store();
     assert!(
         !store.is_accepted(&client.peer_id()),
         "a key paired after the pairing was given up"
@@ -176,7 +176,6 @@ fn a_host_stopped_through_its_input_has_ended_every_agent_by_the_time_it_returns
     let client = support::key();
     Home::at(&home)
         .store()
-        .expect("a store")
         .accept_key(&client.key_material())
         .expect("the key is accepted");
     let (pids, pid) = mpsc::channel();

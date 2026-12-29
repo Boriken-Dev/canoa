@@ -109,12 +109,13 @@ pub fn accept(store: &TrustStore, id: &str) -> Result<PeerId, PeersError> {
     Ok(id)
 }
 
-/// Removes `id`, accepted or waiting. A link it holds ends within about a second. `false` when the store did not know it.
+/// Removes `id`, accepted or waiting, with every key an unfinished key rotation links to it. Answers the ids removed, `id` first;
+/// none when the store did not know it. A link any of them holds ends within about a second.
 ///
 /// # Errors
 ///
-/// [`PeersError::NotAnId`] or [`PeersError::Store`].
-pub fn revoke(store: &TrustStore, id: &str) -> Result<bool, PeersError> {
+/// [`PeersError::NotAnId`], or [`PeersError::Store`], after which some of the keys may be gone: ask again to finish.
+pub fn revoke(store: &TrustStore, id: &str) -> Result<Vec<PeerId>, PeersError> {
     let id: PeerId = id.trim().parse().map_err(|_| PeersError::NotAnId)?;
     store.remove(&id).map_err(store_error)
 }

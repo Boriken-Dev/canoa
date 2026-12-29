@@ -22,6 +22,7 @@ use coqui_acp::secret::{
     RequestParams, RequestReply, ShowDeliver, ShowDone, ShowOpen, ShowOpened, Verifier,
     unprotected,
 };
+use coqui_peer::storage::Folder;
 use coqui_transport::Channel as _;
 use coqui_transport_web::Dialer as _;
 use coqui_transport_web::websocket::{self, Frames};
@@ -435,7 +436,7 @@ fn with_launch<R>(
     let (mut host, _log) = Host::start_logged(scratch, &config, 1, &[]);
     let client = key();
     host.pair(&client);
-    let host_key = Identity::read(&host.home().join(identity_file(method())))
+    let host_key = Identity::read(&Folder::at(host.home()), identity_file(method()))
         .expect("the host's key reads")
         .expect("the host has a key");
     let mut app = App::new(&client, &host_key);

@@ -205,11 +205,13 @@ impl Introduction {
 
     fn revoke(&self, peer: &str) -> IntroductionAnswer {
         match crate::peers::revoke(&self.store, peer) {
-            Ok(found) => {
+            Ok(removed) => {
                 if let Some(own) = &self.own {
-                    let _ = own.revoked(peer.trim());
+                    let _ = own.revoked_all(peer.trim(), &removed);
                 }
-                IntroductionAnswer::Revoked { found }
+                IntroductionAnswer::Revoked {
+                    found: !removed.is_empty(),
+                }
             }
             Err(error) => IntroductionAnswer::refused(error.to_string()),
         }

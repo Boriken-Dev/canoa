@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use coqui_db::Value;
 use coqui_db::records::{Filter, Order};
+use coqui_peer_webcrypto::PeerId;
 
 use crate::host_db::{HostDb, OwnKey, seconds};
 
@@ -127,6 +128,13 @@ impl OwnKeys {
         let db = self.db()?;
         crate::native::forget_origin(&db, id).map_err(failure)?;
         self.set(id, false)
+    }
+
+    /// [`Self::revoked`] for the key a revoke named and for every key removed with it; the first failure, after all were tried.
+    pub(crate) fn revoked_all(&self, named: &str, removed: &[PeerId]) -> io::Result<()> {
+        removed.iter().fold(self.revoked(named), |done, id| {
+            done.and(self.revoked(&id.to_string()))
+        })
     }
 }
 

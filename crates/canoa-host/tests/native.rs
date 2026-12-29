@@ -872,9 +872,7 @@ fn a_browser_pairs_by_pin_through_the_relay_and_its_key_is_bound_to_its_extensio
         Pin::parse(&CodeAlphabet::pin(), shown["pin"].as_str().expect("a PIN")).expect("a PIN");
 
     let client = door_key();
-    let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
-        .store()
-        .expect("a store");
+    let client_store = canoa_host::Home::at(host.scratch.0.join("client")).store();
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@pair").expect("the pairing door opens while a PIN is shown");
     let joined = pairing::join(&link, &client, pin, &client_store, WAIT).expect("the PIN pairs");
@@ -1033,9 +1031,7 @@ fn a_wrong_pin_pairs_nobody() {
     wrong.push(if last == '0' { '1' } else { '0' });
     let pin = Pin::parse(&CodeAlphabet::pin(), &wrong).expect("a PIN of the same alphabet");
     let client = door_key();
-    let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
-        .store()
-        .expect("a store");
+    let client_store = canoa_host::Home::at(host.scratch.0.join("client")).store();
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@pair").expect("the pairing door opens");
     let joined = pairing::join(&link, &client, pin, &client_store, Duration::from_secs(10));
@@ -1043,9 +1039,7 @@ fn a_wrong_pin_pairs_nobody() {
     let _ = pair.kill();
     let _ = pair.wait();
     assert!(joined.is_err(), "a wrong PIN does not pair");
-    let store = canoa_host::Home::at(host.home())
-        .store()
-        .expect("the host's store");
+    let store = canoa_host::Home::at(host.home()).store();
     assert!(!store.is_accepted(&client.peer_id()), "nobody was paired");
 }
 
@@ -1105,9 +1099,7 @@ fn a_key_forgets_itself_over_the_door_and_is_refused_after() {
     let said = on_control(&host, &client, |rpc| rpc.request("peer/forget", json!({})))
         .expect("a paired key reaches the control channel");
     assert_eq!(said.expect("it is forgotten")["removed"], true);
-    let store = canoa_host::Home::at(host.home())
-        .store()
-        .expect("the host's store");
+    let store = canoa_host::Home::at(host.home()).store();
     assert!(
         !store.is_accepted(&client.peer_id()),
         "the host no longer pairs it"
@@ -1187,9 +1179,7 @@ fn pairing_that_cannot_record_its_origin_leaves_no_accepted_key() {
     let pin =
         Pin::parse(&CodeAlphabet::pin(), shown["pin"].as_str().expect("a PIN")).expect("a PIN");
     let client = door_key();
-    let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
-        .store()
-        .expect("a store");
+    let client_store = canoa_host::Home::at(host.scratch.0.join("client")).store();
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@pair").expect("the pairing door opens");
     let _ = pairing::join(&link, &client, pin, &client_store, WAIT);
@@ -1198,9 +1188,7 @@ fn pairing_that_cannot_record_its_origin_leaves_no_accepted_key() {
         !pair.wait().expect("pair ends").success(),
         "pairing reports what it could not record"
     );
-    let store = canoa_host::Home::at(host.home())
-        .store()
-        .expect("the host's store");
+    let store = canoa_host::Home::at(host.home()).store();
     assert!(
         !store.is_accepted(&client.peer_id()),
         "a key was left accepted with no origin bound to it"
@@ -1498,9 +1486,7 @@ fn pair_by_pin_naming(host: &Host, method: Option<cabuya::auth::Method>) -> cabu
     let pin =
         Pin::parse(&CodeAlphabet::pin(), shown["pin"].as_str().expect("a PIN")).expect("a PIN");
     let client = door_key();
-    let client_store = canoa_host::Home::at(host.scratch.0.join("client"))
-        .store()
-        .expect("a store");
+    let client_store = canoa_host::Home::at(host.scratch.0.join("client")).store();
     let relay = Relay::start(&host.home(), ORIGIN);
     let link = Link::open(&relay, "@pair").expect("the pairing door opens while a PIN is shown");
     pairing::join(&link, &client, pin, &client_store, WAIT).expect("the PIN pairs");

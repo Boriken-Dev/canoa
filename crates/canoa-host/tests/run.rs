@@ -2507,8 +2507,7 @@ fn a_persons_sessions_count_on_their_login_go_over_its_cap_and_a_runner_counts_t
     let home = canoa_host::Home::at(place.home());
     let identity = home.identity(Some(support::method())).expect("an identity");
     let options = ServeOptions::new(support::host_binary()).with_state_dir(home.dir());
-    let serving = Serving::bind(&config, identity, home.store().expect("a store"), &options)
-        .expect("it binds");
+    let serving = Serving::bind(&config, identity, home.store(), &options).expect("it binds");
     let (local, stopper) = (serving.local(), serving.stopper());
     let running = std::thread::spawn(move || serving.run());
     let work = place.work();

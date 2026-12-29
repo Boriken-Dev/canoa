@@ -84,7 +84,7 @@ fn an_extension_adds_a_type_the_host_lists_and_installs_from() {
     let serving = Serving::bind(
         &config,
         identity,
-        home.store().expect("a store"),
+        home.store(),
         &ServeOptions::new(host_binary())
             .with_programs(
                 Arc::new(programs(shelf, scratch.0.join("user"))),

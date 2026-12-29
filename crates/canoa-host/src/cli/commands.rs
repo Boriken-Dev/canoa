@@ -17,7 +17,7 @@ use super::args::{
     AccountsCommand, ConfigArgs, ForceArg, Format, MethodArg, NativeAction, NativeBrowser,
     OptionsArgs, ServeArgs, ServiceArgs,
 };
-use super::{Failed, Front, STATUS_HELD, STATUS_RESTART, bridge, home_of, store};
+use super::{Failed, Front, STATUS_HELD, STATUS_RESTART, bridge, home_of};
 use crate::accounts::commands::Env as AccountsEnv;
 use crate::config::Layers;
 use crate::home::{Home, LockError};
@@ -310,7 +310,7 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
     let mut serving = Serving::bind(
         served.as_ref().unwrap_or(&config),
         identity,
-        store(&home)?,
+        home.store(),
         &options,
     )
     .map_err(|error| match error {
@@ -561,7 +561,7 @@ fn pair_at(
 ) -> Result<(), Failed> {
     let home = home_of(front)?;
     let identity = Arc::new(method.identity_unless_running(&home, force)?);
-    let store = Arc::new(store(&home)?);
+    let store = Arc::new(home.store());
     let cancelled = Arc::new(AtomicBool::new(false));
     if until_stdin_closes {
         let cancel = Arc::clone(&cancelled);
@@ -1020,7 +1020,7 @@ pub(super) fn options(args: &OptionsArgs, front: &dyn Front) -> Result<(), Faile
 pub(super) fn list_peers(format: Format, front: &dyn Front) -> Result<(), Failed> {
     let home = home_of(front)?;
     let marked = crate::own::OwnKeys::at(home.dir()).list();
-    for peer in peers::list(&store(&home)?).map_err(Failed::run)? {
+    for peer in peers::list(&home.store()).map_err(Failed::run)? {
         let own = marked.contains(&peer.id.to_string());
         let (state, source) = match peer.state {
             PeerState::Accepted => ("accepted", None),

@@ -22,7 +22,8 @@ use coqui_a2a::model::{
     SendMessageResponse, StreamResponse, TaskState,
 };
 use coqui_a2a::{Client, ClientError};
-use coqui_peer_webcrypto::{PeerId, TrustStore};
+use coqui_peer::storage::Folder;
+use coqui_peer_webcrypto::PeerId;
 use coqui_transport::Channel as _;
 use coqui_transport_web::Dialer as _;
 use coqui_transport_web::Kind;
@@ -63,15 +64,15 @@ fn scratch_with_identity() -> (Scratch, Identity) {
     let scratch = Scratch::new();
     let home = scratch.0.join("home");
     std::fs::create_dir_all(&home).expect("a home");
-    let identity = Identity::open_or_create(&home.join(identity_file(method())), method())
+    let identity = Identity::open_or_create(&Folder::at(&home), identity_file(method()), method())
         .expect("an identity");
     (scratch, identity)
 }
 
 /// Pairs `identity` in the host whose scratch this is, before it runs.
 fn pair(scratch: &Scratch, identity: &Identity) {
-    let store = TrustStore::open(&scratch.0.join("home").join("peers")).expect("a trust store");
-    store
+    canoa_host::Home::at(scratch.0.join("home"))
+        .store()
         .accept_key(&identity.key_material())
         .expect("accepted");
 }

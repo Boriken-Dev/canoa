@@ -1279,7 +1279,9 @@ mod tests {
 
     fn stand(dir: &Path) -> Stand {
         std::fs::create_dir_all(dir).expect("made");
-        let store = Arc::new(coqui_peer_webcrypto::TrustStore::open(dir).expect("a store"));
+        let store = Arc::new(coqui_peer_webcrypto::TrustStore::open(
+            coqui_peer::storage::Folder::at(dir),
+        ));
         let ledger = crate::activity::ActivityLedger::new();
         let mut index = HostIndex::default();
         "p".clone_into(&mut index.peer);
@@ -2426,6 +2428,7 @@ mod first_request {
 mod own_tests {
     use alloc::sync::Arc;
 
+    use coqui_peer::storage::Folder;
     use coqui_peer_webcrypto::{KeyMaterial, TrustStore};
 
     use super::introduction::{HostIndex, Introduction, IntroductionAnswer, IntroductionRequest};
@@ -2454,7 +2457,7 @@ mod own_tests {
         let dir = std::env::temp_dir().join(format!("canoa-portal-own-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("trust")).expect("a folder");
-        let store = Arc::new(TrustStore::open(&dir.join("trust")).expect("a store"));
+        let store = Arc::new(TrustStore::open(Folder::at(dir.join("trust"))));
         let own = OwnKeys::at(&dir);
         let (browser, other) = (key(1), key(2));
         store.record_waiting(&browser, None);
@@ -2503,7 +2506,7 @@ mod own_tests {
         let dir = std::env::temp_dir().join(format!("canoa-portal-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("trust")).expect("a folder");
-        let store = TrustStore::open(&dir.join("trust")).expect("a store");
+        let store = TrustStore::open(Folder::at(dir.join("trust")));
         let own = OwnKeys::at(&dir);
         let (old, waiting) = (key(3), key(4));
         store.accept_key(&old).expect("accepted");

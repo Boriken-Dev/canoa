@@ -5,6 +5,7 @@ use serde_json::json;
 use super::dispatch::{Access, ROUTES};
 use super::overlays_tests::{ask, dir};
 use super::*;
+use coqui_peer::storage::Folder;
 
 fn open() -> Control {
     Control::open(
@@ -103,7 +104,7 @@ fn an_own_key_sees_the_persons_records_and_another_key_sees_its_own() {
 #[test]
 fn only_the_persons_own_devices_mark_a_key_and_the_mark_goes_with_the_key() {
     let home = dir("own-keys");
-    let store = Arc::new(TrustStore::open(&home).expect("a trust store"));
+    let store = Arc::new(TrustStore::open(Folder::at(&home)));
     let identity =
         Arc::new(cabuya::auth::Identity::generate(cabuya::auth::Method::WebCrypto).expect("a key"));
     let control = open()
