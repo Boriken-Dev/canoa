@@ -107,6 +107,8 @@ pub(crate) struct Run {
     pub(crate) ticket: Option<std::sync::Arc<crate::run::seats::Ticket>>,
     /// Where the task came from, when the member that has it is not the one that began it.
     pub(crate) moved: Option<Moved>,
+    /// Every member the task was moved from, oldest first.
+    earlier: Vec<String>,
 }
 
 /// A task's move from one member to another.
@@ -131,7 +133,14 @@ impl Run {
             attempt: 1,
             ticket: pick.ticket,
             moved: None,
+            earlier: Vec::new(),
         }
+    }
+
+    /// Records the move to another member.
+    pub(crate) fn moved_on(&mut self, moved: Moved) {
+        self.earlier.push(moved.from.clone());
+        self.moved = Some(moved);
     }
 
     /// The task's `served` record: where it runs and which attempt it is.
@@ -142,6 +151,7 @@ impl Run {
         if let Some(moved) = &self.moved {
             // typed-boundary: free-form A2A task metadata is an open map
             served["from"] = json!(moved.from);
+            served["earlier"] = Value::from(self.earlier.clone());
             let history = if moved.lost.is_some() {
                 "started over".to_owned()
             } else if moved.without.is_empty() {

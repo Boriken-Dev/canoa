@@ -2457,6 +2457,51 @@ fn roled() -> String {
 }
 
 #[test]
+fn a_task_that_changed_member_twice_reports_what_each_spent_and_every_member_it_left() {
+    let dir = Scratch::new();
+    let work = directory(&dir.0, "work");
+    let spent = ", \"--usage\", \"--spent-out=rate limit reached, try again in 5 hours\"";
+    let config = format!(
+        "{}{}{}{}\
+         [host.roles.work]\nretry_task = true\nmembers = [{{ agent = \"one\" }}, {{ agent = \"two\" }}, {{ agent = \"fresh\" }}]\n",
+        agent("parent", "default", ""),
+        agent("one", "default", spent),
+        agent("two", "default", spent),
+        agent("fresh", "default", ", \"--usage\""),
+    );
+    let host = Hosted::start(&config);
+    let link = host.local.open("parent").expect("a link");
+    let mut convo = Convo::new(&link);
+    let session = convo.open(true, &work);
+
+    let handed = called(
+        &mut convo,
+        &session,
+        "delegate_task",
+        &json!({"role": "work", "task": "Say hello"}),
+    )
+    .expect("a task");
+    let task = handed["taskId"].as_str().expect("an id").to_owned();
+    let status = convo.status(&session, &task, 30_000);
+    assert_eq!(status["state"], "completed", "{status}");
+    assert_eq!(status["served"]["member"], "fresh////", "{status}");
+    assert_eq!(status["served"]["from"], "two////", "{status}");
+    assert_eq!(
+        status["served"]["earlier"],
+        json!(["one////", "two////"]),
+        "{status}"
+    );
+    // The last member reported nothing: what the two before it spent is the task's all the same.
+    until("the task's figures arrived", || {
+        convo.status(&session, &task, 0);
+        usage_of(&convo.events, &task).is_some()
+    });
+    let spent = usage_of(&convo.events, &task).expect("figures");
+    assert_eq!(spent["input"], 200, "{spent}");
+    assert_eq!(spent["output"], 20, "{spent}");
+}
+
+#[test]
 fn a_task_asked_for_by_role_runs_on_the_first_member_and_a_limit_starts_it_again_on_the_next() {
     let dir = Scratch::new();
     let work = directory(&dir.0, "work");

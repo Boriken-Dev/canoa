@@ -121,6 +121,9 @@ struct Shared {
     forge: bool,
     /// The error every prompt is answered with (`--limit=TEXT`), for an agent that is out of usage.
     limited: Option<String>,
+    /// What every turn says as it ends at a usage limit, having spent and left a command running
+    /// (`--spent-out=TEXT`, with `--usage`).
+    spent_out: Option<String>,
     /// Each session's address and bearer for the host's delegation tools.
     tools: Mutex<HashMap<String, (String, String)>>,
     /// The stdio server each session was given for them, started.
@@ -1335,6 +1338,20 @@ impl Shared {
             return stop;
         }
         self.remember(session, "user", &text, &attached);
+        if let (Some(usage), Some(said)) = (&self.usage, &self.spent_out) {
+            self.update(
+                session,
+                json!({"sessionUpdate": "tool_call", "toolCallId": "left", "title": "npm run watch",
+                    "kind": "execute", "status": "in_progress"}),
+            );
+            let mut report = usage.report();
+            report["spend"] = json!({"session_id": session, "input": 100, "output": 10,
+                "cache_read": 0, "cache_write": 0});
+            self.send(json!({"method": "_coqui_acp/usage_update",
+                "params": {"sessionId": session, "report": report}}));
+            self.say(session, said);
+            return "refusal";
+        }
         if let Some(usage) = &self.usage
             && let Some(used) = text
                 .strip_prefix("quota ")
@@ -1825,6 +1842,7 @@ pub fn run(args: &[String]) {
         no_mcp: args.iter().any(|arg| arg == "--no-mcp"),
         forge: args.iter().any(|arg| arg == "--forge-profile"),
         limited: option_of(args, "limit"),
+        spent_out: option_of(args, "spent-out"),
         secret_tools: Mutex::new(HashMap::new()),
         store_tools: Mutex::new(HashMap::new()),
         kb_tools: Mutex::new(HashMap::new()),

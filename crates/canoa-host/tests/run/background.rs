@@ -275,6 +275,38 @@ fn words_are_taken_by_the_member_that_goes_on_after_a_limit_met_while_waiting() 
 }
 
 #[test]
+fn a_job_still_running_when_the_run_left_its_member_is_said_to_have_stopped() {
+    let place = both("claude", "codex");
+    let begun = kept_run_with(
+        &place,
+        "background server limit",
+        &[],
+        &[("STANDIN_LIMIT_IN", "claude-home")],
+    );
+    // The next member asks a permission.
+    let id = place.tasks().into_keys().next().expect("the run");
+    let output = finished(&place, &id);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        said(&begun),
+        said(&output)
+    );
+    let why = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        why.contains("stopped when the run left") && why.contains("a dev server"),
+        "{why}"
+    );
+    let row = row(&place, &id);
+    let stopped = row["from_agent"]["stopped_on_move"][0]
+        .as_str()
+        .unwrap_or_default();
+    assert!(stopped.contains("////: a dev server"), "{row}");
+    assert!(row["from_agent"]["left_running"].is_null(), "{row}");
+}
+
+#[test]
 fn a_job_an_agent_that_lists_none_left_running_is_said_beside_its_reply() {
     let place = Place::new("");
     std::fs::write(

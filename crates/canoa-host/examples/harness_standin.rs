@@ -23,8 +23,8 @@
 //! own; `background quiet` ends it with no turn; `background limit` ends that turn at a usage limit (see `STANDIN_LIMIT_IN`);
 //! `background race` ends it as the next prompt arrives, so the program's turn answers ahead of the prompt's. `background
 //! server` leaves a command that never ends, and says `Done: the check passed.` when asked whether it still waits; `background
-//! server kept` says `WAITING` to that, and ends its server once `release` is there. Any later prompt is answered `Heard:
-//! <prompt>`.
+//! server kept` says `WAITING` to that, and ends its server once `release` is there; `background server limit` ends
+//! its first turn at a usage limit with the server left running. Any later prompt is answered `Heard: <prompt>`.
 //!
 //! With `STANDIN_LIMIT_IN` set, only a Claude Code whose `CLAUDE_CONFIG_DIR` holds that text ends a `limit` prompt in the limit.
 //! With `STANDIN_DEFAULT_MODEL` set, Claude Code also lists the model `default`, which a session that chose none runs as.
@@ -397,6 +397,15 @@ impl Background {
             ("bbuild", "a slow build")
         };
         listed(session, &[(id, description)]);
+        if text.starts_with("background server limit") && limited_here() {
+            turn_of(
+                session,
+                "Claude AI usage limit reached|4102444800",
+                None,
+                true,
+            );
+            return this;
+        }
         turn_of(session, "Started it.", None, false);
         if text.starts_with("background build") {
             this.on_release(BUILT);

@@ -296,6 +296,14 @@ impl RunSeat {
             .unwrap_or_default()
     }
 
+    /// What still ran for a member task `id` moved on from.
+    pub(crate) fn stopped_on_move(&self, id: &str) -> Vec<String> {
+        self.session
+            .child_of(id)
+            .map(|child| child.stopped_on_move())
+            .unwrap_or_default()
+    }
+
     /// The questions the agent of task `id` went on without an answer to.
     pub(crate) fn unanswered(&self, id: &str) -> Vec<Unanswered> {
         self.session

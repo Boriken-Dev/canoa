@@ -416,6 +416,8 @@ struct FromAgent {
     waits_on: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     left_running: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stopped_on_move: Vec<String>,
 }
 
 fn from_agent(task: &Task) -> FromAgent {
@@ -425,6 +427,7 @@ fn from_agent(task: &Task) -> FromAgent {
         said: runner::said_text(task),
         waits_on: runner::waits_on(task),
         left_running: runner::left_running(task),
+        stopped_on_move: runner::stopped_on_move(task),
         question,
         unanswered: unanswered_of(task),
         artifacts: task
@@ -546,6 +549,13 @@ fn say_left_out(front: &dyn Front, task: Option<&Task>) {
             "{}: {}",
             canoa::brand::PROGRAM,
             said::shown(&line)
+        ));
+    }
+    for job in task.into_iter().flat_map(runner::stopped_on_move) {
+        front.say(&format!(
+            "{}: stopped when the run left {}",
+            canoa::brand::PROGRAM,
+            said::shown(&job)
         ));
     }
     for job in task.into_iter().flat_map(runner::left_running) {

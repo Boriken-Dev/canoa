@@ -441,6 +441,10 @@ pub(crate) struct Child {
     last_prompt: Mutex<String>,
     /// What the reply to that is headed by.
     last_heading: Mutex<Heading>,
+    /// The sessions the task ran in before the one it has, each with the source that ran it: their spend is the task's too.
+    earlier: Mutex<Vec<(String, String)>>,
+    /// What still ran for a member the task moved on from, each under that member's id.
+    stopped_on_move: Mutex<Vec<String>>,
     /// Set for a start that asks the last words again, whose reply is headed as theirs was.
     repeating: AtomicBool,
     /// Whether the agent's last attempt to reopen a session failed.
@@ -486,6 +490,8 @@ impl Child {
             briefed: AtomicBool::new(false),
             last_prompt: Mutex::new(String::new()),
             last_heading: Mutex::new(Heading::default()),
+            earlier: Mutex::new(Vec::new()),
+            stopped_on_move: Mutex::new(Vec::new()),
             repeating: AtomicBool::new(false),
             unresumed: AtomicBool::new(false),
             never_started: AtomicBool::new(false),
@@ -517,6 +523,17 @@ impl Child {
 
     fn leave_running(&self, work: Vec<String>) {
         *lock(&self.left_running) = work;
+    }
+
+    /// What still ran for a member the task moved on from.
+    pub(crate) fn stopped_on_move(&self) -> Vec<String> {
+        lock(&self.stopped_on_move).clone()
+    }
+
+    /// Keeps the session `session` of the source that has the task, which goes on elsewhere.
+    fn remember_session(&self, session: String) {
+        let ran = (self.source(), session);
+        lock(&self.earlier).push(ran);
     }
 
     /// Says what the task waits for in its status, unless a question of its agent's waits there.
@@ -1165,7 +1182,7 @@ fn run(job: Job) {
                 (Some(unconverted.why), Vec::new())
             }
         };
-        run.moved = Some(super::role::Moved {
+        run.moved_on(super::role::Moved {
             from: from.id,
             lost,
             without,
@@ -1444,7 +1461,9 @@ fn begin_again(
     if let Some(link) = lock(&child.link).take() {
         link.end();
     }
-    *lock(&child.session) = None;
+    if let Some(carried) = lock(&child.session).take() {
+        child.remember_session(carried);
+    }
     if let Some(moved) = &mut run.moved {
         moved.lost = Some(why);
     }
@@ -1544,7 +1563,14 @@ fn again(
         };
         // The session is the task's until another member takes it: a follow-up goes on with it when none does.
         let old = lock(&child.session).take();
+        if let Some(old) = &old {
+            child.remember_session(old.clone());
+        }
         let from = core::mem::replace(&mut run.seat, pick.seat);
+        // What the agent that stopped still ran went with it.
+        let running = core::mem::take(&mut *lock(&child.left_running));
+        lock(&child.stopped_on_move)
+            .extend(running.iter().map(|job| format!("{}: {job}", from.id)));
         run.tried.push(run.seat.id.clone());
         run.attempt += 1;
         run.phrases = pick.phrases;
@@ -1611,7 +1637,7 @@ fn again(
         } else {
             "with its session"
         };
-        run.moved = Some(super::role::Moved {
+        run.moved_on(super::role::Moved {
             from: from.id.clone(),
             lost,
             without,
@@ -1712,36 +1738,49 @@ fn chosen(params: &Value, answer: Option<Value>) -> Value {
     }
 }
 
-/// Tells the client what the task's own session spent, in the task's metadata, as the usage log has it. Its own figures only:
-/// a task that started others has theirs under them, so a sum over the lineage counts each once. Nothing is told for a task whose
-/// agent reported none, which the client reads as not reported.
+/// Tells the client what the task's own sessions spent, in the task's metadata, as the usage log has it: the session it ended
+/// in and every one it was moved from. Its own figures only: a task that started others has theirs under them, so a sum over
+/// the lineage counts each once. Nothing is told for a task whose agents reported none, which the client reads as not
+/// reported.
 fn tell_usage(engine: &Engine, session: &Session, child: &Child) {
-    let (Some(conn), Some(parent), Some(own), Some(host)) = (
-        session.conn(),
-        session.session_id(),
-        lock(&child.session).clone(),
-        engine.host(),
-    ) else {
+    let (Some(conn), Some(parent), Some(host)) =
+        (session.conn(), session.session_id(), engine.host())
+    else {
         return;
     };
-    let Some(spent) = host.usage_of(&child.source(), &own) else {
+    let mut ran = lock(&child.earlier).clone();
+    if let Some(own) = lock(&child.session).clone() {
+        ran.push((child.source(), own));
+    }
+    let mut counted = Vec::new();
+    let mut usage = serde_json::Map::new();
+    for each in &ran {
+        if counted.contains(&each) {
+            continue;
+        }
+        counted.push(each);
+        let Some(spent) = host.usage_of(&each.0, &each.1) else {
+            continue;
+        };
+        for (from, to) in [
+            ("input", "input"),
+            ("output", "output"),
+            ("cache_read", "cacheRead"),
+            ("cache_write", "cacheWrite"),
+            ("cost_micro_usd", "costMicroUsd"),
+        ] {
+            if let Some(value) = spent.get(from).and_then(Value::as_u64) {
+                let before = usage.get(to).and_then(Value::as_u64).unwrap_or(0);
+                usage.insert(to.to_owned(), Value::from(before.saturating_add(value)));
+            }
+        }
+    }
+    if usage.is_empty() {
         return;
-    };
+    }
     let Some(mut task) = patched(session, child) else {
         return;
     };
-    let mut usage = serde_json::Map::new();
-    for (from, to) in [
-        ("input", "input"),
-        ("output", "output"),
-        ("cache_read", "cacheRead"),
-        ("cache_write", "cacheWrite"),
-        ("cost_micro_usd", "costMicroUsd"),
-    ] {
-        if let Some(value) = spent.get(from) {
-            usage.insert(to.to_owned(), value.clone());
-        }
-    }
     task["metadata"]["usage"] = Value::Object(usage);
     conn.notify(
         json!({"sessionId": parent, "taskId": child.task, "event": {"task": task}}),
@@ -2405,19 +2444,7 @@ impl Work<'_> {
             mark = waiting::Mark::of(self.watch.as_deref());
             turn = self.prompt(&id, &next.prompt, None)?;
         };
-        // A program that says nothing of its turns says nothing of its background work either.
-        if self
-            .watch
-            .as_ref()
-            .is_none_or(|watch| watch.seen().ended.is_empty())
-        {
-            self.child.leave_running(
-                self.running
-                    .iter()
-                    .map(|(_, title)| title.clone())
-                    .collect(),
-            );
-        }
+        self.leave_open();
         if stop == "refusal"
             && let Some(hit) = ending_limit(limit.clone(), self.said.last(), self.phrases)
         {
@@ -2469,6 +2496,21 @@ impl Work<'_> {
         let _ = self.child.write_replies(&self.session.store, limit);
     }
 
+    /// Keeps what is still running as the agent's turns end: what its program lists, else, for a program that says nothing of
+    /// its turns and so nothing of its background work either, what a tool call left open.
+    fn leave_open(&self) {
+        let listed = self.watch.as_ref().map(|watch| watch.seen());
+        let open = match listed {
+            Some(seen) if !seen.ended.is_empty() => seen.open.iter().map(waiting::named).collect(),
+            _ => self
+                .running
+                .iter()
+                .map(|(_, title)| title.clone())
+                .collect(),
+        };
+        self.child.leave_running(open);
+    }
+
     /// A request that ended in an error whose words name a limit: the work ended on the limit, not on a fault.
     fn ended_by_error(&mut self, outcome: Outcome) -> Outcome {
         let Outcome::Failed(why) = &outcome else {
@@ -2477,6 +2519,7 @@ impl Work<'_> {
         let Some(hit) = named_limit(why, self.phrases) else {
             return outcome;
         };
+        self.leave_open();
         let (text, _, all) = self.said.take();
         Outcome::Limited {
             progress: without_limit_lines(&all.unwrap_or(text), self.phrases),
