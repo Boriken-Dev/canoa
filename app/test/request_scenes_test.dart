@@ -180,6 +180,7 @@ Future<void> _draw(
   required Brightness brightness,
   bool extension = false,
   String language = '',
+  bool chat = false,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -189,6 +190,7 @@ Future<void> _draw(
   final store = SessionStore();
   final agent = _Agent();
   final session = await tester.runAsync(() => agent.start(store)) as ChatSession;
+  if (chat) session.kind = SessionKind.chat;
   await tester.pumpWidget(CanoaApp(
     store: store,
     config: CanoaConfig(mode: brightness.name, language: language),
@@ -205,7 +207,10 @@ Future<void> _draw(
   if (name == 'card') {
     expect(find.text('Manual'), findsOneWidget);
     expect(find.byKey(const Key('permission-place')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('permission-place')), matching: find.textContaining('ledger · ')), findsOneWidget);
+    // A chat's folder is one the host made under a name nobody chose, which would push the host off a narrow card.
+    final place = find.byKey(const Key('permission-place'));
+    expect(find.descendant(of: place, matching: find.textContaining('ledger · ')), chat ? findsNothing : findsOneWidget);
+    if (chat) expect(find.descendant(of: place, matching: find.text('Local')), findsOneWidget);
     if (extension) expect(find.byKey(const Key('option-mode')), findsOneWidget);
   }
   await scene(tester, agent, session, store);
@@ -238,6 +243,10 @@ void main() {
       await _draw(tester, 'card', _scenes['card']!, size: _narrow, brightness: brightness, extension: true);
     });
   }
+
+  testWidgets("a chat's card names the host alone", (tester) async {
+    await _draw(tester, 'card', _scenes['card']!, size: _narrow, brightness: Brightness.light, chat: true);
+  });
 
   testWidgets('the longest words fit at 360 in Spanish', (tester) async {
     await _draw(tester, 'lost_sent', _scenes['lost_sent']!, size: _narrow, brightness: Brightness.dark, language: 'es');

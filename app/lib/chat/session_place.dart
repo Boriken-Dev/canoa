@@ -15,6 +15,7 @@ String sessionHost(AppText t, ChatSession session) => switch (session.place) {
   _ => session.agent,
 };
 
-/// The name of the folder the conversation works in; null where none is known.
-String? sessionFolder(ChatSession session) =>
-    session.cwd?.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).lastOrNull;
+/// The name of the folder the conversation works in; null where none is known, and for a chat, whose folder is not shown.
+String? sessionFolder(ChatSession session) => session.kind == SessionKind.chat
+    ? null
+    : session.cwd?.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).lastOrNull;
