@@ -224,6 +224,14 @@ extension SessionRoles on SessionStore {
     _notify();
   }
 
+  /// The host gave up the move it held for the session at [from]: the question about it is over.
+  void withdrawRoleAsk(RoleEnd from) {
+    final session = sessionAt(from);
+    if (session?.roleAsk == null) return;
+    session!.roleAsk = null;
+    _notify(about: session);
+  }
+
   /// The person's yes: the host runs the move it holds, and the conversation follows it when it says where it went.
   Future<void> continueRole(ChatSession session) async {
     final roles = this.roles, id = session.remoteSessionId;

@@ -346,6 +346,7 @@ pub(crate) struct Mover<'a> {
     hold: Option<Hold<'a>>,
     landed: Option<Landed<'a>>,
     held: RefCell<Option<Result<(), String>>>,
+    hub: Option<Arc<super::Hub>>,
 }
 
 impl<'a> Mover<'a> {
@@ -358,7 +359,15 @@ impl<'a> Mover<'a> {
             hold: None,
             landed: None,
             held: RefCell::new(None),
+            hub: None,
         }
+    }
+
+    /// Moves nothing once `hub` has stopped.
+    #[must_use]
+    pub(crate) fn watching(mut self, hub: Option<Arc<super::Hub>>) -> Self {
+        self.hub = hub;
+        self
     }
 
     /// Tells `landed` where the session went, once it is there.
@@ -397,6 +406,9 @@ impl Starter<RoleMember> for Mover<'_> {
         to: &Member<RoleMember>,
         report: Option<&LimitHit>,
     ) -> Carry {
+        if self.hub.as_ref().is_some_and(|hub| hub.stopped()) {
+            return Carry::Refused("the host is ending".to_owned());
+        }
         if let Some(hold) = self.hold
             && from.group != to.group
         {
@@ -506,7 +518,8 @@ impl Switch<'_> {
         );
         let mover = Mover::new(self.hands, end.cwd, &phrases)
             .holding(self.hold)
-            .landing(self.landed);
+            .landing(self.landed)
+            .watching(self.hub.clone());
         let board = Switchboard::new(&pool, &*MEMORY, &gather, &mover)
             .usage(&gather)
             .holds(&gather);

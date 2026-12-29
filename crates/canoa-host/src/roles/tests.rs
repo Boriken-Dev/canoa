@@ -994,7 +994,40 @@ mod hub {
         let answer = turn.join().expect("the move ends").expect("a session");
         assert!(!matches!(answer, AtTurn::Moved(_)), "{answer:?}");
         assert!(told.asked.lock().expect("told").is_empty());
+        told_within(&watching, "roles/withdrawn", 1).expect("the question is taken back");
         assert!(told_within(&watching, "roles/moved", 1).is_none());
+    }
+
+    #[test]
+    fn a_move_that_waits_ends_with_the_host_and_its_question_is_withdrawn() {
+        let (hub, told, _history, _dir) = ready_with(ASKING);
+        let watching = hub.watch();
+        let turn = running(&hub);
+        told_of(&watching, "roles/ask").expect("a move waits");
+        let stopping = std::time::Instant::now();
+        assert!(hub.stop(), "a question waited");
+        // Said before `stop` returns, so a link that ends right after it has heard.
+        let withdrawn = watching.try_recv().expect("the link is told");
+        assert_eq!(withdrawn["method"], "roles/withdrawn", "{withdrawn}");
+        assert_eq!(
+            withdrawn["params"],
+            json!({"session": "s-1", "from": {"entry": "Claude", "session": "s-1"}})
+        );
+        assert_eq!(
+            turn.join().expect("the move ends"),
+            None,
+            "nothing to say of it"
+        );
+        assert!(stopping.elapsed() < std::time::Duration::from_secs(5));
+        assert!(
+            told.asked.lock().expect("told").is_empty(),
+            "nothing was moved"
+        );
+        assert!(told_within(&watching, "roles/moved", 1).is_none());
+        // A turn that ends from here on asks nothing.
+        assert_eq!(running(&hub).join().expect("ends"), None);
+        assert!(told_within(&watching, "roles/ask", 1).is_none());
+        assert!(!hub.stop(), "no question waits now");
     }
 
     #[test]

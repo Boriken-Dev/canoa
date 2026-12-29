@@ -668,6 +668,8 @@ const LINK_CLOSE_LIMIT: Duration = Duration::from_secs(2);
 
 /// How long a host that has ended waits for its own threads before it returns with what they still hold.
 const RELEASE_LIMIT: Duration = Duration::from_secs(5);
+/// How long a stop that withdrew a role's question waits for the links to say so before they end.
+const TOLD_WAIT: Duration = Duration::from_millis(150);
 
 /// Closes what the ended host holds, its databases among it, on this thread: once this returns their files can be removed.
 /// `threads` are the host's own that hold a part of it and not the whole.
@@ -729,6 +731,10 @@ impl Stopper {
 impl Shared {
     /// [`Stopper::stop`].
     fn stop(&self) {
+        // A move waiting for the person is given up, and the links that would hear of it are told while they are open.
+        if self.roles.stop() {
+            thread::sleep(TOLD_WAIT);
+        }
         self.stopped.store(true, Ordering::SeqCst);
         crate::network::routes::stop_retrying();
         self.assist.close();

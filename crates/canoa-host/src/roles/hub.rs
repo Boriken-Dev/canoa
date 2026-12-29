@@ -8,6 +8,7 @@
 )]
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -15,6 +16,7 @@ use std::time::{Duration, Instant};
 use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, infer_limit};
 use coqui_acp_history::TurnRecord;
 use coqui_acp_pool::{AtTurn, HowEnded};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::switch::{Hands, HostHands, Switch, TurnEnd};
@@ -83,6 +85,20 @@ pub(crate) struct Hit {
     pub(crate) noted_at: i64,
 }
 
+/// What `roles/withdrawn` says.
+#[derive(Serialize)]
+struct Withdrawn<'a> {
+    session: &'a str,
+    from: SessionIn<'a>,
+}
+
+/// A session and the entry it runs on.
+#[derive(Serialize)]
+struct SessionIn<'a> {
+    entry: &'a str,
+    session: &'a str,
+}
+
 /// The role sessions of this host.
 pub(crate) struct Hub {
     me: Weak<Hub>,
@@ -93,6 +109,8 @@ pub(crate) struct Hub {
     /// The moves that wait for the person's yes, by entry and session: `true` once it is given.
     asking: Mutex<BTreeMap<(String, String), bool>>,
     answered: Condvar,
+    /// Set as the host ends, under `asking`'s lock: from then on no question waits and no session moves.
+    stopped: AtomicBool,
     /// What is told to every control link that asked to hear of roles.
     watchers: Mutex<Vec<Sender<Value>>>,
     /// The members that ran out, by member id, whose limit the home's seats do not keep.
@@ -122,6 +140,7 @@ impl Hub {
             moves: Mutex::new(Vec::new()),
             asking: Mutex::new(BTreeMap::new()),
             answered: Condvar::new(),
+            stopped: AtomicBool::new(false),
             watchers: Mutex::new(Vec::new()),
             hits: Mutex::new(BTreeMap::new()),
             book: OnceLock::new(),
@@ -190,7 +209,8 @@ impl Hub {
         hits.get(member).copied()
     }
 
-    /// What a control link is told as roles move sessions: JSON-RPC notifications (`roles/ask`, `roles/moved`).
+    /// What a control link is told as roles move sessions: JSON-RPC notifications (`roles/ask`, `roles/withdrawn`,
+    /// `roles/moved`).
     pub(crate) fn watch(&self) -> Receiver<Value> {
         let (sender, receiver) = channel();
         lock(&self.watchers).push(sender);
@@ -198,30 +218,67 @@ impl Hub {
     }
 
     /// Tells every watching link `method` with `params`; a link that is gone is forgotten.
-    fn tell(&self, method: &str, params: &Value) {
+    fn tell(&self, method: &str, params: &impl Serialize) {
         let note = json!({"jsonrpc": "2.0", "method": method, "params": params});
         lock(&self.watchers).retain(|watcher| watcher.send(note.clone()).is_ok());
     }
 
-    /// Holds the move of the session until the person says yes (`roles/continue`), or the session stops being the role's, or the wait
-    /// runs out.
+    /// Tells every watching link that the question about `key` waits no more.
+    fn withdraw(&self, (entry, session): &(String, String)) {
+        let from = SessionIn { entry, session };
+        self.tell("roles/withdrawn", &Withdrawn { session, from });
+    }
+
+    /// Gives up every question that waits, and every later move: the host is ending. Whether one waited.
+    pub(crate) fn stop(&self) -> bool {
+        let mut asking = lock(&self.asking);
+        self.stopped.store(true, Ordering::SeqCst);
+        let waiting: Vec<(String, String)> = core::mem::take(&mut *asking)
+            .into_iter()
+            .filter_map(|(key, said)| (!said).then_some(key))
+            .collect();
+        for key in &waiting {
+            self.withdraw(key);
+        }
+        self.answered.notify_all();
+        !waiting.is_empty()
+    }
+
+    /// Whether [`Self::stop`] was called.
+    pub(crate) fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Holds the move of the session until the person says yes (`roles/continue`), or the session stops being the role's, the host
+    /// ends or the wait runs out; a question given up is told as withdrawn (`roles/withdrawn`).
     fn hold(&self, key: &(String, String), waiting: &Value) -> Result<(), String> {
-        lock(&self.asking).insert(key.clone(), false);
-        self.tell("roles/ask", waiting);
+        const ENDING: &str = "the host is ending";
         let until = Instant::now() + ASK_FOR;
         let mut asking = lock(&self.asking);
+        if self.stopped() {
+            return Err(ENDING.to_owned());
+        }
+        asking.insert(key.clone(), false);
+        self.tell("roles/ask", waiting);
         loop {
-            if asking.get(key) == Some(&true) {
-                asking.remove(key);
-                return Ok(());
+            match asking.get(key) {
+                Some(true) => {
+                    asking.remove(key);
+                    return Ok(());
+                }
+                // Taken by `stop`, which has told so.
+                None => return Err(ENDING.to_owned()),
+                Some(false) => {}
             }
-            if self.binding(&key.0, &key.1).is_none() {
+            let given_up = if self.binding(&key.0, &key.1).is_none() {
+                Some("the session is no role's any more")
+            } else {
+                (Instant::now() >= until).then_some("the person did not say yes")
+            };
+            if let Some(why) = given_up {
                 asking.remove(key);
-                return Err("the session is no role's any more".to_owned());
-            }
-            if Instant::now() >= until {
-                asking.remove(key);
-                return Err("the person did not say yes".to_owned());
+                self.withdraw(key);
+                return Err(why.to_owned());
             }
             asking = self
                 .answered
@@ -434,6 +491,8 @@ impl Hub {
         };
         let (answer, carried) = switch.ended((&binding.role, role), &end);
         let moved_on = matches!(answer, AtTurn::Moved(_)) && carried.is_some();
+        // A move the ending host gave up is no answer about the role's members.
+        let given_up = self.stopped() && !moved_on;
         if let Some(store) = &store {
             let mut record = end.record.clone();
             if let Some(outcome) = record.outcome.as_mut() {
@@ -480,7 +539,7 @@ impl Hub {
                 );
             }
         }
-        Some(answer)
+        (!given_up).then_some(answer)
     }
 }
 

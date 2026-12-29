@@ -76,7 +76,7 @@ import 'package:material_ui/material_ui.dart';
 import 'accounts/account_models.dart' show AccountEntry, AccountInfo, LimitHint, TurnAdvice, accountMeta, machineLogin, modelMeta;
 import 'accounts/accounts_controller.dart';
 import 'accounts/accounts_host.dart';
-import 'roles/role_models.dart' show RoleAskPush, RoleMoved, RoleRefused, RoleResolution;
+import 'roles/role_models.dart' show RoleAskPush, RoleEnd, RoleMoved, RoleRefused, RoleResolution;
 import 'roles/roles_controller.dart';
 import 'roles/roles_host.dart';
 import 'desktop/host_grants.dart';
@@ -2566,6 +2566,7 @@ class _CanoaAppState extends State<CanoaApp> {
   late final RolesController? _rolesHeld = _buildRoles();
   StreamSubscription<RoleMoved>? _roleMoves;
   StreamSubscription<RoleAskPush>? _roleAsks;
+  StreamSubscription<RoleEnd>? _roleWithdrawn;
 
   RolesController? _buildRoles() {
     final control = _control;
@@ -4082,6 +4083,7 @@ class _CanoaAppState extends State<CanoaApp> {
     store.roles = _rolesHeld;
     _roleMoves = _rolesHeld?.moves.listen((moved) => unawaited(_followRole(moved)));
     _roleAsks = _rolesHeld?.asks.listen(store.askRole);
+    _roleWithdrawn = _rolesHeld?.withdrawn.listen(store.withdrawRoleAsk);
     store.gitReader = _gitReaderFor;
     store.pathsOnHost ??= _pathsOnHost;
     if (_control case final control?) widget.rules?.useHost(HostPaths(control), up: () => _hostUp);
@@ -4251,6 +4253,7 @@ class _CanoaAppState extends State<CanoaApp> {
     unawaited(_reconnects?.cancel());
     unawaited(_roleMoves?.cancel());
     unawaited(_roleAsks?.cancel());
+    unawaited(_roleWithdrawn?.cancel());
     if (identical(store.roles, _rolesHeld)) store.roles = null;
     _asksHeld?.dispose();
     _asksMoved.dispose();

@@ -46,6 +46,22 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a move the host gives up takes the card away', (tester) async {
+    final roles = plannerHost(handover: 'ask');
+    final session = await startPlanner(tester, roles, OptionsAgent(), roleStore());
+    roles.ask(_push());
+    await until(tester, () => session.roleAsk != null, 'the question');
+    roles.withdraw(const RoleEnd(entry: 'Claude', session: 'elsewhere'));
+    await settle(tester);
+    expect(session.roleAsk, isNotNull, reason: 'the question of another conversation was given up');
+    roles.withdraw(const RoleEnd(entry: 'Claude', session: 'o1'));
+    await until(tester, () => session.roleAsk == null, 'the question taken away');
+    await settle(tester);
+    expect(find.byKey(const Key('role-ask')), findsNothing);
+    expect(roles.continues, isEmpty);
+    await finish(tester);
+  });
+
   testWidgets('a question about a conversation that is not open here is not shown, and no turn ends in a guess', (tester) async {
     final roles = plannerHost(handover: 'ask');
     final session = await startPlanner(tester, roles, OptionsAgent(), roleStore());

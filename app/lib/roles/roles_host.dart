@@ -38,6 +38,9 @@ abstract interface class RolesHost {
 
   /// The moves the host holds for the person's yes, as it holds them.
   Stream<RoleAskPush> get asks;
+
+  /// The sessions whose held move the host has given up, with no yes: the question about each is over.
+  Stream<RoleEnd> get withdrawn;
 }
 
 /// The host's roles over its control channel.
@@ -45,11 +48,13 @@ final class ControlRolesHost implements RolesHost {
   ControlRolesHost(this._control) {
     _moves = StreamController<RoleMoved>.broadcast(onListen: _attach, onCancel: _detach);
     _asks = StreamController<RoleAskPush>.broadcast(onListen: _attach, onCancel: _detach);
+    _withdrawn = StreamController<RoleEnd>.broadcast(onListen: _attach, onCancel: _detach);
   }
 
   final HostControl _control;
   late final StreamController<RoleMoved> _moves;
   late final StreamController<RoleAskPush> _asks;
+  late final StreamController<RoleEnd> _withdrawn;
   StreamSubscription<ControlPush>? _pushes;
   StreamSubscription<void>? _again;
   ControlClient? _heard;
@@ -76,11 +81,14 @@ final class ControlRolesHost implements RolesHost {
         } else if (push.method == 'roles/ask') {
           final ask = RoleAskPush.parse(push.params);
           if (ask != null && !_asks.isClosed) _asks.add(ask);
+        } else if (push.method == 'roles/withdrawn') {
+          final from = RoleEnd.parse(push.params['from']);
+          if (from != null && !_withdrawn.isClosed) _withdrawn.add(from);
         }
       });
     } on Object {
       // A host that is not up yet is tried again, a few times: the link announces itself only when it comes back after an earlier one.
-      if (attempt < _tries && (_moves.hasListener || _asks.hasListener)) {
+      if (attempt < _tries && (_moves.hasListener || _asks.hasListener || _withdrawn.hasListener)) {
         _retry?.cancel();
         _retry = Timer(_pause, () => unawaited(_listen(attempt + 1)));
       }
@@ -93,7 +101,7 @@ final class ControlRolesHost implements RolesHost {
 
   void _detach() {
     // The one link serves both streams: it is let go when neither is listened to.
-    if (_moves.hasListener || _asks.hasListener) return;
+    if (_moves.hasListener || _asks.hasListener || _withdrawn.hasListener) return;
     _retry?.cancel();
     unawaited(_pushes?.cancel());
     unawaited(_again?.cancel());
@@ -107,6 +115,9 @@ final class ControlRolesHost implements RolesHost {
 
   @override
   Stream<RoleAskPush> get asks => _asks.stream;
+
+  @override
+  Stream<RoleEnd> get withdrawn => _withdrawn.stream;
 
   @override
   Future<RoleServedInfo> served(String entry, String session) async =>

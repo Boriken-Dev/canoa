@@ -98,6 +98,9 @@ class RolesController extends ChangeNotifier {
 
   Stream<RoleAskPush> get asks => host.asks;
 
+  /// The sessions whose held move the host has given up.
+  Stream<RoleEnd> get withdrawn => host.withdrawn;
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }

@@ -74,12 +74,19 @@ final class FakeRolesHost implements RolesHost {
 
   final _moves = StreamController<RoleMoved>.broadcast();
   final _asks = StreamController<RoleAskPush>.broadcast();
+  final _withdrawn = StreamController<RoleEnd>.broadcast();
 
   /// The host holds a move for the person's yes.
   void ask(RoleAskPush push) => _asks.add(push);
 
   @override
   Stream<RoleAskPush> get asks => _asks.stream;
+
+  @override
+  Stream<RoleEnd> get withdrawn => _withdrawn.stream;
+
+  /// The host's `roles/withdrawn` about the session at [from].
+  void withdraw(RoleEnd from) => _withdrawn.add(from);
 
   @override
   Future<RoleServedInfo> served(String entry, String session) async =>
@@ -148,5 +155,6 @@ final class FakeRolesHost implements RolesHost {
   Future<void> close() async {
     await _moves.close();
     await _asks.close();
+    await _withdrawn.close();
   }
 }
