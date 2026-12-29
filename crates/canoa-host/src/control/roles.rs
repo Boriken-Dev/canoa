@@ -520,7 +520,7 @@ impl Control {
         let note = if out.is_empty() {
             String::new()
         } else {
-            format!("; left out of this run: {}", out.join(", "))
+            format!("; {}{}", roles::LEFT_OUT_NOTE, out.join(", "))
         };
         if usable.members.is_empty() {
             return Err(if !out.is_empty() {

@@ -89,6 +89,10 @@ pub(super) struct TaskArgs {
     /// With --send to a run that ended: while no member of its role has room, wait for one instead of refusing.
     #[arg(long, requires = "send")]
     pub(super) wait_for_room: bool,
+    /// With --send to a run that ended: the follow-up leaves out of its role the members on the agent entry or account NAME,
+    /// in place of what the run left out. More than once if need be; `--not none` leaves out nothing.
+    #[arg(long = "not", value_name = "NAME", requires = "send")]
+    pub(super) left_out: Vec<String>,
     /// Answer the question or permission the run waits on with one of the options it offers: its number or its whole name,
     /// or its name alone when the options are themselves numbers. Other words answer a question of the agent's as they are.
     #[arg(long, value_name = "OPTION", conflicts_with_all = ["wait", "stop", "send"])]
@@ -1070,12 +1074,13 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
         return stop_failure(&ended, &shown);
     }
     if let Some(text) = &args.send {
+        let left_out = not_of(&args.left_out)?;
         return send(
             front,
             (&home, &rows),
             row,
             Sent::Text(text.clone()),
-            (args.wait_for_room, args.json),
+            (args.wait_for_room, args.json, left_out.as_deref()),
         );
     }
     if let Some(option) = &args.answer {
@@ -1084,7 +1089,7 @@ pub(super) fn task(args: &TaskArgs, front: &dyn Front) -> Result<(), Failed> {
             (&home, &rows),
             row,
             Sent::Option(option.clone()),
-            (false, args.json),
+            (false, args.json, None),
         );
     }
     if args.wait {
@@ -1364,16 +1369,32 @@ fn message_of(task: &Task, question: Option<&Question>, sent: &Sent) -> coqui_a2
     message
 }
 
+/// The name that stands for no one in `--not`.
+const NO_ONE: &str = "none";
+
+/// What `--not` asks of a follow-up: nothing given keeps what its run left out, `none` alone leaves out nothing.
+pub(super) fn not_of(names: &[String]) -> Result<Option<Vec<String>>, Failed> {
+    if names.iter().any(|name| name == NO_ONE) {
+        if names.iter().any(|name| name != NO_ONE) {
+            return Err(Failed::usage(format!(
+                "`not {NO_ONE}` leaves out nothing, so it stands alone"
+            )));
+        }
+        return Ok(Some(Vec::new()));
+    }
+    Ok((!names.is_empty()).then(|| names.to_vec()))
+}
+
 /// `task ID --send TEXT` and `task ID --answer OPTION`, as [`deliver`] gives them, printed.
 fn send(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
     row: Run,
     sent: Sent,
-    (wait, json): (bool, bool),
+    (wait, json, left_out): (bool, bool, Option<&[String]>),
 ) -> Result<(), Failed> {
     let id = row.id.clone();
-    let delivered = deliver(front, (home, rows), row, (sent, wait))?;
+    let delivered = deliver(front, (home, rows), row, (sent, wait, left_out))?;
     if let Some(taken) = delivered.taken(&id) {
         if json {
             let line = serde_json::to_string(&taken).map_err(Failed::run)?;
@@ -1431,12 +1452,13 @@ fn send(
 /// Gives `sent` to the run `row`, through its runner's pipe while the run's work goes on. Words answer the question the agent
 /// asked through `ask`, else they wait for its next `report` or `attach` call, or its next prompt; an option answers the
 /// question or permission it waits on. Each answer names the question it answers, so the first of two wins and the other is told. Words to a run that
-/// ended are a follow-up, and so is an answer to a question the run ended without.
+/// ended are a follow-up, and so is an answer to a question the run ended without. `left_out`, when given, is what that
+/// follow-up leaves out of its role; a run still at work takes none.
 pub(super) fn deliver(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
     row: Run,
-    (sent, wait): (Sent, bool),
+    (sent, wait, left_out): (Sent, bool, Option<&[String]>),
 ) -> Result<Delivered, Failed> {
     let now = rows.now().map_err(Failed::run)?;
     let shown = shown_of(home, &row, now).to_owned();
@@ -1449,7 +1471,7 @@ pub(super) fn deliver(
                         Some(asked) if !text.trim().is_empty() => asked.prompt(&text),
                         _ => text,
                     };
-                follow_up_when(front, (home, rows), &row, (&text, wait))
+                follow_up_when(front, (home, rows), &row, (&text, wait, left_out))
                     .map(|begun| Delivered::FollowedUp(Box::new(begun)))
             }
             Sent::Option(said) => {
@@ -1467,10 +1489,24 @@ pub(super) fn deliver(
                     row.id,
                     said::shown(&asked.id)
                 ));
-                follow_up_when(front, (home, rows), &row, (&asked.prompt(&said), wait))
-                    .map(|begun| Delivered::FollowedUp(Box::new(begun)))
+                follow_up_when(
+                    front,
+                    (home, rows),
+                    &row,
+                    (&asked.prompt(&said), wait, left_out),
+                )
+                .map(|begun| Delivered::FollowedUp(Box::new(begun)))
             }
         };
+    }
+    if left_out.is_some() {
+        return Err(ending(
+            runs::EXIT_USAGE,
+            format!(
+                "run {} is still going: `not` sets what its follow-up leaves out, so send it once the run ended",
+                row.id
+            ),
+        ));
     }
     let (row, task) = started_task(home, rows, row)?;
     let waiting = question_of(&task);
@@ -1592,7 +1628,7 @@ pub(super) fn deliver(
                 None => Delivered::Queued { with_report },
             });
         };
-        return follow_up_when(front, (home, rows), &row, (text, wait))
+        return follow_up_when(front, (home, rows), &row, (text, wait, None))
             .map(|begun| Delivered::FollowedUp(Box::new(begun)));
     }
     // An answer that came after the run ended: its question was answered, or ended with it.
@@ -1706,11 +1742,14 @@ fn follow_up_when(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
     row: &Run,
-    (text, wait): (&str, bool),
+    (text, wait, left_out): (&str, bool, Option<&[String]>),
 ) -> Result<super::run::Begun, Failed> {
     let mut said = false;
+    // A new list is checked, and warned of, once.
+    let mut unchecked = true;
     loop {
-        let begun = follow_up(front, (home, rows), row, text)?;
+        let check = core::mem::take(&mut unchecked);
+        let begun = follow_up(front, (home, rows), row, (text, left_out, check))?;
         let refused = match &begun {
             super::run::Begun::Ended(new)
                 if new.state == state::REJECTED
@@ -1728,7 +1767,12 @@ fn follow_up_when(
         if let Err(error) = std::fs::remove_dir_all(&dir) {
             tracing::debug!("the refused run's folder stays: {error}");
         }
-        let why = refused.why.clone().unwrap_or_default();
+        let mut why = refused.why.clone().unwrap_or_default();
+        if why.contains(crate::roles::LEFT_OUT_NOTE) {
+            why.push_str(
+                "; with --send, `--not none` asks every member again and `--not NAME` leaves out another",
+            );
+        }
         let login = row.login.as_deref().map_or_else(
             || "the run's login".to_owned(),
             |login| format!("login {}", runs::seats::shown_login(login)),
@@ -1770,7 +1814,7 @@ fn follow_up(
     front: &dyn Front,
     (home, rows): (&Home, &Runs),
     row: &Run,
-    text: &str,
+    (text, given, check): (&str, Option<&[String]>, bool),
 ) -> Result<super::run::Begun, Failed> {
     if row.session_id.is_none() {
         return Err(ending(
@@ -1796,6 +1840,15 @@ fn follow_up(
         ));
     }
     let config = super::run::config_of(row.config.as_deref(), front)?;
+    if check && let Some(names) = given.filter(|names| !names.is_empty()) {
+        if row.role.is_none() {
+            return Err(Failed::usage(format!(
+                "`not` leaves members of a role out: run {} was given to an agent",
+                row.id
+            )));
+        }
+        super::run::check_left_out(&config, row.role.as_deref(), names, front)?;
+    }
     // As deep as the run it follows, or as this process's place in runs makes it, whichever is deeper.
     let depth = super::run::depth_here(rows)?.max(
         row.depth
@@ -1849,10 +1902,14 @@ fn follow_up(
     let kept = task_of(row)
         .and_then(|task| task.metadata)
         .unwrap_or_default();
-    let left_out: Vec<String> = kept
-        .get(crate::delegate::run::LEFT_OUT)
-        .and_then(|names| serde_json::from_value::<Vec<String>>(names.clone()).ok())
-        .unwrap_or_default();
+    let left_out: Vec<String> = given.map_or_else(
+        || {
+            kept.get(crate::delegate::run::LEFT_OUT)
+                .and_then(|names| serde_json::from_value::<Vec<String>>(names.clone()).ok())
+                .unwrap_or_default()
+        },
+        <[String]>::to_vec,
+    );
     let out = kept
         .get(crate::delegate::run::OUT_FILE)
         .and_then(Value::as_str)

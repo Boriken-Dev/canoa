@@ -262,32 +262,7 @@ pub(super) fn prepare(
             "`not` leaves members of a role out: it is not given with an agent",
         ));
     }
-    // A name nothing has would leave nothing out without a word.
-    if let Some(name) = start
-        .left_out
-        .iter()
-        .find(|name| !crate::roles::is_named(&config, name))
-    {
-        return Err(Failed::usage(format!(
-            "{} has no agent entry or account {name:?} to leave out",
-            canoa::brand::CONFIG_FILE
-        )));
-    }
-    // So would a name no member of the role runs on. The role `default` made for a run that names none is not in canoa.cfg,
-    // and its members are not checked.
-    if let Some((role, members)) = role
-        .as_deref()
-        .and_then(|role| Some((role, &config.roles.get(role)?.members)))
-        && let Some(name) = start.left_out.iter().find(|name| {
-            !members
-                .iter()
-                .any(|member| crate::roles::runs_on(&config, member, name))
-        })
-    {
-        return Err(Failed::usage(format!(
-            "no member of role {role} runs on {name:?}, so leaving it out would change nothing"
-        )));
-    }
+    check_left_out(&config, role.as_deref(), start.left_out, front)?;
     let home = home_of(front)?;
     // A home a run makes is this user's alone, as the runs in it are.
     if !home.dir().exists() {
@@ -342,6 +317,40 @@ pub(super) fn prepare(
     };
     rows.put_new(&row).map_err(Failed::run)?;
     Ok((home, rows, row, brief))
+}
+
+/// Refuses a name canoa.cfg has nothing called, which would leave nothing out without a word, and warns of one no member of
+/// `role` runs on. The role `default` made for a run that names none is not in canoa.cfg: its members are not checked.
+pub(super) fn check_left_out(
+    config: &Config,
+    role: Option<&str>,
+    names: &[String],
+    front: &dyn Front,
+) -> Result<(), Failed> {
+    if let Some(name) = names
+        .iter()
+        .find(|name| !crate::roles::is_named(config, name))
+    {
+        return Err(Failed::usage(format!(
+            "{} has no agent entry or account {name:?} to leave out",
+            canoa::brand::CONFIG_FILE
+        )));
+    }
+    let Some((role, members)) =
+        role.and_then(|role| Some((role, &config.roles.get(role)?.members)))
+    else {
+        return Ok(());
+    };
+    for name in names.iter().filter(|name| {
+        !members
+            .iter()
+            .any(|member| crate::roles::runs_on(config, member, name))
+    }) {
+        front.say(&format!(
+            "warning: no member of role {role} runs on {name:?}, so leaving it out changes nothing"
+        ));
+    }
+    Ok(())
 }
 
 /// The character between two files of a `--config` or `CANOA_CONFIG` value.

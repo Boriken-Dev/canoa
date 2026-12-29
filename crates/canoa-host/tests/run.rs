@@ -2991,9 +2991,97 @@ fn a_run_with_every_member_left_out_or_full_ends_with_4_and_says_which() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
 }
 
-/// A name the role has no member on would leave nothing out either.
+/// `task ID --send --not` sets what the follow-up leaves out anew, `--not none` clears it, and a refusal that a left-out member
+/// caused names the option.
 #[test]
-fn a_name_left_out_that_no_member_of_the_role_runs_on_is_refused() {
+fn a_follow_up_says_anew_what_it_leaves_out() {
+    let place = Place::new(&two_members());
+    let first = place.detached("Say hello", &["--role", "r", "--not", "ana"]);
+    waits_for_hello(&place, &first);
+    // `bo` holds its one place, so the follow-up that still leaves `ana` out has nowhere to go.
+    let held = place.detached("Wait", &["--role", "r", "--not", "ana"]);
+    let output = place.run(&["task", &first, "--send", "Say hello"]);
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    let why = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        why.contains("left out of this run: ana") && why.contains("--not none"),
+        "{why}"
+    );
+    let next = |from: &str, more: &[&str]| {
+        let mut args = vec!["task", from, "--send", "Say hello"];
+        args.extend_from_slice(more);
+        let output = place.run(&args);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        // A member that takes the run over is told of the task, so its reply is more than the word.
+        let output = place.run(&["task", &id, "--wait", "--timeout", "60"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        id
+    };
+    let cleared = next(&first, &["--not", "none"]);
+    assert_eq!(place.tasks()[&cleared]["agent"], "ana");
+    let output = place.run(&["task", &held, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // The stopped run's seat is given back as its runner ends, which may come just after its row said it was canceled.
+    let anew = next(&cleared, &["--not", "ana", "--wait-for-room"]);
+    assert_eq!(place.tasks()[&anew]["agent"], "bo");
+    // The follow-up's follow-up keeps the list it was given: with `bo` held again, `ana` is still left out.
+    let held = place.detached("Wait", &["--role", "r", "--not", "ana"]);
+    let output = place.run(&["task", &anew, "--send", "Say hello"]);
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("left out of this run: ana"),
+        "{}",
+        said(&output)
+    );
+    let output = place.run(&["task", &held, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+/// What `--send --not` cannot do is refused with 2, and nothing is sent.
+#[test]
+fn a_follow_up_refuses_a_list_it_cannot_take() {
+    let place = Place::new(&two_members());
+    let working = place.detached("Wait", &["--role", "r"]);
+    let ended = place.detached("Say hello", &["--role", "r"]);
+    waits_for_hello(&place, &ended);
+    for (args, why) in [
+        (
+            vec![&working, "--send", "Say hello", "--not", "ana"],
+            "is still going",
+        ),
+        (
+            vec![&ended, "--send", "Say hello", "--not", "Bo"],
+            "no agent entry or account \"Bo\"",
+        ),
+        (
+            vec![
+                &ended,
+                "--send",
+                "Say hello",
+                "--not",
+                "none",
+                "--not",
+                "bo",
+            ],
+            "stands alone",
+        ),
+        (vec![&ended, "--not", "bo"], "--send"),
+    ] {
+        let mut all = vec!["task"];
+        all.extend(args.iter().map(AsRef::<str>::as_ref));
+        let output = place.run(&all);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(said(&output).contains(why), "{}", said(&output));
+    }
+    assert_eq!(place.tasks().len(), 2);
+    let output = place.run(&["task", &working, "--stop"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
+
+/// A name the role has no member on leaves nothing out: the run starts, with a warning.
+#[test]
+fn a_name_left_out_that_no_member_of_the_role_runs_on_is_warned_of() {
     let agent = quoted(&example("stdio_agent", false).to_string_lossy());
     let place = Place::new(&format!(
         "{}[host.agents.cy]\nprogram = {agent}\nargs = [\"--scripted\"]\nlisten = \"127.0.0.1:0\"\n",
@@ -3007,18 +3095,21 @@ fn a_name_left_out_that_no_member_of_the_role_runs_on_is_refused() {
         "r",
         "--not",
         "cy",
+        "--detach",
         "--cwd",
         place.work().to_str().expect("text"),
         "--brief",
         brief.to_str().expect("text"),
     ]);
-    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     assert!(
-        said(&output).contains("no member of role r runs on \"cy\""),
+        String::from_utf8_lossy(&output.stderr).contains("no member of role r runs on \"cy\""),
         "{}",
         said(&output)
     );
-    assert!(place.tasks().is_empty());
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    waits_for_hello(&place, &id);
+    assert_eq!(place.tasks()[&id]["agent"], "ana");
 }
 
 /// A name canoa.cfg does not have would leave nothing out, and `--not` is a role's.

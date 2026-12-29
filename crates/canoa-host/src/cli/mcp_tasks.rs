@@ -120,6 +120,9 @@ struct SendTool {
     /// name alone when the options are themselves numbers; a number that names none is refused, and other words answer a
     /// question of the agent's as they are. Give text or an option, not both.
     option: Option<String>,
+    /// With text to a run that ended: the follow-up leaves out of its role the members on the agent entries or accounts of
+    /// these names, in place of what the run left out; `["none"]` leaves out nothing.
+    not: Option<Vec<String>>,
 }
 
 /// What `roles` takes.
@@ -815,10 +818,19 @@ impl Server {
                 ));
             }
         };
+        let left_out = task::not_of(args.not.as_deref().unwrap_or_default())?;
+        if left_out.is_some() && !matches!(sent, Sent::Text(_)) {
+            return Err(Failed::usage("`not` goes with text, not with an option"));
+        }
         let (home, rows) = self.rows()?;
         let row = task::look(&rows, &args.id)?;
         let id = row.id.clone();
-        let delivered = task::deliver(&self.front, (&home, &rows), row, (sent, false))?;
+        let delivered = task::deliver(
+            &self.front,
+            (&home, &rows),
+            row,
+            (sent, false, left_out.as_deref()),
+        )?;
         if let Some(taken) = delivered.taken(&id) {
             let line = serde_json::to_string(&taken).map_err(Failed::run)?;
             return Ok(ToolResult::text(said::json_line(&line)));

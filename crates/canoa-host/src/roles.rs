@@ -62,6 +62,9 @@ pub(crate) fn pool_of(config: &Config, name: &str, role: &RoleConfig) -> Pool<Ro
     role.pool(name, &|agent| group_of(config, agent), settings)
 }
 
+/// How the refusal of a pick names the members it was told to leave out.
+pub(crate) const LEFT_OUT_NOTE: &str = "left out of this run: ";
+
 /// Whether `member` runs on the agent entry or the account called `name`: its entry, its account (its entry's default when it
 /// names none), or one of the accounts of a pool that is its account.
 pub(crate) fn runs_on(config: &Config, member: &RoleMember, name: &str) -> bool {
