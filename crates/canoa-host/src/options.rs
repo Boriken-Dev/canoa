@@ -9,6 +9,7 @@
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
 use core::time::Duration;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -27,6 +28,7 @@ use serde_json::{Map, Value, json};
 use crate::spawn::{Command, Stdio};
 
 pub(crate) mod limits;
+mod no_programs;
 mod probe;
 
 use crate::accounts::{Held, NoAccounts, Refusal};
@@ -285,7 +287,8 @@ pub struct Choices {
     /// When the served good list was read, in Unix seconds, when known.
     pub listed_at: Option<i64>,
     /// Set when the provider was not asked because of the login, which is no failure: `in_use`, a chat holds a login only one
-    /// connection may hold, or `until_chat`, such a login's models are read when a chat opens on it.
+    /// connection may hold, or `until_chat`, such a login's models, or those a program must be run for, are read when a chat opens
+    /// on it.
     pub not_read: Option<&'static str>,
     /// Whether the provider listed its models and says nobody is signed in on the machine's own login.
     pub signed_out: bool,
@@ -861,8 +864,8 @@ fn held_listing(
     )
 }
 
-/// What the account `name` lists, read as its usage is: with no session, and the last good list when it cannot be listed now. A
-/// login that rotates is never taken for it, so only what a chat on it listed answers. A list read in the last ten minutes is not
+/// What the account `name` lists, read as its usage is: with no session and no program started, and the last good list when it
+/// cannot be listed now. A login that rotates is never taken for it, so only what a chat on it listed answers. A list read in the last ten minutes is not
 /// asked again, nor is a provider that gave none in the last minute. `keyed` is told whose list is being read.
 fn account_listing(
     config: &Config,
@@ -1188,7 +1191,7 @@ enum Who<'a> {
 pub(crate) enum NotRead {
     /// A chat, or a command, holds a login that only one of them may hold.
     InUse,
-    /// The login rotates, so only a chat on it reads its models.
+    /// The login rotates, or its models are listed by running the agent's program, so only a chat on it reads them.
     UntilChat,
 }
 
@@ -1319,7 +1322,7 @@ fn after_failure(key: &ListedKey, listing: ModelListing, now: i64) -> LookedUp {
 enum Ask {
     /// For a session, or for someone choosing a model: a list read in another state of the host is read again.
     Session,
-    /// For a listing of accounts, which asks no service for a list read in the last ten minutes, nor for one that gave none in
+    /// For a listing of accounts, which starts no program and asks no service for a list read in the last ten minutes, nor for one that gave none in
     /// the last minute.
     Page,
 }
@@ -1395,12 +1398,23 @@ fn models_of_at(
         },
     };
     let id = grant.id.clone();
-    let ask = || provider.models(AccountModelsQuery::new(grant), spawner, keeper);
+    // Usage is read with no program started, so a provider that lists by running one is not made to for the page.
+    let (spawner, wanted_program) = match ask {
+        Ask::Session => (spawner, None),
+        Ask::Page => {
+            let (spawner, asked) = no_programs::no_programs(spawner);
+            (spawner, Some(asked))
+        }
+    };
+    let read = || provider.models(AccountModelsQuery::new(grant), spawner, keeper);
     let raw = match &way {
-        Some(way) => way.run(&id, ask),
-        None => ask(),
+        Some(way) => way.run(&id, read),
+        None => read(),
     }
     .unwrap_or_else(|error| ModelListing::unavailable(UnknownKind::Failed, error.message()));
+    if !raw.known && wanted_program.is_some_and(|asked| asked.load(Ordering::SeqCst)) {
+        return LookedUp::unasked(&key.listed, NotRead::UntilChat, now);
+    }
     settle_listing(key, raw, now)
 }
 

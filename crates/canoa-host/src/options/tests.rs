@@ -426,6 +426,8 @@ pub(crate) type Answer = Arc<std::sync::Mutex<Result<ModelListing, String>>>;
 pub(crate) struct Behaviour {
     /// Its logins are replaced when used.
     rotates: bool,
+    /// While set, it lists by starting a program first, as an agent's own provider does.
+    starts: AtomicBool,
     /// How often its list was asked.
     calls: AtomicU64,
     /// While set, its list is answered only after half a minute.
@@ -536,10 +538,13 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
     fn models(
         &self,
         _: coqui_acp_api::AccountModelsQuery,
-        _: Object<dyn ProcessSpawner>,
+        spawner: Object<dyn ProcessSpawner>,
         _: Object<dyn coqui_acp_api::AccountKeeper>,
     ) -> Result<ModelListing, ProviderError> {
         self.behaviour.calls.fetch_add(1, Ordering::SeqCst);
+        if self.behaviour.starts.load(Ordering::SeqCst) {
+            spawner.spawn(coqui_acp_api::SpawnSpec::new("canoa-no-such-program"))?;
+        }
         let until = Instant::now() + Duration::from_secs(30);
         while self.behaviour.hangs.load(Ordering::SeqCst) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
@@ -1008,6 +1013,37 @@ fn the_machines_own_login_is_not_started_again_for_a_list_just_read() {
     crate::setup::changed();
     assert!(list(t0 + 100).listing.known);
     assert_eq!(behaviour.calls(), 1);
+}
+
+#[test]
+fn the_usage_page_starts_no_program_for_a_list() {
+    let behaviour = Arc::new(Behaviour::default());
+    behaviour.starts.store(true, Ordering::SeqCst);
+    let (_dir, config, store, _answer, _guard) = scripted_with(
+        "scripted-program",
+        "id-scripted-program",
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+        Arc::clone(&behaviour),
+    );
+    let account = config.accounts["gw"].clone();
+    let list = |now| account_listing(&config, ("gw", &account), &store, now, |_| ());
+    let t0 = 1_700_000_000;
+    let never = list(t0);
+    assert_eq!(behaviour.calls(), 1);
+    assert_eq!(never.not_read, Some(NotRead::UntilChat));
+    assert_eq!(
+        never.listing.unknown_because.as_deref(),
+        Some("its models are listed once a chat has opened on it")
+    );
+
+    // What a session's own reading listed is shown, and said to be old once it is.
+    behaviour.starts.store(false, Ordering::SeqCst);
+    assert!(composed(&config, &store, t0 + 10).known);
+    behaviour.starts.store(true, Ordering::SeqCst);
+    let old = list(t0 + 710);
+    assert!(old.listing.known);
+    assert_eq!(old.not_read, Some(NotRead::UntilChat));
+    assert_eq!(old.age_seconds, Some(700));
 }
 
 #[test]

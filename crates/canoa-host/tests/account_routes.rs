@@ -187,9 +187,11 @@ fn an_account_given_a_route_in_the_running_hosts_canoa_cfg_is_read_by_it() {
     )
     .expect("asked as work");
     assert_eq!(listed["known"], true, "{listed}");
+    // The usage page reads the list beside the figures, so the entry's own question may be answered from what it kept.
+    let asked = proxied.lock().expect("not poisoned").clone();
     assert!(
-        count(&proxied) > after_usage,
-        "the models were not read through the account's route: {listed}"
+        asked.iter().any(|line| line.contains("/v1/models")),
+        "the models were not read through the account's route: {listed}, {asked:?}"
     );
     assert_eq!(
         count(&direct),

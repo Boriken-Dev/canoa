@@ -190,6 +190,7 @@ fn a_stored_codex_login_is_read_for_its_plan_limits_and_nothing_is_started() {
         "{head}"
     );
     assert!(!ran.exists(), "codex was started to read the account");
+    assert_eq!(row["models"]["not_read"], "until_chat", "{read}");
     assert_eq!(
         std::fs::read_to_string(home.join("auth.json")).expect("still there"),
         LOGIN,
