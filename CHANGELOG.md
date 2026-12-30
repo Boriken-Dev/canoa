@@ -764,6 +764,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A `canoa run` whose account runs out while it goes on after background work moves to the next account.** When a command the agent left running ended and the account ran out in the turn that followed, the run failed as `stopped half way`, or ended as done with its last words. It now goes on with the role's next member, as after any other usage limit.
 - **Two hosts in one program no longer leave each other without a network.** A program that runs a second Canoa host in its own process could be refused every request with `the default route did not finish opening`, when the two started at the same moment or one stopped while the other was starting.
 - **A wrong `[network]` setting is reported under its own table.** The message that stops the start names `[network.routes.NAME]` or `[network]` and the setting, instead of a `[host.network]` table that no longer exists.
 - **The program a `command` route started no longer outlives the host.** It was left running when the host stopped, also while the host was still waiting for it to listen.

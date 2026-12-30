@@ -228,18 +228,22 @@ impl Work<'_> {
             if let Some(ended) = seen.ended.get(taken) {
                 taken += 1;
                 self.drain()?;
-                if !self.said.silent() {
+                // The words of a limit are the error's, and a turn may end on one before it said or did anything.
+                let limit = ended.error.as_deref().and_then(|words| {
+                    named_limit(words, self.phrases)
+                        .or_else(|| named_limit(self.said.last(), self.phrases))
+                });
+                if limit.is_some() || !self.said.silent() {
                     let owed_heading = if ended.own { None } else { owed.take() };
                     let heading =
                         owed_heading.unwrap_or_else(|| after_work(&seen.finished[headed..]));
                     headed = seen.finished.len();
-                    let limited =
-                        ended.failed && named_limit(self.said.last(), self.phrases).is_some();
+                    let limited = limit.is_some();
                     let next = Held {
                         said: core::mem::take(&mut self.said),
                         over: Over {
                             stop: if limited { "refusal" } else { "end_turn" }.to_owned(),
-                            limit: None,
+                            limit,
                             heading,
                         },
                     };
@@ -426,7 +430,7 @@ mod tests {
             ended: [&[false], own]
                 .concat()
                 .into_iter()
-                .map(|own| Ended { own, failed: false })
+                .map(|own| Ended { own, error: None })
                 .collect(),
             running: false,
             delivery,

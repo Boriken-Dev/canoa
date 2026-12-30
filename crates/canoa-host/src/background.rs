@@ -25,6 +25,8 @@ use serde::Deserialize;
 const MAX_LINE: usize = 1 << 20;
 /// The most pieces of work a session is kept as having open.
 const MAX_OPEN: usize = 64;
+/// The most of an error's words that is kept, in bytes.
+const MAX_ERROR_BYTES: usize = 4096;
 /// The capability a program names as a turn starts when its results say which messages they answer.
 const DELIVERY: &str = "msg_lifecycle_v1";
 
@@ -54,8 +56,8 @@ pub(crate) struct Open {
 pub(crate) struct Ended {
     /// The program began the turn by itself, as it does when background work ends, and no message was taken into it.
     pub(crate) own: bool,
-    /// The turn ended in an error.
-    pub(crate) failed: bool,
+    /// What the error said that ended the turn, when one did. The program says it here alone, never as the agent's message.
+    pub(crate) error: Option<String>,
 }
 
 /// What a session's program has said of its turns and its background work.
@@ -137,8 +139,19 @@ struct Line {
     user_message_uuids: Option<Vec<serde::de::IgnoredAny>>,
     #[serde(default)]
     is_error: bool,
+    /// What a result says: the reply, or the error's words.
+    #[serde(default)]
+    result: Option<Words>,
     #[serde(default)]
     capabilities: Option<Vec<String>>,
+}
+
+/// The words of a result; any other value is no words, and no reason to miss the end of a turn.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Words {
+    Said(String),
+    Other(serde::de::IgnoredAny),
 }
 
 /// Who began the turn a result ends.
@@ -191,7 +204,13 @@ fn hear(line: &[u8]) {
         let took = line.user_message_uuids.is_some_and(|ids| !ids.is_empty());
         seen.ended.push(Ended {
             own: !took && line.origin.is_some_and(|origin| origin.kind != "human"),
-            failed: line.is_error,
+            error: line.is_error.then(|| match line.result {
+                Some(Words::Said(mut words)) => {
+                    words.truncate(words.floor_char_boundary(MAX_ERROR_BYTES));
+                    words
+                }
+                Some(Words::Other(_)) | None => String::new(),
+            }),
         });
     }
     seen.news = Instant::now();
