@@ -448,6 +448,53 @@ settings = {{ release = {} }}
     newer.stopper().stop();
 }
 
+/// Two hosts of one process starting at once leave its network open: the first is held where it makes its route while the
+/// second starts, and the process waits for whichever routes are installed last.
+#[test]
+fn two_hosts_starting_at_once_leave_the_network_open() {
+    let _serial = ROUTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (library, digest) = startup_fixture();
+    let first = Scratch::new();
+    let (making, made) = (first.0.join("making"), first.0.join("made"));
+    let config = format!(
+        r#"
+[host.control]
+listen = "127.0.0.1:0"
+
+[host.extensions.startup]
+library = {library}
+provider = "startup_fixture"
+sha256 = "{digest}"
+
+[network]
+route = "corp"
+open_seconds = 300
+
+[network.routes.corp]
+provider = "startup_route"
+settings = {{ making = {}, made = {} }}
+"#,
+        quoted(&making.display().to_string()),
+        quoted(&made.display().to_string()),
+    );
+    let second = Scratch::new();
+    let (held, other) = std::thread::scope(|scope| {
+        let starting = scope.spawn(|| bind_with_file(&first, &config));
+        let until = Instant::now() + WAIT;
+        while !making.exists() {
+            assert!(Instant::now() < until, "the first host makes its route");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let other = bind_with_file(&second, "[host.control]\nlisten = \"127.0.0.1:0\"\n");
+        std::fs::write(&made, b"made").expect("made");
+        (starting.join().expect("bound"), other)
+    });
+
+    assert_eq!(canoa::network::Network::current().refusal(), None);
+    held.stopper().stop();
+    other.stopper().stop();
+}
+
 #[test]
 fn a_request_before_the_default_route_opens_waits_or_is_refused() {
     let _serial = ROUTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);

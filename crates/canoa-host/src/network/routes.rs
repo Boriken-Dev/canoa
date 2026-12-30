@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use canoa::config_store::ConfigStore;
-use canoa::network::{Network, NetworkSettings};
+use canoa::network::{Network, NetworkSettings, PendingInstall};
 use canoa::network_route::{
     HostVariable, LeaseStatus, OpenRequest, RouteInfo, RouteLease, Sharing,
 };
@@ -215,6 +215,18 @@ fn put(state: Arc<State>) {
         .unwrap_or_else(PoisonError::into_inner)
         .replace(state);
     drop(previous);
+}
+
+/// [`put`], with the process's network marked as opening in the same step, so the opening the network waits for is always
+/// that of the routes in force, also when two hosts of one process start at once. An opening whose routes were replaced is
+/// given up, and by then the network waits for another.
+fn put_opening(state: Arc<State>) -> PendingInstall {
+    let mut installed = STATE.write().unwrap_or_else(PoisonError::into_inner);
+    let pending = Network::install_pending();
+    let previous = installed.replace(state);
+    drop(installed);
+    drop(previous);
+    pending
 }
 
 fn failure(route: &str, kind: FailureKind, why: impl Into<String>) -> RouteFailure {
@@ -560,12 +572,8 @@ fn install_state(config: &Config, state: State) -> Result<Opening, ConfigError> 
     let network = &config.network;
     let state = Arc::new(state);
     let endpoints = network.endpoints.clone();
-    follow::follow(None, None);
-    *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    put(Arc::clone(&state));
-    super::reader::install();
-    super::session::registry().set_idle(Duration::from_secs(network.idle_seconds.unwrap_or(0)));
-    // A name no route answers to, or a provider no library offers, is known without opening anything: it stops the start.
+    // A name no route answers to, or a provider no library offers, is known without opening anything: it stops the start,
+    // and leaves the routes in force as they are.
     definition(&state, &state.default, "host")
         .and_then(|(provider, settings)| {
             state
@@ -578,9 +586,13 @@ fn install_state(config: &Config, state: State) -> Result<Opening, ConfigError> 
             entry: None,
             what: format!("network: {error}"),
         })?;
+    follow::follow(None, None);
+    *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    super::reader::install();
+    super::session::registry().set_idle(Duration::from_secs(network.idle_seconds.unwrap_or(0)));
     // The host's route is opened on a thread of its own, so nothing that does not need it waits for it. What does need it
     // waits in `Network::current`, and is refused when it does not open: it never leaves by another route.
-    let pending = Network::install_pending();
+    let pending = put_opening(Arc::clone(&state));
     let opening = Arc::clone(&state);
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
     let spawned = std::thread::Builder::new()

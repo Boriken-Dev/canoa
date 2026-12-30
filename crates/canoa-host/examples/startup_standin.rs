@@ -21,6 +21,9 @@ use coqui_acp_api::guatiao::{self, FromValue, Provider, Schema, ToValue};
 #[map(crate = ::coqui_acp_api::guatiao, default)]
 struct Settings {
     started: Option<String>,
+    /// A file written when a route is about to be made, which then waits for the file `made` names.
+    making: Option<String>,
+    made: Option<String>,
     hang: bool,
     release: Option<String>,
     proxy: Option<String>,
@@ -77,6 +80,12 @@ struct Route(Settings);
 
 impl From<Settings> for Route {
     fn from(settings: Settings) -> Self {
+        if let (Some(making), Some(made)) = (&settings.making, &settings.made) {
+            let _ = std::fs::write(making, b"making");
+            while !std::path::Path::new(made).exists() {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         Self(settings)
     }
 }
