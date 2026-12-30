@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use canoa::config_store::{Changes, ConfigStore, Key, Op};
-use guatiao::{List, Map, TryAsMut, Value};
+use guatiao::{List, Map, TryAsMut, TryAsRef, Value};
 use guatiao_serde::{Bytes, Presentation, Walked};
 
 use crate::format::{is_table, unset};
@@ -145,15 +145,53 @@ pub(crate) fn edit_cfg(path: &Path, text: &str, change: &Change<'_>) -> Result<S
     let refused = |error: anycfg::Error| Failed::run(format!("{}: {error}", path.display()));
     let mut document = anycfg::Document::parse(text).map_err(refused)?;
     match change {
-        // Bytes have no place in a file a person writes by hand.
-        Change::Set(at, value) => document.set(
-            at,
-            &Walked::new(*value, Presentation::new().bytes(Bytes::Refuse)),
-        ),
+        Change::Set(at, value) => {
+            let (at, value) = from_first_missing(&held(path, text)?, at, value);
+            // Bytes have no place in a file a person writes by hand.
+            document.set(
+                at,
+                &Walked::new(&value, Presentation::new().bytes(Bytes::Refuse)),
+            )
+        }
         Change::Remove(at) => document.remove(at).map(|_| ()),
     }
     .map_err(refused)?;
     document.to_text().map_err(refused)
+}
+
+/// The settings `text` holds.
+fn held(path: &Path, text: &str) -> Result<Map, Failed> {
+    if text.trim().is_empty() {
+        return Ok(Map::new());
+    }
+    let options = anycfg::Options::new().name(file_name(path));
+    let read = crate::format::read(text.as_bytes(), options)
+        .map_err(|error| Failed::run(format!("{}: {error}", path.display())))?;
+    Map::try_from(read).map_err(|_| {
+        Failed::run(format!(
+            "{}: the top level is not a table of settings",
+            path.display()
+        ))
+    })
+}
+
+/// `value` at `at`, given as the first table on the way that `held` lacks, holding the rest. The editor puts a table after
+/// the file's others, and below a comment that is all the file has, only when the table is what it is given.
+fn from_first_missing<'a>(held: &Map, at: &'a [&'a str], value: &Value) -> (&'a [&'a str], Value) {
+    let mut value = value.clone();
+    let mut table = Some(held);
+    for (depth, key) in at.iter().enumerate().take(at.len().saturating_sub(1)) {
+        let Some(next) = table.and_then(|table| table.get(key)) else {
+            for key in at[depth + 1..].iter().rev() {
+                let mut outer = Map::new();
+                outer.set(key, value);
+                value = Value::from(outer);
+            }
+            return (&at[..=depth], value);
+        };
+        table = TryAsRef::<Map>::try_as_ref(next);
+    }
+    (at, value)
 }
 
 /// The table at `path` in a document, made when `make` is set.

@@ -36,6 +36,18 @@ warn_permille = 800
 ";
 
 #[test]
+fn a_key_set_under_tables_the_file_lacks_makes_its_table_after_what_the_file_has() {
+    for text in [PERSON, "# only a comment\n"] {
+        let out = set(text, &["host", "native", "program"], "canoa");
+        assert!(out.starts_with(text), "{out}");
+        assert!(
+            out.ends_with("\n[host.native]\nprogram = \"canoa\"\n"),
+            "{out}"
+        );
+    }
+}
+
+#[test]
 fn a_set_table_changes_its_keys_and_leaves_every_other_byte() {
     let out = set(
         PERSON,
