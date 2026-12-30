@@ -1899,36 +1899,39 @@ fn follow_up_logins(
 }
 
 /// Asks the provider of `account` for its newest usage reading, bounded by [`LOGIN_READ_LIMIT`], and keeps a report that came
-/// back under `login` in `rows` for every process of the home. A reading that fails or times out leaves any prior one.
+/// back under `login` for every process of the home. A timeout here only ends the wait for the reading.
 fn refresh_login_reading(
     config: &crate::config::Config,
     home: &Home,
-    rows: &Runs,
-    readings: &runs::readings::Readings,
     (login, (name, account)): (&str, &Account),
 ) {
     let Ok(store) = crate::accounts::Accounts::open(config, home.dir()) else {
         return;
     };
-    let (config, name, account) = (config.clone(), name.clone(), account.clone());
+    let Ok(book) = runs::seats::SeatBook::open(&runs::dir(home.dir()), "follow-usage", None) else {
+        return;
+    };
+    let (config, name, account, login) = (
+        config.clone(),
+        name.clone(),
+        account.clone(),
+        login.to_owned(),
+    );
     let (sender, receiver) = mpsc::channel();
     let _ = std::thread::Builder::new()
         .name("canoa-follow-usage".to_owned())
         .spawn(move || {
-            let read = crate::options::usage_report_for(
-                &config,
-                (&name, &account),
-                &store,
-                &crate::options::limits::Endpoints::default(),
-            )
-            .map(|read| read.report);
-            let _ = sender.send(read);
+            let _ = book.ask_usage(&login, true, || {
+                crate::options::usage_report_for(
+                    &config,
+                    (&name, &account),
+                    &store,
+                    &crate::options::limits::Endpoints::default(),
+                )
+            });
+            let _ = sender.send(());
         });
-    if let Ok(Ok(report)) = receiver.recv_timeout(LOGIN_READ_LIMIT)
-        && let Err(error) = readings.record(rows, login, Ok(&report))
-    {
-        tracing::warn!("a usage reading was not kept: {error}");
-    }
+    let _ = receiver.recv_timeout(LOGIN_READ_LIMIT);
 }
 
 /// Waits up to [`ROOM_STEP`] in [`POLL`] steps, ending early once `until` (Unix seconds on the run's clock) has passed or `ready`
@@ -1983,9 +1986,10 @@ fn wait_for_named_login(
                 .is_none_or(|at| at.elapsed() >= runs::readings::FRESH);
             if stale
                 && may_try
-                && let (Some(readings), Some(account)) = (readings.as_ref(), account)
+                && readings.is_some()
+                && let Some(account) = account
             {
-                refresh_login_reading(config, home, rows, readings, (login, account));
+                refresh_login_reading(config, home, (login, account));
                 tried.insert(login, std::time::Instant::now());
                 last = last_of(login);
             }
@@ -2668,6 +2672,7 @@ mod tests {
                 read_at: at(read_at_secs),
                 now: at(now),
                 why: None,
+                retry_at: None,
                 limited_at: None,
             }
         };

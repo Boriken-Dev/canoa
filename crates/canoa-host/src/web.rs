@@ -35,9 +35,13 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use crate::utc::parse_http_date;
 #[cfg(all(test, feature = "web"))]
 use assets::BUILT;
 pub(crate) use assets::connect_source;
+#[cfg(test)]
+use assets::is_hashed;
 #[cfg_attr(
     not(all(unix, feature = "portal")),
     allow(
@@ -49,8 +53,6 @@ pub(crate) use assets::{
     Body, Lookup, cache_control, content_type, host_allowed, http_date, is_app_route, lookup_dir,
     not_modified, segments, site_root, validators,
 };
-#[cfg(test)]
-use assets::{is_hashed, parse_http_date};
 pub(crate) use index::LauncherIndex;
 pub use index::{HostIndex, IndexEntry};
 pub use limits::{Limits, WebError};

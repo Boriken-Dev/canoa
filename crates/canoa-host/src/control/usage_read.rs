@@ -32,6 +32,7 @@ pub(super) struct Cache(Mutex<BTreeMap<String, (Instant, UsageRow)>>);
 pub(super) fn call(
     accounts: &Accounts,
     log: Option<&crate::usage_log::UsageLog>,
+    book: Option<&crate::run::seats::SeatBook>,
     cache: &Cache,
     params: &Value,
 ) -> Result<Value, (i32, String)> {
@@ -82,8 +83,13 @@ pub(super) fn call(
         account.usage_id(),
         way.mark()
     );
-    // A refresh asked for drops what is held, so a read that then fails is not followed by an answer from the old one.
-    let held = if refresh == Some(true) {
+    let login = crate::run::seats::account_login(name, &account);
+    let shared_failed = book
+        .and_then(|book| book.reading(&login))
+        .is_some_and(|last| last.why.is_some());
+    // The app keeps its last figures when a refresh returns an error. Invalidate this cache when another process reports a
+    // failure too, so the app gets the reason instead of treating the cached figures as current.
+    let held = if refresh == Some(true) || shared_failed {
         if let Ok(mut held) = cache.0.lock() {
             held.remove(&key);
         }
@@ -109,8 +115,8 @@ pub(super) fn call(
     let row = if let Some((_, held)) = held {
         held
     } else {
-        let read = way
-            .run(&account.id, || {
+        let ask = || {
+            way.run(&account.id, || {
                 crate::options::usage_report_for(
                     &config,
                     (name, &account),
@@ -118,7 +124,12 @@ pub(super) fn call(
                     &Endpoints::default(),
                 )
             })
-            .map_err(|why| (REFUSED, why))?;
+        };
+        let read = match book {
+            Some(book) => book.ask_usage(&login, true, ask),
+            None => ask(),
+        }
+        .map_err(|why| (REFUSED, why))?;
         if let Some(log) = log {
             log.note_report(
                 &account.usage_id(),

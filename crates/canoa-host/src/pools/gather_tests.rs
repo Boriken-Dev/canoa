@@ -100,6 +100,65 @@ const CONFIG: &str = "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"
     [host.accounts.work2]\nkind = \"claude-login\"\nid = \"id-work2\"\n\
     [host.pools.both]\nstandard = \"claude-code\"\naccounts = [\"work\", \"work2\"]\n";
 
+#[test]
+fn a_reading_one_process_kept_shares_the_providers_retry_after() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+    let address = format!("http://{}", listener.local_addr().expect("an address"));
+    let requests = Arc::new(AtomicU64::new(0));
+    let seen = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().map_while(Result::ok) {
+            let mut head = Vec::new();
+            let mut byte = [0; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
+                head.push(byte[0]);
+            }
+            seen.fetch_add(1, Ordering::Relaxed);
+            let _ = stream.write_all(
+                b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 900\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        }
+    });
+
+    let dir = Dir::new();
+    let root = dir.0.join("accounts");
+    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    store
+        .store_login(
+            "id-work",
+            &Credentials::from_iter([("credentials_file", login_of("tok-work"))]),
+            None,
+        )
+        .expect("stored");
+    let config = Config::from_str_in(CONFIG, &dir.0).expect("parses");
+    let entry = config.entry("Claude").expect("an entry");
+    let built = harness_of(entry, Arc::default(), &[]).expect("a provider");
+    let built = offering(&config, entry, built, &store, true).expect("offered");
+    let endpoints = Endpoints::default().with("claude", address);
+    let began = crate::usage_splice::unix_now();
+    for who in ["first", "second"] {
+        let book =
+            crate::run::seats::SeatBook::open(&dir.0.join("runs"), who, None).expect("opens");
+        crate::run::readings::through(&book, || {
+            candidates(
+                &config,
+                &built,
+                &["work".to_owned()],
+                (None, None),
+                (&[], &endpoints),
+                true,
+            )
+        });
+        let last = book.reading("work").expect("the refused attempt was kept");
+        assert!(last.retry_at.is_some_and(|at| at >= began + 900));
+        let refused = book
+            .ask_usage("work", true, || panic!("an explicit refresh must wait too"))
+            .expect_err("the retry time applies to a refresh");
+        assert!(refused.contains("HTTP 429"), "{refused}");
+    }
+    assert_eq!(requests.load(Ordering::Relaxed), 1);
+}
+
 /// The pool's accounts as candidates, read against the stand-in: `work` reports `work_doc` and `work2` reports `work2_doc`.
 fn read(
     work_doc: Value,

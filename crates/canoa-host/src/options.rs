@@ -23,7 +23,7 @@ use coqui_acp_api::{
     HARNESS_LOGIN, LOCAL_ACCOUNT, ModelInfo, ModelListing, ProcessSpawner, UnknownKind,
 };
 use coqui_acp_pool::DEFAULT_MAX_ENTRIES;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::spawn::{Command, Stdio};
 
@@ -1525,6 +1525,7 @@ pub(crate) struct UsageRead {
     pub(crate) keep: bool,
 }
 
+#[cfg(test)]
 impl UsageRead {
     /// The row `usage/read` and `usage/limits` list: the report, and `details` (`label`, `plan`) when the agent said who it is.
     pub(crate) fn row(self) -> Result<Value, String> {
@@ -1532,7 +1533,7 @@ impl UsageRead {
         if let (Some(object), Some(details)) = (row.as_object_mut(), self.account) {
             object.insert(
                 "details".to_owned(),
-                json!({"label": details.label, "plan": details.plan}),
+                serde_json::json!({"label": details.label, "plan": details.plan}),
             );
         }
         Ok(row)
@@ -1547,6 +1548,7 @@ impl UsageRead {
 /// # Errors
 ///
 /// Why the account could not be asked: its provider could not be built, or its credential is held.
+#[cfg(test)]
 pub(crate) fn usage_for(
     config: &Config,
     (name, account): (&str, &crate::config::AccountConfig),
@@ -1580,14 +1582,20 @@ pub(crate) fn usage_in_folder(
     let mut account = crate::config::AccountConfig::local(harness);
     account.id = kind::login_dir::usage_id(folder, harness);
     let name = coqui_acp_api::LOCAL_ACCOUNT;
-    usage_report_in(
-        config,
-        (name, &account),
-        store,
-        &limits::Endpoints::default(),
-        Some(folder),
-    )
-    .map(|read| read.report)
+    let ask = || {
+        usage_report_in(
+            config,
+            (name, &account),
+            store,
+            &limits::Endpoints::default(),
+            Some(folder),
+        )
+    };
+    let read = match crate::run::readings::current() {
+        Some(book) => book.ask_usage(&account.id, false, ask),
+        None => ask(),
+    };
+    read.map(|read| read.report)
 }
 
 /// The harness an account is read through with no session, and what it is configured with.
@@ -1822,7 +1830,7 @@ fn usage_from_program(
                     why.text()
                 )),
                 account: None,
-                keep: true,
+                keep: false,
             });
         }
     };

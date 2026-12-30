@@ -74,7 +74,7 @@ pub(crate) fn forget_lists() {
 }
 
 /// What the provider of `account` reports of its allowances now, kept for a minute; `None` when it reports none or could not be
-/// asked, which leaves the account in the pool. `endpoints` sends the readers to a stand-in, which nothing is kept of.
+/// asked, which leaves the account in the pool. `endpoints` sends the readers to a stand-in in tests.
 fn reported(
     config: &Config,
     built: &kind::Harness,
@@ -87,16 +87,15 @@ fn reported(
     let stand_in = !endpoints.is_default();
     // Where the home's readings are at hand (a role's pick, a listing), a reading any process made in the last two minutes
     // serves, and a new one is kept for the others.
-    if !stand_in && let Some(book) = crate::run::readings::current() {
-        let report = read_through(&book, config, (name, account), store);
-        keep_report(key, report.clone());
-        return report;
+    if let Some(book) = crate::run::readings::current() {
+        return read_through(&book, config, (name, account), store, endpoints);
     }
     if !stand_in && let Some(held) = report_kept(&key) {
         return held;
     }
-    let row = options::usage_for(config, (name, account), store, endpoints).ok();
-    let report = row.and_then(|row| serde_json::from_value::<UsageReport>(row).ok());
+    let report = options::usage_report_for(config, (name, account), store, endpoints)
+        .ok()
+        .map(|read| read.report);
     if !stand_in {
         keep_report(key, report.clone());
     }
@@ -110,20 +109,15 @@ pub(crate) fn read_through(
     config: &Config,
     (name, account): (&str, &AccountConfig),
     store: &std::sync::Arc<crate::accounts::Accounts>,
+    endpoints: &Endpoints,
 ) -> Option<UsageReport> {
     let login = crate::run::seats::account_login(name, account);
-    if let Some(last) = book
-        .reading(&login)
-        .filter(crate::run::readings::Last::fresh)
-    {
-        return last.report;
+    match book.ask_usage(&login, false, || {
+        options::usage_report_for(config, (name, account), store, endpoints)
+    }) {
+        Ok(read) => Some(read.report),
+        Err(_) => book.reading(&login).and_then(|last| last.report),
     }
-    let read =
-        options::usage_for(config, (name, account), store, &Endpoints::default()).and_then(|row| {
-            serde_json::from_value::<UsageReport>(row).map_err(|error| error.to_string())
-        });
-    book.record_reading(&login, read.as_ref().map_err(String::as_str));
-    read.ok()
 }
 
 /// Forgets what was read of the allowances, for a test that changes what its provider reports.

@@ -45,10 +45,12 @@ pub(crate) struct Reading {
     pub(crate) read_at: Option<i64>,
     /// How old that reading was when this was made, in seconds.
     pub(crate) age_seconds: Option<u64>,
-    /// Whether it is young enough to serve a pick.
+    /// Whether the latest attempt succeeded and its figures are still fresh.
     pub(crate) fresh: bool,
-    /// Why the last reading could not be made, or why the login reports none.
+    /// Why the newest reading could not be made.
     pub(crate) failed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) unsupported_because: Option<String>,
     pub(crate) windows: Vec<Window>,
 }
 
@@ -144,29 +146,25 @@ fn window_of(bucket: &Bucket) -> Window {
     }
 }
 
-fn reading_of(last: Option<Last>) -> Reading {
+pub(crate) fn reading_of(last: Option<Last>) -> Reading {
     let Some(last) = last else {
         return Reading::default();
     };
-    let failed = match &last.report {
-        None => Some(
-            last.why
-                .clone()
-                .unwrap_or_else(|| "the reading could not be made".to_owned()),
-        ),
+    let unsupported_because = match &last.report {
         Some(report) if !report.supported => Some(
             report
                 .unsupported_because
                 .clone()
                 .unwrap_or_else(|| "it reports no usage".to_owned()),
         ),
-        Some(_) => None,
+        _ => None,
     };
     Reading {
-        read_at: Some(last.read_at.seconds()),
-        age_seconds: Some(last.age().as_secs()),
+        read_at: last.report.as_ref().map(|_| last.read_at.seconds()),
+        age_seconds: last.report.as_ref().map(|_| last.age().as_secs()),
         fresh: last.fresh(),
-        failed,
+        failed: last.why.clone(),
+        unsupported_because,
         windows: last
             .report
             .iter()
@@ -182,26 +180,33 @@ pub(crate) fn kept_reading(book: &SeatBook, login: &str) -> Reading {
 
 /// A reading in a few words: the least left of its windows and how old it is, or why it is not known.
 pub(crate) fn left_text(usage: &Reading) -> String {
-    let Some(age) = usage.age_seconds else {
-        return "left unknown (never read)".to_owned();
-    };
-    let age = if usage.fresh {
-        format!("read {age} s ago")
-    } else {
-        format!("read {} min ago, old", age / 60)
-    };
-    if usage.failed.is_some() {
-        return format!("left unknown ({age})");
-    }
-    usage
+    let left = usage
         .windows
         .iter()
         .filter_map(|window| window.left_permille)
         .min()
         .map_or_else(
-            || format!("left unknown ({age})"),
-            |left| format!("{}.{}% left ({age})", left / 10, left % 10),
-        )
+            || "left unknown".to_owned(),
+            |left| format!("{}.{}% left", left / 10, left % 10),
+        );
+    let age = usage
+        .age_seconds
+        .map_or_else(|| "never read".to_owned(), age_text);
+    match &usage.failed {
+        Some(why) => format!("{left}, {age}; the newest reading failed: {why}"),
+        None => match &usage.unsupported_because {
+            Some(why) => format!("{left} ({age}). {why}"),
+            None => format!("{left} ({age})"),
+        },
+    }
+}
+
+fn age_text(seconds: u64) -> String {
+    if seconds < 60 {
+        format!("read {seconds} s ago")
+    } else {
+        format!("read {} min ago", seconds / 60)
+    }
 }
 
 /// How long `canoa roles` waits for the logins to say what they have left.
@@ -327,6 +332,7 @@ fn name_models(
             .unwrap_or_else(|| super::seats::agent_login(&member.agent));
         let report = book
             .and_then(|book| book.reading(&login))
+            .filter(|last| last.why.is_none())
             .and_then(|last| last.report);
         let now = crate::usage_splice::unix_now();
         member.models = Some(Typed(crate::model_families::of(
@@ -464,7 +470,13 @@ pub(crate) fn pools(
             for (account, held) in logins.into_values() {
                 let store = &store;
                 scope.spawn(move || {
-                    crate::pools::gather::read_through(book, config, (account, held), store)
+                    crate::pools::gather::read_through(
+                        book,
+                        config,
+                        (account, held),
+                        store,
+                        &Endpoints::default(),
+                    )
                 });
             }
         });
@@ -535,17 +547,11 @@ fn when(seconds: i64) -> String {
 fn reading_lines(usage: &Reading) -> Vec<String> {
     let mut lines = Vec::new();
     let read = match (usage.read_at, usage.age_seconds) {
-        (Some(at), Some(age)) if usage.fresh => format!("read {} ({age} s ago)", when(at)),
-        (Some(at), Some(age)) => format!("read {} ({} min ago, old)", when(at), age / 60),
+        (Some(at), Some(age)) => format!("{} ({})", age_text(age), when(at)),
         _ => "never read".to_owned(),
     };
-    if let Some(why) = &usage.failed {
-        lines.push(fit(&format!("      usage: not known, {read}: {why}")));
-        return lines;
-    }
     if usage.windows.is_empty() {
         lines.push(fit(&format!("      usage: no window reported, {read}")));
-        return lines;
     }
     for window in &usage.windows {
         let name = window.label.as_deref().unwrap_or(&window.bucket);
@@ -556,7 +562,12 @@ fn reading_lines(usage: &Reading) -> Vec<String> {
         let resets = window
             .resets_at
             .map_or_else(String::new, |at| format!(", refills {}", when(at)));
-        lines.push(fit(&format!("      {name}: {left}{resets}; {read}")));
+        lines.push(fit(&format!("      {name}: {left}, {read}{resets}")));
+    }
+    if let Some(why) = &usage.failed {
+        lines.push(format!("      the newest reading failed: {why}"));
+    } else if let Some(why) = &usage.unsupported_because {
+        lines.push(fit(&format!("      {why}")));
     }
     lines
 }

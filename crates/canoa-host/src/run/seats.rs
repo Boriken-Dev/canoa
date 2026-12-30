@@ -110,6 +110,7 @@ pub(crate) struct SeatBook {
     runs: Runs,
     seats: Seats,
     readings: super::readings::Readings,
+    reading_locks: std::path::PathBuf,
     holder: Holder,
     lifetime: Lifetime,
     held: Mutex<BTreeMap<String, Kept>>,
@@ -180,6 +181,7 @@ impl SeatBook {
             runs,
             seats: Seats::new(),
             readings: super::readings::Readings::new().map_err(records::Error::Db)?,
+            reading_locks: dir.join("reading-locks"),
             holder,
             lifetime,
             held: Mutex::new(BTreeMap::new()),
@@ -307,13 +309,25 @@ impl SeatBook {
             .flatten()
     }
 
-    /// Keeps what reading `login` gave, for every process of the home.
+    /// Makes an allowance reading in the home's shared cache.
+    pub(crate) fn ask_usage(
+        &self,
+        login: &str,
+        refresh: bool,
+        ask: impl FnOnce() -> Result<crate::options::UsageRead, String>,
+    ) -> Result<crate::options::UsageRead, String> {
+        self.readings
+            .ask_usage(&self.runs, &self.reading_locks, login, refresh, ask)
+    }
+
+    /// Seeds the home's readings for a test.
+    #[cfg(test)]
     pub(crate) fn record_reading(
         &self,
         login: &str,
         read: Result<&coqui_acp_api::UsageReport, &str>,
     ) {
-        if let Err(error) = self.readings.record(&self.runs, login, read) {
+        if let Err(error) = self.readings.seed(&self.runs, login, read) {
             tracing::warn!("a usage reading was not kept: {error}");
         }
     }

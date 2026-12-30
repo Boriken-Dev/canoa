@@ -11,10 +11,11 @@
 use std::time::Duration;
 
 use coqui_acp_api::guatiao::{FromValue, Schema, Timestamp, ToValue};
-use coqui_acp_api::{Bucket, Coverage, UsageReport};
+use coqui_acp_api::{Bucket, Coverage, Refill, UsageReport};
 use coqui_acp_pool::{Standing, Usage};
 use coqui_db::Value;
 use coqui_db::records::{Filter, Order, RecordSchema, RecordTx, Table};
+use sha2::{Digest as _, Sha256};
 
 use super::records::{Error, Runs};
 use crate::pools::policy;
@@ -28,6 +29,69 @@ const VERSION: i64 = 1;
 /// The limits' own schema.
 const LIMITS_SCHEMA: &str = "canoa_limits";
 const LIMITS_VERSION: i64 = 1;
+const FAILURES_SCHEMA: &str = "canoa_reading_failures";
+/// The wait after a refusal for asking too often (429) that names no time.
+const RETRY_SECONDS: i64 = 30;
+/// The longest a process waits for another's reading of the same login.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+
+/// Only host-authored diagnostics are kept, since a provider's error may contain credentials.
+struct Failure {
+    reason: String,
+    /// Whether the provider refused for asking too often: only then is the next reading held off.
+    limited: bool,
+    /// The Unix second such a refusal names.
+    retry_at: Option<i64>,
+}
+
+impl Failure {
+    fn from_response(
+        response: Option<crate::network::reader::UsageResponse>,
+        reason: Option<&str>,
+    ) -> Self {
+        let status = response.map(|response| response.status).or_else(|| {
+            let (_, status) = reason?.rsplit_once("status ")?;
+            let status = status.get(..3)?.parse::<u16>().ok()?;
+            (400..600).contains(&status).then_some(status)
+        });
+        let reason = match status {
+            Some(429) => "the provider asked for fewer requests (HTTP 429)".to_owned(),
+            Some(status) => format!("the provider answered HTTP {status}"),
+            None if reason
+                .is_some_and(|text| text.ends_with("the server could not be reached")) =>
+            {
+                "the server could not be reached".to_owned()
+            }
+            None if reason.is_some_and(|text| text.ends_with("was not the expected document")) => {
+                "the server's answer was not the expected document".to_owned()
+            }
+            None => "the provider could not read the account's usage".to_owned(),
+        };
+        Self {
+            reason,
+            limited: status == Some(429),
+            retry_at: response
+                .filter(|response| response.status == 429)
+                .and_then(|response| response.retry_at),
+        }
+    }
+}
+
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct FailedRead {
+    login: String,
+    failed_at: Timestamp,
+    reason: String,
+    retry_at: i64,
+}
+
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct Warned {
+    login: String,
+    reason: String,
+}
 
 /// One bucket of a login's last reading.
 #[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq)]
@@ -97,6 +161,9 @@ pub(crate) struct Readings {
     schema: RecordSchema,
     limits: Table<Limit>,
     limits_schema: RecordSchema,
+    failures: Table<FailedRead>,
+    warned: Table<Warned>,
+    failures_schema: RecordSchema,
 }
 
 impl core::fmt::Debug for Readings {
@@ -108,14 +175,16 @@ impl core::fmt::Debug for Readings {
 /// A login's last reading, as the tables hold it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Last {
-    /// The report, rebuilt from its rows: `None` when the reading could not be made.
+    /// The last report, rebuilt from its rows.
     pub(crate) report: Option<UsageReport>,
     /// When it was read, by the database's clock.
     pub(crate) read_at: Timestamp,
     /// The database's clock when it was looked up.
     pub(crate) now: Timestamp,
-    /// Why the reading could not be made, or why the login reports none.
+    /// Why the newest reading failed, if it did.
     pub(crate) why: Option<String>,
+    /// When the provider can be asked again after a failure.
+    pub(crate) retry_at: Option<i64>,
     /// When a turn of the login last ran into a limit, by the same clock.
     pub(crate) limited_at: Option<Timestamp>,
 }
@@ -130,11 +199,94 @@ impl Last {
 
     /// Whether it still serves a pick: a limit noted since it was read says that its figures are no longer so.
     pub(crate) fn fresh(&self) -> bool {
-        self.age() < FRESH && self.limited_at.is_none_or(|at| self.read_at > at)
+        self.report.is_some()
+            && self.why.is_none()
+            && self.age() < FRESH
+            && self.limited_at.is_none_or(|at| self.read_at > at)
+    }
+
+    pub(crate) fn waiting_to_retry(&self) -> bool {
+        self.retry_at.is_some_and(|at| at > self.now.seconds())
+    }
+
+    pub(crate) fn failure_text(&self) -> String {
+        let reason = self
+            .why
+            .as_deref()
+            .unwrap_or("the reading could not be made");
+        match &self.report {
+            Some(_) => format!(
+                "the newest reading failed: {reason}; the previous reading was {} s ago",
+                self.age().as_secs()
+            ),
+            None => format!("the newest reading failed: {reason}"),
+        }
     }
 }
 
 impl Readings {
+    /// Reads the provider only when the home has no reading to serve, or a caller asks for a refresh. The wait after a 429
+    /// holds even a refresh.
+    pub(crate) fn ask_usage(
+        &self,
+        runs: &Runs,
+        locks: &std::path::Path,
+        login: &str,
+        refresh: bool,
+        ask: impl FnOnce() -> Result<crate::options::UsageRead, String>,
+    ) -> Result<crate::options::UsageRead, String> {
+        let held = || {
+            let last = self.last(runs, login).ok().flatten()?;
+            if last.waiting_to_retry() {
+                return Some(Err(last.failure_text()));
+            }
+            if !refresh
+                && last.fresh()
+                && let Some(report) = last.report
+            {
+                return Some(Ok(crate::options::UsageRead {
+                    report,
+                    account: None,
+                    keep: true,
+                }));
+            }
+            None
+        };
+        if let Some(read) = held() {
+            return read;
+        }
+        // The lock spans the request and its recorded result, and the OS releases it if the reader dies.
+        let lock = reading_lock(locks, login)?;
+        if let Some(read) = held() {
+            return read;
+        }
+        let (read, http) = crate::network::reader::observe_usage(ask);
+        let read = match read {
+            Ok(read) if read.keep && http.is_none_or(|response| response.status != 429) => Ok(read),
+            other => Err(Failure::from_response(
+                http,
+                match &other {
+                    Ok(read) => read.report.unsupported_because.as_deref(),
+                    Err(reason) => Some(reason),
+                },
+            )),
+        };
+        let kept = match &read {
+            Ok(read) => self.record(runs, login, &read.report),
+            Err(failed) => self.record_failure(runs, login, failed),
+        };
+        if let Err(error) = kept {
+            tracing::warn!("a usage reading was not kept: {error}");
+        }
+        drop(lock);
+        read.map_err(|failed| {
+            self.last(runs, login)
+                .ok()
+                .flatten()
+                .map_or(failed.reason, |last| last.failure_text())
+        })
+    }
+
     pub(crate) fn new() -> Result<Self, coqui_db::Error> {
         let buckets = Table::new::<Reading>("readings").key(&["login", "bucket_id"]);
         let reads = Table::new::<Read>("reading_logins").key(&["login"]);
@@ -146,12 +298,21 @@ impl Readings {
         let limits_schema = RecordSchema::builder(LIMITS_SCHEMA, LIMITS_VERSION)
             .table(&limits)
             .build()?;
+        let failures = Table::new::<FailedRead>("reading_failures").key(&["login"]);
+        let warned = Table::new::<Warned>("reading_warnings").key(&["login", "reason"]);
+        let failures_schema = RecordSchema::builder(FAILURES_SCHEMA, 1)
+            .table(&failures)
+            .table(&warned)
+            .build()?;
         Ok(Self {
             buckets,
             reads,
             schema,
             limits,
             limits_schema,
+            failures,
+            warned,
+            failures_schema,
         })
     }
 
@@ -161,6 +322,10 @@ impl Readings {
 
     pub(crate) const fn limits_schema(&self) -> &RecordSchema {
         &self.limits_schema
+    }
+
+    pub(crate) const fn failures_schema(&self) -> &RecordSchema {
+        &self.failures_schema
     }
 
     /// Keeps that a turn of `login` on `model` ran into a limit that lapses at `until`. Of two that are in force, the later
@@ -251,16 +416,24 @@ impl Readings {
 
     fn last_in(&self, tx: &mut RecordTx<'_>, login: &str) -> Result<Option<Last>, coqui_db::Error> {
         let now = tx.now()?;
-        let Some(read) = tx.get(&self.reads, &[Value::from(login)])? else {
+        let key = [Value::from(login)];
+        let read = tx.get(&self.reads, &key)?.map(|stored| stored.row);
+        let failure = tx
+            .get(&self.failures, &key)?
+            .map(|stored| stored.row)
+            .filter(|failed| {
+                read.as_ref()
+                    .is_none_or(|read| failed.failed_at >= read.read_at)
+            });
+        if read.is_none() && failure.is_none() {
             return Ok(None);
-        };
-        let read = read.row;
+        }
         let limited_at = self
             .limits_in(tx, login)?
             .iter()
             .map(|limit| limit.noted_at)
             .max();
-        let report = if read.made {
+        let report = if let Some(read) = read.as_ref().filter(|read| read.made) {
             let rows = tx.find(
                 &self.buckets,
                 &Filter::eq("login", login),
@@ -285,65 +458,142 @@ impl Readings {
         } else {
             None
         };
+        let retry_at = failure.as_ref().map(|failed| failed.retry_at);
+        let why = failure.map(|failed| failed.reason).or_else(|| {
+            read.as_ref()
+                .filter(|read| !read.made)
+                .map(|_| "the reading could not be made".to_owned())
+        });
         Ok(Some(Last {
             report,
-            read_at: read.read_at,
+            read_at: read.map_or(now, |read| read.read_at),
             now,
-            why: read.why,
+            why,
+            retry_at,
             limited_at,
         }))
     }
 
-    /// Records what reading `login` gave: its report, or why it could not be made. The time is the database's. A limit whose model
-    /// it shows room for is over, and does not come back when a later reading shows none.
+    /// Records a completed reading of `login`. A limit whose model it shows room for is over.
     ///
     /// # Errors
     ///
     /// The database refused.
-    pub(crate) fn record(
-        &self,
-        runs: &Runs,
-        login: &str,
-        read: Result<&UsageReport, &str>,
-    ) -> Result<(), Error> {
+    fn record(&self, runs: &Runs, login: &str, report: &UsageReport) -> Result<(), Error> {
         Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
             let now = tx.now()?;
-            let (supported, why, made) = match read {
-                Ok(report) => (report.supported, report.unsupported_because.clone(), true),
-                Err(why) => (false, Some(why.to_owned()), false),
-            };
+            tx.delete(&self.failures, &[Value::from(login)])?;
             tx.put(
                 &self.reads,
                 &Read {
                     login: login.to_owned(),
                     read_at: now,
-                    supported,
-                    why,
-                    made,
+                    supported: report.supported,
+                    why: report.unsupported_because.clone(),
+                    made: true,
                 },
             )?;
-            // A failed reading keeps the buckets of the last that was made out of the way: they are not shown as current.
             tx.delete_where(&self.buckets, &Filter::eq("login", login))?;
-            if let Ok(report) = read {
-                for limit in self.limits_in(tx, login)? {
-                    if limit.noted_at < now && shows_room(report, limit.named(), now.seconds()) {
-                        let key = [Value::from(login), Value::from(limit.model.as_str())];
-                        tx.delete(&self.limits, &key)?;
-                    }
+            for limit in self.limits_in(tx, login)? {
+                if limit.noted_at < now && shows_room(report, limit.named(), now.seconds()) {
+                    let key = [Value::from(login), Value::from(limit.model.as_str())];
+                    tx.delete(&self.limits, &key)?;
                 }
-                for bucket in &report.buckets {
-                    tx.put(
-                        &self.buckets,
-                        &Reading {
-                            login: login.to_owned(),
-                            bucket_id: bucket.id.clone(),
-                            bucket: bucket.clone(),
-                        },
-                    )?;
-                }
+            }
+            for bucket in &report.buckets {
+                tx.put(
+                    &self.buckets,
+                    &Reading {
+                        login: login.to_owned(),
+                        bucket_id: bucket.id.clone(),
+                        bucket: bucket.clone(),
+                    },
+                )?;
             }
             Ok(())
         })?)
+    }
+
+    fn record_failure(&self, runs: &Runs, login: &str, failed: &Failure) -> Result<(), Error> {
+        let warned = Warned {
+            login: login.to_owned(),
+            reason: failed.reason.clone(),
+        };
+        let first = runs.store().write(|tx| -> Result<bool, coqui_db::Error> {
+            let now = tx.now()?;
+            let key = [Value::from(login)];
+            let retry_at = if failed.limited {
+                failed
+                    .retry_at
+                    .unwrap_or_else(|| now.seconds().saturating_add(RETRY_SECONDS))
+            } else {
+                0
+            };
+            let retry_at = tx
+                .get(&self.failures, &key)?
+                .map_or(retry_at, |old| retry_at.max(old.row.retry_at));
+            tx.put(
+                &self.failures,
+                &FailedRead {
+                    login: login.to_owned(),
+                    failed_at: now,
+                    reason: warned.reason.clone(),
+                    retry_at,
+                },
+            )?;
+            let key = [Value::from(login), Value::from(warned.reason.as_str())];
+            if tx.get(&self.warned, &key)?.is_some() {
+                return Ok(false);
+            }
+            tx.put(&self.warned, &warned)?;
+            Ok(true)
+        })?;
+        if first {
+            tracing::warn!(login = %super::seats::shown_login(login), "usage reading failed: {}", warned.reason);
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn seed(
+        &self,
+        runs: &Runs,
+        login: &str,
+        read: Result<&UsageReport, &str>,
+    ) -> Result<(), Error> {
+        match read {
+            Ok(report) => self.record(runs, login, report),
+            Err(why) => self.record_failure(runs, login, &Failure::from_response(None, Some(why))),
+        }
+    }
+}
+
+fn reading_lock(dir: &std::path::Path, login: &str) -> Result<std::fs::File, String> {
+    let name: String = Sha256::digest(login.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let path = dir.join(format!("{name}.lock"));
+    let refused = |why| format!("the home's usage-reading lock could not be opened: {why}");
+    std::fs::create_dir_all(dir).map_err(refused)?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(refused)?;
+    let until = std::time::Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err("another process is still reading this login".to_owned());
+            }
+            Err(std::fs::TryLockError::Error(why)) => return Err(refused(why)),
+        }
     }
 }
 
@@ -377,7 +627,11 @@ pub(crate) fn shows_room(report: &UsageReport, model: Option<&str>, now: i64) ->
         && widened
             .buckets
             .iter()
-            .any(|bucket| counted(bucket) && UsageReport::fraction_permille(bucket).is_some())
+            .any(|bucket| {
+                counted(bucket)
+                    && !matches!(bucket.refill, Refill::FixedWindow { resets_at: Some(at), .. } if at <= now)
+                    && UsageReport::fraction_permille(bucket).is_some()
+            })
         && policy::blocker(&Standing::new().usage(Usage::Known(widened)), model, now).is_none()
 }
 

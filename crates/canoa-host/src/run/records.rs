@@ -217,6 +217,7 @@ impl Runs {
         let readings = super::readings::Readings::new()?;
         store.attach(readings.schema())?;
         store.attach(readings.limits_schema())?;
+        store.attach(readings.failures_schema())?;
         Ok(Self { store, table })
     }
 

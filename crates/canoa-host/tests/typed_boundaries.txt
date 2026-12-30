@@ -238,7 +238,6 @@ crates/canoa-host/src/notify/hub.rs value_sig 1
 crates/canoa-host/src/notify/observer.rs json_parse 2
 crates/canoa-host/src/notify/observer.rs key_read 2
 crates/canoa-host/src/notify/observer.rs value_sig 1
-crates/canoa-host/src/options.rs json_macro 1
 crates/canoa-host/src/options/probe.rs json_macro 5
 crates/canoa-host/src/options/probe.rs json_parse 1
 crates/canoa-host/src/options/probe.rs key_read 5

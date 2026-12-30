@@ -435,11 +435,15 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
 /// `canoa accounts list`.
 pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
     let accounts = accounts_of(env.cfg())?;
-    // What each login had left is the home's last reading of it, kept by whichever process read it; none is read here, and a
-    // home with no runs' database has kept none, so none is made for the listing.
+    // Configured accounts show what the home kept. Login folders also make a reading when the home has none that serves,
+    // so a home with no runs' database gets one only when there is a folder to read.
+    let folders = super::login_folders::all(
+        env.cfg().config,
+        &super::matching::Catalogs::new(env.cfg().config),
+    );
     let runs = crate::run::dir(env.cfg().home.dir());
     let kept = runs.join(crate::run::records::FILE).exists();
-    let book = kept
+    let book = (kept || !folders.is_empty())
         .then(|| {
             crate::run::seats::SeatBook::open(&runs, "list", None)
                 .inspect_err(|error| tracing::warn!("no usage reading can be looked up: {error}"))
@@ -485,6 +489,7 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
                 let report = book
                     .as_ref()
                     .and_then(|book| book.reading(&login))
+                    .filter(|last| last.why.is_none())
                     .and_then(|last| last.report);
                 let now = crate::usage_splice::unix_now();
                 Typed(crate::model_families::of(&listed[at], report.as_ref(), now))
@@ -507,7 +512,7 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
                     None => line,
                 };
                 match &usage {
-                    Some(usage) if usage.age_seconds.is_some() => {
+                    Some(usage) if usage.age_seconds.is_some() || usage.failed.is_some() => {
                         format!("{line} {}", crate::run::standing::left_text(usage))
                     }
                     _ => line,
@@ -528,7 +533,10 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
             }
         }
     }
-    for line in login_folder_lines(env.cfg().config, &accounts, format) {
+    let lines = crate::run::readings::through_any(book.as_ref(), || {
+        login_folder_lines(env.cfg().config, &accounts, folders, format)
+    });
+    for line in lines {
         env.front.print(&line).map_err(Failed::run)?;
     }
     if format == Format::Text
@@ -562,23 +570,40 @@ struct FolderRow {
     /// Why what it has left could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     unread: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    usage: Option<crate::run::standing::Reading>,
 }
 
 /// The login folders, each with whether canoa.cfg names it and what its login has left, read as an entry of its agent would read it.
-fn login_folder_lines(config: &Config, accounts: &Arc<Accounts>, format: Format) -> Vec<String> {
-    let catalogs = super::matching::Catalogs::new(config);
-    super::login_folders::all(config, &catalogs)
+fn login_folder_lines(
+    config: &Config,
+    accounts: &Arc<Accounts>,
+    folders: Vec<super::login_folders::LoginFolder>,
+    format: Format,
+) -> Vec<String> {
+    folders
         .into_iter()
         .map(|folder| {
             let read =
                 crate::options::usage_in_folder(config, &folder.agent, &folder.folder, accounts);
+            let last = crate::run::readings::current().and_then(|book| {
+                let login = crate::kind::login_dir::usage_id(&folder.folder, &folder.agent);
+                book.reading(&login)
+            });
             let (left_permille, unread) = match &read {
                 Ok(report) => (
                     super::login_folders::left_permille(report),
                     (!report.supported)
                         .then(|| report.unsupported_because.clone().unwrap_or_default()),
                 ),
-                Err(why) => (None, Some(why.clone())),
+                Err(why) => (
+                    last.as_ref()
+                        .and_then(|last| last.report.as_ref())
+                        .and_then(super::login_folders::left_permille),
+                    last.as_ref()
+                        .and_then(|last| last.why.clone())
+                        .or_else(|| Some(why.clone())),
+                ),
             };
             let mut folder = folder;
             folder.folder = crate::share::plain(&folder.folder).into_owned();
@@ -586,6 +611,7 @@ fn login_folder_lines(config: &Config, accounts: &Arc<Accounts>, format: Format)
                 folder,
                 left_permille,
                 unread,
+                usage: last.map(|last| crate::run::standing::reading_of(Some(last))),
             };
             match format {
                 Format::Json => serde_json::to_string(&row).unwrap_or_default(),
@@ -594,10 +620,15 @@ fn login_folder_lines(config: &Config, accounts: &Arc<Accounts>, format: Format)
                         || format!("not in {}", canoa::brand::CONFIG_FILE),
                         |entry| format!("agent {entry}"),
                     );
-                    let left = row.left_permille.map_or_else(
-                        || "left unknown".to_owned(),
-                        |left| format!("{}.{}% left", left / 10, left % 10),
-                    );
+                    let left = if let Some(usage) = &row.usage {
+                        crate::run::standing::left_text(usage)
+                    } else if let Some(left) = row.left_permille {
+                        format!("{}.{}% left", left / 10, left % 10)
+                    } else if let Some(why) = &row.unread {
+                        format!("left unknown; the newest reading failed: {why}")
+                    } else {
+                        "left unknown".to_owned()
+                    };
                     format!(
                         "login-dir {} {} {named} {left}",
                         row.folder.agent,

@@ -1969,11 +1969,11 @@ fn with_no_role_a_run_goes_to_the_login_with_the_most_left_that_accounts_list_sh
             .to_owned()
     };
     assert!(
-        line_of(&ana).ends_with("agent claude-ana 10.0% left"),
+        line_of(&ana).contains("agent claude-ana 10.0% left (read "),
         "{listed}"
     );
     assert!(
-        line_of(&person).ends_with("agent claude-person 80.0% left"),
+        line_of(&person).contains("agent claude-person 80.0% left (read "),
         "{listed}"
     );
     let found = other.to_string_lossy().into_owned();
@@ -1982,7 +1982,10 @@ fn with_no_role_a_run_goes_to_the_login_with_the_most_left_that_accounts_list_sh
         .find(|line| line.starts_with("login-dir claude ") && line.contains(".claude-other"))
         .unwrap_or_else(|| panic!("no line for {found}: {listed}"));
     assert!(
-        other_line.ends_with(&format!("not in {} 50.0% left", canoa::brand::CONFIG_FILE)),
+        other_line.contains(&format!(
+            "not in {} 50.0% left (read ",
+            canoa::brand::CONFIG_FILE
+        )),
         "{listed}"
     );
     // The agent's own folder is its usual login, not one beside it.

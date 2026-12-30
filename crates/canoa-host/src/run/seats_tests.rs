@@ -304,12 +304,166 @@ fn a_reading_one_process_kept_is_what_another_lists_and_nothing_is_read_for_a_lo
     host.record_reading("work", Ok(&report));
     let kept = super::super::standing::kept_reading(&list, "work");
     assert!(kept.fresh, "{kept:?}");
+    let read_at = kept.read_at;
     assert_eq!(kept.windows.len(), 2, "{kept:?}");
     let text = super::super::standing::left_text(&kept);
     assert!(text.starts_with("25.0% left (read "), "{text}");
     host.record_reading("work", Err("the program could not be reached"));
+    let kept = super::super::standing::kept_reading(&list, "work");
+    assert!(!kept.fresh, "{kept:?}");
+    assert_eq!(kept.read_at, read_at, "the failure has its own timestamp");
+    assert_eq!(kept.windows.len(), 2, "{kept:?}");
+    let json = serde_json::to_value(&kept).expect("usage row");
+    assert_eq!(json["windows"][1]["left_permille"], 250);
+    assert!(json["age_seconds"].is_number());
+    assert!(json["failed"].is_string());
+    let text = super::super::standing::left_text(&kept);
+    assert!(text.starts_with("25.0% left"), "{text}");
+    assert!(text.contains("the newest reading failed"), "{text}");
+}
+
+#[test]
+fn a_reading_one_process_kept_counts_only_windows_that_have_not_reset() {
+    use coqui_acp_api::Refill;
+
+    let dir = super::super::tests::scratch("seats-reading-reset");
+    let host = book(&dir, "host");
+    let list = book(&dir, "list");
+    let now = crate::usage_splice::unix_now();
+    let mut hour = window("hour", &[], 100);
+    hour.refill = Refill::FixedWindow {
+        length: None,
+        resets_at: Some(now + 30),
+    };
+    let mut week = window("week", &[], 82);
+    week.refill = Refill::FixedWindow {
+        length: None,
+        resets_at: Some(now + 60),
+    };
+    host.record_reading(LOGIN, Ok(&report(vec![hour, week])));
+    host.record_reading(LOGIN, Err("the server could not be reached"));
+    let last = list.reading(LOGIN).expect("an attempt");
+    let report = last.report.expect("the earlier reading");
+    assert!(super::super::readings::blocker(&report, None, now).is_some());
+    assert!(super::super::readings::shows_room(&report, None, now + 30));
+    assert!(!super::super::readings::shows_room(&report, None, now + 60));
+}
+
+#[test]
+fn a_reading_one_process_kept_is_waited_for_by_one_that_asks_meanwhile() {
+    let dir = super::super::tests::scratch("seats-reading-meanwhile");
+    let (inside, entered) = std::sync::mpsc::channel();
+    let home = dir.clone();
+    let first = std::thread::spawn(move || {
+        book(&home, "first")
+            .ask_usage("work", false, || {
+                inside.send(()).expect("the second asks now");
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                Ok(crate::options::UsageRead {
+                    report: report(vec![window("week", &[], 82)]),
+                    account: None,
+                    keep: true,
+                })
+            })
+            .map(|read| read.report.buckets[0].used)
+    });
+    entered.recv().expect("the first is asking");
+    let second = book(&dir, "second")
+        .ask_usage("work", false, || {
+            panic!("one process asks the provider at a time")
+        })
+        .map(|read| read.report.buckets[0].used);
+    assert_eq!(second, Ok(Some(82)));
+    assert_eq!(first.join().expect("no panic"), Ok(Some(82)));
+}
+
+#[test]
+fn a_reading_one_process_kept_holds_the_next_one_off_only_after_a_429() {
+    let dir = super::super::tests::scratch("seats-reading-retry");
+    let host = book(&dir, "host");
+    let now = crate::usage_splice::unix_now();
+    host.record_reading("work", Err("the server answered status 429"));
+    let until = host.reading("work").and_then(|last| last.retry_at);
+    assert!(until.is_some_and(|until| until > now), "{until:?}");
     assert!(
-        super::super::standing::left_text(&super::super::standing::kept_reading(&list, "work"))
-            .starts_with("left unknown (read "),
+        host.ask_usage("work", true, || panic!("asked again too soon"))
+            .is_err()
     );
+    host.record_reading("home", Err("the server could not be reached"));
+    let again = host
+        .ask_usage("home", true, || {
+            Ok(crate::options::UsageRead {
+                report: report(vec![window("week", &[], 82)]),
+                account: None,
+                keep: true,
+            })
+        })
+        .map(|read| read.report.buckets[0].used);
+    assert_eq!(
+        again,
+        Ok(Some(82)),
+        "a refresh after any other failure asks"
+    );
+}
+
+#[test]
+fn a_reading_one_process_kept_serves_a_login_folder_listing() {
+    let dir = crate::pools::gather::tests::Dir::new();
+    let folder = dir.0.join("login");
+    std::fs::create_dir(&folder).expect("login folder");
+    let host = book(&dir.0.join("runs"), "host");
+    let list = book(&dir.0.join("runs"), "list");
+    let harness = "stand-in";
+    let login = crate::kind::login_dir::usage_id(&folder, harness);
+    host.record_reading(&login, Ok(&report(vec![window("week", &[], 82)])));
+    let config = crate::config::Config::from_str_in("", &dir.0).expect("empty configuration");
+    let root = dir.0.join("accounts");
+    let store = crate::accounts::Accounts::with_store(
+        root.clone(),
+        Box::new(crate::accounts::store::FileStore::new(root)),
+    )
+    .expect("account store");
+    let report = super::super::readings::through(&list, || {
+        crate::options::usage_in_folder(&config, harness, &folder, &store)
+    })
+    .expect("the listing used the reading from the other book");
+    assert_eq!(report.buckets[0].used, Some(82));
+}
+
+#[test]
+fn a_reading_one_process_kept_warns_once_per_login_and_reason_with_safe_text() {
+    struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("log writer").extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let dir = crate::pools::gather::tests::Dir::new();
+    let first = book(&dir.0, "first");
+    let second = book(&dir.0, "second");
+    let bytes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let captured = Arc::clone(&bytes);
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || Capture(Arc::clone(&captured)))
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let reason =
+            "the server answered status 503 at https://example.invalid/?token=sample-secret";
+        first.record_reading("ana", Err(reason));
+        second.record_reading("ana", Err(reason));
+        second.record_reading("person", Err(reason));
+        first.record_reading("ana", Err("the server answered status 502"));
+    });
+    let log = String::from_utf8(bytes.lock().expect("log").clone()).expect("text");
+    assert_eq!(log.matches("WARN").count(), 3, "{log}");
+    assert_eq!(log.matches("HTTP 503").count(), 2, "{log}");
+    assert_eq!(log.matches("HTTP 502").count(), 1, "{log}");
+    assert!(!log.contains("sample-secret"), "{log}");
+    assert!(!log.contains("https://"), "{log}");
 }

@@ -436,38 +436,15 @@ pub(crate) fn not_modified(
     if let Some(tags) = none_match {
         return tag_matches(tags, &file.tag);
     }
-    let (Some(since), Some(changed)) = (modified_since.and_then(parse_http_date), file.modified)
-    else {
+    let (Some(since), Some(changed)) = (
+        modified_since.and_then(crate::utc::parse_http_date),
+        file.modified,
+    ) else {
         return false;
     };
     changed
         .duration_since(SystemTime::UNIX_EPOCH)
         .is_ok_and(|changed| changed.as_secs() <= since)
-}
-
-/// Seconds since the epoch of a date in the form [`http_date`] writes (`Sun, 06 Nov 1994 08:49:37 GMT`); any other form is
-/// not understood, and the file is sent.
-pub(super) fn parse_http_date(text: &str) -> Option<u64> {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mut parts = text.split_ascii_whitespace();
-    parts.next()?.strip_suffix(',')?;
-    let day: u64 = parts.next()?.parse().ok()?;
-    let month_name = parts.next()?;
-    let month = MONTHS.iter().position(|each| *each == month_name)? as u64 + 1;
-    let year: u64 = parts.next()?.parse().ok()?;
-    let mut clock = parts.next()?.split(':');
-    let hour: u64 = clock.next()?.parse().ok()?;
-    let minute: u64 = clock.next()?.parse().ok()?;
-    let second: u64 = clock.next()?.parse().ok()?;
-    if parts.next()? != "GMT" || parts.next().is_some() || clock.next().is_some() {
-        return None;
-    }
-    if !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 || year < 1970 {
-        return None;
-    }
-    crate::utc::unix_from_ymdhms(year, month, day, hour, minute, second)
 }
 
 /// Whether an `If-None-Match` value names `tag`, compared weakly as a `GET` is.

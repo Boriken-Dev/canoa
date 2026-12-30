@@ -108,6 +108,9 @@ const ALLOWED: &[(&str, &str)] = &[
     // The account this thread works for and the way it leaves by, for the length of that work
     ("network/routes/way.rs", "thread_local! {"),
     ("network/routes/way.rs", "static UNDER:"),
+    // The HTTP status and retry time of the usage reading on this thread.
+    ("network/reader.rs", "std::thread_local! {"),
+    ("network/reader.rs", "static USAGE_RESPONSE:"),
     // What each connection of each verified peer unlocked, with its lease: process-wide like the leases, ended with the connection
     ("network/routes/unlocks.rs", "static UNLOCKED:"),
     // The request to end this process took, and the one thread that ends it: a process has one of each

@@ -91,6 +91,31 @@ pub(crate) fn http_date(at: SystemTime) -> String {
     )
 }
 
+/// Seconds since the epoch of a date in the form [`http_date`] writes (`Sun, 06 Nov 1994 08:49:37 GMT`); any other form is
+/// not understood, and the file is sent.
+pub(crate) fn parse_http_date(text: &str) -> Option<u64> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut parts = text.split_ascii_whitespace();
+    parts.next()?.strip_suffix(',')?;
+    let day: u64 = parts.next()?.parse().ok()?;
+    let month_name = parts.next()?;
+    let month = MONTHS.iter().position(|each| *each == month_name)? as u64 + 1;
+    let year: u64 = parts.next()?.parse().ok()?;
+    let mut clock = parts.next()?.split(':');
+    let hour: u64 = clock.next()?.parse().ok()?;
+    let minute: u64 = clock.next()?.parse().ok()?;
+    let second: u64 = clock.next()?.parse().ok()?;
+    if parts.next()? != "GMT" || parts.next().is_some() || clock.next().is_some() {
+        return None;
+    }
+    if !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 || year < 1970 {
+        return None;
+    }
+    unix_from_ymdhms(year, month, day, hour, minute, second)
+}
+
 /// Converts a UTC `(year, month, day, hour, minute, second)` (year >= 1970) to Unix seconds.
 pub(crate) fn unix_from_ymdhms(
     year: u64,

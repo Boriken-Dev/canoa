@@ -1415,7 +1415,7 @@ What a login has left is read before a pick and kept in the same database for ev
 {{ program }} roles --spent --project site --since 7d   # the runs of a project by member, and what those that said spent
 ```
 
-A run's project is `--project`, else the name of the folder holding `.git` above `--cwd`. A runner does not yet record what a run spent, so `--spent` counts the runs and says how many said nothing of their spend. `{{ program }} accounts list` ends each account's line with what its login had left by the last reading and how old that is.
+A run's project is `--project`, else the name of the folder holding `.git` above `--cwd`. A runner does not yet record what a run spent, so `--spent` counts the runs and says how many said nothing of their spend. `{{ program }} accounts list` ends each account's line with what its login had left by the last reading and how old that is. When a newer reading fails, the older figures stay, followed by why it failed, and a member is still picked by them, counting only the windows that have not reset since. A refusal for asking too often (429) is not asked again before the time its answer names (30 seconds when it names none).
 
 A run uses the login its row names (`login`: the account, or `local:AGENT` for the agent's own login, or `local:AGENT:FOLDER` for the entry's `login_dir`, the folder shown by its plain path). For an entry with no `login_dir`, the agent's home variable and its credential variables that come from the shell that started the run (`CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY`, `CODEX_HOME`, ...) are taken out, as for an entry with one, unless {{ config_file }} sets them; when the host cannot read which variables those are, the run is refused rather than started with them.
 

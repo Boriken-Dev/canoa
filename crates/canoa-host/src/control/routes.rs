@@ -910,7 +910,11 @@ impl Control {
         if caller.keep_rule() == canoa::destination::Keep::Settings {
             accounts.check_named(method, params)?;
         }
-        accounts.call(method, params)
+        if method == "pools/turn" {
+            crate::run::readings::through_any(self.seats.as_ref(), || accounts.call(method, params))
+        } else {
+            accounts.call(method, params)
+        }
     }
 
     /// `routes/list`, `routes/test`, `routes/unlock` and `routes/lock`: the methods that depend on the connection they came on.
@@ -1089,6 +1093,7 @@ impl Control {
             "usage/read" => usage_read::call(
                 self.accounts()?,
                 self.usage.as_deref(),
+                self.seats.as_deref(),
                 &self.usage_cache,
                 params,
             ),
