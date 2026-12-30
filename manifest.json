@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 8,
         "example": 144,
-        "test": 540
+        "test": 542
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4392,49 +4392,49 @@
         "mode": "checkout",
         "package": "cabuya",
         "path": "bindings/dart/cabuya",
-        "ref": "f4ed5d981644f96dcca03a896f8ebab29f660b82",
+        "ref": "8ae5fbe8c9e9ef1893b1d691393b61ede06858d9",
         "url": "https://github.com/Boriken-Dev/cabuya.git"
       },
       {
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "152207eda00fb9018b0b1a562d711e2f39b31f35",
+        "ref": "64fa3b873308356298830c9fa69218dcf8c1cb58",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "caney_core",
         "path": "packages/caney_core",
-        "ref": "152207eda00fb9018b0b1a562d711e2f39b31f35",
+        "ref": "64fa3b873308356298830c9fa69218dcf8c1cb58",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "80363b3c475db8281f695aa93f36fbd524bcbdb0",
+        "ref": "d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "80363b3c475db8281f695aa93f36fbd524bcbdb0",
+        "ref": "d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "80363b3c475db8281f695aa93f36fbd524bcbdb0",
+        "ref": "d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_aos",
         "path": "dart",
-        "ref": "482b83bf0d73f4f2b6315626dc00fda1a94f33b8",
+        "ref": "b73563b1d09c405f38636d396774a60c5c885b19",
         "url": "https://github.com/Boriken-Dev/coqui-aos.git"
       },
       {
@@ -4644,7 +4644,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "22b929523a554fa4187b4abddbc496328b34be1f",
+  "sourceCommit": "e526b1331c0a189fe7ce85266bda77266ebbc3e0",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8519,7 +8519,7 @@
       "crates": 837,
       "gitSources": 28,
       "lock": "Cargo.lock",
-      "lockSha256": "68fe1ed7398c021c390f2f7917fdfc41cae5473f8f0499e3ad755d19831323de"
+      "lockSha256": "d29472d9ba7ff7270f696976ab7aae6a6951501740fa9473fc795ff552e1dad8"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
@@ -8531,13 +8531,13 @@
       "crates": 0,
       "gitSources": 1,
       "lock": "app/tool/guatiao_wasm.lock",
-      "lockSha256": "63dc70e8b05a88447390eecc11dba0e26d6f5d189b5554169eabfbba64c1d16d"
+      "lockSha256": "4149a19bcbd3fd94f61948243469098ec9d4bd77a30637760d032422e48a1d2c"
     },
     "crates-web_noise": {
       "crates": 69,
       "gitSources": 3,
       "lock": "app/tool/noise_wasm.lock",
-      "lockSha256": "3d8de95bc7577c5b94411de50fa8b1cf3d417296897dd57ca31f8390eb7ae426"
+      "lockSha256": "42e61f84684d63d5182911acfbbd12338373c90e3acf6164aecfc85dfd9a4338"
     },
     "crates-web_whisper": {
       "crates": 164,
