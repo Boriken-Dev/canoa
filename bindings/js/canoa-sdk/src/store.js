@@ -39,7 +39,7 @@ export class StoreExtension extends Provider {
 
 /**
  * A provider that knows one program: where its copies are, what is newest, how it installs. Override `info()` (the `StoreInfo`:
- * `program`, `endpoints`, `serves`, `summary`, `icon`, `commands`) and the four slots `program`, `latest`, `plan` and `apply`, as
+ * `program`, `endpoints`, `sources`, `serves`, `summary`, `icon`, `commands`) and the four slots `program`, `latest`, `plan` and `apply`, as
  * `canoa.store.kinds.json` describes them. Every one is required and synchronous; a slot takes the host's objects (`spawner`,
  * `tools`, `prompter`) and the provider owns and destroys them. A slot left in place refuses with `Unsupported`.
  */

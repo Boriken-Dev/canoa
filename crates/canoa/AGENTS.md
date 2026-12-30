@@ -912,7 +912,9 @@ Every method is required and synchronous. Every object a method is handed is the
 - `describe`: cheap, the same on every call. `StoreInfo.program` is the folder name (`[a-z0-9-]{1,64}`, `is_program_name`); `endpoints`
   are the `https` origins the host lets a download or a redirect reach; `services` are the `https` places the program itself reaches
   while it runs (a package registry), which the host asks the system's proxy about for the programs it starts and no download may
-  reach; `serves` names the `acp_harness` provider ids and the
+  reach; `sources: Vec<Source { uri, platform: Option<Platform> }>` (`Source::new(uri)`, none by default) are addresses, each within
+  `endpoints`, that the host asks for their first byte to say whether an install's download answers (`store/source_check`): a store
+  that declares none has the host ask for the files of the plan an install would be; `serves` names the `acp_harness` provider ids and the
   settings (`when`) that select the program. `summary` is a sentence for the page that opens it; `icon` names one of the glyphs the
   application draws, `STORE_GLYPHS` (`nodes`, `indent`, `crucible`, `brackets`, `chip`, `branch`, `prompt`, `speaker`: plain pictures that suggest what a runtime is
   for, none a project's logo), and an unknown name or none draws the generic icon; `commands` are the names the host's copy puts on the

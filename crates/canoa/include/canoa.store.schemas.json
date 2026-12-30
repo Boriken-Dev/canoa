@@ -113,6 +113,46 @@
         "description": "The `https` places the program itself reaches while it runs, beyond where it is fetched from (a package registry): the host asks the system's proxy about each, to choose the proxy a program is started with. They are not endpoints: a download is never let reach them.",
         "default": []
       },
+      "sources": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string",
+              "description": "An address the host asks for its first byte, such as a file the publisher always serves."
+            },
+            "platform": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "os": {
+                  "type": "string",
+                  "description": "`windows`, `linux` or `macos`."
+                },
+                "arch": {
+                  "type": "string",
+                  "description": "`x86_64` or `aarch64`."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "os",
+                "arch"
+              ],
+              "description": "The platform it is for; none is every platform."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "uri"
+          ]
+        },
+        "description": "Where an install fetches from, for the host to say whether it answers before the person presses Install. Each is in `endpoints`. None has the host ask for the files of the plan an install would be, which reads the publisher's list.",
+        "default": []
+      },
       "catalogs": {
         "type": [
           "object",

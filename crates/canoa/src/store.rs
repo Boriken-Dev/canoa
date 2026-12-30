@@ -128,6 +128,28 @@ pub const STORE_GLYPHS: [&str; 8] = [
     "nodes", "indent", "crucible", "brackets", "chip", "branch", "prompt", "speaker",
 ];
 
+/// One place an install fetches from, in [`StoreInfo::sources`].
+#[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[non_exhaustive]
+pub struct Source {
+    /// An address the host asks for its first byte, such as a file the publisher always serves.
+    pub uri: String,
+    /// The platform it is for; none is every platform.
+    pub platform: Option<Platform>,
+}
+
+impl Source {
+    /// The place `uri`, for `platform` alone when one is given.
+    #[must_use]
+    pub fn new(uri: impl Into<String>, platform: Option<Platform>) -> Self {
+        Self {
+            uri: uri.into(),
+            platform,
+        }
+    }
+}
+
 /// Who a store's program is, from [`ProgramStore::describe`]. Cheap, and the same on every call.
 #[derive(ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
@@ -169,6 +191,10 @@ pub struct StoreInfo {
     /// download is never let reach them.
     #[map(default)]
     pub services: Vec<String>,
+    /// Where an install fetches from, for the host to say whether it answers before the person presses Install. Each is in
+    /// `endpoints`. None has the host ask for the files of the plan an install would be, which reads the publisher's list.
+    #[map(default)]
+    pub sources: Vec<Source>,
     /// What the program's store calls its catalogs and the ones its extension registers for it: where its releases are listed
     /// (`canoa.releases/1`). None for a store whose releases the recipe reads itself.
     pub catalogs: Option<extension::CatalogWords>,
@@ -779,6 +805,7 @@ impl StoreInfo {
             channels: Vec::new(),
             endpoints: Vec::new(),
             services: Vec::new(),
+            sources: Vec::new(),
             catalogs: None,
         }
     }

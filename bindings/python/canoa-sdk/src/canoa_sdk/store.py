@@ -96,7 +96,7 @@ class StoreExtension(WithForm, provide.Provider, kinds.StoreExtension):
 class ProgramStore(WithForm, provide.Provider, kinds.ProgramStore, abstract=True):
     """A provider that knows one program: where its copies are, what is newest, how it installs.
 
-    Override `info()` (the `StoreInfo` as a map: `program`, `endpoints`, `serves`, `summary`, `icon`, `commands`) and the four
+    Override `info()` (the `StoreInfo` as a map: `program`, `endpoints`, `sources`, `serves`, `summary`, `icon`, `commands`) and the four
     slots `program`, `latest`, `plan` and `apply`, as `canoa.store.kinds.json` describes them. Every one is required and
     synchronous; a slot takes the host's objects (`spawner`, `tools`, `prompter`) and the provider owns and destroys them.
     """
