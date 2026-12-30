@@ -196,28 +196,36 @@ void main() {
     expect(asked, [null, 'found', null], reason: 'the account is gone: the machine\'s own login lists again');
   });
 
-  test('a failed, empty, or id-less refresh keeps the last good model list with its age and reason', () async {
+  test('the host\'s answer stands, and only a host that cannot be asked leaves the list held', () async {
     SourceChoices next = fixtureChoices('Claude')!;
+    var unreachable = false;
     final store = SessionStore()
       ..choicesLoader = ((source) async => next)
-      ..accountChoicesLoader = ((source, account) async => next)
+      ..accountChoicesLoader = ((source, account) async => unreachable ? throw StateError('the link ended') : next)
       ..defaultAccountOf = (source) => 'work';
     final draft = store.createDraft(source: claude);
     await Future<void>.delayed(const Duration(milliseconds: 20));
     final goodIds = [for (final m in store.choicesFor(draft)!.models) m.id];
     expect(goodIds, isNotEmpty);
 
-    // Empty list (data: [])
-    next = SourceChoices.parse(jsonEncode({'known': true, 'models': <Object?>[]}))!;
+    // The host was not reached: what is held stays, with why and how old.
+    unreachable = true;
     await store.askChoicesAgain(claude);
-    final afterEmpty = store.choicesFor(draft)!;
-    expect(afterEmpty.known, isTrue);
-    expect(afterEmpty.isStale, isTrue);
-    expect(afterEmpty.staleBecause, contains('empty'));
-    expect(afterEmpty.ageSeconds, isNotNull);
-    expect([for (final m in afterEmpty.models) m.id], goodIds);
+    final kept = store.choicesFor(draft)!;
+    expect(kept.isStale, isTrue);
+    expect(kept.staleBecause, contains('the link ended'));
+    expect(kept.ageSeconds, isNotNull);
+    expect([for (final m in kept.models) m.id], goodIds);
+    unreachable = false;
 
-    // Rows without ids
+    // The host answered that it knows no list: it holds its own earlier one when that still counts, so this one goes.
+    next = const SourceChoices(known: false, unknownKind: UnknownKind.failed, unknownBecause: 'HTTP 500');
+    await store.askChoicesAgain(claude);
+    expect(store.choicesFor(draft)!.known, isFalse);
+    expect(store.choicesFor(draft)!.models, isEmpty);
+    expect(store.choicesFor(draft)!.unknownBecause, 'HTTP 500');
+
+    // A list with nothing in it, or only rows without ids, is a failure.
     next = SourceChoices.parse(jsonEncode({
       'known': true,
       'models': [
@@ -226,19 +234,68 @@ void main() {
       ],
     }))!;
     await store.askChoicesAgain(claude);
-    final afterIdless = store.choicesFor(draft)!;
-    expect(afterIdless.known, isTrue);
-    expect(afterIdless.isStale, isTrue);
-    expect([for (final m in afterIdless.models) m.id], goodIds);
+    final empty = store.choicesFor(draft)!;
+    expect(empty.known, isFalse);
+    expect(empty.unknownKind, UnknownKind.failed);
+    expect(empty.unknownBecause, 'The provider returned an empty model list');
+  });
 
-    // Explicit failure (500)
-    next = const SourceChoices(known: false, unknownKind: UnknownKind.failed, unknownBecause: 'HTTP 500');
-    await store.askChoicesAgain(claude);
-    final after500 = store.choicesFor(draft)!;
-    expect(after500.known, isTrue);
-    expect(after500.isStale, isTrue);
-    expect(after500.staleBecause, 'HTTP 500');
-    expect([for (final m in after500.models) m.id], goodIds);
+  test('two asks of one source are one, and an old list is not asked for again at once', () async {
+    var asked = 0;
+    var answer = Completer<SourceChoices?>();
+    final stale = SourceChoices.parse(jsonEncode({...claudeAnswer, 'stale_because': 'HTTP 500', 'age_seconds': 900}))!;
+    final store = SessionStore()
+      ..choicesLoader = ((source) {
+        asked++;
+        return answer.future;
+      });
+    store.createDraft(source: claude);
+    answer.complete(stale);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, 1);
+
+    // What the host says of accounts changes often: an old list is not asked for again each time.
+    store.accountsChanged();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, 1);
+
+    // The person asks twice before the host answers.
+    answer = Completer<SourceChoices?>();
+    final first = store.askChoicesAgain(claude);
+    final second = store.askChoicesAgain(claude);
+    expect(store.isAskingChoices(claude), isTrue);
+    answer.complete(fixtureChoices('Claude'));
+    await Future.wait([first, second]);
+    expect(asked, 2);
+    expect(store.choicesOf(claude)!.isStale, isFalse);
+  });
+
+  testWidgets('a list not read again while a chat holds the account is not shown as a fault', (tester) async {
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final held = SourceChoices.parse(jsonEncode({
+      ...claudeAnswer,
+      'stale_because': 'in use by a chat',
+      'not_read': 'in_use',
+      'age_seconds': 900,
+      'listed_at': nowSeconds - 900,
+    }))!;
+    final agent = OptionsAgent(modes: OptionsAgent.claudeModes);
+    await pumpApp(tester, _store(), linked: agent.openLink, askChoices: (source) async => held);
+    await newSession(tester);
+    await chooseSource(tester, 'Claude');
+    await openFolder(tester);
+    await settle(tester);
+
+    final pill = find.byKey(const Key('option-model'));
+    final tooltip = tester.widget<Tooltip>(find.descendant(of: pill, matching: find.byType(Tooltip)));
+    expect(tooltip.message, 'Models read 15m ago. The account is in use by a chat.');
+    expect(find.descendant(of: pill, matching: find.byIcon(Icons.warning_amber_rounded)), findsNothing);
+
+    await tester.tap(pill);
+    await settle(tester);
+    expect(find.text('These models were read 15m ago. The account is in use by a chat.'), findsOneWidget);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+    await finish(tester);
   });
 
   testWidgets('a stale model list shows both its age and the failure reason in the composer and picker', (tester) async {

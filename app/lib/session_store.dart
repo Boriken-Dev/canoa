@@ -48,6 +48,7 @@ import 'permissions/permission_rules.dart';
 import 'roles/role_models.dart';
 import 'roles/roles_controller.dart' show RolesController;
 import 'profile/report.dart';
+import 'l10n/app_text.dart';
 import 'sources/source_choices.dart';
 import 'sources/source_options.dart';
 import 'sources/sources.dart';
@@ -232,7 +233,9 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   /// The account each held answer in [_choices] was given for, by [sourceKey]; null for the machine's own login.
   final Map<String, String?> _answeredAs = {};
   final Map<String, int> _asks = {};
-  final Set<String> _asking = {};
+
+  /// The ask under way for each source, which a second ask of it joins.
+  final Map<String, Future<void>> _asking = {};
   bool _disposed = false;
 
   /// What [source]'s provider listed before a session starts; null while it has not said.
@@ -275,7 +278,7 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
 
   /// Whether the host is being asked for [source]'s choices now: the composer says it is listing them.
   bool isAskingChoices(AgentSource source) =>
-      _asking.contains(sourceKey(source));
+      _asking.containsKey(sourceKey(source));
 
   Future<SourceChoices?> _loadChoices(
     AgentSource source,
@@ -288,61 +291,55 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
     return choicesLoader?.call(source);
   }
 
-  /// Combines a newly fetched listing [got] with [previous] (when both belong to the same account) so a failed or empty answer
-  /// never replaces a previously good model list.
-  static SourceChoices _mergeChoices(SourceChoices? previous, SourceChoices got, DateTime now) {
-    final hasChoices = got.models.isNotEmpty || got.modes.isNotEmpty;
-    final previousGood = previous != null && previous.known && (previous.models.isNotEmpty || previous.modes.isNotEmpty);
-    final badAnswer = !got.known || (!hasChoices && !got.signedOut);
-    if (badAnswer && got.unknownKind != UnknownKind.notInstalled && !got.signedOut && previousGood) {
-      return previous.keptOnFailure(got.unknownBecause ?? 'the provider returned an empty model list', now);
-    }
-    if (got.known && !hasChoices && !got.signedOut) {
-      return SourceChoices(
-        known: false,
-        unknownKind: UnknownKind.failed,
-        unknownBecause: got.unknownBecause ?? 'the provider returned an empty model list',
-        programVersion: got.programVersion,
-        cacheLifetime: got.cacheLifetime,
-        cacheLifetimeSetting: got.cacheLifetimeSetting,
-        cacheChoices: got.cacheChoices,
-        members: got.members,
-        fetchedAt: now,
-      );
-    }
-    return got.at(now);
+  /// What is held of the host's answer [got]: the answer as it is, since it carries the host's own earlier list and why. A list
+  /// with nothing in it is a failure.
+  static SourceChoices _answered(SourceChoices got, DateTime now) {
+    if (!got.known || got.signedOut || got.models.isNotEmpty || got.modes.isNotEmpty) return got.at(now);
+    return SourceChoices(
+      known: false,
+      unknownKind: UnknownKind.failed,
+      unknownBecause: got.unknownBecause ?? AppText.current('composer.models_empty'),
+      programVersion: got.programVersion,
+      cacheLifetime: got.cacheLifetime,
+      cacheLifetimeSetting: got.cacheLifetimeSetting,
+      cacheChoices: got.cacheChoices,
+      members: got.members,
+      fetchedAt: now,
+    );
   }
 
   /// Asks for [source]'s choices as [account] (the source's default when null) unless they are held for that account and
   /// recent, or being asked now. A source whose provider cannot say, or a host that cannot be asked, leaves the composer
-  /// saying why, or that its choices come after the agent starts. A failed or empty answer never replaces a good list for the
-  /// same account.
+  /// saying why, or that its choices come after the agent starts.
   void _askChoices(AgentSource? source, {String? account}) {
     if (choicesLoader == null || source == null) return;
     final key = sourceKey(source);
     final asked = account ?? defaultAccountOf?.call(source);
     final as = asked == machineLogin ? null : asked;
-    final held = _choices[key];
-    final same = _askedAs.containsKey(key) && _askedAs[key] == as && _answeredAs[key] == as;
-    if (same && _asking.contains(key)) return;
-    if (same &&
-        held != null &&
-        !held.isStale &&
-        DateTime.now().difference(held.fetchedAt) < choicesLife) {
-      return;
+    if (_askedAs.containsKey(key) && _askedAs[key] == as) {
+      if (_asking.containsKey(key)) return;
+      final held = _answeredAs[key] == as ? _choices[key] : null;
+      if (held != null && DateTime.now().difference(held.fetchedAt) < (held.isStale ? staleChoicesLife : choicesLife)) {
+        return;
+      }
     }
+    unawaited(_ask(source, as));
+  }
+
+  /// Asks the host for [source]'s choices as [as] and holds what it answers. A host that cannot be asked leaves a good list
+  /// held for that account, marked with the reason.
+  Future<void> _ask(AgentSource source, String? as) {
+    final key = sourceKey(source);
     _askedAs[key] = as;
     final mine = _asks[key] = (_asks[key] ?? 0) + 1;
-    _asking.add(key);
-    unawaited(() async {
+    return _asking[key] = () async {
       try {
         final got = await _loadChoices(source, as);
         if (got != null && !_disposed && _asks[key] == mine) {
-          final previous = _answeredAs[key] == as ? _choices[key] : null;
-          final merged = _mergeChoices(previous, got, DateTime.now());
-          _choices[key] = merged;
+          final held = _answered(got, DateTime.now());
+          _choices[key] = held;
           _answeredAs[key] = as;
-          if (!merged.isStale) _dropUnlistedModels(key, as, merged);
+          if (!held.isStale) _dropUnlistedModels(key, as, held);
           _settlePresets();
         }
       } catch (error) {
@@ -352,14 +349,15 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
         if (!_disposed && _asks[key] == mine) {
           final previous = _answeredAs[key] == as ? _choices[key] : null;
           if (previous != null && previous.known && (previous.models.isNotEmpty || previous.modes.isNotEmpty)) {
-            _choices[key] = previous.keptOnFailure(reasonOf(error), DateTime.now());
+            final now = DateTime.now();
+            _choices[key] = previous.keptOnFailure(reasonOf(error), now).at(now);
           }
         }
       } finally {
         if (_asks[key] == mine) _asking.remove(key);
         if (!_disposed) notifyListeners();
       }
-    }());
+    }();
   }
 
   /// A draft that runs on [account] and holds a model its choices do not list is taken back to the agent's own: an account lists
@@ -376,35 +374,15 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
     }
   }
 
-  /// Asks the host for [source]'s choices again now, whatever is held, and tells whoever listens; what it answers, or what was
-  /// held (marked stale with the reason) when the host cannot be asked or answers empty.
+  /// Asks the host for [source]'s choices again now, whatever is held, joining an ask already under way; what is held once it
+  /// has answered.
   Future<SourceChoices?> askChoicesAgain(AgentSource source) async {
     if (choicesLoader == null) return choicesOf(source);
     final key = sourceKey(source);
     final as = _askedAs.containsKey(key)
         ? _askedAs[key]
         : defaultAccountOf?.call(source);
-    final effective = as == machineLogin ? null : as;
-    _askedAs[key] = effective;
-    final previous = _answeredAs[key] == effective ? _choices[key] : null;
-    try {
-      final got = await _loadChoices(source, effective);
-      if (got != null && !_disposed) {
-        final merged = _mergeChoices(previous, got, DateTime.now());
-        _choices[key] = merged;
-        _answeredAs[key] = effective;
-        if (!merged.isStale) _dropUnlistedModels(key, effective, merged);
-        notifyListeners();
-      }
-    } catch (error) {
-      debugPrint(
-        '${Brand.name}: choices of ${source.label} could not be asked: ${reasonOf(error)}',
-      );
-      if (!_disposed && previous != null && previous.known && (previous.models.isNotEmpty || previous.modes.isNotEmpty)) {
-        _choices[key] = previous.keptOnFailure(reasonOf(error), DateTime.now());
-        notifyListeners();
-      }
-    }
+    await (_asking[key] ?? _ask(source, as == machineLogin ? null : as));
     return choicesOf(source);
   }
 

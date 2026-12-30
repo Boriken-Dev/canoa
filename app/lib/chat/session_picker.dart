@@ -433,15 +433,15 @@ class _SessionPickerState extends State<SessionPicker> {
           key: const Key('picker-models-stale'),
           padding: const EdgeInsets.only(bottom: 4),
           child: Row(children: [
-            Icon(Icons.warning_amber_rounded, size: 15, color: Theme.of(context).colorScheme.tertiary),
+            Icon(choices.isInUse ? Icons.info_outline : Icons.warning_amber_rounded, size: 15, color: choices.isInUse ? Theme.of(context).colorScheme.onSurfaceVariant : Theme.of(context).colorScheme.tertiary),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                context.t('picker.models_stale', {
+                context.t(choices.isInUse ? 'picker.models_in_use' : 'picker.models_stale', {
                   'age': readAgo(context, choices.staleAgeSeconds(DateTime.now())),
                   'because': choices.staleBecause!,
                 }),
-                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.tertiary),
+                style: TextStyle(fontSize: 12, color: choices.isInUse ? Theme.of(context).colorScheme.onSurfaceVariant : Theme.of(context).colorScheme.tertiary),
               ),
             ),
             if (source != null)

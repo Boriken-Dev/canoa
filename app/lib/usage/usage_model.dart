@@ -115,12 +115,12 @@ final class ModelFamily {
 
 /// The model families a host lists for an account, from the account's own model list.
 final class AccountModels {
-  const AccountModels({this.families = const [], this.unknownBecause, this.staleBecause, this.ageSeconds});
+  const AccountModels({this.families = const [], this.unknownBecause, this.staleBecause, this.ageSeconds, this.notRead});
 
   /// The `models` member of a row, or null when it has none.
   static AccountModels? parse(Object? json) {
     if (json is! Map) return null;
-    final families = json['families'], unknown = json['unknown_because'], stale = json['stale_because'], age = json['age_seconds'];
+    final families = json['families'], unknown = json['unknown_because'], stale = json['stale_because'], age = json['age_seconds'], notRead = json['not_read'];
     return AccountModels(
       families: [
         for (final each in families is List ? families : const [])
@@ -130,6 +130,7 @@ final class AccountModels {
       unknownBecause: unknown is String ? unknown : null,
       staleBecause: stale is String ? stale : null,
       ageSeconds: age is int ? age : null,
+      notRead: notRead is String ? notRead : null,
     );
   }
 
@@ -141,6 +142,9 @@ final class AccountModels {
   /// Why the newest reading of the list failed, when [families] come from an earlier one, [ageSeconds] old.
   final String? staleBecause;
   final int? ageSeconds;
+
+  /// Why the list was not asked for, `in_use` or `until_chat`; no failure of the list.
+  final String? notRead;
 }
 
 /// What is known of one account's allowances: the newest reading among the hosts that reported its identity.

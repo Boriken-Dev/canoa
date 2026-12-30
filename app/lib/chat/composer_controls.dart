@@ -224,8 +224,10 @@ class ModelEffortChooser extends StatelessWidget {
     }
     final connecting = session.status == SessionStatus.connecting;
     final stale = draft && asked != null && asked.isStale;
+    // An account a chat holds is in use, which is no fault to warn of.
+    final warn = stale && !asked.isInUse;
     final tooltip = stale
-        ? context.t('composer.models_stale', {
+        ? context.t(asked.isInUse ? 'composer.models_in_use' : 'composer.models_stale', {
             'age': readAgo(context, asked.staleAgeSeconds(DateTime.now())),
             'because': asked.staleBecause!,
           })
@@ -238,7 +240,7 @@ class ModelEffortChooser extends StatelessWidget {
         message: tooltip,
         child: ComposerPill(
           label: label,
-          icon: stale ? Icons.warning_amber_rounded : Icons.memory,
+          icon: warn ? Icons.warning_amber_rounded : Icons.memory,
         ),
       ),
     );

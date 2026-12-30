@@ -141,13 +141,23 @@ class _Families extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final small = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     if (models.families.isEmpty && models.unknownBecause == null) return const SizedBox.shrink();
+    // A login in use, or one only a chat reads, is said plainly: nothing failed.
+    final waiting = switch (models.notRead) {
+      'in_use' => 'usage.families_in_use',
+      'until_chat' => 'usage.families_until_chat',
+      _ => null,
+    };
     return Padding(
       key: Key('usage-families $id'),
       padding: const EdgeInsets.only(top: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(context.t('usage.families'), style: text.titleSmall),
         if (models.unknownBecause case final why?)
-          Text(context.t('usage.families_unknown', {'why': why}), key: Key('usage-families-unknown $id'), style: small?.copyWith(color: scheme.error)),
+          Text(
+            waiting == null ? context.t('usage.families_unknown', {'why': why}) : context.t('${waiting}_none'),
+            key: Key('usage-families-unknown $id'),
+            style: waiting == null ? small?.copyWith(color: scheme.error) : small,
+          ),
         for (final family in models.families)
           Padding(
             padding: const EdgeInsets.only(top: 2),
@@ -167,9 +177,9 @@ class _Families extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              context.t('usage.families_stale', {'age': readAgo(context, models.ageSeconds ?? 0), 'why': why}),
+              context.t(waiting ?? 'usage.families_stale', {'age': readAgo(context, models.ageSeconds ?? 0), 'why': why}),
               key: Key('usage-families-stale $id'),
-              style: small?.copyWith(color: scheme.tertiary),
+              style: waiting == null ? small?.copyWith(color: scheme.tertiary) : small,
             ),
           ),
       ]),

@@ -131,6 +131,7 @@ final class SourceChoices {
     this.staleBecause,
     this.ageSeconds,
     this.listedAt,
+    this.notRead,
     this.signedOut = false,
     this.models = const [],
     this.modes = const [],
@@ -158,8 +159,14 @@ final class SourceChoices {
   /// Unix seconds when the good model list was originally read, when reported.
   final int? listedAt;
 
-  /// Whether this listing is a previously good list kept after a refresh failure.
+  /// Why the host did not ask for the list: `in_use` or `until_chat`. Such a list is not a failed one.
+  final String? notRead;
+
+  /// Whether this listing is a previously good list kept after it could not be read again.
   bool get isStale => staleBecause != null;
+
+  /// Whether the list was not read again because a chat holds the account.
+  bool get isInUse => notRead == 'in_use';
 
   /// Whether the provider listed its models and says nobody is signed in on the machine's own login. Says nothing of an
   /// account the host applies.
@@ -205,6 +212,7 @@ final class SourceChoices {
         staleBecause: staleBecause,
         ageSeconds: ageSeconds,
         listedAt: listedAt,
+        notRead: notRead,
         signedOut: signedOut,
         models: models,
         modes: modes,
@@ -265,6 +273,7 @@ final class SourceChoices {
           staleBecause: value['stale_because'] is String ? value['stale_because'] as String : null,
           ageSeconds: value['age_seconds'] is int ? value['age_seconds'] as int : null,
           listedAt: value['listed_at'] is int ? value['listed_at'] as int : null,
+          notRead: value['not_read'] is String ? value['not_read'] as String : null,
           signedOut: value['signed_out'] == true,
           models: [if (value['models'] is List) for (final model in value['models'] as List) ?ModelChoice._parse(model)],
           modes: [
@@ -338,3 +347,6 @@ typedef AccountChoicesLoader = Future<SourceChoices?> Function(AgentSource sourc
 
 /// How long the choices asked of a source are kept before a new draft of it asks again.
 const Duration choicesLife = Duration(hours: 1);
+
+/// How long a list kept from an earlier reading is shown before it is asked for again unprompted.
+const Duration staleChoicesLife = Duration(minutes: 1);

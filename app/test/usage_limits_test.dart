@@ -62,20 +62,32 @@ final class _Reads implements UsageSource, UsageReader {
   }
 }
 
-Map<String, Object?> _families(List<(String, Object)> said, {String? staleBecause, int? ageSeconds}) => {
+Map<String, Object?> _families(List<(String, Object)> said, {String? staleBecause, int? ageSeconds, String? notRead}) => {
   'families': [
     for (final (name, left) in said) {'name': name, 'unlimited': left == 'unlimited', if (left is int) 'left_permille': left},
   ],
   'stale_because': ?staleBecause,
   'age_seconds': ?ageSeconds,
+  'not_read': ?notRead,
 };
 
-/// An account whose limits cover some of its models, one whose provider reports none, and one whose models could not be listed.
+/// An account whose limits cover all of its models, one of them more; one whose provider reports none; one whose models could
+/// not be listed; one a chat holds, with a limit on one model alone; and one no chat has opened on.
 _Reads _scene() => _Reads()
   ..rows['work'] = {
     'supported': true,
-    'buckets': [_window('seven_day_opus', 'Weekly, Opus', 620, hours: 168, resetsIn: 4 * 86400)],
-    'models': _families([('claude-opus', 380), ('claude-sonnet', 'unlimited'), ('claude-haiku', 'unlimited')]),
+    'buckets': [..._work, _window('seven_day_opus', 'Weekly, Opus', 620, hours: 168, resetsIn: 4 * 86400)],
+    'models': _families([('claude-opus', 380), ('claude-sonnet', 600), ('claude-haiku', 600)]),
+  }
+  ..rows['spare'] = {
+    'supported': true,
+    'buckets': [_window('premium', 'Monthly, premium', 500, hours: 720, resetsIn: 9 * 86400)],
+    'models': _families([('premium', 500), ('mini', 'unlimited')], staleBecause: 'in use by a chat', ageSeconds: 900, notRead: 'in_use'),
+  }
+  ..rows['second'] = {
+    'supported': true,
+    'buckets': <Object?>[],
+    'models': {'families': <Object?>[], 'unknown_because': 'its models are listed once a chat has opened on it', 'not_read': 'until_chat'},
   }
   ..rows['personal'] = {
     'supported': false,
@@ -95,6 +107,8 @@ Future<UsageController> _read(_Reads host) async {
       account('work', kind: 'claude-login', id: 'id-work'),
       account('personal', kind: 'codex-login', harness: 'codex', id: 'id-personal'),
       account('team', kind: 'claude-login', id: 'id-team'),
+      account('spare', kind: 'gateway-key', id: 'id-spare'),
+      account('second', kind: 'codex-login', harness: 'codex', id: 'id-second'),
     ]),
     config: () => const CanoaConfig(),
     change: (_) async {},
@@ -318,10 +332,18 @@ void main() {
 
   testWidgets('each account names the model families it offers, with what is left, unlimited or unknown', (tester) async {
     final usage = await _read(_scene());
-    await _pump(tester, usage, size: const Size(1280, 1300));
+    await _pump(tester, usage, size: const Size(1280, 2100));
     String said(String id, String family) => tester.widget<Text>(find.byKey(Key('usage-family $id $family'))).data!;
     expect(said('id-work', 'claude-opus'), '38% left');
-    expect(said('id-work', 'claude-sonnet'), 'unlimited');
+    expect(said('id-work', 'claude-sonnet'), '60% left');
+    expect(said('id-spare', 'mini'), 'unlimited');
+    // A login a chat holds, or one only a chat reads, is said plainly and not in the colour of a failure.
+    Text line(String key) => tester.widget<Text>(find.byKey(Key(key)));
+    final scheme = Theme.of(tester.element(find.byKey(const Key('usage-families-stale id-spare')))).colorScheme;
+    expect(line('usage-families-stale id-spare').data, 'Listed 15m ago. The account is in use by a chat.');
+    expect(line('usage-families-stale id-spare').style!.color, scheme.onSurfaceVariant);
+    expect(line('usage-families-unknown id-second').data, 'Its models are listed once a chat has opened on this account.');
+    expect(line('usage-families-unknown id-second').style!.color, scheme.onSurfaceVariant);
     // An account whose provider offers no limits still names its models, as read the last time they could be.
     expect(said('id-personal', 'gpt'), 'unknown');
     expect(tester.widget<Text>(find.byKey(const Key('usage-families-stale id-personal'))).data, 'Listed 15m ago; could not be listed just now: the gateway returned HTTP 500');
