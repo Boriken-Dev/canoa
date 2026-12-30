@@ -69,6 +69,16 @@ final class CanoaFormWords extends FormWords {
   @override
   String get keepSecret => text('form.keep_secret');
   @override
+  String again(String title) => text('form.again', {'title': title});
+  @override
+  String get notRepeated => text('form.not_repeated');
+  @override
+  String get chooseFile => text('form.choose_file');
+  @override
+  String get chooseNewFile => text('form.choose_new_file');
+  @override
+  String get chooseFolder => text('form.choose_folder');
+  @override
   String get empty => text('form.empty');
   @override
   String get held => text('form.held');

@@ -6,6 +6,7 @@ library;
 
 import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/desktop/control_client.dart';
+import 'package:canoa/forms/form_paths.dart';
 import 'package:canoa/forms/form_words.dart';
 import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/forms/shared_form.dart';
@@ -134,6 +135,85 @@ void main() {
     await tester.enterText(find.byKey(const Key('form-field-keep_days')), '7');
     expect(controller.check(), isTrue);
     expect(controller.values(), {'folder': 'C:/ana', 'keep_days': 7});
+  });
+
+  const paths = {
+    'type': 'object',
+    'properties': {
+      'read': {'type': 'string', 'title': 'Read', 'format': 'file-path'},
+      'vault': {'type': 'string', 'title': 'Vault', 'format': 'new-file-path'},
+      'folder': {'type': 'string', 'title': 'Folder', 'format': 'folder-path'},
+      'name': {'type': 'string', 'title': 'Name'},
+    },
+  };
+
+  testForm('a path is chosen with the button in its box where the host reads this computer\'s files', (tester) async {
+    final controller = SharedFormController();
+    final asked = <PathKind>[];
+    String? answer = '/home/ana/one';
+    await tester.pumpWidget(_page(FormPaths(
+      choose: (_, kind) async {
+        asked.add(kind);
+        return answer;
+      },
+      child: SharedForm(controller: controller, schema: paths),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('form-pick-name')), findsNothing);
+    for (final (member, tooltip) in [('read', 'Choose a file'), ('vault', 'Choose where to make the file'), ('folder', 'Choose a folder')]) {
+      final button = find.byKey(Key('form-pick-$member'));
+      expect(tester.widget<IconButton>(button).tooltip, tooltip);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(controller.values()[member], '/home/ana/one');
+    }
+    expect(asked, [PathKind.file, PathKind.newFile, PathKind.folder]);
+    // Closing the dialog leaves what is there.
+    answer = null;
+    await tester.tap(find.byKey(const Key('form-pick-vault')));
+    await tester.pumpAndSettle();
+    expect(controller.values()['vault'], '/home/ana/one');
+  });
+
+  testForm('a page with no dialog for the host\'s files has no button, and the path is typed', (tester) async {
+    final controller = SharedFormController();
+    await tester.pumpWidget(_page(SharedForm(controller: controller, schema: paths)));
+    await tester.pumpAndSettle();
+    for (final member in ['read', 'vault', 'folder']) {
+      expect(find.byKey(Key('form-pick-$member')), findsNothing);
+    }
+    await tester.enterText(find.byKey(const Key('form-field-vault')), '/srv/vault.guacara');
+    expect(controller.values()['vault'], '/srv/vault.guacara');
+    expect(controller.check(), isTrue);
+  });
+
+  testForm('a new password is typed twice, in the app\'s words, and is not kept while the two differ', (tester) async {
+    for (final (language, again, differ) in [
+      ('en', 'Password, once more', 'Type the same in both boxes.'),
+      ('es', 'Password, otra vez', 'Escriba lo mismo en las dos casillas.'),
+    ]) {
+      final controller = SharedFormController();
+      await tester.pumpWidget(_page(
+        SharedForm(key: ValueKey(language), controller: controller, schema: const {
+          'type': 'object',
+          'properties': {
+            'password': {'type': 'string', 'title': 'Password', 'format': 'new-password', 'writeOnly': true},
+          },
+        }),
+        language: language,
+      ));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('form-field-password')), 'one two');
+      await tester.enterText(find.byKey(const Key('form-again-password')), 'one');
+      await tester.pumpAndSettle();
+      expect(find.text(again), findsOneWidget);
+      expect(find.text(differ), findsWidgets);
+      expect(controller.check(), isFalse);
+      await tester.enterText(find.byKey(const Key('form-again-password')), 'one two');
+      await tester.pumpAndSettle();
+      expect(controller.check(), isTrue);
+      expect(controller.values(), {'password': 'one two'});
+    }
   });
 
   testForm('the words are the app\'s, in English and in Spanish', (tester) async {

@@ -67,6 +67,7 @@ import 'acp/client.dart';
 import 'acp/local_agent.dart';
 import 'acp/secret_identity.dart';
 import 'desktop/child_flag.dart';
+import 'forms/form_paths.dart' show FormPaths, chooseSystemPath;
 import 'forms/guatiao_library.dart' show startGuatiao;
 import 'package:coqui_acp/page.dart';
 import 'connect_dialog.dart';
@@ -4546,7 +4547,13 @@ class _CanoaAppState extends State<CanoaApp> {
           child: InterfaceZoom(
             factor: config.zoom,
             // Above the navigator, so that a dialog's notice joins the main window's queue.
-            child: ShellNoticesScope(notices: _shellNotices, child: TrayFollower(shell: widget.shell, child: child ?? const SizedBox.shrink())),
+            child: ShellNoticesScope(
+              notices: _shellNotices,
+              child: FormPaths(
+                choose: widget.served == null && canRunLocalAgents ? chooseSystemPath : null,
+                child: TrayFollower(shell: widget.shell, child: child ?? const SizedBox.shrink()),
+              ),
+            ),
           ),
         ),
       ),

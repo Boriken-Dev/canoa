@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import '../desktop/control_client.dart' show FieldRefusal;
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
+import 'form_paths.dart';
 import 'form_types.dart';
 import 'form_words.dart';
 import 'guatiao_library.dart';
@@ -463,8 +464,10 @@ class _SharedFormState extends State<SharedForm> {
           for (final MapEntry(:key, :value) in widget.notes.entries)
             if (value.refused) key: value.text,
         };
+        final choose = FormPaths.of(context);
         return IntakeFormView(
           model: model,
+          onPickPath: choose == null ? null : (_, _, kind) => choose(context, kind),
           enabled: widget.enabled,
           choicesFor: widget.choices.isEmpty ? null : _choicesFor,
           problems: {...widget.controller.problems, ...refused},
