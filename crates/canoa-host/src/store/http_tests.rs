@@ -33,6 +33,7 @@ pub(crate) struct Answer {
 pub(crate) struct Asked {
     pub(crate) path: String,
     pub(crate) if_none_match: Option<String>,
+    pub(crate) range: Option<String>,
 }
 
 /// A publisher on a loopback address that counts its connections, requests and the bytes of body it sends.
@@ -111,6 +112,7 @@ fn connection(
         }
         let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
         let mut if_none_match = None;
+        let mut range = None;
         loop {
             let mut header = String::new();
             reader.read_line(&mut header)?;
@@ -122,10 +124,16 @@ fn connection(
             {
                 if_none_match = Some(value.trim().to_owned());
             }
+            if let Some((name, value)) = header.split_once(':')
+                && name.eq_ignore_ascii_case("range")
+            {
+                range = Some(value.trim().to_owned());
+            }
         }
         let asked = Asked {
             path,
             if_none_match,
+            range,
         };
         requests.fetch_add(1, Ordering::SeqCst);
         let answer = handler(&asked);

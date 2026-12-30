@@ -559,6 +559,30 @@ fn a_whisper_model_needs_no_program_and_comes_only_from_the_origins_its_library_
     assert!(!host.folder("whisper").join("ggml-other.bin").exists());
 }
 
+#[test]
+fn a_models_download_is_checked_at_the_place_its_files_come_from() {
+    let check = |host: &Fixture, model: &str| {
+        host.stores
+            .source_check(&json!({"type": "whisper", "model": model}), &host.files)
+    };
+
+    let host = fixture("check", world());
+    let answer = check(&host, "base").expect("checked");
+    assert_eq!(answer["state"], "reached", "{answer}");
+    assert_eq!(answer["source"], "huggingface.co");
+    assert!(
+        names_in(&host.folder("whisper")).is_empty(),
+        "nothing is kept"
+    );
+    let (code, why) = check(&host, "no-such").expect_err("not listed");
+    assert_eq!(code, super::super::NOT_FOUND, "{why}");
+
+    let host = fixture("check-gone", World::new());
+    let answer = check(&host, "base").expect("checked");
+    assert_eq!(answer["state"], "failed", "{answer}");
+    assert_eq!(answer["source"], "huggingface.co");
+}
+
 /// The git blob id of `bytes`: the SHA-1 of `blob <size>`, a NUL and the bytes.
 fn blob_id(bytes: &[u8]) -> String {
     use sha1::Digest as _;

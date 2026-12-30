@@ -151,7 +151,7 @@ impl Stores {
             .map(|home| home.to_string_lossy().into_owned())
     }
 
-    fn model_type(&self, params: &Value) -> Result<&Held, Failed> {
+    pub(super) fn model_type(&self, params: &Value) -> Result<&Held, Failed> {
         let id = text(params, "type")?;
         self.models.of(id).ok_or_else(|| {
             (
@@ -205,7 +205,10 @@ impl Stores {
     }
 
     /// The type's first program store: the one that installs what its models run on.
-    fn type_store(&self, type_id: &str) -> Option<(String, Arc<dyn canoa::store::ProgramStore>)> {
+    pub(super) fn type_store(
+        &self,
+        type_id: &str,
+    ) -> Option<(String, Arc<dyn canoa::store::ProgramStore>)> {
         let provider = self.speech_store(type_id)?;
         let (_, store) = self.store_named(&provider).ok()?;
         Some((provider, store))
@@ -248,7 +251,7 @@ impl Stores {
     }
 
     /// The rows of the type: those its `model_store` lists, then the ones its catalogs list.
-    fn rows_with_catalogs(
+    pub(super) fn rows_with_catalogs(
         &self,
         held: &Held,
         refresh: bool,

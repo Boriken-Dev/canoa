@@ -131,6 +131,16 @@ pub trait Transport: Send + Sync + fmt::Debug {
         self.get(url, limits).map(|reply| (reply, 0))
     }
 
+    /// Asks for the first byte of `url` alone, to say whether the place answers. A transport that cannot ask for a range asks
+    /// for the whole, whose body the caller does not read.
+    ///
+    /// # Errors
+    ///
+    /// The reason the request did not get an answer.
+    fn first_byte(&self, url: &str, limits: &ToolsLimits) -> Result<Reply, String> {
+        self.get(url, limits)
+    }
+
     /// Keeps what lookups learn (an `ETag` and the document it was for) in `dir`, for a transport that asks the publisher whether a
     /// document changed. Others keep nothing.
     fn keep_in(&self, _dir: &Path) {}
@@ -283,6 +293,36 @@ impl Transport for HttpTransport {
         let mut from = 0;
         let reply = self.request(url, limits, start, &mut from)?;
         Ok((reply, from))
+    }
+
+    fn first_byte(&self, url: &str, limits: &ToolsLimits) -> Result<Reply, String> {
+        let network = self.network.clone().unwrap_or_else(Network::current);
+        let agent = self.agent(&network)?;
+        let response = agent
+            .get(url)
+            .config()
+            .timeout_connect(Some(limits.connect_timeout))
+            .timeout_recv_response(Some(limits.response_timeout))
+            .build()
+            .header("Range", "bytes=0-0")
+            .call()
+            .map_err(|error| error.to_string())?;
+        let status = response.status().as_u16();
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        Ok(Reply {
+            // A part of the file, or a file with no bytes to give a part of: the place has it.
+            status: if status == 206 || status == 416 {
+                200
+            } else {
+                status
+            },
+            location,
+            body: Box::new(io::empty()),
+        })
     }
 
     fn keep_in(&self, dir: &Path) {
@@ -554,6 +594,15 @@ impl LocalTools {
     /// The limits.
     pub fn limits(mut self, limits: ToolsLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// Makes every request wait at most `wait` to connect and for an answer.
+    pub(crate) const fn quick(mut self, wait: std::time::Duration) -> Self {
+        self.limits.connect_timeout = wait;
+        self.limits.response_timeout = wait;
+        self.limits.lookup_connect = wait;
+        self.limits.lookup_response = wait;
         self
     }
 
@@ -829,6 +878,40 @@ impl LocalTools {
         places: &[String],
         start: u64,
     ) -> Result<(Reply, u64), ProviderError> {
+        self.follow(url, lookup, places, |url, limits| {
+            if start > 0 {
+                self.transport.get_from(url, limits, start)
+            } else {
+                self.transport.get(url, limits).map(|reply| (reply, 0))
+            }
+        })
+    }
+
+    /// Asks for the first byte of what `uri` names, by the route and the rules of a fetch of it, and reads no more.
+    ///
+    /// # Errors
+    ///
+    /// Why the place did not give it.
+    pub(crate) fn first_byte(&self, uri: &str) -> Result<(), ProviderError> {
+        let (_, _, body) = self.delivery(uri, u64::MAX)?;
+        if let Body::Locator { url, places } = body {
+            self.follow(&url, false, &places, |url, limits| {
+                self.transport
+                    .first_byte(url, limits)
+                    .map(|reply| (reply, 0))
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Asks `ask` for `url` and then for wherever it redirects to, each hop held to the places a fetch may reach.
+    fn follow(
+        &self,
+        url: &str,
+        lookup: bool,
+        places: &[String],
+        ask: impl Fn(&str, &ToolsLimits) -> Result<(Reply, u64), String>,
+    ) -> Result<(Reply, u64), ProviderError> {
         let mut limits = self.limits.clone();
         limits.lookup = lookup;
         let mut current = url.to_owned();
@@ -838,14 +921,7 @@ impl LocalTools {
             if let Ok(mut urls) = self.urls.lock() {
                 urls.push(current.clone());
             }
-            let (reply, from) = if start > 0 {
-                self.transport.get_from(&current, &limits, start)
-            } else {
-                self.transport
-                    .get(&current, &limits)
-                    .map(|reply| (reply, 0))
-            }
-            .map_err(|why| {
+            let (reply, from) = ask(&current, &limits).map_err(|why| {
                 refused(
                     Status::GUATIAO_ERR_INTERNAL,
                     &format!("download failed: {why}"),

@@ -596,6 +596,16 @@ impl Programs {
             .releases_from(reader)
     }
 
+    /// The tools of the program `info` describes, each of its requests waiting at most `wait`.
+    pub(crate) fn tools_within(&self, info: &StoreInfo, wait: Duration) -> LocalTools {
+        self.tools(info).quick(wait)
+    }
+
+    /// Tools that reach `endpoints`, each request waiting at most `wait`.
+    pub(crate) fn tools_for(&self, endpoints: &[String], wait: Duration) -> LocalTools {
+        self.tools_at(endpoints).allow_unverified(true).quick(wait)
+    }
+
     fn tools_at(&self, endpoints: &[String]) -> LocalTools {
         let (lookup_connect, lookup_response) =
             *self.lookups.lock().unwrap_or_else(PoisonError::into_inner);

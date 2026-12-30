@@ -695,6 +695,11 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_stores_read,
     ),
     rpc(
+        "store/source_check",
+        Access::Require(Grant::StoreRead),
+        Control::r_stores_source,
+    ),
+    rpc(
         "store/models",
         Access::Require(Grant::StorePrograms),
         Control::r_stores_programs,

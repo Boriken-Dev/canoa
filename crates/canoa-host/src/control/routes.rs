@@ -812,6 +812,22 @@ impl Control {
         self.r_stores_read(caller, method, params)
     }
 
+    // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
+    pub(super) fn r_stores_source(
+        &self,
+        caller: &Caller,
+        _: &str,
+        params: &Value,
+    ) -> Result<Value, (i32, String)> {
+        // A model is found by listing its type's models, which is the person's to ask for.
+        if params.get("type").is_some_and(|id| !id.is_null()) {
+            allow(caller, Grant::StorePrograms)?;
+        }
+        let stores = self.stores()?;
+        stores.trust_from(&self.store_section());
+        stores.source_check(params, &self.files)
+    }
+
     pub(super) fn r_stores_programs(
         &self,
         _: &Caller,

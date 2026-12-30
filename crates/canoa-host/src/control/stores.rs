@@ -56,6 +56,8 @@ pub(crate) struct Stores {
     section: Arc<std::sync::RwLock<Value>>,
     /// The installs, updates and removals the host carries out, queued and followed by any link.
     jobs: Arc<Jobs>,
+    /// What the last checks of a source said, for the short while each is kept.
+    checked: Arc<source::Checked>,
 }
 
 /// Checks the bytes of an extension the Store installed against the digest it recorded, before any of it is loaded, so a file that
@@ -154,6 +156,7 @@ impl Stores {
             caches: Arc::new(crate::store::caches::StoreCaches::in_memory()),
             section: Arc::new(std::sync::RwLock::new(Value::Null)),
             jobs: Arc::new(Jobs::default()),
+            checked: Arc::default(),
         }
         .arm()
     }
@@ -789,6 +792,7 @@ mod models_catalog;
 #[cfg(test)]
 #[path = "stores/releases_tests.rs"]
 mod releases_tests;
+mod source;
 
 type Failed = (i32, String);
 
