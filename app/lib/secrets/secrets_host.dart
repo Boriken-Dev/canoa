@@ -66,6 +66,29 @@ final class SecretKeep {
   final String id, label;
 }
 
+/// A machine of the host's network that says it shares vaults. Anybody there can say so: it is a place to try, and nothing is proven.
+final class NearbyVault {
+  const NearbyVault({required this.provider, required this.name, required this.settings});
+
+  /// The provider an entry for it is of.
+  final String provider;
+
+  /// What the machine calls itself.
+  final String name;
+
+  /// The settings such an entry starts with.
+  final Map<String, Object?> settings;
+
+  static NearbyVault? parse(Object? json) {
+    if (json is! Map || json['provider'] is! String || json['name'] is! String || json['settings'] is! Map) return null;
+    return NearbyVault(provider: json['provider']! as String, name: json['name']! as String, settings: (json['settings']! as Map).cast<String, Object?>());
+  }
+}
+
+/// Whether machines of the host's network can be looked for when an entry of a provider is set up: [no], when the person [asked] for it,
+/// or [always].
+enum LooksNearby { no, asked, always }
+
 /// A provider the host offers, with the settings its entries take: a JSON Schema and the guatiao-intake form that says how to draw it.
 final class SecretProviderInfo {
   const SecretProviderInfo({
@@ -77,12 +100,14 @@ final class SecretProviderInfo {
     required this.needsPerson,
     required this.schema,
     required this.form,
+    this.nearby = LooksNearby.no,
   });
 
   final String id, title, origin;
   final String? description;
   final bool canStore, needsPerson;
   final Map<String, Object?> schema, form;
+  final LooksNearby nearby;
 
   /// Whether an entry of it has anything to set up.
   bool get hasSettings => schema['properties'] is Map && (schema['properties']! as Map).isNotEmpty;
@@ -99,6 +124,11 @@ final class SecretProviderInfo {
       needsPerson: json['needs_person'] == true,
       schema: map(json['schema']),
       form: map(json['form']),
+      nearby: switch (json['nearby']) {
+        'always' => LooksNearby.always,
+        'asked' => LooksNearby.asked,
+        _ => LooksNearby.no,
+      },
     );
   }
 }
@@ -266,6 +296,13 @@ abstract interface class SecretsHost {
   /// Takes the entry [name] away.
   Future<void> removeEntry(String name);
 
+  /// The machines of the host's network that say now that they share vaults and are no entry yet. The host listens while this is asked,
+  /// for a few seconds, and at no other time.
+  Future<List<NearbyVault>> nearby();
+
+  /// Sets whether the network is looked at each time such an entry is set up.
+  Future<void> lookNearby({required bool always});
+
   /// The value of [name] in [provider]'s entry, for the person who asked to see it.
   Future<String> reveal(String provider, String name);
 
@@ -375,6 +412,18 @@ final class ControlSecretsHost implements SecretsHost {
   @override
   Future<void> removeEntry(String name) async {
     await _call('secrets/configure', {'name': name, 'remove': true});
+  }
+
+  @override
+  Future<List<NearbyVault>> nearby() async {
+    final result = await _call('secrets/nearby', const {});
+    final found = result is Map ? result['nearby'] : null;
+    return [if (found is List<Object?>) for (final each in found) ?NearbyVault.parse(each)];
+  }
+
+  @override
+  Future<void> lookNearby({required bool always}) async {
+    await _call('secrets/look_nearby', {'always': always});
   }
 
   @override

@@ -87,6 +87,9 @@ class SharedFormController extends ChangeNotifier {
   /// it was given. Empty until the form is made.
   Map<String, Object?> everything() => _model?.shownValue() ?? const {};
 
+  /// Puts [value] in the member [key], as if the person had typed it.
+  void fill(String key, Object? value) => _model?.setValue(key, value);
+
   void _attachNothing() {
     _nothingToAsk = true;
     _model = null;

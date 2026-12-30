@@ -174,6 +174,31 @@ class SecretsController extends ChangeNotifier {
     return null;
   }
 
+  /// The machines of the host's network that say they share vaults, and why they could not be looked for.
+  Future<({List<NearbyVault> found, String? problem})> nearby() async {
+    try {
+      return (found: await host.nearby(), problem: null);
+    } on ControlFailed catch (error) {
+      return (found: const <NearbyVault>[], problem: error.message);
+    } on Object catch (error) {
+      return (found: const <NearbyVault>[], problem: '$error');
+    }
+  }
+
+  /// Sets whether the network is looked at each time a vault of another machine is set up, and reads the list again. The host's reason
+  /// when it will not, or null when it did.
+  Future<String?> lookNearby({required bool always}) async {
+    try {
+      await host.lookNearby(always: always);
+    } on ControlFailed catch (error) {
+      return error.message;
+    } on Object catch (error) {
+      return '$error';
+    }
+    await refresh();
+    return null;
+  }
+
   /// Takes the entry [name] away, and reads the list again.
   Future<void> removeEntry(String name) async {
     try {

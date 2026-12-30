@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
-import '../forms/shared_form.dart' show SecretSource, SecretSourceChoice;
+import '../forms/shared_form.dart' show SecretSource, SecretSourceChoice, SharedFormController;
 import '../forms/shared_settings_form.dart';
+import 'nearby_vaults.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
 import 'secrets_section.dart' show SetSecretDialog;
@@ -40,6 +41,7 @@ class SecretProviderSetupDialog extends StatefulWidget {
 class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
   late String? _provider;
   late final TextEditingController _name;
+  final _settings = SharedFormController();
 
   List<SecretProviderInfo> get _offered => [for (final each in widget.controller.providers) if (each.hasSettings) each];
 
@@ -57,6 +59,7 @@ class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
   @override
   void dispose() {
     _name.dispose();
+    _settings.dispose();
     super.dispose();
   }
 
@@ -96,10 +99,18 @@ class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
                     decoration: const InputDecoration(labelText: 'Name of this vault', helperText: 'What ${Brand.configFile} and the Secrets list call it'),
                     onChanged: (_) => setState(() {}),
                   ),
+                  if (info.nearby != LooksNearby.no)
+                    NearbyVaults(
+                      key: Key('secrets-nearby ${info.id}'),
+                      controller: widget.controller,
+                      provider: info,
+                      onChosen: (each) => each.settings.forEach(_settings.fill),
+                    ),
                   const SizedBox(height: 8),
                   SharedSettingsForm(
                     key: Key('secret-provider-form-${info.id}'),
                     keyPrefix: 'secret-provider',
+                    controller: _settings,
                     schema: info.schema,
                     form: info.form,
                     name: name,

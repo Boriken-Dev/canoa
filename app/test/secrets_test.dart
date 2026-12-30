@@ -1,6 +1,8 @@
 // The Secrets section against a host that holds what the test says: the table, the value that is shown only when asked for, forgetting,
 // the time left, and setting one by hand. A made-up value stands for a secret, and the page is checked never to hold it unasked.
 
+import 'dart:async';
+
 import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/secrets/secrets_controller.dart';
@@ -82,6 +84,24 @@ class _FakeSecrets implements SecretsHost {
         'fields': {'command': {'placeholder': 'bw'}},
       },
     ),
+    if (far case final nearby?)
+      SecretProviderInfo(
+        id: 'far',
+        title: 'Vaults of another machine',
+        description: null,
+        origin: 'built-in',
+        canStore: true,
+        needsPerson: false,
+        nearby: nearby,
+        schema: const {
+          'type': 'object',
+          'properties': {
+            'address': {'type': 'string', 'title': 'Address'},
+            'peer': {'type': 'string', 'title': 'Id'},
+          },
+        },
+        form: const {},
+      ),
   ];
 
   @override
@@ -92,6 +112,26 @@ class _FakeSecrets implements SecretsHost {
 
   @override
   Future<void> removeEntry(String name) async => removed.add(name);
+
+  /// How the provider of another machine's vaults looks for them; null offers no such provider.
+  LooksNearby? far;
+  List<NearbyVault> near = const [];
+  String? nearFails;
+  int looks = 0;
+  final always = <bool>[];
+
+  @override
+  Future<List<NearbyVault>> nearby() async {
+    looks++;
+    if (nearFails case final why?) throw ControlFailed(-32002, why);
+    return near;
+  }
+
+  @override
+  Future<void> lookNearby({required bool always}) async {
+    if (nearFails case final why?) throw ControlFailed(-32002, why);
+    this.always.add(always);
+  }
 
   @override
   Future<String> reveal(String provider, String name) async {
@@ -155,6 +195,29 @@ Future<(SecretsController, _FakeSecrets)> _page(WidgetTester tester, List<Secret
   return (controller, host);
 }
 
+/// A host that answers nothing until it is told to, and says what it was asked.
+final class _SlowSecrets extends _FakeSecrets {
+  _SlowSecrets() : super(const []);
+
+  final asked = <String>{};
+  final answers = Completer<void>();
+
+  Future<T> _late<T>(String what, Future<T> Function() answer) async {
+    asked.add(what);
+    await answers.future;
+    return answer();
+  }
+
+  @override
+  Future<SecretsListing> list() => _late('list', super.list);
+  @override
+  Future<List<SecretEntry>> entries() => _late('entries', super.entries);
+  @override
+  Future<List<SecretProviderInfo>> providers() => _late('providers', super.providers);
+  @override
+  Future<Map<String, List<String>>> shares() => _late('shares', super.shares);
+}
+
 void main() {
   testForm('a provider is set up from the form the host describes, and a secret setting is a choice of where it comes from, never a box to type it in', (tester) async {
     final (_, host) = await _page(tester, const []);
@@ -183,6 +246,86 @@ void main() {
     // The key is typed by the person, so the form that asks for it opens, on the name the setup waits for.
     expect(find.byKey(const Key('secret-set-dialog')), findsOneWidget);
     expect(tester.widget<TextField>(find.byKey(const Key('secret-set-name'))).controller!.text, 'bw_session');
+  });
+
+  /// The dialog that sets up a vault of another machine, whose host hears [near] and looks as [far] says.
+  Future<_FakeSecrets> setUpFar(WidgetTester tester, LooksNearby far, {List<NearbyVault> near = const [], String? fails}) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final (controller, host) = await _page(tester, const []);
+    host
+      ..far = far
+      ..near = near
+      ..nearFails = fails;
+    await controller.refresh();
+    await tester.tap(find.byKey(const Key('secret-add-vault')));
+    await tester.pumpAndSettle();
+    return host;
+  }
+
+  Future<void> choose(WidgetTester tester, String title) async {
+    await tester.tap(find.byKey(const Key('secret-provider-choice')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(title).last);
+    await tester.pumpAndSettle();
+  }
+
+  const desk = NearbyVault(provider: 'far', name: 'desk', settings: {'address': 'tcp://192.0.2.7:7722'});
+  const other = NearbyVault(provider: 'elsewhere', name: 'not for this one', settings: {'address': 'tcp://192.0.2.9:7722'});
+
+  testForm('machines of the network are looked for when the person says so, and one that is chosen fills in its address alone', (tester) async {
+    final host = await setUpFar(tester, LooksNearby.asked, near: const [desk, other]);
+    await choose(tester, 'Bitwarden');
+    expect(find.byKey(const Key('secrets-nearby')), findsNothing, reason: 'it asks no machine');
+    await choose(tester, 'Vaults of another machine');
+    expect(host.looks, 0, reason: 'nothing is looked for unasked');
+    await tester.enterText(find.byKey(const Key('form-field-peer')), 'sha256:1f2e');
+    await tester.tap(find.byKey(const Key('secrets-nearby-look')));
+    await tester.pumpAndSettle();
+    expect(host.looks, 1);
+    expect(find.text('not for this one'), findsNothing);
+    await tester.tap(find.byKey(const Key('secrets-nearby tcp://192.0.2.7:7722')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('form-field-address'))).controller!.text, 'tcp://192.0.2.7:7722');
+    expect(host.configured, isEmpty, reason: 'nothing is set up until it is saved');
+    await tester.ensureVisible(find.byKey(const Key('secret-provider-save')));
+    await tester.tap(find.byKey(const Key('secret-provider-save')));
+    await tester.pumpAndSettle();
+    expect(host.configured.single.settings, {'address': 'tcp://192.0.2.7:7722', 'peer': 'sha256:1f2e'});
+  });
+
+  testForm('with the setting on the form looks as it opens, and the switch that turns it off is told to the host', (tester) async {
+    final host = await setUpFar(tester, LooksNearby.always);
+    expect(host.looks, 1);
+    expect(find.byKey(const Key('secrets-nearby-none')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('secrets-nearby-always')));
+    await tester.pumpAndSettle();
+    expect(host.always, [false]);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('secrets-nearby-always'))).value, isFalse);
+  });
+
+  testForm('why the network could not be looked at is said, and a switch the host refuses stays as it was', (tester) async {
+    await setUpFar(tester, LooksNearby.asked, fails: 'no route');
+    await tester.tap(find.byKey(const Key('secrets-nearby-look')));
+    await tester.pumpAndSettle();
+    expect(find.text('no route'), findsOneWidget);
+    expect(find.byKey(const Key('secrets-nearby-none')), findsNothing);
+    await tester.tap(find.byKey(const Key('secrets-nearby-always')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('secrets-nearby-always'))).value, isFalse);
+  });
+
+  test('what the page shows is asked of the host together, so that a vault that does not answer is waited for once', () async {
+    final host = _SlowSecrets();
+    final controller = SecretsController(host: host);
+    final refreshed = controller.refresh();
+    await Future<void>.delayed(Duration.zero);
+    expect(host.asked, {'list', 'entries', 'providers', 'shares'});
+    host.answers.complete();
+    await refreshed;
+    expect(controller.problem, isNull);
+    expect(controller.entries, hasLength(3));
+    controller.dispose();
   });
 
   testForm('a refusal of the host is shown in the form and the dialog stays', (tester) async {

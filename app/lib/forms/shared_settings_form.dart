@@ -22,6 +22,7 @@ class SharedSettingsForm extends StatefulWidget {
     this.choices = const [],
     this.saveLabel,
     this.keyPrefix = 'speech',
+    this.controller,
   });
 
   final Map<String, Object?> schema, form;
@@ -39,6 +40,9 @@ class SharedSettingsForm extends StatefulWidget {
   final List<SecretSourceChoice> choices;
   final String? saveLabel;
   final String keyPrefix;
+
+  /// What the form holds, for a caller that fills a member in itself; it is the caller's to dispose. Null to have one of its own.
+  final SharedFormController? controller;
   final Future<String?> Function(Map<String, Object?> settings, Map<String, SecretSource> from) onSave;
 
   @override
@@ -46,13 +50,14 @@ class SharedSettingsForm extends StatefulWidget {
 }
 
 class _SharedSettingsFormState extends State<SharedSettingsForm> {
-  final _form = SharedFormController();
+  final _own = SharedFormController();
+  SharedFormController get _form => widget.controller ?? _own;
   String? _problem;
   bool _saving = false;
 
   @override
   void dispose() {
-    _form.dispose();
+    _own.dispose();
     super.dispose();
   }
 

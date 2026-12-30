@@ -93,7 +93,7 @@ void main() {
     });
 
     test('every word of the vault lock state is in English and in Spanish', () {
-      final english = baseStrings['en']!.keys.where((key) => key.startsWith('secrets.lock.'));
+      final english = baseStrings['en']!.keys.where((key) => key.startsWith('secrets.lock.') || key.startsWith('secrets.nearby.'));
       expect(english, isNotEmpty);
       for (final key in english) {
         expect(baseStrings['es']!.containsKey(key), isTrue, reason: '$key has no Spanish');
