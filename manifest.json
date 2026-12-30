@@ -4370,10 +4370,9 @@
     "dropped": {
       "counts": {
         ".github": 3,
-        "benchmark": 3,
         "docs": 9,
-        "example": 150,
-        "test": 679
+        "example": 144,
+        "test": 574
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4644,7 +4643,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "29c981fc9465c106827b54f2ddc591e09f779004",
+  "sourceCommit": "a7f91d5fc507d7da8568f619cb0a04a86bb73101",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8516,10 +8515,10 @@
   },
   "vendors": {
     "crates": {
-      "crates": 836,
+      "crates": 837,
       "gitSources": 31,
       "lock": "Cargo.lock",
-      "lockSha256": "d7a54b2ff8e7ba262bbde622b9040ace3c00da09774b744620f1174107733e1c"
+      "lockSha256": "e7728b07a6b628f558d58d62c148714f59b09c0cb38e4879e96f7bdbca4ddd40"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
