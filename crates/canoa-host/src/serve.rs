@@ -815,26 +815,16 @@ impl Shared {
     }
 }
 
-/// Ends the processes kept ready ahead of a session. They are ended one after another with no limit of their own, so with `by`
-/// this waits no longer than that, or [`RELEASE_LEAST`] when it has passed, and a thread goes on with the rest.
+/// Ends the processes kept ready ahead of a session. With `by` this waits no longer than that, or [`RELEASE_LEAST`] when it has
+/// passed; those still ending then go on by themselves.
 fn end_kept(by: Option<Instant>) {
     let Some(by) = by else {
         return coqui_acp_harness::drop_all();
     };
-    let (done, ended) = mpsc::channel::<()>();
-    let ending = thread::Builder::new()
-        .name("canoa-end-kept".to_owned())
-        .spawn(move || {
-            // Dropped when this thread ends, which is what is waited for.
-            let _done = done;
-            coqui_acp_harness::drop_all();
-        });
-    if ending.is_err() {
-        return coqui_acp_harness::drop_all();
-    }
     let left = by.saturating_duration_since(Instant::now());
-    if ended.recv_timeout(left.max(RELEASE_LEAST)) == Err(mpsc::RecvTimeoutError::Timeout) {
-        tracing::warn!("programs kept ready for a new chat are still ending");
+    let still = coqui_acp_harness::drop_all_within(left.max(RELEASE_LEAST));
+    if still > 0 {
+        tracing::warn!("{still} programs kept ready for a new chat are still ending");
     }
 }
 
