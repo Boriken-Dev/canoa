@@ -171,6 +171,8 @@ oxc_transformer.workspace = true
 oxc_codegen.workspace = true
 oxc_sourcemap.workspace = true
 tracing-subscriber.workspace = true
+# Waits for SIGTERM, SIGINT and Windows' console events through safe calls; already in the graph.
+tokio = { workspace = true, features = ["signal"] }
 
 # Ends a provider's process group, through a safe call; the pseudo-terminal a terminal runs on; and passes the descriptors of a child's standard streams to the host's own
 # process starter, over a socket (`spawn`); and the clock tick and page size `/proc` counts a process's CPU time and memory in.
@@ -280,6 +282,9 @@ name = "store_control"
 
 [[example]]
 name = "portal_standin_host"
+
+[[example]]
+name = "signal_standin"
 
 [lints]
 workspace = true

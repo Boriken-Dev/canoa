@@ -1,7 +1,7 @@
 //! A small ACP agent on its standard streams, the stdio entry the host's tests serve. It echoes prompts; a prompt starting
 //! `ask` first asks the client's permission, for the file a word `@path` names when it has one, and answers with the option chosen. It answers `session/new` with the
 //! parameters it received, and `_fixture/received` with every method it has seen, so a test can tell what reached it.
-//! `_fixture/pid` answers its process id. With `--reopens` it also answers `session/load` and `session/resume` of any session, the load first replaying one line of history, as an agent that keeps its sessions does. With `--agy FIXTURE` it plays Antigravity's usage surface (agy.rs). With `--scripted` it is the app's scripted coding agent instead (scripted.rs). With `CANOA_TEST_AGENT_STAYS` set it stays a minute after its input closes, as an
+//! `_fixture/pid` answers its process id, and `_fixture/child` starts a process of its own that stays a minute and answers that one's. With `--reopens` it also answers `session/load` and `session/resume` of any session, the load first replaying one line of history, as an agent that keeps its sessions does. With `--agy FIXTURE` it plays Antigravity's usage surface (agy.rs). With `--scripted` it is the app's scripted coding agent instead (scripted.rs). With `CANOA_TEST_AGENT_STAYS` set it stays a minute after its input closes, as an
 //! agent that ignores its input would, so a test sees whether something else ends it.
 #![allow(
     clippy::std_instead_of_core,
@@ -21,6 +21,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--version"] {
         println!("stdio_agent 1.0");
+        return;
+    }
+    if args == ["--linger"] {
+        std::thread::sleep(std::time::Duration::from_secs(60));
         return;
     }
     if args.iter().any(|arg| arg == "--agy") {
@@ -120,6 +124,17 @@ fn main() {
             }
             "_fixture/received" => json!({"methods": seen}),
             "_fixture/pid" => json!({"pid": std::process::id()}),
+            "_fixture/child" => {
+                let child = std::env::current_exe().and_then(|own| {
+                    std::process::Command::new(own)
+                        .arg("--linger")
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                });
+                json!({"pid": child.ok().map(|child| child.id())})
+            }
             "_fixture/env" => {
                 json!({"value": params["name"].as_str().and_then(|name| std::env::var(name).ok())})
             }

@@ -741,6 +741,18 @@ their addresses, adds a stdio ACP agent by its command on a loopback port of its
 change, and stops hosting one. It lists the keys that may connect, pairs a waiting one and removes one, and shows a PIN for
 a program to pair with.
 
+## Stopping the host
+
+SIGTERM and SIGINT, which systemd, a container engine and Ctrl+C send, stop `{{ program }} serve` in order: every listener
+and link is ended, then every agent with what it started, and the host's files are closed, within six seconds. The host then
+ends by that signal. A second signal ends it and what it started at once, as does a stop that is still not over after eight
+seconds. On Windows, Ctrl+C, Ctrl+Break, closing the console window, signing out and shutting down stop it the same way;
+Windows ends a program about five seconds after its window is closed, whatever it is doing.
+
+`{{ program }} serve --program` ends what it started, and then itself. A run that `{{ program }} run` started is a process of
+its own: a signal to it cancels the run. A signal to `{{ program }} run`, `task` or `link` while they wait ends only the
+command that waits: the run, or the host behind the link, goes on.
+
 ## Pairing
 
 The host proves itself and its clients by the method of this host's identity, Noise or WebCrypto, kept with its trust store

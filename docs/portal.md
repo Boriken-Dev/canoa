@@ -1009,7 +1009,10 @@ ProtectSystem=full
 
 `/run/{{ program }}` is `0711`, so no one can list it, and each person's folder is `0710`, owned by them with the group `{{ program }}`: the
 portal's account (and no one else) can reach the sockets in it. Size the limits to the machine and what a person runs; a
-person's agents run inside them. `--supervised` and `Restart=` let a page ask the host to restart itself. The entries every
+person's agents run inside them. `--supervised` and `Restart=` let a page ask the host to restart itself. `systemctl stop`
+sends SIGTERM, on which the host ends its links and agents and closes its files before it ends (see [the host](host.md)); it
+needs no `KillSignal` or `TimeoutStopSec` of its own. Keep systemd's default `KillMode`, which also reaches the host behind
+the session script below. The entries every
 person's host offers go in a {{ config_file }} beside the program (`/opt/{{ program }}/{{ config_file }}`); each person's own `~/.config/{{ folder }}/{{ config_file }}`
 goes over it, and is what their settings are written to.
 

@@ -101,6 +101,10 @@ pub(super) fn serve_program(args: &ServeArgs, front: &dyn Front) -> Result<(), F
     // is not served this one.
     let limited = limited_keys(args, front)?;
     bridge.admit = Some(serve::Admit::new(move |peer| !limited.contains(peer)));
+    // The bridge has no orderly stop: a request to end ends what it started, then this process.
+    front
+        .when_asked_to_end(Box::new(|| crate::signals::end_now()))
+        .map_err(Failed::run)?;
     ended(serve::run(&bridge))
 }
 

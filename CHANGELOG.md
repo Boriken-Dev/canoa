@@ -762,6 +762,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **Two hosts in one program no longer leave each other without a network.** A program that runs a second Canoa host in its own process could be refused every request with `the default route did not finish opening`, when the two started at the same moment or one stopped while the other was starting.
+- **Stopping the host from the system stops it in order.** SIGTERM and SIGINT (`systemctl stop`, `docker stop`, Ctrl+C) ended `canoa serve` on the spot: links were cut and an agent that ignored its input could go on running. The host now ends its links, its agents with what they started and its files first, and then ends by that signal; a second one ends it at once. On Windows, Ctrl+C, Ctrl+Break and closing the console do the same. A signal to a run's runner cancels the run, and `serve --program` ends what it started. A host in a container no longer makes `docker stop` wait out its grace period.
 - **A command and a running host that save canoa.cfg at the same moment no longer undo each other.** A change waits up to 10 seconds for another one, and leaves an empty `.canoa.cfg.lock` beside the file. On Windows a file that is being read for a moment no longer makes a save fail.
 - **The desktop app asks for a passkey only for the portal's own site.**
 - **The work of drawing a reply no longer grows the longer the app runs.** Each redraw of a message added an entry to a list that is searched for the parts of every message.

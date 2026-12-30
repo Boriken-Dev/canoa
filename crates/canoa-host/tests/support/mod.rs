@@ -446,6 +446,11 @@ impl Host {
         let _ = self.child.wait();
     }
 
+    /// The host's process id.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Closes the host's standard input, as its parent ending does.
     pub fn close_input(&mut self) {
         drop(self.stdin.take());

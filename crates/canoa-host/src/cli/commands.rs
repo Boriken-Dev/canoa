@@ -336,6 +336,20 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
             WebError::Listen { .. } => Failed::run(error),
             _ => Failed::usage(error),
         })?;
+    // What the system's request to end and the end of the input both do.
+    let ending = || -> Box<dyn FnOnce() + Send> {
+        let stopper = serving.stopper();
+        let web_stopper = web.as_ref().map(WebServer::stopper);
+        Box::new(move || {
+            // The web app is stopped whatever happens to the rest, or `serve` would wait on it for ever.
+            let _ = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| stopper.stop()));
+            if let Some(web) = web_stopper {
+                web.stop();
+            }
+        })
+    };
+    // Watched before the host says it is ready, so a request made once it has is taken.
+    front.when_asked_to_end(ending()).map_err(Failed::run)?;
     for listening in serving.listening() {
         let mut line = listening.to_json();
         line.insert("peer".into(), peer.clone().into());
@@ -373,21 +387,7 @@ fn serve_until_stopped(args: &ServeArgs, front: &dyn Front) -> Result<(), Failed
         let _ = report.send(Some(line));
     })));
     if args.until_stdin_closes {
-        let stopper = serving.stopper();
-        let web_stopper = web.as_ref().map(WebServer::stopper);
-        front
-            .when_input_closes(
-                0,
-                Box::new(move || {
-                    // The web app is stopped whatever happens to the rest, or `serve` would wait on it for ever.
-                    let _ =
-                        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| stopper.stop()));
-                    if let Some(web) = web_stopper {
-                        web.stop();
-                    }
-                }),
-            )
-            .map_err(Failed::run)?;
+        front.when_input_closes(0, ending()).map_err(Failed::run)?;
     }
     let web_stopper = web.as_ref().map(WebServer::stopper);
     let web = web

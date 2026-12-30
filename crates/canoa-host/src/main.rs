@@ -52,6 +52,10 @@ impl Front for Standard {
             .map(drop)
     }
 
+    fn when_asked_to_end(&self, stop: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
+        canoa_host::signals::watch(stop)
+    }
+
     fn program(&self) -> std::io::Result<Program> {
         Ok(Program::new(std::env::current_exe()?, Vec::new()))
     }
@@ -105,7 +109,7 @@ fn main() -> ExitCode {
         .with_ansi(ansi)
         .with_target(false)
         .init();
-    match cli::run(parsed, &Standard) {
+    let status = match cli::run(parsed, &Standard) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failed) => {
             if !failed.why.is_empty() {
@@ -113,5 +117,8 @@ fn main() -> ExitCode {
             }
             ExitCode::from(failed.status)
         }
-    }
+    };
+    // A command the system asked to end ends that way, whatever it returned.
+    canoa_host::signals::end_if_asked();
+    status
 }

@@ -91,6 +91,7 @@ mod settings_sections;
 mod setup;
 mod share;
 pub mod shells;
+pub mod signals;
 mod site;
 mod source_settings;
 mod sources;

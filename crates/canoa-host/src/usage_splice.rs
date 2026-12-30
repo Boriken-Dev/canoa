@@ -42,6 +42,8 @@ pub(crate) use members::own_cpu_ms;
 mod reader;
 pub(crate) mod tap;
 
+#[cfg(unix)]
+pub(crate) use members::below;
 pub(crate) use members::{Started, TreeUse, ancestors, line, started, tree_use};
 pub(crate) use reader::{Launch, Quota, Reader, Starter};
 use reader::{Link, Reading};

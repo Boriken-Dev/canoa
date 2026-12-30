@@ -77,6 +77,18 @@ pub trait Front: Send + Sync {
     /// The wait could not be set up.
     fn when_input_closes(&self, status: u8, then: Box<dyn FnOnce() + Send>) -> std::io::Result<()>;
 
+    /// Runs `stop` when the system asks this process to end (SIGTERM, SIGINT, Windows' console events). A front that has
+    /// its process to itself ends it once the command has returned ([`crate::signals`]); any other leaves the request to
+    /// its application and drops `stop`.
+    ///
+    /// # Errors
+    ///
+    /// The requests could not be watched.
+    fn when_asked_to_end(&self, stop: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
+        drop(stop);
+        Ok(())
+    }
+
     /// The program that runs `provider`, `tool`, `launch` and `mcp-bridge` for this host.
     ///
     /// # Errors

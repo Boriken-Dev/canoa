@@ -206,6 +206,21 @@ fn ps_time_ms(time: &str) -> Option<u64> {
 /// are; an unrelated process that took the id of a dead parent is older than the parent that now holds it, or younger only
 /// by being unrelated, and a table without creation times takes parents at their word.
 fn tree(listing: &str, root: u32) -> Vec<u32> {
+    walk(listing, root, Some(root))
+}
+
+/// The processes below `root`, by parent alone and without `root`, from one reading of the table.
+#[cfg(unix)]
+pub(crate) fn below(root: u32) -> Vec<u32> {
+    snapshot().map_or_else(Vec::new, |listing| {
+        let mut found = walk(&listing, root, None);
+        found.retain(|&pid| pid != root);
+        found
+    })
+}
+
+/// `root`, what is below it by parent, and what is in the process group `group`.
+fn walk(listing: &str, root: u32, group: Option<u32>) -> Vec<u32> {
     let rows = rows(listing);
     let mut found: BTreeMap<u32, Option<u64>> = BTreeMap::new();
     found.insert(
@@ -227,7 +242,7 @@ fn tree(listing: &str, root: u32) -> Vec<u32> {
             let below = found
                 .get(&row.parent)
                 .is_some_and(|parent| younger(*parent));
-            let grouped = row.group == Some(root) && younger(found[&root]);
+            let grouped = group.is_some() && row.group == group && younger(found[&root]);
             if below || grouped {
                 found.insert(row.pid, row.created);
             }

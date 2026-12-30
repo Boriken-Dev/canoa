@@ -803,6 +803,14 @@ fn serve_run(
         .program()
         .map_err(|error| format!("this program cannot find itself: {error}"))?;
     let runs_dir = runs::dir(home.dir());
+    // A request to end this process cancels the run, as `task stop` does, and the run's last row says so.
+    let canceled = Arc::new(AtomicBool::new(false));
+    let asked = Arc::clone(&canceled);
+    front
+        .when_asked_to_end(Box::new(move || {
+            asked.store(true, core::sync::atomic::Ordering::SeqCst);
+        }))
+        .map_err(|error| format!("the requests to end could not be watched: {error}"))?;
     let bound = runner::bind(
         (home.dir(), &runs_dir),
         &served,
@@ -872,7 +880,6 @@ fn serve_run(
             Err(why) => return Err(fail(bound, why)),
         }
     }
-    let canceled = AtomicBool::new(false);
     let ended = if keeper.lost() {
         (row.clone(), runner::Ended::Lost)
     } else {
