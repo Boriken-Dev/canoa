@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/fixtures/examples.dart';
+import '../test/fixtures/host_sandbox.dart';
 
 const _canary = 'sk-ant-CANARY-0d7e53b1a9c4';
 
@@ -71,8 +72,9 @@ void main() {
     final standin = exampleBinary('harness_standin');
     if (standin == null) fail(exampleMissing('harness_standin')!);
 
-    final dir = await Directory.systemTemp.createTemp('canoa-accounts');
-    final claude = File('${dir.path}${Platform.pathSeparator}claude${Platform.isWindows ? '.exe' : ''}')..writeAsBytesSync(File(standin).readAsBytesSync());
+    final sandbox = await HostSandbox.start(prefix: 'canoa-accounts', inProcess: true);
+    final dir = sandbox.dir;
+    final claude = File(sandbox.placeStandin('claude', standin));
     final cfg = File('${dir.path}${Platform.pathSeparator}canoa.cfg');
     await cfg.writeAsString('''
 [host]
@@ -83,15 +85,11 @@ harness = "claude"
 executable = ${_toml(claude.path)}
 peers = []
 ''');
-    final tool = LibraryHostTool(CanoaNative.open(), home: '${dir.path}${Platform.pathSeparator}home');
+    final tool = LibraryHostTool(CanoaNative.open(), home: sandbox.peerHome);
     final host = HostSupervisor(tool);
     addTearDown(() async {
       await host.stop();
-      try {
-        await dir.delete(recursive: true);
-      } on FileSystemException {
-        // Windows may hold a file a moment longer.
-      }
+      await sandbox.close();
     });
 
     Future<void> until(bool Function() done, String what) async {

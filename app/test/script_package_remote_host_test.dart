@@ -162,6 +162,7 @@ team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
       dir: Directory(host),
       config: config,
       method: method.id,
+      withGit: true,
     );
     await served.start();
     started.add(served);

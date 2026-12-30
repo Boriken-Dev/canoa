@@ -78,15 +78,6 @@ peers = [${jsonEncode(browserId)}]
       dir: Directory('$root/host'),
       config: config,
       method: method.id,
-      environment: {
-        'CANOA_CONFIG': config.path,
-        'CLAUDE_CONFIG_DIR': '$root/host/claude',
-        'CODEX_HOME': '$root/host/codex',
-        'PI_CODING_AGENT_DIR': '$root/host/pi',
-        'LOCALAPPDATA': '$root/host/data',
-        'XDG_DATA_HOME': '$root/host/data',
-        'PATH': '$root/host/bin${Platform.isWindows ? ';' : ':'}${Platform.environment['SystemRoot'] ?? '/usr/bin'}',
-      },
     );
     await host.start();
     final controls = [for (var i = 0; i < 2; i++) servedControl(ServedHost.parse(host.listing(method))!, verify: prove)];
@@ -226,15 +217,11 @@ peers = [${jsonEncode(browserId)}]
 
     // A real stdio MCP client (`canoa mcp-asks`) sharing the home leaves an ask while both lists are open,
     // and receives the person's answer once on its next tool call.
-    final mcp = await Process.start(
+    final mcp = await host.sandbox.startProcess(
       _hostBinary!,
       ['mcp-asks', '--cwd', '$root/work', '--session', 'external-mcp'],
-      environment: {
-        'HOME': host.home,
-        'USERPROFILE': host.home,
-        'AGENTIC_PEER_HOME': host.state,
-        'CANOA_CONFIG': config.path,
-      },
+      peerHome: host.state,
+      config: config.path,
     );
     final replies = StreamIterator(mcp.stdout.transform(utf8.decoder).transform(const LineSplitter()));
     var nextId = 0;

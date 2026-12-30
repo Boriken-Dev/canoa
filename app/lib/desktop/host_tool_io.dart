@@ -281,20 +281,29 @@ final class _LibraryChild implements HostChild, HostLinks {
 /// This process's id, the one every library command runs in.
 int get _thisProcess => pid;
 
-/// `canoa` at [path], run with this app's environment plus [environment].
+/// `canoa` at [path], run with this app's environment plus [environment] (or [environment] alone when [includeParentEnvironment] is false).
 final class ProcessHostTool implements HostTool {
-  ProcessHostTool(this.path, {this.environment = const {}});
+  ProcessHostTool(this.path, {this.environment = const {}, this.includeParentEnvironment = true});
 
   @override
   final String path;
   final Map<String, String> environment;
+  final bool includeParentEnvironment;
 
   @override
-  Future<HostChild> start(List<String> args) async => _Child(await Process.start(path, args, environment: environment));
+  Future<HostChild> start(List<String> args) async =>
+      _Child(await Process.start(path, args, environment: environment, includeParentEnvironment: includeParentEnvironment));
 
   @override
   Future<HostOutput> run(List<String> args) async {
-    final ran = await Process.run(path, args, environment: environment, stdoutEncoding: utf8, stderrEncoding: utf8);
+    final ran = await Process.run(
+      path,
+      args,
+      environment: environment,
+      includeParentEnvironment: includeParentEnvironment,
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
     return HostOutput(ran.exitCode, ran.stdout as String, ran.stderr as String);
   }
 }

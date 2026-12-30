@@ -69,6 +69,36 @@ List<String> _posixEntries() {
   return entries;
 }
 
+/// Changes this process's own environment by [changes] (null removes a variable), returning the previous values so
+/// [restoreProcessEnvironment] can put them back.
+Map<String, String?> setProcessEnvironment(Map<String, String?> changes) {
+  final current = ownVariables();
+  final previous = <String, String?>{};
+  for (final MapEntry(:key, :value) in changes.entries) {
+    final existing = _findKey(current, key);
+    previous[existing ?? key] = existing == null ? null : current[existing];
+    _set(key, value);
+  }
+  return previous;
+}
+
+/// Restores a snapshot returned by [setProcessEnvironment].
+void restoreProcessEnvironment(Map<String, String?> previous) {
+  for (final MapEntry(:key, :value) in previous.entries) {
+    _set(key, value);
+  }
+}
+
+String? _findKey(Map<String, String> env, String name) {
+  if (env.containsKey(name)) return name;
+  if (!Platform.isWindows) return null;
+  final upper = name.toUpperCase();
+  for (final key in env.keys) {
+    if (key.toUpperCase() == upper) return key;
+  }
+  return null;
+}
+
 /// Sets [name] to [value], or takes it away with null.
 void _set(String name, String? value) => Platform.isWindows ? _setWindows(name, value) : _setPosix(name, value);
 

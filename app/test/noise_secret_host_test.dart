@@ -15,6 +15,7 @@ import 'package:coqui_acp/secret.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/secret_host.dart' show identity, schema;
 import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
@@ -38,30 +39,28 @@ void main() {
   final skip = _hostBinary == null || exampleBinary('web_peer') == null || exampleBinary('stdio_agent') == null
       ? 'CANOA_TEST_HOST names a built canoa, with the examples built'
       : null;
+  late HostSandbox sandbox;
   late Directory dir;
   late Process host;
   late String url;
   late String hostId;
   late WebPeerBridge browser;
 
-  Future<ProcessResult> command(List<String> args) => Process.run(
-    _hostBinary!,
-    args,
-    environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
-  );
+  Future<ProcessResult> command(List<String> args) => sandbox.runProcess(_hostBinary!, args);
 
   setUpAll(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-noise-secret');
+    sandbox = await HostSandbox.start(prefix: 'canoa-noise-secret');
+    dir = sandbox.dir;
     final config = File('${dir.path}/canoa.cfg');
     await config.writeAsString(
       '[host.agents.Scripted]\nprogram = ${jsonEncode(exampleBinary('stdio_agent'))}\n'
       'args = ["--scripted", "--mcp-http", "--modes=default,bypassPermissions"]\nlisten = "127.0.0.1:0"\n',
     );
-    host = await Process.start(
+    host = await sandbox.startProcess(
       _hostBinary!,
       ['serve', '--config', config.path, '--method', 'noise'],
-      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
+      config: config.path,
     );
     host.stderr.transform(utf8.decoder).listen(stderr.write);
     final entry = (await readServeLines(host)).first;
@@ -76,7 +75,7 @@ void main() {
     browser.kill();
     host.kill();
     await host.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   });
 
   Future<VerifiedAgent> connect(SessionStore store, {bool ecdsaOffer = false}) => connectVerifiedAcp(

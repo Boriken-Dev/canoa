@@ -18,6 +18,8 @@ import 'package:flutter/widgets.dart' show Key, Text, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import '../test/fixtures/host_sandbox.dart';
+
 /// The names of the libraries the process has loaded, as the system lists them.
 Future<List<String>> _loaded() async {
   final ran = Platform.isWindows
@@ -48,6 +50,12 @@ void main() {
     debugPrint('built folder: ${names.where((name) => name.endsWith('.dll') || name.endsWith('.so')).toList()}');
 
     final dir = File(cfg!).parent;
+    final sandbox = await HostSandbox.start(
+      prefix: 'canoa-settings-form-sandbox-',
+      inProcess: true,
+      overrides: {'CANOA_CONFIG': cfg, 'AGENTIC_PEER_HOME': home!},
+    );
+    addTearDown(sandbox.close);
     final file = File(cfg);
     await dir.create(recursive: true);
     await file.writeAsString('# a canoa.cfg with no entries: the form adds one\n');

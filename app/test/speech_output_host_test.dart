@@ -18,24 +18,27 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/control_process.dart';
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 
 void main() {
   final skip = exampleMissing('store_control') ?? exampleMissing('host_say_standin') ?? exampleMissing('stdio_agent') ?? exampleMissing('version_standin');
 
   group('the real host', skip: skip, () {
+    late HostSandbox sandbox;
     late Directory dir;
     late ControlProcess example;
     late HostControl control;
     late HostVoiceCatalog catalog;
 
     setUp(() async {
-      dir = await Directory.systemTemp.createTemp('canoa-say-host');
+      sandbox = await HostSandbox.start(prefix: 'canoa-say-host');
+      dir = sandbox.dir;
       final program = exampleBinary('host_say_standin')!.replaceAll(r'\', '/');
       await File('${dir.path}/canoa.cfg').writeAsString(
         '[say.says]\nprovider = "speech_say_command"\nprogram = "$program"\nargs = ["lines"]\nvoices = ["ana", "luis"]\nmodels = ["small", "big"]\n'
         '\n[say.env]\nprovider = "speech_say_command"\nprogram = "$program"\nargs = ["env"]\nvoices = ["ana", "luis"]\nmodels = ["small", "big"]\nstyles = ["calm"]\nspeed = true\n',
       );
-      example = ControlProcess(await Process.start(exampleBinary('store_control')!, [dir.path]));
+      example = ControlProcess(await sandbox.startProcess(exampleBinary('store_control')!, [dir.path]));
       control = HostControl.dialing(() async => example.open());
       // The voice side shares the speech side's call, as the app wires it.
       catalog = HostVoiceCatalog(HostSpeechCatalog(control).call);
@@ -48,11 +51,7 @@ void main() {
         example.process.kill();
         return -1;
       });
-      try {
-        await dir.delete(recursive: true);
-      } on FileSystemException {
-        // Windows may hold a file a moment longer.
-      }
+      await sandbox.close();
     });
 
     SpeechOutput says() => catalog.outputs.firstWhere((o) => o.id == 'host:says');

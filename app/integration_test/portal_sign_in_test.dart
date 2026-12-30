@@ -36,6 +36,8 @@ import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/fixtures/host_sandbox.dart';
+
 Future<void> _until(WidgetTester tester, Finder finder, {Duration within = const Duration(seconds: 30)}) async {
   final end = DateTime.now().add(within);
   while (finder.evaluate().isEmpty) {
@@ -64,14 +66,9 @@ void main() {
 
   testWidgets('signing in to a portal from the connect dialog, then its host and its channel', (tester) async {
     // The app's key lives in a home of the test's own, never the person's.
-    final appHome = await Directory.systemTemp.createTemp('canoa-portal-app');
-    addTearDown(() async {
-      try {
-        await appHome.delete(recursive: true);
-      } on FileSystemException {
-        // Windows may hold a file a moment longer.
-      }
-    });
+    final sandbox = await HostSandbox.start(prefix: 'canoa-portal-app', inProcess: true);
+    final appHome = Directory('${sandbox.root}/app')..createSync(recursive: true);
+    addTearDown(sandbox.close);
     final appBridge = NativePeerBridge(() => CanoaNative.open(path: library == null ? null : File(library).absolute.path), home: appHome.path);
     browserPeerBridge = appBridge;
     final added = <Connection>[];
@@ -99,7 +96,7 @@ void main() {
     expect(note, isNot(contains('has no key of its own')));
     expect(note, contains('own key was introduced to that host'), reason: 'the dialog has the portal introduce the app\'s key: $note');
     final own = await tester.runAsync(() => localBrowserPeerId(PeerMethod.noise));
-    final printed = await tester.runAsync(() => Process.run(canoa!, ['id', '--identity', '${appHome.path}/identity-noise']));
+    final printed = await tester.runAsync(() => sandbox.runProcess(canoa!, ['id', '--identity', '${appHome.path}/identity-noise']));
     expect(printed!.exitCode, 0, reason: printed.stderr as String);
     expect(own, (printed.stdout as String).trim(), reason: 'the id introduced is the home\'s Noise key, as canoa prints it');
     final peer = tester.widget<TextField>(find.byKey(const ValueKey('connection-peer'))).controller!.text;

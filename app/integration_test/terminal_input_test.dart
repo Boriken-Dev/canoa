@@ -27,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:xterm2/xterm.dart' show TerminalView;
 
+import '../test/fixtures/host_sandbox.dart';
 import 'windows_input.dart';
 
 /// The text of a file a shell wrote: Windows PowerShell writes UTF-16 with a byte order mark, the others UTF-8.
@@ -51,6 +52,12 @@ void main() {
   testWidgets('letters typed on the keyboard reach the shell', skip: skip != null, (tester) async {
     final dir = File(cfgPath!).parent.path;
     expect(Directory(dir).listSync(), isEmpty, reason: 'DIR is a new directory');
+    final sandbox = await HostSandbox.start(
+      prefix: 'canoa-terminal-input-sandbox-',
+      inProcess: true,
+      overrides: {'CANOA_CONFIG': cfgPath},
+    );
+    addTearDown(sandbox.close);
     // The agent never starts: a session needs one to be made, and the terminal does not.
     final agent = AgentCommand(label: 'Unstarted', program: Platform.resolvedExecutable);
     final cfg = File(cfgPath)

@@ -8,9 +8,10 @@ import 'dart:io';
 
 import 'package:canoa/config/canoa_config_io.dart';
 import 'package:canoa/config/config_layers.dart';
-import 'package:canoa/desktop/host_tool_io.dart' show ProcessHostTool;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity;
 import 'package:flutter_test/flutter_test.dart';
+
+import 'fixtures/host_sandbox.dart';
 
 final String? _host = switch (Platform.environment['CANOA_TEST_HOST']) {
   final String path when path.isNotEmpty => File(path).absolute.path,
@@ -19,8 +20,9 @@ final String? _host = switch (Platform.environment['CANOA_TEST_HOST']) {
 
 void main() {
   test('layers are read, and a change writes only the tables that changed to the own layer', () async {
-    final dir = await Directory.systemTemp.createTemp('canoa-desktop-config-');
-    addTearDown(() => dir.delete(recursive: true));
+    final sandbox = await HostSandbox.start(prefix: 'canoa-desktop-config-');
+    addTearDown(sandbox.close);
+    final dir = sandbox.dir;
     final low = File('${dir.path}${Platform.pathSeparator}system.cfg')
       ..writeAsStringSync('[sessions]\nkeep = 500\n\n[desktop]\nstart_hidden = true\n');
     final own = File('${dir.path}${Platform.pathSeparator}own.cfg')..writeAsStringSync('');
@@ -32,7 +34,7 @@ void main() {
       programDir: dir.path,
       exists: (path) => File(path).existsSync(),
     );
-    final tool = ProcessHostTool(_host!);
+    final tool = sandbox.hostTool(_host!);
 
     final config = (await loadDesktopConfig(tool: tool, files: files))!;
     expect(config.sessions.keep, 500, reason: 'a lower layer is read');

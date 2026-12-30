@@ -22,6 +22,7 @@ import 'package:canoa/workspace/remote_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/web_peer_bridge.dart';
 import 'fixtures/host_list.dart';
 
@@ -32,7 +33,7 @@ final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
 
 void main() {
   final skip = _hostBinary == null ? 'CANOA_TEST_HOST names a built canoa' : exampleMissing('web_peer') ?? exampleMissing('stdio_agent');
-  late Directory dir;
+  late HostSandbox sandbox;
   late Process host;
   late WebPeerBridge browser;
   late RemoteHost remote;
@@ -44,9 +45,9 @@ void main() {
 
   setUpAll(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-second-home-');
-    final root = dir.path.replaceAll(r'\', '/');
-    home = '$root/home';
+    sandbox = await HostSandbox.start(prefix: 'canoa-second-home-');
+    final root = sandbox.root;
+    home = sandbox.homeDir;
     Directory('$home/work/app').createSync(recursive: true);
     browser = await WebPeerBridge.start();
     method = PeerMethod.parse(Platform.environment['CANOA_TEST_METHOD'] ?? 'noise');
@@ -64,8 +65,11 @@ grants = { ${jsonEncode(browserId)} = ["folders"] }
 program = ${jsonEncode(exampleBinary('stdio_agent'))}
 args = ["--scripted"]
 ''');
-    final environment = {'HOME': home, 'USERPROFILE': home, 'AGENTIC_PEER_HOME': '$root/peers'};
-    host = await Process.start(_hostBinary!, ['serve', '--config', config.path, '--method', method.id], environment: environment);
+    host = await sandbox.startProcess(
+      _hostBinary!,
+      ['serve', '--config', config.path, '--method', method.id],
+      config: config.path,
+    );
     host.stderr.transform(utf8.decoder).listen(stderr.write);
     final urls = <String, String>{};
     var peer = '';
@@ -97,7 +101,7 @@ args = ["--scripted"]
     );
     // The key is turned away until the person accepts it on the host.
     await expectLater(remote.control.ready().then((client) => client.call('fs/list', const {})), throwsA(anything));
-    final accepted = await Process.run(_hostBinary!, ['accept', browserId], environment: environment);
+    final accepted = await sandbox.runProcess(_hostBinary!, ['accept', browserId], config: config.path);
     expect(accepted.exitCode, 0, reason: '${accepted.stderr}');
   });
 
@@ -107,7 +111,7 @@ args = ["--scripted"]
     browser.kill();
     host.kill();
     await host.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   });
 
   test('the browser lists the other host\'s own places and folders, and the check before Send refuses what it cannot open', () async {

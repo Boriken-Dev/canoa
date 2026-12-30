@@ -22,6 +22,7 @@ import 'package:coqui_transport_web/coqui_transport_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
@@ -32,10 +33,11 @@ final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
 
 /// `canoa serve` with a scripted agent on a pipe, and another with a working root, in a directory of its own.
 final class PipedHost {
-  PipedHost._(this.process, this.dir, this.listen, this.peer, this.method, this.url, this.treesUrl, this.claudeUrl);
+  PipedHost._(this.process, this.sandbox, this.listen, this.peer, this.method, this.url, this.treesUrl, this.claudeUrl);
 
   final Process process;
-  final Directory dir;
+  final HostSandbox sandbox;
+  Directory get dir => sandbox.dir;
 
   /// What canoa.cfg's `listen` said.
   final String listen;
@@ -52,13 +54,13 @@ final class PipedHost {
   final String claudeUrl;
 
   static Future<PipedHost> start() async {
-    final dir = await Directory.systemTemp.createTemp('canoa-pipe-test');
+    final sandbox = await HostSandbox.start(prefix: 'canoa-pipe-test', withGit: true);
+    final dir = sandbox.dir;
     // A pipe's name is global on Windows; a socket's path is under the test's directory on Unix.
     final unique = '$pid-${Random().nextInt(1 << 30)}';
     final listen = Platform.isWindows ? 'pipe:canoa-dart-test-$unique' : 'unix:${dir.path}/host.sock';
     final claudeListen = Platform.isWindows ? 'pipe:canoa-dart-claude-$unique' : 'unix:${dir.path}/claude.sock';
-    final standin = File('${dir.path}/claude${Platform.isWindows ? '.exe' : ''}');
-    await File(exampleBinary('harness_standin')!).copy(standin.path);
+    final standin = sandbox.placeStandin('claude', exampleBinary('harness_standin')!);
     final treesListen = Platform.isWindows ? 'pipe:canoa-dart-trees-$unique' : 'unix:${dir.path}/trees.sock';
     final config = File('${dir.path}/canoa.cfg');
     await config.writeAsString('''
@@ -74,14 +76,16 @@ working_roots = [${jsonEncode(File('${dir.path}/src').absolute.path)}]
 
 [host.agents.Claude]
 harness = "claude"
-executable = ${jsonEncode(standin.path)}
+executable = ${jsonEncode(standin)}
 listen = ${jsonEncode(claudeListen)}
 ''');
-    final process = await Process.start(
+    final process = await sandbox.startProcess(
       _hostBinary!,
       ['serve', '--config', config.path],
-      environment: {
-        'AGENTIC_PEER_HOME': '${dir.path}/home',
+      config: config.path,
+      overrides: {
+        // The stand-in `claude` is nobody's account: the host asks for a login before it starts one, and this one is made up.
+        'ANTHROPIC_API_KEY': 'sk-ant-test-made-up',
         'STANDIN_RECORD': '${dir.path}/record.jsonl',
         'STANDIN_ENV': 'CLAUDE_CODE_PROMPT_CACHE_TTL',
       },
@@ -94,7 +98,7 @@ listen = ${jsonEncode(claudeListen)}
     final scripted = urls['scripted']!;
     return PipedHost._(
       process,
-      dir,
+      sandbox,
       listen,
       scripted['peer'] as String,
       PeerMethod.parse(scripted['method'] as String),
@@ -104,13 +108,12 @@ listen = ${jsonEncode(claudeListen)}
     );
   }
 
-  Future<ProcessResult> command(List<String> args) =>
-      Process.run(_hostBinary!, args, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'});
+  Future<ProcessResult> command(List<String> args) => sandbox.runProcess(_hostBinary!, args);
 
   Future<void> stop() async {
     process.kill();
     await process.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   }
 }
 

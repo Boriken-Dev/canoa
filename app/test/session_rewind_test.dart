@@ -17,23 +17,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/embedded_host.dart';
 import 'fixtures/examples.dart';
-import 'fixtures/own_environment.dart' show ownPrograms;
-import 'fixtures/own_folder.dart';
 
 void main() {
-  // The stand-in is given a login of its own in the folder the test is pointed at.
-  final home = Platform.environment['CLAUDE_CONFIG_DIR'];
-  final missing =
-      embeddedHostMissing() ??
-      exampleMissing('harness_standin') ??
-      ownFolderMissing('CLAUDE_CONFIG_DIR');
+  final missing = embeddedHostMissing() ?? exampleMissing('harness_standin');
   test(
     'a session goes back to before its second message, in a new session of the same agent',
     () async {
-      File('$home/.credentials.json').writeAsStringSync('{"fixture":true}');
       final dir = Directory.systemTemp.createTempSync('canoa-rewind-');
       addTearDown(() => dir.deleteSync(recursive: true));
-      ownPrograms('${dir.path}/person');
       final bin = Directory('${dir.path}/bin')..createSync();
       final work = Directory('${dir.path}/work')..createSync();
       final program = '${bin.path}/claude${Platform.isWindows ? '.exe' : ''}';
@@ -44,7 +35,9 @@ void main() {
         config:
             '[host.agents.Claude]\nharness = "claude"\nexecutable = "${program.replaceAll(r'\', '/')}"\nlisten = "127.0.0.1:0"\n',
       );
-      addTearDown(host.supervisor.stop);
+      addTearDown(host.stop);
+      // The stand-in is given a login of its own in the sandbox's vendor folder.
+      File('${host.sandbox!.claudeDir}/.credentials.json').writeAsStringSync('{"fixture":true}');
       final control = await supervisedHostControl(host.supervisor).ready();
       final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
       final claude = await host.agent(

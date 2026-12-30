@@ -13,7 +13,6 @@ import 'package:canoa/auth/peer_proof.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/desktop_shell_io.dart';
 import 'package:canoa/desktop/host_supervisor.dart';
-import 'package:canoa/desktop/host_tool_io.dart';
 import 'package:canoa/desktop/hosting_panel.dart' show HostingPanel;
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
@@ -21,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import '../test/fixtures/host_sandbox.dart';
 import '../test/fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = Platform.environment['CANOA_TEST_HOST'];
@@ -36,7 +36,8 @@ void main() {
   testWidgets(
     'the host runs as a child and serves a paired browser, and the app shows what it hosts',
     (tester) async {
-      final dir = await Directory.systemTemp.createTemp('canoa-desktop');
+      final sandbox = await HostSandbox.start(prefix: 'canoa-desktop');
+      final dir = sandbox.dir;
       final cfg = File('${dir.path}${Platform.pathSeparator}canoa.cfg');
       final config = const CanoaConfig().withHostAgent(
         name: 'fixture',
@@ -45,7 +46,7 @@ void main() {
       );
       await cfg.writeAsString(config.encode());
       final host = HostSupervisor(
-        ProcessHostTool(_hostBinary!, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'}),
+        sandbox.hostTool(_hostBinary!, config: cfg.path),
       );
       final hosting = ValueNotifier<int>(0);
       final shell = TrayShell();
@@ -55,7 +56,7 @@ void main() {
         browser.kill();
         await host.stop();
         await shell.dispose();
-        await dir.delete(recursive: true);
+        await sandbox.close();
       });
 
       Future<void> until(Future<bool> Function() done, String what) async {

@@ -41,6 +41,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/catalog_standin.dart' show loadCatalog;
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/web_peer_bridge.dart';
 import 'fixtures/host_list.dart';
@@ -57,9 +58,10 @@ const _grants = [
 /// `canoa serve` as a supervisor runs it: started again, on the same configuration and home, when it ends with the status a
 /// restart asks for.
 final class _Host {
-  _Host(this.dir, this.config, this.home, this.method);
+  _Host(this.sandbox, this.config, this.home, this.method);
 
-  final Directory dir;
+  final HostSandbox sandbox;
+  Directory get dir => sandbox.dir;
   final File config;
   final String home;
   final String method;
@@ -68,14 +70,14 @@ final class _Host {
   late String peer;
   final _output = <String>[];
 
-  Map<String, String> get _environment => {
-    'HOME': home,
-    'USERPROFILE': home,
-    'AGENTIC_PEER_HOME': '${dir.path}/peers',
-  };
-
   Future<void> start() async {
-    process = await Process.start(_hostBinary!, ['serve', '--config', config.path, '--method', method], environment: _environment);
+    process = await sandbox.startProcess(
+      _hostBinary!,
+      ['serve', '--config', config.path, '--method', method],
+      peerHome: '${dir.path}/peers',
+      config: config.path,
+      overrides: {'HOME': home, 'USERPROFILE': home},
+    );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final ready = Completer<void>();
     process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
@@ -97,7 +99,13 @@ final class _Host {
     return status;
   }
 
-  Future<ProcessResult> command(List<String> args) => Process.run(_hostBinary!, args, environment: _environment);
+  Future<ProcessResult> command(List<String> args) => sandbox.runProcess(
+    _hostBinary!,
+    args,
+    peerHome: '${dir.path}/peers',
+    config: config.path,
+    overrides: {'HOME': home, 'USERPROFILE': home},
+  );
 
   Future<void> stop() async {
     process.kill();
@@ -117,6 +125,7 @@ void main() {
   final skip = _hostBinary == null
       ? 'CANOA_TEST_HOST names a built canoa'
       : exampleMissing('web_peer') ?? exampleMissing('stdio_agent') ?? (hasGit ? null : 'git is not on PATH');
+  late HostSandbox sandbox;
   late Directory dir;
   late _Host host;
   late WebPeerBridge browser;
@@ -146,9 +155,10 @@ void main() {
 
   setUpAll(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-served-');
-    final root = dir.path.replaceAll(r'\', '/');
-    home = '$root/home';
+    sandbox = await HostSandbox.start(prefix: 'canoa-served-', withGit: true);
+    dir = sandbox.dir;
+    final root = sandbox.root;
+    home = sandbox.homeDir;
     Directory('$home/projects/app').createSync(recursive: true);
     team = Repo('$home/repos', 'team')
       ..write('catalog.toml', '[overlays.docs-tools]\nsource = "./overlays/docs-tools"\n\n[overlays.docs-tools.about]\nsummary = "Docs tools."\n')
@@ -160,6 +170,12 @@ void main() {
     final agent = jsonEncode(exampleBinary('stdio_agent'));
     final config = File('$root/cfg/canoa.cfg')..createSync(recursive: true);
     config.writeAsStringSync('''
+[store.overlays.catalogs]
+boriken = false
+
+[store.skills.catalogs]
+anthropics = false
+
 [host.control]
 listen = "127.0.0.1:${await freeLoopbackPort()}"
 grants = { ${jsonEncode(browserId)} = ${jsonEncode(_grants)} }
@@ -171,7 +187,7 @@ listen = "127.0.0.1:${await freeLoopbackPort()}"
 working_roots = [${jsonEncode(home)}]
 peers = [${jsonEncode(browserId)}]
 ''');
-    host = _Host(dir, config, home, method.id);
+    host = _Host(sandbox, config, home, method.id);
     await host.start();
     served = ServedHost.parse(_listing(host, method))!;
     // The page's key is turned away until the person accepts it on the host.
@@ -191,7 +207,7 @@ peers = [${jsonEncode(browserId)}]
     if (skip != null) return;
     browser.kill();
     await host.stop();
-    await dir.delete(recursive: true);
+    await sandbox.close();
   });
 
   test('the list the host serves names its control channel apart from its agents', () {
@@ -401,7 +417,8 @@ peers = [${jsonEncode(browserId)}]
     var current = await config.load();
     expect(current.overlays, isEmpty);
 
-    final catalogs = CanoaConfig.parse('[store.overlays.catalogs]\nteam = "${GitUri.fromAos(team.location, 'main', 'catalog.toml')}"\n');
+    // The app offers its default catalog unless the table turns it off, and reading that one is a dial out.
+    final catalogs = CanoaConfig.parse('[store.overlays.catalogs]\nboriken = false\nteam = "${GitUri.fromAos(team.location, 'main', 'catalog.toml')}"\n');
     final listing = StoreListing([
       for (final MapEntry(key: label, value: source) in catalogs.catalogs.entries)
         await loadCatalog(overlays, label, source, const StoreSettings()),

@@ -17,6 +17,7 @@ import 'package:canoa/auth/peer_proof.dart';
 import 'package:coqui_transport_web/coqui_transport_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 final String? _host = Platform.environment['CANOA_TEST_HOST'];
@@ -50,18 +51,12 @@ Future<void> _listening(int port) async {
 void main() {
   final skip = _host == null ? 'CANOA_TEST_HOST names a built canoa' : null;
   late Directory dir;
+  late HostSandbox sandbox;
   late WebPeerBridge browser;
   final started = <Process>[];
 
-  // The host reads no canoa.cfg of the person's who runs the test: it is given an empty one of its own.
-  Map<String, String> home() {
-    final config = File('${dir.path}/empty.cfg');
-    if (!config.existsSync()) config.writeAsStringSync('');
-    return {'AGENTIC_PEER_HOME': '${dir.path}/home', 'CANOA_CONFIG': config.path};
-  }
-
   Future<Process> run(List<String> args) async {
-    final process = await Process.start(_host!, args, environment: home());
+    final process = await sandbox.startProcess(_host!, args);
     started.add(process);
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     return process;
@@ -115,7 +110,8 @@ void main() {
 
   setUp(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-bridge-test');
+    sandbox = await HostSandbox.start(prefix: 'canoa-bridge-test');
+    dir = sandbox.dir;
     browser = await WebPeerBridge.start();
   });
 
@@ -127,7 +123,7 @@ void main() {
       await process.exitCode;
     }
     started.clear();
-    await dir.delete(recursive: true);
+    await sandbox.close();
   });
 
   test('the app pairs by PIN with a Noise bridge, and its chat reaches the agent that bridge serves', () async {
@@ -153,7 +149,7 @@ void main() {
   }, skip: skip);
 
   test('the chat reaches a WebCrypto bridge that allows the browser\'s WebCrypto key, which is not its Noise key', () async {
-    final keygen = await Process.run(_host!, ['id', '--identity', '${dir.path}/webcrypto.pem', '--method', 'webcrypto'], environment: home());
+    final keygen = await sandbox.runProcess(_host!, ['id', '--identity', '${dir.path}/webcrypto.pem', '--method', 'webcrypto']);
     expect(keygen.exitCode, 0, reason: '${keygen.stderr}');
     final bridgePeer = (keygen.stdout as String).trim();
     final own = await browser.localId(PeerMethod.webcrypto);

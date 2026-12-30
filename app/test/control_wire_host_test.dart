@@ -32,6 +32,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/served_process.dart';
 import 'fixtures/web_peer_bridge.dart';
 
@@ -53,6 +54,7 @@ void main() {
       ? 'CANOA_TEST_HOST names a built canoa'
       : exampleMissing('web_peer') ?? exampleMissing('stdio_agent') ?? exampleMissing('foundry_standin');
   late Directory dir;
+  late HostSandbox sandbox;
   late WebPeerBridge browser;
   late PeerMethod method;
   late ServedProcess host;
@@ -65,16 +67,19 @@ void main() {
     if (skip != null) return;
     dir = await Directory.systemTemp.createTemp('canoa-control-wire-');
     final root = dir.path.replaceAll(r'\', '/');
-    for (final folder in ['host/cfg', 'host/home/.foundry', 'host/data', 'host/bin', 'host/claude', 'host/codex', 'host/pi']) {
-      Directory('$root/$folder').createSync(recursive: true);
-    }
+    Directory('$root/host/cfg').createSync(recursive: true);
+    sandbox = await HostSandbox.start(dir: Directory('$root/host')..createSync(recursive: true));
+    Directory('${sandbox.homeDir}/.foundry').createSync(recursive: true);
     // The program of the Foundry Local type, found on the only PATH the host has, under its own name.
-    File(exampleBinary('foundry_standin')!).copySync('$root/host/bin/foundry${Platform.isWindows ? '.exe' : ''}');
+    sandbox.placeStandin('foundry', exampleBinary('foundry_standin')!);
     method = PeerMethod.parse(Platform.environment['CANOA_TEST_METHOD'] ?? 'noise');
     browser = await WebPeerBridge.start();
     final browserId = await browser.localId(method);
     config = File('$root/host/cfg/canoa.cfg')
       ..writeAsStringSync('''
+[store.foundry.catalogs]
+microsoft = false
+
 [host.control]
 listen = "127.0.0.1:${await freeLoopbackPort()}"
 grants = { ${jsonEncode(browserId)} = ${jsonEncode(_grants)} }
@@ -90,16 +95,7 @@ peers = [${jsonEncode(browserId)}]
       dir: Directory('$root/host'),
       config: config,
       method: method.id,
-      // The vendors' own login folders and the data folder are this test's, so no login of the person's is read and no program
-      // of theirs is found.
-      environment: {
-        'CLAUDE_CONFIG_DIR': '$root/host/claude',
-        'CODEX_HOME': '$root/host/codex',
-        'PI_CODING_AGENT_DIR': '$root/host/pi',
-        'LOCALAPPDATA': '$root/host/data',
-        'XDG_DATA_HOME': '$root/host/data',
-        'PATH': '$root/host/bin${Platform.isWindows ? ';' : ':'}${Platform.environment['SystemRoot'] ?? '/usr/bin'}',
-      },
+      sandbox: sandbox,
     );
     await host.start();
     control = servedControl(ServedHost.parse(host.listing(method))!, verify: prove);
@@ -114,6 +110,7 @@ peers = [${jsonEncode(browserId)}]
     await control.close();
     browser.kill();
     await host.stop();
+    await sandbox.close();
     for (var tries = 0; tries < 10; tries++) {
       try {
         dir.deleteSync(recursive: true);

@@ -7,11 +7,12 @@ import 'dart:io';
 
 import 'package:canoa/auth/peer_proof.dart';
 import 'host_list.dart';
+import 'host_sandbox.dart';
 
 /// A host started as a supervisor starts one (`--supervised`, which offers `host/restart`), which a test ends and starts again
 /// ([stop], [start], or [supervise] after the host asked to restart) on the same configuration and home.
-/// Everything it writes goes under [dir]: its identity and the scripts that ship in it in `peers`, and
-/// the home folder it reports as the person's in `home`.
+/// Everything it writes goes under [dir] through a [HostSandbox]: its identity and the scripts that ship in it in `peers`,
+/// the home folder it reports as the person's in `home`, its PATH, vendor homes, Store folder and refusing loopback proxy.
 final class ServedProcess {
   ServedProcess({
     required this.binary,
@@ -19,7 +20,9 @@ final class ServedProcess {
     required this.config,
     required this.method,
     this.environment = const {},
-  });
+    this.withGit = false,
+    HostSandbox? sandbox,
+  }) : _externalSandbox = sandbox;
 
   /// The built `canoa`.
   final String binary;
@@ -27,8 +30,17 @@ final class ServedProcess {
   final File config;
   final String method;
 
-  /// More variables for the host's environment, over the ones it is given for its home.
+  /// More variables for the host's environment, over the sandbox's own.
   final Map<String, String> environment;
+
+  /// Whether this host needs `git` on its isolated `PATH`.
+  final bool withGit;
+
+  final HostSandbox? _externalSandbox;
+  HostSandbox? _ownedSandbox;
+
+  /// The sandbox isolating this host's PATH, vendor homes, Store folder and network.
+  HostSandbox get sandbox => (_externalSandbox ?? _ownedSandbox)!;
 
   /// The status `canoa serve` ends with when a key granted `host.restart` asked it to start again.
   static const restartStatus = 75;
@@ -44,22 +56,27 @@ final class ServedProcess {
   /// The folder it reports as the person's home.
   String get home => '${dir.path.replaceAll(r'\', '/')}/home';
 
-  Map<String, String> get _environment => {
-    'HOME': home,
-    'USERPROFILE': home,
-    'AGENTIC_PEER_HOME': state,
-    ...environment,
-  };
+  Future<HostSandbox> _ensureSandbox() async {
+    if (_externalSandbox != null) return _externalSandbox;
+    return _ownedSandbox ??= await HostSandbox.start(dir: dir, withGit: withGit);
+  }
 
   Future<void> start() async {
-    process = await Process.start(binary, [
-      'serve',
-      '--config',
-      config.path,
-      '--method',
-      method,
-      '--supervised',
-    ], environment: _environment);
+    final box = await _ensureSandbox();
+    process = await box.startProcess(
+      binary,
+      [
+        'serve',
+        '--config',
+        config.path,
+        '--method',
+        method,
+        '--supervised',
+      ],
+      peerHome: state,
+      config: config.path,
+      overrides: environment,
+    );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final ready = Completer<void>();
     process.stdout
@@ -78,8 +95,10 @@ final class ServedProcess {
   }
 
   /// Another `canoa` command on this host's home.
-  Future<ProcessResult> command(List<String> args) =>
-      Process.run(binary, args, environment: _environment);
+  Future<ProcessResult> command(List<String> args) async {
+    final box = await _ensureSandbox();
+    return box.runProcess(binary, args, peerHome: state, config: config.path, overrides: environment);
+  }
 
   /// What a supervisor does when the host ends because a key asked it to restart: waits for it to end with the status that says so
   /// ([restartStatus]), then starts it again on the same configuration and home.
@@ -98,6 +117,9 @@ final class ServedProcess {
   Future<void> stop() async {
     process.kill();
     await process.exitCode;
+    final owned = _ownedSandbox;
+    _ownedSandbox = null;
+    if (owned != null) await owned.close();
   }
 
   /// What a page is given to find this host: its key and what it serves, in the form the app reads.

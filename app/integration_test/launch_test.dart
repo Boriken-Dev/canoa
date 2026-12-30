@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/fixtures/examples.dart';
+import '../test/fixtures/host_sandbox.dart';
 import '../test/fixtures/web_peer_bridge.dart';
 
 
@@ -70,6 +71,12 @@ void main() {
       expect(File('${built.path}${Platform.pathSeparator}$name').existsSync(), isFalse, reason: name);
     }
     final dir = File(cfg!).parent.path;
+    final sandbox = await HostSandbox.start(
+      prefix: 'canoa-launch-sandbox-',
+      inProcess: true,
+      overrides: {'CANOA_CONFIG': cfg, 'AGENTIC_PEER_HOME': home!},
+    );
+    addTearDown(sandbox.close);
     final holderFile = File('$home/host.holder');
     Map<String, Object?>? holder() {
       try {
@@ -126,7 +133,7 @@ context = { text = "A profile, so that this entry starts through the host's own 
         await app.main(step == 'flag' ? const ['--no-local-host'] : const []);
         await tester.pump(const Duration(seconds: 3));
         expect(holder(), isNull);
-        expect(File('$home/host.lock').existsSync() || Directory(home!).existsSync(), isFalse,
+        expect(File('$home/host.lock').existsSync() || Directory(home).existsSync(), isFalse,
             reason: 'its home was never taken');
         expect(await _answers(port), isFalse, reason: 'nothing listens');
         debugPrint('left off by $step: no holder, nothing on $port');

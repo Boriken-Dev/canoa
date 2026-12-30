@@ -11,6 +11,8 @@ import 'dart:io';
 import 'package:canoa/config/config_layers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/host_sandbox.dart';
+
 final String? _host = switch (Platform.environment['CANOA_TEST_HOST']) {
   final String path => File(path).absolute.path,
   null => null,
@@ -18,12 +20,14 @@ final String? _host = switch (Platform.environment['CANOA_TEST_HOST']) {
 
 void main() {
   late Directory root;
+  late HostSandbox sandbox;
   late Map<String, String> layout;
 
-  setUp(() {
-    root = Directory.systemTemp.createTempSync('canoa-layers-host');
+  setUp(() async {
+    sandbox = await HostSandbox.start(prefix: 'canoa-layers-host');
+    root = sandbox.dir;
     for (final dir in ['installed', 'system', 'user', 'home', 'lists']) {
-      Directory('${root.path}/$dir').createSync();
+      Directory('${root.path}/$dir').createSync(recursive: true);
     }
     File('${root.path}/installed/canoa.cfg').writeAsStringSync('');
     layout = {
@@ -39,14 +43,14 @@ void main() {
       },
     };
   });
-  tearDown(() => root.deleteSync(recursive: true));
+  tearDown(() => sandbox.close());
 
   String same(String path) => Platform.isWindows ? path.replaceAll('/', r'\').toLowerCase() : path;
 
   String list(List<String> files) => files.join(Platform.isWindows ? ';' : ':');
 
   Future<({List<String> files, String own})> hostSays(Map<String, String> env) async {
-    final run = await Process.run(_host!, ['layers', '--format', 'json'], environment: env);
+    final run = await sandbox.runProcess(_host!, ['layers', '--format', 'json'], overrides: env);
     expect(run.exitCode, 0, reason: '${run.stderr}');
     final said = jsonDecode((run.stdout as String).trim()) as Map<String, dynamic>;
     return (files: [for (final file in said['files'] as List) same('$file')], own: same('${said['own']}'));
@@ -112,7 +116,7 @@ void main() {
       list([a, '${root.path}/lists/missing.cfg']),
     ]) {
       final env = {...layout, 'CANOA_CONFIG': value};
-      final run = await Process.run(_host!, ['layers'], environment: env);
+      final run = await sandbox.runProcess(_host!, ['layers'], overrides: env);
       expect(run.exitCode, isNot(0), reason: value);
       expect(() => appSays(env), throwsFormatException, reason: value);
     }

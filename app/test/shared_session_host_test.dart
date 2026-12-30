@@ -20,6 +20,7 @@ import 'package:canoa/session_store.dart';
 import 'package:coqui_transport_web/coqui_transport_web.dart' show WebChannel, WebChannelKind;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
@@ -93,7 +94,8 @@ void main() {
   final skip = _hostBinary == null ? 'CANOA_TEST_HOST names a built canoa' : null;
 
   test('two app clients take part in one shared session of the real host', () async {
-    final dir = await Directory.systemTemp.createTemp('canoa-shared-app-test');
+    final sandbox = await HostSandbox.start(prefix: 'canoa-shared-app-test');
+    final dir = sandbox.dir;
     final config = File('${dir.path}/canoa.cfg');
     await config.writeAsString('''
 [host.agents.keep]
@@ -101,10 +103,10 @@ program = ${jsonEncode(_example('stdio_agent'))}
 args = ["--scripted", "--modes=default"]
 shared = true
 ''');
-    final process = await Process.start(
+    final process = await sandbox.startProcess(
       _hostBinary!,
       ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
-      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'CANOA_CONFIG': config.path},
+      config: config.path,
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final bridges = <WebPeerBridge>[];
@@ -132,7 +134,7 @@ shared = true
       }
 
       Future<ProcessResult> command(List<String> args) =>
-          Process.run(_hostBinary!, args, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'CANOA_CONFIG': config.path});
+          sandbox.runProcess(_hostBinary!, args, config: config.path);
 
       // Each key is turned away until the person accepts it on the host, which notes it only once it has been turned away.
       for (final app in [one, two]) {
@@ -268,7 +270,7 @@ shared = true
       }
       process.kill();
       await process.exitCode;
-      await dir.delete(recursive: true);
+      await sandbox.close();
     }
   }, skip: skip);
 

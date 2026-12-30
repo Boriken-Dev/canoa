@@ -5,8 +5,6 @@
 @Timeout(Duration(minutes: 2))
 library;
 
-import 'dart:io';
-
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/sources/readiness.dart';
 import 'package:canoa/sources/sources.dart';
@@ -15,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/control_process.dart';
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 
 const _echo = AgentSource.hosted('Echo', harness: 'echo', local: true);
 
@@ -22,15 +21,15 @@ void main() {
   final skip = exampleMissing('store_control') ?? exampleMissing('version_standin') ?? exampleMissing('stdio_agent');
 
   group('the real host', skip: skip, () {
-    late Directory dir;
+    late HostSandbox sandbox;
     late ControlProcess example;
     late ControlClient client;
     late ProgramStores programs;
     final links = <ControlClient>[];
 
     setUp(() async {
-      dir = await Directory.systemTemp.createTemp('canoa-store-host');
-      final process = await Process.start(exampleBinary('store_control')!, [dir.path]);
+      sandbox = await HostSandbox.start(prefix: 'canoa-store-host');
+      final process = await sandbox.startProcess(exampleBinary('store_control')!, [sandbox.dir.path]);
       example = ControlProcess(process);
       client = ControlClient(example.open(), timeout: const Duration(seconds: 60));
       links.add(client);
@@ -49,11 +48,7 @@ void main() {
         example.process.kill();
         return -1;
       });
-      try {
-        await dir.delete(recursive: true);
-      } on FileSystemException {
-        // Windows may hold a file a moment longer.
-      }
+      await sandbox.close();
     });
 
     test('plan, apply with streamed progress, then the report shows the program, then update, roll back and remove', () async {

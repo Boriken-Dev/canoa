@@ -15,6 +15,7 @@ import 'package:canoa/desktop/host_tool_io.dart';
 import 'package:canoa/profile/profile_home_io.dart';
 import 'package:canoa/profile/report.dart';
 import 'package:canoa/served/control_overlays.dart';
+import 'package:canoa/store/source_uri.dart' show GitUri;
 import 'package:canoa/store/store.dart';
 import 'package:canoa/store/store_index.dart';
 import 'package:canoa_native/canoa_native.dart';
@@ -22,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/embedded_host.dart' show embeddedHostMissing;
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/store_fixtures.dart';
 
 Future<void> _until(bool Function() done, String what) async {
@@ -36,7 +38,8 @@ void main() {
   final problem = !hasGit ? 'git is not on PATH' : embeddedHostMissing() ?? exampleMissing('profile_agent');
 
   test('an overlay installed from a catalog and chosen for a new session is applied in its profile report; one left out is not', () async {
-    final temp = await Directory.systemTemp.createTemp('canoa-loadout-host');
+    final sandbox = await HostSandbox.start(prefix: 'canoa-loadout-host', inProcess: true, withGit: true);
+    final temp = sandbox.dir;
     HostSupervisor? host;
     try {
       final root = temp.path.replaceAll(r'\', '/');
@@ -48,7 +51,7 @@ void main() {
       final config = Directory('$root/config')..createSync();
       final agent = exampleBinary('profile_agent')!;
       final base = CanoaConfig.parse('[agents.Profiled]\nprogram = ${jsonEncode(agent)}\n'
-          '[store.overlays.catalogs]\nboriken = false\nmain = "${catalog.location}@main#catalog.toml"\n');
+          '[store.overlays.catalogs]\nboriken = false\nmain = "${GitUri.fromAos(catalog.location, 'main', 'catalog.toml')}"\n');
       await File('${config.path}/canoa.cfg').writeAsString(base.encode());
       // The host library in this process, as in the app; a source of its own with no address leaves it idle, not running.
       host = HostSupervisor(LibraryHostTool(
@@ -98,6 +101,8 @@ void main() {
           await client.initialize();
           final opened = await client.openSession(cwd: config.path);
           final report = hostProfileOf((opened.raw['_meta'] as Map)[hostProfileMeta], fallback: 'Profiled');
+          // The host keeps an open session, and holds only so many for one entry.
+          await client.closeSession(opened.id);
           return report!.report;
         } finally {
           await client.close();
@@ -132,15 +137,7 @@ void main() {
       await expectLater(reportChoosing({loadoutMeta: 'ghost'}), throwsA(predicate((error) => '$error'.contains('ghost'))));
     } finally {
       await host?.stop();
-      // The library holds its home until it has let go.
-      for (var i = 0; i < 10; i++) {
-        try {
-          temp.deleteSync(recursive: true);
-          break;
-        } on FileSystemException {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-      }
+      await sandbox.close();
     }
   }, skip: problem);
 }

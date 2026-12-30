@@ -18,6 +18,7 @@ import 'package:canoa/auth/peer_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
@@ -31,16 +32,18 @@ const int _mebibyte = 1024 * 1024;
 /// `canoa serve` with the echoing agent on a pipe, with `[host] max_message_bytes` set when [limit] is given, and the key of
 /// [browser] accepted.
 final class LimitedHost {
-  LimitedHost._(this.process, this.dir, this.url, this.peer, this.method);
+  LimitedHost._(this.process, this.sandbox, this.url, this.peer, this.method);
 
   final Process process;
-  final Directory dir;
+  final HostSandbox sandbox;
+  Directory get dir => sandbox.dir;
   final String url;
   final String peer;
   final PeerMethod method;
 
   static Future<LimitedHost> start(WebPeerBridge browser, {int? limit}) async {
-    final dir = await Directory.systemTemp.createTemp('canoa-limit-test');
+    final sandbox = await HostSandbox.start(prefix: 'canoa-limit-test');
+    final dir = sandbox.dir;
     final unique = '$pid-${Random().nextInt(1 << 30)}';
     final listen = Platform.isWindows ? 'pipe:canoa-dart-limit-$unique' : 'unix:${dir.path}/host.sock';
     final config = File('${dir.path}/canoa.cfg');
@@ -50,20 +53,19 @@ ${limit == null ? '' : '[host]\nmax_message_bytes = $limit\n'}
 program = ${jsonEncode(exampleBinary('stdio_agent'))}
 listen = ${jsonEncode(listen)}
 ''');
-    final home = '${dir.path}/home';
-    final process = await Process.start(_hostBinary!, ['serve', '--config', config.path], environment: {'AGENTIC_PEER_HOME': home});
+    final process = await sandbox.startProcess(_hostBinary!, ['serve', '--config', config.path], config: config.path);
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final entry = (await readServeLines(process)).first;
     final host = LimitedHost._(
       process,
-      dir,
+      sandbox,
       entry['url'] as String,
       entry['peer'] as String,
       PeerMethod.parse(entry['method'] as String),
     );
     // The first attempt of an unpaired key is turned away and waits for the person to accept it on the host.
     await host.connect(browser).then<void>((client) => client.close(), onError: (Object _) {});
-    final accepted = await Process.run(_hostBinary!, ['accept', await browser.localId(host.method)], environment: {'AGENTIC_PEER_HOME': home});
+    final accepted = await sandbox.runProcess(_hostBinary!, ['accept', await browser.localId(host.method)]);
     if (accepted.exitCode != 0) throw StateError('accept failed: ${accepted.stderr}');
     return host;
   }
@@ -77,7 +79,7 @@ listen = ${jsonEncode(listen)}
   Future<void> stop() async {
     process.kill();
     await process.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   }
 }
 

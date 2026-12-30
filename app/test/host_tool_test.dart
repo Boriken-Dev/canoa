@@ -23,6 +23,7 @@ import 'package:canoa/auth/peer_proof.dart';
 import 'package:canoa/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
@@ -61,6 +62,7 @@ void main() {
   final skip = _hostBinary == null ? 'CANOA_TEST_HOST names a built canoa' : null;
   final entry = _realConfig == null ? 'pi' : Platform.environment['CANOA_TEST_TOOL_ENTRY'] ?? 'pi';
   late Directory dir;
+  HostSandbox? sandbox;
   // Nullable, so a setUpAll that fails partway still has what it started ended.
   Process? host;
   late String url;
@@ -68,21 +70,33 @@ void main() {
   late PeerMethod method;
   WebPeerBridge? browser;
 
-  Future<ProcessResult> command(List<String> args) =>
-      Process.run(_hostBinary!, args, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'});
+  Future<ProcessResult> command(List<String> args) => sandbox != null
+      ? sandbox!.runProcess(_hostBinary!, args)
+      : Process.run(_hostBinary!, args, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'});
 
   setUpAll(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-tool-test');
+    if (_realConfig == null) {
+      sandbox = await HostSandbox.start(prefix: 'canoa-tool-test');
+      dir = sandbox!.dir;
+    } else {
+      dir = await Directory.systemTemp.createTemp('canoa-tool-test');
+    }
     await Directory('${dir.path}/work').create();
     final config = File('${dir.path}/canoa.cfg');
     final real = _realConfig;
     await config.writeAsString(real == null ? await _piConfig() : await File(real).readAsString());
-    final started = await Process.start(
-      _hostBinary!,
-      ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
-      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
-    );
+    final started = sandbox != null
+        ? await sandbox!.startProcess(
+            _hostBinary!,
+            ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
+            config: config.path,
+          )
+        : await Process.start(
+            _hostBinary!,
+            ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
+            environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
+          );
     host = started;
     started.stderr.transform(utf8.decoder).listen(stderr.write);
     for (final listed in await readServeLines(started)) {
@@ -104,6 +118,10 @@ void main() {
     if (started == null) return;
     started.kill();
     await started.exitCode;
+    if (sandbox != null) {
+      await sandbox!.close();
+      return;
+    }
     // The system ends the host's tools with it, a moment later on Windows: until then one holds its directory.
     for (var tries = 0;; tries++) {
       try {

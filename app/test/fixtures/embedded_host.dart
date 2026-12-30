@@ -9,6 +9,8 @@ import 'package:canoa/desktop/host_tool_io.dart';
 import 'package:canoa_native/canoa_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'host_sandbox.dart';
+
 /// Why a test using [EmbeddedHost] cannot run here, or null.
 String? embeddedHostMissing() {
   if ((Platform.environment['CANOA_TEST_LIBRARY'] ?? '').isEmpty) return 'CANOA_TEST_LIBRARY names a built canoa_ffi library';
@@ -17,17 +19,32 @@ String? embeddedHostMissing() {
 }
 
 final class EmbeddedHost {
-  EmbeddedHost._(this.supervisor, this.dir);
+  EmbeddedHost._(this.supervisor, this.dir, this.sandbox, this._ownsDir);
 
   final HostSupervisor supervisor;
   final Directory dir;
 
+  /// The sandbox isolating PATH, program settings, vendor homes, Store folder and network, or null when [isolate] was false.
+  final HostSandbox? sandbox;
+  final bool _ownsDir;
+
   /// Starts the host on a new home in [dir] (a temporary one by default) with [config] as canoa.cfg, which can name entries
-  /// that stand in for one of the host's own sources.
-  static Future<EmbeddedHost> start({String config = '', Directory? dir}) async {
+  /// that stand in for one of the host's own sources. By default [isolate] is true, applying a [HostSandbox] so no agent
+  /// installed on this machine is found or started and no outbound network dial succeeds.
+  static Future<EmbeddedHost> start({
+    String config = '',
+    Directory? dir,
+    bool isolate = true,
+    bool withGit = false,
+    Map<String, String> overrides = const {},
+  }) async {
     final problem = embeddedHostMissing();
     if (problem != null) fail(problem);
+    final ownsDir = dir == null;
     final home = dir ?? await Directory.systemTemp.createTemp('canoa-embedded-host');
+    final sandbox = isolate
+        ? await HostSandbox.start(dir: Directory('${home.path}${Platform.pathSeparator}sandbox')..createSync(recursive: true), withGit: withGit, inProcess: true, overrides: overrides)
+        : null;
     final cfg = '${home.path}${Platform.pathSeparator}canoa.cfg';
     await File(cfg).writeAsString(config);
     final tool = LibraryHostTool(
@@ -38,11 +55,15 @@ final class EmbeddedHost {
     final supervisor = HostSupervisor(tool);
     await supervisor.apply(configPath: cfg);
     final deadline = DateTime.now().add(const Duration(seconds: 30));
-    while (supervisor.phase != HostPhase.running) {
-      if (DateTime.now().isAfter(deadline)) fail('the host did not run: ${supervisor.problem} ${supervisor.log}');
+    while (supervisor.phase != HostPhase.running && supervisor.phase != HostPhase.idle) {
+      if (DateTime.now().isAfter(deadline)) {
+        await supervisor.stop();
+        await sandbox?.close(checkNoDials: false);
+        fail('the host did not run: ${supervisor.problem} ${supervisor.log}');
+      }
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    return EmbeddedHost._(supervisor, home);
+    return EmbeddedHost._(supervisor, home, sandbox, ownsDir);
   }
 
   /// A connected agent of the host's source [name], ready to open a session.
@@ -62,10 +83,13 @@ final class EmbeddedHost {
 
   Future<void> stop() async {
     await supervisor.stop();
-    try {
-      await dir.delete(recursive: true);
-    } on FileSystemException {
-      // Windows may hold a file a moment longer.
+    await sandbox?.close();
+    if (_ownsDir) {
+      try {
+        await dir.delete(recursive: true);
+      } on FileSystemException {
+        // Windows may hold a file a moment longer.
+      }
     }
   }
 }

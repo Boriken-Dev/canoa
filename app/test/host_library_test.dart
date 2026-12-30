@@ -29,6 +29,7 @@ import 'package:canoa_native/canoa_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 
 final String? _library = switch (Platform.environment['CANOA_TEST_LIBRARY']) {
   final String path when path.isNotEmpty => File(path).absolute.path,
@@ -78,6 +79,7 @@ void main() {
   final skip = _library == null ? 'CANOA_TEST_LIBRARY names a built canoa_ffi library' : null;
 
   group('in this process', skip: skip, () {
+    late HostSandbox sandbox;
     late Directory dir;
     late String cfg;
     late CanoaNative native;
@@ -92,18 +94,15 @@ void main() {
     }
 
     setUp(() async {
-      dir = await Directory.systemTemp.createTemp('canoa-library');
+      sandbox = await HostSandbox.start(prefix: 'canoa-library', inProcess: true, withGit: true);
+      dir = sandbox.dir;
       cfg = '${dir.path}${Platform.pathSeparator}canoa.cfg';
       await File(cfg).writeAsString(const CanoaConfig().encode());
       native = CanoaNative.open(path: _library);
-      tool = LibraryHostTool(native, home: '${dir.path}/home', program: _host);
+      tool = LibraryHostTool(native, home: sandbox.peerHome, program: _host);
     });
     tearDown(() async {
-      try {
-        await dir.delete(recursive: true);
-      } on FileSystemException {
-        // Windows may still hold a file a moment after a stop.
-      }
+      await sandbox.close();
       final gaveUp = [for (final each in supervisors) each.gaveUp];
       supervisors.clear();
       expect(gaveUp, everyElement(0), reason: 'a host did not stop in time and was given up on');
@@ -139,20 +138,20 @@ void main() {
       final supervisor = supervised();
       await supervisor.apply(configPath: cfg);
       await _until(() => supervisor.phase == HostPhase.idle, 'this host to be up');
-      final environment = {'AGENTIC_PEER_HOME': '${dir.path}/home'};
-      final refused = await Process.run(_host!, ['serve', '--allow-empty', '--config', cfg], environment: environment);
+      final peerHome = sandbox.peerHome;
+      final refused = await sandbox.runProcess(_host!, ['serve', '--allow-empty', '--config', cfg], peerHome: peerHome, config: cfg);
       expect(refused.exitCode, statusHeld, reason: '${refused.stderr}');
       expect(refused.stderr as String, contains('CanoaUI (process $pid)'));
       expect(refused.stdout as String, isEmpty, reason: 'it serves nothing');
       await supervisor.stop();
 
-      final standalone = await Process.start(_host!, [
+      final standalone = await sandbox.startProcess(_host!, [
         'serve',
         '--allow-empty',
         '--until-stdin-closes',
         '--config',
         cfg,
-      ], environment: environment);
+      ], peerHome: peerHome, config: cfg);
       final said = standalone.stdout.transform(utf8.decoder).transform(const LineSplitter()).asBroadcastStream();
       standalone.stderr.listen((_) {});
       await said.firstWhere((line) => line.contains('"ready"')).timeout(_wait);

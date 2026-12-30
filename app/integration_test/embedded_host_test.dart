@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/fixtures/examples.dart';
+import '../test/fixtures/host_sandbox.dart';
 import '../test/fixtures/web_peer_bridge.dart';
 
 
@@ -67,7 +68,8 @@ void main() {
       final refused = await Process.run(executable, [canoaChildFlag, 'peers']);
       expect(refused.exitCode, 2, reason: '${refused.stderr}');
 
-      final dir = await Directory.systemTemp.createTemp('canoa-embedded');
+      final sandbox = await HostSandbox.start(prefix: 'canoa-embedded', inProcess: true);
+      final dir = sandbox.dir;
       final marker = 'canoa-embedded-marker-${DateTime.now().microsecondsSinceEpoch}';
       final agent = exampleBinary('stdio_agent');
       if (agent == null) fail(exampleMissing('stdio_agent')!);
@@ -91,7 +93,7 @@ context = { text = "A profile, so that this entry starts through the host's own 
 
       expect(findHostTool, returnsNormally);
       expect(findHostTool(), isA<LibraryHostTool>(), reason: 'nothing but the library is looked for');
-      final tool = LibraryHostTool(CanoaNative.open(), home: '${dir.path}/home');
+      final tool = LibraryHostTool(CanoaNative.open(), home: sandbox.peerHome);
       final host = HostSupervisor(tool);
       final hosting = ValueNotifier<int>(0);
       final shell = TrayShell();
@@ -101,11 +103,7 @@ context = { text = "A profile, so that this entry starts through the host's own 
         browser.kill();
         await host.stop();
         await shell.dispose();
-        try {
-          await dir.delete(recursive: true);
-        } on FileSystemException {
-          // Windows may hold a file a moment longer.
-        }
+        await sandbox.close();
       });
 
       Future<void> until(Future<bool> Function() done, String what) async {

@@ -22,6 +22,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fixtures/examples.dart';
+import '../test/fixtures/host_sandbox.dart';
 import '../test/fixtures/permission_answers.dart';
 import '../test/fixtures/serve_lines.dart';
 
@@ -37,27 +38,17 @@ void main() {
     'the app pairs by PIN with a remote host, opens a session on it and gets the agent\'s answer',
     (tester) async {
       final agent = exampleBinary('stdio_agent') ?? fail(exampleMissing('stdio_agent')!);
-      final dir = await Directory.systemTemp.createTemp('canoa-remote');
+      final sandbox = await HostSandbox.start(prefix: 'canoa-remote', inProcess: true);
+      final dir = sandbox.dir;
       final started = <Process>[];
       addTearDown(() async {
         for (final process in started) {
           process.kill();
           await process.exitCode;
         }
-        try {
-          await dir.delete(recursive: true);
-        } on FileSystemException {
-          // Windows may hold a file a moment longer.
-        }
+        await sandbox.close();
       });
 
-      // The host reads no canoa.cfg of the person's: each command is given an empty one of its own.
-      await File('${dir.path}/empty.cfg').writeAsString('');
-      final remote = {
-        'AGENTIC_PEER_HOME': '${dir.path}/remote',
-        'CANOA_CONFIG': '${dir.path}/empty.cfg',
-        'XDG_DOCUMENTS_DIR': '${dir.path}/documents',
-      };
       final workspace = Directory('${dir.path}/work')..createSync();
       final serveConfig = File('${dir.path}/serve.cfg')
         ..writeAsStringSync(
@@ -65,10 +56,10 @@ void main() {
         );
 
       // The machine that waits to pair, which is the remote host's own home: the key it pairs is then one it serves.
-      final pairing = await Process.start(
+      final pairing = await sandbox.startProcess(
         _hostBinary!,
         ['pair', '--listen', '127.0.0.1:0', '--method', 'noise', '--timeout-seconds', '120'],
-        environment: remote,
+        peerHome: '${dir.path}/remote',
       );
       started.add(pairing);
       pairing.stderr.transform(utf8.decoder).listen(stderr.write);
@@ -123,7 +114,12 @@ void main() {
       expect(find.widgetWithText(TextField, waiting['peer'] as String), findsOneWidget, reason: 'the id that machine proved is pinned');
 
       // The remote host serves the scripted agent, under the home that now trusts this key.
-      final host = await Process.start(_hostBinary!, ['serve', '--config', serveConfig.path], environment: remote);
+      final host = await sandbox.startProcess(
+        _hostBinary!,
+        ['serve', '--config', serveConfig.path],
+        peerHome: '${dir.path}/remote',
+        config: serveConfig.path,
+      );
       started.add(host);
       host.stderr.transform(utf8.decoder).listen(stderr.write);
       final entry = (await readServeLines(host)).first;

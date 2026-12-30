@@ -23,6 +23,7 @@ import 'package:canoa/workspace/host_folders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/web_peer_bridge.dart';
 import 'fixtures/host_list.dart';
 
@@ -40,6 +41,7 @@ void main() {
       : _hostBinary == null
       ? 'CANOA_TEST_HOST names a built canoa'
       : exampleMissing('web_peer');
+  late HostSandbox sandbox;
   late Directory dir;
   late Process host;
   late WebPeerBridge browser;
@@ -58,10 +60,9 @@ void main() {
 
   setUpAll(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-unc-');
-    final root = dir.path.replaceAll(r'\', '/');
-    final home = '$root/home';
-    Directory(home).createSync(recursive: true);
+    sandbox = await HostSandbox.start(prefix: 'canoa-unc-');
+    dir = sandbox.dir;
+    final root = sandbox.root;
     final local = Directory('${dir.path}\\work')..createSync(recursive: true);
     File('${local.path}\\notes.txt').writeAsStringSync('hello');
     Directory('${local.path}\\src').createSync();
@@ -77,8 +78,11 @@ void main() {
 listen = "127.0.0.1:${await freeLoopbackPort()}"
 grants = { ${jsonEncode(browserId)} = ["terminal", "folders", "files", "upload"] }
 ''');
-    final environment = {'HOME': home, 'USERPROFILE': home, 'AGENTIC_PEER_HOME': '$root/peers'};
-    host = await Process.start(_hostBinary!, ['serve', '--config', config.path, '--method', method.id], environment: environment);
+    host = await sandbox.startProcess(
+      _hostBinary!,
+      ['serve', '--config', config.path, '--method', method.id],
+      config: config.path,
+    );
     host.stderr.transform(utf8.decoder).listen(stderr.write);
     final urls = <String, String>{};
     var peer = '';
@@ -102,7 +106,7 @@ grants = { ${jsonEncode(browserId)} = ["terminal", "folders", "files", "upload"]
       }),
     )!;
     await expectLater(control().ready().then((client) => client.call('host/grants')), throwsA(anything));
-    final accepted = await Process.run(_hostBinary!, ['accept', browserId], environment: environment);
+    final accepted = await sandbox.runProcess(_hostBinary!, ['accept', browserId], config: config.path);
     expect(accepted.exitCode, 0, reason: '${accepted.stderr}');
   });
 
@@ -118,7 +122,7 @@ grants = { ${jsonEncode(browserId)} = ["terminal", "folders", "files", "upload"]
     browser.kill();
     host.kill();
     await host.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   });
 
   test('the folder browser lists a share folder and names every entry as the share does', () async {

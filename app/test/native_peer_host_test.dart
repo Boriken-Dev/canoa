@@ -20,6 +20,7 @@ import 'package:coqui_acp/secret.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/secret_host.dart' show schema;
 import 'fixtures/serve_lines.dart';
 
@@ -45,6 +46,7 @@ void main() {
   final skip = _library == null || _hostBinary == null || exampleBinary('stdio_agent') == null
       ? 'CANOA_TEST_LIBRARY and CANOA_TEST_HOST name a built canoa_ffi and canoa, with the examples built'
       : null;
+  late HostSandbox sandbox;
   late Directory dir;
   late Process host;
   late String url;
@@ -52,30 +54,24 @@ void main() {
   late NativePeerBridge bridge;
   final started = <Process>[];
 
-  // A host reads no canoa.cfg of the person's who runs the test: each command is given an empty one of its own.
-  Map<String, String> environment(String home) => {
-    'AGENTIC_PEER_HOME': '${dir.path}/$home',
-    'CANOA_CONFIG': '${dir.path}/empty.cfg',
-    'XDG_DOCUMENTS_DIR': '${dir.path}/documents',
-  };
-
   Future<ProcessResult> command(String home, List<String> args) =>
-      Process.run(_hostBinary!, args, environment: environment(home));
+      sandbox.runProcess(_hostBinary!, args, peerHome: '${dir.path}/$home');
 
   setUpAll(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-native-peer');
-    await File('${dir.path}/empty.cfg').writeAsString('');
+    sandbox = await HostSandbox.start(prefix: 'canoa-native-peer', inProcess: true);
+    dir = sandbox.dir;
     final config = File('${dir.path}/canoa.cfg');
     await config.writeAsString(
       '[host.agents.Scripted]\nprogram = ${jsonEncode(exampleBinary('stdio_agent'))}\n'
       'args = ["--scripted", "--mcp-http", "--modes=default,bypassPermissions"]\nlisten = "127.0.0.1:0"\n',
     );
     // No --method: a fresh home makes the key a Noise host's own.
-    host = await Process.start(
+    host = await sandbox.startProcess(
       _hostBinary!,
       ['serve', '--config', config.path],
-      environment: environment('remote'),
+      peerHome: '${dir.path}/remote',
+      config: config.path,
     );
     host.stderr.transform(utf8.decoder).listen(stderr.write);
     final entry = (await readServeLines(host)).first;
@@ -92,7 +88,7 @@ void main() {
       process.kill();
       await process.exitCode;
     }
-    await dir.delete(recursive: true);
+    await sandbox.close();
   });
 
   Future<VerifiedAgent> connect(SessionStore store) => connectBrowserAcp(
@@ -111,10 +107,10 @@ void main() {
   }, skip: skip);
 
   test('it pairs by PIN with a machine running canoa pair, which then lists it accepted', () async {
-    final process = await Process.start(
+    final process = await sandbox.startProcess(
       _hostBinary!,
       ['pair', '--listen', '127.0.0.1:0', '--method', 'noise', '--timeout-seconds', '60'],
-      environment: environment('paired'),
+      peerHome: '${dir.path}/paired',
     );
     started.add(process);
     process.stderr.transform(utf8.decoder).listen(stderr.write);

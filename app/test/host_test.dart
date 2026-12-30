@@ -17,7 +17,6 @@ import 'package:canoa_client/acp/usage_wire.dart' show UsageNotice;
 import 'package:canoa/auth/peer_proof.dart';
 import 'package:canoa/chat/agent_events.dart';
 import 'package:canoa/desktop/host_supervisor.dart';
-import 'package:canoa/desktop/host_tool_io.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/sources/source_icons.dart';
 import 'package:canoa/sources/sources.dart';
@@ -26,6 +25,7 @@ import 'package:canoa/worktree/worktree.dart';
 import 'package:canoa/workspace/site_meta.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
@@ -56,10 +56,11 @@ String onShare(String path) => '\\\\localhost\\${path[0]}\$${path.substring(2).r
 
 /// `canoa serve` on a canoa.cfg in a directory of its own.
 final class HostUnderTest {
-  HostUnderTest._(this.process, this.dir, this.urls, this.peer, this.method);
+  HostUnderTest._(this.process, this.sandbox, this.urls, this.peer, this.method);
 
   final Process process;
-  final Directory dir;
+  final HostSandbox sandbox;
+  Directory get dir => sandbox.dir;
   final Map<String, String> urls;
   final String peer;
 
@@ -75,7 +76,8 @@ final class HostUnderTest {
   }
 
   static Future<HostUnderTest> start() async {
-    final dir = await Directory.systemTemp.createTemp('canoa-app-test');
+    final sandbox = await HostSandbox.start(prefix: 'canoa-app-test', withGit: true);
+    final dir = sandbox.dir;
     final config = File('${dir.path}/canoa.cfg');
     await config.writeAsString('''
 [appearance]
@@ -109,11 +111,10 @@ program = ${jsonEncode(_example('stdio_agent', library: false))}
 working_roots = [${jsonEncode(File('${dir.path}/src').absolute.path)}]
 ${Platform.isWindows ? _sharedEntry(dir) : ''}
 ''');
-    final process = await Process.start(
+    final process = await sandbox.startProcess(
       _hostBinary!,
       ['serve', '--config', config.path, if (_method case final method?) ...['--method', method]],
-      // The Documents folder a webpage's sessions get their folders in, as this test's own.
-      environment: {'AGENTIC_PEER_HOME': '${dir.path}/home', 'XDG_DOCUMENTS_DIR': '${dir.path}/documents'},
+      config: config.path,
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     final urls = <String, String>{};
@@ -125,19 +126,15 @@ ${Platform.isWindows ? _sharedEntry(dir) : ''}
       peer = entry['peer'] as String;
       method = entry['method'] as String;
     }
-    return HostUnderTest._(process, dir, urls, peer!, PeerMethod.parse(method!));
+    return HostUnderTest._(process, sandbox, urls, peer!, PeerMethod.parse(method!));
   }
 
-  Future<ProcessResult> command(List<String> args) => Process.run(
-    _hostBinary!,
-    args,
-    environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'},
-  );
+  Future<ProcessResult> command(List<String> args) => sandbox.runProcess(_hostBinary!, args);
 
   Future<void> stop() async {
     process.kill();
     await process.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   }
 }
 
@@ -413,19 +410,21 @@ void main() {
   }, skip: skip ?? (Process.runSync('git', ['--version']).exitCode == 0 ? null : 'no git on PATH'));
 
   group('the app running the host', () {
+    late HostSandbox sandbox;
     late Directory dir;
     late HostSupervisor supervisor;
     late File config;
 
     setUp(() async {
-      dir = await Directory.systemTemp.createTemp('canoa-supervised');
+      sandbox = await HostSandbox.start(prefix: 'canoa-supervised');
+      dir = sandbox.dir;
       config = File('${dir.path}/canoa.cfg');
       await config.writeAsString('''
 [host.agents.fixture]
 program = ${jsonEncode(HostUnderTest._example('stdio_agent', library: false))}
 ''');
       supervisor = HostSupervisor(
-        ProcessHostTool(_hostBinary!, environment: {'AGENTIC_PEER_HOME': '${dir.path}/home'}),
+        sandbox.hostTool(_hostBinary!, config: config.path),
         firstPause: const Duration(milliseconds: 200),
         // The host's last words on standard error are awaited for as long as a loaded machine takes to deliver them.
         errorDrain: const Duration(minutes: 2),
@@ -435,7 +434,7 @@ program = ${jsonEncode(HostUnderTest._example('stdio_agent', library: false))}
     tearDown(() async {
       await supervisor.stop();
       supervisor.dispose();
-      await dir.delete(recursive: true);
+      await sandbox.close();
     });
 
     Future<void> until(bool Function() done, String what) async {
@@ -527,13 +526,18 @@ executable = ${jsonEncode(standin)}
     test('a host whose app dies without stopping it ends too', () async {
       // CANOA_TEST_DART names the Dart that runs the dying app, `dart` by default.
       // Its standard input is closed at once: with one left open and silent, `dart run` takes about a minute to start the app.
-      final app = await Process.start(Platform.environment['CANOA_TEST_DART'] ?? 'dart', [
-        'run',
-        'test/fixtures/dying_parent.dart',
-        _hostBinary!,
-        config.path,
-        '${dir.path}/home',
-      ], runInShell: Platform.isWindows);
+      final app = await Process.start(
+        Platform.environment['CANOA_TEST_DART'] ?? 'dart',
+        [
+          'run',
+          'test/fixtures/dying_parent.dart',
+          _hostBinary!,
+          config.path,
+          sandbox.peerHome,
+        ],
+        environment: sandbox.environment(config: config.path),
+        runInShell: Platform.isWindows,
+      );
       await app.stdin.close();
       final out = utf8.decodeStream(app.stdout);
       final err = utf8.decodeStream(app.stderr);

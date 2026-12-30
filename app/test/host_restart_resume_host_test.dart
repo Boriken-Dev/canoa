@@ -18,6 +18,7 @@ import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/serve_lines.dart';
 import 'fixtures/web_peer_bridge.dart';
 
@@ -47,7 +48,8 @@ void main() {
   final skip = _hostBinary == null ? 'CANOA_TEST_HOST names a built canoa' : null;
 
   test('a conversation resumes from the host\'s log after the host restarts, and the turn that was running is lost', () async {
-    final dir = await Directory.systemTemp.createTemp('canoa-restart-app-test');
+    final sandbox = await HostSandbox.start(prefix: 'canoa-restart-app-test');
+    final dir = sandbox.dir;
     final config = File('${dir.path}/canoa.cfg');
     await config.writeAsString('''
 [host.agents.keep]
@@ -55,12 +57,11 @@ program = ${jsonEncode(_example('stdio_agent'))}
 args = ["--reopens"]
 shared = true
 ''');
-    final home = {'AGENTIC_PEER_HOME': '${dir.path}/home'};
     Future<Process> start() async {
-      final process = await Process.start(
+      final process = await sandbox.startProcess(
         _hostBinary!,
         ['serve', '--config', config.path, '--until-stdin-closes', if (_method case final method?) ...['--method', method]],
-        environment: home,
+        config: config.path,
       );
       process.stderr.transform(utf8.decoder).listen(stderr.write);
       return process;
@@ -97,7 +98,7 @@ shared = true
           await (await connect()).close();
           accepted = true;
         } on Object {
-          accepted = (await Process.run(_hostBinary!, ['accept', id], environment: home)).exitCode == 0;
+          accepted = (await sandbox.runProcess(_hostBinary!, ['accept', id], config: config.path)).exitCode == 0;
           if (!accepted) await Future<void>.delayed(const Duration(milliseconds: 250));
         }
       }
@@ -147,7 +148,7 @@ shared = true
       expect(said(session), ['one', 'echo: one', 'ask first', 'two', 'echo: two']);
 
       // Closing the conversation here, which this app opened, ends it on the host: nothing of it is kept there.
-      final logs = Directory('${dir.path}/home/shared_sessions');
+      final logs = Directory('${sandbox.peerHome}/shared_sessions');
       expect(logs.existsSync() && logs.listSync().isNotEmpty, isTrue, reason: 'the host keeps its log');
       session.endsWithClose = true;
       await store.close(session);
@@ -159,7 +160,7 @@ shared = true
       bridge.kill();
       process.kill();
       await process.exitCode;
-      await dir.delete(recursive: true);
+      await sandbox.close();
     }
   }, skip: skip);
 }

@@ -19,6 +19,7 @@ import 'package:record/record.dart';
 
 import 'fixtures/control_process.dart';
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/record_standin.dart';
 
 /// A second of 16 kHz mono silence as a WAV file holds it: a 44-byte header and then the samples.
@@ -67,6 +68,7 @@ void main() {
   final skip = exampleMissing('store_control') ?? exampleMissing('host_speech_standin') ?? exampleMissing('stdio_agent') ?? exampleMissing('version_standin');
 
   group('the real host', skip: skip, () {
+    late HostSandbox sandbox;
     late Directory dir;
     late ControlProcess example;
     late HostControl control;
@@ -74,12 +76,13 @@ void main() {
     late HostSpeechCatalog catalog;
 
     setUp(() async {
-      dir = await Directory.systemTemp.createTemp('canoa-speech-host');
+      sandbox = await HostSandbox.start(prefix: 'canoa-speech-host');
+      dir = sandbox.dir;
       final program = exampleBinary('host_speech_standin')!.replaceAll(r'\', '/');
       await File('${dir.path}/canoa.cfg').writeAsString(
         '[speech.says]\nprovider = "speech_command"\nprogram = "$program"\nargs = ["fixed"]\n',
       );
-      example = ControlProcess(await Process.start(exampleBinary('store_control')!, [dir.path]));
+      example = ControlProcess(await sandbox.startProcess(exampleBinary('store_control')!, [dir.path]));
       control = HostControl.dialing(() async => example.open());
       capture = _RecordedCapture(_recordedWav());
       catalog = HostSpeechCatalog(control, capture: capture);
@@ -92,11 +95,7 @@ void main() {
         example.process.kill();
         return -1;
       });
-      try {
-        await dir.delete(recursive: true);
-      } on FileSystemException {
-        // Windows may hold a file a moment longer.
-      }
+      await sandbox.close();
     });
 
     test('a recorded WAV streamed through the chosen provider comes back as its transcript', () async {

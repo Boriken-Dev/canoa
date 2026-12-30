@@ -1,5 +1,5 @@
 // The Skills and MCP pages read every source and registry through the real host's `store/catalog`: a skills source written as a
-// folder, and a registry written as a git source of a list file, both kept by the `read` provider in canoa.cfg. Needs git,
+// folder, and a registry written as a git source of a list file, both kept in canoa.cfg. Needs git,
 // CANOA_TEST_HOST (a built canoa) and CANOA_TEST_LIBRARY (a built canoa_ffi).
 @Timeout(Duration(minutes: 5))
 library;
@@ -15,10 +15,12 @@ import 'package:canoa/loadout/loadout_controller.dart';
 import 'package:canoa/profile/profile_home_io.dart';
 import 'package:canoa/served/control_overlays.dart';
 import 'package:canoa/store/catalog_types.dart';
+import 'package:canoa/store/source_uri.dart' show GitUri, fileUri;
 import 'package:canoa_native/canoa_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/embedded_host.dart' show embeddedHostMissing;
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/store_fixtures.dart';
 
 Future<void> _until(bool Function() done, String what) async {
@@ -49,8 +51,9 @@ String _servers(List<String> names) => jsonEncode({
 void main() {
   final problem = !hasGit ? 'git is not on PATH' : embeddedHostMissing();
 
-  test('a skills source and an MCP registry kept by the read provider are listed through store/catalog, as the page reads them', () async {
-    final temp = await Directory.systemTemp.createTemp('canoa-catalog-host');
+  test('a skills source and an MCP registry given as git sources are listed through store/catalog, as the page reads them', () async {
+    final sandbox = await HostSandbox.start(prefix: 'canoa-catalog-host', inProcess: true, withGit: true);
+    final temp = sandbox.dir;
     HostSupervisor? host;
     try {
       final root = temp.path.replaceAll(r'\', '/');
@@ -60,8 +63,8 @@ void main() {
       final skillsCommit = skills.commit('skills');
       final lists = Repo(root, 'lists')..write('servers.json', _servers(['dev.team/tracker', 'io.github.ana/files']));
       lists.commit('servers');
-      final registry = '${lists.location}@main#servers.json';
-      final folder = skills.work.path.replaceAll(r'\', '/');
+      final registry = GitUri.fromAos(lists.location, 'main', 'servers.json');
+      final folder = GitUri(repo: fileUri(skills.work.path.replaceAll(r'\', '/'))).uri();
       final config = Directory('$root/config')..createSync();
       final base = CanoaConfig.parse('[store.skills.catalogs]\nanthropics = false\nteam = "$folder"\n'
           '[store.mcps.catalogs]\nlists = "$registry"\n');
@@ -78,7 +81,6 @@ void main() {
       // The host's own answers, which the page reads as they are.
       final read = controlCatalogRead(control)!;
       final scanned = await read('skills', 'team');
-      expect(scanned['provider'], 'read');
       expect(scanned['commit'], skillsCommit);
       expect([for (final skill in scanned['skills']! as List) (skill as Map)['name']]..sort(), ['docx', 'pdf']);
       expect(((scanned['skills']! as List).first as Map)['source'], folder);
@@ -119,14 +121,7 @@ void main() {
       }
     } finally {
       await host?.stop();
-      for (var i = 0; i < 10; i++) {
-        try {
-          temp.deleteSync(recursive: true);
-          break;
-        } on FileSystemException {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-      }
+      await sandbox.close();
     }
   }, skip: problem);
 }

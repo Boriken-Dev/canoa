@@ -34,6 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/fixtures/examples.dart';
+import '../test/fixtures/host_sandbox.dart';
 import '../test/fixtures/permission_answers.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:canoa/chat/session_views.dart';
@@ -136,7 +137,9 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('a coding task, start to end, through the window', (tester) async {
-    final dir = Directory.systemTemp.createTempSync('canoa-task-');
+    final sandbox = _real == null ? await HostSandbox.start(prefix: 'canoa-task-', inProcess: true, withGit: true) : null;
+    if (sandbox != null) addTearDown(sandbox.close);
+    final dir = sandbox?.dir ?? Directory.systemTemp.createTempSync('canoa-task-');
     final repo = Directory('${dir.path}${Platform.pathSeparator}repo')..createSync();
     await _project(repo);
     final notes = File('${dir.path}${Platform.pathSeparator}notes.txt')..writeAsStringSync(_notes);
@@ -406,15 +409,19 @@ void main() {
         'maintainer $maintainer; obsolete.txt kept $kept');
 
     await host.stop();
-    final closedAt = DateTime.now();
-    while (true) {
-      try {
-        dir.deleteSync(recursive: true);
-        debugPrint('DIRECTORY FREE AFTER ${DateTime.now().difference(closedAt).inMilliseconds} ms');
-        break;
-      } on FileSystemException {
-        if (DateTime.now().difference(closedAt) > const Duration(seconds: 30)) fail('something the agent started is still running');
-        await tester.pump(const Duration(milliseconds: 200));
+    if (sandbox != null) {
+      await sandbox.close();
+    } else {
+      final closedAt = DateTime.now();
+      while (true) {
+        try {
+          dir.deleteSync(recursive: true);
+          debugPrint('DIRECTORY FREE AFTER ${DateTime.now().difference(closedAt).inMilliseconds} ms');
+          break;
+        } on FileSystemException {
+          if (DateTime.now().difference(closedAt) > const Duration(seconds: 30)) fail('something the agent started is still running');
+          await tester.pump(const Duration(milliseconds: 200));
+        }
       }
     }
 

@@ -17,6 +17,7 @@ import 'package:canoa/auth/peer_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/web_peer_bridge.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
@@ -29,26 +30,28 @@ const int _mebibyte = 1024 * 1024;
 /// `canoa serve` with the echoing agent on its WebSocket, with `[host] max_message_bytes` set when [limit] is given, and the key
 /// of the browser accepted.
 final class LimitedHost {
-  LimitedHost._(this.process, this.dir, this.url, this.peer, this.method);
+  LimitedHost._(this.process, this.sandbox, this.url, this.peer, this.method);
 
   final Process process;
-  final Directory dir;
+  final HostSandbox sandbox;
+  Directory get dir => sandbox.dir;
   final String url;
   final String peer;
   final PeerMethod method;
 
   static Future<LimitedHost> start(WebPeerBridge browser, {int? limit}) async {
-    final dir = await Directory.systemTemp.createTemp('canoa-web-limit-test');
-    await File('${dir.path}/canoa.cfg').writeAsString('''
+    final sandbox = await HostSandbox.start(prefix: 'canoa-web-limit-test');
+    final dir = sandbox.dir;
+    final config = File('${dir.path}/canoa.cfg');
+    await config.writeAsString('''
 ${limit == null ? '' : '[host]\nmax_message_bytes = $limit\n'}
 [host.agents.fixture]
 program = ${jsonEncode(exampleBinary('stdio_agent'))}
 ''');
-    final home = '${dir.path}/home';
-    final process = await Process.start(
+    final process = await sandbox.startProcess(
       _hostBinary!,
-      ['serve', '--config', '${dir.path}/canoa.cfg'],
-      environment: {'AGENTIC_PEER_HOME': home},
+      ['serve', '--config', config.path],
+      config: config.path,
     );
     process.stderr.transform(utf8.decoder).listen(stderr.write);
     // Every line is read to the end, not only the first: a host whose standard output is closed fails its next write and ends.
@@ -59,14 +62,14 @@ program = ${jsonEncode(exampleBinary('stdio_agent'))}
     final entry = jsonDecode(await first.future.timeout(const Duration(seconds: 30))) as Map<String, dynamic>;
     final host = LimitedHost._(
       process,
-      dir,
+      sandbox,
       entry['url'] as String,
       entry['peer'] as String,
       PeerMethod.parse(entry['method'] as String),
     );
     // The first attempt of an unpaired key is turned away and waits for the person to accept it on the host.
     await host.connect(browser).then<void>((client) => client.close(), onError: (Object _) {});
-    final accepted = await Process.run(_hostBinary!, ['accept', await browser.localId(host.method)], environment: {'AGENTIC_PEER_HOME': home});
+    final accepted = await sandbox.runProcess(_hostBinary!, ['accept', await browser.localId(host.method)]);
     if (accepted.exitCode != 0) throw StateError('accept failed: ${accepted.stderr}');
     return host;
   }
@@ -80,7 +83,7 @@ program = ${jsonEncode(exampleBinary('stdio_agent'))}
   Future<void> stop() async {
     process.kill();
     await process.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   }
 }
 

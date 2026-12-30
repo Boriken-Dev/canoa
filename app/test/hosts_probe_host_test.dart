@@ -15,6 +15,7 @@ import 'package:canoa/shell/hosts/host_status.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 
 final String? _hostBinary = switch (Platform.environment['CANOA_TEST_HOST']) {
   final String path when path.isNotEmpty => File(path).absolute.path,
@@ -32,15 +33,15 @@ Connection _saved(String address, String peer, {ConnectionKind kind = Connection
 
 void main() {
   final skip = _hostBinary == null ? 'CANOA_TEST_HOST names a built canoa' : exampleMissing('stdio_agent');
-  late Directory dir;
+  late HostSandbox sandbox;
   late Process process;
   late String web;
   late String peer;
 
   setUpAll(() async {
     if (skip != null) return;
-    dir = await Directory.systemTemp.createTemp('canoa-probe-');
-    final root = dir.path.replaceAll(r'\', '/');
+    sandbox = await HostSandbox.start(prefix: 'canoa-probe-');
+    final root = sandbox.root;
     Directory('$root/site').createSync();
     File('$root/site/index.html').writeAsStringSync('<!doctype html><title>Canoa</title>');
     final webPort = await freePort();
@@ -52,10 +53,10 @@ program = ${jsonEncode(exampleBinary('stdio_agent'))}
 args = ["--scripted"]
 listen = "127.0.0.1:$agentPort"
 ''');
-    process = await Process.start(
+    process = await sandbox.startProcess(
       _hostBinary!,
       ['serve', '--config', config.path, '--method', 'noise', '--web', '$root/site', '--web-listen', '127.0.0.1:$webPort'],
-      environment: {'HOME': '$root/home', 'USERPROFILE': '$root/home', 'AGENTIC_PEER_HOME': '$root/peers'},
+      config: config.path,
     );
     process.stderr.drain<void>();
     final ready = Completer<void>();
@@ -72,7 +73,7 @@ listen = "127.0.0.1:$agentPort"
     if (skip != null) return;
     process.kill();
     await process.exitCode;
-    await dir.delete(recursive: true);
+    await sandbox.close();
   });
 
   test('a real host\'s list is read: online under its own id, with its agent and no control channel it does not listen for', () async {

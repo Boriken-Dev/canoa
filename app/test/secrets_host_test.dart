@@ -26,6 +26,7 @@ import 'package:coqui_acp/secret.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
+import 'fixtures/host_sandbox.dart';
 import 'fixtures/own_environment.dart' show ownVariables;
 
 final String? _library = switch (Platform.environment['CANOA_TEST_LIBRARY']) {
@@ -59,6 +60,7 @@ void main() {
   final skip = _library == null ? 'CANOA_TEST_LIBRARY names a built canoa_ffi library' : null;
 
   group('in this process', skip: skip, () {
+    late HostSandbox sandbox;
     late Directory dir;
     late String cfg;
     late CanoaNative native;
@@ -67,18 +69,13 @@ void main() {
     setUp(() async {
       // Asked before the host reads anything: on the person's own store it would list their credentials.
       expect(ownVariables()['CANOA_CREDENTIAL_STORE'], 'memory');
-      dir = await Directory.systemTemp.createTemp('canoa-secrets');
+      sandbox = await HostSandbox.start(prefix: 'canoa-secrets', inProcess: true);
+      dir = sandbox.dir;
       cfg = '${dir.path}${Platform.pathSeparator}canoa.cfg';
       native = CanoaNative.open(path: _library);
-      tool = LibraryHostTool(native, home: '${dir.path}/home', program: _host);
+      tool = LibraryHostTool(native, home: sandbox.peerHome, program: _host);
     });
-    tearDown(() async {
-      try {
-        await dir.delete(recursive: true);
-      } on FileSystemException {
-        // Windows may still hold a file a moment after a stop.
-      }
-    });
+    tearDown(() => sandbox.close());
 
     test('a secret an agent asked for and the person kept is listed, shown on request and forgotten; a second request is answered unasked; one is set by hand', () async {
       final agent = exampleBinary('stdio_agent');

@@ -20,6 +20,7 @@ import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import '../test/fixtures/host_sandbox.dart';
 import '../test/fixtures/permission_answers.dart';
 
 final String? _bin = Platform.environment['CANOA_TEST_STANDIN_BIN'];
@@ -56,14 +57,16 @@ void main() {
       expect(found != null && File(found).parent.resolveSymbolicLinksSync() == bin, isTrue,
           reason: '$program must be the stand-in, never the real one: found $found');
     }
-    final dir = Directory.systemTemp.createTempSync('canoa-native-');
+    final sandbox = await HostSandbox.start(prefix: 'canoa-native-', inProcess: true, extraBins: [bin]);
+    addTearDown(sandbox.close);
+    final dir = sandbox.dir;
     final work = Directory('${dir.path}${Platform.pathSeparator}work')..createSync();
     File('${dir.path}/skill/SKILL.md')
       ..parent.createSync()
       ..writeAsStringSync('---\nname: canoa-marker\ndescription: A stand-in skill.\n---\nNothing to do.\n');
     final store = SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
     final cfg = File('${dir.path}${Platform.pathSeparator}canoa.cfg')..writeAsStringSync('');
-    final host = HostSupervisor(LibraryHostTool(CanoaNative.open(), home: '${dir.path}${Platform.pathSeparator}home'));
+    final host = HostSupervisor(LibraryHostTool(CanoaNative.open(), home: sandbox.peerHome));
     await host.apply(configPath: cfg.path);
     addTearDown(host.stop);
     await tester.pumpWidget(CanoaApp(store: store, config: const CanoaConfig(), host: host, pickFolder: () async => work.path));
@@ -117,16 +120,7 @@ void main() {
     expect(_records().where((entry) => entry['harness'] == 'claude'), isNotEmpty, reason: 'the stand-in claude ran');
 
     await host.stop();
-    final closedAt = DateTime.now();
-    while (true) {
-      try {
-        dir.deleteSync(recursive: true);
-        break;
-      } on FileSystemException {
-        if (DateTime.now().difference(closedAt) > const Duration(seconds: 30)) fail('something the agent started is still running');
-        await tester.pump(const Duration(milliseconds: 200));
-      }
-    }
+    await sandbox.close();
   }, skip: _bin == null || _record == null || (!Platform.isWindows && !Platform.isLinux),
       timeout: const Timeout(Duration(minutes: 10)));
 }

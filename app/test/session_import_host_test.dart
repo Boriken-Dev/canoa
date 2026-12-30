@@ -56,6 +56,10 @@ void main() {
       dir: Directory('${scratch.path}/host')..createSync(),
       config: '[host.agents.Claude]\nharness = "claude"\nexecutable = "${standin('claude')}"\nlisten = "127.0.0.1:0"\n'
           '[host.agents.Codex]\nharness = "codex"\nexecutable = "${standin('codex')}"\nlisten = "127.0.0.1:0"\n',
+      overrides: {
+        'CLAUDE_CONFIG_DIR': _fixture('projects_home'),
+        'CODEX_HOME': _fixture('sessions_home'),
+      },
     );
     addTearDown(host.stop);
     final control = await supervisedHostControl(host.supervisor).ready();
