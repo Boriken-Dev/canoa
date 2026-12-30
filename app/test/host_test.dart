@@ -54,6 +54,12 @@ working_roots = [${jsonEncode(onShare(path))}]
 /// [path], a drive path, as the same place named through the administrative share.
 String onShare(String path) => '\\\\localhost\\${path[0]}\$${path.substring(2).replaceAll('/', '\\')}';
 
+/// The Dart of the Flutter whose tester, `bin/cache/artifacts/engine/PLATFORM/flutter_tester`, runs this file.
+String get _dart {
+  final cache = File(Platform.resolvedExecutable).parent.parent.parent.parent;
+  return '${cache.path}/dart-sdk/bin/dart${Platform.isWindows ? '.exe' : ''}';
+}
+
 /// `canoa serve` on a canoa.cfg in a directory of its own.
 final class HostUnderTest {
   HostUnderTest._(this.process, this.sandbox, this.urls, this.peer, this.method);
@@ -524,10 +530,11 @@ executable = ${jsonEncode(standin)}
     }, skip: skip);
 
     test('a host whose app dies without stopping it ends too', () async {
-      // CANOA_TEST_DART names the Dart that runs the dying app, `dart` by default.
+      // CANOA_TEST_DART names the Dart that runs the dying app, by default the one of the Flutter that runs this test: the host's
+      // own PATH holds neither.
       // Its standard input is closed at once: with one left open and silent, `dart run` takes about a minute to start the app.
       final app = await Process.start(
-        Platform.environment['CANOA_TEST_DART'] ?? 'dart',
+        Platform.environment['CANOA_TEST_DART'] ?? _dart,
         [
           'run',
           'test/fixtures/dying_parent.dart',
