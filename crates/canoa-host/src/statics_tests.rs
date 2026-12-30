@@ -98,6 +98,9 @@ const ALLOWED: &[(&str, &str)] = &[
     ("network/routes.rs", "static STATE:"),
     ("network/routes.rs", "static HELD:"),
     ("network/routes.rs", "static KEPT:"),
+    // The programs of the host whose route the thread is opening, set for the life of that thread
+    ("network/routes/command.rs", "std::thread_local! {"),
+    ("network/routes/command.rs", "static OPENING:"),
     // Where those routes are read again from, and the revision of canoa.cfg they were last made of
     ("network/routes/follow.rs", "static FOLLOWED:"),
     // The account this thread works for and the way it leaves by, for the length of that work

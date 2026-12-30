@@ -796,6 +796,8 @@ impl Shared {
             delegation.stop();
         }
         self.stop_agents(Some(parts));
+        // After the agents, whose requests leave by them.
+        self.route_opening.end_programs();
         let until = parts.min(Instant::now() + LINK_CLOSE_LIMIT);
         while self.linking.load(Ordering::SeqCst) > 0 && Instant::now() < until {
             thread::sleep(Duration::from_millis(10));

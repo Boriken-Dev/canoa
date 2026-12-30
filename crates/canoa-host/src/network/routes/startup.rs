@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use canoa::network::{Network, NetworkSettings, PendingInstall};
 
+use super::command::Programs;
 use super::{FailureKind, Held, RouteFailure, STATE, State, failure, follow, held_with, state};
 
 /// The pause before the second attempt; each one after a failure is twice the one before, up to [`LONGEST_PAUSE`].
@@ -33,6 +34,8 @@ pub(super) struct Startup {
     refused: Mutex<Option<RouteFailure>>,
     /// The host was stopped: no more attempts.
     stopped: AtomicBool,
+    /// The programs its routes started.
+    pub(super) programs: Arc<Programs>,
 }
 
 /// Why the host's own route is not open, when it is not and is tried again.
@@ -54,6 +57,12 @@ impl Opening {
     /// Ends the attempts to open the route: a host that was stopped starts nothing more.
     pub(crate) fn stop_retrying(&self) {
         self.0.stopped.store(true, Ordering::SeqCst);
+    }
+
+    /// Ends the programs this host's routes started. The process's routes hold their leases, which an ending process never
+    /// drops.
+    pub(crate) fn end_programs(&self) {
+        self.0.programs.end();
     }
 }
 

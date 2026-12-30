@@ -177,6 +177,70 @@ fn killing_the_host_on_windows_ends_what_its_providers_started() {
     );
 }
 
+/// A host whose own route is a `command` one, and the pid of the program it started. The program listens only when told to
+/// `{listen}`, so without that the route never finishes opening.
+fn route_program_running(listens: bool) -> (Host, u32) {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("route.pid");
+    let mut command = vec![
+        quoted(&example("stdio_agent", false).to_string_lossy()),
+        quoted("--linger"),
+        quoted(&file.to_string_lossy()),
+    ];
+    if listens {
+        command.push(quoted("{listen}"));
+    }
+    let config = format!(
+        "{}[network]\nroute = \"own\"\n[network.routes.own]\nprovider = \"command\"\n[network.routes.own.settings]\nstart_seconds = 60\ncommand = [{}]\n",
+        agent_entry(),
+        command.join(", ")
+    );
+    let host = Host::start_in_with(scratch, &config, 1, &["--until-stdin-closes"], &[]);
+    let deadline = std::time::Instant::now() + WAIT;
+    let pid = loop {
+        if let Some(pid) = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| text.parse().ok())
+        {
+            break pid;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the route's program never started"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(running(pid), "the program runs while the host does");
+    (host, pid)
+}
+
+fn the_route_program_ends_with_the_host(listens: bool) {
+    let (mut host, pid) = route_program_running(listens);
+    if listens {
+        // Long enough for the host to have seen it listen.
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    host.close_input();
+    let status = host
+        .ended_within(Duration::from_secs(10))
+        .expect("the host ends when its input closes");
+    assert!(status.success(), "{status:?}");
+    assert!(
+        ends_within_five_seconds(pid),
+        "the route's program ended with the host"
+    );
+}
+
+#[test]
+fn a_host_stopped_while_a_command_route_is_opening_ends_its_program() {
+    the_route_program_ends_with_the_host(false);
+}
+
+#[test]
+fn a_host_stopped_after_a_command_route_opened_ends_its_program() {
+    the_route_program_ends_with_the_host(true);
+}
+
 /// `canoa pair` on a home of its own: what it printed first, and the process.
 fn start_pairing(
     home: &std::path::Path,

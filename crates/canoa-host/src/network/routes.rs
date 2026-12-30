@@ -387,7 +387,9 @@ fn held_with(
     };
     let (sender, receiver) = mpsc::channel();
     let opening = Arc::clone(&route);
+    let programs = Arc::clone(&state.startup.programs);
     std::thread::spawn(move || {
+        programs.keep_what_this_thread_starts();
         let opened = match through {
             Some(network) => Network::within(network, || opening.open(request)),
             None => opening.open(request),

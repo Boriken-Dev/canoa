@@ -1,7 +1,7 @@
 //! A small ACP agent on its standard streams, the stdio entry the host's tests serve. It echoes prompts; a prompt starting
 //! `ask` first asks the client's permission, for the file a word `@path` names when it has one, and answers with the option chosen. It answers `session/new` with the
 //! parameters it received, and `_fixture/received` with every method it has seen, so a test can tell what reached it.
-//! `_fixture/pid` answers its process id, and `_fixture/child` starts a process of its own that stays a minute and answers that one's. With `--reopens` it also answers `session/load` and `session/resume` of any session, the load first replaying one line of history, as an agent that keeps its sessions does. With `--agy FIXTURE` it plays Antigravity's usage surface (agy.rs). With `--scripted` it is the app's scripted coding agent instead (scripted.rs). With `CANOA_TEST_AGENT_STAYS` set it stays a minute after its input closes, as an
+//! `_fixture/pid` answers its process id, and `_fixture/child` starts a process of its own that stays a minute and answers that one's. `--linger [PIDFILE [LISTEN]]` only stays a minute: it writes its process id to PIDFILE, listening on LISTEN first when given one, as a `command` route's program does. With `--reopens` it also answers `session/load` and `session/resume` of any session, the load first replaying one line of history, as an agent that keeps its sessions does. With `--agy FIXTURE` it plays Antigravity's usage surface (agy.rs). With `--scripted` it is the app's scripted coding agent instead (scripted.rs). With `CANOA_TEST_AGENT_STAYS` set it stays a minute after its input closes, as an
 //! agent that ignores its input would, so a test sees whether something else ends it.
 #![allow(
     clippy::std_instead_of_core,
@@ -23,8 +23,8 @@ fn main() {
         println!("stdio_agent 1.0");
         return;
     }
-    if args == ["--linger"] {
-        std::thread::sleep(std::time::Duration::from_secs(60));
+    if args.first().is_some_and(|arg| arg == "--linger") {
+        linger(&args[1..]);
         return;
     }
     if args.iter().any(|arg| arg == "--agy") {
@@ -150,4 +150,12 @@ fn main() {
     if std::env::var_os("CANOA_TEST_AGENT_STAYS").is_some() {
         std::thread::sleep(std::time::Duration::from_secs(60));
     }
+}
+
+fn linger(args: &[String]) {
+    let _listener = args.get(1).map(std::net::TcpListener::bind);
+    if let Some(file) = args.first() {
+        let _ = std::fs::write(file, std::process::id().to_string());
+    }
+    std::thread::sleep(std::time::Duration::from_secs(60));
 }
