@@ -61,4 +61,27 @@ void main() {
       'Thanks',
     ]);
   });
+
+  testWidgets("a code block's button copies its code and nothing else", (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ChatTranscript(
+          entries: [ChatEntry(MessageRole.agent, _reply, at: DateTime(2026, 11, 22, 10, 0))],
+          renderers: filePathRenderers(onOpenFile: (_) {}, root: '/repo'),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Copy the code'));
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(copied?.trimRight(), 'line one\nline two');
+  });
 }
