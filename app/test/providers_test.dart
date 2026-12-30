@@ -146,7 +146,7 @@ void main() {
       final host = FakeAccountsHost(providers: providersOf(const ['codex']));
       final controller = _controller(host);
       await _show(tester, controller);
-      expect(controller.providers.map((each) => each.agent), ['codex']);
+      expect(controller.accountProviders.map((each) => each.agent), ['codex']);
       expect(find.byKey(const Key('add-account-codex_accounts')), findsOneWidget);
       expect(find.byKey(const Key('add-account-claude_accounts')), findsNothing);
       expect(find.text('Claude'), findsNothing);
@@ -183,7 +183,7 @@ void main() {
       };
       final controller = _controller(host);
       await _show(tester, controller);
-      expect(controller.providers.map((each) => each.agent), ['claude', 'codex', 'zed']);
+      expect(controller.accountProviders.map((each) => each.agent), ['claude', 'codex', 'zed']);
       expect(find.byKey(const Key('add-account-zed_accounts')), findsOneWidget);
       expect(find.text('Zed'), findsWidgets);
       expect(find.text('mine'), findsOneWidget);

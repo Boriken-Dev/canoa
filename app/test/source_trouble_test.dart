@@ -4,7 +4,6 @@
 import 'dart:convert';
 import 'dart:io' show Directory;
 
-import 'package:canoa/accounts/add_account_dialog.dart';
 import 'package:canoa/chat/composer.dart';
 import 'package:canoa/chat/source_trouble.dart';
 import 'package:canoa/config/canoa_config.dart';
@@ -12,6 +11,7 @@ import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/sources/source_choices.dart';
 import 'package:canoa/sources/sources.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart' show AccountDialog;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -106,8 +106,8 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_trouble_sign_in.png'));
     await tester.tap(find.byKey(const Key('source-trouble-action')));
     await frames(tester);
-    expect(find.byType(AddAccountDialog), findsOneWidget);
-    expect(tester.widget<AddAccountDialog>(find.byType(AddAccountDialog)).provider, 'claude_accounts');
+    expect(find.byType(AccountDialog), findsOneWidget);
+    expect(tester.widget<AccountDialog>(find.byType(AccountDialog)).provider, 'claude_accounts');
     await finish(tester);
   });
 
@@ -120,7 +120,7 @@ void main() {
     await send(tester, 'Say hello');
     await settle(tester);
     expect(asking.asked, greaterThan(before), reason: 'the host is asked once more before the send is refused');
-    expect(find.byType(AddAccountDialog), findsOneWidget);
+    expect(find.byType(AccountDialog), findsOneWidget);
     await finish(tester);
   });
 
@@ -132,7 +132,7 @@ void main() {
     expect(find.byKey(const Key('source-trouble')), findsOneWidget);
     await send(tester, 'Say hello');
     await settle(tester);
-    expect(find.byType(AddAccountDialog), findsNothing);
+    expect(find.byType(AccountDialog), findsNothing);
     expect(find.byKey(const Key('source-trouble')), findsNothing, reason: 'the second answer has a login');
     await finish(tester);
   });

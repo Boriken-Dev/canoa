@@ -7,7 +7,7 @@ import 'listenable.dart';
 import 'setup/setup_controller.dart';
 import 'setup/setup_views.dart';
 import 'secrets/unlock_dialog.dart';
-import 'accounts/accounts_section.dart' show SignInDialog;
+import 'accounts/account_screens.dart';
 import 'attention/host_notices.dart';
 import 'attention/notifications_host.dart';
 import 'attention/notifier.dart';
@@ -779,8 +779,7 @@ class _CanoaAppState extends State<CanoaApp> {
     await accounts.refresh();
     final account = accounts.accounts.where((each) => each.id == need.target || each.name == need.target).firstOrNull;
     if (account == null || !above.mounted) return;
-    final run = accounts.signInAgain(account);
-    await showDialog<void>(context: above, builder: (_) => SignInDialog(run: run, title: context.t('setup.sign_in_to', {'account': account.name})));
+    await showCanoaAccountDialog(above, accounts, signIn: accounts.begin(provider: account.provider, name: account.name, again: true));
   }
 
   TelemetrySettings? get _telemetry => _grants?.may(HostGrants.hosting) ?? false ? _services.telemetryHeld : null;
@@ -2598,8 +2597,7 @@ class _CanoaAppState extends State<CanoaApp> {
       holder: _accountHolder,
       usage: (id) => store.accountUsage[id],
       usageHeard: store.usageHeard,
-      // A page a host served is not on the host's machine as far as its browser's loopback goes.
-      hostIsHere: widget.served == null,
+      hostIsHere: widget.served == null || widget.served!.mode == WebMode.local,
       roles: _rolesHeld,
     );
   }

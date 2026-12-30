@@ -1,8 +1,7 @@
 {
   "../clients/dart/canoa_client/lib/providers/provider_catalog.dart": 2,
   "../clients/dart/canoa_client/lib/sources/source_choices.dart": 3,
-  "lib/accounts/accounts_section.dart": 17,
-  "lib/accounts/add_account_dialog.dart": 17,
+  "lib/accounts/accounts_section.dart": 14,
   "lib/accounts/pools_section.dart": 16,
   "lib/chat/activity_strip.dart": 2,
   "lib/chat/background_tasks.dart": 2,
@@ -74,7 +73,7 @@
   "lib/store/catalog_types.dart": 3,
   "lib/store/entry_details.dart": 22,
   "lib/store/overlay_page.dart": 23,
-  "lib/store/programs_view.dart": 24,
+  "lib/store/programs_view.dart": 22,
   "lib/store/runtime_page.dart": 20,
   "lib/store/store_banner.dart": 4,
   "lib/store/store_catalogs.dart": 18,

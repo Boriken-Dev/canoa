@@ -1,20 +1,20 @@
 import 'dart:async';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
+import 'package:coqui_acp_chat/accounts.dart' show LoginMethodInfo;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../roles/roles_section.dart';
-import '../forms/form_dialog.dart';
 import '../l10n/app_text.dart';
+import '../providers/provider_catalog.dart';
 import '../settings/network_routes.dart';
 import '../settings/settings_row.dart';
 import '../sources/source_icons.dart';
 import 'account_models.dart';
+import 'account_screens.dart';
 import 'accounts_controller.dart';
-import 'accounts_host.dart';
-import 'add_account_dialog.dart';
 import 'pools_section.dart';
 import 'usage_view.dart';
 
@@ -59,21 +59,12 @@ class _AccountsSectionState extends State<AccountsSection> {
   }
 
   Future<void> _add(String provider) async {
-    await showFormDialog<AccountInfo>(
-      context,
-      builder: (_, guard) => AddAccountDialog(accounts: _accounts, provider: provider, guard: guard),
-    );
+    await showCanoaAccountDialog(context, _accounts, provider: provider);
     if (mounted) unawaited(_accounts.refresh());
   }
 
-  Future<void> _again(AccountInfo account, LoginMethodInfo? method) async {
-    final run = _accounts.signInAgain(account, method: method?.id);
-    await showDialog<void>(
-      context: context,
-      builder: (_) =>
-          SignInDialog(run: run, title: 'Sign in to ${account.name}'),
-    );
-  }
+  Future<void> _again(AccountInfo account, LoginMethodInfo? method) =>
+      showCanoaAccountDialog(context, _accounts, signIn: _accounts.begin(provider: account.provider, name: account.name, method: method?.id, again: true));
 
   /// Offers [account] to [entry], or stops. An entry no `peers` restricts is open to every paired key (the extension, a phone,
   /// the web app): the person is told so before an account that may be billed per use is offered there.
@@ -176,7 +167,7 @@ class _AccountsSectionState extends State<AccountsSection> {
               style: TextStyle(color: scheme.error),
             ),
           ),
-        for (final provider in _accounts.providers)
+        for (final provider in _accounts.accountProviders)
           SettingsGroup(
             key: Key('accounts-${provider.id}'),
             title: provider.label,
@@ -194,7 +185,7 @@ class _AccountsSectionState extends State<AccountsSection> {
                   title: 'No account',
                   description: provider.agent != null
                       ? '${provider.label} runs on the login it has where it runs, as before.'
-                      : provider.description,
+                      : provider.info.description,
                 ),
               // The login an agent has where it runs is an account too: the Usage page lists it, so this page does.
               for (final account in _loginsOf(provider.id)) _row(account),
@@ -288,7 +279,7 @@ class _AccountsSectionState extends State<AccountsSection> {
                       ),
                     if (account.fits.isNotEmpty)
                       Text(
-                        'Agents: ${account.fits.map(harnessTitle).join(', ')}',
+                        'Agents: ${account.fits.map(providerCatalog.titleOf).join(', ')}',
                         key: Key('account-agents $tag'),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
@@ -297,7 +288,7 @@ class _AccountsSectionState extends State<AccountsSection> {
                     for (var i = 0; i < account.unfit.length; i++)
                       Text(
                         switch (account.unfit[i].agent) {
-                          final agent? => 'Not for ${harnessTitle(agent)}: ${account.unfit[i].why}',
+                          final agent? => 'Not for ${providerCatalog.titleOf(agent)}: ${account.unfit[i].why}',
                           null => 'No agent can use it: ${account.unfit[i].why}',
                         },
                         key: Key('account-unfit $tag $i'),
@@ -413,63 +404,4 @@ class _AccountsSectionState extends State<AccountsSection> {
       ],
     );
   }
-}
-
-/// A sign-in that has no form of its own to start from (signing in again): what it says and asks, and a way to give up.
-class SignInDialog extends StatefulWidget {
-  const SignInDialog({super.key, required this.run, required this.title});
-
-  final SignIn run;
-  final String title;
-
-  @override
-  State<SignInDialog> createState() => _SignInDialogState();
-}
-
-class _SignInDialogState extends State<SignInDialog> {
-  @override
-  void initState() {
-    super.initState();
-    widget.run.addListener(_changed);
-  }
-
-  @override
-  void dispose() {
-    widget.run.removeListener(_changed);
-    super.dispose();
-  }
-
-  void _changed() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    key: const Key('sign-in-dialog'),
-    title: Text(widget.title),
-    content: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 460),
-      child: SizedBox(
-        width: double.maxFinite,
-        child: SignInPanel(run: widget.run),
-      ),
-    ),
-    actions: [
-      if (widget.run.running)
-        TextButton(
-          key: const Key('sign-in-cancel'),
-          onPressed: () {
-            widget.run.cancel();
-            Navigator.pop(context);
-          },
-          child: const Text('Cancel'),
-        )
-      else
-        FilledButton(
-          key: const Key('sign-in-close'),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-    ],
-  );
 }

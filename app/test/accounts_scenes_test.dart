@@ -8,11 +8,11 @@ import 'dart:io';
 
 import 'package:canoa/accounts/account_models.dart';
 import 'package:canoa/accounts/accounts_controller.dart';
-import 'package:canoa/accounts/accounts_host.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -98,7 +98,7 @@ void main() {
       testWidgets('a sign-in that shows a page and a code to confirm', (tester) async {
         final host = await open(tester);
         await startAddAccount(tester, 'subscription');
-        await tester.tap(find.byKey(const Key('add-account-start')));
+        await tester.tap(find.byKey(const Key('account-start')));
         await tester.pump();
         host.signIns.single
           ..say('Starting the sign-in')
@@ -110,10 +110,10 @@ void main() {
       testWidgets('the sealed form a key is typed into, which only the host reads', (tester) async {
         final host = await open(tester);
         await startAddAccount(tester, 'api-key');
-        await tester.tap(find.byKey(const Key('add-account-start')));
+        await tester.tap(find.byKey(const Key('account-start')));
         await tester.pump();
         final (request, environment, _) = (await tester.runAsync(keyRequest))!;
-        final asked = host.signIns.single.ask(request, environment);
+        final asked = host.signIns.single.ask(SealedSignInAsk(request, environment));
         await tester.pump();
         await secret.until(tester, find.byKey(const ValueKey('secret-api_key')));
         await tester.enterText(find.byKey(const ValueKey('secret-api_key')), 'sk-ant-api03-xxxxxxxxxxxxxxxx');
@@ -121,7 +121,7 @@ void main() {
         await tester.pump();
         await golden(tester, 'sealed_key');
         host.signIns.single.cancel();
-        expect(await asked, isNotNull);
+        expect(await asked, isNull, reason: 'a sign-in given up withdraws what it asked');
       });
     });
   }

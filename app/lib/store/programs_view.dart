@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../desktop/control_client.dart';
-import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../selectable.dart';
 import '../sources/source_icons.dart';
@@ -585,78 +584,6 @@ class _ProgressDialogState extends State<ProgressDialog> {
       ],
     );
   }
-}
-
-/// A question put to the person in a dialog, as a form from the schema it gave, for the plain inputs a sign-in takes before it runs.
-/// Drawn by [SharedForm], so it has what every form has (sections, conditions, units, suggestions) and is checked by the same
-/// rules. Pops the values and the secrets, or null.
-class AskDialog extends StatefulWidget {
-  const AskDialog({super.key, required this.question});
-
-  final ProgramAsk question;
-
-  @override
-  State<AskDialog> createState() => _AskDialogState();
-}
-
-class _AskDialogState extends State<AskDialog> {
-  /// What the form starts with: each member's default, so what is shown chosen is what is answered.
-  late final Map<String, Object?> _start = {
-    for (final MapEntry(:key, :value) in widget.question.fields.entries)
-      if (value['default'] != null) key: value['default'],
-  };
-  final _form = SharedFormController();
-  String? _problem;
-
-  @override
-  void dispose() {
-    _form.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!_form.check()) {
-      setState(() => _problem = context.t('form.fix'));
-      return;
-    }
-    final values = <String, Object?>{}, secrets = <String, Object?>{};
-    final fields = widget.question.fields;
-    for (final MapEntry(:key, :value) in _form.values().entries) {
-      (ProgramAsk.sensitive(fields[key] ?? const {}) ? secrets : values)[key] = value;
-    }
-    Navigator.pop(context, (values: values, secrets: secrets));
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    key: const Key('program-ask'),
-    title: Text(widget.question.title.isEmpty ? 'The install asks' : widget.question.title),
-    content: SizedBox(
-      width: 420,
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SharedForm(
-            controller: _form,
-            schema: widget.question.schema,
-            values: _start,
-            onSubmitted: (_) => _submit(),
-            onChanged: (_) {
-              if (_problem != null) setState(() => _problem = null);
-            },
-          ),
-          if (_problem != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(_problem!, key: const Key('ask-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ),
-        ]),
-      ),
-    ),
-    actions: [
-      TextButton(key: const Key('ask-cancel'), onPressed: () => Navigator.pop(context), child: const Text('Cancel the install')),
-      FilledButton(key: const Key('ask-submit'), onPressed: _submit, child: const Text('Answer')),
-    ],
-  );
 }
 
 /// The Agents type of the Store: the programs the host can run, those found on it under Installed and the others under

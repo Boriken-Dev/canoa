@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coqui_acp_chat/accounts.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageReport;
 import 'package:flutter/foundation.dart';
 
@@ -14,8 +15,8 @@ import 'accounts_host.dart';
 typedef ChangeAccountConfig = Future<void> Function(CanoaConfig Function(CanoaConfig config) edit);
 
 /// The accounts Settings lists and the composer offers: what the host says of each, the kinds of each provider, which entries
-/// offer which, and what a session holds.
-class AccountsController extends ChangeNotifier {
+/// offer which, and what a session holds. It is what the shared account screens ask to add an account and to sign in to one again.
+class AccountsController extends ChangeNotifier implements SignInHost {
   AccountsController({
     required this.host,
     required this.config,
@@ -55,8 +56,8 @@ class AccountsController extends ChangeNotifier {
   /// What the sessions on an account have last heard of its allowances, by the account's id.
   final UsageReport? Function(String accountId)? usage;
 
-  /// Whether the host runs on the machine this app does. It does not for the web page a host serves and for a host elsewhere: a browser
-  /// sign-in that comes back to the host's loopback then reaches nothing, and a device code is chosen first.
+  /// Whether the person is at the host's computer. Where they are not, a sign-in that comes back to the host's loopback reaches
+  /// nothing: a device code is chosen first, and a method that works only there is greyed.
   final bool hostIsHere;
 
   /// The title of the open session that runs on [account], or null when none does.
@@ -70,7 +71,7 @@ class AccountsController extends ChangeNotifier {
   List<AccountEntry> _entries = const [];
   List<PoolInfo> _pools = const [];
   final _catalogs = <String, AccountCatalog>{};
-  List<AccountProviderInfo>? _accountProviders;
+  List<AccountProvider>? _accountProviders;
   String? _problem;
   bool _loading = false;
   bool _disposed = false;
@@ -98,15 +99,15 @@ class AccountsController extends ChangeNotifier {
 
   /// Every account provider an account can be added through: the host's own list, an agent's own first and then the makers. Where the
   /// host lists none, the agents it has loaded that make accounts, each standing for its own provider.
-  List<AccountProviderInfo> get providers =>
+  List<AccountProvider> get accountProviders =>
       _accountProviders ??
       [
         for (final each in _agents ?? providerCatalog.providers)
-          if (each.accounts != null) AccountProviderInfo(id: each.accounts!.provider, title: each.title, agent: each.id),
+          if (each.accounts != null) AccountProvider(AccountProviderInfo(id: each.accounts!.provider, title: each.title), agent: each.id),
       ];
 
   /// The account provider [id], or null when the host lists none of that id.
-  AccountProviderInfo? providerNamed(String id) => providers.where((each) => each.id == id).firstOrNull;
+  AccountProvider? providerNamed(String id) => accountProviders.where((each) => each.id == id).firstOrNull;
 
   /// The accounts the account provider [provider] made, in canoa.cfg's order.
   List<AccountInfo> of(String provider) => [for (final each in _accounts) if (each.provider == provider) each];
@@ -150,7 +151,7 @@ class AccountsController extends ChangeNotifier {
   /// The provider the agent entry [entry] runs, which takes accounts; null for an entry that runs a program of its own.
   String? harnessOf(String entry) {
     final harness = _view.hostHarnessOf(entry);
-    return harness != null && providers.any((each) => each.agent == harness) ? harness : null;
+    return harness != null && accountProviders.any((each) => each.agent == harness) ? harness : null;
   }
 
   /// What the host lists of [entry], or null for one it does not list.
@@ -215,8 +216,25 @@ class AccountsController extends ChangeNotifier {
       if (_view.hostAccountsOf(entry.name).contains(account)) entry.name,
   ];
 
+  /// The providers as the account screens list them, each called what a person reads.
+  @override
+  Future<List<AccountProviderInfo>> providers() async => [
+    for (final each in accountProviders)
+      AccountProviderInfo(id: each.id, title: each.label, description: each.info.description, unavailable: each.info.unavailable),
+  ];
+
   /// What the host last said of each kind and sign-in method of the account provider [provider], asked once.
-  Future<AccountCatalog> catalog(String provider) async => _catalogs[provider] ??= await host.catalog(provider);
+  @override
+  Future<AccountCatalog> catalog(String provider) async => _catalogs[provider] ??= _usableFromHere(await host.catalog(provider));
+
+  /// A method that opens no page does nothing on the host's screen (what it asks comes to this app), so it is used from wherever
+  /// the person is, whether or not its provider marks it so.
+  static AccountCatalog _usableFromHere(AccountCatalog catalog) => AccountCatalog(provider: catalog.provider, kinds: catalog.kinds, logins: [
+    for (final each in catalog.logins)
+      each.remote || each.steps.contains(LoginMethodInfo.openUrl)
+          ? each
+          : LoginMethodInfo(id: each.id, title: each.title, description: each.description, produces: each.produces, inputs: each.inputs, steps: each.steps, remote: true, unavailable: each.unavailable),
+  ]);
 
   AccountCatalog? catalogIfKnown(String provider) => _catalogs[provider];
 
@@ -283,44 +301,39 @@ class AccountsController extends ChangeNotifier {
 
   bool _again = false;
 
-  /// Signs in through the account provider [provider] and makes [name]; the account is offered by an entry running an agent it fits
-  /// once it is made.
-  SignIn add({required String name, required String provider, required String method, Map<String, String> inputs = const {}}) {
-    final run = host.signIn(name: name, provider: provider, method: method, inputs: inputs);
+  /// Signs in through the account provider [provider] to make [name], or to sign in to it [again]. An account that was made is
+  /// offered by an entry running an agent it fits.
+  @override
+  SignIn begin({required String provider, required String name, String? method, Map<String, Object?> inputs = const {}, bool again = false, String? key}) {
+    final run = host.begin(provider: provider, name: name, method: method, inputs: inputs, again: again, key: key);
     void ended() {
       if (run.phase != SignInPhase.done) return;
       run.removeListener(ended);
-      unawaited(_made(name, run.account));
+      unawaited(again ? refresh() : _made(name, provider));
     }
 
     run.addListener(ended);
     return run;
   }
 
-  Future<void> _made(String name, AccountInfo? made) async {
+  /// A sign-in runs over a link of its own, which closing its screen ends, so there is none to pick up.
+  @override
+  Future<List<SignIn>> underWay() async => const [];
+
+  @override
+  bool get keepsSignIns => false;
+
+  Future<void> _made(String name, String provider) async {
     try {
       // What the host says the account fits is known once it is listed.
       await refresh();
-      final known = named(name) ?? made;
-      final harness = known?.fits.firstOrNull ?? known?.agent;
+      final known = named(name);
+      final harness = known?.fits.firstOrNull ?? known?.agent ?? providerNamed(provider)?.agent;
       if (harness != null) await change((config) => config.withAccountOffered(account: name, harness: harness));
     } on Object catch (error) {
       _problem = '${Brand.name} could not offer $name to a source: $error';
     }
     await refresh();
-  }
-
-  /// Signs in again to [account], which needs it or is being replaced.
-  SignIn signInAgain(AccountInfo account, {String? method}) {
-    final run = host.signIn(name: account.name, provider: account.provider, method: method, again: true);
-    void ended() {
-      if (run.phase != SignInPhase.done) return;
-      run.removeListener(ended);
-      unawaited(refresh());
-    }
-
-    run.addListener(ended);
-    return run;
   }
 
   /// Offers [account] to the entry [entry], which runs its provider, or stops offering it there.

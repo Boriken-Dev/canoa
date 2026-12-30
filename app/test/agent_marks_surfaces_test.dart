@@ -19,6 +19,7 @@ import 'package:canoa/store/store_section.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/usage/usage_model.dart';
 import 'package:canoa/usage/usage_section.dart';
+import 'package:coqui_acp_chat/accounts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -111,7 +112,7 @@ void main() {
     testWidgets('each provider and each account shows its agent\'s mark, and a local model the generic icon', (tester) async {
       final host = FakeAccountsHost(accounts: _accounts);
       host.catalogs['claude'] = claudeCatalog;
-      host.makers.add(const AccountProviderInfo(id: 'foundry_accounts', title: 'Foundry Local'));
+      host.makers.add(const AccountProvider(AccountProviderInfo(id: 'foundry_accounts', title: 'Foundry Local')));
       tester.view
         ..physicalSize = const Size(900, 1400)
         ..devicePixelRatio = 1;

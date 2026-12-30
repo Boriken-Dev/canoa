@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:coqui_acp/secret.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart' show SealedSignInAsk;
 import 'package:flutter/foundation.dart';
 
 import '../acp/link_secret.dart';
-import '../accounts/accounts_host.dart' show SignInAsk, openSealedAsk;
+import '../accounts/accounts_host.dart' show openSealedAsk;
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../forms/form_types.dart' show SecretSource;
@@ -225,7 +226,7 @@ class SecretSet extends ChangeNotifier {
   /// Ends what the host is doing, which closing its link does.
   final void Function()? onCancel;
 
-  SignInAsk? asking;
+  SealedSignInAsk? asking;
   bool done = false;
   String? problem;
   bool cancelled = false;
@@ -234,7 +235,7 @@ class SecretSet extends ChangeNotifier {
   bool get running => !done && problem == null && !cancelled;
 
   /// Puts [request] to the person; completes with their sealed answer, or cancelled when they give up.
-  Future<AcpSecretRequestReply> ask(SignInAsk request) {
+  Future<AcpSecretRequestReply> ask(SealedSignInAsk request) {
     if (!running) return Future.value(const AcpSecretCancelled());
     final before = _reply;
     if (before != null && !before.isCompleted) before.complete(const AcpSecretCancelled());

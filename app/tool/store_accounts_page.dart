@@ -17,6 +17,7 @@ import 'package:canoa/desktop/host_grants.dart';
 import 'package:canoa/served/served_app.dart';
 import 'package:canoa/store/programs.dart';
 import 'package:coqui_acp/secret.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart' show SealedSignInAsk;
 
 /// Waits until [test] holds, polling; throws after [within].
 Future<void> _until(bool Function() test, String what, {Duration within = const Duration(seconds: 60)}) async {
@@ -61,10 +62,10 @@ Future<String> _first(String options) async {
     // The account: signed in by an API key typed into the form the host sealed to this browser's key.
     final name = asked['name']! as String;
     final host = ControlAccountsHost(app.control);
-    final run = host.signIn(name: name, provider: 'anthropic_accounts', method: 'api-key');
+    final run = host.begin(provider: 'anthropic_accounts', name: name, method: 'api-key');
     await _until(() => run.asking != null || !run.running, 'the sign-in to ask for the key');
     if (run.asking == null) throw StateError('the sign-in ended without asking: ${run.problem}');
-    final ask = run.asking!;
+    final ask = run.asking! as SealedSignInAsk;
     final environment = ask.environment;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final collector = await environment.verifier.collector(
@@ -78,7 +79,7 @@ Future<String> _first(String options) async {
     const plain = '{}';
     final auth = await collector.authenticate(environment.prover, plain, sealed, now);
     report['binding'] = auth.method;
-    run.answer(AcpSecretAccepted(plain, sealed, auth));
+    run.answer(ask, AcpSecretAccepted(plain, sealed, auth));
     await _until(() => !run.running, 'the sign-in to end');
     report['signIn'] = run.phase.name;
     report['signInProblem'] = run.problem;

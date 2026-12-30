@@ -8,6 +8,7 @@ import 'package:canoa/acp/link_secret.dart';
 import 'package:canoa/providers/provider_catalog.dart';
 import 'providers_fixture.dart';
 import 'package:coqui_acp/secret.dart';
+import 'package:coqui_acp_chat/accounts.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretCardEnvironment;
 
 /// The 32 bytes the host and the app share on the link, fixed so both ends derive the same keys.
@@ -251,7 +252,7 @@ final class FakeAccountsHost implements AccountsHost {
   final List<AccountInfo> accounts;
   final catalogs = <String, Object?>{'claude': claudeCatalog, 'codex': codexCatalog, 'opencode': opencodeCatalog, 'pi': piCatalog};
   final signIns = <SignIn>[];
-  final inputsGiven = <Map<String, String>>[];
+  final inputsGiven = <Map<String, Object?>>[];
   final removed = <String>[];
 
   /// The agent entries the host lists, and what it was asked to make each offer, in order.
@@ -313,12 +314,12 @@ final class FakeAccountsHost implements AccountsHost {
   Future<List<AgentProvider>> providersLoaded() async => List.of(providers);
 
   /// The account providers that are no agent's: makers, which a test names when it wants some.
-  final List<AccountProviderInfo> makers = [];
+  final List<AccountProvider> makers = [];
 
   @override
-  Future<List<AccountProviderInfo>> accountProviders() async => [
+  Future<List<AccountProvider>> accountProviders() async => [
     for (final each in providers)
-      if (each.accounts != null) AccountProviderInfo(id: each.accounts!.provider, title: each.accounts!.title, agent: each.id),
+      if (each.accounts != null) AccountProvider(AccountProviderInfo(id: each.accounts!.provider, title: each.accounts!.title), agent: each.id),
     ...makers,
   ];
 
@@ -326,7 +327,7 @@ final class FakeAccountsHost implements AccountsHost {
   @override
   Future<AccountCatalog> catalog(String provider) async {
     final key = catalogs.containsKey(provider) ? provider : provider.replaceAll('_accounts', '');
-    return AccountCatalog.parse({...?(catalogs[key] as Map<String, Object?>?), 'provider': provider});
+    return AccountCatalog.fromJson({...?(catalogs[key] as Map<String, Object?>?), 'provider': provider});
   }
 
   /// Lists the `local` account of every harness not in [signedOut], as the host does for a harness whose own login is there; a test
@@ -377,9 +378,9 @@ final class FakeAccountsHost implements AccountsHost {
   }
 
   @override
-  SignIn signIn({required String name, required String provider, String? method, Map<String, String> inputs = const {}, bool again = false}) {
+  SignIn begin({required String provider, required String name, String? method, Map<String, Object?> inputs = const {}, bool again = false, String? key}) {
     inputsGiven.add(inputs);
-    final run = SignIn(name: name, provider: provider, method: method, onCancel: () => cancelled++);
+    final run = SignIn(provider: provider, name: name, method: method, again: again, key: key, onCancel: () => cancelled++);
     signIns.add(run);
     return run;
   }

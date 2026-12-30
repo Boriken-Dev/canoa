@@ -40,17 +40,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('login-method foundry-local')), findsOneWidget);
     expect(find.text('Use a Foundry Local model'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('add-account-name')), 'qwen');
+    await tester.enterText(find.byKey(const Key('account-name')), 'qwen');
     await tester.tap(find.byKey(const Key('login-method foundry-local')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('add-account-start')));
+    await tester.tap(find.byKey(const Key('account-start')));
     await tester.pumpAndSettle();
 
     // The form is the method's inputs: the model is asked, and nothing in it is a secret.
-    expect(find.byKey(const Key('program-ask')), findsOneWidget);
+    expect(find.byKey(const Key('account-back')), findsOneWidget);
     expect(find.text('Model'), findsWidgets);
     await tester.enterText(find.byKey(const Key('form-field-model')), 'qwen3-14b-generic-gpu:2');
-    await tester.tap(find.byKey(const Key('ask-submit')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('account-start')));
     await tester.pump();
     await tester.pump();
     // The engine the schema defaults to is sent as the form shows it.

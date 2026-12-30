@@ -65,13 +65,20 @@ class SharedFormController extends ChangeNotifier {
     final model = _model;
     if (_nothingToAsk) return true;
     if (model == null) return false;
+    _problems = _found(model);
+    notifyListeners();
+    return _problems.isEmpty;
+  }
+
+  /// What [check] would answer, saying nothing at the members: for a button that waits on a form nothing was typed into yet.
+  bool get acceptable => _nothingToAsk || switch (_model) { final model? => _found(model).isEmpty, null => false };
+
+  Map<String, String> _found(FormModel model) {
     final held = model.shownValue();
-    _problems = {
+    return {
       for (final MapEntry(:key, :value) in model.check(placeholder: secretPlaceholder, except: _byTheApp).entries)
         if (!inBlankRow(_schema, held, key)) key: value,
     };
-    notifyListeners();
-    return _problems.isEmpty;
   }
 
   /// What the form holds, to keep: the members shown now that have a value, a secret as it was typed, and a secret the host holds as

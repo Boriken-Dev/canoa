@@ -1,14 +1,16 @@
-// The dialog that asks for a sign-in's or an install's inputs is the schema form every other form is: members follow the schema's
-// x-order, an x-advanced one is folded, a number is checked as JSON Schema reads it, and what is asked for and not given stops the answer.
-import 'package:canoa/store/programs.dart' show ProgramAsk;
-import 'package:canoa/store/programs_view.dart' show AskDialog;
+// What a sign-in method asks before it runs is the schema form every other form of the app is, inside the shared account dialog:
+// members follow the schema's x-order, an x-advanced one is folded, a number is checked as JSON Schema reads it, and what is
+// needed and not given keeps the sign-in from starting.
+import 'package:canoa/accounts/account_screens.dart';
+import 'package:canoa/accounts/accounts_controller.dart';
+import 'package:canoa/config/canoa_config.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'fixtures/fake_accounts.dart';
 import 'fixtures/guatiao_fixture.dart';
 
-typedef _Answer = ({Map<String, Object?> values, Map<String, Object?> secrets});
-
-final _schema = {
+const _schema = {
   'type': 'object',
   'required': ['email'],
   'properties': {
@@ -16,39 +18,46 @@ final _schema = {
     'port': {'type': 'integer', 'title': 'Port', 'minimum': 1, 'x-order': 1},
     'email': {'type': 'string', 'title': 'Email', 'x-order': 0, 'examples': ['ana@example.org']},
     'region': {'type': 'string', 'title': 'Region', 'default': 'us'},
-    'token': {'type': 'string', 'title': 'Token', 'writeOnly': true},
   },
 };
 
-Future<Future<_Answer?> Function()> _open(WidgetTester tester) async {
+/// The shared dialog at the second step of the one method the host's Claude has, which asks [_schema].
+Future<FakeAccountsHost> _open(WidgetTester tester) async {
   await tester.binding.setSurfaceSize(const Size(800, 1600));
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  _Answer? answer;
-  var closed = false;
+  final host = FakeAccountsHost();
+  host.catalogs['claude'] = {
+    'kinds': [
+      {'id': 'k', 'title': 'Key'},
+    ],
+    'logins': [
+      {'id': 'form', 'title': 'With a form', 'produces': 'k', 'inputs': _schema},
+    ],
+  };
+  final accounts = AccountsController(host: host, config: () => const CanoaConfig(), change: (_) async {});
   await tester.pumpWidget(MaterialApp(
     home: Builder(
       builder: (context) => TextButton(
         key: const Key('open'),
-        onPressed: () async {
-          answer = await showDialog<_Answer>(context: context, builder: (_) => AskDialog(question: ProgramAsk('Sign in', _schema)));
-          closed = true;
-        },
+        onPressed: () => showCanoaAccountDialog(context, accounts, provider: 'claude_accounts'),
         child: const Text('open'),
       ),
     ),
   ));
-  return () async {
-    await tester.pumpAndSettle();
-    return closed ? answer : null;
-  };
+  await tester.tap(find.byKey(const Key('open')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('login-method form')));
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('account-start')));
+  await tester.pumpAndSettle();
+  return host;
 }
+
+FilledButton _start(WidgetTester tester) => tester.widget<FilledButton>(find.byKey(const Key('account-start')));
 
 void main() {
   testForm('it follows the schema: x-order sets the order, an advanced member is folded, and a default is what the box starts with', (tester) async {
     await _open(tester);
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('open')));
-    await tester.pumpAndSettle();
     double top(String key) => tester.getTopLeft(find.byKey(Key('form-field-$key'))).dy;
     expect(top('email'), lessThan(top('port')), reason: 'x-order 0 before 1');
     expect(top('port'), lessThan(top('region')), reason: 'an explicit order before the rest');
@@ -59,36 +68,31 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('form-field-region'))).controller!.text, 'us');
   });
 
-  testForm('a member asked for and not given, and a number the schema refuses, stop the answer and say why; a secret is answered apart', (tester) async {
-    final result = await _open(tester);
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('open')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('ask-submit')));
-    await tester.pump();
-    expect(tester.widget<Text>(find.byKey(const Key('form-problem-email'))).data, 'This is needed.', reason: 'said at the member');
-    expect(find.byKey(const Key('ask-problem')), findsOneWidget, reason: 'and above the form');
+  testForm('a member needed and not given, and a number the schema refuses, keep it from starting and say why', (tester) async {
+    final host = await _open(tester);
+    expect(_start(tester).onPressed, isNull, reason: 'the email is needed');
+    expect(find.byKey(const Key('form-problem-email')), findsNothing, reason: 'nothing is said before anything is typed');
 
     await tester.tap(find.byKey(const Key('form-field-email')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('ana@example.org').last);
     await tester.pumpAndSettle();
+    expect(_start(tester).onPressed, isNotNull);
+
     await tester.enterText(find.byKey(const Key('form-field-port')), '2.5');
-    await tester.tap(find.byKey(const Key('ask-submit')));
     await tester.pump();
     expect(tester.widget<Text>(find.byKey(const Key('form-problem-port'))).data, 'A whole number, please.');
+    expect(_start(tester).onPressed, isNull);
 
     await tester.enterText(find.byKey(const Key('form-field-port')), '0');
-    await tester.tap(find.byKey(const Key('ask-submit')));
     await tester.pump();
     expect(tester.widget<Text>(find.byKey(const Key('form-problem-port'))).data, 'At least 1.');
 
     await tester.enterText(find.byKey(const Key('form-field-port')), '587');
-    await tester.enterText(find.byKey(const Key('form-field-token')), 'hunter2');
-    await tester.tap(find.byKey(const Key('ask-submit')));
-    final answer = await result();
-    expect(answer?.values, {'email': 'ana@example.org', 'port': 587, 'region': 'us'});
-    expect(answer?.secrets, {'token': 'hunter2'});
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('account-start')));
+    await tester.pump();
+    expect(host.inputsGiven.single, {'email': 'ana@example.org', 'port': 587, 'region': 'us'});
+    expect(host.signIns.single.method, 'form');
   });
 }

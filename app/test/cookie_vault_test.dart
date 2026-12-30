@@ -7,11 +7,11 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:canoa/accounts/accounts_host.dart' show SignInAsk;
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/net/cookie_vault.dart';
 import 'package:canoa/secrets/secrets_host.dart';
 import 'package:coqui_acp/secret.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart' show SealedSignInAsk;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretCardEnvironment;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -77,7 +77,7 @@ final class _Secrets implements SecretsHost {
         expected: ends.app.host,
         host: 'Canoa',
       );
-      final reply = await run.ask(SignInAsk(AcpSecretRequestParams(context: context, recipient: receiver.recipient), environment));
+      final reply = await run.ask(SealedSignInAsk(AcpSecretRequestParams(context: context, recipient: receiver.recipient), environment));
       if (reply is! AcpSecretAccepted) return run.fail('not answered');
       // What the host reads: the plain answer, and the value only by opening what was sealed to it.
       final opened = await receiver.openValues(ends.hostVerifier, ends.app.identity.prover.id, reply.plain, reply.sealed, reply.auth, now);

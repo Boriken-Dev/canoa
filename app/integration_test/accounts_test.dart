@@ -135,23 +135,24 @@ peers = []
     Future<void> add(String name, String method) async {
       await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('add-account-name')), name);
+      await tester.enterText(find.byKey(const Key('account-name')), name);
       await tester.tap(find.byKey(Key('login-method $method')));
       await until(
-        () => tester.widget<FilledButton>(find.byKey(const Key('add-account-start'))).onPressed != null,
+        () => tester.widget<FilledButton>(find.byKey(const Key('account-start'))).onPressed != null,
         'Sign in to be offered for $method',
       );
-      await tester.tap(find.byKey(const Key('add-account-start')));
-      // A login that takes a plain input first (a subscription's optional email) asks for it in a dialog of its own before it starts.
+      await tester.tap(find.byKey(const Key('account-start')));
+      // A login that takes a plain input first (a subscription's optional email) asks for it as a second step before it starts.
       await until(
-        () => find.byKey(const Key('add-account-start')).evaluate().isEmpty || find.byKey(const Key('program-ask')).evaluate().isNotEmpty,
+        () => find.byKey(const Key('account-start')).evaluate().isEmpty || find.byKey(const Key('account-back')).evaluate().isNotEmpty,
         'the sign-in of $name to start or ask',
       );
-      if (find.byKey(const Key('program-ask')).evaluate().isNotEmpty) {
-        await tester.tap(find.byKey(const Key('ask-submit')));
+      if (find.byKey(const Key('account-back')).evaluate().isNotEmpty) {
+        await until(() => tester.widget<FilledButton>(find.byKey(const Key('account-start'))).onPressed != null, 'the form of $method to be sendable');
+        await tester.tap(find.byKey(const Key('account-start')));
         await tester.pumpAndSettle();
       }
-      await until(() => find.byKey(const Key('add-account-start')).evaluate().isEmpty, 'the sign-in of $name to start');
+      await until(() => find.byKey(const Key('account-start')).evaluate().isEmpty, 'the sign-in of $name to start');
     }
 
     Future<void> typeSealed(String field, String value) async {
@@ -165,7 +166,7 @@ peers = []
     Future<void> done(String name) async {
       await until(() => find.byKey(const Key('sign-in-done')).evaluate().isNotEmpty || find.byKey(const Key('sign-in-failed')).evaluate().isNotEmpty, 'the sign-in of $name to end');
       expect(find.byKey(const Key('sign-in-failed')), findsNothing, reason: 'sign-in of $name');
-      await tester.tap(find.byKey(const Key('add-account-done')));
+      await tester.tap(find.byKey(const Key('account-done')));
       await tester.pumpAndSettle();
     }
 

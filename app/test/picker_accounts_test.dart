@@ -1,10 +1,10 @@
 // The picker always offers an account for an agent that takes accounts: the login the agent has where it runs first, then every
 // account of its kind whether or not canoa.cfg's entry lists it, and Add account. The choice is what `initialize` names.
 import 'package:canoa/accounts/account_models.dart';
-import 'package:canoa/accounts/add_account_dialog.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart' show AccountDialog;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -232,7 +232,7 @@ void main() {
     await frames(tester);
     await tester.tap(find.byKey(const Key('account-add')));
     await frames(tester);
-    expect(find.byType(AddAccountDialog), findsOneWidget);
+    expect(find.byType(AccountDialog), findsOneWidget);
     await finish(tester);
   });
 

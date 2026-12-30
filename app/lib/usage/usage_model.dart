@@ -509,13 +509,13 @@ class UsageController extends ChangeNotifier {
   String? _canonicalProvider(String? raw) {
     final trimmed = raw?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;
-    final providers = accounts?.providers ?? const [];
+    final providers = accounts?.accountProviders ?? const [];
     for (final each in providers) {
       if (each.id == trimmed || each.agent == trimmed) return each.groupId;
     }
     final lower = trimmed.toLowerCase();
     for (final each in providers) {
-      if (each.title.toLowerCase() == lower ||
+      if (each.info.title.toLowerCase() == lower ||
           each.groupId.toLowerCase() == lower ||
           each.id.toLowerCase() == lower) {
         return each.groupId;

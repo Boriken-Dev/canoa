@@ -10,6 +10,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/agent_sections.dart';
 import 'package:canoa/settings/settings_controller.dart';
 import 'package:canoa/sources/sources.dart';
+import 'package:coqui_acp_chat/accounts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,7 +60,7 @@ void main() {
     expect(entry.usable, ['a']);
     expect(AccountEntry.parse({'name': 'Pi', 'harness': 'pi'})!.usable, isNull, reason: 'a host that does not say leaves it to the provider');
     expect(account('k', provides: ['codex']).types, ['codex']);
-    expect(AccountKindInfo.parse({'id': 'k', 'provides': ['xai-api']}).provides, ['xai-api']);
+    expect(AccountKindInfo.fromJson({'id': 'k', 'provides': ['xai-api']})!.provides, ['xai-api']);
     expect(standardsText(['claude-code', 'anthropic-api', 'a-new-one']), 'Claude Code, Anthropic API, a-new-one');
   });
 

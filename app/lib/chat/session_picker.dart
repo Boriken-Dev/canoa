@@ -6,8 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../accounts/account_models.dart';
 import '../accounts/accounts_controller.dart';
-import '../forms/form_dialog.dart';
-import '../accounts/add_account_dialog.dart';
+import '../accounts/account_screens.dart';
 import '../accounts/usage_view.dart' show windowSummary;
 import '../brand.dart';
 import '../l10n/app_text.dart';
@@ -615,7 +614,7 @@ class _SessionPickerState extends State<SessionPicker> {
             avatar: const Icon(Icons.add, size: 16),
             label: const Text('Add account…'),
             onPressed: () async {
-              await showFormDialog<AccountInfo>(context, builder: (_, guard) => AddAccountDialog(accounts: accounts, provider: accounts.providers.where((each) => each.agent == harness).firstOrNull?.id, guard: guard));
+              await showCanoaAccountDialog(context, accounts, provider: accounts.accountProviders.where((each) => each.agent == harness).firstOrNull?.id);
               unawaited(accounts.refresh());
             },
           ),

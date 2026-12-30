@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:canoa/accounts/account_chooser.dart';
 import 'package:canoa/accounts/accounts_controller.dart';
-import 'package:canoa/accounts/accounts_host.dart';
 import 'package:canoa/accounts/accounts_section.dart';
 import 'package:canoa/chat/composer.dart';
 import 'package:canoa/config/canoa_config.dart';
@@ -13,6 +12,7 @@ import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/sources/sources.dart';
 import 'package:coqui_acp/secret.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,13 +106,13 @@ void main() {
       // Nothing is chosen, so nothing starts.
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNull,
       );
       // What a name may hold is the host's to say: the dialog takes any text and asks for a name only when there is none.
       await tester.enterText(
-        find.byKey(const Key('add-account-name')),
+        find.byKey(const Key('account-name')),
         'my work café',
       );
       await tester.tap(find.byKey(const Key('login-method api-key')));
@@ -120,27 +120,27 @@ void main() {
       expect(find.textContaining('letters, digits'), findsNothing);
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNotNull,
       );
-      await tester.enterText(find.byKey(const Key('add-account-name')), '  ');
+      await tester.enterText(find.byKey(const Key('account-name')), '  ');
       await tester.pump();
       expect(find.text('Name the account'), findsOneWidget);
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNull,
       );
       await tester.enterText(
-        find.byKey(const Key('add-account-name')),
+        find.byKey(const Key('account-name')),
         'metered',
       );
       await tester.pump();
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNotNull,
       );
@@ -244,21 +244,21 @@ void main() {
         findsWidgets,
       );
       await tester.enterText(
-        find.byKey(const Key('add-account-name')),
+        find.byKey(const Key('account-name')),
         'groq-two',
       );
       await tester.tap(find.byKey(const Key('login-method api-key')));
       await tester.pump();
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNotNull,
       );
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pumpAndSettle();
       // The variable is asked first: a text field, with the providers' variables offered as suggestions, not as the only choices.
-      expect(find.byKey(const Key('program-ask')), findsOneWidget);
+      expect(find.byKey(const Key('account-back')), findsOneWidget);
       expect(find.text('Variable'), findsWidgets);
       await tester.tap(find.byKey(const Key('form-field-variable')));
       await tester.pumpAndSettle();
@@ -278,7 +278,8 @@ void main() {
         find.byKey(const Key('form-field-variable')),
         'ACME_GATEWAY_KEY',
       );
-      await tester.tap(find.byKey(const Key('ask-submit')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('account-start')));
       // The sign-in that starts keeps a spinner going, so the frames are pumped, not settled.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -309,20 +310,20 @@ void main() {
       expect(find.byKey(const Key('login-method api-key')), findsOneWidget);
       expect(find.text('Provider API key'), findsOneWidget);
       await tester.enterText(
-        find.byKey(const Key('add-account-name')),
+        find.byKey(const Key('account-name')),
         'anthropic-via-pi',
       );
       await tester.tap(find.byKey(const Key('login-method api-key')));
       await tester.pump();
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNotNull,
       );
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('program-ask')), findsOneWidget);
+      expect(find.byKey(const Key('account-back')), findsOneWidget);
       await tester.tap(find.byKey(const Key('form-field-variable')));
       await tester.pumpAndSettle();
       expect(find.text('ANTHROPIC_API_KEY'), findsOneWidget);
@@ -339,7 +340,8 @@ void main() {
         find.byKey(const Key('form-field-variable')),
         'ACME_GATEWAY_KEY',
       );
-      await tester.tap(find.byKey(const Key('ask-submit')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(host.inputsGiven.single, {'variable': 'ACME_GATEWAY_KEY'});
@@ -359,14 +361,14 @@ void main() {
         findsOneWidget,
       );
       await tester.enterText(
-        find.byKey(const Key('add-account-name')),
+        find.byKey(const Key('account-name')),
         'chatgpt',
       );
       await tester.tap(find.byKey(const Key('login-method provider-code')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('program-ask')), findsOneWidget);
+      expect(find.byKey(const Key('account-back')), findsOneWidget);
       await tester.tap(find.byKey(const Key('form-field-provider')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('openai'));
@@ -375,7 +377,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('ChatGPT Pro/Plus (headless)'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ask-submit')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(host.inputsGiven.single, {
@@ -396,11 +398,11 @@ void main() {
       // Nothing was touched, and Sign in is ready: the device code is what it runs.
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNotNull,
       );
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       expect(host.signIns.single.method, 'chatgpt-device');
     },
@@ -415,7 +417,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('login-method chatgpt')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       expect(host.signIns.single.method, 'chatgpt');
     },
@@ -430,18 +432,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNull,
       );
-      await tester.tap(find.byKey(const Key('add-account-cancel')));
+      await tester.tap(find.byKey(const Key('account-cancel')));
       await tester.pumpAndSettle();
       await _show(tester, _controller(FakeAccountsHost(), hostIsHere: false));
       await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('add-account-start')))
+            .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
         isNull,
       );
@@ -459,7 +461,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('login-method chatgpt')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       final run = host.signIns.single;
       run.showPage(
@@ -472,7 +474,7 @@ void main() {
           field: 'address',
         ),
       ))!;
-      final answered = run.ask(request, environment);
+      final answered = run.ask(SealedSignInAsk(request, environment));
       await tester.pump();
       expect(
         find.textContaining('paste the address your browser ends on'),
@@ -502,7 +504,7 @@ void main() {
         ),
       ))!;
       expect(opened.secrets['address']!.text, address);
-      run.complete(account('chatgpt', kind: 'codex-chatgpt', harness: 'codex'));
+      run.done('chatgpt');
       await tester.pump();
       expect(find.textContaining('CODE-4f9a2c71'), findsNothing);
     },
@@ -517,15 +519,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('login-method sso')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('program-ask')), findsOneWidget);
+      expect(find.byKey(const Key('account-back')), findsOneWidget);
       expect(find.text('Work email'), findsWidgets);
       await tester.enterText(
         find.byKey(const Key('form-field-email')),
         'ana@example.org',
       );
-      await tester.tap(find.byKey(const Key('ask-submit')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       await tester.pump();
       expect(host.inputsGiven.single, {'email': 'ana@example.org'});
@@ -557,12 +560,12 @@ void main() {
       await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.byKey(const Key('add-account-name')),
+        find.byKey(const Key('account-name')),
         'metered',
       );
       await tester.tap(find.byKey(const Key('login-method api-key')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       final run = host.signIns.single;
       run.say('Opening the sign-in');
@@ -600,12 +603,12 @@ void main() {
       await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.byKey(const Key('add-account-name')),
+        find.byKey(const Key('account-name')),
         'metered',
       );
       await tester.tap(find.byKey(const Key('login-method api-key')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       final run = host.signIns.single;
       expect(run.method, 'api-key');
@@ -623,7 +626,7 @@ void main() {
       final (request, environment, receiver) = (await tester.runAsync(
         keyRequest,
       ))!;
-      final answered = run.ask(request, environment);
+      final answered = run.ask(SealedSignInAsk(request, environment));
       await tester.pump();
       await until(tester, find.byKey(const ValueKey('secret-api_key')));
       await tester.enterText(
@@ -652,7 +655,7 @@ void main() {
       ))!;
       expect(opened.secrets['api_key']!.text, _canary);
 
-      run.complete(account('metered'));
+      run.done();
       await tester.pump();
       expect(find.byKey(const Key('sign-in-done')), findsOneWidget);
       expect(find.textContaining(_canary), findsNothing);
@@ -675,18 +678,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('login-method api-key')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       final run = host.signIns.single;
       final (request, environment, _) = (await tester.runAsync(keyRequest))!;
-      final answered = run.ask(request, environment);
+      final answered = run.ask(SealedSignInAsk(request, environment));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-cancel')));
+      await tester.tap(find.byKey(const Key('account-cancel')));
       await tester.pumpAndSettle();
       expect(host.cancelled, 1);
       expect(run.phase, SignInPhase.cancelled);
-      expect(await answered, isA<AcpSecretCancelled>());
-      expect(find.byKey(const Key('add-account')), findsNothing);
+      expect(await answered, isNull, reason: 'the form is withdrawn, which the host is answered as cancelled');
+      expect(find.byKey(const Key('account-dialog')), findsNothing);
     },
   );
 
@@ -699,7 +702,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('login-method subscription')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('add-account-start')));
+    await tester.tap(find.byKey(const Key('account-start')));
     await tester.pump();
     host.signIns.single.fail('login refused: the code was not accepted');
     await tester.pump();
@@ -707,7 +710,7 @@ void main() {
       find.textContaining('login refused: the code was not accepted'),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('add-account-done')), findsOneWidget);
+    expect(find.byKey(const Key('account-done')), findsOneWidget);
   });
 
   testWidgets(
@@ -1043,18 +1046,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('login-method token-first')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('asks for a secret before it signs in'),
         findsOneWidget,
       );
       expect(host.signIns, isEmpty);
-      expect(find.byKey(const Key('program-ask')), findsNothing);
+      expect(find.byKey(const Key('account-back')), findsNothing);
     },
   );
 
-  testWidgets('a page that is not a plain web link is shown but never opened', (
+  testWidgets('a page that is not a plain web link is shown whole, with nothing that opens it', (
     tester,
   ) async {
     final host = FakeAccountsHost();
@@ -1063,19 +1066,53 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('login-method subscription')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('add-account-start')));
+    await tester.tap(find.byKey(const Key('account-start')));
     await tester.pump();
     host.signIns.single.showPage(
       const SignInPage(url: 'file:///c:/windows/system32/calc.exe'),
     );
     await tester.pump();
-    expect(find.byKey(const Key('sign-in-url-refused')), findsOneWidget);
-    expect(
-      tester
-          .widget<OutlinedButton>(find.byKey(const Key('sign-in-open')))
-          .onPressed,
-      isNull,
-    );
+    await tester.tap(find.byKey(const Key('sign-in-open')));
+    // The spinner behind the question never settles.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('address')), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Open'), findsNothing);
+  });
+
+  testWidgets('away from the host a method that opens a page on it is greyed with why, and one that opens none is not', (tester) async {
+    final host = FakeAccountsHost();
+    host.catalogs['claude'] = {
+      'kinds': [
+        {'id': 'k', 'title': 'Key'},
+      ],
+      'logins': [
+        {'id': 'loopback', 'title': 'On that computer', 'produces': 'k', 'steps': ['open_url']},
+        {'id': 'typed', 'title': 'A key', 'produces': 'k'},
+      ],
+    };
+    await _show(tester, _controller(host, hostIsHere: false));
+    await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RadioListTile<String>>(find.byKey(const Key('login-method loopback'))).enabled, isFalse);
+    expect(find.text('Works only on the computer the sign-in runs on'), findsOneWidget);
+    expect(tester.widget<RadioListTile<String>>(find.byKey(const Key('login-method typed'))).enabled, isTrue);
+  });
+
+  testWidgets('Sign in on an account that needs it starts at once, and says whose it is', (tester) async {
+    final host = FakeAccountsHost(accounts: [account('old', kind: 'claude-login', state: 'needs sign-in')]);
+    await _show(tester, _controller(host));
+    await tester.tap(find.byKey(const Key('account-sign-in old')));
+    await tester.pump();
+    final run = host.signIns.single;
+    expect((run.name, run.provider, run.again, run.method), ('old', 'claude_accounts', true, 'subscription'));
+    expect(find.text('Sign in to old'), findsOneWidget);
+    run.done();
+    await tester.pump();
+    expect(find.text('Signed in to old.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('account-done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('account-dialog')), findsNothing);
   });
 
   for (final width in [390.0, 1200.0]) {
@@ -1089,41 +1126,41 @@ void main() {
       tester.takeException();
       await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('add-account')), findsOneWidget);
-      expect(find.byKey(const Key('add-account-start')).hitTestable(), findsOneWidget, reason: 'the actions stay in view');
+      expect(find.byKey(const Key('account-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('account-start')).hitTestable(), findsOneWidget, reason: 'the actions stay in view');
       expect(tester.takeException(), isNull, reason: 'no overflow');
 
       // Nothing written: Escape closes it.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('add-account')), findsNothing);
+      expect(find.byKey(const Key('account-dialog')), findsNothing);
 
       await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('add-account-name')), 'metered');
+      await tester.enterText(find.byKey(const Key('account-name')), 'metered');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Discard what you wrote?'), findsOneWidget);
-      await tester.tap(find.text('Keep editing'));
+      await tester.tap(find.text('Keep writing'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('add-account')), findsOneWidget);
-      expect(tester.widget<TextField>(find.byKey(const Key('add-account-name'))).controller!.text, 'metered');
+      expect(find.byKey(const Key('account-dialog')), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('account-name'))).controller!.text, 'metered');
 
       await tester.ensureVisible(find.byKey(const Key('login-method api-key')));
       await tester.tap(find.byKey(const Key('login-method api-key')));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('add-account-start')));
+      await tester.tap(find.byKey(const Key('account-start')));
       await tester.pump();
       expect(host.signIns.single.running, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       // The spinner never settles.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byKey(const Key('add-account')), findsOneWidget, reason: 'a sign-in at work is closed by Cancel, not by a key');
+      expect(find.byKey(const Key('account-dialog')), findsOneWidget, reason: 'a sign-in at work is closed by Cancel, not by a key');
       expect(find.text('Discard what you wrote?'), findsNothing);
-      await tester.tap(find.byKey(const Key('add-account-cancel')));
+      await tester.tap(find.byKey(const Key('account-cancel')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('add-account')), findsNothing);
+      expect(find.byKey(const Key('account-dialog')), findsNothing);
     });
   }
 }

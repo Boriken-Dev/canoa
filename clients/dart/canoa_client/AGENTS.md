@@ -65,7 +65,8 @@ SourceChoices, ModelChoice, ChoicesLoader, AccountChoicesLoader
   // a failed or empty reading keeps the last good list: isStale, staleBecause, staleAgeSeconds(now), keptOnFailure(reason, now)
 // acp/agent_commands.dart: AgentCommand, parseCommand, usageFor.
 // control/host_listening.dart: HostListening.parse(line), what `serve` prints for an entry.
-// accounts/account_models.dart: AccountCatalog, AccountEntry, AccountInfo, PoolInfo, TurnAdvice, TurnRefused.
+// accounts/account_models.dart: AccountProvider, AccountEntry, AccountInfo, PoolInfo, TurnAdvice, TurnRefused.
+// What a provider takes and one sign-in as state (AccountCatalog, SignIn): coqui_acp_chat's accounts.dart.
 ```
 
 ## The session list

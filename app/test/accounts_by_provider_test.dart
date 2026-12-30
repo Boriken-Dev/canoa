@@ -5,12 +5,13 @@ import 'package:canoa/accounts/account_models.dart';
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/accounts/accounts_section.dart';
 import 'package:canoa/config/canoa_config.dart';
+import 'package:coqui_acp_chat/accounts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/fake_accounts.dart';
 
-const _litellm = AccountProviderInfo(id: 'litellm_accounts', title: 'LiteLLM', description: 'Accounts on a LiteLLM proxy');
+const _litellm = AccountProvider(AccountProviderInfo(id: 'litellm_accounts', title: 'LiteLLM', description: 'Accounts on a LiteLLM proxy'));
 
 const _litellmCatalog = {
   'kinds': [
@@ -69,7 +70,7 @@ void main() {
     expect(find.byKey(const Key('login-method litellm-sso')), findsNothing, reason: 'Claude signs in its own way only');
     expect(find.byKey(const Key('login-method litellm-key')), findsNothing);
     // The provider choice lists every provider; choosing LiteLLM shows its ways.
-    await tester.tap(find.byKey(const Key('add-account-harness')));
+    await tester.tap(find.byKey(const Key('account-provider')));
     await tester.pumpAndSettle();
     expect(find.text('LiteLLM'), findsWidgets);
     await tester.tap(find.text('LiteLLM').last);
@@ -87,7 +88,7 @@ void main() {
     expect(find.byKey(const Key('login-method litellm-key')), findsOneWidget);
     await tester.tap(find.byKey(const Key('login-method litellm-key')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('add-account-start')));
+    await tester.tap(find.byKey(const Key('account-start')));
     await tester.pump();
     expect(host.signIns.single.provider, 'litellm_accounts');
   });

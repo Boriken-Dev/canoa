@@ -10,7 +10,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa/acp/client.dart';
-import 'package:canoa/accounts/accounts_host.dart' show SignInAsk;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/desktop/host_control.dart';
@@ -23,6 +22,7 @@ import 'package:canoa/session_store.dart';
 import 'package:canoa/forms/form_types.dart' show SecretSource;
 import 'package:canoa_native/canoa_native.dart';
 import 'package:coqui_acp/secret.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart' show SealedSignInAsk;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/examples.dart';
@@ -47,7 +47,7 @@ Future<void> _until(bool Function() done, String what) async {
 }
 
 /// What the person's app answers a form the host sealed to it: [plain] as JSON text and the secret [values] by field.
-Future<AcpSecretAccepted> _answer(SignInAsk asking, String plain, Map<String, String> values) async {
+Future<AcpSecretAccepted> _answer(SealedSignInAsk asking, String plain, Map<String, String> values) async {
   final environment = asking.environment;
   final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
   final collector = await environment.verifier.collector(environment.expected, AcpSecretMethod.request, asking.request.context, asking.request.recipient, now);

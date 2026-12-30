@@ -3,9 +3,8 @@ import 'dart:async';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ComposerPill;
 import 'package:material_ui/material_ui.dart';
 
+import '../accounts/account_screens.dart';
 import '../accounts/accounts_controller.dart';
-import '../forms/form_dialog.dart';
-import '../accounts/add_account_dialog.dart';
 import '../l10n/app_text.dart';
 import '../providers/provider_catalog.dart';
 import '../selectable.dart';
@@ -99,10 +98,7 @@ Future<void> actOnTrouble(BuildContext context, SessionStore store, ComposerKit 
     case TroubleKind.signIn:
       final accounts = kit.accountsFor(session);
       if (accounts == null || !context.mounted) return;
-      await showFormDialog<Object>(
-        context,
-        builder: (_, guard) => AddAccountDialog(accounts: accounts, provider: accounts.providers.where((each) => each.agent == trouble.source.harness).firstOrNull?.id, guard: guard),
-      );
+      await showCanoaAccountDialog(context, accounts, provider: accounts.accountProviders.where((each) => each.agent == trouble.source.harness).firstOrNull?.id);
       unawaited(accounts.refresh());
     case TroubleKind.failed:
       break;

@@ -1,6 +1,9 @@
-/// What the host says of accounts: what a provider takes (its kinds and the ways to sign in), and the accounts there are. Nothing
-/// here holds a credential; the host keeps those and says only whether an account is signed in.
+/// What the host says of accounts: whose each account provider is, the accounts there are and the pools of them. What a provider
+/// takes (its kinds and the ways to sign in) is `package:coqui_acp_chat/accounts.dart`. Nothing here holds a credential; the host
+/// keeps those and says only whether an account is signed in.
 library;
+
+import 'package:coqui_acp_chat/accounts.dart' show AccountProviderInfo;
 
 import '../providers/provider_catalog.dart';
 
@@ -20,23 +23,6 @@ String standardTitle(String id) => providerCatalog.standardTitle(id);
 
 /// [standards] as one line, in the order the host gave them.
 String standardsText(Iterable<String> standards) => standards.map(standardTitle).join(', ');
-
-/// A URL a kind talks to, which the host checks before a session starts.
-final class AccountEndpoint {
-  const AccountEndpoint({this.key, required this.purpose, this.fallback});
-
-  factory AccountEndpoint.parse(Map<String, Object?> json) =>
-      AccountEndpoint(key: json['key'] as String?, purpose: _text(json['purpose']), fallback: json['default'] as String?);
-
-  /// The setting of the kind that holds the URL; null when the harness fixes it.
-  final String? key;
-
-  /// `model_api`, `auth` or `proxy`.
-  final String purpose;
-
-  /// The URL used when the setting is absent.
-  final String? fallback;
-}
 
 /// What the host answers when it carries a conversation from one account to another: whether anything moved (accounts that keep
 /// their conversations in one place need nothing moved), the id the conversation has now, and how it was carried.
@@ -64,171 +50,29 @@ final class AccountMove {
   final int losses;
 }
 
-/// One kind of account a provider takes (`claude-login`, `anthropic-api-key`).
-final class AccountKindInfo {
-  const AccountKindInfo({
-    required this.id,
-    required this.title,
-    this.description = '',
-    this.settings = const {},
-    this.endpoints = const [],
-    this.rotates = false,
-    this.historyPortable = false,
-    this.stateDir = false,
-    this.renews = false,
-    this.notices = const [],
-    this.provides = const [],
-  });
-
-  factory AccountKindInfo.parse(Map<String, Object?> json) => AccountKindInfo(
-    id: _text(json['id']),
-    title: _text(json['title'], _text(json['id'])),
-    description: _text(json['description']),
-    settings: _map(json['settings']),
-    endpoints: [if (json['endpoints'] is List) for (final each in json['endpoints'] as List) if (each is Map) AccountEndpoint.parse(_map(each))],
-    rotates: json['rotates'] == true,
-    historyPortable: json['history_portable'] == true,
-    stateDir: json['state_dir'] == true,
-    renews: json['renews'] == true,
-    notices: _texts(json['notices']),
-    provides: _texts(json['provides']),
-  );
-
-  final String id, title, description;
-
-  /// The standards an account of this kind provides, which say the agents that can run on it; none when the host does not say.
-  final List<String> provides;
-
-  /// A schema of the kind's settings that are not secret (a base URL).
-  final Map<String, Object?> settings;
-  final List<AccountEndpoint> endpoints;
-
-  /// A renewal replaces the credential, so one session at a time may hold the account.
-  final bool rotates;
-
-  /// A session started on one account of this kind resumes on another of the same provider.
-  final bool historyPortable;
-  final bool stateDir, renews;
-
-  /// Notes shown before the kind is added: what using it does that the plain sign-in does not.
-  final List<String> notices;
-
-  /// The URL the kind talks to as the model's API, when its settings do not name another.
-  String? get modelEndpoint => endpoints.where((each) => each.purpose == 'model_api').firstOrNull?.fallback;
-}
-
-/// One way to sign in, which makes an account of the kind it [produces].
-final class LoginMethodInfo {
-  const LoginMethodInfo({
-    required this.id,
-    required this.title,
-    this.description = '',
-    required this.produces,
-    this.inputs = const {},
-    this.steps = const [],
-    this.remote = false,
-  });
-
-  factory LoginMethodInfo.parse(Map<String, Object?> json) => LoginMethodInfo(
-    id: _text(json['id']),
-    title: _text(json['title'], _text(json['id'])),
-    description: _text(json['description']),
-    produces: _text(json['produces']),
-    inputs: _map(json['inputs']),
-    steps: _texts(json['steps']),
-    remote: json['remote'] == true,
-  );
-
-  final String id, title, description, produces;
-
-  /// A schema of what is asked before the sign-in runs (an email, an issuer); empty asks nothing.
-  final Map<String, Object?> inputs;
-
-  /// `open_url`, `user_code`, `ask` and `paste_code`, in the order they can come.
-  final List<String> steps;
-  final bool remote;
-
-  /// The fields [inputs] asks, in its order.
-  Map<String, Map<String, Object?>> get inputFields => schemaFields(inputs);
-}
-
-/// The properties of an object schema, in order, each as its own map.
-Map<String, Map<String, Object?>> schemaFields(Map<String, Object?> schema) => {
-  for (final MapEntry(:key, :value) in _map(schema['properties']).entries) key: _map(value),
-};
-
-/// One account provider the host carries: an agent's own (Claude's sign-ins) or a maker's (LiteLLM, Foundry Local, an API gateway), with
-/// the kinds it makes and its own ways to sign in. Nothing of another provider's is listed under it.
-final class AccountProviderInfo {
-  const AccountProviderInfo({
-    required this.id,
-    required this.title,
-    this.description = '',
-    this.agent,
-    this.kinds = const [],
-    this.logins = const [],
-  });
+/// One account provider the host carries, and the agent it belongs to when it is an agent's own (Claude's sign-ins); a maker's
+/// (LiteLLM, Foundry Local, an API gateway) belongs to none.
+final class AccountProvider {
+  const AccountProvider(this.info, {this.agent});
 
   /// One object of `accounts/providers`, or null when it is not one.
-  static AccountProviderInfo? parse(Object? json) {
-    if (json is! Map) return null;
-    final id = json['id'];
-    if (id is! String) return null;
-    return AccountProviderInfo(
-      id: id,
-      title: _text(json['title'], id),
-      description: _text(json['description']),
-      agent: json['harness'] as String?,
-      kinds: [if (json['kinds'] is List) for (final each in json['kinds'] as List) if (each is Map) _text(each['id'])],
-      logins: [if (json['logins'] is List) for (final each in json['logins'] as List) if (each is Map) _text(each['id'])],
-    );
+  static AccountProvider? parse(Object? json) {
+    final info = AccountProviderInfo.fromJson(json);
+    return info == null ? null : AccountProvider(info, agent: _map(json)['harness'] as String?);
   }
 
-  /// The id the host calls it by.
-  final String id;
-
-  /// What the provider calls itself.
-  final String title;
-  final String description;
-
-  /// The agent it belongs to when it is an agent's own; null for a maker, which no agent owns.
+  /// What the provider says of itself.
+  final AccountProviderInfo info;
   final String? agent;
 
-  /// The ids of the kinds it makes and of its own ways to sign in.
-  final List<String> kinds, logins;
+  /// The id the host calls it by.
+  String get id => info.id;
 
   /// The id its mark and its group are named by: the agent's, else its own.
-  String get groupId => agent ?? id;
+  String get groupId => agent ?? info.id;
 
   /// What a person reads: the agent's name for an agent's own, the provider's title for a maker.
-  String get label => agent != null ? providerCatalog.titleOf(agent!) : title;
-}
-
-/// What one provider takes: [kinds], and the [logins] that make them.
-final class AccountCatalog {
-  const AccountCatalog({required this.provider, this.kinds = const [], this.logins = const []});
-
-  factory AccountCatalog.parse(Object? json) {
-    final map = _map(json);
-    return AccountCatalog(
-      provider: _text(map['provider']),
-      kinds: [if (map['kinds'] is List) for (final each in map['kinds'] as List) if (each is Map) AccountKindInfo.parse(_map(each))],
-      logins: [if (map['logins'] is List) for (final each in map['logins'] as List) if (each is Map) LoginMethodInfo.parse(_map(each))],
-    );
-  }
-
-  final String provider;
-  final List<AccountKindInfo> kinds;
-  final List<LoginMethodInfo> logins;
-
-  AccountKindInfo? kind(String id) => kinds.where((each) => each.id == id).firstOrNull;
-  LoginMethodInfo? login(String id) => logins.where((each) => each.id == id).firstOrNull;
-
-  /// The method the dialog has chosen before the person does. A host on this machine chooses none. Away from it a browser sign-in
-  /// comes back to a port of the host, which the person's browser cannot reach, so the first method that works away from the host
-  /// and shows a code to confirm (a device code) is chosen; a provider with none leaves the choice to the person.
-  LoginMethodInfo? preferred({required bool hostIsHere}) =>
-      hostIsHere ? null : logins.where((each) => each.remote && each.steps.contains('user_code')).firstOrNull;
+  String get label => agent != null ? providerCatalog.titleOf(agent!) : info.title;
 }
 
 /// Where an account stands, from the host's words.

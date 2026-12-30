@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:coqui_acp/secret.dart';
+import 'package:coqui_acp_chat_ui/accounts.dart' show SealedSignInAsk;
 
-import '../accounts/accounts_host.dart' show SignInAsk;
 import '../desktop/control_client.dart' show ControlFailed;
 import '../secrets/secrets_host.dart';
 
@@ -95,7 +95,7 @@ final class SecretsCookieVault implements CookieVault {
 
 /// The app's answer to the host's form for one value: [value] in its `value` field, sealed, and `store` for how long to keep it
 /// when the form offers that way (an entry that keeps what it is given).
-Future<AcpSecretAccepted> answerValueForm(SignInAsk asking, String value) async {
+Future<AcpSecretAccepted> answerValueForm(SealedSignInAsk asking, String value) async {
   final environment = asking.environment;
   final seconds = environment.seconds;
   final collector = await environment.verifier.collector(

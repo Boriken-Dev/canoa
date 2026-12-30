@@ -1,9 +1,10 @@
 import 'dart:async';
 
+import 'package:coqui_acp_chat_ui/accounts.dart' show SealedSignInAsk;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
 import 'package:material_ui/material_ui.dart';
 
-import '../accounts/accounts_host.dart' show SignInAsk, openSealedAsk;
+import '../accounts/accounts_host.dart' show openSealedAsk;
 import '../acp/link_secret.dart' show LinkSecretIdentity;
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
@@ -39,7 +40,7 @@ class _JobQuestionState extends State<JobQuestion> {
   final _form = SharedFormController();
   String? _problem;
   bool _sending = false;
-  SignInAsk? _sealed;
+  SealedSignInAsk? _sealed;
   bool _opened = false;
 
   @override
