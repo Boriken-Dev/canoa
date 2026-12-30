@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
+import 'package:canoa/surfaces/terminal_ask.dart' show TerminalAsk, prepareCommand;
 import 'package:canoa/shell/window_notices.dart';
 import 'package:canoa/surfaces/terminal_answers.dart';
 import 'package:canoa/surfaces/terminal_clipboard.dart';
@@ -192,7 +193,7 @@ void main() {
       final rig = await _rig(tester, clip);
       rig.shell.print(_osc52('ls\x1b[2Jrm\nsecond line'));
       await _settle(tester);
-      expect(find.text('ls\u241b[2Jrm\nsecond line'), findsOneWidget, reason: 'escape is drawn as its picture');
+      expect(find.text('ls<U+001B>[2Jrm\nsecond line'), findsOneWidget, reason: 'escape is spelled out');
       await tester.tap(_key('terminal ask dont'));
       await _settle(tester);
       expect(_key(_strip), findsNothing);
@@ -206,7 +207,7 @@ void main() {
       rig.shell.print(_osc52('ls\r\nrm notes\n$long\nabc\u202Edef\u200B\n'));
       await _settle(tester);
       final shown = tester.widget<Text>(_key('terminal ask preview')).data!;
-      expect(shown.split('\n'), ['ls', 'rm notes', long, 'abc\u2039202E\u203Adef\u2039200B\u203A']);
+      expect(shown.split('\n'), ['ls', 'rm notes', long, 'abc<U+202E>def<U+200B>']);
       expect(find.textContaining('in 4 lines'), findsOneWidget);
     });
 
@@ -467,6 +468,11 @@ void main() {
   });
 
   group('Run in terminal', () {
+    test('the command preview spells out invisible letters and variation selectors', () {
+      final ask = TerminalAsk.command(prepareCommand('echo a\u3164\u115f\u034f\ufe0f'));
+      expect(ask.preview.single, 'echo a<U+3164><U+115F><U+034F><U+FE0F>');
+    });
+
     testWidgets('a command of three lines is typed as nothing when the shell has no bracketed paste, and the strip shows the lines', (tester) async {
       final rig = await _rig(tester, _Clip());
       rig.pane.type('echo one\necho two\necho three');
@@ -482,7 +488,7 @@ void main() {
       final long = 'echo ${'b' * 500} \u202Edne';
       rig.pane.type('ls\n$long');
       await _settle(tester);
-      expect(tester.widget<Text>(_key('terminal ask preview')).data, 'ls\necho ${'b' * 500} \u2039202E\u203Adne');
+      expect(tester.widget<Text>(_key('terminal ask preview')).data, 'ls\necho ${'b' * 500} <U+202E>dne');
       expect(tester.widget<Text>(_key('terminal ask preview')).overflow, isNull, reason: 'nothing is cut without a word');
     });
 

@@ -2,6 +2,8 @@
 /// the clipboard, and an agent's command that would run more than one line.
 library;
 
+import 'package:caney/text.dart' show showHidden;
+
 /// The most characters a program's copy request is offered with; a longer text is not offered at all.
 const terminalCopyLimit = 1 << 20;
 
@@ -64,7 +66,7 @@ final class TerminalAsk {
   List<String> get preview {
     if (kind == TerminalAskKind.cleaned || tooLarge) return const [];
     final shown = cut ? text.substring(0, terminalPreviewLimit) : text;
-    return [for (final line in shown.replaceFirst(_lastBreak, '').split(_lineBreak)) visible(line)];
+    return [for (final line in shown.replaceFirst(_lastBreak, '').split(_lineBreak)) showHidden(line)];
   }
 }
 
@@ -98,37 +100,4 @@ PreparedCommand prepareCommand(String raw) {
   }
   final text = clean.substring(0, end);
   return PreparedCommand(text, text.isEmpty ? 0 : '\n'.allMatches(text).length + 1, clean.length != lines.length);
-}
-
-/// Whether [rune] is drawn as nothing or changes the order of what is around it: zero-width characters, the marks and overrides of
-/// reading direction, the soft hyphen, the byte order mark and the tag characters.
-bool _unseen(int rune) =>
-    rune == 0xad ||
-    rune == 0x61c ||
-    rune == 0x180e ||
-    rune >= 0x200b && rune <= 0x200f ||
-    rune >= 0x2028 && rune <= 0x202e ||
-    rune >= 0x2060 && rune <= 0x206f ||
-    rune == 0xfeff ||
-    rune >= 0xe0000 && rune <= 0xe007f;
-
-/// [text] with each control character drawn as its picture (`␛` for escape) and each unseen one as its number (`‹202E›`).
-String visible(String text) {
-  final out = StringBuffer();
-  for (final rune in text.runes) {
-    if (rune < 0x20 && rune != 0x09) {
-      out.writeCharCode(0x2400 + rune);
-    } else if (rune == 0x7f) {
-      out.writeCharCode(0x2421);
-    } else if (rune >= 0x80 && rune <= 0x9f) {
-      out.write('\u2426');
-    } else if (rune == 0x09) {
-      out.write('\u2192');
-    } else if (_unseen(rune)) {
-      out.write('‹${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}›');
-    } else {
-      out.writeCharCode(rune);
-    }
-  }
-  return out.toString();
 }

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show DeferredView;
+import 'package:caney/shell.dart' show DeferredPart, DeferredView;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
 import 'package:canoa/shell/surface.dart';
@@ -25,6 +25,20 @@ Widget _view(TerminalSurface surface, ChatSession session, SurfaceController con
 void main() {
   // A test that ends while a load started under its clock is pending leaves that load for good; the next starts over.
   tearDown(TerminalSurface.forget);
+
+  testWidgets('a loaded deferred page uses the latest app builder on each rebuild', (tester) async {
+    var loads = 0;
+    final part = DeferredPart(() async { loads++; });
+    Widget page(String title) => MaterialApp(home: DeferredView(part: part, builder: (_) => Text(title)));
+
+    await tester.pumpWidget(page('First'));
+    await tester.pumpAndSettle();
+    expect(find.text('First'), findsOneWidget);
+    await tester.pumpWidget(page('Second'));
+    expect(find.text('Second'), findsOneWidget);
+    expect(find.text('First'), findsNothing);
+    expect(loads, 1);
+  });
 
   testWidgets('until the terminal is loaded the surface offers nothing and draws the page\'s loading state', (tester) async {
     TerminalSurface.forget();
