@@ -517,8 +517,9 @@ An unshared connection gives its account back after the harness closes and the c
 An account provider that no agent owns (a gateway, a proxy, a model service that an extension offers) can be built from settings of
 the installation, such as the address of the service it signs in to. Declare them in {{ config_file }}, or in a layer an installation
 or an extension contributes, and every call of that provider is made with them. A provider built only from settings is offered only
-once they are declared, and one whose declared settings do not build it is not offered at all, with the reason in the host's log,
-rather than offered with its own defaults. Do not write a credential there.
+once they are declared, and one whose declared settings do not build it is not offered at all, rather than offered with its own
+defaults. `{{ program }} accounts providers` lists a provider it does not offer with the reason, which the host's log has too. Do
+not write a credential there.
 
 ```toml
 [host.account_providers.team_gateway.settings]   # the id `{{ program }} accounts providers` prints

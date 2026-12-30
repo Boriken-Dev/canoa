@@ -105,32 +105,74 @@ pub(crate) fn makers_in(registry: &Registry, declared: &Declared) -> Vec<Maker> 
 
 fn maker_of(offer: Offered, declared: &Declared) -> Option<Maker> {
     let id = offer.id().to_owned();
+    match built(offer, declared) {
+        Ok(maker) => Some(maker),
+        Err(why) if declared.contains_key(&id) => {
+            tracing::warn!(
+                provider = id.as_str(),
+                "its account kinds are not offered: {why}"
+            );
+            None
+        }
+        Err(why) => {
+            tracing::info!(
+                provider = id.as_str(),
+                "its account kinds are not offered: {why}"
+            );
+            None
+        }
+    }
+}
+
+/// `offer` as a maker, or why it is none.
+fn built(offer: Offered, declared: &Declared) -> Result<Maker, String> {
+    let id = offer.id().to_owned();
     // A provider whose declared settings do not build it is not offered: with its defaults it would reach another service than
     // the one declared.
     let provider = match declared.get(&id) {
-        Some(settings) => match offer.instantiate(&Value::from(settings.as_map().clone())) {
-            Ok(built) => built,
-            Err(why) => {
-                tracing::warn!(
-                    provider = id.as_str(),
-                    "its account kinds are not offered: [host.account_providers] settings do not build it: {why}"
-                );
-                return None;
-            }
-        },
-        None => {
-            let Some(shared) = offer.shared() else {
-                tracing::info!(
-                    provider = id.as_str(),
-                    "its account kinds are not offered: it is built from settings, which [host.account_providers] can declare"
-                );
-                return None;
-            };
-            shared
-        }
+        Some(settings) => offer
+            .instantiate(&Value::from(settings.as_map().clone()))
+            .map_err(|why| {
+                format!("its [host.account_providers] settings do not build it: {why}")
+            })?,
+        None => offer.shared().ok_or_else(|| {
+            "it is built from settings, which [host.account_providers] can declare".to_owned()
+        })?,
     };
-    let accounts = provider.offers().ok()?;
-    Some(Maker::new(id, accounts, provider))
+    let accounts = provider
+        .offers()
+        .map_err(|why| format!("it does not say what it offers: {why}"))?;
+    Ok(Maker::new(id, accounts, provider))
+}
+
+/// The account providers no agent owns that `registries` offer and `declared` does not make a maker of, each with why.
+fn unbuilt_in<'a>(
+    registries: impl Iterator<Item = &'a Registry>,
+    declared: &Declared,
+) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for offer in registries.flat_map(unowned_in) {
+        let id = offer.id().to_owned();
+        if crate::accounts::offered::off(&id) || found.iter().any(|(each, _)| *each == id) {
+            continue;
+        }
+        if let Err(why) = built(offer, declared) {
+            found.push((id, why));
+        }
+    }
+    found
+}
+
+/// [`unbuilt_in`] the bundled libraries and those `config` names, less any id a maker in force has.
+pub(crate) fn unbuilt(config: &Config) -> Vec<(String, String)> {
+    let libraries = crate::control::providers::libraries(config);
+    let offered = Makers::of(config).ids();
+    let registries = crate::vendors::bundled_providers()
+        .into_iter()
+        .chain(libraries.iter().map(|(_, registry)| registry.as_ref()));
+    let mut found = unbuilt_in(registries, &config.account_providers);
+    found.retain(|(id, _)| !offered.contains(id));
+    found
 }
 
 /// Whether `[host.disabled]` leaves `maker`'s provider off: its kinds are then offered to no one.

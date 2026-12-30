@@ -90,7 +90,7 @@ pub(crate) fn all(config: &Config) -> Vec<Listed> {
 ///
 /// # Errors
 ///
-/// A usage failure naming the providers there are, when none has that id.
+/// A usage failure when none has that id: why, for one this host does not offer; else the providers there are.
 pub(crate) fn find(config: &Config, id: &str) -> Result<Listed, Failed> {
     let makers = Makers::of(config);
     if let Some(maker) = makers.all().into_iter().find(|maker| maker.provider == id) {
@@ -102,6 +102,14 @@ pub(crate) fn find(config: &Config, id: &str) -> Result<Listed, Failed> {
         {
             return Ok(listed);
         }
+    }
+    if let Some((_, why)) = crate::makers::unbuilt(config)
+        .into_iter()
+        .find(|(each, _)| each == id)
+    {
+        return Err(Failed::usage(format!(
+            "account provider {id} is not offered: {why}"
+        )));
     }
     let known: Vec<String> = all(config).into_iter().map(|listed| listed.id).collect();
     Err(Failed::usage(format!(

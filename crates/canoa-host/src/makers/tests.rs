@@ -524,76 +524,137 @@ mod declared {
         }
     }
 
-    impl coqui_acp_api::AccountProviderOffers for Gateway {}
+    macro_rules! stand_in {
+        ($provider:ident, $kind:literal) => {
+            impl coqui_acp_api::AccountProviderOffers for $provider {}
 
-    impl AccountProvider for Gateway {
-        fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
-            Ok(AccountProviderInfo::new("Gateway"))
-        }
+            impl AccountProvider for $provider {
+                fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
+                    Ok(AccountProviderInfo::new("Gateway"))
+                }
 
-        fn offers(&self) -> Result<AccountOffer, ProviderError> {
-            let mut offer = AccountOffer::new();
-            offer.kinds = vec![
-                AccountKindInfo::new("standin-gateway", self.address.clone())
-                    .provides([standard::OPENAI_API]),
-            ];
-            Ok(offer)
-        }
+                fn offers(&self) -> Result<AccountOffer, ProviderError> {
+                    let mut offer = AccountOffer::new();
+                    offer.kinds = vec![
+                        AccountKindInfo::new($kind, self.address.clone())
+                            .provides([standard::OPENAI_API]),
+                    ];
+                    Ok(offer)
+                }
 
-        fn provides(&self, _: coqui_acp_api::AccountRef) -> Result<Vec<String>, ProviderError> {
-            Err(refuse())
-        }
+                fn provides(
+                    &self,
+                    _: coqui_acp_api::AccountRef,
+                ) -> Result<Vec<String>, ProviderError> {
+                    Err(refuse())
+                }
 
-        fn login(
-            &self,
-            _: LoginRequest,
-            _: Object<dyn ProcessSpawner>,
-            _: Object<dyn LoginPrompter>,
-        ) -> Result<LoginOutcome, ProviderError> {
-            Err(refuse())
-        }
+                fn login(
+                    &self,
+                    _: LoginRequest,
+                    _: Object<dyn ProcessSpawner>,
+                    _: Object<dyn LoginPrompter>,
+                ) -> Result<LoginOutcome, ProviderError> {
+                    Err(refuse())
+                }
 
-        fn renew(
-            &self,
-            _: RenewRequest,
-            _: Object<dyn ProcessSpawner>,
-        ) -> Result<RenewReport, ProviderError> {
-            Err(refuse())
-        }
+                fn renew(
+                    &self,
+                    _: RenewRequest,
+                    _: Object<dyn ProcessSpawner>,
+                ) -> Result<RenewReport, ProviderError> {
+                    Err(refuse())
+                }
 
-        fn watch(
-            &self,
-            _: WatchRequest,
-            _: Object<dyn ProcessSpawner>,
-            _: Object<dyn AccountKeeper>,
-        ) -> Result<Object<dyn AccountWatch>, ProviderError> {
-            Err(refuse())
-        }
+                fn watch(
+                    &self,
+                    _: WatchRequest,
+                    _: Object<dyn ProcessSpawner>,
+                    _: Object<dyn AccountKeeper>,
+                ) -> Result<Object<dyn AccountWatch>, ProviderError> {
+                    Err(refuse())
+                }
 
-        fn usage(
-            &self,
-            _: AccountUsageQuery,
-            _: Object<dyn ProcessSpawner>,
-            _: Object<dyn AccountKeeper>,
-        ) -> Result<AccountUsage, ProviderError> {
-            Err(refuse())
-        }
+                fn usage(
+                    &self,
+                    _: AccountUsageQuery,
+                    _: Object<dyn ProcessSpawner>,
+                    _: Object<dyn AccountKeeper>,
+                ) -> Result<AccountUsage, ProviderError> {
+                    Err(refuse())
+                }
 
-        fn signed_in(
-            &self,
-            _: coqui_acp_api::SignedInQuery,
-        ) -> Result<coqui_acp_api::SignedInCheck, ProviderError> {
-            Err(refuse())
-        }
+                fn signed_in(
+                    &self,
+                    _: coqui_acp_api::SignedInQuery,
+                ) -> Result<coqui_acp_api::SignedInCheck, ProviderError> {
+                    Err(refuse())
+                }
 
-        fn models(
-            &self,
-            _: AccountModelsQuery,
-            _: Object<dyn ProcessSpawner>,
-            _: Object<dyn AccountKeeper>,
-        ) -> Result<ModelListing, ProviderError> {
-            Err(refuse())
+                fn models(
+                    &self,
+                    _: AccountModelsQuery,
+                    _: Object<dyn ProcessSpawner>,
+                    _: Object<dyn AccountKeeper>,
+                ) -> Result<ModelListing, ProviderError> {
+                    Err(refuse())
+                }
+            }
+        };
+    }
+
+    stand_in!(Gateway, "standin-gateway");
+    stand_in!(Proxy, "standin-proxy");
+
+    /// A proxy that has an address of its own, so it is built with nothing declared.
+    #[derive(FromValue, Schema)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    pub(super) struct ProxySettings {
+        #[map(default)]
+        address: String,
+    }
+
+    #[derive(Provider)]
+    #[provider(AccountProvider, id = "standin_proxy", config = ProxySettings, new = Proxy::unset, crate = ::coqui_acp_api::guatiao)]
+    pub(super) struct Proxy {
+        address: String,
+    }
+
+    impl Proxy {
+        /// The one with nothing declared, at its own address.
+        fn unset() -> Self {
+            Self {
+                address: "https://default.example".to_owned(),
+            }
         }
+    }
+
+    impl TryFrom<ProxySettings> for Proxy {
+        type Error = ProviderError;
+
+        fn try_from(settings: ProxySettings) -> Result<Self, ProviderError> {
+            let address = match settings.address.as_str() {
+                "" => "https://default.example".to_owned(),
+                "refused" => {
+                    return Err(ProviderError::new(
+                        Status::GUATIAO_ERR_BAD_VALUE,
+                        "the address is refused",
+                    ));
+                }
+                _ => settings.address,
+            };
+            Ok(Self { address })
+        }
+    }
+
+    mod with_defaults {
+        use super::Proxy;
+
+        coqui_acp_api::guatiao::local_providers!(
+            id = "standin_proxy_library",
+            version = "0.0.0",
+            providers = [Proxy]
+        );
     }
 
     coqui_acp_api::guatiao::local_providers!(
@@ -601,6 +662,27 @@ mod declared {
         version = "0.0.0",
         providers = [Gateway]
     );
+
+    #[test]
+    fn a_provider_that_is_not_offered_is_listed_with_the_reason() {
+        let registry = registry();
+        let unbuilt = |text: &str| {
+            let config = Config::from_str_in(text, std::path::Path::new("")).expect("parses");
+            unbuilt_in(
+                std::iter::once(registry.as_ref()),
+                &config.account_providers,
+            )
+        };
+        let said = unbuilt("[host]\n");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0].0, "standin_gateway");
+        assert!(said[0].1.contains("built from settings"), "{}", said[0].1);
+        let said = unbuilt("[host.account_providers.standin_gateway.settings]\naddress = \"\"\n");
+        assert!(said[0].1.contains("the address is empty"), "{}", said[0].1);
+        let built =
+            "[host.account_providers.standin_gateway.settings]\naddress = \"https://gw.example\"\n";
+        assert!(unbuilt(built).is_empty());
+    }
 
     fn registry() -> Arc<Registry> {
         let mut registry = Registry::new(canoa::brand::PROGRAM, "0.0.0");
@@ -658,6 +740,25 @@ mod declared {
         ] {
             assert!(offered_kinds(text).is_empty(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_refused_setting_leaves_a_provider_with_defaults_unoffered() {
+        let mut registry = Registry::new(canoa::brand::PROGRAM, "0.0.0");
+        registry
+            .register_local("standin_proxy_library", with_defaults::library)
+            .expect("registered");
+        let kinds = |text: &str| {
+            let config = Config::from_str_in(text, std::path::Path::new("")).expect("parses");
+            makers_in(&registry, &config.account_providers)
+                .into_iter()
+                .flat_map(|maker| maker.accounts.kinds)
+                .map(|kind| kind.title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kinds("[host]\n"), ["https://default.example"]);
+        let refused = "[host.account_providers.standin_proxy.settings]\naddress = \"refused\"\n";
+        assert!(kinds(refused).is_empty(), "never on its own defaults");
     }
 
     #[test]

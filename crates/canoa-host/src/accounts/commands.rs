@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use coqui_acp_api::guatiao::schema::{SchemaRef, inline_refs};
-use coqui_acp_api::guatiao::{Alloc, Map, TryAsRef};
+use coqui_acp_api::guatiao::{Alloc, FromValue, Map, Schema, ToValue, TryAsRef};
 
 use coqui_acp_api::{AccountKindInfo, AccountProvider, LoginMethodInfo};
 
@@ -628,7 +628,26 @@ pub(crate) fn providers(env: &Env<'_>, format: Format) -> Result<(), Failed> {
         };
         env.front.print(&line).map_err(Failed::run)?;
     }
+    for (id, why) in crate::makers::unbuilt(&env.config) {
+        let line = match format {
+            Format::Json => serde_json::to_string(&Typed(NotOffered {
+                id,
+                not_offered: why,
+            }))
+            .map_err(|error| Failed::run(error.to_string()))?,
+            Format::Text => format!("{id} not offered: {why}"),
+        };
+        env.front.print(&line).map_err(Failed::run)?;
+    }
     Ok(())
+}
+
+/// A provider `accounts providers` lists with the reason this host does not offer it.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct NotOffered {
+    id: String,
+    not_offered: String,
 }
 
 /// A lowercase version 4 UUID, which Canoa never gives to two accounts.
