@@ -8,6 +8,7 @@ import '../session_store.dart';
 import 'answer_lines.dart';
 import 'request_ending_card.dart';
 import 'session_views.dart';
+import 'web_picture.dart';
 
 /// The words that open a side chat from the message box: `/btw` and the question after it.
 final RegExp sideCommand = RegExp(r'^/btw(?:\s+([\s\S]*))?$', caseSensitive: false);
@@ -129,7 +130,7 @@ class _SideChatDialogState extends State<SideChatDialog> {
                           plan: side.plan,
                           working: side.status == SessionStatus.working || widget.store.isStarting(side),
                           agentName: side.agent,
-                          renderers: widget.renderers,
+                          renderers: withWebPictures(widget.renderers),
                           narrow: true,
                         ),
                       ),

@@ -12,6 +12,7 @@ import 'delegation_row.dart';
 import 'delegation_view.dart';
 import 'reply_voice.dart' show followReplies;
 import 'session_views.dart';
+import 'web_picture.dart';
 
 /// What a child said, built from the updates the host sent, through the same model the conversation's own agent's updates go
 /// through, so every card the transcript draws for the agent it draws for the child.
@@ -169,7 +170,7 @@ class ChildThreadBody extends StatelessWidget {
             plan: thread.plan,
             working: !task.phase.ended,
             controller: scroll,
-            renderers: renderers,
+            renderers: withWebPictures(renderers),
             narrow: narrow,
           ),
         ),

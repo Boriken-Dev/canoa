@@ -19,6 +19,7 @@ import '../session_store.dart';
 import '../theme/look.dart';
 import 'remember_dialog.dart';
 import 'session_place.dart';
+import 'web_picture.dart';
 
 /// What Canoa calls itself in the sentences of the package's cards.
 const String appName = Brand.name;
@@ -486,7 +487,7 @@ class _PlanApprovalCard extends StatelessWidget {
                       border: Border.all(color: look.border),
                     ),
                     padding: const EdgeInsets.all(12),
-                    child: SingleChildScrollView(child: AgentMarkdown(text: planMarkdown, code: markdownCode)),
+                    child: SingleChildScrollView(child: AgentMarkdown(text: planMarkdown, code: markdownCode, picture: webPicture)),
                   ),
                   if (notes.isNotEmpty) ...[const SizedBox(height: 8), ...notes],
                   const SizedBox(height: 10),

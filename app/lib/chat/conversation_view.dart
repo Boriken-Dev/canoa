@@ -56,6 +56,7 @@ import 'run_in_terminal.dart';
 import 'session_views.dart';
 import 'session_watch.dart' show SessionWatches;
 import 'turn_actions.dart';
+import 'web_picture.dart';
 
 /// Below this header width the actions fold into a menu and the state chip into an icon: the full row of buttons, the Bypass mark and the
 /// state chip need about this much.
@@ -574,7 +575,7 @@ class _ConversationViewState extends State<ConversationView> {
                       agentName: session.agent,
                       density: _find.searching ? chat.ChatDensity.verbose : null,
                       turns: [for (final turn in session.chat.turns) chat.TurnSpan.of(turn)],
-                      renderers: _renderersFor(session),
+                      renderers: withWebPictures(_renderersFor(session)),
                       narrow: widget.narrow,
                     ),
                   ),

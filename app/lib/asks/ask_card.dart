@@ -14,6 +14,7 @@ import '../listenable.dart';
 import '../rail/session_groups.dart' show ageLabel;
 import 'ask_reference.dart';
 import 'asks_feature.dart';
+import '../chat/web_picture.dart';
 
 /// A time as the person reads it: the hour today, the date and hour otherwise.
 String askTime(BuildContext context, DateTime now, DateTime at) {
@@ -151,7 +152,7 @@ class _AskCardState extends State<AskCard> {
     final following = ask.state == AskState.delivered;
     final problem = _model.problem(ask.id);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (ask.details.trim().isNotEmpty) AgentMarkdown(text: ask.details, code: markdownCode),
+      if (ask.details.trim().isNotEmpty) AgentMarkdown(text: ask.details, code: markdownCode, picture: webPicture),
       if (ask.meanwhile case final meanwhile?) ...[
         _label(context, context.t('asks.meanwhile')),
         _boxed(context, key: Key('ask-meanwhile-${ask.id}'), children: [SelectableText(meanwhile)]),

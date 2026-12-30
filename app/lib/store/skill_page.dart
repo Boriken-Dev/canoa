@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../highlight/highlighted.dart';
 import '../l10n/app_text.dart';
+import '../chat/web_picture.dart';
 import '../profile/skill_copies.dart';
 import '../surfaces/markdown_section_viewer.dart' show parseMarkdownSections;
 import 'entry_details.dart';
@@ -64,7 +65,7 @@ class SkillDocument extends StatelessWidget {
       else
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: AgentMarkdown(key: const Key('skill-document'), text: text!, code: markdownCode),
+          child: AgentMarkdown(key: const Key('skill-document'), text: text!, code: markdownCode, picture: webPicture),
         ),
     ],
   );

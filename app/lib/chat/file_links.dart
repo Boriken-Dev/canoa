@@ -11,6 +11,7 @@ import '../highlight/syntax.dart' show languageForPath;
 import '../voice/reply_speaker.dart';
 import 'outputs.dart';
 import 'reply_voice.dart';
+import 'web_picture.dart';
 
 final RegExp _trailingRange = RegExp(r'#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$', caseSensitive: false);
 final RegExp _trailingLineCol = RegExp(r':\d+(?::\d+)?$');
@@ -115,6 +116,7 @@ ChatRenderers filePathRenderers({
       text: entry.text,
       words: words,
       code: markdownCode,
+      picture: webPicture,
       followsAlso: onOpenFile == null ? null : _isRelativeFileLink,
       onFile: handleFile,
       onTapLink: handleLink,

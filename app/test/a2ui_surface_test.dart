@@ -306,7 +306,8 @@ void main() {
           ]),
         ]);
       await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
-      expect(find.byKey(const ValueKey('a2ui image placeholder')), findsOneWidget);
+      expect(find.text('https://tracker.example/pixel.png'), findsOneWidget, reason: 'the address is there to be read and pressed');
+      expect(find.textContaining('a chart'), findsOneWidget);
       expect(find.byType(Image), findsNothing);
     });
 
@@ -367,7 +368,8 @@ void main() {
       ]);
       await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
       expect(find.text('Report', findRichText: true), findsOneWidget);
-      expect(find.text('Chart', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Chart'), findsOneWidget);
+      expect(find.text('https://example.test/chart.png'), findsOneWidget);
       expect(find.text('Details', findRichText: true), findsOneWidget);
       expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
     });

@@ -10,6 +10,7 @@ import '../l10n/app_text.dart';
 import '../voice/reply_reader.dart';
 import '../voice/reply_speaker.dart';
 import 'dictation.dart';
+import 'web_picture.dart';
 
 /// The key of a reply, which does not change while it streams: when its first words arrived.
 String replyKey(DateTime at) => '${at.microsecondsSinceEpoch}';
@@ -32,7 +33,7 @@ class ReplyMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = context.chatLook;
     return Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-      MessageBox(color: look.agent, inBubble: look.agentInBubble, child: AgentMarkdown(text: entry.text, code: markdownCode)),
+      MessageBox(color: look.agent, inBubble: look.agentInBubble, child: AgentMarkdown(text: entry.text, code: markdownCode, picture: webPicture)),
       Row(mainAxisSize: MainAxisSize.min, children: [
         PlayReplyButton(reader: reader, replyKey: replyKey(entry.at), text: entry.text),
         CopyButton(text: entry.text, tooltip: context.t('turn.copy')),

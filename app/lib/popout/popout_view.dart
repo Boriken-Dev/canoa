@@ -16,6 +16,7 @@ import '../session_store.dart';
 import '../theme/look.dart';
 import '../voice/reply_speaker.dart';
 import 'popout_conversation.dart';
+import '../chat/web_picture.dart';
 
 /// A conversation in a window of its own: the transcript, what the agent waits on, and the app's own composer, drawn over a
 /// [PopoutConversation], the conversation the main window holds. It keeps nothing of the conversation itself; what the person does
@@ -172,7 +173,7 @@ class _PopoutChatState extends State<PopoutChat> {
                 terminals: _terminals.of(session.terminals),
                 plan: session.plan,
                 working: working,
-                renderers: widget.renderers,
+                renderers: withWebPictures(widget.renderers),
               ),
             ),
           ),

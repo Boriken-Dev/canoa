@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../highlight/highlighted.dart' show markdownCode;
 import '../../l10n/app_text.dart';
+import '../../chat/web_picture.dart';
 import '../../theme/look.dart';
 import 'messages.dart';
 import 'model.dart';
@@ -518,7 +519,7 @@ final class _Draw {
         errorBuilder: (_, _, _) => _imagePlaceholder(description, size),
       );
     }
-    return _imagePlaceholder(description, size);
+    return Builder(builder: (context) => webPicture(context, url, description) ?? _imagePlaceholder(description, size));
   }
 
   Widget _imagePlaceholder(String description, double size) => Container(
@@ -689,7 +690,7 @@ Uint8List? _imageBytes(String url) {
 
 Widget? _a2uiPicture(BuildContext context, String address, String alt) {
   final bytes = _imageBytes(address);
-  if (bytes == null) return null;
+  if (bytes == null) return webPicture(context, address, alt);
   return Image.memory(
     bytes,
     semanticLabel: alt.isEmpty ? null : alt,
