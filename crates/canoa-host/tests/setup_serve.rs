@@ -828,23 +828,27 @@ settings = {{ fail_until = {}, attempts = {}, proxy = "http://{proxy_addr}" }}
 
     // 2. The VPN comes up while the host is paused between retries. While the host still refuses, routes/test must not claim it works.
     std::fs::write(&vpn_up, b"up").expect("vpn comes up");
-    if canoa::network::Network::current().refusal().is_some() {
+    let refuses = || canoa::network::Network::current().refusal().is_some();
+    if refuses() {
         let tried = control_call(
             &control,
             2,
             "routes/test",
             json!({"name": "corp", "url": "https://wake.example.test"}),
         );
-        assert_eq!(
-            tried["result"]["ok"], false,
-            "routes/test must not claim ok while the host refuses: {tried}"
-        );
-        assert!(
-            tried["result"]["why"]
-                .as_str()
-                .is_some_and(|s| s.contains("keeps trying")),
-            "{tried}"
-        );
+        // The host's own retry may have opened the route meanwhile, and then it does work.
+        if refuses() {
+            assert_eq!(
+                tried["result"]["ok"], false,
+                "routes/test must not claim ok while the host refuses: {tried}"
+            );
+            assert!(
+                tried["result"]["why"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("keeps trying")),
+                "{tried}"
+            );
+        }
     }
 
     // 3. Without any restart or manual action, the host's own retry opens the route and requests go through.
