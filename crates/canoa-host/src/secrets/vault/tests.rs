@@ -467,6 +467,22 @@ fn an_entry_that_does_not_answer_in_time_says_so_holds_up_no_other_and_is_not_as
     assert_eq!(ask(&rig.vault).unread, []);
 }
 
+#[test]
+fn what_is_locked_is_said_while_the_network_is_still_opening() {
+    let rig = rig(json!({"providers": {"safe": shut_safe("route-opening", json!({}))}}));
+    let pending = canoa::network::Network::install_pending();
+    let (told, asked) = std::sync::mpsc::channel();
+    let vault = Arc::clone(&rig.vault);
+    let asking = std::thread::spawn(move || {
+        let _ = told.send(vault.locks().remove("safe").map(|lock| lock.state));
+    });
+    let answer = asked.recv_timeout(Duration::from_secs(8));
+    // Before anything is asserted: other tests of this program wait for a network too.
+    pending.finish(canoa::network::Network::system());
+    asking.join().expect("asked");
+    assert_eq!(answer, Ok(Some(LockState::Locked)));
+}
+
 /// A made-up value no real secret looks like, so a leak is found by its text.
 const VALUE: &str = "zq9-not-a-real-secret-7f3a";
 

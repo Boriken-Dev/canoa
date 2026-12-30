@@ -31,7 +31,9 @@ impl Vault {
         ask: fn(&Self, &Settings, &str) -> T,
     ) -> HashMap<String, T> {
         let (sender, answers) = mpsc::channel();
-        let network = Network::current();
+        // One that is still opening is not waited for here: only an entry that needs it waits, within its own time. It may be
+        // opening behind a locked entry of these.
+        let network = Network::try_current();
         let mut waiting: HashMap<String, Arc<()>> = HashMap::new();
         for entry in entries {
             if self.is_late(what, &entry) {
@@ -39,12 +41,16 @@ impl Vault {
             }
             let mark = Arc::new(());
             let (vault, settings, network) =
-                (Arc::clone(self), Arc::clone(settings), Arc::clone(&network));
+                (Arc::clone(self), Arc::clone(settings), network.clone());
             let (sender, name, held) = (sender.clone(), entry.clone(), Arc::clone(&mark));
             let started = Builder::new()
                 .name("canoa-vault".to_owned())
                 .spawn(move || {
-                    let answer = Network::within(network, || ask(&vault, &settings, &name));
+                    let asked = || ask(&vault, &settings, &name);
+                    let answer = match network {
+                        Some(network) => Network::within(network, asked),
+                        None => asked(),
+                    };
                     drop(held);
                     let _ = sender.send((name, answer));
                 });

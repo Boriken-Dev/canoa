@@ -833,6 +833,8 @@ fn the_operating_systems_store_is_not_offered_where_it_does_not_answer() {
         said.contains("`auto` keeps accounts") && said.contains("no session bus"),
         "{said}"
     );
+    let listed = ask(&rig.control, &Caller::Owner, "secrets/list", json!({}));
+    assert_eq!(listed["result"]["unread"], json!([]), "{listed}");
 }
 
 // A provider entry that can be locked, and `secrets/unlock`.

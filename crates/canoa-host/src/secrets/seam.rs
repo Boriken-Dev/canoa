@@ -21,7 +21,8 @@ use zeroize::Zeroizing;
 
 use super::builtin::{FILE, SYSTEM};
 use super::prompt::{self, KeepChoice};
-use super::vault::{EntryLock, Opened, Row, Vault};
+use super::settings::Entry;
+use super::vault::{EntryLock, Opened, Row, Unread, Vault};
 use crate::control::Files;
 
 /// One discovered entry of `secrets/providers`, in the shape of a configured one with the fields it has no value for null.
@@ -65,6 +66,25 @@ impl Seam {
     }
 }
 
+/// Whether `provider` is the operating system's store on a computer that has none: it is neither offered nor listed.
+fn is_off(provider: &str, system: &Result<(), String>) -> bool {
+    provider == SYSTEM && system.is_err()
+}
+
+/// The entries of `unread` the page says it could not read: those it lists.
+fn said_unread<'a>(
+    unread: &'a [Unread],
+    entries: &[(String, Entry)],
+    system: &Result<(), String>,
+) -> Vec<&'a Unread> {
+    let is_listed = |name: &str| {
+        let mut entries = entries.iter();
+        !entries.any(|(entry, of)| entry == name && is_off(&of.provider, system))
+    };
+    let unread = unread.iter();
+    unread.filter(|each| is_listed(&each.provider)).collect()
+}
+
 /// The section of canoa.cfg the person's page writes.
 const SECTION: &str = "secrets";
 
@@ -104,9 +124,11 @@ impl VaultSeam for Seam {
 
     fn list(&self) -> Value {
         let listing = self.vault.listing();
+        let system = crate::accounts::store::os_store();
+        let unread = said_unread(&listing.unread, &self.vault.entries(), &system);
         json!({
             "secrets": listing.rows.iter().map(Row::json).collect::<Vec<_>>(),
-            "unread": listing.unread,
+            "unread": unread,
             "keeps": self.vault.keeps().into_iter().map(|keep| json!({"id": keep.id(), "label": keep.label()})).collect::<Vec<_>>(),
         })
     }
@@ -116,7 +138,7 @@ impl VaultSeam for Seam {
     fn providers(&self) -> Value {
         let vault = &self.vault;
         let system = crate::accounts::store::os_store();
-        let off = |provider: &str| provider == SYSTEM && system.is_err();
+        let off = |provider: &str| is_off(provider, &system);
         let all = vault.providers();
         let listed = all.iter().filter(|each| !off(&each.id));
         // What a configured entry can do is what its provider says of itself; a discovered one says its own.
@@ -335,5 +357,40 @@ impl VaultSeam for Seam {
     fn unlock_typed(&self, provider: &str, secret: &str, keep: &str) -> Result<(), String> {
         let secret = Zeroizing::new(secret.to_owned());
         self.vault.unlock_typed(provider, &secret, keep)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::super::settings::Keep as Kept;
+    use super::*;
+
+    #[test]
+    fn a_store_this_computer_does_not_have_is_not_said_to_be_unread_and_one_that_is_shut_is() {
+        let entry = |provider: &str| Entry {
+            provider: provider.to_owned(),
+            keep: Kept::Once,
+            config: Map::new(),
+            from: BTreeMap::new(),
+            unlock_with: None,
+        };
+        let entries = [
+            ("system".to_owned(), entry(SYSTEM)),
+            ("mine".to_owned(), entry(FILE)),
+        ];
+        let unread = ["system", "mine"].map(|name| Unread {
+            provider: name.to_owned(),
+            why: "it is shut".to_owned(),
+        });
+        let said = |system: Result<(), String>| {
+            let said = said_unread(&unread, &entries, &system);
+            said.iter()
+                .map(|each| each.provider.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(said(Err("no session bus".to_owned())), ["mine"]);
+        assert_eq!(said(Ok(())), ["system", "mine"]);
     }
 }
