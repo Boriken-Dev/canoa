@@ -177,6 +177,7 @@ fn held(path: &Path, text: &str) -> Result<Map, Failed> {
 
 /// `value` at `at`, given as the first table on the way that `held` lacks, holding the rest. The editor puts a table after
 /// the file's others, and below a comment that is all the file has, only when the table is what it is given.
+// typed-boundary: free-form a setting of canoa.cfg has whatever shape the change gives it
 fn from_first_missing<'a>(held: &Map, at: &'a [&'a str], value: &Value) -> (&'a [&'a str], Value) {
     let mut value = value.clone();
     let mut table = Some(held);
